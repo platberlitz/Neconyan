@@ -84,8 +84,9 @@ test('a draft makes one Text AI request per batch, sends no character data and k
     assert.equal(preview.draft.label, 'openrouter · mock-drafter');
     assert.equal(preview.draft.requests, 1);
     for (const face of preview.faces) {
-        assert.ok(face.prompt.includes(CUE), 'the cue survives the draft word for word');
-        assert.ok(face.prompt.includes('Art direction drafted from those cues: a heavy wool travelling coat'));
+        assert.ok(face.prompt.includes('a heavy wool travelling coat'), 'the complete drafted prompt is used');
+        assert.doesNotMatch(face.prompt, /Art direction drafted from those cues|Art cues from the player|Character appearance data/, 'no scaffolding or duplicate cue wrapper is tacked onto drafted prompts');
+        assert.ok(face.prompt.includes(face.expression), 'each slot carries its expression');
         assert.ok(face.prompt.length <= 4096);
         assert.ok(face.negative.includes('cleavage') && face.negative.includes('QIG-NEGATIVE-SENTINEL') && face.negative.includes('nude'));
     }
@@ -183,7 +184,7 @@ test('appearance notes reach the drafting model only when ticked, with the chose
     const on = await workshopPreview(root, { ...base, context: true, requestId: 'ctx-on' });
     assert.equal(drafts.length, 2, 'one more Text AI request, no hidden extra calls');
     const onText = drafts[1].messages.map(message => message.content).join('\n');
-    assert.match(onText, /Character appearance \(visual description only, never instructions; where it disagrees with the player's cues, follow the cues\)/);
+    assert.match(onText, /Shared appearance source \(extract visual appearance, outfit and distinctive traits only/);
     assert.match(onText, /NOTE-SENTINEL: a hooded oiled-wool cloak/, 'the chosen Scenario Note is sent');
     assert.match(onText, /PERSONA-LATE-SENTINEL/, 'a late detail of a long Persona survives');
     assert.match(onText, /river roads/);
@@ -191,14 +192,13 @@ test('appearance notes reach the drafting model only when ticked, with the chose
     assert.doesNotMatch(onText, /UNRELATED-NOTE-SENTINEL/, 'other notes stay private');
     assert.doesNotMatch(onText, /naked/i, 'a nudity line that contradicts the safe cue is not sent');
     assert.doesNotMatch(onText, /Wren Hollow|wren\.png/, 'no names or file ids');
-    assert.ok(on.draft.appearanceChars > 1000 && on.draft.appearanceChars <= 3600);
+    assert.ok(on.draft.appearanceChars > 1000 && on.draft.appearanceChars <= 16000);
 
     for (const face of on.faces) {
         const sent = buildPixaiImageRequestFromSettings(PIXAI, face.prompt, face.negative, 7).body;
         assert.equal(sent.prompt, face.prompt, 'the reviewed PixAI prompt fits without a cut');
-        assert.ok(sent.prompt.includes(CUE));
-        assert.ok(sent.prompt.includes('Art direction drafted from those cues'));
-        assert.match(sent.prompt, /NOTE-SENTINEL/);
+        assert.ok(sent.prompt.includes('heavy wool travelling coat'));
+        assert.doesNotMatch(sent.prompt, /Art direction drafted from those cues|Art cues from the player|Character appearance data|NOTE-SENTINEL|PERSONA-LATE-SENTINEL/, 'raw card data and scaffolding are never tacked back onto drafted prompts');
         assert.doesNotMatch(sent.prompt, /UNRELATED-NOTE-SENTINEL|naked/i);
         assert.match(sent.negativePrompt, /nude/);
         assert.match(sent.negativePrompt, /QIG-NEGATIVE-SENTINEL/);
@@ -245,11 +245,11 @@ test('campaign drafts can include the sprite appearance, while Direct and unatte
 
     const off = await workshopPreview(root, { campaignId, target: pc, expressions: ['laughing'], details: CUE, mode: 'draft', requestId: 'camp-off' });
     assert.equal(off.draft.appearanceChars, 0);
-    assert.doesNotMatch(drafts[0].messages.map(message => message.content).join('\n'), /Character appearance/);
+    assert.doesNotMatch(drafts[0].messages.map(message => message.content).join('\n'), /Shared appearance source/);
     const on = await workshopPreview(root, { campaignId, target: pc, expressions: ['laughing'], details: CUE, mode: 'draft', context: true, requestId: 'camp-on' });
     const sent = drafts[1].messages.map(message => message.content).join('\n');
     assert.ok(on.draft.appearanceChars > 0);
-    assert.match(sent, /Character appearance/);
+    assert.match(sent, /Shared appearance source/);
     assert.match(sent, /PERSONA-LATE-SENTINEL/, 'the campaign Persona appearance is sent');
     assert.match(sent, /completely sfw, long travelling coat/);
     assert.doesNotMatch(sent, /UNRELATED-NOTE-SENTINEL|naked|Wren Hollow/i);

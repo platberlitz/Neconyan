@@ -184,8 +184,8 @@ test('real Chat Completion draft works with default custom_stopping_strings_macr
     assert.equal(preview.draft.requests, 1);
     assert.equal(preview.draft.maxTokens, DRAFT_MIN_OUTPUT_TOKENS);
     for (const face of preview.faces) {
-        assert.ok(face.prompt.includes(CUE), 'original cue stays verbatim in final prompt');
-        assert.ok(face.prompt.includes('heavy wool travelling coat'), 'draft art direction flows into final prompt');
+        assert.ok(face.prompt.includes('heavy wool travelling coat'), 'complete drafted visual prompt is used');
+        assert.doesNotMatch(face.prompt, /Art direction drafted from those cues|Art cues from the player|Character appearance data/, 'no raw scaffolding or duplicate cue wrapper');
         assert.ok(face.negative.includes('QIG-NEGATIVE-SENTINEL'), 'QIG negative prompt is preserved');
         assert.ok(face.negative.includes('cleavage'), 'draft negative prompt is preserved');
     }

@@ -121,22 +121,57 @@ for (const device of ['phone', 'desktop']) {
         await page.keyboard.press('Escape');
         await expect(announce).toHaveText('Cancelled. Nothing was drawn.');
         expect(calls.generate).toHaveLength(2);
+
+        // Long appearance notes + drafted trim: both Review and Automatic surface explicit limits.
+        const basePreviewReply = PREVIEW;
+        await page.route('**/api/boxes-and-kitties/workshop/preview', async route => {
+            calls.preview.push(route.request().postDataJSON());
+            if (failNext) {
+                await route.fulfill({ status: 502, json: { error: 'draft_failed', message: 'The Text AI draft failed, so nothing was drawn: provider down' } });
+                return;
+            }
+            await route.fulfill({
+                status: 200,
+                json: {
+                    ...basePreviewReply,
+                    faces: [{ ...basePreviewReply.faces[0], fit: { trimmed: true, drafted: true } }],
+                    draft: {
+                        ...basePreviewReply.draft,
+                        appearanceChars: 16000,
+                        appearanceSourceChars: 18500,
+                        appearanceLimit: 16000,
+                        appearanceTruncated: true,
+                        appearanceNoteChars: 420,
+                        appearanceNoteTruncated: false,
+                    },
+                },
+            });
+        });
+        await press(page, generateFace, phone);
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText('Notes shortened: 18500 to 16000 chars (limit 16000). Scenario Note kept.');
+        await expect(dialog).toContainText('Drafted prompt shortened to fit the image limit.');
+        await screenshot(page, info, `${device}-workshop-prompt-truncated`);
+        await page.keyboard.press('Escape');
+        await mode.selectOption('auto');
+        await press(page, generateFace, phone);
+        await expect(announce).toContainText('Notes shortened: 18500 to 16000 chars (limit 16000). Scenario Note kept.');
+        expect(calls.generate).toHaveLength(3);
         withContext = false;
         await share.uncheck();
-        await mode.selectOption('auto');
 
         // A failed draft draws nothing.
         failNext = true;
         await press(page, generateFace, phone);
         await expect(announce).toContainText('nothing was drawn');
-        expect(calls.generate).toHaveLength(2);
+        expect(calls.generate).toHaveLength(3);
 
         // Direct is unchanged: no preview, no prompts.
         const previews = calls.preview.length;
         await mode.selectOption('direct');
         await press(page, generateFace, phone);
-        await expect.poll(() => calls.generate.length).toBe(3);
-        expect(calls.generate[2].prompts).toBeUndefined();
+        await expect.poll(() => calls.generate.length).toBe(4);
+        expect(calls.generate[3].prompts).toBeUndefined();
         expect(calls.preview).toHaveLength(previews);
         expect(errors).toEqual([]);
     });

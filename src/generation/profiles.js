@@ -61,11 +61,11 @@ export function parseTextTokenIds(value) {
     return ids;
 }
 
-function readTextProfile(directories, profile, settings, source, activeBinding = false) {
+function readTextProfile(directories, profile, settings, source, activeBinding = false, { ignorePreset = false } = {}) {
     if (!textSources.has(source)) fail('This text-completion provider is not supported.', 409);
     const saved = settings.textgenerationwebui_settings;
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) fail('The saved Text Completion settings are missing.', 409);
-    const preset = readPreset(directories.textGen_Settings, profileValue(profile, 'preset'), 'completion preset');
+    const preset = ignorePreset ? undefined : readPreset(directories.textGen_Settings, profileValue(profile, 'preset'), 'completion preset');
     const template = readPreset(directories.instruct, profileValue(profile, 'instruct'), 'instruct preset');
     const context = readPreset(directories.context, profileValue(profile, 'context'), 'context template') ?? settings.power_user?.context ?? {};
     const active = activeBinding ? structuredClone(saved) : mergeTextPresetSettings(saved, preset, { api_type: source });
@@ -116,8 +116,9 @@ function readTextProfile(directories, profile, settings, source, activeBinding =
     return { backend: 'text', profile, source, active, preset, instruct, context, power, contextLimit, secretId, fingerprint };
 }
 
-function readProfile(directories, profileId, presetOverride) {
+function readProfile(directories, profileId, presetOverride, { ignorePreset = false } = {}) {
     if (typeof profileId !== 'string' || !profileId || profileId.length > 256) fail('Choose a saved connection profile.', 400);
+    if (ignorePreset && presetOverride !== undefined) fail('Preset-free requests cannot also specify a preset override.', 409);
     const settings = readJsonShared(path.join(directories.root, 'settings.json'), {});
     if (settings.extension_settings?.disabledExtensions?.includes('connection-manager')) fail('Connection Manager is disabled.', 409);
     const profiles = settings.extension_settings?.connectionManager?.profiles;
@@ -135,13 +136,13 @@ function readProfile(directories, profileId, presetOverride) {
     }
     if (profile.mode === 'tc' || profile.api === 'openrouter-text' || (profile.api !== 'openrouter' && textSources.has(profile.api)) || profile.api === 'kcpp') {
         const source = { 'openrouter-text': 'openrouter', kcpp: 'koboldcpp' }[profile.api] || profile.api;
-        return readTextProfile(directories, profile, settings, source);
+        return readTextProfile(directories, profile, settings, source, false, { ignorePreset });
     }
     const source = aliases[profile.api] || profile.api;
-    return readChatProfile(directories, profile, settings, source);
+    return readChatProfile(directories, profile, settings, source, false, { ignorePreset });
 }
 
-function readChatProfile(directories, profile, settings, source, activeBinding = false) {
+function readChatProfile(directories, profile, settings, source, activeBinding = false, { ignorePreset = false } = {}) {
     if (!sources.has(source)) fail('This operation requires a Chat Completion connection profile.', 409);
     const websiteDefault = activeBinding && source === 'openrouter' && profile.model === null && settings.oai_settings?.openrouter_model === 'OR_Website';
     if (!websiteDefault && (typeof profile.model !== 'string' || !profile.model.trim())) fail('Save a model in this connection profile.', 409);
@@ -151,7 +152,7 @@ function readChatProfile(directories, profile, settings, source, activeBinding =
         'disable_group_trimming', 'auto_fix_generated_markdown', 'trim_spaces']
         .map(key => [key, settings.power_user?.[key]]));
     let preset;
-    if (profile.preset) {
+    if (!ignorePreset && profile.preset) {
         if (typeof profile.preset !== 'string' || sanitize(profile.preset) !== profile.preset || !directories.openAI_Settings) fail('The profile has an invalid completion preset.', 409);
         preset = readJson(path.join(directories.openAI_Settings, profile.preset + '.json'), null);
         if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail('The profile’s completion preset no longer exists.', 409);
@@ -275,7 +276,7 @@ function captureActiveSamplers(material, evidence) {
 
 /** Capture a deliberate saved selection; an empty profile is never a fallback. */
 export function captureGenerationBinding(directories, selection, acknowledgement) {
-    if (selection?.kind === 'profile') return { kind: 'profile', ...captureChatProfile(directories, selection.profileId) };
+    if (selection?.kind === 'profile') return { kind: 'profile', ...captureChatProfile(directories, selection.profileId, { ignorePreset: selection.ignorePreset === true }) };
     if (selection?.kind !== 'active') fail('Choose a saved profile or the acknowledged active connection.', 400);
     const material = readActiveConnection(directories);
     if (!Number.isSafeInteger(acknowledgement?.settingsRevision) || acknowledgement.settingsRevision !== material.settingsRevision) {
@@ -287,9 +288,9 @@ export function captureGenerationBinding(directories, selection, acknowledgement
 }
 
 /** Persist only this binding. Changed saved controls require an explicit new acceptance. */
-export function captureChatProfile(directories, profileId) {
-    const { profile, fingerprint, backend } = readProfile(directories, profileId);
-    return { profileId: profile.id, fingerprint, ...(backend === 'text' ? { backend } : {}) };
+export function captureChatProfile(directories, profileId, { ignorePreset = false } = {}) {
+    const { profile, fingerprint, backend } = readProfile(directories, profileId, undefined, { ignorePreset });
+    return { profileId: profile.id, fingerprint, ...(ignorePreset ? { ignorePreset: true } : {}), ...(backend === 'text' ? { backend } : {}) };
 }
 
 function presetEvidence(directories, backend, name) {
@@ -350,7 +351,8 @@ function applyBindingTemperature(material, binding) {
 
 /** Read current controls only when they still match the accepted reference. */
 export function resolveGenerationProfile(directories, binding) {
-    let material = binding?.kind === 'active' ? readActiveConnection(directories) : readProfile(directories, binding?.profileId);
+    if (binding?.ignorePreset && binding?.presetOverride !== undefined) fail('Preset-free requests cannot also specify a preset override.', 409);
+    let material = binding?.kind === 'active' ? readActiveConnection(directories) : readProfile(directories, binding?.profileId, undefined, { ignorePreset: binding?.ignorePreset === true });
     if (binding?.presetOverride !== undefined) {
         if (binding.kind === 'active' || binding.baseFingerprint !== material.fingerprint
             || hash(presetEvidence(directories, material.backend, binding.presetOverride)) !== hash(binding.presetEvidence)) {

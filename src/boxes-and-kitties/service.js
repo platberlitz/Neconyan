@@ -6633,6 +6633,7 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         library: options.library ?? null,
         prompts: options.prompts ?? null,
         draft: options.draft ?? null,
+        ...(options.maxDetails ? { maxDetails: options.maxDetails } : {}),
     };
 
     if (options.preview && body?.expressions !== undefined) {

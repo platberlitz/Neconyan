@@ -21,7 +21,7 @@ import {
     resolvePersonaSprites,
     targetLibraryKey,
 } from './art/library.js';
-import { getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
+import { MAX_DRAFT_APPEARANCE_CHARS, getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { applyPromptOverride, combineArtCues, promptLimitsFor } from './art/prompt-fit.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
 import { exportCollector, faceTitle, safeName } from './art/export.js';
@@ -514,7 +514,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         }
     }
 
-    async function prepareLibraryJob(root, job, draft = null) {
+    async function prepareLibraryJob(root, job, draft = null, maxDetails = undefined) {
         const reference = await referenceFor(root, job.directories, job);
         const identity = await resolveLibrarySpriteDetails({
             root,
@@ -523,6 +523,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             owner: job.target.owner,
             noteId: job.target.noteId || '',
             fallbackName: job.target.name,
+            ...(maxDetails ? { maxDetails } : {}),
         });
         return prepareLibraryQigRequest({
             root,
@@ -530,6 +531,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             name: identity.name,
             role: identity.role,
             actorDetails: identity.actorDetails,
+            actorDetailsMeta: identity.actorDetailsMeta || null,
             face: job.expression,
             styleNote: job.details,
             chromaKey: job.chromaKey,
@@ -540,6 +542,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             getArtInstructions: () => artInstructions(root),
             draft,
             promptOverride: job.prompts?.[job.expression] ?? null,
+            ...(maxDetails ? { appearanceLimit: maxDetails } : {}),
         });
     }
 
@@ -602,7 +605,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return value;
     }
 
-    async function generate(accountRoot, body = {}, { preview = false, draft = null } = {}) {
+    async function generate(accountRoot, body = {}, { preview = false, draft = null, maxDetails = undefined } = {}) {
         const root = await ready(accountRoot);
         const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 80) : '';
         const key = requestId && `${root}|${preview ? 'preview' : 'generate'}|${requestId}`;
@@ -624,7 +627,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 const directories = directoriesOf(root);
                 const list = [];
                 for (const expression of sorted) {
-                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, directories }, draft) });
+                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, directories }, draft, maxDetails) });
                 }
                 return list;
             }
@@ -663,6 +666,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             prompts,
             preview,
             draft,
+            ...(maxDetails ? { maxDetails } : {}),
         });
         return key && !preview ? remember(key, result) : result;
     }
@@ -687,14 +691,16 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         let draft = null;
         if (body.mode === 'draft') {
             const cues = combineArtCues(typeof body.details === 'string' ? body.details.slice(0, 400) : '', artInstructions(root));
-            // Opt-in only: the same appearance (and chosen note) the image prompt already uses.
-            const appearance = body.context === true
-                ? String((await generate(accountRoot, { ...body, requestId: '' }, { preview: true }))[0]?.prepared?.promptSpec?.appearance || '')
-                : '';
+            const firstPrepared = (await generate(accountRoot, { ...body, requestId: '' }, { preview: true, ...(body.context === true ? { maxDetails: MAX_DRAFT_APPEARANCE_CHARS } : {}) }))[0]?.prepared;
+            // Opt-in only: full appearance (and chosen note), capped at MAX_DRAFT_APPEARANCE_CHARS so late visual traits reach the drafter.
+            const appearance = body.context === true ? String(firstPrepared?.promptSpec?.appearance || '') : '';
+            const appearanceMeta = body.context === true ? firstPrepared?.promptSpec?.appearanceMeta || null : null;
+            const chromaKey = firstPrepared?.settings?.chromaKey || (body.chromaKey === 'green' ? 'green' : 'magenta');
+            const hasReference = Boolean(firstPrepared?.editReference);
             draft = await draftArt(directories, settings, {
-                cues, role: roleWord(body), faces: cleanFaces(body.expressions), provider: status.provider || '', promptLimit: limits?.prompt ?? null, appearance,
+                cues, role: roleWord(body), faces: cleanFaces(body.expressions), provider: status.provider || '', promptLimit: limits?.prompt ?? null, appearance, chromaKey, hasReference,
             });
-            draft = { ...draft, appearanceChars: appearance.length };
+            draft = { ...draft, appearanceChars: appearance.length, appearanceMeta };
         }
         const list = await generate(accountRoot, { ...body, requestId: '' }, { preview: true, draft });
         const result = {
@@ -710,7 +716,19 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             model: status.model || '',
             textOnly: !status.supportsEditing,
             promptHelper: status.provider === 'pixai' && settings.pixaiPromptHelper && settings.pixaiPromptHelper !== 'disable' ? String(settings.pixaiPromptHelper) : '',
-            draft: draft ? { label: draft.label, requests: draft.requests, maxTokens: draft.maxTokens, appearanceChars: draft.appearanceChars } : null,
+            draft: draft ? {
+                label: draft.label,
+                requests: draft.requests,
+                maxTokens: draft.maxTokens,
+                appearanceChars: draft.appearanceChars,
+                ...(draft.appearanceMeta ? {
+                    appearanceSourceChars: draft.appearanceMeta.sourceChars,
+                    appearanceLimit: draft.appearanceMeta.limit,
+                    appearanceTruncated: Boolean(draft.appearanceMeta.truncated),
+                    appearanceNoteChars: draft.appearanceMeta.noteChars || 0,
+                    appearanceNoteTruncated: Boolean(draft.appearanceMeta.noteTruncated),
+                } : {}),
+            } : null,
         };
         return key ? remember(key, result) : result;
     }

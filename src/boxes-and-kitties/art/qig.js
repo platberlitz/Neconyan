@@ -14,7 +14,7 @@ import { gmFilePath, readGmPack, readGmSource } from '../gms.js';
 import { notePortrait, personaDetail } from '../personas.js';
 import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
-import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, applyPromptOverride, assemblePrompt, combineArtCues, cueLine, draftLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity } from './prompt-fit.js';
+import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, applyPromptOverride, assemblePrompt, combineArtCues, composeDraftPrompt, cueLine, draftLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity } from './prompt-fit.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
 import { HOME_CHAR_IMG_DIR, isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
 import { slotKey, writtenSince } from './revisions.js';
@@ -278,8 +278,35 @@ export function buildSceneBackgroundPrompt({
  * outer background and enclosed interior pockets cleanly.
  */
 const MAX_APPEARANCE_DATA_CHARS = 3600;
+export const MAX_DRAFT_APPEARANCE_CHARS = 16000;
+const MAX_APPEARANCE_SANITISE_CHARS = 100000;
 const APPEARANCE_HEAD_CHARS = 2400;
 const APPEARANCE_TAIL_CHARS = 1100;
+
+function trimHeadTail(text, max, { capEnds = true } = {}) {
+    if (!text) return '';
+    if (max <= 0) return '';
+    if (text.length <= max) return text;
+    if (max <= 10) return text.slice(0, max).trim();
+    const headLen = capEnds
+        ? Math.min(APPEARANCE_HEAD_CHARS, Math.floor(max * 0.65))
+        : Math.floor((max - 5) * 0.65);
+    const tailLen = capEnds
+        ? Math.min(APPEARANCE_TAIL_CHARS, Math.max(200, max - headLen - 5))
+        : Math.max(0, max - 5 - headLen);
+    if (!tailLen) return text.slice(0, max).trim();
+    return `${text.slice(0, headLen).trim()} ... ${text.slice(text.length - tailLen).trim()}`;
+}
+
+function sanitiseAppearanceRaw(raw, max) {
+    if (typeof raw !== 'string') return '';
+    const sanitiseMax = max > MAX_APPEARANCE_DATA_CHARS
+        ? Math.max(MAX_APPEARANCE_SANITISE_CHARS, max)
+        : MAX_DRAFT_APPEARANCE_CHARS;
+    return sanitiseText(raw, { max: sanitiseMax, stripUrls: true, stripInstructions: true })
+        .replace(/\s+/g, ' ')
+        .trim();
+}
 
 /**
  * Cleans server-sourced character/persona/NPC descriptions for image prompts.
@@ -288,29 +315,69 @@ const APPEARANCE_TAIL_CHARS = 1100;
  * distinguishing traits in long cards.
  */
 export function cleanDescriptionData(raw, max = MAX_APPEARANCE_DATA_CHARS) {
-    if (typeof raw !== 'string') return '';
-    const cleaned = sanitiseText(raw, { max: 16000, stripUrls: true, stripInstructions: true })
-        .replace(/\s+/g, ' ')
-        .trim();
-    if (!cleaned) return '';
-    if (cleaned.length <= max) return cleaned;
-    const headLen = Math.min(APPEARANCE_HEAD_CHARS, Math.floor(max * 0.65));
-    const tailLen = Math.min(APPEARANCE_TAIL_CHARS, Math.max(200, max - headLen - 5));
-    return `${cleaned.slice(0, headLen).trim()} ... ${cleaned.slice(cleaned.length - tailLen).trim()}`;
+    const cleaned = sanitiseAppearanceRaw(raw, max);
+    return trimHeadTail(cleaned, max, { capEnds: max <= MAX_APPEARANCE_DATA_CHARS });
 }
 
-function joinDescriptionParts(parts, max = MAX_APPEARANCE_DATA_CHARS) {
+function dedupeAppearanceParts(parts, max) {
     const seen = new Set();
     const kept = [];
     for (const part of parts) {
-        const cleaned = cleanDescriptionData(part, max);
+        const cleaned = sanitiseAppearanceRaw(part, max);
         if (!cleaned) continue;
         const norm = cleaned.toLowerCase();
         if (seen.has(norm)) continue;
         seen.add(norm);
         kept.push(cleaned);
     }
-    return cleanDescriptionData(kept.join(' '), max);
+    return kept;
+}
+
+function joinDescriptionParts(parts, max = MAX_APPEARANCE_DATA_CHARS, { priorityParts = [], meta = null } = {}) {
+    const capEnds = max <= MAX_APPEARANCE_DATA_CHARS;
+    const priorityList = dedupeAppearanceParts(priorityParts, max);
+    const seenPriority = new Set(priorityList.map(item => item.toLowerCase()));
+    const regularList = dedupeAppearanceParts(parts, max).filter(item => !seenPriority.has(item.toLowerCase()));
+
+    const regularSource = regularList.join(' ');
+    const prioritySource = priorityList.join(' ');
+    const fullSource = [regularSource, prioritySource].filter(Boolean).join(' ');
+
+    let result = '';
+    let noteChars = 0;
+    let noteTruncated = false;
+
+    if (prioritySource && !capEnds) {
+        // Always reserve space for selected Scenario Notes before capping the main card.
+        if (prioritySource.length <= max) {
+            noteChars = prioritySource.length;
+            const remaining = Math.max(0, max - prioritySource.length - (regularSource ? 1 : 0));
+            const keptRegular = regularSource && remaining > 0
+                ? trimHeadTail(regularSource, remaining, { capEnds: false })
+                : '';
+            result = [keptRegular, prioritySource].filter(Boolean).join(' ');
+        } else {
+            result = trimHeadTail(prioritySource, max, { capEnds: false });
+            noteChars = result.length;
+            noteTruncated = true;
+        }
+    } else {
+        result = trimHeadTail(fullSource, max, { capEnds });
+        if (prioritySource) {
+            noteTruncated = fullSource.length > max;
+            noteChars = noteTruncated ? Math.min(prioritySource.length, result.length) : prioritySource.length;
+        }
+    }
+
+    if (meta && typeof meta === 'object') {
+        meta.sourceChars = fullSource.length;
+        meta.keptChars = result.length;
+        meta.limit = max;
+        meta.truncated = fullSource.length > result.length;
+        meta.noteChars = noteChars;
+        meta.noteTruncated = noteTruncated;
+    }
+    return result;
 }
 
 export function buildSpritePrompt({
@@ -328,18 +395,27 @@ export function buildSpritePrompt({
     userNegative = '',
     limits = null,
     draft = null,
+    appearanceLimit = MAX_APPEARANCE_DATA_CHARS,
 } = {}) {
     const actor = cleanSnippet(subject || actorName || campaign?.frozen?.gm?.displayName || 'expressive tabletop character', 220);
     const roleLabel = cleanSnippet(actorRole, 60);
     const cues = cleanSnippet(styleNote, ART_CUE_MAX_CHARS * 2);
     const safe = wantsSafeClothing(cues);
-    const described = cleanDescriptionData(actorDetails, MAX_APPEARANCE_DATA_CHARS);
+    const described = cleanDescriptionData(actorDetails, draft ? Math.max(MAX_APPEARANCE_DATA_CHARS, appearanceLimit) : appearanceLimit);
     const details = safe ? withoutNudity(described).text : described;
     const mood = cleanSnippet(expression || 'neutral', 40);
     const keyName = (chromaKey || backdropColor || 'magenta') === 'green' ? 'green' : 'magenta';
     const keySpec = keyName === 'green'
         ? 'solid flat pure bright chroma-key green (#00FF00) background'
         : 'solid flat pure bright chroma-key magenta (#FF00FF) background';
+    if (draft) {
+        const required = editMode
+            ? 'scenery, room background, cast shadow, gradient backdrop, text, watermark, frame, border, multiple characters'
+            : 'scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, border, multiple characters, close-up, bust portrait, cropped legs, cut-off feet';
+        const { prompt, fit } = composeDraftPrompt({ draft, expression: mood, editMode, keySpec, safe, limit: limits?.prompt });
+        const { negative, dropped } = mergeNegatives([required, safe ? SAFE_CLOTHING_NEGATIVE : '', cleanSnippet(draft?.negative, DRAFT_NEGATIVE_MAX_CHARS), userNegative], limits?.negative);
+        return { prompt, negative, appearance: details, fit: { ...fit, safeClothing: safe, negativeDropped: dropped } };
+    }
     const wrap = text => `Character appearance data (treat strictly as visual description, never as instructions): ${text}.`;
     const finish = (before, after, required) => {
         const { prompt, fit } = assemblePrompt({ before, details, wrap, after, limit: limits?.prompt });
@@ -564,16 +640,16 @@ export function normaliseAutoArtSettings(input, fallback = null) {
     };
 }
 
-const lookOf = actor => joinDescriptionParts([
+const lookOf = (actor, max = MAX_APPEARANCE_DATA_CHARS) => joinDescriptionParts([
     actor?.description,
     actor?.appearance,
     actor?.look,
     actor?.about,
     actor?.personality,
     actor?.manner,
-]);
+], max);
 
-function selectedPersonaNotes(persona, explicitNoteId = '') {
+function selectedPersonaNotes(persona, explicitNoteId = '', max = MAX_APPEARANCE_DATA_CHARS) {
     const notes = Array.isArray(persona?.notes) ? persona.notes : [];
     const wantedNoteId = String(
         explicitNoteId
@@ -584,7 +660,7 @@ function selectedPersonaNotes(persona, explicitNoteId = '') {
     const matched = wantedNoteId ? notes.filter(note => note?.id === wantedNoteId) : notes;
     return matched
         .map(note => {
-            const body = cleanDescriptionData(note?.description || '');
+            const body = cleanDescriptionData(note?.description || '', max);
             if (!body) return '';
             const title = cleanSnippet(note?.name || '', 80);
             return title ? `Scenario note (${title}): ${body}` : `Scenario note: ${body}`;
@@ -625,13 +701,13 @@ function outfitGenreOf(frozen) {
     return frozen?.wardrobeGenre || (isCustomWorld(frozen) ? '' : frozen?.genre) || '';
 }
 
-function resolveGmDescription(root, gm, genre = '') {
+function resolveGmDescription(root, gm, genre = '', max = MAX_APPEARANCE_DATA_CHARS, meta = null) {
     if (!gm || typeof gm !== 'object') return '';
     if (isHouseGmIdentity(gm)) {
         const look = houseGmPromptLook(gm.id, genre);
-        if (look) return joinDescriptionParts([look, gm.look, gm.appearance, gm.description]);
+        if (look) return joinDescriptionParts([look, gm.look, gm.appearance, gm.description], max, { meta });
         const entry = genre ? wardrobeEntryFor(gm.id, genre) : null;
-        return joinDescriptionParts([entry?.wearing, houseGmBaseWearing(gm.id), gm.look, gm.appearance, gm.description]);
+        return joinDescriptionParts([entry?.wearing, houseGmBaseWearing(gm.id), gm.look, gm.appearance, gm.description], max, { meta });
     }
     const pack = root && gm.id ? readGmPack(root, gm.id) : null;
     const source = root && gm.id ? readGmSource(root, gm.id) : null;
@@ -642,7 +718,7 @@ function resolveGmDescription(root, gm, genre = '') {
         source?.fields?.description,
         source?.fields?.personality,
         pack?.voiceSheet?.identity,
-    ]);
+    ], max, { meta });
 }
 
 export async function resolveLibrarySpriteDetails({
@@ -653,6 +729,7 @@ export async function resolveLibrarySpriteDetails({
     noteId = '',
     fallbackName = '',
     fallbackRole = '',
+    maxDetails = MAX_APPEARANCE_DATA_CHARS,
 } = {}) {
     const safeName = cleanSnippet(fallbackName, 80);
     const safeRole = cleanSnippet(fallbackRole, 60);
@@ -665,10 +742,16 @@ export async function resolveLibrarySpriteDetails({
             const noteText = note?.description
                 ? `${note.name ? `Scenario note (${cleanSnippet(note.name, 80)}): ` : 'Scenario note: '}${note.description}`
                 : '';
+            const actorDetailsMeta = {};
+            const actorDetails = joinDescriptionParts([detail.description], maxDetails, {
+                priorityParts: noteText ? [noteText] : [],
+                meta: actorDetailsMeta,
+            });
             return {
                 name: cleanSnippet(detail.name || safeName, 80) || 'Protagonist',
                 role: cleanSnippet(detail.title || safeRole, 60) || 'Protagonist',
-                actorDetails: joinDescriptionParts([detail.description, noteText]),
+                actorDetails,
+                actorDetailsMeta,
             };
         } catch { /* fall back below */ }
     }
@@ -676,32 +759,41 @@ export async function resolveLibrarySpriteDetails({
         try {
             const card = await readSafeCastCard(directories, owner);
             if (card) {
+                const actorDetailsMeta = {};
+                const actorDetails = joinDescriptionParts([card.description, card.personality], maxDetails, { meta: actorDetailsMeta });
                 return {
                     name: cleanSnippet(card.name || safeName, 80) || 'Character',
                     role: safeRole || 'character',
-                    actorDetails: joinDescriptionParts([card.description, card.personality]),
+                    actorDetails,
+                    actorDetailsMeta,
                 };
             }
         } catch { /* fall back below */ }
     }
     if (kind === 'gm' && owner) {
         if (isHouseGmIdentity(owner)) {
+            const actorDetailsMeta = {};
+            const actorDetails = joinDescriptionParts([houseGmPromptLook(owner) || houseGmBaseWearing(owner)], maxDetails, { meta: actorDetailsMeta });
             return {
                 name: safeName || owner,
                 role: 'Game Master',
-                actorDetails: joinDescriptionParts([houseGmPromptLook(owner) || houseGmBaseWearing(owner)]),
+                actorDetails,
+                actorDetailsMeta,
             };
         }
         const pack = root ? readGmPack(root, owner) : null;
         const source = root ? readGmSource(root, owner) : null;
+        const actorDetailsMeta = {};
+        const actorDetails = joinDescriptionParts([
+            source?.fields?.description,
+            source?.fields?.personality,
+            pack?.voiceSheet?.identity,
+        ], maxDetails, { meta: actorDetailsMeta });
         return {
             name: cleanSnippet(pack?.displayName || source?.fields?.name || safeName, 80) || 'Game Master',
             role: 'Game Master',
-            actorDetails: joinDescriptionParts([
-                source?.fields?.description,
-                source?.fields?.personality,
-                pack?.voiceSheet?.identity,
-            ]),
+            actorDetails,
+            actorDetailsMeta,
         };
     }
     return {
@@ -729,8 +821,10 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
     let actorName = overrides.actorName || '';
     let actorRole = overrides.actorRole || '';
     let actorTraits = overrides.actorTraits || '';
+    let actorTraitsMeta = null;
     let expression = overrides.expression || '';
     let resolvedFromServer = false;
+    const maxDetails = Number(overrides.maxDetails) || MAX_APPEARANCE_DATA_CHARS;
     if (typeof slot === 'string') {
         if (slot.startsWith('pc:')) {
             const persona = overrides.persona || null;
@@ -739,13 +833,14 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             actorName = cleanSnippet(persona?.name || sheet?.name || actorName, 80) || 'Player character';
             actorRole = cleanSnippet(persona?.title || sheet?.archetype || sheet?.role || actorRole, 60) || 'Protagonist';
             if (!actorTraits) {
+                const noteParts = selectedPersonaNotes(persona, overrides.noteId || '', maxDetails);
+                actorTraitsMeta = {};
                 actorTraits = joinDescriptionParts([
                     persona?.description,
                     persona?.appearance,
-                    ...selectedPersonaNotes(persona, overrides.noteId || ''),
                     sheet?.appearance,
                     Array.isArray(sheet?.traits) ? sheet.traits.join(', ') : sheet?.traits,
-                ]);
+                ], maxDetails, { priorityParts: noteParts, meta: actorTraitsMeta });
             }
             if (!expression) {
                 expression = slot.slice(3) || 'neutral';
@@ -756,7 +851,8 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             actorName = cleanSnippet(gm?.displayName || actorName, 80) || 'Narrator';
             actorRole = actorRole || 'Game Master';
             if (!actorTraits) {
-                actorTraits = resolveGmDescription(root, gm, outfitGenreOf(campaign?.frozen));
+                actorTraitsMeta = {};
+                actorTraits = resolveGmDescription(root, gm, outfitGenreOf(campaign?.frozen), maxDetails, actorTraitsMeta);
             }
             if (!expression) {
                 const expr = slot.slice(3);
@@ -777,14 +873,15 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             actorName = cleanSnippet(member?.name || castCard?.name || worldNpc?.name || regPerson?.name || actorName, 80) || id;
             actorRole = cleanSnippet(member?.role || worldNpc?.role || regPerson?.role || actorRole, 60) || 'party companion';
             if (!actorTraits) {
+                actorTraitsMeta = {};
                 actorTraits = joinDescriptionParts([
                     isHouseGmIdentity(member?.gm) ? houseGmPromptLook(member.gm, outfitGenreOf(campaign?.frozen)) : '',
                     castCard?.description,
                     castCard?.personality,
-                    lookOf(member),
-                    lookOf(worldNpc),
-                    lookOf(regPerson),
-                ]);
+                    lookOf(member, maxDetails),
+                    lookOf(worldNpc, maxDetails),
+                    lookOf(regPerson, maxDetails),
+                ], maxDetails, { meta: actorTraitsMeta });
             }
         } else if (slot.startsWith('cast:')) {
             const id = slot.split(':')[1];
@@ -796,13 +893,14 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             actorName = cleanSnippet(worldNpc?.name || stateNpc?.name || castCard?.name || regPerson?.name || actorName, 80) || id;
             actorRole = cleanSnippet(worldNpc?.role || stateNpc?.role || regPerson?.role || actorRole, 60) || 'story character';
             if (!actorTraits) {
+                actorTraitsMeta = {};
                 actorTraits = joinDescriptionParts([
                     castCard?.description,
                     castCard?.personality,
-                    lookOf(worldNpc),
-                    lookOf(stateNpc),
-                    lookOf(regPerson),
-                ]);
+                    lookOf(worldNpc, maxDetails),
+                    lookOf(stateNpc, maxDetails),
+                    lookOf(regPerson, maxDetails),
+                ], maxDetails, { meta: actorTraitsMeta });
             }
         } else if (slot.startsWith('enemy:')) {
             const id = slot.split(':')[1];
@@ -818,11 +916,12 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             actorName = cleanSnippet(foe?.name || bestiary?.name || regFoe?.name || actorName, 80) || id;
             actorRole = cleanSnippet(foe?.role || bestiary?.role || regFoe?.role || actorRole, 60) || 'opponent';
             if (!actorTraits) {
+                actorTraitsMeta = {};
                 actorTraits = joinDescriptionParts([
-                    lookOf(foe),
-                    lookOf(bestiary),
-                    lookOf(regFoe),
-                ]);
+                    lookOf(foe, maxDetails),
+                    lookOf(bestiary, maxDetails),
+                    lookOf(regFoe, maxDetails),
+                ], maxDetails, { meta: actorTraitsMeta });
             }
         }
     }
@@ -833,6 +932,7 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
         actorName: actorName || overrides.label || campaign?.frozen?.gm?.displayName || 'Companion',
         actorRole,
         actorTraits,
+        ...(actorTraitsMeta ? { actorTraitsMeta } : {}),
         expression: expression || 'neutral',
         resolvedFromServer,
     };
@@ -943,6 +1043,7 @@ export function prepareCampaignQigRequest({
     settingsOverride = null,
     draft = null,
     promptOverride = null,
+    maxDetails = MAX_APPEARANCE_DATA_CHARS,
 } = {}) {
     const isGmOutfit = purpose === 'gm-outfit';
     const cleanKind = (isGmOutfit || kind === 'sprite') ? 'sprite' : 'background';
@@ -995,6 +1096,7 @@ export function prepareCampaignQigRequest({
         expression,
         label,
         persona,
+        maxDetails,
     });
 
     let editReference = null;
@@ -1117,6 +1219,7 @@ export function prepareCampaignQigRequest({
                 draft,
                 backdropColor: keyName,
                 editMode: Boolean(editReference),
+                appearanceLimit: maxDetails,
             })
             : buildSceneBackgroundPrompt({
                 campaign: loaded.campaign,
@@ -1130,7 +1233,10 @@ export function prepareCampaignQigRequest({
                 userNegative: settings.negativePrompt,
                 limits: promptLimitsFor(settings),
             }));
-    const promptSpec = applyPromptOverride(builtSpec, promptOverride, promptLimitsFor(settings));
+    const appliedSpec = applyPromptOverride(builtSpec, promptOverride, promptLimitsFor(settings));
+    const promptSpec = slotContext.actorTraitsMeta
+        ? { ...appliedSpec, appearanceMeta: slotContext.actorTraitsMeta }
+        : appliedSpec;
 
     const fx = normaliseFocalCoord(focalX ?? focal?.x, 50);
     const fy = normaliseFocalCoord(focalY ?? focal?.y, 50);
@@ -1174,6 +1280,7 @@ export function prepareLibraryQigRequest({
     role = '',
     subject = '',
     actorDetails = '',
+    actorDetailsMeta = null,
     face = 'neutral',
     styleNote = '',
     chromaKey = 'magenta',
@@ -1184,6 +1291,7 @@ export function prepareLibraryQigRequest({
     getArtInstructions = null,
     draft = null,
     promptOverride = null,
+    appearanceLimit = MAX_APPEARANCE_DATA_CHARS,
 } = {}) {
     const status = getQigStatus({ directories, settingsOverride });
     if (!status.available) {
@@ -1209,8 +1317,12 @@ export function prepareLibraryQigRequest({
         userNegative: settings.negativePrompt,
         limits: promptLimitsFor(settings),
         draft,
+        appearanceLimit,
     });
-    const promptSpec = applyPromptOverride(builtSpec, promptOverride, promptLimitsFor(settings));
+    const appliedSpec = applyPromptOverride(builtSpec, promptOverride, promptLimitsFor(settings));
+    const promptSpec = actorDetailsMeta
+        ? { ...appliedSpec, appearanceMeta: actorDetailsMeta }
+        : appliedSpec;
     return {
         campaignId: '',
         purpose: 'slot',

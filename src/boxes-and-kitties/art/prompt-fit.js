@@ -101,12 +101,58 @@ export function assemblePrompt({ before = [], details = '', wrap = text => text,
 }
 
 export const DRAFT_POSITIVE_MAX_CHARS = 600;
+export const DRAFT_COMPLETE_MAX_CHARS = 2400;
+export const DRAFT_EXPRESSION_MAX_CHARS = 220;
 export const DRAFT_NEGATIVE_MAX_CHARS = 400;
 
 /** The Text AI's art direction, kept on its own line after the player's own cues. */
 export function draftLine(draft) {
     const text = flat(draft?.positive, DRAFT_POSITIVE_MAX_CHARS);
     return text ? `Art direction drafted from those cues: ${ended(text)}` : '';
+}
+
+/**
+ * Builds the complete sprite prompt from a Text AI draft without tacking raw
+ * character cards, interview text or scaffolding back onto the drafted words.
+ */
+export function composeDraftPrompt({ draft, expression = 'neutral', editMode = false, keySpec = '', safe = false, limit = 0 }) {
+    const base = flat(draft?.positive, DRAFT_COMPLETE_MAX_CHARS);
+    const lowerBase = base.toLowerCase();
+    const mood = flat(expression || 'neutral', 40) || 'neutral';
+    const facePose = flat(draft?.expressions?.[mood], DRAFT_EXPRESSION_MAX_CHARS);
+    const prefix = [];
+    if (editMode && !/\breference\b/i.test(base)) {
+        prefix.push('Keep the exact character identity, outfit, colours and proportions from the attached reference sprite.');
+    }
+    const suffix = [];
+    if (safe && !/(?:fully clothed|safe[\s-]for[\s-]work|\bsfw\b|opaque clothing)/i.test(base)) {
+        suffix.push(SAFE_CLOTHING_LINE);
+    }
+    if (facePose) {
+        suffix.push(`Expression and pose: ${ended(facePose)}`);
+    } else {
+        suffix.push(`Expression and pose: clearly ${mood}.`);
+    }
+    if (!editMode && !/(?:head to toe|full[\s-]figure|full body|both feet)/i.test(lowerBase)) {
+        suffix.push('Show the whole standing figure from head to toe with both feet in frame, centred.');
+    }
+    const keyHex = keySpec.match(/#(?:00ff00|ff00ff)/i)?.[0]?.toLowerCase() || '';
+    if (keySpec && !(keyHex ? lowerBase.includes(keyHex) : /chroma[\s-]key/i.test(lowerBase))) {
+        suffix.push(`Isolated against a ${keySpec} with crisp clean silhouette edges, no floor, no cast shadows, no gradients, no scenery and no text.`);
+    }
+    const join = body => [...prefix, ended(body), ...suffix].filter(Boolean).join(' ');
+    let prompt = join(base);
+    let trimmed = false;
+    if (limit && prompt.length > limit) {
+        const bare = join('');
+        const room = Math.max(0, limit - bare.length - 1);
+        prompt = room ? join(base.slice(0, room).trim()) : bare.slice(0, limit).trim();
+        trimmed = true;
+    }
+    return {
+        prompt,
+        fit: { limit: limit || null, appearanceChars: 0, appearanceKeptChars: 0, trimmed, drafted: true },
+    };
 }
 
 /**
