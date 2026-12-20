@@ -2913,7 +2913,7 @@ async function talkAdjudication(root, id, snap, rawText) {
             generate: narrator.generate,
             namespace: `bk-talk-typed:${id}:${snap.state.seq}`,
         });
-        return step.value?.topic ? { topic: step.value.topic } : null;
+        return { topic: step.value?.topic ?? null };
     });
 }
 
@@ -3026,7 +3026,10 @@ function publicExchange(dialogue, writing = false) {
 }
 
 async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
-    const adjudication = isFreeAction ? await talkAdjudication(root, id, snap, body.freeAction.trim()) : null;
+    const rawFree = isFreeAction ? body.freeAction.trim() : '';
+    const rawSay = typeof body.say === 'string' ? body.say.trim() : '';
+    const combinedText = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (body.choiceId ? '' : rawSay));
+    const adjudication = combinedText ? await talkAdjudication(root, id, snap, combinedText) : null;
     const key = streamKey(root, id);
     // With no storyteller to write it, the authored gist is the reply and nobody is shown thinking.
     const canWrite = normaliseStorySettings(snap.state.table?.story).dialogueReplies !== 'quick'

@@ -325,8 +325,9 @@ describe('Boxes & Kitties conversations', () => {
         assert.ok(!named.result.events.some(entry => entry.type === 'roll.resolved'));
         const lost = play(state, game, { freeAction: 'xyzzy plugh' });
         assert.deepEqual(types(lost.result.events), ['dialogue.line', 'dialogue.replied', 'choices.offered']);
-        assert.equal(eventOf(lost.result.events, 'dialogue.line').data.cost, TALK_COSTS['show-wrong']);
-        assert.equal(lost.state.adventure.talk.patience, state.adventure.talk.patience - 1);
+        assert.equal(eventOf(lost.result.events, 'dialogue.line').data.cost, 0);
+        assert.equal(eventOf(lost.result.events, 'dialogue.line').data.topic, 'free');
+        assert.equal(lost.state.adventure.talk.patience, state.adventure.talk.patience);
         assert.match(eventOf(lost.result.events, 'dialogue.replied').data.text, /Martin Crane/);
         const bye = play(state, game, { freeAction: 'Goodbye then' });
         assert.equal(eventOf(bye.result.events, 'dialogue.ended').data.reason, 'left');

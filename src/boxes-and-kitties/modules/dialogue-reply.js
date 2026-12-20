@@ -18,7 +18,7 @@ export const DIALOGUE_REPLY_TIMEOUT_MS = DEFAULT_ATTEMPT_TIMEOUT_MS;
 
 // Game terms a person in the story never says. Ordinary idioms ("I have no patience",
 // "don't lose patience", "roll up your sleeves", "a sense of doom") stay allowed.
-const MECHANICS = /\b(?:dice|die roll|d100|d20|skill check|hit points|health points|resolve points?|percent|per cent|rolled (?:a|an|\d+)|roll (?:of \d+|under|over|failed|succeeded)|odds of \d+|doom (?:clock|track|counter|points?|\+\d+|\d+)|objective (?:clock|track|counter|points?|\+\d+|\d+)|patience (?:pip|pips|points?|left|remaining|meter|score)|(?:spend|spent|cost|costs|\d+)\s+patience(?:\s+(?:pip|pips|points?))?)\b/i;
+const MECHANICS = /\b(?:dice|die roll|d100|d20|skill check|hit points|health points|resolve points?|percent|per cent|rolled (?:a|an|well|high|low|badly|\d+)|roll (?:of \d+|under|over|failed|succeeded)|odds of \d+|doom (?:clock|track|counter|points?|\+\d+|\d+)|objective (?:clock|track|counter|points?|\+\d+|\d+)|patience (?:pip|pips|points?|left|remaining|meter|score)|(?:spend|spent|cost|costs|\d+)\s+patience(?:\s+(?:pip|pips|points?))?)\b/i;
 const TAG = /^\s*@\w+(?:\s+[\w-]+)?(?:\s*\([^)]*\))?\s*:\s*/;
 const TAG_EXPR = /^\s*@\w+(?:\s+[\w-]+)?\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:/i;
 const LEAD_EXPR = /^\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:?\s*/i;

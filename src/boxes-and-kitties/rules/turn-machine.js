@@ -472,7 +472,8 @@ function checkFreeActionShape(body, hasChoiceId, hasFreeAction) {
 function chooseInTalk(state, game, body) {
     const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
     const hasFreeAction = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0;
-    checkFreeActionShape(body, hasChoiceId, hasFreeAction);
+    const hasSay = typeof body.say === 'string' && body.say.trim().length > 0;
+    if (!hasSay || hasChoiceId || hasFreeAction) checkFreeActionShape(body, hasChoiceId, hasFreeAction);
     requireActive(state);
     requireSeq(state, body);
     requirePhase(state, 'awaiting-choice');

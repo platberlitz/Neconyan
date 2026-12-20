@@ -666,21 +666,33 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
     };
 }
 
-/** A typed line that matched nothing: a stock line, one patience, no roll. */
-function muddle(state, game, typed) {
+/** A typed line or spoken remark that matched no preset card: zero patience cost, keeps player text verbatim and asks the NPC to respond in character. */
+function freeTalkExchange(state, game, typed) {
     const talk = state.adventure.talk;
-    const text = pick(MUDDLES, state, npcName(game.world, talk.npc));
+    const person = npcName(game.world, talk.npc);
+    const line = String(typed ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
+    const fallback = `${person} listens carefully and answers you in character.`;
     const events = [
-        event('dialogue.line', state.turn, { topic: 'muddle', kind: 'muddle', label: '', cost: MUDDLE_COST, opens: [], closes: [], once: false, typed: String(typed).slice(0, FREE_ACTION_MAX_CHARS) }),
-        event('dialogue.replied', state.turn, { topic: 'muddle', text, source: 'gist', exchange: talk.exchange + 1 }),
+        event('dialogue.line', state.turn, { topic: 'free', kind: 'free', label: '', cost: 0, opens: [], closes: [], once: false, typed: line }),
+        event('dialogue.replied', state.turn, { topic: 'free', text: fallback, source: 'gist', exchange: talk.exchange + 1 }),
     ];
     const closed = closeOrOffer(events, applyPreview(state, events, game.at), game);
+    const npcRecord = (game.world?.sealed?.cast ?? []).find(entry => entry?.id === talk.npc) || null;
+    const replyCtx = {
+        name: person,
+        role: npcRecord?.role ?? '',
+        place: state.scene?.title ?? state.scene?.summary ?? '',
+        line,
+        disposition: talk.disposition ?? 0,
+        gist: `Respond naturally in character to what the player just said ("${line}"), without revealing hidden secrets or changing puzzle state.`,
+        outcome: null,
+    };
     return {
         duplicate: false,
         events,
         ruling: null,
         after: closed.after,
-        dialogue: { npc: talk.npc, topic: 'muddle', kind: 'muddle', cost: MUDDLE_COST, outcome: null, reply: { text, source: 'gist' }, ended: closed.ended },
+        dialogue: { npc: talk.npc, topic: 'free', kind: 'free', cost: 0, outcome: null, reply: { text: fallback, source: 'gist' }, ended: closed.ended, replyCtx },
     };
 }
 
@@ -694,20 +706,29 @@ export function typedTopics(state, world) {
 
 /**
  * The line a typed action means: the topic id the Adjudicator named when it
- * is one of the lines available, else the best keyword match. The wording
- * never decides an outcome: only the matched id does.
+ * is one of the lines available; if the Adjudicator explicitly chose no card
+ * ({ topic: null }), never hijack the player's line with a keyword guess.
+ * Offline fallback requires a strong match (exact label or >= 2 matching keys).
  */
 export function matchTypedTopic(state, world, rawText, adjudication = null) {
     const topics = typedTopics(state, world);
-    const named = typeof adjudication?.topic === 'string' ? topics.find(topic => topic.id === adjudication.topic) : null;
-    if (named) return named;
+    if (adjudication && Object.prototype.hasOwnProperty.call(adjudication, 'topic')) {
+        if (adjudication.topic === null) return null;
+        return typeof adjudication.topic === 'string'
+            ? (topics.find(topic => topic.id === adjudication.topic) ?? null)
+            : null;
+    }
+    const trimmed = String(rawText ?? '').trim().toLowerCase();
+    const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
+    if (exact) return exact;
     const said = new Set(words(rawText));
     let best = null;
     let score = 0;
     for (const topic of topics) {
         const keys = new Set([...list(topic.keys), ...keysOf(topic.label)].map(entry => String(entry).toLowerCase()));
         const hits = [...keys].filter(entry => said.has(entry)).length;
-        if (hits > score) {
+        const needed = topic.kind === 'leave' ? 1 : 2;
+        if (hits >= needed && hits > score) {
             best = topic;
             score = hits;
         }
@@ -725,17 +746,19 @@ export function typedItem(state, rawText) {
 }
 
 /**
- * A choice made while talking: a line card, Leave, or a typed line. The
- * caller has already checked the payload; `actOnItem` comes from the items
- * rules, so a typed Show or Give runs through the same trigger table.
+ * A choice made while talking: a line card, Leave, a typed action, speech alone,
+ * or both combined. `actOnItem` handles explicit Show/Give triggers.
  */
 export function talkChoose(state, game, body, { actOnItem }) {
     const talk = state.adventure.talk;
     const rawFree = typeof body.freeAction === 'string' ? body.freeAction.trim() : '';
-    if (rawFree) {
-        const topic = matchTypedTopic(state, game.world, rawFree, game.freeActionAdjudication ?? null);
-        if (topic) return talkExchange(state, game, topic, { typed: rawFree });
-        const named = typedItem(state, rawFree);
+    const rawSay = typeof body.say === 'string' ? body.say.trim() : '';
+    const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
+    const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!hasChoiceId ? rawSay : ''));
+    if (combined) {
+        const topic = matchTypedTopic(state, game.world, combined, game.freeActionAdjudication ?? null);
+        if (topic) return talkExchange(state, game, topic, { typed: combined });
+        const named = rawFree ? typedItem(state, rawFree) : null;
         if (named) {
             const acted = actOnItem(state, game, { requestId: null, verb: named.verb, itemKey: named.itemKey, npc: talk.npc });
             return {
@@ -746,7 +769,7 @@ export function talkChoose(state, game, body, { actOnItem }) {
                 dialogue: { npc: talk.npc, topic: named.verb, kind: named.verb, cost: null, outcome: null, reply: null, ended: null, item: acted.outcome },
             };
         }
-        return muddle(state, game, rawFree);
+        return freeTalkExchange(state, game, combined);
     }
     const card = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId && entry.source === 'dialogue');
     if (!card) throw new PlayError(400, 'unknown_choice', 'That line is not on offer.');
