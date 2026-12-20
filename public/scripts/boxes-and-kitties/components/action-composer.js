@@ -35,7 +35,7 @@ export function actSpeakPill({ onclick, disabled = false, showSpeech = true } = 
     });
 }
 
-function freeActionField({ value, multiline = false, disabled = false, onSubmit, onCancel, onDraft }) {
+function freeActionField({ value, multiline = false, disabled = false, submitLabel = 'Act now', onSubmit, onCancel, onDraft }) {
     const inputAttrs = {
         id: 'bk-free-action-input',
         class: multiline ? 'bk-free-action-input bk-free-action-textarea' : 'bk-free-action-input',
@@ -55,9 +55,9 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
 
     const count = h('span', { class: 'bk-free-action-count', 'aria-live': 'polite' });
     const reason = h('p', { id: 'bk-free-action-reason', class: 'bk-free-action-reason', role: 'alert' });
-    const submit = button('Act now', {
+    const submit = button(submitLabel, {
         variant: 'primary',
-        iconName: 'fa-dice-d20',
+        iconName: submitLabel === 'Send' ? 'fa-paper-plane' : 'fa-dice-d20',
         className: 'bk-free-action-submit',
         disabled,
         onclick: () => attempt(),
@@ -90,6 +90,7 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
 
     input.addEventListener('input', sync);
     input.addEventListener('keydown', event => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter' && (!multiline || event.ctrlKey || event.metaKey)) {
             event.preventDefault();
             event.stopPropagation();
@@ -108,7 +109,7 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
     return { input, parts: multiline ? [row, help, reason, actions] : [row, actions, reason] };
 }
 
-function createActionComposer({ root, speech, onSubmit, onChange }) {
+function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () => false, onSendSpeech = null }) {
     let draft = '';
     let open = false;
     let busy = false;
@@ -135,36 +136,95 @@ function createActionComposer({ root, speech, onSubmit, onChange }) {
     function openSheet(initialTab = 'action', { disabled = false } = {}) {
         closeSheet({ refocus: false });
         const allowSpeech = !speechHidden();
+        const directTalk = Boolean(isTalk() && typeof onSendSpeech === 'function');
         let activeTab = ((initialTab === 'say' || initialTab === 'speak') && allowSpeech) ? 'say' : 'action';
+
+        const submitNote = h('p', { class: 'bk-say-reason', role: 'alert', hidden: true });
+        let sheetSending = false;
+        const finishTalkSubmit = async (run, { input, buttonEl } = {}) => {
+            if (sheetSending) return;
+            sheetSending = true;
+            submitNote.hidden = true;
+            submitNote.textContent = '';
+            if (buttonEl) buttonEl.disabled = true;
+            if (input) input.disabled = true;
+            try {
+                const ok = await run();
+                if (ok) {
+                    closeSheet({ refocus: false });
+                    return;
+                }
+                submitNote.textContent = 'Could not send right now. Your text is still here, so please try again.';
+                submitNote.hidden = false;
+            } catch {
+                submitNote.textContent = 'Could not send right now. Your text is still here, so please try again.';
+                submitNote.hidden = false;
+            } finally {
+                sheetSending = false;
+                if (dialog === sheet) {
+                    if (input) input.disabled = false;
+                    if (buttonEl) buttonEl.disabled = false;
+                    input?.focus();
+                }
+            }
+        };
 
         const actionField = freeActionField({
             value: draft,
             multiline: true,
             disabled: disabled || busy,
+            submitLabel: isTalk() ? 'Send' : 'Act now',
             onDraft: text => { draft = text; },
             onSubmit: text => {
+                if (sayField) speech?.holdDraft?.(sayField.input.value);
+                if (directTalk) {
+                    const sendBtn = actionPanel.querySelector('.bk-free-action-submit');
+                    void finishTalkSubmit(() => onSubmit?.(text), { input: actionField.input, buttonEl: sendBtn });
+                    return;
+                }
                 closeSheet({ refocus: false });
                 onSubmit?.(text);
             },
             onCancel: () => closeSheet(),
         });
 
+        const heldNote = allowSpeech ? h('p', { class: 'bk-quiet bk-say-held', role: 'status', hidden: true }) : null;
+        const syncHeldNote = () => {
+            if (!heldNote) return;
+            const held = String(speech?.getDraft?.() || '').trim();
+            heldNote.hidden = !held;
+            heldNote.textContent = held ? `Also saying: \u2018${held}\u2019` : '';
+        };
+
         const sayField = allowSpeech ? speechField({
             value: speech?.getDraft?.() || '',
+            directSend: directTalk,
+            disabled: disabled || busy,
+            onState: (_checked, text) => {
+                speech?.holdDraft?.(text);
+                syncHeldNote();
+            },
             onDone: value => {
+                if (directTalk) {
+                    speech?.holdDraft?.(value);
+                    const sendBtn = sayPanel?.querySelector('.bk-say-send');
+                    void finishTalkSubmit(() => onSendSpeech(value), { input: sayField.input, buttonEl: sendBtn });
+                    return;
+                }
                 closeSheet({ refocus: false });
                 speech?.setDraft?.(value);
                 root?.querySelector(value ? '.bk-say-edit' : '.bk-act-speak-pill')?.focus();
             },
             onCancel: () => closeSheet(),
         }) : null;
+        syncHeldNote();
 
         const actionPanel = h('div', {
             id: 'bk-action-panel-write',
             class: 'bk-action-panel',
             role: 'tabpanel',
             'aria-labelledby': 'bk-action-tab-write',
-        }, actionField.parts);
+        }, [heldNote, ...actionField.parts].filter(Boolean));
 
         const sayPanel = sayField ? h('div', {
             id: 'bk-action-panel-say',
@@ -200,6 +260,10 @@ function createActionComposer({ root, speech, onSubmit, onChange }) {
             : null;
 
         function setTab(tab, { focus = true } = {}) {
+            if (sayField) {
+                speech?.holdDraft?.(sayField.input.value);
+                syncHeldNote();
+            }
             activeTab = (tab === 'say' && allowSpeech) ? 'say' : 'action';
             if (writeTab && sayTab) {
                 writeTab.setAttribute('aria-selected', activeTab === 'action' ? 'true' : 'false');
@@ -227,6 +291,7 @@ function createActionComposer({ root, speech, onSubmit, onChange }) {
             h('div', { class: 'popup-body bk-action-sheet-body' }, [
                 head,
                 tabs,
+                submitNote,
                 actionPanel,
                 sayPanel,
             ].filter(Boolean)),
@@ -260,6 +325,7 @@ function createActionComposer({ root, speech, onSubmit, onChange }) {
             value: draft,
             multiline: false,
             disabled,
+            submitLabel: isTalk() ? 'Send' : 'Act now',
             onDraft: text => { draft = text; },
             onSubmit: text => onSubmit?.(text),
             onCancel: always ? null : () => {
@@ -320,7 +386,7 @@ function createActionComposer({ root, speech, onSubmit, onChange }) {
     };
 }
 
-export function createTableComposer({ root, api, getView, onSubmitFreeAction, onChange }) {
+export function createTableComposer({ root, api, getView, onSubmitFreeAction, onChange, isTalk = () => false, onSendSpeech = null }) {
     let composer = null;
     let checksOn = null;
     // A Decision nudge never stops the line.
@@ -336,11 +402,15 @@ export function createTableComposer({ root, api, getView, onSubmitFreeAction, on
         root,
         onChange,
         check: checkSpeech,
+        isTalk,
+        onSendSpeech,
         onOpenPhoneSheet: () => composer?.openPhoneSheet('say'),
     });
     composer = createActionComposer({
         root,
         speech,
+        isTalk,
+        onSendSpeech,
         onSubmit: onSubmitFreeAction,
         onChange,
     });
@@ -353,8 +423,9 @@ export function createTableComposer({ root, api, getView, onSubmitFreeAction, on
         openSpeech: opts => composer.openSpeech(opts),
         setBusy: flag => composer.setBusy(flag),
         resetChecks() { checksOn = null; },
-        sent() {
-            speech.sent();
+        sent(expected = null) {
+            const expectedSpeech = typeof expected === 'string' ? expected : (expected && typeof expected === 'object' ? expected.speech : null);
+            speech.sent(expectedSpeech);
             composer.sent();
         },
         close() {

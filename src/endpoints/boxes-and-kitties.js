@@ -460,8 +460,9 @@ export const SCHEMAS = Object.freeze({
             const parsed = base(body);
             const hasChoice = typeof parsed.choiceId === 'string' && parsed.choiceId.trim().length > 0;
             const hasFree = typeof parsed.freeAction === 'string' && parsed.freeAction.trim().length > 0;
-            if (hasChoice === hasFree) {
-                throw new RequestError(400, 'bad_choose_payload', 'Send either choiceId or freeAction, not both or neither.');
+            const hasSay = typeof parsed.say === 'string' && parsed.say.trim().length > 0;
+            if ((hasChoice && hasFree) || (!hasChoice && !hasFree && !hasSay)) {
+                throw new RequestError(400, 'bad_choose_payload', 'Send either choiceId or freeAction, or say something while talking.');
             }
             return parsed;
         };

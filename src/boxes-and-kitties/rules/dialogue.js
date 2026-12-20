@@ -716,16 +716,36 @@ export function matchTypedTopic(state, world, rawText, adjudication = null) {
     const trimmed = String(rawText ?? '').trim().toLowerCase();
     const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
     if (exact) return exact;
-    const said = new Set(words(rawText));
+    const rawWords = words(rawText);
+    const said = new Set(rawWords);
+    const normalised = rawWords.join(' ');
+    const hasLabelPhrase = label => {
+        const parts = words(label);
+        if (parts.length < 3) return false;
+        for (let i = 0; i <= parts.length - 3; i += 1) {
+            const phrase = parts.slice(i, i + 3).join(' ');
+            if (normalised.includes(phrase)) return true;
+        }
+        return false;
+    };
     let best = null;
     let score = 0;
     for (const topic of topics) {
-        const keys = new Set([...list(topic.keys), ...keysOf(topic.label)].map(entry => String(entry).toLowerCase()));
-        const hits = [...keys].filter(entry => said.has(entry)).length;
-        const needed = topic.kind === 'leave' ? 1 : 2;
-        if (hits >= needed && hits > score) {
+        if (topic.kind === 'leave') {
+            if (rawWords.length <= 4 && list(topic.keys).some(entry => said.has(String(entry).toLowerCase()))) {
+                return topic;
+            }
+            continue;
+        }
+        const meaningful = new Set([...list(topic.keys), ...keysOf(topic.label)]
+            .map(entry => String(entry).toLowerCase())
+            .filter(entry => entry.length >= 4 && !STOP_WORDS.has(entry)));
+        const hits = [...meaningful].filter(entry => said.has(entry)).length;
+        const phraseMatch = hasLabelPhrase(topic.label) ? 3 : 0;
+        const total = Math.max(hits >= 2 ? hits : 0, phraseMatch);
+        if (total > score) {
             best = topic;
-            score = hits;
+            score = total;
         }
     }
     return best;
@@ -779,7 +799,10 @@ export function talkDuplicate(state, body) {
     const talk = state?.adventure?.talk;
     const last = state?.adventure?.lastTalk;
     const choiceId = typeof body?.choiceId === 'string' ? body.choiceId : null;
-    const typed = typeof body?.freeAction === 'string' ? body.freeAction.trim().slice(0, FREE_ACTION_MAX_CHARS) : '';
+    const rawFree = typeof body?.freeAction === 'string' ? body.freeAction.trim() : '';
+    const rawSay = typeof body?.say === 'string' ? body.say.trim() : '';
+    const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!choiceId ? rawSay : ''));
+    const typed = combined.slice(0, FREE_ACTION_MAX_CHARS);
     if (talk) return Boolean((choiceId && talk.lastChoiceId === choiceId) || (typed && talk.lastTyped === typed));
     if (!last || state.phase === 'awaiting-choice') return false;
     return Boolean((choiceId && last.lastChoiceId === choiceId) || (typed && last.lastTyped === typed));

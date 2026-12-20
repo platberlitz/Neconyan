@@ -23,25 +23,32 @@ function leftText(value) {
     return left === 1 ? '1 left' : `${left} left`;
 }
 
-// Enter only closes the field; a plaque tap sends the line.
-export function speechField({ value, onDone, onCancel, onState }) {
+// Outside Talk, Enter stores a spoken draft for the next plaque tap. In Talk, directSend sends it straight to the NPC.
+export function speechField({ value, onDone, onCancel, onState, directSend = false, disabled = false }) {
     const input = h('input', {
         type: 'text',
         id: 'bk-say-input',
         class: 'bk-say-input',
-        enterkeyhint: 'done',
+        enterkeyhint: directSend ? 'send' : 'done',
         autocomplete: 'off',
         spellcheck: 'true',
         'aria-label': 'Your spoken line',
         'aria-describedby': 'bk-say-help bk-say-reason',
         'data-i18n-ignore': 'true',
-        placeholder: 'Words your character says aloud',
+        placeholder: directSend ? 'Speak directly to them...' : 'Words your character says aloud',
     });
     input.value = value || '';
+    input.disabled = disabled;
     const count = h('span', { class: 'bk-say-count', 'aria-live': 'polite' });
     const reason = h('p', { id: 'bk-say-reason', class: 'bk-say-reason', role: 'alert' });
-    const done = button('Done', { variant: 'primary', iconName: 'fa-check', className: 'bk-say-done', onclick: () => finish() });
-    const cancel = onCancel ? button('Cancel', { className: 'bk-say-cancel', dataset: { bkPeer: 'true' }, onclick: () => onCancel() }) : null;
+    const done = button(directSend ? 'Send' : 'Done', {
+        variant: 'primary',
+        iconName: directSend ? 'fa-paper-plane' : 'fa-check',
+        className: directSend ? 'bk-say-done bk-say-send' : 'bk-say-done',
+        disabled,
+        onclick: () => finish(),
+    });
+    const cancel = onCancel ? button('Cancel', { className: 'bk-say-cancel', dataset: { bkPeer: 'true' }, disabled, onclick: () => onCancel() }) : null;
 
     function result() {
         return checkSpeech(input.value);
@@ -49,22 +56,26 @@ export function speechField({ value, onDone, onCancel, onState }) {
 
     function sync() {
         const checked = result();
+        const empty = !String(input.value || '').trim();
         count.textContent = leftText(input.value);
         reason.textContent = checked.ok ? '' : checked.reason;
         reason.hidden = checked.ok;
-        done.disabled = !checked.ok;
+        done.disabled = disabled || !checked.ok || (directSend && empty);
         input.setAttribute('aria-invalid', checked.ok ? 'false' : 'true');
         onState?.(checked, input.value);
     }
 
     function finish() {
+        if (disabled) return;
         const checked = result();
         if (!checked.ok) return;
+        if (directSend && !checked.spoken) return;
         onDone(checked.spoken || '');
     }
 
     input.addEventListener('input', sync);
     input.addEventListener('keydown', event => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter') {
             event.preventDefault();
             event.stopPropagation();
@@ -78,12 +89,12 @@ export function speechField({ value, onDone, onCancel, onState }) {
     sync();
 
     const row = h('div', { class: 'bk-say-row' }, [icon('fa-quote-left'), input, count]);
-    const help = h('p', { id: 'bk-say-help', class: 'bk-quiet bk-say-help', text: SPEECH_HELP });
+    const help = h('p', { id: 'bk-say-help', class: 'bk-quiet bk-say-help', text: directSend ? 'Press Enter or tap Send to speak right away.' : SPEECH_HELP });
     const actions = h('div', { class: 'bk-say-actions', dataset: cancel ? { bkPair: 'true' } : undefined }, [cancel, done].filter(Boolean));
     return { input, result, parts: [row, help, reason, actions] };
 }
 
-export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = null }) {
+export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = null, isTalk = () => false, onSendSpeech = null }) {
     let draft = '';
     let typed = null;
     let open = false;
@@ -156,9 +167,18 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
 
     function openSheet() {
         closeSheet({ refocus: false });
+        const direct = Boolean(isTalk() && typeof onSendSpeech === 'function');
         const field = speechField({
             value: draft,
+            directSend: direct,
             onDone: value => {
+                if (direct) {
+                    draft = value;
+                    typed = value;
+                    closeSheet({ refocus: false });
+                    void onSendSpeech(value);
+                    return;
+                }
                 closeSheet({ refocus: false });
                 setDraft(value);
                 root?.querySelector(value ? '.bk-say-edit' : '.bk-say-pill')?.focus();
@@ -199,12 +219,22 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
         }
     }
 
-    function bar() {
+    function bar({ disabled = false } = {}) {
         const always = barAlways();
+        const direct = Boolean(isTalk() && typeof onSendSpeech === 'function');
         const field = speechField({
             value: typed ?? draft,
+            directSend: direct,
+            disabled,
             onState: (checked, text) => { typed = text; },
             onDone: value => {
+                if (direct) {
+                    open = true;
+                    draft = value;
+                    typed = value;
+                    void onSendSpeech(value);
+                    return;
+                }
                 setDraft(value);
                 if (!always) root?.querySelector(value ? '.bk-say-edit' : '.bk-say-pill')?.focus();
             },
@@ -228,7 +258,8 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
         control({ disabled = false } = {}) {
             barField = null;
             if (mode() === 'hidden') return null;
-            if (barAlways() || (open && !phone())) return bar();
+            const held = String(typed ?? draft ?? '').trim();
+            if (barAlways() || ((open || (isTalk() && Boolean(held))) && !phone())) return bar({ disabled });
             if (draft) return null;
             return speechPill({ disabled, onclick: () => startEditing() });
         },
@@ -252,7 +283,7 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
                 if (!checked.ok) return checked;
                 return { ok: true, spoken: checked.spoken || null };
             }
-            return { ok: true, spoken: draft || null };
+            return { ok: true, spoken: String(typed ?? draft ?? '').trim() || null };
         },
         getDraft() {
             return draft;
@@ -263,7 +294,13 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
         setDraft(value) {
             setDraft(value);
         },
-        sent() {
+        holdDraft(value) {
+            draft = String(value ?? '');
+            typed = draft;
+        },
+        sent(expectedLine = null) {
+            const current = String(typed ?? draft ?? '');
+            if (typeof expectedLine === 'string' && current && current !== expectedLine) return;
             asked += 1;
             nudge = null;
             draft = '';

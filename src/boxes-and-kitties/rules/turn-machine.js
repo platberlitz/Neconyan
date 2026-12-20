@@ -492,7 +492,8 @@ export function choose(state, game, body = {}) {
     const hasFreeAction = rawFree.length > 0;
 
     // A conversation line sent again after it landed (the seq it carried has moved on) changes nothing.
-    if (state.adventure && hasChoiceId !== hasFreeAction && body.seq !== state.seq && talkDuplicate(state, body)) {
+    const hasSay = typeof body.say === 'string' && body.say.trim().length > 0;
+    if (state.adventure && ((hasChoiceId !== hasFreeAction) || (!hasChoiceId && !hasFreeAction && hasSay)) && body.seq !== state.seq && talkDuplicate(state, body)) {
         return { duplicate: true, events: [], ruling: null, after: state, dialogue: null };
     }
     if (state.mode === 'dialogue' && state.adventure?.talk) return chooseInTalk(state, game, body);

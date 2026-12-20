@@ -84,14 +84,23 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
         expect(result.dialogue.replyCtx.line).toBe('I tell it out loud "What do you think of Beau?"');
     });
 
-    test('action alone ("I ask Father, out loud, to tease Beau, what he thinks of him") is never hijacked by a choice card', () => {
+    test('action alone ("I ask Father, out loud, to tease Beau, what he thinks of him") is never hijacked by a choice card, even offline', () => {
         const state = makeTalkState();
-        const game = makeTalkGame({ topic: null });
+        const game = makeTalkGame(null);
         const raw = 'I ask Father, out loud, to tease Beau, what he thinks of him';
-        expect(matchTypedTopic(state, game.world, raw, { topic: null })).toBeNull();
+        expect(matchTypedTopic(state, game.world, raw, null)).toBeNull();
+        expect(matchTypedTopic(state, game.world, 'I wonder if Beau would ever leave this gloomy chapel tonight', null)).toBeNull();
         const result = talkChoose(state, game, { freeAction: raw }, { actOnItem: () => { throw new Error('unexpected item'); } });
         expect(result.dialogue.topic).toBe('free');
         expect(result.dialogue.cost).toBe(0);
         expect(result.dialogue.replyCtx.line).toBe(raw);
+    });
+
+    test('duplicate check catches repeated speech-only Talk retries', async () => {
+        const { talkDuplicate } = await import('../src/boxes-and-kitties/rules/dialogue.js');
+        const state = makeTalkState();
+        state.adventure.talk.lastTyped = 'What do you think of Beau?';
+        expect(talkDuplicate(state, { say: 'What do you think of Beau?' })).toBe(true);
+        expect(talkDuplicate(state, { say: 'Different question?' })).toBe(false);
     });
 });

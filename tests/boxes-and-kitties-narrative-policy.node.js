@@ -96,7 +96,7 @@ test('20 back-and-forths mean 20 full exchanges and at least 40 spoken lines', (
     assert.match(text, /Write about 400 words\./);
     assert.match(text, /at least 20 complete exchanges/);
     assert.match(text, /at least 40 @say lines/);
-    assert.match(text, /End at the next choice\./);
+    assert.match(text, /carrying the settled result through to the next choice\./);
     assert.ok(Object.isFrozen(policy));
 });
 

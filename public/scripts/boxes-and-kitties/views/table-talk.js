@@ -20,6 +20,7 @@ export function createTalk(ctx) {
     let held = null;
     let lost = null;
     let focusKey = '';
+    let suppressNextReplyAnnounce = false;
     let setKey = '';
     let waited;
     const closeKey = last => last?.npc + last?.lines?.length;
@@ -85,6 +86,7 @@ export function createTalk(ctx) {
     async function send(body, words) {
         const state = view().state;
         if (pending || state.phase !== 'awaiting-choice') return null;
+        const prevSaid = said;
         said = words.label;
         pending = words;
         ctx.cue('choose');
@@ -92,6 +94,10 @@ export function createTalk(ctx) {
         const result = await ctx.send({ seq: state.seq, ...body });
         if (result?.ruling?.check) await ctx.roll(result.ruling);
         pending = null;
+        if (!result?.state) {
+            said = prevSaid;
+            suppressNextReplyAnnounce = true;
+        }
         const told = result?.dialogue;
         if (result?.state) ctx.apply(result.state);
         const last = view().state.adventure?.lastTalk;
@@ -127,7 +133,7 @@ export function createTalk(ctx) {
         else if (waited === closeKey(last)) waited = ctx.say(reply);
         return h('div', { class: 'bk-talk', dataset: { bkEnded: last.reason || 'left' } }, [
             head(name, gone && pips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
-            entry && log(last.npc, { ...entry, label: entry.label || said, reply }),
+            entry && log(last.npc, { ...entry, label: entry.label || entry.typed || said, reply }),
             h('p', { class: 'bk-talk-end', role: 'status', text: endedLine(last.reason, name) }),
         ]);
     }
@@ -148,13 +154,14 @@ export function createTalk(ctx) {
         const replyExpr = wait ? '' : (talk.reply?.expression || last?.expression || '');
         const nextFocusKey = `${talk.npc}|${reply}|${replyExpr}`;
         if (focusKey !== nextFocusKey) {
-            if (reply && focusKey) ctx.say(reply);
+            if (reply && focusKey && !pending && !suppressNextReplyAnnounce) ctx.say(reply);
+            if (!pending) suppressNextReplyAnnounce = false;
             focusKey = nextFocusKey;
             ctx.focus(beatsForLines([{ tag: 'say', speaker: talk.npc, ...(replyExpr ? { expression: replyExpr } : {}), text: reply || name }], '', view())[0] || null);
         }
         const node = h('div', { class: 'bk-talk', dataset: { bkPending: String(locked) } }, [
             head(name, pips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),
-            last && log(talk.npc, { ...last, label: last.label || said, reply }),
+            last && log(talk.npc, { ...last, label: last.label || last.typed || said, reply }),
             wait && h('p', { class: 'bk-talk-wait', role: 'status' }, [
                 h('strong', { 'data-i18n-ignore': 'true', text: name }),
                 h('span', { text: 'Thinking' }),
@@ -181,12 +188,36 @@ export function createTalk(ctx) {
         return node;
     }
 
+    async function typed(text) {
+        const cleaned = String(text ?? '').trim();
+        if (!cleaned) return false;
+        const composer = ctx.composer?.();
+        const taken = typeof composer?.takeSpeech === 'function' ? composer.takeSpeech() : { ok: true, spoken: null };
+        if (!taken.ok) {
+            ctx.say(taken.reason);
+            return false;
+        }
+        const body = { freeAction: cleaned };
+        if (taken.spoken) body.say = taken.spoken;
+        const label = taken.spoken ? `${cleaned} "${taken.spoken}"` : cleaned;
+        const result = await send(body, { kind: 'typed', label });
+        if (result?.state) composer?.sent(taken.spoken ? { speech: taken.spoken } : null);
+        return Boolean(result?.state);
+    }
+
+    async function speak(line) {
+        const cleaned = String(line ?? '').trim();
+        if (!cleaned) return false;
+        const composer = ctx.composer?.();
+        const result = await send({ say: cleaned }, { kind: 'typed', label: cleaned });
+        if (result?.state) composer?.sent({ speech: cleaned });
+        return Boolean(result?.state);
+    }
+
     return {
         row,
         render,
-        typed: text => send({ freeAction: text }, { kind: 'typed', label: text }).then(result => {
-            if (result) ctx.composer()?.sent();
-            return Boolean(result);
-        }),
+        typed,
+        speak,
     };
 }

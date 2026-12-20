@@ -417,21 +417,30 @@ export function createCastPicker({
         moreBtn.disabled = loading || busy;
     }
 
-    async function mutate(body) {
-        if (busy) return;
+    let mutationTail = Promise.resolve();
+    let pendingMutations = 0;
+
+    function mutate(body) {
+        pendingMutations += 1;
         busy = true;
         setFeedback('');
         renderHeader();
-        try {
-            const id = await ensureSelection();
-            const updated = await api.updateCastSelection(id, body);
-            applyServerSelection(updated);
-        } catch (error) {
-            setFeedback(error?.message || 'Could not update your character selection.');
-        } finally {
-            busy = false;
-            renderRows();
-        }
+        const run = async () => {
+            try {
+                const id = await ensureSelection();
+                const updated = await api.updateCastSelection(id, body);
+                applyServerSelection(updated);
+            } catch (error) {
+                setFeedback(error?.message || 'Could not update your character selection.');
+            } finally {
+                pendingMutations = Math.max(0, pendingMutations - 1);
+                busy = pendingMutations > 0;
+                if (!busy) renderRows();
+                else renderHeader();
+            }
+        };
+        mutationTail = mutationTail.then(run, run);
+        return mutationTail;
     }
 
     async function toggleItem(item, checked) {
