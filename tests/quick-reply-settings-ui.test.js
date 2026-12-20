@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from '@jest/globals';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 await jest.unstable_mockModule('../public/script.js', () => ({
     getRequestHeaders: jest.fn(() => ({})),
@@ -193,6 +193,125 @@ describe('Quick Reply builder set guards', () => {
         } finally {
             QuickReplySet.list.splice(QuickReplySet.list.indexOf(qrs), 1);
             delete global.toastr;
+        }
+    });
+});
+
+describe('Quick Reply set rename', () => {
+    function createOptionsCollection(items) {
+        return {
+            length: items.length,
+            [Symbol.iterator]: () => items[Symbol.iterator](),
+        };
+    }
+
+    beforeEach(() => {
+        Popup.show.input.mockReset();
+    });
+
+    test('updates dropdown option when old name contains quotes, backslashes, or selector characters', async () => {
+        const oldName = 'Quote "and" \\ [bracket]';
+        const newName = 'Renamed "set" \\ [ok]';
+        const currentQrSet = { name: oldName, save: jest.fn(async () => {}) };
+        QuickReplySet.list.push(currentQrSet);
+        Popup.show.input.mockResolvedValue(newName);
+
+        const settings = {
+            config: { setList: [createLink(oldName), createLink('Global Other')] },
+            chatConfig: { setList: [createLink(oldName), createLink('Chat Other')] },
+            charConfig: { setList: [createLink(oldName), createLink('Character Other')] },
+            save: jest.fn(),
+        };
+
+        const optionItems = [
+            { value: oldName, textContent: oldName },
+            { value: 'Other Set', textContent: 'Other Set' },
+        ];
+        const currentSet = {
+            options: createOptionsCollection(optionItems),
+            value: oldName,
+            querySelector: jest.fn(() => {
+                throw new SyntaxError('Unescaped selector should not be called');
+            }),
+        };
+
+        const ui = new SettingsUi(settings);
+        ui.currentQrSet = currentQrSet;
+        ui.currentSet = currentSet;
+        ui.onQrSetChange = jest.fn();
+        ui.prepareGlobalSetList = jest.fn();
+        ui.prepareChatSetList = jest.fn();
+        ui.prepareCharacterSetList = jest.fn();
+
+        const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+        try {
+            await expect(ui.renameQrSet()).resolves.toBeUndefined();
+
+            expect(currentSet.querySelector).not.toHaveBeenCalled();
+            expect(optionItems[0]).toEqual({ value: newName, textContent: newName });
+            expect(optionItems[1]).toEqual({ value: 'Other Set', textContent: 'Other Set' });
+            expect(currentSet.value).toBe(newName);
+            expect(currentQrSet.name).toBe(newName);
+            expect(currentQrSet.save).toHaveBeenCalledTimes(1);
+            expect(settings.save).toHaveBeenCalledTimes(1);
+            expect(settings.config.setList).toEqual([createLink(newName), createLink('Global Other')]);
+            expect(settings.chatConfig.setList).toEqual([createLink(newName), createLink('Chat Other')]);
+            expect(settings.charConfig.setList).toEqual([createLink(newName), createLink('Character Other')]);
+            expect(ui.onQrSetChange).toHaveBeenCalledTimes(1);
+            expect(ui.prepareGlobalSetList).toHaveBeenCalledTimes(1);
+            expect(ui.prepareChatSetList).toHaveBeenCalledTimes(1);
+            expect(ui.prepareCharacterSetList).toHaveBeenCalledTimes(1);
+        } finally {
+            infoSpy.mockRestore();
+            QuickReplySet.list.splice(QuickReplySet.list.indexOf(currentQrSet), 1);
+        }
+    });
+
+    test('completes rename and list refreshes when matching option is absent', async () => {
+        const oldName = 'Quote "and" \\ [bracket]';
+        const newName = 'Renamed "set" \\ [ok]';
+        const currentQrSet = { name: oldName, save: jest.fn(async () => {}) };
+        QuickReplySet.list.push(currentQrSet);
+        Popup.show.input.mockResolvedValue(newName);
+
+        const settings = {
+            config: { setList: [createLink(oldName)] },
+            chatConfig: { setList: [] },
+            charConfig: { setList: [] },
+            save: jest.fn(),
+        };
+
+        const optionItems = [{ value: 'Other Set', textContent: 'Other Set' }];
+        const currentSet = {
+            options: createOptionsCollection(optionItems),
+            value: oldName,
+            querySelector: jest.fn(() => {
+                throw new SyntaxError('Unescaped selector should not be called');
+            }),
+        };
+
+        const ui = new SettingsUi(settings);
+        ui.currentQrSet = currentQrSet;
+        ui.currentSet = currentSet;
+        ui.onQrSetChange = jest.fn();
+        ui.prepareGlobalSetList = jest.fn();
+        ui.prepareChatSetList = jest.fn();
+        ui.prepareCharacterSetList = jest.fn();
+
+        const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+        try {
+            await expect(ui.renameQrSet()).resolves.toBeUndefined();
+
+            expect(currentSet.querySelector).not.toHaveBeenCalled();
+            expect(optionItems[0]).toEqual({ value: 'Other Set', textContent: 'Other Set' });
+            expect(currentSet.value).toBe(newName);
+            expect(ui.onQrSetChange).toHaveBeenCalledTimes(1);
+            expect(ui.prepareGlobalSetList).toHaveBeenCalledTimes(1);
+            expect(ui.prepareChatSetList).toHaveBeenCalledTimes(1);
+            expect(ui.prepareCharacterSetList).toHaveBeenCalledTimes(1);
+        } finally {
+            infoSpy.mockRestore();
+            QuickReplySet.list.splice(QuickReplySet.list.indexOf(currentQrSet), 1);
         }
     });
 });

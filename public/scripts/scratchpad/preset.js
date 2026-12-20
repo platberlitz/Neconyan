@@ -96,12 +96,13 @@ function sourceLabel(source, labels) {
 function chatSamplers() {
     let supported = null;
     try {
-        supported = getChatCompletionSamplerCapabilitiesForSettings(oai_settings)?.supportedParameters;
+        supported = getChatCompletionSamplerCapabilitiesForSettings(oai_settings)?.supportedParameters ?? null;
     } catch {
         supported = null;
     }
-    const keys = Array.isArray(supported) && supported.length ? supported : CHAT_SAMPLERS.map(([key]) => key);
-    return CHAT_SAMPLERS.filter(([key]) => keys.includes(key)).map(([key, label, setting]) => ({
+    const allowed = supported instanceof Set ? supported : (Array.isArray(supported) ? new Set(supported) : null);
+    const list = allowed ? CHAT_SAMPLERS.filter(([key]) => allowed.has(key)) : CHAT_SAMPLERS;
+    return list.map(([key, label, setting]) => ({
         key,
         label,
         value: oai_settings?.[setting] ?? '',

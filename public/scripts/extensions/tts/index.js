@@ -1023,10 +1023,16 @@ async function processTtsQueue() {
             }
 
             const voice = await ttsProvider.getVoice(voiceMapEntry);
-            const voiceId = voice.voice_id;
+            const voiceId = voice?.voice_id;
             if (voiceId == null) {
-                toastr.error(t`The voice chosen for ${char} could not be found. Check the text to speech settings.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
-                throw formatLocaleSlots(uiText('Unable to attain voiceId for ${0}'), char);
+                const message = t`The voice chosen for ${char} could not be found. Check the text to speech settings.`;
+                if (settleTtsQueueFailure(currentTtsJob, message)) {
+                    toastr.error(message)?.find?.('.toast-message').attr('data-i18n-ignore', '');
+                }
+                console.error(`Unable to attain voiceId for ${char}`);
+                currentTtsJob = null;
+                scheduleTtsQueueWakeup();
+                return;
             }
 
             // Pass the full voiceMapKey (e.g., "User ("Quotes")") as well with character name

@@ -1031,6 +1031,98 @@ describe('TTS Conversation integration', () => {
         expect(context.isTtsConnectionError(error)).toBe(expected);
     });
 
+    test('missing voice shows one toast with data-i18n-ignore, schedules wakeup, and lets other speakers play', async () => {
+        const { context, drain, spoken } = narrationQueue(async () => {});
+        const toastHandles = [];
+        context.voiceMap = { Mona: 'mona-voice', Vera: 'vera-voice', Rin: 'rin-voice' };
+        context.ttsProvider.getVoice = jest.fn(async name => {
+            if (name === 'mona-voice') return { voice_id: null };
+            if (name === 'vera-voice') return undefined;
+            return { voice_id: 'rin-voice' };
+        });
+        context.toastr.error = jest.fn(() => {
+            const attr = jest.fn();
+            const find = jest.fn(() => ({ attr }));
+            toastHandles.push({ find, attr });
+            return { find };
+        });
+
+        context.processAndQueueTtsMessage({ name: 'Mona', mes: 'One | Two\nThree' }, 4);
+        context.processAndQueueTtsMessage({ name: 'Vera', mes: 'Missing object' }, 5);
+        context.processAndQueueTtsMessage({ name: 'Rin', mes: 'Still speaks' }, 6);
+
+        // First pass splits Mona's unsegmented message into queued segment jobs.
+        await context.processTtsQueue();
+
+        // Isolate the first segmented missing-voice pass to verify wakeup & cleanup directly.
+        context.scheduleTtsQueueWakeup.mockClear();
+        await context.processTtsQueue();
+        expect(context.scheduleTtsQueueWakeup).toHaveBeenCalledTimes(1);
+        expect(context.currentTtsJob).toBeNull();
+
+        await drain();
+
+        expect(context.toastr.error.mock.calls).toEqual([
+            ['The voice chosen for Mona could not be found. Check the text to speech settings.'],
+            ['The voice chosen for Vera could not be found. Check the text to speech settings.'],
+        ]);
+        expect(toastHandles).toHaveLength(2);
+        for (const handle of toastHandles) {
+            expect(handle.find).toHaveBeenCalledWith('.toast-message');
+            expect(handle.attr).toHaveBeenCalledWith('data-i18n-ignore', '');
+        }
+        expect(context.console.error).toHaveBeenCalledWith('Unable to attain voiceId for Mona');
+        expect(context.console.error).toHaveBeenCalledWith('Unable to attain voiceId for Vera');
+        expect(context.console.warn).toHaveBeenCalledWith(
+            'Text to speech failed again:',
+            'The voice chosen for Mona could not be found. Check the text to speech settings.',
+        );
+        expect(context.currentTtsJob).toBeNull();
+        expect(context.ttsJobQueue).toEqual([]);
+        expect(spoken()).toEqual(['Still speaks']);
+    });
+
+    test('playFullConversation deduplicates missing-voice notice across the conversation batch', async () => {
+        const { context, drain, spoken } = narrationQueue(async () => {});
+        context.voiceMap = { Mona: 'mona-voice', Rin: 'rin-voice' };
+        context.ttsProvider.getVoice = jest.fn(async name => (name === 'mona-voice' ? { voice_id: null } : { voice_id: 'rin-voice' }));
+        context.getContext = () => ({
+            chat: [
+                { name: 'Mona', mes: 'First' },
+                { name: 'Mona', mes: 'Second' },
+                { name: 'Rin', mes: 'Third' },
+            ],
+        });
+
+        context.playFullConversation();
+        await drain();
+
+        expect(context.toastr.error.mock.calls).toEqual([
+            ['The voice chosen for Mona could not be found. Check the text to speech settings.'],
+        ]);
+        expect(context.console.warn).toHaveBeenCalledWith(
+            'Text to speech failed again:',
+            'The voice chosen for Mona could not be found. Check the text to speech settings.',
+        );
+        expect(spoken()).toEqual(['Third']);
+    });
+
+    test('fresh manual or automatic request gets a new batch and reports missing voice once again', async () => {
+        const { context, drain } = narrationQueue(async () => {});
+        context.ttsProvider.getVoice = jest.fn(async () => ({ voice_id: null }));
+
+        context.processAndQueueTtsMessage({ name: 'Mona', mes: 'One | Two' }, 1, { manual: false });
+        await drain();
+
+        context.processAndQueueTtsMessage({ name: 'Mona', mes: 'Three' }, 2, { manual: true });
+        await drain();
+
+        expect(context.toastr.error.mock.calls).toEqual([
+            ['The voice chosen for Mona could not be found. Check the text to speech settings.'],
+            ['The voice chosen for Mona could not be found. Check the text to speech settings.'],
+        ]);
+    });
+
     test('capability registration happens at activation start, before shell/provider work finishes', () => {
         const initStart = ttsSource.indexOf('export function init()');
         const registerCallIndex = ttsSource.indexOf('registerTtsCapability();', initStart);

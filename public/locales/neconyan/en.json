@@ -29218,7 +29218,6 @@
   "No audio files selected for voice cloning.": "No audio files selected for voice cloning.",
   "TTS provider ${0} did not load.": "TTS provider ${0} did not load.",
   "${0} not in voicemap. Configure character in extension settings voice map": "${0} not in voicemap. Configure character in extension settings voice map",
-  "Unable to attain voiceId for ${0}": "Unable to attain voiceId for ${0}",
   "No TTS provider is selected.": "No TTS provider is selected.",
   "TTS provider ${0} is unavailable.": "TTS provider ${0} is unavailable.",
   "TTS provider ${0} did not initialize.": "TTS provider ${0} did not initialize.",
