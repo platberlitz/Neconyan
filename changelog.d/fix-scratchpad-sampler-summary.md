@@ -1,1 +1,0 @@
-**Scratchpad** preset checks and read-only preset summaries now list only the Chat Completion samplers supported by the selected connection and model, instead of falling back to every sampler, and omit samplers when a model supports none.

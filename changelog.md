@@ -134,6 +134,11 @@
 - Each group member's **Connection** in the cast details now picks a saved Chat Completion or Text Completion connection profile instead of a typed model, so that member's replies go through the profile's API, model and key while the prompt still follows the chat; **Use the chat's connection** is the default, older typed models keep working as **Typed model**, and a deleted or mismatched profile stops that member's turn with a clear error instead of quietly using the chat's connection.
 - In group chats, every member who is in the scene brings their **Character's Note**, character lorebooks and their own **Character Author's Note** to each reply, not only the member speaking, while members who are away or muted are left out, and **Dialogue Colors** starts each member in their own card's colour, with **Refresh member colours** to copy them again.
 - **Quick Image Gen** now accepts a custom **Nanobanana** model name for a reverse proxy, offers **Tsubaki 3.5** and **Tsubaki 3.5 Flash** on **PixAI**, edits each **PixAI LoRAs** entry in its own row, and lets you redraw, repaint, extend or apply a **Toolbox** edit to a **PixAI** image.
+- In bundled frontend builds, **Storybook** chat style name decorations (`~ Name ~`) and other CSS text decorations now keep their spaces next to punctuation instead of collapsing them.
+- Renaming a **Quick Reply** set whose name contains quotation marks or backslashes now updates the set dropdowns immediately instead of leaving them stale until reload.
+- **Scratchpad** preset checks and read-only preset summaries now list only the Chat Completion samplers supported by the selected connection and model, instead of falling back to every sampler, and omit samplers when a model supports none.
+- With **Termeownal UI** on, headings in **Manage extensions** and **Planning canvases** in **Notebooks** now use your chosen heading font and bold Vietnamese letters.
+- **Text to Speech** now shows one error notice when a character's chosen voice cannot be found, instead of stacking a second technical **Unable to attain voiceId** pop-up on top of it or repeating the notice for every part of the same message.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -294,6 +299,11 @@
 - PR #1276 (2026-12-19) `feat(group-chats): bring every present member's notes, lorebooks and colours`
 - PR #1277 (2026-12-19) `feat(groups): pick a saved connection profile for each group member`
 - PR #1278 (2026-12-20) `feat(quick-image-gen): add PixAI editing and model controls`
+- PR #1279 (2026-12-20) `fix(scratchpad): filter Chat Completion samplers using supported Set`
+- PR #1280 (2026-12-20) `fix(quick-reply): avoid selector errors when renaming sets with quotes`
+- PR #1281 (2026-12-20) `fix(tts): show one error notice when a character's voice is missing`
+- PR #1282 (2026-12-20) `fix(build): preserve spaces inside CSS quoted strings when minifying`
+- PR #1283 (2026-12-20) `fix(css): use --sb-font-display on Extensions and Notes canvas headings`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
