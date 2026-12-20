@@ -31,6 +31,7 @@ import { activeEdge, activeWard } from './adventure.js';
 import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
 import { startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
 import { actOnItem } from './items.js';
+import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
 import {
     battleContinues,
@@ -513,6 +514,7 @@ export function choose(state, game, body = {}) {
     requireActive(state);
     requireSeq(state, body);
     requirePhase(state, 'awaiting-choice');
+    requireRoom(state);
 
     const prevHeat = state.clocks?.extra?.calloutHeat ?? 0;
     const prevClean = state.clocks?.extra?.calloutCleanTurns ?? 0;

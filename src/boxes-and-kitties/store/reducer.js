@@ -9,6 +9,8 @@ import { personaModeOf } from '../narrative-policy.js';
 import { nextParticipation } from '../scene-cast.js';
 import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
 import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed, talkRolled } from './adventure-reducer.js';
+import { TRADE_HANDLERS } from './trade-reducer.js';
+import { packHeld, payActPurse } from '../rules/trade.js';
 import { isEventType } from './event-types.js';
 import { foldTurns, storyNames } from './story-so-far.js';
 import { StoreError } from './paths.js';
@@ -275,6 +277,8 @@ const HANDLERS = {
             if (effect?.type === 'npc.disposition' && state.npcs?.[effect.npc]) addOnce(state.met, effect.npc);
             if (!known) changed.push(effect);
         }
+        // Using or losing something makes room for what was waiting.
+        packHeld(state);
         if (state.current && data.stage !== 'advance') {
             state.current.effects.push(...clone(changed));
         }
@@ -433,6 +437,7 @@ const HANDLERS = {
             member.downsThisAct = 0;
         }
         syncAvatarHealth(state, { rest: true });
+        payActPurse(state);
         return state;
     },
     'powers.frozen'(state, data) {
@@ -724,6 +729,7 @@ const HANDLERS = {
         return state;
     }])),
     ...ADVENTURE_HANDLERS,
+    ...TRADE_HANDLERS,
 };
 
 /**

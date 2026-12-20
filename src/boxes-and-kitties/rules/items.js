@@ -14,6 +14,7 @@ import { leadCardLive, leadCards, matchTrigger, progressEvents, puzzleObjects } 
 import { talkItemEvents } from './dialogue.js';
 import { signatureFor } from './signature.js';
 import { sealChoice } from './stakes.js';
+import { tradeOn } from './trade.js';
 import {
     ADVENTURE_CONSUMABLES,
     BOOST_PRIMER,
@@ -132,7 +133,7 @@ export function itemVerbs(state, item, { tierId, world } = {}) {
     const fiddled = quickState(state, tierId).wrongLeft <= 0 ? FIDDLING_LINE : null;
     const fight = battle ? 'Not in the middle of a fight' : null;
     const others = carried(state).length > 1 ? null : 'Nothing else to combine it with';
-    const gift = itemKind(item) === 'gift';
+    const gift = itemKind(item) === 'gift' || handsOver(state, item);
     const verb = (id, reason) => ({ id, enabled: !reason, reason: reason || null });
     return [
         verb('use', useReason(state, item, { tierId, world })),
@@ -141,6 +142,10 @@ export function itemVerbs(state, item, { tierId, world } = {}) {
         verb('give', fight || (targets.npcs.length ? null : 'Nobody here to give it to') || (gift ? null : fiddled)),
         verb('use-on', fight || (targets.objects.length ? null : 'Nothing here to use it on') || fiddled),
     ];
+}
+
+function handsOver(state, item) {
+    return tradeOn(state) && !isKeyItem(item);
 }
 
 function tokens(item) {
@@ -225,6 +230,13 @@ function act(state, input, outcome) {
         if (state.adventure.once?.[once] === state.act) return { result: 'refused', line: 'They already have a gift from you this act.' };
         const value = ADVENTURE_CONSUMABLES[input.item.consumable].disposition;
         return { result: 'applied', once, effects: [{ type: 'item.use', key: input.item.key, source: 'item' }, { type: 'npc.disposition', npc: input.npc, value }] };
+    }
+    if (input.verb === 'give' && handsOver(state, input.item)) {
+        // With trading on anything ordinary can change hands; the first thing each act warms them.
+        const once = `gift:${input.npc}`;
+        const lose = { type: 'item.lose', key: input.item.key };
+        if (state.adventure.once?.[once] === state.act) return { result: 'applied', line: 'They take it with thanks.', effects: [lose] };
+        return { result: 'applied', once, effects: [lose, { type: 'npc.disposition', npc: input.npc, value: 1 }] };
     }
     return { result: 'no-match', wrong: true, line: refusal(state) };
 }

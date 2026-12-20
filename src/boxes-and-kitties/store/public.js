@@ -15,6 +15,7 @@ import { isCustomWorld, GENRES, styleFor } from '../genres.js';
 import { signatureFor } from '../rules/signature.js';
 import { publicCheck } from '../rules/check-record.js';
 import { publicAdventure, publicItemActs, publicTurnTalk } from './public-adventure.js';
+import { publicTrade } from './public-trade.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -544,6 +545,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
     const adventure = publicAdventure(state, world);
+    const trade = publicTrade(state, world);
     const lengthId = effectiveLengthId(state, campaign);
     const limits = effectiveLimits(state, campaign);
     const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);
@@ -667,6 +669,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 : null,
             ...(pendingCheck ? { pendingCheck } : {}),
             ...(adventure ? { adventure } : {}),
+            ...(trade ? { trade } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
             powers: publicPowers(state.powers),

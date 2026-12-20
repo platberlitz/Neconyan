@@ -14,6 +14,7 @@ import { clone } from './canonical.js';
 import { pickIndex, rollFor } from './dice.js';
 import { itemBonusValue } from './character.js';
 import { isKeyItem } from './adventure.js';
+import { stowItem } from './trade.js';
 import {
     DISPOSITION_MAX,
     DISPOSITION_MIN,
@@ -135,6 +136,11 @@ export function applyEffect(state, effect) {
                 return;
             }
             if (findItemIndex(state, effect.item.key) !== -1) return;
+            if (state.trade?.held && sheet.inventory.length >= INVENTORY_SLOTS) {
+                // Trading campaigns hold the new item and ask the player to make room.
+                stowItem(state, effect.item);
+                return;
+            }
             if (sheet.inventory.length >= INVENTORY_SLOTS) {
                 if (adventure && !adventure.leftBehind.some(item => item.key === effect.item.key)) {
                     adventure.leftBehind.push(clone(effect.item));

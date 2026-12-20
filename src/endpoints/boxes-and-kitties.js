@@ -504,6 +504,15 @@ export const SCHEMAS = Object.freeze({
         npc: { check: isString(80), code: 'no_target' },
         object: { check: isString(80), code: 'no_target' },
     }),
+    trade: closed({
+        seq: SEQ,
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        action: { required: true, check: value => ['buy', 'sell', 'drop', 'ask', 'take', 'leave'].includes(value), code: 'bad_action' },
+        shop: { check: isString(120), code: 'no_shop' },
+        stockId: { check: isString(80), code: 'not_stocked' },
+        itemKey: { check: isString(80), code: 'no_item' },
+        npc: { check: isString(80), code: 'no_target' },
+    }),
     hint: closed({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
@@ -1760,6 +1769,8 @@ router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
 router.post('/campaigns/:id/adventure', playRoute(SCHEMAS.adventure, bk.enableAdventure));
 router.post('/campaigns/:id/item', playRoute(SCHEMAS.item, bk.useItem));
 router.post('/campaigns/:id/hint', playRoute(SCHEMAS.hint, bk.buyHint));
+router.post('/campaigns/:id/trading', playRoute(SCHEMAS.adventure, bk.enableTrade));
+router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
 
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
@@ -2161,6 +2172,8 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/skip-narration',
     'POST /campaigns/:id/story-summary/draft',
     'POST /campaigns/:id/story-summary',
+    'POST /campaigns/:id/trading',
+    'POST /campaigns/:id/trade',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/jobs',

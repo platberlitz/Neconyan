@@ -119,6 +119,7 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
+import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
@@ -134,7 +135,7 @@ import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
-import { adventureTerms, battleTerms, rulesTerms } from './rules/version.js';
+import { adventureTerms, battleTerms, rulesTerms, tradeTerms } from './rules/version.js';
 import {
     commitEvents,
     createCampaign,
@@ -3230,6 +3231,44 @@ export async function useItem(accountRoot, id, body) {
     };
 }
 
+// One way only, like the adventure rules: coins and shops for a campaign
+// begun before trading. It packs no starting kit, so nothing is handed out twice.
+export async function enableTrade(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (!state.adventure) throw new PlayError(409, 'adventure_off', 'Turn the adventure rules on first.');
+        if (state.trade) return { duplicate: true, events: [] };
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
+            && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
+        if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then turn trading on.');
+        return { events: [{ type: 'trade.enabled', turn: state.turn, data: { ...tradeSetup(state, game, tradeTerms(), 'opt-in'), requestId: input.requestId } }] };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, enabled: true, duplicate: Boolean(result.duplicate), state: view.state } };
+}
+
+// Buying, selling, giving, asking and sorting a full bag: free of a turn and
+// never applied twice for one requestId.
+export async function tradeItem(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (!state.trade) throw new PlayError(409, 'trade_off', 'This campaign plays without trading.');
+        if (typeof input.requestId === 'string' && state.trade.requests.includes(input.requestId)) return { duplicate: true, events: [] };
+        if (talkSeq(loaded, input).seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const events = tradeAct(state, game, input);
+        return { events: settledItemEvents(state, game, events), outcome: { action: events[0].data.action, name: events[0].data.name ?? null, price: events[0].data.price ?? null } };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return {
+        status: 200,
+        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+    };
+}
+
 // Buys the next hint for a lead: free of a turn, priced by tier, and never
 // sold twice for one requestId.
 export async function buyHint(accountRoot, id, body) {
@@ -4395,6 +4434,7 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
+    if (!created.state.trade) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
     const joined = [
         ...enabled,
         ...puzzleAuthorEvents(tm.applyPreview(created.state, enabled, at), game),

@@ -198,6 +198,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/skip-narration',
         'POST /campaigns/:id/story-summary',
         'POST /campaigns/:id/story-summary/draft',
+        'POST /campaigns/:id/trade',
+        'POST /campaigns/:id/trading',
         'POST /cast-selections',
         'POST /cast-selections/:id/freeze',
         'POST /drafts',
@@ -259,7 +261,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
