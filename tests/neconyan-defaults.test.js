@@ -538,6 +538,14 @@ describe('Meower prompt defaults', () => {
         expect(readSource('public', 'css', 'login.css')).toContain(':root:lang(vi) :is(h1, h2) { font-family: \'Nunito Heading\', \'Nunito\', system-ui, sans-serif; }');
         const noteTitle = readSource('public', 'css', 'neconyan-authors-note.css').match(/body\.neconyan #floatingPrompt \.an-panel-title \{[^}]*\}/)?.[0] ?? '';
         expect(noteTitle).toContain('var(--sb-font-display');
+        const extPanelCss = readSource('public', 'css', 'extensions-panel.css');
+        const extSectionHeading = extPanelCss.match(/\.nn-ext-manager \.nn-ext-section h3 \{[^}]*\}/)?.[0] ?? '';
+        expect(extSectionHeading).toMatch(/font-family:\s*var\(--sb-font-display,/);
+        expect(extPanelCss).not.toContain('--neco-heading-font');
+        const notesCss = readSource('public', 'css', 'neconyan-notes.css');
+        const canvasHeadings = notesCss.match(/\.notes-canvas-header h2,\s*\.notes-canvas-connections h3 \{[^}]*\}/)?.[0] ?? '';
+        expect(canvasHeadings).toMatch(/font-family:\s*var\(--sb-font-display,/);
+        expect(notesCss).not.toContain('--neco-display-font');
         const dir = ['public', 'webfonts', 'FredokaOne', 'heading-letters'];
         const sha256 = 'c11256e3fd47618387fd2df628e1ec482bf8446588e216f64994400bc8f2e723';
         const font = readFileSync(path.join(repoRoot, ...dir, 'NeconyanHeadingLetters-Regular.woff2'));

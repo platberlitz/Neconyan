@@ -1381,7 +1381,7 @@ body.neconyan.neconyan-notes-beside #sheld {
 
 .notes-canvas-header h2,
 .notes-canvas-connections h3 {
-    font-family: var(--neco-display-font, 'Fredoka One', sans-serif);
+    font-family: var(--sb-font-display, 'Fredoka One', sans-serif);
     font-size: 1.2rem;
     font-weight: 400;
     margin: 0;
