@@ -104,11 +104,22 @@ test('first-pass dialogue guidance sounds natural with Dialogue Humaniser OFF an
     assert.match(sys, /contractions/i);
     assert.match(sys, /Keep formal or distinct voices intact/i);
 
-    // Representative natural dialogue (contraction, fragment, indirect turn, ordinary idiom 'patience') validates cleanly,
+    // Representative natural dialogue (contractions, fragments, ordinary idioms) validates cleanly,
     // while actual game-stat leaks stay blocked.
-    const parsed = dialogueReplyModule.parse('(wary) Fine. I have no patience for this, so have a look before the tide turns.');
-    const checked = dialogueReplyModule.validate(parsed, { gist: 'She lets you check the ledger.', secrets: ['killer'] });
-    assert.equal(checked.ok, true);
-    const leaked = dialogueReplyModule.parse('(worried) You only have 2 patience left.');
-    assert.equal(dialogueReplyModule.validate(leaked, { gist: 'She warns you.' }).ok, false);
+    for (const natural of [
+        '(wary) Fine. I have no patience for this, so have a look before the tide turns.',
+        '(calm) Do not lose patience with me yet; roll up your sleeves and check the ledger.',
+        '(grave) A sense of doom hangs over the pier tonight.',
+    ]) {
+        const parsed = dialogueReplyModule.parse(natural);
+        assert.equal(dialogueReplyModule.validate(parsed, { gist: 'She lets you check the ledger.', secrets: ['killer'] }).ok, true, natural);
+    }
+    for (const leak of [
+        '(worried) You only have 2 patience left.',
+        '(smug) You rolled a 24 on that check.',
+        '(grim) That adds 3 doom points.',
+    ]) {
+        const parsed = dialogueReplyModule.parse(leak);
+        assert.equal(dialogueReplyModule.validate(parsed, { gist: 'She warns you.' }).ok, false, leak);
+    }
 });

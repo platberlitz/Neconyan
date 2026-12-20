@@ -3354,46 +3354,56 @@ export async function retryOpening(accountRoot, id) {
  * currently chosen Storyteller model. Never rolls, spends resources, applies
  * damage, awards loot or advances the round.
  */
-export async function retryBattleNarration(accountRoot, id) {
+export async function retryBattleNarration(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     const key = streamKey(root, id);
     if (battleRetries.has(key)) {
         throw new StoreError(409, 'battle_retry_pending', 'This round is already being rewritten.');
     }
-    const prepared = await withLock(campaignLockKey(root, id), () => {
-        const loaded = openLive(root, id, { write: true });
-        const { state } = loaded;
-        if (state.status !== 'active') {
-            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
-        }
-        if (state.mode !== 'battle' || !state.battle || state.battle.result || !state.battle.lastReport) {
-            throw new StoreError(409, 'no_battle_round', 'There is no active battle round to rewrite.');
-        }
-        if (state.battle.lastNarrationSource !== 'template') {
-            throw new StoreError(409, 'battle_already_narrated', 'This battle round already has Storyteller narration.');
-        }
-        if (battleRetries.has(key)) {
-            throw new StoreError(409, 'battle_retry_pending', 'This round is already being rewritten.');
-        }
-        battleRetries.add(key);
-        const expectedRound = Math.max(1, (state.battle.round ?? 2) - 1);
-        const world = readWorld(loaded.dir);
-        const events = [{
-            type: 'battle.narrated',
-            turn: state.turn,
-            data: {
-                round: expectedRound,
-                narration: state.battle.lastNarration ?? '',
-                source: 'template',
-            },
-        }];
-        return { loaded, world, game: gameFor(loaded, world), events, expectedRound, expectedSeq: state.seq };
-    });
-
-    const controller = new AbortController();
-    const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
+    let acquired = false;
+    let unregister = null;
     try {
+        const prepared = await withLock(campaignLockKey(root, id), () => {
+            const loaded = openLive(root, id, { write: true });
+            const { state } = loaded;
+            if (state.status !== 'active') {
+                throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+            }
+            if (state.mode !== 'battle' || !state.battle || state.battle.result || !state.battle.lastReport) {
+                throw new StoreError(409, 'no_battle_round', 'There is no active battle round to rewrite.');
+            }
+            if (state.battle.lastNarrationSource !== 'template') {
+                throw new StoreError(409, 'battle_already_narrated', 'This battle round already has Storyteller narration.');
+            }
+            const expectedRound = Math.max(1, (state.battle.round ?? 2) - 1);
+            if (Number.isInteger(body?.round) && body.round !== expectedRound) {
+                throw new StoreError(409, 'battle_round_changed', 'That battle round has already moved on.');
+            }
+            if (Number.isInteger(body?.seq) && body.seq !== state.seq) {
+                throw new StoreError(409, 'battle_round_changed', 'That battle round has already moved on.');
+            }
+            if (battleRetries.has(key)) {
+                throw new StoreError(409, 'battle_retry_pending', 'This round is already being rewritten.');
+            }
+            const world = readWorld(loaded.dir);
+            const events = [{
+                type: 'battle.narrated',
+                turn: state.turn,
+                data: {
+                    round: expectedRound,
+                    narration: state.battle.lastNarration ?? '',
+                    source: 'template',
+                },
+            }];
+            const game = gameFor(loaded, world);
+            battleRetries.add(key);
+            acquired = true;
+            return { loaded, world, game, events, expectedRound, expectedSeq: state.seq };
+        });
+
+        const controller = new AbortController();
+        unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
         const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
         if (controller.signal.aborted || isCampaignFenced(root, id)) {
             throw new StoreError(409, 'battle_retry_cancelled', 'Battle narration retry was cancelled.');
@@ -3489,8 +3499,8 @@ export async function retryBattleNarration(accountRoot, id) {
             },
         };
     } finally {
-        unregister();
-        battleRetries.delete(key);
+        unregister?.();
+        if (acquired) battleRetries.delete(key);
     }
 }
 

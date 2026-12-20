@@ -181,7 +181,7 @@ export function createApi({ signal } = {}) {
         forfeit: (id, body) => long(campaignPath(id, '/forfeit'), body),
         resume: (id, body) => long(campaignPath(id, '/resume'), body),
         retryOpening: id => long(campaignPath(id, '/retry-opening'), {}),
-        retryBattleNarration: id => long(campaignPath(id, '/battle/retry-narration'), {}),
+        retryBattleNarration: (id, body = {}) => long(campaignPath(id, '/battle/retry-narration'), body),
         skipNarration: id => request('POST', campaignPath(id, '/skip-narration'), {}),
         draftStorySummary: (id, stop) => long(campaignPath(id, '/story-summary/draft'), {}, true, stop),
         acceptStorySummary: (id, body) => request('POST', campaignPath(id, '/story-summary'), body),

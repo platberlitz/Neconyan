@@ -779,6 +779,10 @@ export const SCHEMAS = Object.freeze({
     audioKeep: closed({
         name: { check: value => typeof value === 'string' && value.length <= AUDIO_NAME_MAX * 2, code: 'bad_name' },
     }),
+    retryBattle: closed({
+        round: { check: value => value === undefined || (Number.isInteger(value) && value >= 1 && value <= 999), code: 'bad_round' },
+        seq: { check: value => value === undefined || (Number.isInteger(value) && value >= 0), code: 'bad_seq' },
+    }),
     empty: closed({}),
     spotifyStart: closed({
         origin: { required: true, check: isString(200), code: 'bad_origin' },
@@ -1756,7 +1760,7 @@ router.post('/campaigns/:id/advance', generationRoute('turn', SCHEMAS.advance, b
 router.post('/campaigns/:id/forfeit', generationRoute('turn', SCHEMAS.forfeit, bk.forfeit));
 router.post('/campaigns/:id/resume', generationRoute('turn', SCHEMAS.resume, bk.resume));
 router.post('/campaigns/:id/retry-opening', generationRoute('opening', SCHEMAS.empty, bk.retryOpening));
-router.post('/campaigns/:id/battle/retry-narration', playRoute(SCHEMAS.empty, bk.retryBattleNarration));
+router.post('/campaigns/:id/battle/retry-narration', playRoute(SCHEMAS.retryBattle, bk.retryBattleNarration));
 router.post('/campaigns/:id/skip-narration', playRoute(SCHEMAS.empty, bk.skipNarration));
 router.post('/campaigns/:id/story-summary/draft', auxRoute('story-summary', SCHEMAS.empty,
     (request, root, _body, signal) => bk.draftStorySummary(root, request.params.id, { signal })));

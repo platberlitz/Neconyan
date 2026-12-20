@@ -76,6 +76,16 @@ test('retryBattleNarration preserves fallback on failure, replaces narration onl
     const beforePcHp = before.battle.actors.pc.hp;
     const beforeFoeHp = before.battle.actors['foe-1'].hp;
 
+    // 0. Stale client round / seq is rejected cleanly without touching state or leaking battleRetries.
+    await assert.rejects(
+        () => retryBattleNarration(acctRoot, campaign.id, { round: 99 }),
+        err => err?.status === 409 && err?.code === 'battle_round_changed',
+    );
+    await assert.rejects(
+        () => retryBattleNarration(acctRoot, campaign.id, { seq: before.seq + 5 }),
+        err => err?.status === 409 && err?.code === 'battle_round_changed',
+    );
+
     // 1. Failing mock model preserves fallback, leaves combat state untouched, and returns ok: false.
     testing.setNarrator({
         binding: { source: 'mock', model: 'mock-storyteller' },

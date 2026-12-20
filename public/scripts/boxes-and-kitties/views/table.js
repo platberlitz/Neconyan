@@ -609,7 +609,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         battleRetryBusy = true;
         sideController?.renderNotice();
         try {
-            const result = await intent(() => api.retryBattleNarration(view.id));
+            const round = Math.max(1, (Number(view.state?.battle?.round) || 2) - 1);
+            const seq = Number.isInteger(view.state?.seq) ? view.state.seq : undefined;
+            const result = await intent(() => api.retryBattleNarration(view.id, { round, ...(seq !== undefined ? { seq } : {}) }));
             if (result?.campaign) update(result.campaign);
         } finally {
             battleRetryBusy = false;

@@ -156,18 +156,39 @@ export function writeLookCustomCss(state, ui) {
 let contrastRaf = 0;
 let contrastObserver = null;
 let contrastObservedRoot = null;
+let colourCanvasCtx = null;
 
-function parseRgba(value) {
-    const m = String(value || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i);
-    if (!m) return null;
-    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Math.max(0, Math.min(1, Number(m[4])))];
+function parseCssColourToRgba(value) {
+    const raw = String(value || '').trim();
+    if (!raw || raw === 'transparent') return [0, 0, 0, 0];
+    const m = raw.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/i);
+    if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Math.max(0, Math.min(1, Number(m[4])))];
+    // Rasterise modern CSS colour syntaxes (color(srgb ...), oklab, oklch, color-mix, hsl) via a cleared 1x1 canvas.
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    try {
+        if (!colourCanvasCtx) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1;
+            canvas.height = 1;
+            colourCanvasCtx = canvas.getContext('2d', { willReadFrequently: true });
+        }
+        if (!colourCanvasCtx) return null;
+        colourCanvasCtx.clearRect(0, 0, 1, 1);
+        colourCanvasCtx.fillStyle = 'rgba(0, 0, 0, 0)';
+        colourCanvasCtx.fillStyle = raw;
+        colourCanvasCtx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = colourCanvasCtx.getImageData(0, 0, 1, 1).data;
+        return [r, g, b, a / 255];
+    } catch {
+        return null;
+    }
 }
 
 function compositedBackgroundHex(node, fallbackDark = true) {
     const layers = [];
     let cur = node;
     while (cur && cur.nodeType === 1) {
-        const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+        const bg = parseCssColourToRgba(getComputedStyle(cur).backgroundColor);
         if (bg && bg[3] > 0.004) {
             layers.push(bg);
             if (bg[3] >= 0.995) break;
@@ -186,13 +207,14 @@ function compositedBackgroundHex(node, fallbackDark = true) {
 
 function fitNodeContrast(node, varName, fallbackDark) {
     node.style.removeProperty(varName);
-    const fg = parseRgba(getComputedStyle(node).color);
+    const fg = parseCssColourToRgba(getComputedStyle(node).color);
     if (!fg) return;
     const fgHex = rgbToHex(Math.round(fg[0]), Math.round(fg[1]), Math.round(fg[2]));
     const bgHex = compositedBackgroundHex(node, fallbackDark);
     if (contrastRatio(fgHex, bgHex) >= 4.5) return;
     const adjusted = enforceContrast(fgHex, bgHex, 4.5);
-    if (adjusted?.colour && adjusted.colour !== fgHex) node.style.setProperty(varName, adjusted.colour);
+    const next = adjusted?.colour && adjusted.colour !== fgHex ? adjusted.colour : '';
+    if (next) node.style.setProperty(varName, next);
 }
 
 /** Ensures colourised speaker names & speech text keep >= 4.5:1 against their actual composited background. */
@@ -236,6 +258,9 @@ function scheduleSpeakerContrast(root) {
             }
         });
         contrastObserver.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-dialogue-mode', 'data-bk-dialogue-highlight', 'data-bk-surface-tone'] });
+        if (typeof document !== 'undefined' && document.documentElement) {
+            contrastObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sb-surface-tone', 'data-sb-text-tone', 'style'] });
+        }
     }
     if (typeof requestAnimationFrame !== 'function') {
         syncRenderedSpeakerContrast(root);
