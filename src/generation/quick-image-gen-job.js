@@ -69,7 +69,7 @@ function applySizeOverride(settings, normalizedSize) {
 
 /** Save an image request before dispatch; a restarted job may only use its recorded result. */
 export async function generateQuickImageGenJobImage(context, { effectId, prompt, negative = '', settingsFingerprint,
-    expectedAccount, assertSourceLocked, seedOverride, sizeOverride, batch, characterScope, referenceSources, editReference, proxyContext, proxyReferences, fetch, wait } = {}) {
+    expectedAccount, assertSourceLocked, seedOverride, sizeOverride, batch, characterScope, referenceSources, editReference, textOnly = false, proxyContext, proxyReferences, fetch, wait } = {}) {
     const providerFetch = resolveQuickImageGenFetch(fetch);
     if (typeof effectId !== 'string' || !effectId || effectId.length > 128) throw recovery('The image request has no stable effect identity.');
     if (seedOverride !== undefined && (!Number.isSafeInteger(seedOverride) || seedOverride < 0 || seedOverride > 0xffffffff)) {
@@ -86,11 +86,13 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
             || !/^[a-f0-9]{64}$/.test(value.rawHash) || !value.physical)
         || new Set(referenceSources.map(value => value.sourceHash)).size !== referenceSources.length)) throw recovery('The saved reference images are invalid.');
     if (editReference !== undefined && (typeof editReference !== 'string' || !editReference || Buffer.byteLength(editReference) > 28 * 1024 * 1024)) throw recovery('The saved image editing source is invalid.');
+    if (textOnly && editReference !== undefined) throw recovery('Text-only image generation cannot include an editing source.');
     const extraInput = { ...(batch ? { batch: { index: batch.index, count: batch.count } } : {}),
         ...(characterScope !== undefined ? { characterScope: structuredClone(characterScope) } : {}),
         ...(normalizedSizeOverride !== undefined ? { sizeOverride: normalizedSizeOverride } : {}),
         ...(referenceSources !== undefined ? { referenceSourcesHash: roleplayHash(referenceSources) } : {}),
         ...(editReference !== undefined ? { editReferenceHash: roleplayHash(editReference) } : {}),
+        ...(textOnly ? { textOnly: true } : {}),
         ...(proxyContext !== undefined ? { proxyContextHash: roleplayHash(proxyContext) } : {}),
         ...(proxyReferences !== undefined ? { proxyReferencesHash: roleplayHash(proxyReferences) } : {}) };
     const name = `quick-image:${effectId}`;
@@ -126,7 +128,7 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
         || input.prompt !== String(prompt || '').trim() || input.negative !== String(negative || '')
         || input.seedOverride !== seedOverride
         || roleplayHash(Object.fromEntries(Object.keys(extraInput).map(key => [key, input[key] ?? null]))) !== roleplayHash(extraInput)
-        || ['batch', 'characterScope', 'sizeOverride', 'referenceSourcesHash', 'editReferenceHash', 'proxyContextHash', 'proxyReferencesHash'].some(key => Object.hasOwn(input, key) !== Object.hasOwn(extraInput, key))
+        || ['batch', 'characterScope', 'sizeOverride', 'referenceSourcesHash', 'editReferenceHash', 'textOnly', 'proxyContextHash', 'proxyReferencesHash'].some(key => Object.hasOwn(input, key) !== Object.hasOwn(extraInput, key))
         || settingsFingerprint !== undefined && settingsFingerprint !== input.settingsFingerprint
         || expectedAccount && (expectedAccount.accountId !== input.account.accountId
             || expectedAccount.dataEpoch !== input.account.dataEpoch)) {
@@ -168,6 +170,10 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
     if (savedResult === undefined) {
         settings = readSettings();
         if (quickImageGenSettingsFingerprint(settings) !== input.settingsFingerprint || settings.provider !== input.provider) throw sourceChanged();
+        if (textOnly && settings.provider === 'pixai') {
+            // Keep PixAI LoRAs, negative prompt and prompt helper: saved context images switch PixAI into exclusive edit mode.
+            settings = { ...settings, pixaiEdit: null, pixaiRefImages: [] };
+        }
         settings = withQuickImageEdit(settings, editReference);
         withAccount(() => freezeQuickImageReferenceSources(referenceContext));
         assertQuickImageGenRequestConfigured({ ...settings, seed: input.seed,

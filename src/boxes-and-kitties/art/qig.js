@@ -192,7 +192,9 @@ export function getQigStatus({ directories = null, settingsOverride = null } = {
     try {
         const provider = assertQuickImageGenConfigured(settings);
         const model = pickConfiguredModel(settings, provider);
-        const canEdit = Boolean(supportsQuickImageEditing(settings));
+        // PixAI reference/context-image mode strips LoRAs, negative prompt, size and prompt helper,
+        // so Boxes & Kitties keeps PixAI text-only to honour all saved generation settings.
+        const canEdit = provider !== 'pixai' && Boolean(supportsQuickImageEditing(settings));
         return {
             available: true,
             configured: true,
@@ -525,7 +527,8 @@ export function applyAspectSettings(settings, kind) {
 async function defaultQigRunner({ directories, settings, prompt, negative, editReference, campaignId = '', slot = '', signal, jobContext }) {
     const { qig, edit, job, jobStore, roleplayStore } = await loadQigModules();
     const effectiveSignal = signal || new AbortController().signal;
-    const editDataUrl = editReference?.base64
+    const isPixai = settings?.provider === 'pixai';
+    const editDataUrl = !isPixai && editReference?.base64
         ? `data:${editReference.mimeType || 'image/webp'};base64,${editReference.base64}`
         : undefined;
     const sizeOverride = (Number.isSafeInteger(settings?.width) && Number.isSafeInteger(settings?.height))
@@ -544,6 +547,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
                 prompt,
                 negative,
                 ...(sizeOverride ? { sizeOverride } : {}),
+                ...(isPixai ? { textOnly: true } : {}),
                 ...(editDataUrl ? { editReference: editDataUrl } : {}),
             },
         );
@@ -578,6 +582,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
                 prompt,
                 negative,
                 ...(sizeOverride ? { sizeOverride } : {}),
+                ...(isPixai ? { textOnly: true } : {}),
                 ...(editDataUrl ? { editReference: editDataUrl } : {}),
             });
             ok = true;
@@ -590,7 +595,8 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
         }
     }
 
-    const effectiveSettings = editReference ? edit.withQuickImageEdit(settings, editReference) : settings;
+    const baseSettings = isPixai ? { ...settings, pixaiEdit: null, pixaiRefImages: [] } : settings;
+    const effectiveSettings = !isPixai && editReference ? edit.withQuickImageEdit(baseSettings, editReference) : baseSettings;
     const result = await qig.generateQuickImageGenImage({
         directories,
         prompt,

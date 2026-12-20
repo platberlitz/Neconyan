@@ -11,6 +11,7 @@ import { setConfigFilePath } from '../src/util.js';
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
 const { DRAFT_MIN_OUTPUT_TOKENS } = await import('../src/boxes-and-kitties/art/draft.js');
+const { buildPixaiImageRequestFromSettings, createPixaiTask, PIXAI_CREATE_URL } = await import('../public/scripts/extensions/quick-image-gen/lib/pixai.js');
 const { composeDraftPrompt } = await import('../src/boxes-and-kitties/art/prompt-fit.js');
 const { cleanDescriptionData, MAX_DRAFT_APPEARANCE_CHARS } = await import('../src/boxes-and-kitties/art/qig.js');
 const { beginCampaign, rememberDirectories, testing, workshopGenerate, workshopJobs, workshopPreview, workshopRoster } = await import('../src/boxes-and-kitties/service.js');
@@ -442,4 +443,73 @@ test('composeDraftPrompt enforces the requested chroma-key hex when draft omits 
     });
     assert.match(prompt, /#00FF00/);
     assert.match(prompt, /safe for work and fully clothed/i);
+});
+
+test('BK14 + PixAI adapter: outbound HTTP bodies for Automatic and edited Review keep cues, edits, negatives, and no raw interview', async t => {
+    const mock = await startMockProvider(t, () => ({ json: { choices: [{ message: { content: SYNTHETIC_DRAFT } }] } }));
+    const { root, images } = setupAccount(t, {
+        profiles: [{
+            id: 'image-text-ai',
+            name: 'Image Text AI',
+            mode: 'cc',
+            api: 'custom',
+            'api-url': `${mock.url}/v1`,
+            model: 'mock-chat-drafter',
+            preset: '<None>',
+        }],
+    });
+    const roster = await workshopRoster(root, {});
+    const hero = roster.groups.flatMap(g => g.people).find(p => p.lib?.kind === 'persona');
+    const target = { ...hero.lib, name: hero.name, noteId: 'cloak' };
+
+    // 1. Automatic draft requesting only ['pleased'] (no unrequested neutral per BK14).
+    const autoPreview = await workshopPreview(root, { target, expressions: ['pleased'], details: STYLE_CUE, mode: 'draft', context: true });
+    assert.deepEqual(autoPreview.faces.map(f => f.expression), ['pleased']);
+    await workshopGenerate(root, {
+        target,
+        expressions: ['pleased'],
+        details: STYLE_CUE,
+        prompts: { pleased: { prompt: autoPreview.faces[0].prompt, negative: autoPreview.faces[0].negative } },
+        requestId: 'pixai-auto-1',
+    });
+    await settle(root);
+    assert.equal(images.length, 1);
+
+    // 2. Edited Review requesting only ['grim'].
+    const reviewPreview = await workshopPreview(root, { target, expressions: ['grim'], details: STYLE_CUE, mode: 'draft', context: true });
+    assert.deepEqual(reviewPreview.faces.map(f => f.expression), ['grim']);
+    await workshopGenerate(root, {
+        target,
+        expressions: ['grim'],
+        details: STYLE_CUE,
+        prompts: { grim: { prompt: `${reviewPreview.faces[0].prompt}, brass compass`, negative: `${reviewPreview.faces[0].negative}, extra hats` } },
+        requestId: 'pixai-review-1',
+    });
+    await settle(root);
+    assert.equal(images.length, 2);
+
+    // Capture real outbound HTTP bodies built and sent by the PixAI adapter (local stub fetch only, no network).
+    const outbound = [];
+    const fakeFetch = async (url, init) => {
+        outbound.push({ url, method: init.method, body: JSON.parse(init.body) });
+        return new Response(JSON.stringify({ id: `task-${outbound.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    for (const call of images) {
+        const { body } = buildPixaiImageRequestFromSettings(PIXAI_BASE, call.prompt, call.negative, 0);
+        await createPixaiTask({ body, apiKey: PIXAI_BASE.pixaiKey, fetchImpl: fakeFetch });
+    }
+
+    assert.equal(outbound.length, 2);
+    for (const req of outbound) {
+        assert.equal(req.url, PIXAI_CREATE_URL);
+        assert.equal(req.method, 'POST');
+        assert.equal(req.body.modelVersionId, PIXAI_BASE.pixaiModel);
+        assert.match(req.body.prompt, /#FF00FF/);
+        assert.match(req.body.prompt, /safe for work and fully clothed|completely sfw/i);
+        assert.match(req.body.negativePrompt, /QIG-NEGATIVE-SENTINEL/);
+        assert.doesNotMatch(req.body.prompt, /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|LATE-VISUAL-OUTFIT-SENTINEL|Character appearance data|reference sprite/i);
+    }
+    assert.match(outbound[0].body.prompt, /warm bright smile/);
+    assert.match(outbound[1].body.prompt, /narrowed eyes.*brass compass/);
+    assert.match(outbound[1].body.negativePrompt, /extra hats/);
 });
