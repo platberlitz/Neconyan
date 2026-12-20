@@ -370,11 +370,13 @@ export class SettingsUi {
             this.settings.save();
 
             // Update the option in the current selected QR dropdown. All others will be refreshed via the prepare calls below.
-            /** @type {HTMLOptionElement} */
-            const option = this.currentSet.querySelector(`#qr--set option[value="${oldName}"]`);
-            // The option keeps the translate="no" it was created with.
-            option.value = newName;
-            option.textContent = newName;
+            /** @type {HTMLOptionElement | undefined} */
+            const option = Array.from(this.currentSet.options).find(opt => opt.value === oldName);
+            if (option) {
+                // The option keeps the translate="no" it was created with.
+                option.value = newName;
+                option.textContent = newName;
+            }
 
             this.currentSet.value = newName;
             this.onQrSetChange();
