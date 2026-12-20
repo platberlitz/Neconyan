@@ -22,7 +22,8 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
     }, [
         seal(choice),
         h('span', { class: 'bk-plaque-text', text: choice.text }),
-        h('span', { class: 'bk-odds' }, [
+        // Locked shares the odds cell, so it replaces the odds rather than printing over them.
+        state === 'locked' ? h('span', { class: 'bk-locked', text: 'Locked' }) : h('span', { class: 'bk-odds' }, [
             h('strong', { class: 'bk-odds-exact', text: oddsLine(choice) }),
             formula ? h('span', { class: 'bk-odds-band', text: oddsBandLabel(choice.chance) }) : null,
             formula ? h('span', { class: 'bk-odds-formula', text: formula }) : null,
@@ -33,7 +34,6 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
             stakes ? h('span', { class: 'bk-stakes', text: stakes }) : null,
             assist ? h('span', { class: 'bk-assist-tag', text: ASSIST_NOTE }) : null,
         ]),
-        state === 'locked' ? h('span', { class: 'bk-locked', text: 'Locked' }) : null,
     ]);
     node.title = `${skillLabel(choice.skill)}: ${riskLabel(choice.risk)}`;
     return node;
