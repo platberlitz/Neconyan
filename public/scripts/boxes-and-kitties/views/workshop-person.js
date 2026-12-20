@@ -130,6 +130,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const mode = h('select', { class: 'bk-as-select bk-ws-prompt-mode', 'aria-label': 'Prompt' },
         [['direct', 'Direct'], ['auto', 'Automatic draft'], ['review', 'Review draft']].map(([value, text]) => h('option', { value, text, disabled: value !== 'direct' && !draftBy })));
     const share = h('input', { type: 'checkbox', class: 'bk-ws-draft-context' });
+    const hasPixaiRef = Boolean(roster.qig?.hasSavedPixaiRef);
+    const pixaiRefBox = h('input', { type: 'checkbox', class: 'bk-ws-pixai-ref' });
     let savedPrefs = null;
     let prefRev = { workshopPromptMode: 'direct', workshopShareAppearance: false };
     let dirtyMode = false;
@@ -177,7 +179,11 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     share.addEventListener('change', () => { dirtyShare = true; savePref({ workshopShareAppearance: share.checked }); });
     void loadPrefs();
     const generate = list => run(mode.value === 'direct' ? 'Queuing sprites...' : 'Drafting prompts...', async () => {
-        const base = body({ expressions: list, details: details.value.trim() });
+        const base = body({
+            expressions: list,
+            details: details.value.trim(),
+            ...(hasPixaiRef && pixaiRefBox.checked ? { usePixaiRef: true } : {}),
+        });
         const send = extra => api.workshopDo('generate', { ...base, ...extra });
         return mode.value === 'direct' ? send() : (await import('./workshop-prompts.js')).draftThenDraw({ api, base, review: mode.value === 'review', context: share.checked, send });
     }, list.length > 1 ? `Queued ${list.length} expressions. You can keep working while they draw.` : 'Queued that expression. You can keep working while it draws.');
@@ -426,6 +432,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                         h('span', { class: 'bk-ws-quiet', text: draftBy ? `All sprites · Drafts use ${draftBy}, one Text AI request per batch.` : 'All sprites · Turn on Use separate AI for image prompts in Quick Image Gen to draft.' })]) : null,
                     qigOk && draftBy ? h('label', { class: 'bk-as-check' }, [share, h('span', { text: 'Share appearance notes' })]) : null,
                     qigOk && draftBy ? h('p', { class: 'bk-ws-quiet', text: `All sprites · Ticked, ${draftBy} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.` }) : null,
+                    qigOk && hasPixaiRef ? h('label', { class: 'bk-as-check' }, [pixaiRefBox, h('span', { text: 'Use saved QIG reference image instead of LoRAs' })]) : null,
+                    qigOk && hasPixaiRef ? h('p', { class: 'bk-ws-quiet', text: 'This draw only · Default uses LoRAs and text settings. Ticked sends your saved Quick Image Gen reference picture and omits LoRAs, negative prompt, size and prompt helper.' }) : null,
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),
                     qigOk && !roster.qig.edit ? h('p', { class: 'bk-ws-quiet', text: 'This provider cannot use a reference picture, so each face is drawn from the description alone.' }) : null,
                     libraryRow.childElementCount ? libraryRow : null,

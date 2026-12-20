@@ -176,6 +176,7 @@ test('PixAI Tsubaki.3 with saved pixaiRefImages & LoRAs keeps every LoRA, weight
     assert.equal(status.provider, 'pixai');
     assert.equal(status.model, TSUBAKI_3);
     assert.equal(status.supportsEditing, false);
+    assert.equal(status.hasSavedPixaiRef, true);
 
     // Even when neutral reference bytes are supplied, Library preparation keeps editReference null.
     const lib = prepareLibraryQigRequest({
@@ -229,6 +230,33 @@ test('PixAI Tsubaki.3 with saved pixaiRefImages & LoRAs keeps every LoRA, weight
     const saved = JSON.parse(fs.readFileSync(path.join(account.root, 'settings.json'), 'utf8')).extension_settings['quick-image-gen'];
     assert.deepEqual(saved.pixaiRefImages, [refDataUrl], 'saved QIG reference settings must remain untouched');
     assert.equal(saved.pixaiLoras, qigSettings.pixaiLoras);
+
+    // Explicit Workshop opt-in (usePixaiRef: true) passes saved contextImages and omits LoRAs/negative/promptHelper per PixAI's API.
+    const libRef = prepareLibraryQigRequest({
+        root: account.root,
+        directories: account.directories,
+        name: 'Tamsin',
+        role: 'courier',
+        face: 'pleased',
+        styleNote: 'warm lantern glow',
+        usePixaiRef: true,
+    });
+    assert.equal(libRef.usePixaiRef, true);
+    const refCaptured = [];
+    await runJob(account, {
+        effectId: 'bk-lib-tsubaki-ref',
+        prompt: libRef.promptSpec.prompt,
+        negative: libRef.promptSpec.negative,
+        sizeOverride: { width: libRef.settings.width, height: libRef.settings.height, aspectRatio: libRef.settings.aspectRatio },
+        textOnly: false,
+        captured: refCaptured,
+    });
+    assert.equal(refCaptured.length, 1);
+    assert.equal(Array.isArray(refCaptured[0].body.contextImages), true);
+    assert.equal(refCaptured[0].body.loras, undefined);
+    assert.equal(refCaptured[0].body.negativePrompt, undefined);
+    assert.equal(refCaptured[0].body.promptHelper, undefined);
+
     await assert.rejects(
         () => runJob(account, {
             effectId: 'bk-bad-combo',

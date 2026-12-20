@@ -323,6 +323,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const status = getQigStatus({ directories, settingsOverride: qigOverride()?.settings ?? null });
         const qig = {
             available: Boolean(status.available), edit: Boolean(status.supportsEditing), reason: status.available ? '' : String(status.reason || ''),
+            hasSavedPixaiRef: Boolean(status.hasSavedPixaiRef),
             provider: status.provider || '', draft: draftLabel(directories, qigSettingsOf(directories, qigOverride()?.settings ?? null)),
         };
         return { campaignId, readOnly, faces: WORKSHOP_FACES, core: CORE_FACES, qig, groups };
@@ -582,6 +583,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             styleNote: job.details,
             chromaKey: job.chromaKey,
             cutout: job.cutout,
+            usePixaiRef: job.usePixaiRef === true,
             referenceBytes: reference.bytes ?? null,
             gm: reference.gm ?? null,
             settingsOverride: qigOverride()?.settings ?? null,
@@ -696,6 +698,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const details = typeof body.details === 'string' ? body.details.slice(0, 400) : '';
         const chromaKey = body.chromaKey === 'green' ? 'green' : 'magenta';
         const cutout = body.cutout !== false;
+        const usePixaiRef = body.usePixaiRef === true;
         const campaignId = campaignOf(body);
         if (!campaignId) {
             const target = cleanTarget(body.target);
@@ -704,11 +707,11 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 const directories = directoriesOf(root);
                 const list = [];
                 for (const expression of sorted) {
-                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, directories }, draft, maxDetails) });
+                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, usePixaiRef, directories }, draft, maxDetails) });
                 }
                 return list;
             }
-            const queued = enqueueLibrary(root, target, faces, { details, chromaKey, cutout, prompts });
+            const queued = enqueueLibrary(root, target, faces, { details, chromaKey, cutout, usePixaiRef, prompts });
             return key ? remember(key, queued) : queued;
         }
         assertCampaignId(campaignId);
@@ -736,6 +739,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             styleNote: details || undefined,
             chromaKey,
             cutout,
+            usePixaiRef,
             ...(referenceSource ? { useReference: true, referenceSource } : {}),
         };
         const result = await generateCampaignArtAsset(accountRoot, campaignId, request, {

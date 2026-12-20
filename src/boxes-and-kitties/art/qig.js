@@ -21,6 +21,7 @@ import { matchScenarioSprite } from './match.js';
 import { slotKey, writtenSince } from './revisions.js';
 import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
 import { assertQuickImageGenConfigured } from '../../generation/quick-image-gen-config.js';
+import { pixaiEditFromSettings } from '../../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
 import {
     WORKSHOP_FACES,
     assertAssetId,
@@ -194,8 +195,9 @@ export function getQigStatus({ directories = null, settingsOverride = null } = {
         const provider = assertQuickImageGenConfigured(settings);
         const model = pickConfiguredModel(settings, provider);
         // PixAI reference/context-image mode strips LoRAs, negative prompt, size and prompt helper,
-        // so Boxes & Kitties keeps PixAI text-only to honour all saved generation settings.
+        // so Boxes & Kitties defaults PixAI to text-only and surfaces hasSavedPixaiRef for opt-in per Workshop draw.
         const canEdit = provider !== 'pixai' && Boolean(supportsQuickImageEditing(settings));
+        const hasSavedPixaiRef = provider === 'pixai' && Boolean(supportsQuickImageEditing(settings) && pixaiEditFromSettings(settings));
         return {
             available: true,
             configured: true,
@@ -203,6 +205,7 @@ export function getQigStatus({ directories = null, settingsOverride = null } = {
             model,
             supportsEditing: canEdit,
             supportsEdit: canEdit,
+            hasSavedPixaiRef,
             code: null,
             reason: null,
             guidance: null,
@@ -525,10 +528,12 @@ export function applyAspectSettings(settings, kind) {
     };
 }
 
-async function defaultQigRunner({ directories, settings, prompt, negative, editReference, campaignId = '', slot = '', signal, jobContext }) {
+async function defaultQigRunner({ directories, settings, prompt, negative, editReference, usePixaiRef = false, campaignId = '', slot = '', signal, jobContext }) {
     const { qig, edit, job, jobStore, roleplayStore } = await loadQigModules();
     const effectiveSignal = signal || new AbortController().signal;
     const isPixai = settings?.provider === 'pixai';
+    const allowPixaiRef = isPixai && usePixaiRef === true;
+    const keepTextOnly = isPixai && !allowPixaiRef;
     const editDataUrl = !isPixai && editReference?.base64
         ? `data:${editReference.mimeType || 'image/webp'};base64,${editReference.base64}`
         : undefined;
@@ -548,7 +553,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
                 prompt,
                 negative,
                 ...(sizeOverride ? { sizeOverride } : {}),
-                ...(isPixai ? { textOnly: true } : {}),
+                ...(keepTextOnly ? { textOnly: true } : {}),
                 ...(editDataUrl ? { editReference: editDataUrl } : {}),
             },
         );
@@ -583,7 +588,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
                 prompt,
                 negative,
                 ...(sizeOverride ? { sizeOverride } : {}),
-                ...(isPixai ? { textOnly: true } : {}),
+                ...(keepTextOnly ? { textOnly: true } : {}),
                 ...(editDataUrl ? { editReference: editDataUrl } : {}),
             });
             ok = true;
@@ -596,7 +601,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
         }
     }
 
-    const baseSettings = isPixai ? { ...settings, pixaiEdit: null, pixaiRefImages: [] } : settings;
+    const baseSettings = keepTextOnly ? { ...settings, pixaiEdit: null, pixaiRefImages: [] } : settings;
     const effectiveSettings = !isPixai && editReference ? edit.withQuickImageEdit(baseSettings, editReference) : baseSettings;
     const result = await qig.generateQuickImageGenImage({
         directories,
@@ -1041,6 +1046,7 @@ export function prepareCampaignQigRequest({
     referenceSource = null,
     useEditMode = false,
     useReference = false,
+    usePixaiRef = false,
     cutout = true,
     focal = null,
     focalX = undefined,
@@ -1288,6 +1294,7 @@ export function prepareCampaignQigRequest({
         settings,
         promptSpec,
         editReference,
+        usePixaiRef: Boolean(usePixaiRef && status.hasSavedPixaiRef),
         referenceAssetId: resolvedRefAssetId,
         referenceSource: resolvedRefSource,
         cutout: cutout !== false,
@@ -1319,6 +1326,7 @@ export function prepareLibraryQigRequest({
     referenceBytes = null,
     gm = null,
     cutout = true,
+    usePixaiRef = false,
     settingsOverride = null,
     getArtInstructions = null,
     draft = null,
@@ -1364,6 +1372,7 @@ export function prepareLibraryQigRequest({
         settings,
         promptSpec,
         editReference,
+        usePixaiRef: Boolean(usePixaiRef && status.hasSavedPixaiRef),
         cutout: cutout !== false,
         label: cleanSnippet(`${cleanName} (${face})`, 80),
     };
@@ -1394,6 +1403,7 @@ export async function runCampaignQigProvider({
             prompt: prepared.promptSpec.prompt,
             negative: prepared.promptSpec.negative,
             editReference: prepared.editReference,
+            usePixaiRef: prepared.usePixaiRef === true,
             campaignId: prepared.campaignId,
             kind: prepared.kind,
             slot: prepared.slot,

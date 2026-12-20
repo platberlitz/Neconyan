@@ -641,6 +641,7 @@ export const SCHEMAS = Object.freeze({
         details: { check: isString(400), code: 'bad_asset_subject' },
         chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
         cutout: { check: isBoolean, code: 'bad_cutout' },
+        usePixaiRef: { check: isBoolean, code: 'bad_use_pixai_ref' },
         data: { check: value => typeof value === 'string' && value.length > 0, code: 'missing_image' },
         groupId: { check: isString(64), code: 'bad_request' },
         person: { check: isString(80), code: 'bad_target' },
