@@ -1,9 +1,11 @@
 /* global document, window */
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 
 test.setTimeout(120000);
 
@@ -274,5 +276,305 @@ for (const [layout, phone] of [['desktop', false], ['phone', true]]) {
         await expect(model).toHaveValue('custom');
         await expect(custom).toBeVisible();
         await expect(custom).toHaveValue('proxy/vendor-custom-model');
+    });
+
+    test(`${layout} Quick Image Gen edits a PixAI image with redraw, keeps the original and shows the edit controls`, async ({ app }, info) => {
+        const png = await readFile(new URL('../public/img/ai4.png', import.meta.url));
+        const editPng = await readFile(new URL('../public/img/neconyan-icon-512.png', import.meta.url));
+        const uploadUrl = 'https://pixai-uploads.example.com/v1/objects/abc?X-Amz-Signature=SECRET&X-Amz-Credential=KEY';
+        const externalId = '3f1c9a52-6a1e-4d0b-9c0a-2f0d5e7b1c33';
+        const editMediaId = '1943547603237249966';
+        const editImageUrl = 'https://images-ng.pixai.art/images/orig/edited-1';
+        const batchMediaIds = ['1943547603237249967', '1943547603237249968'];
+        const batchImageUrls = ['https://images-ng.pixai.art/images/orig/batch-1', 'https://images-ng.pixai.art/images/orig/batch-2'];
+        const api = [];
+        const uploads = [];
+        const images = [];
+        const offsite = [];
+        const shotDir = process.env.QIG_EDIT_SCREENSHOTS || '';
+        let createCalls = 0;
+        const taskMedia = new Map([
+            ['task-1', MEDIA_ID], ['task-2', editMediaId],
+            ['task-3', batchMediaIds[0]], ['task-4', batchMediaIds[1]],
+        ]);
+        const mediaUrls = new Map([
+            [MEDIA_ID, IMAGE_URL], [editMediaId, editImageUrl],
+            [batchMediaIds[0], batchImageUrls[0]], [batchMediaIds[1], batchImageUrls[1]],
+        ]);
+        const account = await app.account({
+            phone,
+            contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {},
+            configureSettings(saved) {
+                saved.accountStorage['neconyanToolTourInvite.quick-image-gen'] = 'seen';
+                saved.extension_settings['quick-image-gen'] = {
+                    _syncCacheId: randomUUID(), provider: 'pixai', setupWizardSeen: true,
+                    useLastMessage: false, useLLMPrompt: false, twoStepPrompt: false, appendQuality: false,
+                    useSTStyle: false, useWorldInfo: false, reviewBeforeGenerate: false, autoInsert: false,
+                    batchCount: 1, pixaiKey: 'fixture-pixai-key', pixaiModel: TSUBAKI_35,
+                    pixaiMode: 'ultra', pixaiPromptHelper: 'disable', width: 832, height: 1216,
+                    seed: 77, negativePrompt: 'blurry',
+                };
+            },
+        });
+        if (phone) await installIPhoneSafari(account.context);
+        const json = (route, status, body) => route.fulfill({ status, headers: CORS, json: body });
+        const uploadCors = {
+            ...CORS,
+            'access-control-allow-methods': 'PUT, OPTIONS',
+            'access-control-allow-headers': 'content-type',
+        };
+        await account.context.route('https://api.pixai.art/**', async route => {
+            if (route.request().method() === 'OPTIONS') {
+                return route.fulfill({ status: 204, headers: CORS });
+            }
+            const request = route.request();
+            const url = new URL(request.url());
+            const requestPath = `${url.pathname}${url.search}`;
+            api.push({
+                method: request.method(), path: requestPath,
+                authorization: request.headers().authorization,
+                body: request.method() === 'POST' ? request.postDataJSON() : null,
+            });
+            if (request.method() === 'GET' && url.pathname === '/v2/gen-task/inpaint/constraints') {
+                return json(route, 200, {
+                    modelPreset: 'v1',
+                    constraints: { minWidth: 512, minHeight: 512, maxWidth: 2048, maxHeight: 2048, maxPixels: 4194304, dimensionStep: 32 },
+                    sdeditPresets: { original: 'Original', creative: 'Creative' },
+                    defaultSdeditPreset: 'original',
+                });
+            }
+            if (request.method() === 'POST' && url.pathname === '/v2/image/create') {
+                createCalls += 1;
+                const id = createCalls === 1 ? 'task-1' : (createCalls === 2 ? 'task-3' : 'task-4');
+                return json(route, 201, { id, status: 'waiting', outputs: { mediaIds: [], mediaUrls: [] } });
+            }
+            if (request.method() === 'POST' && url.pathname === '/v2/media/image/upload-url') {
+                return json(route, 200, { uploadUrl, externalId });
+            }
+            if (request.method() === 'POST' && url.pathname === '/v2/media/image/register') {
+                return json(route, 200, { id: MEDIA_ID, type: 'IMAGE', width: 512, height: 768, urls: [{ variant: 'PUBLIC', url: IMAGE_URL }] });
+            }
+            if (request.method() === 'POST' && url.pathname === '/v2/gen-task/inpaint') {
+                return json(route, 201, { id: 'task-2', status: 'waiting', outputs: { mediaIds: [], mediaUrls: [] } });
+            }
+            if (request.method() === 'GET' && url.pathname.startsWith('/v2/task/')) {
+                const id = url.pathname.slice('/v2/task/'.length);
+                const mediaId = taskMedia.get(id);
+                if (!mediaId) return json(route, 404, { code: 'NOT_FOUND' });
+                return json(route, 200, {
+                    id, status: 'completed',
+                    outputs: { mediaIds: [mediaId], mediaUrls: [`https://storage.example/${mediaId}.png`] },
+                });
+            }
+            if (request.method() === 'GET' && url.pathname === '/v2/media/batch') {
+                const ids = (url.searchParams.get('ids') || '').split(',').filter(Boolean);
+                return json(route, 200, ids.map(id => ({
+                    id, type: 'IMAGE',
+                    urls: [{ variant: 'PUBLIC', url: mediaUrls.get(id) || IMAGE_URL }],
+                })));
+            }
+            return json(route, 404, { code: 'NOT_FOUND' });
+        });
+        await account.context.route('https://pixai-uploads.example.com/**', async route => {
+            if (route.request().method() === 'OPTIONS') {
+                return route.fulfill({ status: 204, headers: uploadCors });
+            }
+            const request = route.request();
+            const body = request.postDataBuffer();
+            uploads.push({
+                method: request.method(), url: request.url(),
+                authorization: request.headers().authorization,
+                contentType: request.headers()['content-type'],
+                bytes: body?.length || 0,
+            });
+            return route.fulfill({ status: 200, headers: uploadCors });
+        });
+        await account.context.route('https://storage.example/**', route => {
+            offsite.push(route.request().url());
+            return route.abort();
+        });
+        await account.context.route('https://images-ng.pixai.art/**', route => {
+            const request = route.request();
+            images.push({ url: request.url(), authorization: request.headers().authorization });
+            const body = request.url() === IMAGE_URL ? png : editPng;
+            return route.fulfill({ headers: CORS, contentType: 'image/png', body });
+        });
+        const page = await account.open({ workspace: false });
+        if (phone) await applyIOSOnlyCss(page);
+        await openPanel(page);
+        const capture = async name => {
+            await page.evaluate(() => document.querySelectorAll('#toast-container > *').forEach(node => node.remove()));
+            const body = await page.screenshot({ animations: 'disabled' });
+            await info.attach(`${layout}-${name}`, { body, contentType: 'image/png' });
+            if (shotDir) {
+                await mkdir(shotDir, { recursive: true });
+                await writeFile(path.join(shotDir, `${layout}-${name}.png`), body);
+            }
+        };
+
+        await expect(page.locator('#qig-pixai-reference-fields')).toBeVisible();
+        await expect(page.locator('#qig-pixai-reference-label')).toHaveText('Reference Images (up to 3)');
+        await expect(page.locator('#qig-pixai-ref-btn')).toBeVisible();
+        await expect(page.locator('#qig-pixai-ref-url')).toBeVisible();
+
+        await page.locator('#qig-prompt').fill('A calico cat reading by a window.');
+        await page.locator('#qig-generate-btn').click();
+        await expect(page.locator('#qig-result-img')).toBeVisible({ timeout: 45000 });
+        await expect.poll(() => page.locator('#qig-result-img').evaluate(img => img.complete && img.naturalWidth > 1)).toBe(true);
+        const originalResultSrc = await page.locator('#qig-result-img').evaluate(img => img.src);
+        for (const selector of [
+            '#qig-insert-btn', '#qig-regenerate-btn', '#qig-use-as-ref', '#qig-edit-with-pixai',
+            '#qig-background-btn', '#qig-gallery-btn', '#qig-download-btn', '#qig-close-popup', '#qig-toggle-prompt-editor',
+        ]) {
+            await expect(page.locator(selector)).toBeVisible();
+        }
+        await capture('pixai-edit-result-original');
+
+        await page.locator('#qig-edit-with-pixai').click();
+        const dialog = page.locator('#qig-pixai-edit-popup');
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText('Edit with PixAI');
+        const tabs = dialog.locator('.qig-pixai-edit-tab');
+        await expect(tabs).toHaveCount(4);
+        const tabLabels = { redraw: 'Redraw', inpaint: 'Repaint an area', outpaint: 'Extend picture', toolbox: 'Toolbox edit' };
+        for (const [kind, label] of Object.entries(tabLabels)) {
+            const tab = dialog.locator(`.qig-pixai-edit-tab[data-kind="${kind}"]`);
+            await expect(tab).toHaveText(label);
+            await tab.click();
+            await expect(tab).toHaveAttribute('aria-pressed', 'true');
+            await expect(dialog.locator(`.qig-pixai-edit-panel[data-panel="${kind}"]`)).toBeVisible();
+        }
+        await dialog.locator('.qig-pixai-edit-tab[data-kind="toolbox"]').click();
+        await expect(dialog.locator('#qig-pixai-edit-tool')).toBeEnabled();
+        await dialog.locator('.qig-pixai-edit-tab[data-kind="redraw"]').click();
+        const runButton = dialog.locator('.qig-pixai-edit-run');
+        await expect(runButton).toBeEnabled({ timeout: 15000 });
+
+        if (phone) {
+            const targets = await page.evaluate(() => {
+                const selectors = ['.qig-pixai-edit-tab', '.qig-pixai-edit-run', '.qig-pixai-edit-cancel', '#qig-pixai-edit-prompt'];
+                return selectors.map(selector => Math.min(...[...document.querySelectorAll(selector)].map(node => Math.round(node.getBoundingClientRect().height))));
+            });
+            expect(targets.every(height => height >= 44)).toBe(true);
+            const fits = await page.evaluate(() => {
+                const rect = document.querySelector('#qig-pixai-edit-popup').getBoundingClientRect();
+                return rect.left >= -1 && rect.right <= window.innerWidth + 1;
+            });
+            expect(fits).toBe(true);
+        }
+
+        const readAccentStyles = () => page.evaluate(() => {
+            const run = document.querySelector('.qig-pixai-edit-run');
+            const tab = document.querySelector('.qig-pixai-edit-tab[aria-pressed="true"]');
+            const style = node => ({
+                background: window.getComputedStyle(node).backgroundColor,
+                color: window.getComputedStyle(node).color,
+                border: window.getComputedStyle(node).borderColor,
+            });
+            return { run: style(run), tab: style(tab) };
+        });
+        const applyAccentProfile = async label => {
+            await page.locator(`.sb-accent-profile-apply[aria-label="Apply ${label} accent profile"]`).evaluate(node => node.click());
+            await expect(page.locator('html')).toHaveAttribute('data-neconyan-accent', 'custom');
+            await settleCssTransitions(page);
+        };
+        const defaultAccent = await readAccentStyles();
+        await applyAccentProfile('Mint Glass');
+        await expect.poll(async () => (await readAccentStyles()).tab.border).not.toBe(defaultAccent.tab.border);
+        const paleAccent = await readAccentStyles();
+        await applyAccentProfile('Plum Wine');
+        await expect.poll(async () => (await readAccentStyles()).tab.border).not.toBe(paleAccent.tab.border);
+        const darkAccent = await readAccentStyles();
+        expect(paleAccent.run.background).not.toBe(defaultAccent.run.background);
+        expect(darkAccent.run.background).not.toBe(paleAccent.run.background);
+        expect([paleAccent, darkAccent].every(sample => sample.run.background !== 'rgba(0, 0, 0, 0)' && sample.run.color !== sample.run.background)).toBe(true);
+        const inlineHex = await dialog.evaluate(node => [...node.querySelectorAll('button')].some(button => /#[0-9a-f]{3,8}/i.test(button.getAttribute('style') || '')));
+        expect(inlineHex).toBe(false);
+        await page.evaluate(() => {
+            const preset = document.querySelector('.sb-accent-preset[data-accent="calico"], .sb-accent-preset[data-accent="default"]');
+            preset?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        });
+        await settleCssTransitions(page);
+
+        await dialog.locator('#qig-pixai-edit-prompt').fill('A brighter lantern by the window.');
+        await capture('pixai-edit-dialog');
+        await runButton.click();
+        await expect(page.locator('#qig-result-img')).toBeVisible({ timeout: 45000 });
+        await expect.poll(async () => page.locator('#qig-result-img').evaluate(img => img.complete && img.naturalWidth > 1 ? img.src : ''), { timeout: 45000 })
+            .not.toBe(originalResultSrc);
+        await expect(page.locator('#qig-popup')).toContainText('Generated Image');
+        await capture('pixai-edit-result-new');
+
+        const creates = api.filter(call => call.method === 'POST' && call.path === '/v2/image/create');
+        expect(creates).toHaveLength(1);
+        expect(creates[0].body).toMatchObject({ modelVersionId: TSUBAKI_35, prompt: expect.stringContaining('A calico cat reading by a window.'), mode: 'ultra' });
+        const edits = api.filter(call => call.method === 'POST' && call.path === '/v2/gen-task/inpaint');
+        expect(edits).toHaveLength(1);
+        expect(edits[0].authorization).toBe('Bearer fixture-pixai-key');
+        expect(edits[0].body).toMatchObject({
+            modelPreset: 'v1', fillType: 'inpaint', baseImageMediaId: MEDIA_ID,
+            prompt: expect.stringContaining('A brighter lantern by the window.'),
+            promptHelper: 'disable', strength: 0.6, sdeditPreset: 'original',
+        });
+        const ticketLookups = api.filter(call => call.method === 'POST' && call.path === '/v2/media/image/upload-url');
+        expect(ticketLookups).toHaveLength(1);
+        expect(ticketLookups[0].authorization).toBe('Bearer fixture-pixai-key');
+        expect(ticketLookups[0].body).toBeTruthy();
+        const registrations = api.filter(call => call.method === 'POST' && call.path === '/v2/media/image/register');
+        expect(registrations).toHaveLength(1);
+        expect(registrations[0].authorization).toBe('Bearer fixture-pixai-key');
+        expect(registrations[0].body).toEqual(expect.objectContaining({ externalId }));
+        expect(uploads).toHaveLength(1);
+        expect(uploads[0].method).toBe('PUT');
+        expect(uploads[0].authorization).toBeUndefined();
+        expect(uploads[0].contentType).toBe('image/png');
+        expect(uploads[0].bytes).toBeGreaterThan(100);
+        const constraintLookups = api.filter(call => call.method === 'GET' && call.path.startsWith('/v2/gen-task/inpaint/constraints'));
+        expect(constraintLookups).toHaveLength(1);
+        expect(constraintLookups[0].path).toBe('/v2/gen-task/inpaint/constraints?modelPreset=v1');
+        expect(api.some(call => call.method === 'GET' && call.path === `/v2/media/batch?ids=${editMediaId}`)).toBe(true);
+        expect(offsite).toEqual([]);
+        expect(images.every(entry => !entry.authorization)).toBe(true);
+
+        await page.locator('#qig-gallery-btn').click();
+        const gallery = page.locator('#qig-gallery-popup');
+        await expect(gallery).toBeVisible();
+        await expect(page.locator('#qig-gallery-count')).toContainText('Gallery (2)');
+        await expect(gallery.locator('.qig-gallery-tile')).toHaveCount(2);
+        await expect(page.locator('#qig-gallery-grid')).toContainText('A calico cat reading by a window.');
+        await expect(page.locator('#qig-gallery-grid')).toContainText('A brighter lantern by the window.');
+        const gallerySrcs = await page.locator('#qig-gallery-grid img').evaluateAll(nodes => nodes.map(node => node.src));
+        expect(new Set(gallerySrcs).size).toBe(2);
+        await capture('pixai-edit-gallery-original-preserved');
+        await gallery.locator('.qig-close-btn').click();
+        await expect(gallery).toBeHidden();
+
+        if (!await page.locator('#qig-section-provider-content').isVisible()) await page.locator('#qig-tab-provider').click();
+        await expect(page.locator('#qig-pixai-reference-fields')).toBeVisible();
+        await page.locator('#qig-pixai-ref-url').fill(IMAGE_URL);
+        await page.locator('#qig-pixai-ref-url').press('Enter');
+        await expect(page.locator('#qig-pixai-refs img')).toHaveCount(1);
+        await page.evaluate(async () => {
+            const { extension_settings } = await import('/scripts/extensions.js');
+            extension_settings['quick-image-gen'].batchCount = 2;
+        });
+        await page.locator('#qig-prompt').fill('Two harbour lanterns.');
+        await page.locator('#qig-generate-btn').click();
+        const batch = page.locator('#qig-batch-popup');
+        await expect(batch).toBeVisible({ timeout: 45000 });
+        await expect(page.locator('#qig-batch-img')).toBeVisible();
+        await expect.poll(() => page.locator('#qig-batch-img').evaluate(img => img.complete && img.naturalWidth > 1)).toBe(true);
+        for (const selector of [
+            '#qig-batch-prev', '#qig-batch-next', '#qig-batch-toggle-prompt-editor', '#qig-batch-insert',
+            '#qig-batch-insert-all', '#qig-batch-regenerate', '#qig-batch-use-as-ref', '#qig-batch-edit-with-pixai',
+            '#qig-batch-background', '#qig-batch-gallery', '#qig-batch-download', '#qig-batch-save-all', '#qig-batch-close',
+        ]) {
+            await expect(page.locator(selector)).toHaveCount(1);
+        }
+        await expect(page.locator('#qig-batch-edit-with-pixai')).toBeVisible();
+        await expect(page.locator('#qig-batch-counter')).toBeVisible();
+        await capture('pixai-edit-batch-controls');
+        await page.locator('#qig-batch-close').click();
+        await expect(batch).toBeHidden();
     });
 }

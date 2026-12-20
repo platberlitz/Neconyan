@@ -21,6 +21,14 @@ function canvasContext(canvas) {
     return canvas.getContext("2d", { willReadFrequently: true });
 }
 
+/** Canvas putImageData needs a real ImageData; the shared pixel helpers return ImageData-like objects too. */
+export function asCanvasImageData(image) {
+    if (typeof ImageData !== "undefined" && image && !(image instanceof ImageData)) {
+        return new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
+    }
+    return image;
+}
+
 export async function decodePixaiEditImage(source) {
     const image = new Image();
     if (/^https?:/i.test(String(source))) image.crossOrigin = "anonymous";
@@ -44,7 +52,7 @@ export function scalePixaiImageData(image, width, height) {
     const target = makeCanvas(width, height);
     const context = canvasContext(target);
     const source = makeCanvas(image.width, image.height);
-    canvasContext(source).putImageData(image, 0, 0);
+    canvasContext(source).putImageData(asCanvasImageData(image), 0, 0);
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
     context.drawImage(source, 0, 0, target.width, target.height);
@@ -61,13 +69,13 @@ export function fitPixaiEditImage(image, constraints = PIXAI_INPAINT_CONSTRAINTS
 
 export function encodePixaiPng(image) {
     const canvas = makeCanvas(image.width, image.height);
-    canvasContext(canvas).putImageData(image, 0, 0);
+    canvasContext(canvas).putImageData(asCanvasImageData(image), 0, 0);
     return canvas.toDataURL("image/png");
 }
 
 export async function encodePixaiPngBytes(image) {
     const canvas = makeCanvas(image.width, image.height);
-    canvasContext(canvas).putImageData(image, 0, 0);
+    canvasContext(canvas).putImageData(asCanvasImageData(image), 0, 0);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("PixAI could not pack the picture to upload.");
     return new Uint8Array(await blob.arrayBuffer());
@@ -121,7 +129,7 @@ export function createPixaiMaskPainter(canvas, base, { onPaint = null } = {}) {
             }
             data[offset + 3] = 255;
         }
-        context.putImageData(overlay, 0, 0);
+        context.putImageData(asCanvasImageData(overlay), 0, 0);
     }
 
     function scheduleDraw() {

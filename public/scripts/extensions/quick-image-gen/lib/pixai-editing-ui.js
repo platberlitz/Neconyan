@@ -12,6 +12,7 @@ import {
     composePixaiMasked,
 } from "./pixai-editing-pixels.js";
 import {
+    asCanvasImageData,
     buildPixaiOutpaintImages,
     createPixaiMaskPainter,
     decodePixaiEditImage,
@@ -250,9 +251,8 @@ export function openPixaiEditDialog({
         </div>`;
 
         const popup = createPopup("qig-pixai-edit-popup", uiText("Edit with PixAI"), html, (element) => {
-            const root = element.querySelector(".qig-pixai-edit");
-            const query = (selector) => root.querySelector(selector);
-            const queryAll = (selector) => [...root.querySelectorAll(selector)];
+            const query = (selector) => element.querySelector(selector);
+            const queryAll = (selector) => [...element.querySelectorAll(selector)];
             const status = queryAll(".qig-pixai-edit-status");
             const lastStatus = status[status.length - 1];
             const runButton = query(".qig-pixai-edit-run");
@@ -351,7 +351,7 @@ export function openPixaiEditDialog({
                 if (!canvas || !image) return;
                 canvas.width = image.width;
                 canvas.height = image.height;
-                canvas.getContext("2d").putImageData(image, 0, 0);
+                canvas.getContext("2d").putImageData(asCanvasImageData(image), 0, 0);
             };
 
             const refreshOutpaint = () => {

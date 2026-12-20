@@ -512,7 +512,11 @@ function buildNanobananaModelOptions(selectedModel) {
     const known = isKnownNanobananaModel(selected);
     const options = NANOBANANA_MODEL_OPTIONS.map(model =>
         `<option value="${escapeHtml(model.id)}" ${known && selected === model.id ? "selected" : ""}>${escapeHtml(model.name)}</option>`);
-    options.push(`<option value="${NANOBANANA_CUSTOM_MODEL_VALUE}" ${known ? "" : "selected"}>Custom model name</option>`);
+    const raw = String(selectedModel || "").trim();
+    const customLabel = raw && !known
+        ? formatLocaleSlots(translate('${0} (custom saved model)', 'scoped.qig.model_custom_saved'), raw)
+        : 'Custom model name';
+    options.push(`<option value="${NANOBANANA_CUSTOM_MODEL_VALUE}" ${known ? "" : "selected"}>${escapeHtml(customLabel)}</option>`);
     return options.join("");
 }
 
