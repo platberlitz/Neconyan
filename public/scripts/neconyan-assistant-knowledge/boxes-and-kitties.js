@@ -398,7 +398,21 @@ export default [
             bk + 'components/dice-theatre.js',
         ],
         anchors: ['Items', 'Pockets', 'Quick uses left', 'Combine', 'Give', 'Left behind', 'Turn on adventure rules', 'The GM is writing. Pick one action to queue it.', 'Queued', 'Edge: keep the lower', 'Setback: keep the higher'],
-        content: 'With adventure rules on, which new campaigns have from the start, your items live in a bag: the Items tab on a phone, and the Carried part of the Sheet on a desktop. Tap an item to see what it does, then Use, Combine, Show or Give it; a greyed verb says why it cannot be used. Using an item is free of a turn, but you get one quick use per turn or Battle round (two on Housecat), shown as Quick uses left. Combine picks a second item; Show and Give ask who to hand it to. A wrong combination gets a dry refusal, and after three wrong tries in a turn the GM says Fiddling wastes time until the next turn. Some items prime your next check, and a lucky item gives an Edge: roll twice and keep the lower. A Setback rolls twice and keeps the higher. Key items sit in Pockets and are never lost; gear past eight slots is Left behind. While the GM writes you can queue one action, which runs when the table settles. A campaign started before adventure rules can switch them on once with Turn on adventure rules in the table menu; this cannot be undone.',
+        content: 'With adventure rules on, which new campaigns have from the start, your items live in a bag: the Items tab on a phone, and the Carried part of the Sheet on a desktop. Tap an item to see what it does, then Use, Combine, Show or Give it; a greyed verb says why it cannot be used. Using an item is free of a turn, but you get one quick use per turn or Battle round (two on Housecat), shown as Quick uses left. Combine picks a second item; Show and Give ask who to hand it to. A wrong combination gets a dry refusal, and after three wrong tries in a turn the GM says Fiddling wastes time until the next turn. Some items prime your next check, and a lucky item gives an Edge: roll twice and keep the lower. A Setback rolls twice and keeps the higher. Key items sit in Pockets and are never lost. Gear has eight slots: with shops and trading on, a full bag holds a new find until you make room; otherwise extra gear is Left behind. While the GM writes you can queue one action, which runs when the table settles. A campaign started before adventure rules can switch them on once with Turn on adventure rules in the table menu; this cannot be undone.',
+    },
+    {
+        id: 'bk.shops',
+        title: 'Boxes & Kitties: starting items, coins, shops, gifts and a full bag',
+        keys: ['shop', 'shops', 'buy items', 'sell items', 'coins', 'purse', 'starting items', 'Your bag is full', 'bag is full', 'drop an item', 'Leave it here', 'Turn on shops and trading', 'Ask a friend for something', 'Friend price'],
+        sources: [
+            bk + 'components/item-bag.js',
+            bk + 'components/shop.js',
+            bk + 'views/table.js',
+            bk + 'views/table-menu.js',
+            bkServer + 'rules/tables/trade-v1.js',
+        ],
+        anchors: ['Turn on shops and trading', 'Your bag is full', 'Leave it here', 'Ask a friend for something', 'Sold out', 'Friend price', 'Marked up', 'Selling pays half the shelf price'],
+        content: 'New campaigns start with at least two items picked for your best skills and a purse of coins (12 on Housecat down to 5 on Ironcat, plus 3 each act). Every act has a shop along the way: when you reach it, tap Visit above the choices or in Items. The shop has Buy and Sell tabs. A friendly keeper gives a Friend price, a wary one has things Marked up, and stock can be Sold out. Selling pays half the shelf price; key items are never sold. With trading on you can Give anything ordinary to someone here, and a friend may share something once an act under Ask a friend for something. When your bag is full, a new find waits and Your bag is full pauses the choices: use, drop, give or sell something and it is packed, or tap Leave it here. An older campaign can switch this on once with Turn on shops and trading in the table menu.',
     },
     {
         id: 'bk.adventure-rules',
