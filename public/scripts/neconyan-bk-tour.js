@@ -67,9 +67,21 @@ function getBkRoot(explicitRoot = null) {
     return byId instanceof HTMLElement ? byId : null;
 }
 
+let tourStylesheetPromise = null;
+
+function isTourStylesheetReady(link) {
+    if (!(link instanceof HTMLLinkElement)) return false;
+    if (link.dataset?.loaded !== 'true' || !link.sheet) return false;
+    try {
+        return link.sheet.cssRules.length > 0;
+    } catch {
+        return true;
+    }
+}
+
 function removeFailedTourStylesheet() {
     const existing = document.getElementById('bk-tour-stylesheet');
-    if (existing instanceof HTMLLinkElement && existing.dataset.loaded !== 'true' && !existing.sheet) {
+    if (existing instanceof HTMLLinkElement && !isTourStylesheetReady(existing)) {
         existing.remove();
     }
 }
@@ -79,7 +91,6 @@ function announceTourLoadError() {
     const toaster = /** @type {any} */ (globalThis)?.toastr;
     if (typeof toaster?.error === 'function') {
         toaster.error(message);
-        return;
     }
     const root = getBkRoot(mountState.root);
     if (!root) return;
@@ -94,10 +105,13 @@ function announceTourLoadError() {
 
 export function ensureBkTourStylesheet() {
     if (typeof document === 'undefined' || !document.head) return Promise.resolve(null);
+    const existing = document.getElementById('bk-tour-stylesheet');
+    if (existing instanceof HTMLLinkElement && isTourStylesheetReady(existing)) return Promise.resolve(existing);
+    if (tourStylesheetPromise) return tourStylesheetPromise;
     removeFailedTourStylesheet();
-    return loadStylesheetAsync(`css/neconyan-bk-tour.css?v=${BK_TOUR_STYLESHEET_VERSION}`, { id: 'bk-tour-stylesheet', priority: 'high' })
+    tourStylesheetPromise = loadStylesheetAsync(`css/neconyan-bk-tour.css?v=${BK_TOUR_STYLESHEET_VERSION}`, { id: 'bk-tour-stylesheet', priority: 'high' })
         .then(link => {
-            if (!link || (link.dataset?.loaded !== 'true' && !link.sheet)) {
+            if (!isTourStylesheetReady(link)) {
                 throw new Error('Beau tour stylesheet did not become ready.');
             }
             return link;
@@ -105,7 +119,11 @@ export function ensureBkTourStylesheet() {
         .catch(error => {
             removeFailedTourStylesheet();
             throw error;
+        })
+        .finally(() => {
+            tourStylesheetPromise = null;
         });
+    return tourStylesheetPromise;
 }
 
 async function loadRunner() {
@@ -192,7 +210,7 @@ function createHallInvitation(hallHead) {
     const start = element('button', 'menu_button menu_button_primary neconyan-bk-tour-next', t`Take Beau's tour`);
     start.type = 'button';
     start.addEventListener('click', () => {
-        void startBkTour({ trigger: hallHead?.querySelector('.neconyan-bk-tour-button') || start });
+        void startBkTour({ trigger: start });
     });
 
     const later = element('button', 'menu_button neconyan-bk-tour-later', t`Not now`);
