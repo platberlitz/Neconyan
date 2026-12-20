@@ -137,11 +137,11 @@ test('approved prompts are drawn word for word, once, in the Library and in a ca
     const campaignId = begun.body.campaign.id;
     const pc = (await workshopRoster(root, { campaignId })).groups.flatMap(group => group.people).find(person => person.base === 'pc');
     const review = await workshopPreview(root, { campaignId, target: pc, expressions: ['laughing'], details: CUE, mode: 'draft' });
-    assert.deepEqual(review.faces.map(face => face.expression), ['neutral', 'laughing'], 'a missing base face is shown for review too');
+    assert.deepEqual(review.faces.map(face => face.expression), ['laughing'], 'BK14: only requested expressions are shown for review');
     const approved = Object.fromEntries(review.faces.map(face => [face.expression, { prompt: `${face.prompt} APPROVED`, negative: face.negative }]));
     await workshopGenerate(root, { campaignId, target: pc, expressions: ['laughing'], details: CUE, prompts: approved, requestId: 'draw-3' });
     await settle(root, campaignId);
-    assert.equal(images.length, 4);
+    assert.equal(images.length, 3);
     assert.deepEqual(images.slice(2).map(call => call.prompt).sort(), Object.values(approved).map(entry => entry.prompt).sort());
 });
 

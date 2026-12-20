@@ -2,7 +2,7 @@ import { loadStylesheetAsync } from './dynamic-styles.js';
 import { t } from './i18n.js';
 import { addTourInvitationDismiss, BK_TOUR_INVITE_KEY, dismissTourInvitation } from './neconyan-tour-invitations.js';
 
-export const BK_TOUR_STYLESHEET_VERSION = '20261220-bk-review-sync';
+export const BK_TOUR_STYLESHEET_VERSION = '20261220-bk-speaker-contrast';
 export const BK_TOUR_ID = 'neconyan-bk-tour';
 export const BK_TOUR_ACTIVE_CLASS = 'neconyan-bk-tour-active';
 
@@ -70,10 +70,13 @@ function getBkRoot(explicitRoot = null) {
 let tourStylesheetPromise = null;
 
 function isTourStylesheetReady(link) {
-    if (!(link instanceof HTMLLinkElement)) return false;
+    if (!link || String(link.tagName || '').toUpperCase() !== 'LINK') return false;
     if (link.dataset?.loaded !== 'true' || !link.sheet) return false;
     try {
-        return link.sheet.cssRules.length > 0;
+        if (link.sheet.cssRules && typeof link.sheet.cssRules.length === 'number') {
+            return link.sheet.cssRules.length > 0;
+        }
+        return true;
     } catch {
         return true;
     }
@@ -81,7 +84,7 @@ function isTourStylesheetReady(link) {
 
 function removeFailedTourStylesheet() {
     const existing = document.getElementById('bk-tour-stylesheet');
-    if (existing instanceof HTMLLinkElement && !isTourStylesheetReady(existing)) {
+    if (existing && String(existing.tagName || '').toUpperCase() === 'LINK' && !isTourStylesheetReady(existing)) {
         existing.remove();
     }
 }

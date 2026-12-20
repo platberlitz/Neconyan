@@ -222,6 +222,7 @@ describe('Boxes & Kitties reducer', () => {
             directorStyle: 'standard',
             styleBudget: 'auto',
             groundedRules: 'auto',
+            groundedInline: false,
             banDefaultNames: true,
             banExtendedNames: true,
             extraBannedNames: [],

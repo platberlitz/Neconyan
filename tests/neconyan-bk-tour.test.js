@@ -8,7 +8,12 @@ const loadedStyles = [];
 jest.unstable_mockModule('../public/scripts/dynamic-styles.js', () => ({
     loadStylesheetAsync: jest.fn(async href => {
         loadedStyles.push(href);
-        return null;
+        return {
+            tagName: 'LINK',
+            dataset: { loaded: 'true' },
+            sheet: { cssRules: [{ cssText: '#bk-tour { display: block; }' }] },
+            remove() {},
+        };
     }),
 }));
 
@@ -309,6 +314,7 @@ describe('Beau\'s Boxes & Kitties guided tour', () => {
         const { root } = buildHallRoot();
         mountBkTour(root);
         const trigger = root.querySelector('.neconyan-bk-tour-button');
+        trigger.rect = { width: 120, height: 44 };
         const card = await startBkTour({ trigger });
         expect(card).not.toBeNull();
 
