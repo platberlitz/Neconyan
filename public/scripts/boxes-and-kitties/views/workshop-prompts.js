@@ -23,6 +23,7 @@ async function approve(preview, prompts) {
     const provider = preview.provider || 'your image provider';
     const notes = [
         preview.draft ? `Drafted by ${preview.draft.label} in one Text AI request.` : '',
+        preview.draft?.appearanceChars ? `It also received ${preview.draft.appearanceChars} characters of appearance notes.` : '',
         total === 1 ? `Approving sends 1 image request to ${provider}. Cancel sends nothing.` : `Approving sends ${total} image requests to ${provider}. Cancel sends nothing.`,
         preview.provider === 'pixai' ? 'PixAI is text-only here: it gets these words and no reference picture.' : '',
         preview.promptHelper ? 'PixAI\'s prompt helper is on, so PixAI may reword this text before drawing.' : '',
@@ -49,8 +50,8 @@ async function approve(preview, prompts) {
 }
 
 /** Drafts once for the whole batch, then draws straight away or after the player approves the final text. */
-export async function draftThenDraw({ api, base, review, send }) {
-    const preview = await api.workshopDo('preview', { ...base, mode: 'draft', requestId: requestId() });
+export async function draftThenDraw({ api, base, review, context, send }) {
+    const preview = await api.workshopDo('preview', { ...base, mode: 'draft', context, requestId: requestId() });
     const prompts = Object.fromEntries(preview.faces.map(face => [face.expression, { prompt: face.prompt, negative: face.negative }]));
     if (review && !await approve(preview, prompts)) return { message: 'Cancelled. Nothing was drawn.' };
     await send({ prompts, requestId: requestId() });

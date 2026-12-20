@@ -645,6 +645,7 @@ export const SCHEMAS = Object.freeze({
         spriteChoice: { check: SPRITE_CHOICE, code: 'bad_sprite_set' },
         requestId: { check: isString(80), code: 'bad_request_id' },
         mode: { check: value => value === 'direct' || value === 'draft', code: 'bad_prompt_mode' },
+        context: { check: isBoolean, code: 'bad_prompt_mode' },
         prompts: {
             check: value => isPlainObject(value) && Object.keys(value).length <= 14 && Object.values(value).every(entry => isPlainObject(entry)
                 && typeof entry.prompt === 'string' && entry.prompt.length <= 20000

@@ -687,9 +687,14 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         let draft = null;
         if (body.mode === 'draft') {
             const cues = combineArtCues(typeof body.details === 'string' ? body.details.slice(0, 400) : '', artInstructions(root));
+            // Opt-in only: the same appearance (and chosen note) the image prompt already uses.
+            const appearance = body.context === true
+                ? String((await generate(accountRoot, { ...body, requestId: '' }, { preview: true }))[0]?.prepared?.promptSpec?.appearance || '')
+                : '';
             draft = await draftArt(directories, settings, {
-                cues, role: roleWord(body), faces: cleanFaces(body.expressions), provider: status.provider || '', promptLimit: limits?.prompt ?? null,
+                cues, role: roleWord(body), faces: cleanFaces(body.expressions), provider: status.provider || '', promptLimit: limits?.prompt ?? null, appearance,
             });
+            draft = { ...draft, appearanceChars: appearance.length };
         }
         const list = await generate(accountRoot, { ...body, requestId: '' }, { preview: true, draft });
         const result = {
@@ -705,7 +710,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             model: status.model || '',
             textOnly: !status.supportsEditing,
             promptHelper: status.provider === 'pixai' && settings.pixaiPromptHelper && settings.pixaiPromptHelper !== 'disable' ? String(settings.pixaiPromptHelper) : '',
-            draft: draft ? { label: draft.label, requests: draft.requests, maxTokens: draft.maxTokens } : null,
+            draft: draft ? { label: draft.label, requests: draft.requests, maxTokens: draft.maxTokens, appearanceChars: draft.appearanceChars } : null,
         };
         return key ? remember(key, result) : result;
     }

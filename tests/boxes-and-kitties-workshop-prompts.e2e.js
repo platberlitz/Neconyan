@@ -43,9 +43,10 @@ for (const device of ['phone', 'desktop']) {
         page.on('pageerror', error => errors.push(error.message));
         const calls = { preview: [], generate: [] };
         let failNext = false;
+        let withContext = false;
         await fakeProviders(page, calls, () => (failNext
             ? { status: 502, json: { error: 'draft_failed', message: 'The Text AI draft failed, so nothing was drawn: provider down' } }
-            : { status: 200, json: PREVIEW }));
+            : { status: 200, json: withContext ? { ...PREVIEW, draft: { ...PREVIEW.draft, appearanceChars: 1234 } } : PREVIEW }));
         await openMode(page);
 
         await press(page, page.locator(`${ROOT} .bk-workshop-open`), phone);
@@ -58,6 +59,10 @@ for (const device of ['phone', 'desktop']) {
         await expect(mode).toHaveValue('direct');
         await expect(person).toContainText(`Drafts use ${DRAFTER}, one Text AI request per batch.`);
         await person.locator('.bk-ws-details').fill('completely sfw');
+        const share = person.locator('.bk-ws-draft-context');
+        await expect(share).not.toBeChecked();
+        await expect(person).toContainText('Share appearance notes');
+        await expect(person).toContainText(`Ticked, ${DRAFTER} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.`);
         await mode.scrollIntoViewIfNeeded();
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-workshop-prompt-mode`);
@@ -95,7 +100,7 @@ for (const device of ['phone', 'desktop']) {
         expect(calls.generate).toHaveLength(1);
         expect(calls.generate[0].prompts).toEqual({ neutral: { prompt: edited, negative: 'nude, cleavage' } });
         expect(calls.generate[0].requestId).toBeTruthy();
-        expect(calls.preview.every(body => body.mode === 'draft' && body.requestId && body.details === 'completely sfw')).toBe(true);
+        expect(calls.preview.every(body => body.mode === 'draft' && body.requestId && body.details === 'completely sfw' && body.context === false)).toBe(true);
 
         // Automatic draws the drafted text without a dialog.
         await mode.selectOption('auto');
@@ -103,6 +108,22 @@ for (const device of ['phone', 'desktop']) {
         await expect.poll(() => calls.generate.length).toBe(2);
         await expect(dialog).toBeHidden();
         expect(calls.generate[1].prompts.neutral.prompt).toBe(PREVIEW.faces[0].prompt);
+
+        // Ticked: the preview asks for the appearance notes and Review says how much went.
+        await mode.selectOption('review');
+        await share.check();
+        withContext = true;
+        await press(page, generateFace, phone);
+        await expect(dialog).toBeVisible();
+        expect(calls.preview.at(-1).context).toBe(true);
+        await expect(dialog).toContainText('It also received 1234 characters of appearance notes.');
+        await screenshot(page, info, `${device}-workshop-prompt-context`);
+        await page.keyboard.press('Escape');
+        await expect(announce).toHaveText('Cancelled. Nothing was drawn.');
+        expect(calls.generate).toHaveLength(2);
+        withContext = false;
+        await share.uncheck();
+        await mode.selectOption('auto');
 
         // A failed draft draws nothing.
         failNext = true;

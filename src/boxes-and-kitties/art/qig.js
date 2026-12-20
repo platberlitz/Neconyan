@@ -344,7 +344,7 @@ export function buildSpritePrompt({
     const finish = (before, after, required) => {
         const { prompt, fit } = assemblePrompt({ before, details, wrap, after, limit: limits?.prompt });
         const { negative, dropped } = mergeNegatives([required, safe ? SAFE_CLOTHING_NEGATIVE : '', cleanSnippet(draft?.negative, DRAFT_NEGATIVE_MAX_CHARS), userNegative], limits?.negative);
-        return { prompt, negative, fit: { ...fit, safeClothing: safe, negativeDropped: dropped } };
+        return { prompt, negative, appearance: details, fit: { ...fit, safeClothing: safe, negativeDropped: dropped } };
     };
 
     if (editMode) {
@@ -428,7 +428,7 @@ export function buildGmGenreOutfitPrompt({
         limit: limits?.prompt,
     });
     const { negative, dropped } = mergeNegatives(['scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, frame, border, multiple characters, close-up, bust portrait, cropped legs, cut-off feet', safe ? SAFE_CLOTHING_NEGATIVE : '', cleanSnippet(draft?.negative, DRAFT_NEGATIVE_MAX_CHARS), userNegative], limits?.negative);
-    return { prompt, negative, fit: { ...fit, safeClothing: safe, negativeDropped: dropped } };
+    return { prompt, negative, appearance: look, fit: { ...fit, safeClothing: safe, negativeDropped: dropped } };
 }
 
 export const BK_QIG_TARGETS = Object.freeze({
