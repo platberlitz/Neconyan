@@ -12,6 +12,7 @@ import {
     openStudioTab,
     press,
     showStudioPreview,
+    useAccent,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
 
@@ -136,16 +137,11 @@ async function runWave3Flow(page, { phone, tag }) {
     const beauRow = page.locator(`${ROOT} .bk-dialogue-row[data-bk-speaker-row="gm:beau"]`);
     await beauRow.scrollIntoViewIfNeeded();
     const beauHex = beauRow.locator('.bk-dialogue-hex-input');
-    await beauHex.fill('#1d4ed8');
-    await beauHex.dispatchEvent('change');
-
-    // Wait for resolved colour CSS rule to appear and measure contrast on the preview bubble!
-    await expect.poll(async () => page.evaluate(() => {
-        const style = document.getElementById('bk-dialogue-colours')?.textContent || '';
-        return style.includes('gm:beau');
-    }), { timeout: 10000 }).toBe(true);
-
-    const contrastCheck = await page.evaluate(() => {
+    // One page-side measure of the preview speaker name against what is really behind it:
+    // on phones that is its own name plate inside the bubble head, so the walk starts at the
+    // name and composites any see-through layers over the first solid one. A sampler records
+    // every frame from before the change, so an unfitted colour cannot slip past for a frame.
+    await page.evaluate(() => {
         const toRgb = raw => {
             if (!raw) return null;
             const c = document.createElement('canvas');
@@ -159,27 +155,65 @@ async function runWave3Flow(page, { phone, tag }) {
             const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
             return { r, g, b, a };
         };
-        const bubble = document.querySelector('#bk-root .bk-studio-stage-frame .bk-bubble');
-        const nameEl = bubble?.querySelector('.bk-bubble-name');
-        const fg = nameEl ? toRgb(window.getComputedStyle(nameEl).color) : null;
-        let bg = null;
-        for (let el = bubble; el; el = el.parentElement) {
-            const sample = toRgb(window.getComputedStyle(el).backgroundColor);
-            if (sample && sample.a >= 200) {
-                bg = sample;
-                break;
+        window.__bkNameSample = () => {
+            const nameEl = document.querySelector('#bk-root .bk-studio-stage-frame .bk-bubble .bk-bubble-name');
+            const colour = nameEl ? window.getComputedStyle(nameEl).color : '';
+            const fg = toRgb(colour);
+            const layers = [];
+            for (let el = nameEl; el; el = el.parentElement) {
+                const sample = toRgb(window.getComputedStyle(el).backgroundColor);
+                if (!sample || sample.a <= 1) continue;
+                layers.push(sample);
+                if (sample.a >= 254) break;
             }
-        }
-        return { fg, bg };
+            const solid = layers.length && layers[layers.length - 1].a >= 254;
+            if (!solid) return { colour, fg, bg: null };
+            let bg = { ...layers[layers.length - 1] };
+            for (let i = layers.length - 2; i >= 0; i -= 1) {
+                const alpha = layers[i].a / 255;
+                bg = {
+                    r: layers[i].r * alpha + bg.r * (1 - alpha),
+                    g: layers[i].g * alpha + bg.g * (1 - alpha),
+                    b: layers[i].b * alpha + bg.b * (1 - alpha),
+                };
+            }
+            return { colour, fg, bg };
+        };
+        window.__bkNameFrames = [];
+        const tick = () => {
+            window.__bkNameFrames.push(window.__bkNameSample());
+            if (window.__bkNameFrames.length < 240) window.requestAnimationFrame(tick);
+        };
+        window.requestAnimationFrame(tick);
     });
-    expect(contrastCheck.fg, 'speaker name fg colour').toBeTruthy();
-    expect(contrastCheck.bg, 'bubble bg colour').toBeTruthy();
-    expect(
-        contrastFromRgb(
-            [contrastCheck.fg.r, contrastCheck.fg.g, contrastCheck.fg.b],
-            [contrastCheck.bg.r, contrastCheck.bg.g, contrastCheck.bg.b],
-        ),
-    ).toBeGreaterThanOrEqual(4.2);
+    const previewNameColour = () => page.evaluate(() => window.__bkNameSample().colour);
+    const nameBefore = await previewNameColour();
+    await beauHex.fill('#1d4ed8');
+    await beauHex.dispatchEvent('change');
+
+    // Beau already has a rule before the change, so wait for the name itself to take the new colour.
+    await expect.poll(previewNameColour, { timeout: 10000 }).not.toBe(nameBefore);
+
+    const speakerNameContrast = () => page.evaluate(async () => {
+        await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        return window.__bkNameSample();
+    });
+    const nameContrast = sample => contrastFromRgb([sample.fg.r, sample.fg.g, sample.fg.b], [sample.bg.r, sample.bg.g, sample.bg.b]);
+    const expectReadableName = async label => {
+        const contrastCheck = await speakerNameContrast();
+        expect(contrastCheck.fg, `${label}: speaker name fg colour`).toBeTruthy();
+        expect(contrastCheck.bg, `${label}: speaker name bg colour`).toBeTruthy();
+        expect(nameContrast(contrastCheck), `${label}: speaker name contrast`).toBeGreaterThanOrEqual(4.5);
+    };
+    await expectReadableName('default accent');
+    const frames = await page.evaluate(() => window.__bkNameFrames.filter(sample => sample.fg && sample.bg));
+    expect(frames.length).toBeGreaterThan(0);
+    expect(Math.min(...frames.map(nameContrast)), 'worst frame around the recolour').toBeGreaterThanOrEqual(4.5);
+    for (const [label, rgba] of [['Mint Glass', 'rgba(110,231,183,1)'], ['Plum Wine', 'rgba(126,34,206,1)']]) {
+        await useAccent(page, rgba);
+        await expectReadableName(label);
+    }
+    await useAccent(page, 'rgba(217,119,6,1)');
 
     await shot('02-dialogue-colours');
 

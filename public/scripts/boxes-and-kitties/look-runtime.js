@@ -306,6 +306,8 @@ export function writeDialogueColoursCss(state, values, ui) {
         );
     }
     node.textContent = rules.join('\n');
+    // Fit straight away: waiting a frame paints the new colour unfitted once.
+    syncRenderedSpeakerContrast(state.root);
     scheduleSpeakerContrast(state.root);
 }
 
