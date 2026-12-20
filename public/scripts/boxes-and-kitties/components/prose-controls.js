@@ -53,19 +53,14 @@ export function createProseControls({ initial = null, orchestration = 'swift', r
         }
     }
 
-    const toggle = (key, flip) => h('button', {
-        type: 'button', class: 'bk-studio-flag bk-prose-toggle', role: 'switch', id: `${idPrefix}-${key}`,
-        dataset: { bkProseToggle: key }, disabled: readOnly,
-        onclick: () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: flip(f) }); },
-    }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-prose-toggle-state' })]);
+    const toggle = (id, key, onclick) => h('button', {
+        type: 'button', class: 'bk-studio-flag bk-story-flag', role: 'switch', id: `${idPrefix}-${id}`,
+        dataset: { bkProseToggle: key }, disabled: readOnly, onclick,
+    }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
 
-    const proofBtn = toggle('proofreader', f => polishModeFromFlags(!f.proofreader, f.dialogue));
-    const dialogueBtn = toggle('dialogue', f => polishModeFromFlags(f.proofreader, !f.dialogue));
-    const groundedInlineBtn = h('button', {
-        type: 'button', class: 'bk-studio-flag bk-prose-toggle', role: 'switch', id: `${idPrefix}-grounded-inline`,
-        dataset: { bkProseToggle: 'groundedInline' }, disabled: readOnly,
-        onclick: () => void persist({ ...value, groundedInline: !value.groundedInline }),
-    }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-prose-toggle-state' })]);
+    const proofBtn = toggle('proofreader', 'proofreader', () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: polishModeFromFlags(!f.proofreader, f.dialogue) }); });
+    const dialogueBtn = toggle('dialogue', 'dialogue', () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: polishModeFromFlags(f.proofreader, !f.dialogue) }); });
+    const groundedInlineBtn = toggle('grounded-inline', 'groundedInline', () => void persist({ ...value, groundedInline: !value.groundedInline }));
     const polishHint = h('p', { class: 'bk-quiet bk-studio-note' });
 
     const segs = (opts, attr, key) => opts.map(o => h('button', {
@@ -94,11 +89,11 @@ export function createProseControls({ initial = null, orchestration = 'swift', r
     function syncUi() {
         const f = polishFlagsFor(value.polishMode, orchestration);
         proofBtn.setAttribute('aria-checked', String(f.proofreader));
-        proofBtn.querySelector('.bk-prose-toggle-state').textContent = f.proofreader ? 'On' : 'Off';
+        proofBtn.querySelector('.bk-story-flag-state').textContent = f.proofreader ? 'On' : 'Off';
         dialogueBtn.setAttribute('aria-checked', String(f.dialogue));
-        dialogueBtn.querySelector('.bk-prose-toggle-state').textContent = f.dialogue ? 'On' : 'Off';
+        dialogueBtn.querySelector('.bk-story-flag-state').textContent = f.dialogue ? 'On' : 'Off';
         groundedInlineBtn.setAttribute('aria-checked', String(value.groundedInline));
-        groundedInlineBtn.querySelector('.bk-prose-toggle-state').textContent = value.groundedInline ? 'On' : 'Off';
+        groundedInlineBtn.querySelector('.bk-story-flag-state').textContent = value.groundedInline ? 'On' : 'Off';
         polishHint.textContent = f.isAuto
             ? 'Default: Off on Swift, Proofreader On on Careful. Every rewrite is checked against the rules so rolls and outcomes never shift.'
             : 'Custom override active. Every rewrite is checked against the rules so rolls and outcomes never shift.';
@@ -111,7 +106,7 @@ export function createProseControls({ initial = null, orchestration = 'swift', r
         if (document.activeElement !== extraPhrasesInput) extraPhrasesInput.value = value.extraBannedPhrases.join('\n');
     }
 
-    const field = (id, label, ctrl, note = '', bkField = '') => h('div', { class: 'bk-studio-field', ...(bkField ? { dataset: { bkField } } : {}) }, [
+    const field = (id, label, ctrl, note = '', bkField = '') => h('div', { class: 'bk-studio-field bk-story-mode-field', ...(bkField ? { dataset: { bkField } } : {}) }, [
         h('label', { class: 'bk-studio-label', for: `${idPrefix}-${id}`, text: label }), ctrl,
         note ? h('p', { class: 'bk-quiet bk-studio-note', text: note }) : null,
     ]);
