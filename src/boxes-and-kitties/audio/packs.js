@@ -15,6 +15,7 @@ import {
     resolvePackTarget,
     streamArchiveToFile,
 } from '../assets/archive-stream.js';
+import { isPackReceiptMatch, scanOtherInstalledVersions } from '../assets/version-guard.js';
 import { sharedCacheDir, StoreError } from '../store/paths.js';
 import {
     AUDIO_ASSET_MAP,
@@ -22,6 +23,7 @@ import {
     AUDIO_CORE_DIR,
     AUDIO_KINDS,
     AUDIO_MANIFEST,
+    AUDIO_MANIFEST_ACTUAL_SHA256,
     CORE_AUDIO_ASSETS,
     SAFE_MP3_NAME,
     audioAssetsForChapter,
@@ -145,7 +147,12 @@ export function isAudioChapterInstalled(chapterId, dataRoot = globalThis.DATA_RO
     const cached = installCache.get(key);
     if (cached && cached.receiptMtimeMs === receiptStat.mtimeMs && cached.sha256 === chapter.sha256) return true;
     const receipt = readReceipt(dir);
-    if (!receipt || receipt.version !== AUDIO_MANIFEST.audioVersion || receipt.sha256 !== chapter.sha256) {
+    const match = isPackReceiptMatch(receipt, {
+        version: AUDIO_MANIFEST.audioVersion,
+        sha256: chapter.sha256,
+        releaseTag: AUDIO_MANIFEST.releaseTag,
+    }, { requireSha256: true });
+    if (!match.ok) {
         installCache.delete(key);
         return false;
     }
@@ -185,8 +192,15 @@ function audioPackSummary(chapter, dataRoot) {
     };
 }
 
+export function listOtherInstalledAudioVersions(dataRoot = globalThis.DATA_ROOT) {
+    if (!dataRoot) return [];
+    const parentDir = path.join(sharedCacheDir(dataRoot), 'audio-packs');
+    return scanOtherInstalledVersions(parentDir, AUDIO_MANIFEST.audioVersion, AUDIO_CHAPTER_MAP);
+}
+
 export function listAudioPacks({ dataRoot = globalThis.DATA_ROOT } = {}) {
     const packs = AUDIO_MANIFEST.chapters.map(chapter => audioPackSummary(chapter, dataRoot));
+    const otherInstalledVersions = listOtherInstalledAudioVersions(dataRoot);
     return {
         version: AUDIO_MANIFEST.audioVersion,
         releaseTag: AUDIO_MANIFEST.releaseTag,
@@ -196,6 +210,7 @@ export function listAudioPacks({ dataRoot = globalThis.DATA_ROOT } = {}) {
         installedBytes: packs.reduce((sum, pack) => sum + pack.installedBytes, 0),
         totalBytes: packs.reduce((sum, pack) => sum + pack.bytes, 0),
         packs,
+        ...(otherInstalledVersions.length ? { otherInstalledVersions } : {}),
     };
 }
 
@@ -203,6 +218,8 @@ function audioReceipt(chapter) {
     return {
         schema: AUDIO_RECEIPT_SCHEMA,
         version: AUDIO_MANIFEST.audioVersion,
+        releaseTag: AUDIO_MANIFEST.releaseTag,
+        manifestSha256: AUDIO_MANIFEST_ACTUAL_SHA256,
         chapter: chapter.id,
         installedAt: new Date().toISOString(),
         bytes: chapter.bytes,

@@ -266,12 +266,13 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         fs.rmSync(tempDataRoot, { recursive: true, force: true });
     });
 
-    it('bundles the verified v1.3.0 manifest with 18 chapters, 1033 files, and 19 core WebPs on disk', () => {
+    it('bundles the verified v1.0.0 manifest (fetching published v1.3.0 release assets) with 18 chapters, 1033 files, and 19 core WebPs on disk', () => {
         assert.equal(ART_MANIFEST.schema, 'bk.art-manifest/1');
-        assert.equal(ART_MANIFEST.artVersion, '1.3.0');
+        assert.equal(ART_MANIFEST.artVersion, '1.0.0');
+        assert.equal(ART_MANIFEST.releaseTag, 'v1.3.0');
         assert.equal(ART_MANIFEST.catalogue?.revision, 4);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, '969243d118058030bbcd14febb9a2b2a13a9dbd0a2250c57012427ca97918ebe');
+        assert.equal(ART_MANIFEST_SHA256, '5e0acf89d6e5dcbaa02f209eb55a53d37fc230e4e737afa1c26685607b17e3da');
         assert.equal(ART_MANIFEST.chapters.length, 18);
         assert.equal(ART_MANIFEST.counts.chapterFiles, 1033);
         assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 16);
@@ -415,7 +416,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             await downloadChapter('gm', { dataRoot: tempDataRoot });
 
             const listing = listArtPacks({ dataRoot: tempDataRoot });
-            assert.equal(listing.version, '1.3.0');
+            assert.equal(listing.version, '1.0.0');
             assert.equal(listing.installedCount, 3);
             assert.equal(listing.totalChapters, 18);
 
@@ -489,7 +490,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             // GET /art/packs
             const listBefore = await httpRequest(apiBaseUrl, 'GET', '/api/boxes-and-kitties/art/packs');
             assert.equal(listBefore.status, 200);
-            assert.equal(listBefore.json.version, '1.3.0');
+            assert.equal(listBefore.json.version, '1.0.0');
             assert.equal(listBefore.json.totalChapters, 18);
 
             // POST /art/packs/:chapter/download rejects arbitrary body fields (never accepts user URL!)

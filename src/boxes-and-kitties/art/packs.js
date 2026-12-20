@@ -1,6 +1,6 @@
 // Downloadable Art Packs for Boxes & Kitties (platberlitz/neconyan-bk-art).
 //
-// Manifest v1.3.0 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
+// Manifest v1.0.0 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
 // Downloaded chapters live in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/<version>/<chapter>/
 // so every account shares one cache and account reset/backup/import never touch it.
 
@@ -19,6 +19,7 @@ import {
     parseTestBaseUrl,
     streamArchiveToFile,
 } from '../assets/archive-stream.js';
+import { isPackReceiptMatch, scanOtherInstalledVersions } from '../assets/version-guard.js';
 import { FEATURE_FOLDER, sharedCacheDir, StoreError } from '../store/paths.js';
 import {
     ART_MANIFEST,
@@ -277,9 +278,17 @@ export function isChapterInstalled(chapterId, dataRoot = globalThis.DATA_ROOT) {
 
     if (receiptMtimeMs !== null) {
         const receipt = readReceipt(dir);
-        if (receipt && receipt.version && receipt.version !== ART_MANIFEST.artVersion) {
-            chapterAvailabilityCache.delete(key);
-            return false;
+        if (receipt) {
+            const match = isPackReceiptMatch(receipt, {
+                version: ART_MANIFEST.artVersion,
+                sha256: chapter.sha256,
+                releaseTag: ART_MANIFEST.releaseTag,
+                catalogueRevision: ART_MANIFEST.catalogue?.revision ?? null,
+            });
+            if (!match.ok) {
+                chapterAvailabilityCache.delete(key);
+                return false;
+            }
         }
     }
 
@@ -344,11 +353,18 @@ function packSummary(chapter, dataRoot) {
     };
 }
 
+export function listOtherInstalledArtVersions(dataRoot = globalThis.DATA_ROOT) {
+    if (!dataRoot) return [];
+    const parentDir = path.join(sharedCacheDir(dataRoot), 'art-packs');
+    return scanOtherInstalledVersions(parentDir, ART_MANIFEST.artVersion, CHAPTER_MAP);
+}
+
 export function listArtPacks({ dataRoot = globalThis.DATA_ROOT } = {}) {
     const packs = ART_MANIFEST.chapters.map(chapter => packSummary(chapter, dataRoot));
     const installedCount = packs.filter(pack => pack.installed).length;
     const installedBytes = packs.reduce((sum, pack) => sum + pack.installedBytes, 0);
     const totalBytes = packs.reduce((sum, pack) => sum + pack.bytes, 0);
+    const otherInstalledVersions = listOtherInstalledArtVersions(dataRoot);
     return {
         version: ART_MANIFEST.artVersion,
         releaseTag: ART_MANIFEST.releaseTag,
@@ -358,6 +374,7 @@ export function listArtPacks({ dataRoot = globalThis.DATA_ROOT } = {}) {
         installedBytes,
         totalBytes,
         packs,
+        ...(otherInstalledVersions.length ? { otherInstalledVersions } : {}),
     };
 }
 
@@ -369,9 +386,13 @@ function artReceipt(chapter) {
     return {
         schema: PACK_RECEIPT_SCHEMA,
         version: ART_MANIFEST.artVersion,
+        releaseTag: ART_MANIFEST.releaseTag,
+        catalogueRevision: ART_MANIFEST.catalogue?.revision ?? null,
+        manifestSha256: ART_MANIFEST_ACTUAL_SHA256,
         chapter: chapter.id,
         installedAt: new Date().toISOString(),
         bytes: chapter.bytes,
+        ...(chapter.sha256 ? { sha256: chapter.sha256 } : {}),
         fileCount: chapter.fileCount,
     };
 }

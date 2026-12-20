@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const ART_MANIFEST_SHA256 = '969243d118058030bbcd14febb9a2b2a13a9dbd0a2250c57012427ca97918ebe';
+export const ART_MANIFEST_SHA256 = '5e0acf89d6e5dcbaa02f209eb55a53d37fc230e4e737afa1c26685607b17e3da';
 export const ART_MANIFEST_PATH = fileURLToPath(new URL('./manifest-v1.json', import.meta.url));
 
 const rawManifestBytes = fs.readFileSync(ART_MANIFEST_PATH);

@@ -48,6 +48,7 @@ function renderCredits(credits) {
 export function renderArtPacks({ initial = null, api, highlightChapter = '', actions }) {
     let catalogue = initial;
     let audioPacks = [];
+    let optionalMeta = null;
     let credits = null;
     const activeDownloads = new Set();
     let confirming = '';
@@ -100,6 +101,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
             api.call('GET', '/assets/optional'),
             api.call('GET', '/audio/credits'),
         ]);
+        optionalMeta = optional || null;
         audioPacks = (optional?.packs || []).filter(pack => pack.type === 'audio');
         credits = list;
     }
@@ -236,12 +238,19 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         const all = [...chapters, ...audioPacks];
         const installedCount = all.filter(item => item.installed).length;
         const installedBytes = all.reduce((sum, item) => sum + (item.installed ? Number(item.installedBytes || item.bytes || 0) : 0), 0);
-        const versionStr = catalogue?.version || catalogue?.artVersion || '';
-        const version = versionStr ? `Pack set v${versionStr}` : '';
+        const artV = optionalMeta?.artVersion || catalogue?.version || catalogue?.artVersion || '';
+        const audioV = optionalMeta?.audioVersion || credits?.version || '';
+        const version = [artV && `Art v${artV}`, audioV && `Audio v${audioV}`].filter(Boolean).join(' · ');
+        const fmt = v => (/^\d/.test(v) ? `v${v}` : v);
+        const kept = [
+            ['art', optionalMeta?.otherInstalledVersions?.art || catalogue?.otherInstalledVersions],
+            ['audio', optionalMeta?.otherInstalledVersions?.audio],
+        ].filter(([, list]) => list?.length).map(([kind, list]) => `${kind} ${list.map(e => fmt(String(e.version || ''))).join(', ')}`);
         summaryText.textContent = [
             `${installedCount} of ${all.length} installed`,
             installedBytes ? `${formatBytes(installedBytes)} on disk` : 'Core art and sounds bundled',
             version,
+            kept.length ? `Kept on disk: ${kept.join(' and ')}` : '',
         ].filter(Boolean).join(' · ');
 
         if (highlightChapter && highlightChapter !== 'credits') {

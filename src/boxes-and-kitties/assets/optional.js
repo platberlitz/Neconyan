@@ -6,9 +6,9 @@ import path from 'node:path';
 
 import { sharedCacheDir } from '../store/paths.js';
 import { ART_MANIFEST } from '../art/manifest.js';
-import { isChapterInstalled, listArtPacks } from '../art/packs.js';
+import { isChapterInstalled, listArtPacks, listOtherInstalledArtVersions } from '../art/packs.js';
 import { AUDIO_MANIFEST } from '../audio/manifest.js';
-import { audioCredits, isAudioChapterInstalled, listAudioPacks } from '../audio/packs.js';
+import { audioCredits, isAudioChapterInstalled, listAudioPacks, listOtherInstalledAudioVersions } from '../audio/packs.js';
 
 export const DISK_MARGIN = 1.5;
 export const CATALOGUE_VERSION = `art-${ART_MANIFEST.artVersion}+audio-${AUDIO_MANIFEST.audioVersion}`;
@@ -111,13 +111,22 @@ export async function optionalAssetsCatalogue({ dataRoot = globalThis.DATA_ROOT,
         ...group,
         packs: packs.filter(pack => pack.group === group.id).map(pack => pack.id),
     })).filter(group => group.packs.length);
+    const otherInstalledVersions = {
+        art: listOtherInstalledArtVersions(dataRoot),
+        audio: listOtherInstalledAudioVersions(dataRoot),
+    };
     return {
         catalogueVersion: CATALOGUE_VERSION,
+        artVersion: ART_MANIFEST.artVersion,
+        audioVersion: AUDIO_MANIFEST.audioVersion,
+        artReleaseTag: ART_MANIFEST.releaseTag,
+        audioReleaseTag: AUDIO_MANIFEST.releaseTag,
         totals,
         groups,
         packs,
         disk: await diskCheck(totals.remainingBytes, dataRoot),
         job,
+        ...(otherInstalledVersions.art.length || otherInstalledVersions.audio.length ? { otherInstalledVersions } : {}),
     };
 }
 
