@@ -730,6 +730,46 @@ test('PixAI refuses an invalid LoRA weight before paid submission', async () => 
     assert.equal(readArtifact(directories, context.job.id, 'input:quick-image:pixai:bad-lora:queued'), undefined);
 });
 
+test('queued PixAI sends Tsubaki 3.5 mode and negative prompt, but omits both for Tsubaki 3.5 Flash', async () => {
+    const longPrompt = 'p'.repeat(10050);
+    for (const [model, expected] of [
+        ['2084181602237314823', { mode: 'pro', negativePrompt: 'fog' }],
+        ['2088487252071792482', {}],
+    ]) {
+        const directories = tempRoot();
+        const context = jobContext(directories);
+        const settings = { provider: 'pixai', pixaiKey: 'pixai-private-key', pixaiModel: model,
+            pixaiMode: 'standard', pixaiPromptHelper: 'low', pixaiLoras: '1234567890123456789:0.8',
+            negativePrompt: 'saved fog', width: 832, height: 1216, seed: 7 };
+        saveImageSettings(directories, settings);
+        const calls = [];
+        const image = await generateQuickImageGenJobImage(context, {
+            effectId: `pixai:${model}`, prompt: longPrompt, negative: 'fog',
+            settingsFingerprint: quickImageGenSettingsFingerprint(settings), wait: async () => {},
+            fetch: async (url, options) => {
+                calls.push({ url, options });
+                if (options.method === 'POST') return jsonResponse({ id: `task-${model}` }, 201);
+                if (url.includes('/task/')) return jsonResponse({ status: 'completed',
+                    outputs: { mediaIds: ['m-35'], mediaUrls: [PIXAI_SIGNED_IMAGE] } });
+                assert.equal(url, PIXAI_SIGNED_IMAGE);
+                return new Response(Buffer.from(PNG_BASE64, 'base64'), { status: 200 });
+            },
+        });
+        assert.equal(image.base64, PNG_BASE64);
+        const submitted = JSON.parse(calls[0].options.body);
+        assert.equal(submitted.modelVersionId, model);
+        assert.equal(submitted.prompt.length, 10000);
+        assert.equal(submitted.mode, expected.mode);
+        assert.equal(submitted.negativePrompt, expected.negativePrompt);
+        assert.equal(submitted.promptHelper, 'low');
+        assert.deepEqual(submitted.loras, [{ modelId: '1234567890123456789', weight: 0.8 }]);
+        const saved = JSON.parse(fs.readFileSync(path.join(directories.root, 'settings.json'), 'utf8'))
+            .extension_settings['quick-image-gen'];
+        assert.equal(saved.pixaiMode, 'standard');
+        assert.equal(saved.negativePrompt, 'saved fog');
+    }
+});
+
 test('CivitAI names an unsupported ecosystem and the supported ones before paid submission', async () => {
     const directories = tempRoot();
     const context = jobContext(directories);
@@ -1409,6 +1449,36 @@ test('Nanobanana proxy scopes its key to the configured origin and rejects other
         } }), { code: 'QIG_UNSAFE_IMAGE_URL' });
     assert.equal(outbound, 1);
     assert.equal(getJob(directories, unsafe.job.id).recoverability, 'unknown-outcome');
+});
+
+test('queued Nanobanana uses a manual reverse proxy model name and rejects invalid saved names', async () => {
+    const directories = tempRoot();
+    const settings = { provider: 'nanobanana', nanobananaProxyUrl: 'https://proxy.example.com',
+        nanobananaProxyKey: 'proxy-key', nanobananaModel: 'proxy/vendor-custom-model', width: 512, height: 512 };
+    saveImageSettings(directories, settings);
+    const calls = [];
+    const image = await generateQuickImageGenJobImage(jobContext(directories), {
+        effectId: 'banana:custom-model', prompt: 'harbour',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings),
+        fetch: async (url, options) => {
+            calls.push({ url, options });
+            return jsonResponse({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }] } }] });
+        },
+    });
+    assert.equal(image.base64, PNG_BASE64);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://proxy.example.com/v1beta/models/proxy/vendor-custom-model:generateContent');
+    assert.equal(calls[0].options.headers['x-goog-api-key'], 'proxy-key');
+    assert.equal(JSON.parse(calls[0].options.body).contents[0].parts[0].text, 'Generate an image: harbour');
+
+    const badDirectories = tempRoot();
+    const badSettings = { ...settings, nanobananaModel: 'bad model' };
+    saveImageSettings(badDirectories, badSettings);
+    await assert.rejects(generateQuickImageGenJobImage(jobContext(badDirectories), {
+        effectId: 'banana:bad-model', prompt: 'harbour',
+        settingsFingerprint: quickImageGenSettingsFingerprint(badSettings),
+        fetch: () => assert.fail('Nanobanana was called with an invalid model name'),
+    }), { code: 'QIG_INVALID_INPUT', message: 'The saved Nanobanana model is invalid.' });
 });
 
 test('Nanobanana keeps saved references through a read-only failure and refuses private sources', async () => {

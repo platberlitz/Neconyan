@@ -4,9 +4,15 @@ import test from 'node:test';
 
 import {
     NANOBANANA_MODEL_OPTIONS,
+    NANOBANANA_CUSTOM_MODEL_VALUE,
+    NANOBANANA_DEFAULT_MODEL,
+    encodeNanobananaModelPath,
     getNanobananaAspectRatio,
     getNanobananaImageSize,
+    isValidNanobananaModel,
+    normalizeNanobananaModel,
 } from '../public/scripts/extensions/quick-image-gen/lib/nanobanana-settings.js';
+import { getNanobananaApiUrl } from '../public/scripts/extensions/quick-image-gen/lib/provider-adapters.js';
 
 const quickImageGenSource = fs.readFileSync(new URL('../public/scripts/extensions/quick-image-gen/index.js', import.meta.url), 'utf8');
 const englishCatalogue = JSON.parse(fs.readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
@@ -57,4 +63,41 @@ test('Nano Banana 3 can use the extended aspect ratios', () => {
     assert.equal(ratio(512, 4096, 'gemini-nano-banana-3'), '1:8');
     assert.equal(ratio(2048, 512, 'gemini-3.1-flash-image'), '4:1');
     assert.equal(ratio(2048, 512, 'gemini-3-pro-image'), '21:9');
+});
+
+test('manual Nanobanana model names are normalized, validated and path-encoded for proxies', () => {
+    assert.equal(NANOBANANA_DEFAULT_MODEL, 'gemini-3-pro-image');
+    assert.equal(NANOBANANA_CUSTOM_MODEL_VALUE, 'custom');
+    assert.equal(normalizeNanobananaModel('  proxy/gemini-custom  '), 'proxy/gemini-custom');
+    assert.equal(normalizeNanobananaModel(''), 'gemini-3-pro-image');
+    assert.equal(isValidNanobananaModel('proxy/gemini-custom'), true);
+    for (const invalid of ['', '   ', 'bad model', 'bad?model', 'bad#model', 'bad\\model', 'x'.repeat(257)]) {
+        assert.equal(isValidNanobananaModel(invalid), false, invalid);
+    }
+    assert.equal(encodeNanobananaModelPath('proxy/gemini-custom'), 'proxy/gemini-custom');
+    assert.equal(encodeNanobananaModelPath('team/proxy/gemini custom'), 'team/proxy/gemini%20custom');
+    assert.equal(
+        getNanobananaApiUrl('', 'proxy/custom-model'),
+        'https://generativelanguage.googleapis.com/v1beta/models/proxy/custom-model:generateContent',
+    );
+    assert.equal(
+        getNanobananaApiUrl('https://proxy.example.com/', 'proxy/custom-model'),
+        'https://proxy.example.com/v1beta/models/proxy/custom-model:generateContent',
+    );
+    assert.equal(
+        getNanobananaApiUrl('https://proxy.example.com/v1beta', 'proxy/custom-model'),
+        'https://proxy.example.com/v1beta/models/proxy/custom-model:generateContent',
+    );
+});
+
+test('Quick Image Gen offers a custom Nanobanana model field beside the presets', () => {
+    assert.ok(quickImageGenSource.includes('value="${NANOBANANA_CUSTOM_MODEL_VALUE}"'));
+    assert.ok(quickImageGenSource.includes('id="qig-nanobanana-custom-model-wrap"'));
+    assert.ok(quickImageGenSource.includes('id="qig-nanobanana-custom-model"'));
+    assert.ok(quickImageGenSource.includes('syncNanobananaModelControls'));
+    assert.equal(englishCatalogue['Custom model name'], 'Custom model name');
+    assert.equal(
+        englishCatalogue['Use the model name your reverse proxy expects. Leave blank for Nano Banana Pro.'],
+        'Use the model name your reverse proxy expects. Leave blank for Nano Banana Pro.',
+    );
 });

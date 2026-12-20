@@ -6,6 +6,7 @@ import { roleplayHash } from '../roleplay-store.js';
 import { getNanobananaApiUrl, buildNanobananaPayload } from '../../public/scripts/extensions/quick-image-gen/lib/provider-adapters.js';
 import { assertSafeConfigurableEndpoint } from '../../public/scripts/extensions/quick-image-gen/lib/network-runtime.js';
 import { buildNbpDirectorInstruction, getNanobananaAspectRatio, getNanobananaImageSize,
+    isValidNanobananaModel, normalizeNanobananaModel,
     NANOBANANA_MAX_REFERENCE_IMAGES } from '../../public/scripts/extensions/quick-image-gen/lib/nanobanana-settings.js';
 import { MAX_IMAGE_BYTES, MAX_PROVIDER_RESPONSE_BYTES } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
@@ -15,8 +16,8 @@ const recovery = message => Object.assign(new Error(message), { status: 409, cod
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 export function nanobananaEndpoint(settings) {
-    const model = String(settings.nanobananaModel || 'gemini-3-pro-image').trim();
-    if (!model || model.length > 256 || /[/?#\s]/.test(model)) throw invalid('The saved Nanobanana model is invalid.');
+    const model = normalizeNanobananaModel(settings.nanobananaModel);
+    if (!isValidNanobananaModel(model)) throw invalid('The saved Nanobanana model is invalid.');
     const url = getNanobananaApiUrl(settings.nanobananaProxyUrl, model);
     assertSafeConfigurableEndpoint(url, 'Nanobanana proxy URL');
     return url;
@@ -75,7 +76,7 @@ export async function prepareNanobananaPayload(context, { effectId, settings, fi
     const imageSize = getNanobananaImageSize(settings);
     if (imageSize) imageConfig.imageSize = imageSize;
     const payload = buildNanobananaPayload({ endpointUrl: nanobananaEndpoint(settings),
-        model: String(settings.nanobananaModel || 'gemini-3-pro-image').trim(),
+        model: normalizeNanobananaModel(settings.nanobananaModel),
         parts, generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig },
         safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT',
             'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_CIVIC_INTEGRITY'].map(category => ({ category, threshold: 'OFF' })) });

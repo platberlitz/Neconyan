@@ -18,6 +18,10 @@ export const PIXAI_PROMPT_HELPERS = Object.freeze(["disable", "enable", "low", "
 export const PIXAI_MODELS = Object.freeze([
     Object.freeze({ id: "2024383379556065549", name: "Tsubaki.3", family: "tsubaki",
         modes: Object.freeze(["pro", "ultra"]), defaultMode: "pro" }),
+    Object.freeze({ id: "2084181602237314823", name: "Tsubaki 3.5", family: "tsubaki",
+        modes: Object.freeze(["pro", "ultra"]), defaultMode: "pro" }),
+    Object.freeze({ id: "2088487252071792482", name: "Tsubaki 3.5 Flash", family: "tsubaki",
+        modes: Object.freeze([]), defaultMode: "", supportsNegativePrompt: false }),
     Object.freeze({ id: "1983308862240288769", name: "Tsubaki.2", family: "tsubaki",
         modes: PIXAI_MODES, defaultMode: PIXAI_DEFAULT_MODE }),
     Object.freeze({ id: "1861558740588989558", name: "Haruka v2", family: "sdxl" }),
@@ -87,9 +91,16 @@ export function getPixaiModes(model) {
 export function normalizePixaiMode(value, model = PIXAI_DEFAULT_MODEL) {
     const id = normalizePixaiModel(model);
     const entry = PIXAI_MODELS.find(item => item.id === id);
+    if (entry && !entry.modes?.length) return "";
     const modes = entry?.modes || PIXAI_MODES;
     if (modes.includes(value)) return value;
     return entry?.defaultMode || PIXAI_DEFAULT_MODE;
+}
+
+/** False for PixAI models whose request schema has no negativePrompt field. */
+export function supportsPixaiNegativePrompt(model) {
+    const id = normalizePixaiModel(model);
+    return PIXAI_MODELS.find(entry => entry.id === id)?.supportsNegativePrompt !== false;
 }
 
 export function normalizePixaiPromptHelper(value) {
@@ -172,7 +183,7 @@ export function buildPixaiImageRequest({
         promptHelper: normalizePixaiPromptHelper(promptHelper),
         batchSize: 1,
     };
-    if (finalNegative.trim()) body.negativePrompt = finalNegative;
+    if (finalNegative.trim() && supportsPixaiNegativePrompt(modelVersionId)) body.negativePrompt = finalNegative;
     const adapters = parsePixaiLoras(loras);
     if (adapters.length) body.loras = adapters;
     const effectiveParameters = {
@@ -186,7 +197,9 @@ export function buildPixaiImageRequest({
         sampler: undefined,
         seed: undefined,
     };
-    if (family === "tsubaki") body.mode = normalizePixaiMode(mode, modelVersionId);
+    if (family === "tsubaki" && getPixaiModes(modelVersionId).length) {
+        body.mode = normalizePixaiMode(mode, modelVersionId);
+    }
     if (family === "sdxl") {
         const sampling = {};
         const method = PIXAI_SAMPLER_METHODS[sampler];

@@ -1,0 +1,1 @@
+**Quick Image Gen** now accepts a custom **Nanobanana** model name for a reverse proxy, offers **Tsubaki 3.5** and **Tsubaki 3.5 Flash** on **PixAI**, edits each **PixAI LoRAs** entry in its own row, and lets you redraw, repaint, extend or apply a **Toolbox** edit to a **PixAI** image.

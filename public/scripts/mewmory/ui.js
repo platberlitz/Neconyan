@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261220-member-profiles';
+        style.href = 'css/mewmory.css?v=20261220-qig-pixai-nanobanana';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

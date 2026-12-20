@@ -646,8 +646,7 @@ function imageDownloadAccess(provider, settings, prompt, negative) {
         requestUrl = (settings.__qigProxyRequest ? settings.__qigProxyRequest.request?.url : proxyImageEndpoint(settings).url) || '';
         key = settings.proxyKey;
     } else if (provider === 'nanobanana') {
-        requestUrl = getNanobananaApiUrl(settings.nanobananaProxyUrl,
-            settings.nanobananaModel || 'gemini-3-pro-image');
+        requestUrl = getNanobananaApiUrl(settings.nanobananaProxyUrl, settings.nanobananaModel);
         key = settings.nanobananaProxyKey || settings.nanobananaKey;
     } else if (provider === 'novelai') {
         requestUrl = buildNovelAIRequest({ ...settings,
