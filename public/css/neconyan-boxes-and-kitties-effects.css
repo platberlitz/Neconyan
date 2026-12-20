@@ -300,8 +300,8 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .b
 }
 
 /* Wave 3: Modifiable Dialogue Colours (runtime + Table Studio panel) */
-#bk-root:is([data-bk-dialogue-mode='names'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key] .bk-bubble-name { color: var(--bk-speaker-colour, var(--neco-ink)); }
-#bk-root:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { color: var(--bk-speaker-colour, var(--neco-ink)); }
+#bk-root:is([data-bk-dialogue-mode='names'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key] .bk-bubble-name { color: var(--bk-speaker-name-colour, var(--bk-speaker-colour, var(--neco-ink))); }
+#bk-root:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { color: var(--bk-speaker-text-colour, var(--bk-speaker-colour, var(--neco-ink))); }
 #bk-root[data-bk-dialogue-highlight='on']:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { background: var(--bk-speaker-bg, transparent); border-radius: 0.25rem; padding-inline: 0.2rem; }
 #bk-root[data-bk-dialogue-narrator='on']:not([data-bk-dialogue-mode='off']) .bk-bubble:is([data-bk-tag='narrate'], [data-bk-speaker-key='narrator']) .bk-bubble-text { color: var(--bk-narrator-colour, var(--neco-ink)); }
 #bk-root .bk-dialogue-panel { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 0.65rem; padding-top: 0.7rem; border-top: 1px solid var(--neco-border); }

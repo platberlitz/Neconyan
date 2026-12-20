@@ -96,10 +96,10 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 165 KiB', () => {
-        // Raised 164 -> 165 KiB (168,649 B measured) for BK07 finale lock, BK08 scarcity rest cost, BK15-17 studio/look fixes.
+    test('keeps the table view and its components under 166 KiB', () => {
+        // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, and 165 -> 166 KiB (169,660 B, +1,011 B) for Battle Retry narration + speaker contrast helper.
         expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
-            .toBeLessThanOrEqual(165 * KIB);
+            .toBeLessThanOrEqual(166 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -117,11 +117,12 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,264.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,270 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised 1,261 -> 1,263 KiB (1,293,169 B) global Workshop prefs, 1,263.5 KiB (1,293,435 B) Prebuilt NPC pack base,
-        // and 1,264.5 KiB (1,294,389 B, +954 B) Grounded Prose inline toggle + shared battle dice RESULT_HOLD_MS.
-        expect(total).toBeLessThanOrEqual(1264.5 * KIB);
+        // 1,264.5 KiB (1,294,389 B) Grounded Prose inline + battle dice hold, and 1,270 KiB (1,300,179 B, +5,790 B)
+        // for Battle Retry narration + composited speaker-name contrast checks across Table Studio layouts.
+        expect(total).toBeLessThanOrEqual(1270 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

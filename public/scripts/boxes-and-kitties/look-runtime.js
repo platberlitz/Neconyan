@@ -3,6 +3,8 @@ import { applyLook } from './look-css.js';
 import * as schema from './shared/ui-schema.js';
 import * as compiler from './shared/look-css.js';
 import {
+    contrastRatio,
+    enforceContrast,
     isValidSpeakerKey,
     relativeLuminance,
     resolveSpeakerColours,
@@ -151,6 +153,101 @@ export function writeLookCustomCss(state, ui) {
     state.root.dataset.bkCustomCss = state.look.customCssActive ? 'active' : 'off';
 }
 
+let contrastRaf = 0;
+let contrastObserver = null;
+let contrastObservedRoot = null;
+
+function parseRgba(value) {
+    const m = String(value || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i);
+    if (!m) return null;
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Math.max(0, Math.min(1, Number(m[4])))];
+}
+
+function compositedBackgroundHex(node, fallbackDark = true) {
+    const layers = [];
+    let cur = node;
+    while (cur && cur.nodeType === 1) {
+        const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+        if (bg && bg[3] > 0.004) {
+            layers.push(bg);
+            if (bg[3] >= 0.995) break;
+        }
+        cur = cur.parentElement;
+    }
+    let [r, g, b] = fallbackDark ? [24, 22, 29] : [255, 255, 255];
+    for (let i = layers.length - 1; i >= 0; i -= 1) {
+        const [lr, lg, lb, la] = layers[i];
+        r = lr * la + r * (1 - la);
+        g = lg * la + g * (1 - la);
+        b = lb * la + b * (1 - la);
+    }
+    return rgbToHex(Math.round(r), Math.round(g), Math.round(b));
+}
+
+function fitNodeContrast(node, varName, fallbackDark) {
+    node.style.removeProperty(varName);
+    const fg = parseRgba(getComputedStyle(node).color);
+    if (!fg) return;
+    const fgHex = rgbToHex(Math.round(fg[0]), Math.round(fg[1]), Math.round(fg[2]));
+    const bgHex = compositedBackgroundHex(node, fallbackDark);
+    if (contrastRatio(fgHex, bgHex) >= 4.5) return;
+    const adjusted = enforceContrast(fgHex, bgHex, 4.5);
+    if (adjusted?.colour && adjusted.colour !== fgHex) node.style.setProperty(varName, adjusted.colour);
+}
+
+/** Ensures colourised speaker names & speech text keep >= 4.5:1 against their actual composited background. */
+export function syncRenderedSpeakerContrast(root) {
+    if (!root || typeof getComputedStyle !== 'function') return;
+    const mode = root.dataset?.bkDialogueMode || 'off';
+    const names = root.querySelectorAll('.bk-bubble[data-bk-speaker-key] .bk-bubble-name');
+    const texts = root.querySelectorAll('.bk-bubble[data-bk-speaker-key][data-bk-kind="speech"] .bk-bubble-text');
+    if (mode === 'off') {
+        for (const el of names) el.style.removeProperty('--bk-speaker-name-colour');
+        for (const el of texts) el.style.removeProperty('--bk-speaker-text-colour');
+        return;
+    }
+    const { isDarkSurface } = sampleSurfaceInfo(root);
+    if (mode === 'names' || mode === 'both') {
+        for (const el of names) fitNodeContrast(el, '--bk-speaker-name-colour', isDarkSurface);
+    } else {
+        for (const el of names) el.style.removeProperty('--bk-speaker-name-colour');
+    }
+    if (mode === 'speech' || mode === 'both') {
+        for (const el of texts) fitNodeContrast(el, '--bk-speaker-text-colour', isDarkSurface);
+    } else {
+        for (const el of texts) el.style.removeProperty('--bk-speaker-text-colour');
+    }
+}
+
+function scheduleSpeakerContrast(root) {
+    if (!root) return;
+    if (typeof MutationObserver === 'function' && contrastObservedRoot !== root) {
+        contrastObserver?.disconnect();
+        contrastObservedRoot = root;
+        contrastObserver = new MutationObserver(records => {
+            for (const rec of records) {
+                if (rec.type === 'attributes') { scheduleSpeakerContrast(root); return; }
+                for (const added of rec.addedNodes) {
+                    if (added.nodeType === 1 && (added.matches?.('.bk-bubble') || added.querySelector?.('.bk-bubble'))) {
+                        scheduleSpeakerContrast(root);
+                        return;
+                    }
+                }
+            }
+        });
+        contrastObserver.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-dialogue-mode', 'data-bk-dialogue-highlight', 'data-bk-surface-tone'] });
+    }
+    if (typeof requestAnimationFrame !== 'function') {
+        syncRenderedSpeakerContrast(root);
+        return;
+    }
+    if (contrastRaf) return;
+    contrastRaf = requestAnimationFrame(() => {
+        contrastRaf = 0;
+        syncRenderedSpeakerContrast(root);
+    });
+}
+
 export function writeDialogueColoursCss(state, values, ui) {
     const node = document.getElementById('bk-dialogue-colours');
     const dialogue = values?.dialogue ?? {};
@@ -171,6 +268,7 @@ export function writeDialogueColoursCss(state, values, ui) {
     if (!node) return;
     if (dialogue.mode === 'off') {
         node.textContent = '';
+        scheduleSpeakerContrast(state.root);
         return;
     }
     const rules = [
@@ -183,6 +281,7 @@ export function writeDialogueColoursCss(state, values, ui) {
         );
     }
     node.textContent = rules.join('\n');
+    scheduleSpeakerContrast(state.root);
 }
 
 export function drawLookRuntime(state, writeUiVars) {
