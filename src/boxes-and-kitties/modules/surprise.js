@@ -37,7 +37,7 @@ function task(draws) {
         '- playerRole (who the player is, one sentence)',
         '- objective (what winning means, one sentence)',
         '- threat (who or what stands in the way, including the hidden twist)',
-        'Use British spelling. Keep every value short and concrete. Use the names given.',
+        'Keep every value short and concrete. Use the names given.',
     ].join('\n');
 }
 
@@ -67,7 +67,7 @@ function briefTask(brief, draws) {
         '- threat (who or what stands in the way, including a hidden twist)',
         `- places (array of ${SURPRISE_PLACES} short place names from this world)`,
         '- locals (array of three {"name", "role"} people the player will meet; not the main characters)',
-        'Use British spelling. Keep every value short and concrete.',
+        'Keep every value short and concrete.',
     ].join('\n');
 }
 

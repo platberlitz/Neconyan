@@ -115,3 +115,70 @@ test('story language defaults to British English, supports American English and 
     }));
     assert.doesNotMatch(offGrounded.messages.map(m => m.content).join('\n'), /CUSTOM GROUNDED RULE/);
 });
+
+test('global allowlist supports all 90 names without 50-name truncation, and Proofreader/Humaniser/summary/puzzle-draft follow storyLanguage', async () => {
+    const { ALL_BANNED_NAMES, findBannedNameHits } = await import('../src/boxes-and-kitties/prompts/banned-names.js');
+    const { proseFor } = await import('../src/boxes-and-kitties/prompts/context.js');
+    const { buildPolishUserMessage } = await import('../src/boxes-and-kitties/modules/prose-polish.js');
+    const storySummaryModule = (await import('../src/boxes-and-kitties/modules/story-summary.js')).default;
+    const { puzzleDraftModule } = await import('../src/boxes-and-kitties/modules/puzzle-draft.js');
+    const { GROUNDED_INLINE_TEXT_MAX } = await import('../src/boxes-and-kitties/prompts/prose-craft.js');
+
+    assert.equal(ALL_BANNED_NAMES.length, 90);
+    // Allow 75 names globally (past the old 50-name campaign cap).
+    const allowed75 = ALL_BANNED_NAMES.slice(0, 75);
+    const merged = proseFor({ table: { prose: {} } }, { globalAllowNames: allowed75, storyLanguage: { mode: 'en-us', custom: '' } });
+    assert.equal(merged.globalAllowNames.length, 75);
+    const lex75 = effectiveBannedLexicon(merged, []);
+    assert.equal(lex75.names.length, 15);
+    assert.equal(findBannedNameHits(`She greeted ${allowed75[74]}.`, { prose: merged }).length, 0);
+    assert.equal(findBannedNameHits(`She greeted ${ALL_BANNED_NAMES[89]}.`, { prose: merged }).length, 1);
+
+    // Proofreader and Dialogue Humaniser carry the selected language directive.
+    for (const editor of ['proofreader', 'dialogue']) {
+        const polishMsg = buildPolishUserMessage(
+            'He walked toward the harbor.',
+            { storyLanguage: { mode: 'en-us', custom: '' } },
+            editor,
+        );
+        assert.match(polishMsg, /American English/);
+        assert.doesNotMatch(polishMsg, /British English/);
+    }
+
+    // Summary and puzzle draft carry storyLanguage without British conflicts.
+    const sumMsgs = storySummaryModule.buildMessages({
+        existing: 'Prev.',
+        turns: [{ turn: 1, title: 'Dock', prose: 'The boat arrived.' }],
+        storyLanguage: { mode: 'custom', custom: 'Português brasileiro' },
+        budget: 16000,
+    }).messages.map(m => m.content).join('\n');
+    assert.match(sumMsgs, /Português brasileiro/);
+    assert.doesNotMatch(sumMsgs, /British spelling/);
+
+    const puzMsgs = puzzleDraftModule.buildMessages({
+        plan: {
+            act: 1,
+            places: [{ id: 'quay', name: 'Quay' }],
+            patterns: ['lock'],
+            pattern: 'lock',
+            holders: [],
+            holder: null,
+        },
+        world: { public: { title: 'Test', premise: 'A quiet quay.' }, sealed: { places: [{ id: 'quay', name: 'Quay' }], cast: [] } },
+        storyLanguage: { mode: 'en-us', custom: '' },
+    }).messages.map(m => m.content).join('\n');
+    assert.match(puzMsgs, /American English/);
+    assert.doesNotMatch(puzMsgs, /British English/);
+
+    // Over-limit groundedInlineText is explicitly rejected instead of silently clipped.
+    const acctC = path.join(dataRoot, 'lang-c');
+    fs.mkdirSync(acctC, { recursive: true });
+    const initC = await getSettings(acctC);
+    await assert.rejects(
+        () => putSettings(acctC, {
+            revision: initC.revision,
+            patch: { prose: { groundedInlineText: 'x'.repeat(GROUNDED_INLINE_TEXT_MAX + 1) } },
+        }),
+        err => err?.status === 400 && err?.code === 'bad_prose',
+    );
+});

@@ -71,7 +71,7 @@ test('Grounded Prose inline defaults off (incl. old campaigns) and stays indepen
         // Written Talk dialogue replies carry inline grounded instructions too.
         const talkPrompt = dialogueReplyModule.buildMessages({
             npc: { name: 'Ada Marsh', role: 'Harbourmaster' },
-            gist: 'She leaves the ledger open on the dock.',
+            gist: 'She leaves the manifest open on the dock.',
             groundedInline: c.groundedInline,
         });
         const talkText = talkPrompt.messages.map(m => String(m.content || '')).join('\n');
@@ -97,7 +97,7 @@ test('first-pass dialogue guidance sounds natural with Dialogue Humaniser OFF an
     }
     const talkPrompt = dialogueReplyModule.buildMessages({
         npc: { name: 'Ada Marsh', role: 'Harbourmaster' },
-        gist: 'She lets you check the ledger.',
+        gist: 'She lets you check the manifest.',
         groundedInline: false,
     });
     const sys = talkPrompt.messages[0].content;
@@ -108,11 +108,11 @@ test('first-pass dialogue guidance sounds natural with Dialogue Humaniser OFF an
     // while actual game-stat leaks stay blocked.
     for (const natural of [
         '(wary) Fine. I have no patience for this, so have a look before the tide turns.',
-        '(calm) Do not lose patience with me yet; roll up your sleeves and check the ledger.',
+        '(calm) Do not lose patience with me yet; roll up your sleeves and check the manifest.',
         '(grave) A sense of doom hangs over the pier tonight.',
     ]) {
         const parsed = dialogueReplyModule.parse(natural);
-        assert.equal(dialogueReplyModule.validate(parsed, { gist: 'She lets you check the ledger.', secrets: ['killer'] }).ok, true, natural);
+        assert.equal(dialogueReplyModule.validate(parsed, { gist: 'She lets you check the manifest.', secrets: ['killer'] }).ok, true, natural);
     }
     for (const leak of [
         '(worried) You only have 2 patience left.',

@@ -472,9 +472,17 @@ export function proseFor(state, accountSettings = null) {
     if (typeof state?.table?.prose?.groundedInline !== 'boolean' && typeof accountSettings?.prose?.groundedInline === 'boolean') {
         out.groundedInline = accountSettings.prose.groundedInline;
     }
+    if (typeof state?.table?.prose?.groundedInlineText !== 'string' && typeof accountSettings?.prose?.groundedInlineText === 'string') {
+        out.groundedInlineText = accountSettings.prose.groundedInlineText;
+    }
     if (accountSettings?.storyLanguage) out.storyLanguage = accountSettings.storyLanguage;
     if (Array.isArray(accountSettings?.globalAllowNames) && accountSettings.globalAllowNames.length) {
-        out.allowNames = [...new Set([...(out.allowNames || []), ...accountSettings.globalAllowNames])];
+        out.globalAllowNames = [...new Set(
+            accountSettings.globalAllowNames
+                .filter(name => typeof name === 'string')
+                .map(name => name.trim())
+                .filter(Boolean),
+        )].slice(0, 90);
     }
     return out;
 }

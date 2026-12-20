@@ -122,7 +122,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     let card = null;
     let beginning = false;
     let stockPowers = false;
-    const opened = { ...draft, polishMode: draft.prose?.polishMode, groundedInline: draft.prose?.groundedInline === true };
+    const opened = { ...draft, polishMode: draft.prose?.polishMode, groundedInline: draft.prose?.groundedInline === true, groundedInlineText: String(draft.prose?.groundedInlineText ?? '') };
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const progressCard = createWorkingCard({
@@ -655,9 +655,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 for (const key of ['artInstructions', 'customPrompt']) if (draft[key] !== opened[key] && draft[key] !== String(cur[key] || '')) patch[key] = draft[key];
                 const polish = draft.prose?.polishMode;
                 const gInline = draft.prose?.groundedInline === true;
+                const gInlineText = typeof draft.prose?.groundedInlineText === 'string' ? draft.prose.groundedInlineText : '';
                 const prosePatch = {};
                 if (polish && polish !== opened.polishMode && polish !== (cur.prose?.polishMode || 'auto')) prosePatch.polishMode = polish;
                 if (gInline !== opened.groundedInline && gInline !== (cur.prose?.groundedInline === true)) prosePatch.groundedInline = gInline;
+                if (gInlineText !== opened.groundedInlineText && gInlineText !== String(cur.prose?.groundedInlineText ?? '')) prosePatch.groundedInlineText = gInlineText;
                 if (Object.keys(prosePatch).length) patch.prose = { ...(cur.prose || {}), ...prosePatch };
                 if (Object.keys(patch).length) {
                     savedSettings = await putSettingsPatch(api, savedSettings, patch).catch(failure => {
@@ -746,14 +748,24 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         storyPanel.element,
     ]);
 
+    async function saveSetupGlobalProse(patch) {
+        if (!api?.putSettings) return null;
+        savedSettings = await putSettingsPatch(api, savedSettings, patch);
+        return savedSettings;
+    }
+
     const prosePanel = createProseControls({
         initial: draft.prose,
         orchestration: settings?.orchestration || 'swift',
         compact: true,
         idPrefix: 'bk-setup-prose',
+        proseDefaults: savedSettings?.proseDefaults ?? null,
+        storyLanguage: savedSettings?.values?.storyLanguage ?? settings?.storyLanguage ?? null,
+        globalAllowNames: savedSettings?.values?.globalAllowNames ?? settings?.globalAllowNames ?? [],
         onChange: next => {
             draft.prose = next;
         },
+        onSaveGlobal: api?.putSettings ? saveSetupGlobalProse : null,
     });
     const proseField = h('div', { class: 'bk-field bk-setup-prose' }, [
         sectionTitle('Prose polish & banned names'),

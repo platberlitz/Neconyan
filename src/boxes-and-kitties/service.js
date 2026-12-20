@@ -125,7 +125,7 @@ import freeActionAdjudicateModule, { freeActionScene } from './modules/free-acti
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
-import { personaFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
+import { personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -238,7 +238,8 @@ import { campaignSeed } from './store/secret.js';
 import { describeChangesSince } from './store/events.js';
 import { createInitialState, eventsPath } from './store/state.js';
 import { personaModeOf } from './narrative-policy.js';
-import { DEFAULT_STORY_LANGUAGE, normaliseProseSettings, normaliseStoryLanguage, PROSE_DEFAULTS, STORY_LANGUAGE_CUSTOM_MAX, STORY_LANGUAGE_MODES } from './prompts/banned-names.js';
+import { ALL_BANNED_NAMES, DEFAULT_STORY_LANGUAGE, normaliseProseSettings, normaliseStoryLanguage, PROSE_DEFAULTS, STORY_LANGUAGE_CUSTOM_MAX, STORY_LANGUAGE_MODES } from './prompts/banned-names.js';
+import { DEFAULT_GROUNDED_INLINE_TEXT, GROUNDED_INLINE_TEXT_MAX } from './prompts/prose-craft.js';
 import { AUDIO_SETTINGS_DEFAULTS, isAudioSettingsPatch, normaliseAudioSettings } from './audio/settings.js';
 import {
     addAudioToLibrary,
@@ -676,8 +677,13 @@ function storySummaryAvailability(root) {
             return false;
         }
     });
-    if (!first) return { available: false, reason: 'no_connection', modelLabel: null };
-    return { available: true, reason: null, modelLabel: labelForChoice(settings, first) || null };
+    if (!first) return { available: false, reason: 'no_connection', modelLabel: null, dedicated: saved.summary?.primary?.kind !== 'story' };
+    return {
+        available: true,
+        reason: null,
+        modelLabel: labelForChoice(settings, first) || null,
+        dedicated: saved.summary?.primary?.kind !== 'story',
+    };
 }
 
 function storySummaryFingerprint(state) {
@@ -2182,7 +2188,7 @@ async function executeWorldgen(job) {
         throw new Error(fault.code);
     }
     const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation');
-    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
+    const prose = proseFor(null, readSettings(job.root).values ?? {});
     const result = await runWorldgen(await stepContext(job.root, narrator, {
         signal: job.signal,
         attemptTimeoutMs: job.attemptTimeoutMs,
@@ -2372,7 +2378,7 @@ async function executeSurprise(job) {
         return;
     }
     const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation', { profileId: job.options?.profileId });
-    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
+    const prose = proseFor(null, readSettings(job.root).values ?? {});
     const jobContext = await stepContext(job.root, narrator, {
         signal: job.signal,
         attemptTimeoutMs: job.attemptTimeoutMs,
@@ -2426,7 +2432,7 @@ async function executePowerCompile(job) {
         : [];
     if (job.abandoned || readDraftPowers(job.root, job.draftId)?.jobId !== job.id) return;
     const loreEntries = [...(draft.lore?.entries ?? []), ...loadedLore];
-    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
+    const prose = proseFor(null, readSettings(job.root).values ?? {});
     const jobContext = narrator ? await stepContext(job.root, narrator, {
         signal: job.signal,
         attemptTimeoutMs: job.attemptTimeoutMs,
@@ -2921,7 +2927,7 @@ async function talkAdjudication(root, id, snap, rawText) {
  * The written reply job an exchange earns, or null: Quick replies, a
  * repeated request, Leave and lines with no authored reply never ask a model.
  */
-function talkReplyJob(state, result) {
+function talkReplyJob(state, result, accountSettings = null) {
     const dialogue = result?.dialogue;
     if (result?.duplicate || !dialogue?.replyCtx || dialogue.reply?.source !== 'gist') return null;
     if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
@@ -2931,7 +2937,8 @@ function talkReplyJob(state, result) {
     if (!talk || !Number.isInteger(exchange)) return null;
     const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
     const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
-    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets, groundedInline: after.table?.prose?.groundedInline === true, groundedInlineText: after.table?.prose?.groundedInlineText || '', storyLanguage: after.table?.prose?.storyLanguage ?? null }, abandoned: false, promise: null };
+    const effectiveProse = proseFor(after, accountSettings);
+    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets, groundedInline: effectiveProse.groundedInline === true, groundedInlineText: effectiveProse.groundedInlineText || '', storyLanguage: effectiveProse.storyLanguage ?? null }, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
     return replyLands(after, job) ? job : null;
 }
@@ -3037,9 +3044,10 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     let job = null;
     // The exchange commits with its authored gist and answers at once; a
     // Written reply follows as a dialogue.replied pushed to open tables.
+    const accountSettings = readSettings(root).values ?? {};
     const command = (state, game, input, loaded) => {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
-        job = canWrite ? talkReplyJob(state, result) : null;
+        job = canWrite ? talkReplyJob(state, result, accountSettings) : null;
         // The person answers the hero the player made: the whole persona and its notes go along.
         if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir));
         if (job) talkReplies.set(key, job);
@@ -3287,7 +3295,7 @@ function draftPlayPuzzle(root, id) {
     const promise = talkModelStep(root, id, 'turnChecks', async (jobContext, narrator) => {
         const step = await runBkModelStep(jobContext, {
             module: puzzleDraftModule,
-            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir)) },
+            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir)), storyLanguage: readSettings(root).values?.storyLanguage ?? null },
             binding: narrator.binding,
             generate: narrator.generate,
             namespace: `bk-puzzle-draft:${id}:${plan.id}`,
@@ -3783,6 +3791,9 @@ function tableCommand(state, game, body, loaded = null, root = null) {
         table.writeForPlayer = table.personaMode !== 'off';
     }
     if (body.prose !== undefined) {
+        if (typeof body.prose?.groundedInlineText === 'string' && body.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
+            throw new PlayError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
+        }
         table.prose = normaliseProseSettings(body.prose, table.prose);
     }
     if (body.story !== undefined) {
@@ -4113,7 +4124,7 @@ export async function suggestCharacter(accountRoot, directories, body, { signal 
         notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: Infinity, stripInstructions: true }) })),
     };
     const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'preparation');
-    const prose = normaliseProseSettings(readSettings(root).values?.prose);
+    const prose = proseFor(null, readSettings(root).values ?? {});
     const step = await runBkModelStep(await directStepContext(root, narrator, { signal }), {
         module: pcSuggestModule,
         ctx: { persona, prose, allowNames: persona?.name ? [persona.name] : [], limits: narrator?.limits ?? null },
@@ -4159,7 +4170,7 @@ export async function generateSetupField(accountRoot, directories, body, handle,
         field: body.field,
         values: body.values ?? {},
         options: body.options ?? [],
-        prose: normaliseProseSettings(readSettings(root).values?.prose),
+        prose: proseFor(null, readSettings(root).values ?? {}),
         limits: narrator.limits ?? null,
     };
     const step = await runBkModelStep(await directStepContext(root, narrator, { signal }), {
@@ -4227,6 +4238,8 @@ export async function draftStorySummary(accountRoot, id, { signal = null } = {})
             story: input.story,
             journal: input.journal,
             facts: input.facts,
+            prose: proseFor(loaded.state, readSettings(root).values ?? {}),
+            storyLanguage: readSettings(root).values?.storyLanguage ?? null,
             limits: narrator.limits ?? null,
         };
         let step;
@@ -4268,7 +4281,9 @@ export async function draftStorySummary(accountRoot, id, { signal = null } = {})
         if (storySummaryFingerprint(latest.state) !== baseFingerprint) {
             throw new StoreError(409, 'summary_stale', 'The story moved on while that summary was written. Your Story so far is unchanged; write it again to include the latest turns.');
         }
-        const modelLabel = narrator.routes?.story?.candidates?.find(candidate => candidate.binding)?.label || null;
+        const modelLabel = step.route?.label
+            || (narrator.routes?.summary || narrator.routes?.story)?.candidates?.find(candidate => candidate.binding)?.label
+            || null;
         return {
             draft: {
                 text: step.value,
@@ -4549,7 +4564,12 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             ? personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer })
             : personaModeOf(accountSettingsValues);
         const writeForPlayer = personaMode !== 'off';
-        const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
+        const prose = (() => {
+            if (typeof body.prose?.groundedInlineText === 'string' && body.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
+                throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
+            }
+            return normaliseProseSettings(body.prose, accountSettingsValues.prose);
+        })();
         const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
         const storyBase = body.story?.toneInstructions !== undefined
             ? STORY_DEFAULTS
@@ -5873,6 +5893,11 @@ function settingsView(settings) {
             audio: normaliseAudioSettings(values.audio),
         },
         ui: safeUi(settings.ui),
+        proseDefaults: {
+            bannedNames: [...ALL_BANNED_NAMES],
+            groundedInlineText: DEFAULT_GROUNDED_INLINE_TEXT,
+            groundedInlineMax: GROUNDED_INLINE_TEXT_MAX,
+        },
     };
 }
 
@@ -6004,7 +6029,7 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_story_language', 'Choose British English, American English, or Custom.');
         }
         const custom = typeof rawLang.custom === 'string'
-            ? rawLang.custom.replace(/\s+/g, ' ').trim().slice(0, STORY_LANGUAGE_CUSTOM_MAX)
+            ? sanitiseText(rawLang.custom, { max: STORY_LANGUAGE_CUSTOM_MAX }).replace(/\s+/g, ' ').trim()
             : '';
         if (rawLang.mode === 'custom' && !custom) {
             throw new StoreError(400, 'bad_story_language', 'Enter a language name when Custom is selected.');
@@ -6041,6 +6066,9 @@ export async function putSettings(accountRoot, body) {
     return writeSettings(accountRoot, body.revision, (settings, root) => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
+            if (typeof patch.prose?.groundedInlineText === 'string' && patch.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
+                throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
+            }
             nextValues.prose = normaliseProseSettings(patch.prose, settings.values?.prose);
         }
         if (patch.toneInstructionDefaults !== undefined) {

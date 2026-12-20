@@ -15,7 +15,7 @@ const TASK = [
     'Leave out instructions, rules and anything about how the story should go.',
     'Reply with one JSON object and nothing else. Keys:',
     `- card (at most ${CARD_MAX} characters, plain sentences in the third person)`,
-    'Use British spelling.',
+    '',
 ].join('\n');
 
 function personaInput(persona) {

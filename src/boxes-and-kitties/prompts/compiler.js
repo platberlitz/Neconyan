@@ -67,6 +67,12 @@ export const LAYER_TABLE = Object.freeze({
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
 });
 
+const LANGUAGE_DIRECTIVE_MODULES = new Set([
+    'narration', 'opening', 'epilogue', 'battle-narration',
+    'choices', 'summary', 'worldgen', 'gm-voice', 'surprise',
+    'pc-card', 'pc-suggest', 'setup-field', 'power-draft',
+]);
+
 export const GENRE_TONES = Object.freeze({
     'cosmic-horror': 'Dread arrives slowly and stays over wet stone and lamplight that falls short. Wonder curdles into fear.',
     'cosy-mystery': 'Warm rooms hide small lies. Danger stays polite while the tea goes cold and the truth comes out.',
@@ -506,7 +512,7 @@ export function compilePrompt(input) {
             { id: 'L5d', text: bannedText },
             { id: 'L5e', text: tropeText },
             { id: 'L5s', text: storyDirText },
-            { id: 'L5l', text: table.prose ? storyLanguageDirective(storyLanguage || prose?.storyLanguage) : '' },
+            { id: 'L5l', text: (table.prose || LANGUAGE_DIRECTIVE_MODULES.has(moduleId)) ? storyLanguageDirective(storyLanguage || prose?.storyLanguage) : '' },
         ].filter(part => part.text);
         const sharedL5 = prefixMode === 'shared';
         const systemBlocks = [

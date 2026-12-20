@@ -56,7 +56,7 @@ export function clampVoiceSheet(input, defaults = {}) {
     return {
         schema: VOICE_SCHEMA,
         identity: pick('identity', VOICE_LIMITS.identity) || 'A Game Master who tells the story plainly and fairly.',
-        register: pick('register', VOICE_LIMITS.register) || 'plain, warm, British spelling',
+        register: pick('register', VOICE_LIMITS.register) || 'plain, warm',
         narrationPerson: PERSONS.includes(source.narrationPerson) ? source.narrationPerson
             : (PERSONS.includes(base.narrationPerson) ? base.narrationPerson : 'second'),
         sentenceRhythm: pick('sentenceRhythm', VOICE_LIMITS.sentenceRhythm) || 'short to medium sentences',
@@ -112,7 +112,7 @@ export function renderVoiceSheet(sheet, { nudges = false, cap = VOICE_RENDER_CAP
 /** The plain Game Master used when a campaign has none. */
 export const PLAIN_VOICE = Object.freeze(clampVoiceSheet({
     identity: 'A plain Game Master who tells the story clearly and fairly.',
-    register: 'plain, warm, British spelling',
+    register: 'plain, warm',
     sentenceRhythm: 'short to medium sentences',
     humour: 'light and dry',
     kaomoji: 'none',

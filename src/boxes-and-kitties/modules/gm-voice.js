@@ -29,7 +29,7 @@ const TASK = [
     'The Voice Sheet describes only how this character talks while telling a story. It never changes what happens.',
     'Reply with one JSON object and nothing else. Keys:',
     ...FIELDS.map(field => `- ${field}`),
-    'Use British spelling. Keep every value short.',
+    'Keep every value short.',
 ].join('\n');
 
 function firstObject(text) {

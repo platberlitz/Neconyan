@@ -33,7 +33,7 @@ function buildMessages(ctx, task) {
         task: [
             `You are building a ${ctx.skeleton.genreLabel} adventure. ${ctx.skeleton.tone}`,
             task,
-            'Reply with one JSON object and nothing else. Use British spelling. Keep every value short and concrete.',
+            'Reply with one JSON object and nothing else. Keep every value short and concrete.',
         ].join('\n'),
         prefill: '{',
         budget: ctx.budget,
@@ -91,7 +91,7 @@ export const worldCoreModule = part('core', {
         if (places && new Set(places.map(name => name.toLowerCase())).size !== places.length) errors.push('places:duplicate');
         if (places) {
             places.forEach((place, index) => {
-                const hits = findBannedNameHits(place, { prose: ctx.prose, allowNames: ctx.allowNames, mode: 'entity' });
+                const hits = findBannedNameHits(place, { prose: ctx.prose, allowNames: ctx.allowNames, globalAllowNames: ctx.globalAllowNames ?? ctx.prose?.globalAllowNames ?? [], mode: 'entity' });
                 if (hits.length) errors.push(`place.${index + 1}:banned-name(${hits.map(h => h.name).join('/')})`);
             });
         }
@@ -127,7 +127,7 @@ export const worldCastModule = part('cast', {
             const entry = { name: cleanLine(person?.name, 48), role: cleanLine(person?.role, 60), secret: cleanLine(person?.secret, 200) };
             if (!entry.name || !entry.role || !entry.secret) errors.push(`person.${index + 1}:text`);
             if (entry.name) {
-                const hits = findBannedNameHits(entry.name, { prose: ctx.prose, allowNames: ctx.allowNames, mode: 'entity' });
+                const hits = findBannedNameHits(entry.name, { prose: ctx.prose, allowNames: ctx.allowNames, globalAllowNames: ctx.globalAllowNames ?? ctx.prose?.globalAllowNames ?? [], mode: 'entity' });
                 if (hits.length) errors.push(`person.${index + 1}:banned-name(${hits.map(h => h.name).join('/')})`);
             }
             return entry;
@@ -278,7 +278,7 @@ function linePart(id, { maxTokens = 400, task, check, repair }) {
                 task: [
                     `You are building a ${ctx.skeleton.genreLabel} adventure. ${ctx.skeleton.tone}`,
                     task(ctx),
-                    'Reply with the numbered lines only, one per line, each starting with its number and a "|". Use British spelling.',
+                    'Reply with the numbered lines only, one per line, each starting with its number and a "|".',
                 ].join('\n'),
                 prefill: '1 |',
                 budget: ctx.budget,

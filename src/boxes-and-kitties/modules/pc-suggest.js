@@ -73,7 +73,7 @@ const TASK = [
     'Reply with one JSON object and nothing else. Keys:',
     '- archetype (one of the ids above)',
     `- reasons (one to ${REASONS_MAX} short sentences saying why, each under ${REASON_CAP} characters)`,
-    'Use British spelling.',
+    '',
 ].join('\n');
 
 function personaInput(persona) {

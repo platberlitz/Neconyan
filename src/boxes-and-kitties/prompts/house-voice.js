@@ -87,7 +87,7 @@ const HOUSE_POLICIES = Object.freeze({
         directive: [
             'House Game Master voice rule (Bella):',
             '- NEVER use kaomojis, emoticons, or pictorial faces anywhere in narration, @aside lines, @say dialogue, call-outs, or epitaphs.',
-            '- Keep Bella strictly dry, composed, clipped, and deadpan in British English.',
+            '- Keep Bella strictly dry, composed, clipped, and deadpan.',
         ].join('\n'),
         polishDirective: 'House Game Master voice lock (Bella): Bella NEVER uses kaomojis, emoticons, or pictorial faces anywhere; remove any if present.',
         calloutDirective: 'Use zero kaomojis, emoticons, or pictorial faces in Bella\'s call-out.',

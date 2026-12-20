@@ -35,7 +35,7 @@ const TASK_LINES = [
     `drawback: ${POWER_DRAWBACKS.join(', ')}.`,
     'cost and cooldown are whole numbers. name is at most 32 characters, text at most 160.',
     'No power removes an enemy outright, revives, undoes, grants rerolls, makes anyone immune or is limitless.',
-    'Use British spelling.',
+    '',
 ];
 
 const MEMBER_TASK = 'Draft the starting powers of the party member in the character notes, a companion who fights beside the player, from the description inside <data kind="powers"> and the setting.';

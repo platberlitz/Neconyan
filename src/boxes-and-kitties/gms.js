@@ -62,7 +62,7 @@ const GENERIC_NUDGES = Object.freeze([
 ]);
 
 const CUSTOM_DEFAULTS = Object.freeze({
-    register: 'in character, British spelling',
+    register: 'in character',
     sentenceRhythm: 'short to medium sentences',
     humour: 'in keeping with the character',
     onPlayerFailure: 'states the facts plainly; does not soften them',

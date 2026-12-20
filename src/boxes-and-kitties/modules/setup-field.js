@@ -43,7 +43,7 @@ function task(ctx) {
         spec.pick ? `Allowed ids: ${(ctx.options ?? []).map(id => id || '""').join(', ')}.` : '',
         'Reply with one JSON object and nothing else. Key:',
         `- value (${spec.ask}${cap})`,
-        'Use British spelling. Keep it concrete and fresh.',
+        'Keep it concrete and fresh.',
     ].filter(Boolean).join('\n');
 }
 

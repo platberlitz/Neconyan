@@ -8,7 +8,7 @@
 // - Every polish pass is re-verified against Layer A mechanical invariants
 //   (verifyNarration) and falls back to the last valid draft on any violation.
 
-import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.js';
+import { normaliseProseSettings, PROSE_DEFAULTS, storyLanguageDirective } from '../prompts/banned-names.js';
 import { storyEditorBlock } from '../prompts/story-controls.js';
 import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoiceMood, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration, renderLines } from '../prompts/narration-format.js';
@@ -243,6 +243,7 @@ function speakerDirectoryBlock(ctx) {
 
 export function buildPolishUserMessage(draftText, ctx, editor = 'proofreader') {
     const parts = [];
+    parts.push(`# Story language\n${storyLanguageDirective(ctx?.storyLanguage || ctx?.prose?.storyLanguage)}`);
     const policy = houseVoicePolicy(ctx?.gm);
     if (policy?.polishDirective) {
         parts.push(`# House Game Master voice lock\n${policy.polishDirective}`);

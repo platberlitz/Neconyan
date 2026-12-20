@@ -458,7 +458,12 @@ export function verifyNarration(parsedOrText, ctx = {}) {
         if (phrase && text.toLowerCase().includes(String(phrase).toLowerCase())) advisories.push('taboo-phrase');
     }
     if (ctx?.prose) {
-        const bannedHits = findBannedNameHits(text, { prose: ctx.prose, allowNames: ctx.allowNames ?? [], mode: 'prose' });
+        const bannedHits = findBannedNameHits(text, {
+            prose: ctx.prose,
+            allowNames: ctx.allowNames ?? [],
+            globalAllowNames: ctx.globalAllowNames ?? ctx.prose?.globalAllowNames ?? [],
+            mode: 'prose',
+        });
         for (const hit of bannedHits) {
             advisories.push(hit.kind === 'phrase' ? 'banned-phrase' : 'banned-name');
         }

@@ -162,9 +162,11 @@ export function nameTokensFrom(names = []) {
  */
 export function effectiveBannedLexicon(proseInput = PROSE_DEFAULTS, runtimeAllowNames = [], globalAllowNames = []) {
     const prose = normaliseProseSettings(proseInput);
+    const proseGlobalAllow = Array.isArray(proseInput?.globalAllowNames) ? proseInput.globalAllowNames : [];
     const allow = new Set([
         ...nameTokensFrom(prose.allowNames),
         ...nameTokensFrom(runtimeAllowNames),
+        ...nameTokensFrom(proseGlobalAllow),
         ...nameTokensFrom(globalAllowNames),
     ].map(item => item.toLowerCase()));
 
@@ -278,6 +280,7 @@ function looksLikeProperNameUse(text, matchIndex, matchLength, name) {
 export function findBannedNameHits(text, {
     prose = PROSE_DEFAULTS,
     allowNames = [],
+    globalAllowNames = [],
     mode = 'prose',
 } = {}) {
     const source = String(text ?? '');
@@ -287,7 +290,7 @@ export function findBannedNameHits(text, {
         scrubbed = scrubbed.replace(pattern, match => ' '.repeat(match.length));
     }
 
-    const { names, phrases } = effectiveBannedLexicon(prose, allowNames);
+    const { names, phrases } = effectiveBannedLexicon(prose, allowNames, globalAllowNames);
     const hits = [];
     const seen = new Set();
 

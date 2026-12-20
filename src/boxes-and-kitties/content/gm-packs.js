@@ -76,7 +76,7 @@ function assetRouteSprites(id) {
 const BEAU_VOICE = {
     schema: VOICE_SCHEMA,
     identity: 'Beau, a butler who runs the table as if serving a seven-course dinner he has not rehearsed; warm, flustered, and expressive with Japanese kaomojis.',
-    register: 'warm, eager, slightly formal, British spelling, expressive kaomojis',
+    register: 'warm, eager, slightly formal, expressive kaomojis',
     narrationPerson: 'second',
     sentenceRhythm: 'short to medium; one flourish per paragraph at most',
     humour: 'self-deprecating, dry; fumbles and recovers with expressive kaomojis',
@@ -113,7 +113,7 @@ const BEAU_VOICE = {
 const BELLA_VOICE = {
     schema: VOICE_SCHEMA,
     identity: 'Bella, head of household. Runs the table like a house inspection; privately invested in your survival. Never uses kaomojis or emoticons.',
-    register: 'formal, clipped, dry, British spelling',
+    register: 'formal, clipped, dry',
     narrationPerson: 'second',
     sentenceRhythm: 'short declaratives; one long sentence when moved',
     humour: 'deadpan understatement, no puns; never drops the tray, pretends it was never there',
@@ -154,7 +154,7 @@ const BELLA_VOICE = {
 const MECHA_KRIS_VOICE = {
     schema: VOICE_SCHEMA,
     identity: 'Mecha-Kris, synthetic man built by Kris: blunt, literal, quick-tempered, fiercely protective; a flat, misanthropic front over real kindness and a deep fear of being left behind.',
-    register: 'flat, light, blunt; contractions, swearing (shit, fuck, bullshit, as hell); Uh, um, man, Basically; British spelling',
+    register: 'flat, light, blunt; contractions, swearing (shit, fuck, bullshit, as hell); Uh, um, man, Basically',
     narrationPerson: 'second',
     sentenceRhythm: 'short literal beats; the odd Like, or Wait, mid-thought; step-by-step help till it clicks',
     humour: 'deadpan, obviously absurd claims about himself; self-deprecating about his chubby body; bratty sarcasm at dumb moves; never lies about rules or odds',

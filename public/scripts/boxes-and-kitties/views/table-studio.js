@@ -1621,6 +1621,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 })
             : globalProse;
         const orchestration = savedSettings?.values?.orchestration ?? look.get().values?.orchestration ?? 'swift';
+        const proseDefaults = savedSettings?.proseDefaults ?? look.get()?.proseDefaults ?? null;
+        const storyLanguage = savedSettings?.values?.storyLanguage ?? look.get()?.values?.storyLanguage ?? null;
+        const globalAllowNames = savedSettings?.values?.globalAllowNames ?? look.get()?.values?.globalAllowNames ?? [];
         const panel = createProseControls({
             initial,
             orchestration,
@@ -1628,7 +1631,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             compact: false,
             idPrefix: 'bk-studio-prose',
             saveLabel: isCampaign ? 'Save campaign prose settings' : 'Save default prose settings',
+            proseDefaults,
+            storyLanguage,
+            globalAllowNames,
             onSave: isCampaign ? saveCampaignProse : saveDefaultProse,
+            onSaveGlobal: isSealed ? null : putGlobalSetting,
         });
         proseHost.replaceChildren(panel.element);
     }
