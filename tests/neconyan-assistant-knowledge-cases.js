@@ -1109,4 +1109,7 @@ export const refreshedKnowledgeCases = [
     ['Which model writes Story so far in Boxes & Kitties and where do I change it?', 'bk.ai-story-summary', 'Storyteller model'],
     ['How do I clear all the sprites of one person in the Boxes & Kitties Workshop?', 'bk.workshop-select-clear', 'Clear all removes every picture you made or uploaded'],
     ['Can I redraw several expressions at once in the Workshop with Select...?', 'bk.workshop-select-clear', 'Redo selected warns that your image provider may charge'],
+    ['Is there a guided tour in Boxes & Kitties?', 'bk.tour', 'seven-step walkthrough'],
+    ['How do I replay Beau\'s tour in Boxes & Kitties?', 'bk.tour', 'Beau\'s tour in the Campaign Hall or inside the Table menu'],
+    ['Will Beau\'s Boxes & Kitties tour start a campaign or spend tokens?', 'bk.tour', 'without starting a campaign, altering your selected Game Master or settings, or calling any model'],
 ];

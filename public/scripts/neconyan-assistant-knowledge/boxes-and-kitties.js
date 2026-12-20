@@ -499,4 +499,28 @@ export default [
         anchors: ['Write with AI', 'Change model', 'Accept summary', 'Automatic summary is on. No extra model calls are made unless you ask.', 'Story so far shares your Storyteller model across your whole account.', 'Storyteller (and Story so far)', 'Specialist roles', 'Fallbacks'],
         content: 'By default, Story so far is kept automatically with no extra model calls. Story so far shares your account-wide Storyteller model (never a separate per-campaign summary model). Inside the Story so far dialog, press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) in one extra call, or press Change model to open Models & profiles directly. Models & profiles groups Story length (Campaign length, Turn length, Dialogue depth), Models (Storyteller (and Story so far), Specialist roles and Decisions model) and Fallbacks (Storyteller fallbacks and Specialist role fallbacks). You review every draft and press Accept summary or Discard before anything changes.',
     },
+    {
+        id: 'bk.tour',
+        title: 'Beau\'s guided tour in Boxes & Kitties',
+        keys: [
+            'boxes & kitties tour',
+            'boxes and kitties tour',
+            'guided tour in boxes & kitties',
+            'tour in boxes & kitties',
+            'guided tour',
+            'beau tour',
+            'beau\'s tour',
+            'replay boxes and kitties tour',
+            'walkthrough boxes and kitties',
+            'first time boxes and kitties',
+        ],
+        sources: [
+            'public/scripts/neconyan-bk-tour.js',
+            'public/scripts/neconyan-bk-tour-runner.js',
+            'public/scripts/neconyan-tour-invitations.js',
+            'public/scripts/neconyan-tabs.js',
+        ],
+        anchors: ['Beau\'s tour', 'Take Beau\'s tour', 'Take a quick tour with Beau', 'Restore tour invitations', 'Hide all tour buttons'],
+        content: 'First-time visitors in the Boxes & Kitties Campaign Hall see a short, non-blocking invitation from Beau (Take a quick tour with Beau) with Take Beau\'s tour and Not now. The seven-step walkthrough covers the Hall, picking an adventure, choosing a Game Master and Storyteller model, setting up your character, difficulty and length, the Begin rules check, and playing your first turn without starting a campaign, altering your selected Game Master or settings, or calling any model. The tour follows your own clicks across Setup steps and Back navigation, and closes on Skip, Done or Escape. Replay it any time from Beau\'s tour in the Campaign Hall or inside the Table menu; dismissed invitations can be brought back from Settings > Layout > Page tours with Restore tour invitations, and Hide all tour buttons hides both the invitation and replay buttons.',
+    },
 ];
