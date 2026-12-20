@@ -198,6 +198,23 @@ import {
     pollPixaiTask,
 } from "./lib/pixai.js";
 import {
+    PIXAI_CONTEXT_IMAGE_LIMITS,
+    PIXAI_INPAINT_CONSTRAINTS,
+    applyPixaiMediaIds,
+    buildPixaiEditRequest,
+    collectPixaiMediaIds,
+    createPixaiConstraintsCache,
+    createPixaiEditTask,
+    fetchPixaiInpaintConstraints,
+    pixaiEditFromSettings,
+    pixaiEditHasMediaIds,
+    resolvePixaiEditMediaIds,
+    supportsPixaiContextImages,
+    supportsPixaiToolbox,
+} from "./lib/pixai-editing.js";
+import { decodePixaiDataUrl } from "./lib/pixai-editing-pixels.js";
+import { openPixaiEditDialog } from "./lib/pixai-editing-ui.js";
+import {
     buildContextMediaCandidates,
     canDeleteContextMediaPath,
     contextMediaBytesMatchFormat,
@@ -1301,6 +1318,7 @@ const defaultSettings = {
     pixaiMode: PIXAI_DEFAULT_MODE,
     pixaiPromptHelper: PIXAI_DEFAULT_PROMPT_HELPER,
     pixaiLoras: "",
+    pixaiRefImages: [],
     // Pollinations
     pollinationsKey: "",
     pollinationsModel: "",
@@ -2398,7 +2416,7 @@ const PROVIDER_KEYS = {
     fal: ["falKey", "falModel"],
     together: ["togetherKey", "togetherModel"],
     zai: ["zaiKey", "zaiModel", "zaiQuality"],
-    pixai: ["pixaiKey", "pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras"],
+    pixai: ["pixaiKey", "pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras", "pixaiRefImages"],
     local: ["localUrl", "localType", "localModel", "localRefImage", "localDenoise", "a1111Model", "a1111ClipSkip", "a1111Scheduler", "a1111RestoreFaces", "a1111Tiling", "a1111Subseed", "a1111SubseedStrength", "a1111Adetailer", "a1111AdetailerModel", "a1111AdetailerPrompt", "a1111AdetailerNegative", "a1111AdetailerDenoise", "a1111AdetailerConfidence", "a1111AdetailerMaskBlur", "a1111AdetailerDilateErode", "a1111AdetailerInpaintOnlyMasked", "a1111AdetailerInpaintPadding", "a1111Adetailer2", "a1111Adetailer2Model", "a1111Adetailer2Prompt", "a1111Adetailer2Negative", "a1111Adetailer2Denoise", "a1111Adetailer2Confidence", "a1111Adetailer2MaskBlur", "a1111Adetailer2DilateErode", "a1111Adetailer2InpaintOnlyMasked", "a1111Adetailer2InpaintPadding", "a1111Loras", "a1111Vae", "a1111HiresFix", "a1111HiresUpscaler", "a1111HiresScale", "a1111HiresSteps", "a1111HiresDenoise", "a1111HiresSampler", "a1111HiresScheduler", "a1111HiresPrompt", "a1111HiresNegative", "a1111HiresResizeX", "a1111HiresResizeY", "a1111SaveToWebUI", "a1111IpAdapter", "a1111IpAdapterMode", "a1111IpAdapterWeight", "a1111IpAdapterPixelPerfect", "a1111IpAdapterResizeMode", "a1111IpAdapterControlMode", "a1111IpAdapterStartStep", "a1111IpAdapterEndStep", "a1111ControlNet", "a1111ControlNetModel", "a1111ControlNetModule", "a1111ControlNetWeight", "a1111ControlNetResizeMode", "a1111ControlNetControlMode", "a1111ControlNetPixelPerfect", "a1111ControlNetGuidanceStart", "a1111ControlNetGuidanceEnd", "a1111ControlNetImage", "comfyWorkflow", "comfyModelLoader", "comfyClipSkip", "comfyDenoise", "comfyScheduler", "comfyTimeout", "comfyUpscale", "comfyUpscaleModel", "comfyLoras", "comfyOutputNodeIds", "comfyOutputImageIndex", "comfyAllowLegacyInterrupt", "comfySkipNegativePrompt", "comfyFluxClipModel1", "comfyFluxClipModel2", "comfyFluxVaeModel", "comfyFluxClipType", "a1111InterruptServer", "comfyWorkflowComponentOverrides"],
     proxy: ["proxyUrl", "proxyKey", "proxyModel", "proxyLoras", "proxyFacefix", "proxyExtraInstructions", "proxyRefImages", "proxyTimeout", "proxyComfyMode", "proxyComfyTimeout", "proxyComfyNodeId", "proxyComfyWorkflow"],
     custom: ["customApiUrl", "customApiKey", "customApiAuthType", "customApiAuthName", "customApiModel", "customApiPollUrl", "customApiRefImages"]
@@ -10047,6 +10065,23 @@ async function useImageAsReference(source, popup) {
         return;
     }
 
+    if (s.provider === "pixai") {
+        if (!supportsPixaiContextImages(s.pixaiModel)) {
+            qigToast.warning("PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash");
+            return;
+        }
+        if (!Array.isArray(s.pixaiRefImages)) s.pixaiRefImages = [];
+        if (s.pixaiRefImages.length >= PIXAI_CONTEXT_IMAGE_LIMITS.maxCount) {
+            qigToast.warning(`Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`);
+            return;
+        }
+        s.pixaiRefImages.push(persistedSource);
+        saveSettingsDebounced();
+        renderPixaiRefImages();
+        hidePopup(popup);
+        return;
+    }
+
     if (s.provider === "nanobanana" || s.provider === "nanogpt") {
         const key = s.provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages";
         if (!Array.isArray(s[key])) s[key] = [];
@@ -12454,6 +12489,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
             <button id="qig-insert-btn" class="qig-popup-action--primary" title="Insert this image into the chat"><span class="fa-solid fa-paper-plane" aria-hidden="true"></span> Insert into Chat</button>
             <button id="qig-regenerate-btn" title="Generate a new image with the same settings"><span class="fa-solid fa-rotate" aria-hidden="true"></span> Regenerate</button>
             <button id="qig-use-as-ref" title="Use this image as reference for img2img"><span class="fa-solid fa-clone" aria-hidden="true"></span> Use as Reference</button>
+            <button id="qig-edit-with-pixai" title="Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI"><span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit with PixAI</button>
             <button id="qig-background-btn" title="Set this image as the current chat background"><span class="fa-solid fa-panorama" aria-hidden="true"></span> Background</button>
             <button id="qig-gallery-btn" title="Open Gallery"><span class="fa-solid fa-images" aria-hidden="true"></span> Gallery</button>
             <button id="qig-download-btn" title="Download image with metadata"><span class="fa-solid fa-download" aria-hidden="true"></span> Download</button>
@@ -12564,6 +12600,15 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
                 qigToast.error("Failed to save image as a reference");
             }
         };
+        document.getElementById("qig-edit-with-pixai").onclick = (e) => {
+            e.stopPropagation();
+            void editImageWithPixAI({
+                source: document.getElementById("qig-result-img")?.src,
+                prompt: promptTextarea?.value || entry.prompt || "",
+                popup,
+                returnFocus: popup._qigReturnFocus,
+            });
+        };
         document.getElementById("qig-close-popup").onclick = (e) => popup._qigDismiss?.(e);
     }, { returnFocusElement, resizable: true });
 }
@@ -12614,6 +12659,7 @@ function displayBatchResults(results, returnFocusElement = null) {
             <button id="qig-batch-insert-all" title="Insert all images into chat"><span class="fa-solid fa-paper-plane" aria-hidden="true"></span> Insert All</button>
             <button id="qig-batch-regenerate" title="Regenerate all images in this batch"><span class="fa-solid fa-rotate" aria-hidden="true"></span> Regenerate</button>
             <button id="qig-batch-use-as-ref" title="Use selected image as reference for img2img"><span class="fa-solid fa-clone" aria-hidden="true"></span> Use as Reference</button>
+            <button id="qig-batch-edit-with-pixai" title="Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI"><span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit with PixAI</button>
             <button id="qig-batch-background" title="Set selected image as the current chat background"><span class="fa-solid fa-panorama" aria-hidden="true"></span> Background</button>
             <button id="qig-batch-gallery" title="Open Gallery"><span class="fa-solid fa-images" aria-hidden="true"></span> Gallery</button>
             <button id="qig-batch-download" title="Download selected image"><span class="fa-solid fa-download" aria-hidden="true"></span> Download</button>
@@ -12840,6 +12886,15 @@ function displayBatchResults(results, returnFocusElement = null) {
                 log(`Use as reference failed: ${error.message}`);
                 qigToast.error("Failed to save image as a reference");
             }
+        };
+        document.getElementById("qig-batch-edit-with-pixai").onclick = (e) => {
+            e.stopPropagation();
+            void editImageWithPixAI({
+                source: document.getElementById("qig-batch-img")?.src,
+                prompt: drafts[currentIndex]?.prompt || "",
+                popup,
+                returnFocus: popup._qigReturnFocus,
+            });
         };
         document.getElementById("qig-batch-close").onclick = (e) => popup._qigDismiss?.(e);
     }, { returnFocusElement, resizable: true });
@@ -13776,9 +13831,95 @@ async function genZai(prompt, negative, s, signal) {
     throw new Error(formatLocaleSlots(uiText('No image in ${0} response'), "Z.AI"));
 }
 
-async function genPixAI(prompt, negative, s, signal) {
+// Media IDs PixAI gave uploaded pictures, keyed by source, so a picture is uploaded once per session.
+const pixaiMediaIds = new Map();
+const pixaiInpaintConstraintsCache = createPixaiConstraintsCache();
+// The edit chosen in the PixAI editing dialog; it lives for one generation run and is never saved.
+let pendingPixaiEdit = null;
+
+async function readPixaiUploadSource(source) {
+    const value = String(source);
+    if (/^data:/i.test(value)) {
+        const decoded = decodePixaiDataUrl(value);
+        if (!decoded?.bytes?.length) throw new Error(uiText("PixAI could not read the image to upload."));
+        return { bytes: decoded.bytes, mime: decoded.mime };
+    }
+    const response = await fetch(value, { credentials: "same-origin", redirect: "error" });
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText("PixAI could not read the image to upload (${0})."), response.status));
+    const buffer = await readResponseArrayBuffer(response, MAX_IMAGE_BYTES);
+    const format = detectImageFormat(buffer);
+    return { bytes: new Uint8Array(buffer), mime: format?.mime || "image/png" };
+}
+
+async function generatePixaiEdit(prompt, negative, s, signal, edit) {
+    const apiKey = String(s.pixaiKey || "").trim();
+    let resolved = applyPixaiMediaIds(edit, (source) => pixaiMediaIds.get(source) || null);
+    if (!pixaiEditHasMediaIds(resolved)) {
+        resolved = await resolvePixaiEditMediaIds(resolved, {
+            apiKey,
+            fetchImpl: fetch,
+            signal,
+            readSource: readPixaiUploadSource,
+        });
+    }
+    for (const item of collectPixaiMediaIds(resolved)) pixaiMediaIds.set(item.source, item);
+    const { url, body, effectiveParameters } = buildPixaiEditRequest({ edit: resolved, settings: s, prompt, negative, seed: resolveRandomSeed(s.seed, s) });
+    // Uploads are free; this submission spends credits and is never repeated automatically.
+    const taskId = await createPixaiEditTask({ url, body, apiKey, fetchImpl: fetch, signal });
+    log(`PixAI: task ${taskId} submitted (${effectiveParameters.kind})`);
+    // PixAI has no cancel endpoint: a cancelled run stops polling, and the task still finishes on PixAI.
+    const imageUrl = await pollPixaiTask({ taskId, apiKey, fetchImpl: fetch, signal, wait: abortableSleep });
+    return { url: imageUrl, effectiveRequest: { parameters: effectiveParameters } };
+}
+
+async function editImageWithPixAI({ source, prompt = "", popup }) {
+    if (isGenerating) {
+        qigToast.warning("Generation already in progress");
+        return;
+    }
+    const s = getSettings();
+    if (s.provider !== "pixai") {
+        qigToast.warning("Pick PixAI as the provider to edit with PixAI");
+        return;
+    }
+    if (!source) return;
+    let constraints = PIXAI_INPAINT_CONSTRAINTS;
+    try {
+        constraints = (await fetchPixaiInpaintConstraints({ fetchImpl: fetch, cache: pixaiInpaintConstraintsCache })).constraints || PIXAI_INPAINT_CONSTRAINTS;
+    } catch (error) {
+        log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
+    }
+    const spec = await openPixaiEditDialog({
+        image: source,
+        prompt,
+        toolbox: supportsPixaiToolbox(s.pixaiModel),
+        constraints,
+        createPopup,
+        hidePopup,
+    });
+    if (!spec) return;
+    const promptBox = document.getElementById("qig-prompt");
+    if (promptBox && spec.prompt.trim()) promptBox.value = spec.prompt;
+    pendingPixaiEdit = spec.edit;
+    hidePopup(popup, { restoreFocus: false });
+    try {
+        await generateImage();
+    } finally {
+        pendingPixaiEdit = null;
+    }
+}
+
+async function genPixAI(prompt, negative, s, signal, options = {}) {
     const apiKey = String(s.pixaiKey || "").trim();
     if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "PixAI"));
+    const edit = pixaiEditFromSettings({ ...s, pixaiEdit: options.pixaiEdit });
+    if (edit) {
+        const result = await generatePixaiEdit(prompt, negative, s, signal, edit);
+        if (Array.isArray(result.effectiveRequest?.parameters?.dropped) && result.effectiveRequest.parameters.dropped.length) {
+            log(`PixAI: references attached, left out ${result.effectiveRequest.parameters.dropped.join(", ")}`);
+        }
+        return result;
+    }
     const seed = resolveRandomSeed(s.seed, s);
     const { body, effectiveParameters } = buildPixaiImageRequestFromSettings(s, prompt, negative, seed);
     if (body.prompt.length < String(prompt || "").length) {
@@ -14219,7 +14360,11 @@ async function generateForProvider(prompt, negative, settings, signal, options =
     const runSignal = deadline?.signal || signal;
     let result;
     try {
-        result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative, settings), settings, runSignal, { ...options, reserveOutput });
+        // A PixAI edit chosen in the editing dialog applies to this run only.
+        const runOptions = settings.provider === "pixai" && pendingPixaiEdit && !options.pixaiEdit
+            ? { ...options, pixaiEdit: pendingPixaiEdit }
+            : options;
+        result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative, settings), settings, runSignal, { ...runOptions, reserveOutput });
         let normalized;
         try {
             normalized = normalizeProviderResult(result, settings, {
@@ -16095,6 +16240,7 @@ function getCurrentRefImages(s) {
     if (s.provider === "custom") return s.customApiRefImages || [];
     if (s.provider === "nanobanana") return s.nanobananaRefImages || [];
     if (s.provider === "nanogpt") return s.nanogptRefImages || [];
+    if (s.provider === "pixai") return s.pixaiRefImages || [];
     if (s.provider === "local") return s.localRefImage || "";
     return [];
 }
@@ -16110,6 +16256,7 @@ function cloneCharScopedState(s = getSettings()) {
         customApiRefImages: [...(s.customApiRefImages || [])],
         nanobananaRefImages: [...(s.nanobananaRefImages || [])],
         nanogptRefImages: [...(s.nanogptRefImages || [])],
+        pixaiRefImages: [...(s.pixaiRefImages || [])],
         localRefImage: s.localRefImage || "",
     };
 }
@@ -16122,7 +16269,7 @@ function applyCharScopedStateToGenerationSettings(settings, state) {
             settings[key] = state[key] ?? fallback[key];
         }
     }
-    for (const key of ["proxyRefImages", "customApiRefImages", "nanobananaRefImages", "nanogptRefImages"]) {
+    for (const key of ["proxyRefImages", "customApiRefImages", "nanobananaRefImages", "nanogptRefImages", "pixaiRefImages"]) {
         if (Object.prototype.hasOwnProperty.call(state, key)) {
             settings[key] = [...(state[key] || [])];
         }
@@ -16137,6 +16284,7 @@ function clearCharacterReferenceSettings(settings) {
     settings.customApiRefImages = [];
     settings.nanobananaRefImages = [];
     settings.nanogptRefImages = [];
+    settings.pixaiRefImages = [];
     settings.localRefImage = "";
 }
 
@@ -18430,6 +18578,8 @@ function updateGenerationCapabilitiesUI(settings = getSettings()) {
     if (refsField) refsField.style.display = customCapabilities && !customCapabilities.referenceImages ? "none" : "";
     const nanoRefsField = document.getElementById("qig-nanogpt-reference-fields");
     if (nanoRefsField) nanoRefsField.style.display = capabilities.referenceImages ? "" : "none";
+    const pixaiRefsField = document.getElementById("qig-pixai-reference-fields");
+    if (pixaiRefsField) pixaiRefsField.style.display = capabilities.referenceImages ? "" : "none";
     const nanoStrengthField = document.getElementById("qig-nanogpt-strength-field");
     if (nanoStrengthField) nanoStrengthField.style.display = capabilities.referenceImages && getNanoGptStrengthParameter(nanoMetadata) ? "" : "none";
     const nanoReferenceLabel = document.getElementById("qig-nanogpt-reference-label");
@@ -18545,6 +18695,21 @@ function removeNanobananaRefImage(idx) {
     s.nanobananaRefImages.splice(idx, 1);
     saveSettingsDebounced();
     renderNanobananaRefImages();
+}
+
+function renderPixaiRefImages() {
+    const container = getOrCacheElement("qig-pixai-refs");
+    if (!container) return;
+    const imgs = getSettings().pixaiRefImages || [];
+    renderReferenceImageList(container, imgs, removePixaiRefImage);
+}
+
+function removePixaiRefImage(idx) {
+    const s = getSettings();
+    if (!s.pixaiRefImages) s.pixaiRefImages = [];
+    s.pixaiRefImages.splice(idx, 1);
+    saveSettingsDebounced();
+    renderPixaiRefImages();
 }
 
 function renderNanogptRefImages() {
@@ -19401,6 +19566,16 @@ function createUI() {
                         <label for="qig-pixai-mode">Mode</label>
                         <select id="qig-pixai-mode">${pixaiModeOptions(s.pixaiModel, s.pixaiMode)}</select>
                         <small>Tsubaki models only. Some modes need a higher PixAI plan.</small>
+                    </div>
+                    <div id="qig-pixai-reference-fields" class="qig-field">
+                        <label id="qig-pixai-reference-label">Reference Images (up to 3)</label>
+                        <div id="qig-pixai-refs" class="qig-ref-grid"></div>
+                        <input type="file" id="qig-pixai-ref-input" accept="image/*" multiple style="display:none">
+                        <div class="qig-ref-controls">
+                            <button id="qig-pixai-ref-btn" class="menu_button" type="button" title="Add reference image files"><span class="fa-solid fa-paperclip"></span><span>Files</span></button>
+                            <input id="qig-pixai-ref-url" type="text" placeholder="Paste image URL and press Enter">
+                        </div>
+                        <small id="qig-pixai-reference-hint">Describe what should stay the same as image1, image2 and image3. While references are attached PixAI rewrites the prompt (extra cost) and ignores LoRAs, the negative prompt, styles and palettes. Each side under 4000 px.</small>
                     </div>
                     <div class="qig-lora-field">
                         <label id="qig-pixai-loras-label">PixAI LoRAs</label>
@@ -21162,6 +21337,42 @@ function createUI() {
         nanoRefUrl.value = "";
     };
     renderNanobananaRefImages();
+
+    // PixAI reference images handling
+    const pixaiRefInput = getOrCacheElement("qig-pixai-ref-input");
+    const pixaiRefBtn = getOrCacheElement("qig-pixai-ref-btn");
+    if (pixaiRefBtn) pixaiRefBtn.onclick = () => pixaiRefInput.click();
+    pixaiRefInput.onchange = async (e) => {
+        try {
+            const s = getSettings();
+            if (!s.pixaiRefImages) s.pixaiRefImages = [];
+            const { sources, errors } = await readValidatedReferenceFiles(e.target.files, s.pixaiRefImages, PIXAI_CONTEXT_IMAGE_LIMITS.maxCount);
+            reportReferenceFileErrors(errors);
+            if (!sources.length) return;
+            s.pixaiRefImages.push(...sources);
+            saveSettingsDebounced();
+            renderPixaiRefImages();
+        } finally {
+            pixaiRefInput.value = "";
+        }
+    };
+    const pixaiRefUrl = getOrCacheElement("qig-pixai-ref-url");
+    if (pixaiRefUrl) pixaiRefUrl.onkeydown = (e) => {
+        if (e.key !== "Enter") return;
+        const url = pixaiRefUrl.value.trim();
+        if (!url) return;
+        const s = getSettings();
+        if (!s.pixaiRefImages) s.pixaiRefImages = [];
+        if (s.pixaiRefImages.length >= PIXAI_CONTEXT_IMAGE_LIMITS.maxCount) {
+            qigToast.warning(`Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`);
+            return;
+        }
+        s.pixaiRefImages.push(url);
+        saveSettingsDebounced();
+        renderPixaiRefImages();
+        pixaiRefUrl.value = "";
+    };
+    renderPixaiRefImages();
 
     // NanoGPT reference images handling
     const nanogptRefInput = getOrCacheElement("qig-nanogpt-ref-input");

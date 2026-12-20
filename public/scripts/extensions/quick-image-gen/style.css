@@ -2739,3 +2739,106 @@ dialog.popup.qig-native-review .popup-content {
     outline: 1px solid color-mix(in srgb, orangered 60%, var(--qig-line));
     outline-offset: 1px;
 }
+
+/* PixAI editing dialog: redraw, repaint, extend and Toolbox edits */
+.qig-pixai-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.qig-pixai-edit-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.qig-pixai-edit-tab {
+    min-height: 44px;
+}
+
+.qig-pixai-edit-tab[aria-pressed="true"] {
+    border-color: var(--neco-ginger);
+    box-shadow: inset 0 0 0 1px var(--neco-ginger);
+}
+
+.qig-pixai-edit-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.qig-pixai-edit-panel[hidden] {
+    display: none;
+}
+
+.qig-pixai-edit-canvas-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 6px;
+    border: 1px solid var(--qig-line);
+    border-radius: 8px;
+    background: var(--neco-surface);
+}
+
+.qig-pixai-edit-canvas {
+    display: block;
+    max-width: 100%;
+    max-height: min(52vh, 520px);
+    border-radius: 6px;
+}
+
+.qig-pixai-edit-paint {
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.qig-pixai-edit-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.qig-pixai-edit-toolbox-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 8px;
+}
+
+.qig-pixai-edit-controls .menu_button,
+.qig-pixai-edit-toolbox-form .menu_button {
+    min-height: 44px;
+}
+
+.qig-pixai-edit-controls input[type="range"] {
+    flex: 1 1 140px;
+    min-width: 120px;
+}
+
+.qig-pixai-edit-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 8px;
+}
+
+.qig-pixai-edit-grid label,
+.qig-pixai-edit-grid input {
+    display: block;
+    width: 100%;
+}
+
+.qig-pixai-edit-status {
+    min-height: 1.4em;
+    font-size: 12px;
+    color: var(--neco-muted);
+}
+
+.qig-pixai-edit-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}

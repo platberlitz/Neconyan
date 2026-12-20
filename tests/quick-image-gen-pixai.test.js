@@ -423,8 +423,10 @@ describe('PixAI in Quick Image Gen', () => {
     test('is a hosted provider whose sampling controls follow the model', () => {
         expect(HOSTED_PROVIDER_IDS.has('pixai')).toBe(true);
         const tsubaki = getProviderGenerationCapabilities('pixai', { pixaiModel: TSUBAKI_3 });
-        expect(tsubaki).toMatchObject({ steps: false, cfgScale: false, sampler: false, seed: true, referenceImages: false });
-        expect(getProviderGenerationCapabilities('pixai', { pixaiModel: '987' })).toEqual(tsubaki);
+        expect(tsubaki).toMatchObject({ steps: false, cfgScale: false, sampler: false, seed: true, referenceImages: true });
+        // A custom model version is not known to take reference images, so they stay off until it proves otherwise.
+        expect(getProviderGenerationCapabilities('pixai', { pixaiModel: '987' }))
+            .toMatchObject({ steps: false, cfgScale: false, sampler: false, seed: true, referenceImages: false });
         expect(getProviderGenerationCapabilities('pixai', { pixaiModel: TSUBAKI_35 })).toEqual(tsubaki);
         expect(getProviderGenerationCapabilities('pixai', { pixaiModel: TSUBAKI_35_FLASH })).toEqual(tsubaki);
         expect(getProviderGenerationCapabilities('pixai', { pixaiModel: HOSHINO }))
