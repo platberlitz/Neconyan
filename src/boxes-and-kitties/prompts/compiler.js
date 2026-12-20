@@ -11,7 +11,7 @@ import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS } from '../rules/constants.js';
 import { bannedLexiconBlock } from './banned-names.js';
-import { groundedProseBlock, proseCraftBlock, resolveProsePlan } from './prose-craft.js';
+import { groundedProseBlock, groundedProseInlineBlock, proseCraftBlock, resolveProsePlan } from './prose-craft.js';
 import { storyDirectionsBlock } from './story-controls.js';
 import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
 import { cleanSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
@@ -459,6 +459,7 @@ export function compilePrompt(input) {
     const storyTotal = historySlice === 'full' ? storyPieces(history).length : 0;
     let styleTier = table.prose ? prosePlan.styleTier : 'off';
     let groundedOn = table.prose ? prosePlan.groundedOn : false;
+    const groundedInlineOn = table.prose ? prosePlan.groundedInline === true : false;
     let bansOn = Boolean(bannedTextFull);
     let tropeGuardOn = Boolean(table.prose && String(tropeGuardText ?? '').trim());
     const storyDead = Boolean(dead || ruling?.dead);
@@ -490,7 +491,10 @@ export function compilePrompt(input) {
         const storyDirText = storyTier === 'full'
             ? storyTextFull
             : (storyTier === 'compact' ? storyTextCompact : '');
-        const groundedText = groundedOn ? groundedProseBlock(true) : '';
+        const groundedText = [
+            groundedOn ? groundedProseBlock(true) : '',
+            groundedInlineOn ? groundedProseInlineBlock(true) : '',
+        ].filter(Boolean).join('\n\n');
         const bannedText = bansOn ? bannedTextFull : '';
         const tropeText = tropeGuardOn ? String(tropeGuardText).trim() : '';
         const l5Blocks = [

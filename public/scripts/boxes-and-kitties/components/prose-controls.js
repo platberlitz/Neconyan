@@ -18,6 +18,7 @@ export function normaliseProseUi(input) {
         directorStyle: s.directorStyle === 'minimal' ? 'minimal' : 'standard',
         styleBudget: ['auto', 'compact', 'full'].includes(s.styleBudget) ? s.styleBudget : 'auto',
         groundedRules: ['auto', 'on', 'off'].includes(s.groundedRules) ? s.groundedRules : 'auto',
+        groundedInline: s.groundedInline === true,
         banDefaultNames: s.banDefaultNames !== false,
         banExtendedNames: s.banExtendedNames !== false,
         extraBannedNames: Array.isArray(s.extraBannedNames) ? s.extraBannedNames.slice(0, 100) : [],
@@ -60,6 +61,11 @@ export function createProseControls({ initial = null, orchestration = 'swift', r
 
     const proofBtn = toggle('proofreader', f => polishModeFromFlags(!f.proofreader, f.dialogue));
     const dialogueBtn = toggle('dialogue', f => polishModeFromFlags(f.proofreader, !f.dialogue));
+    const groundedInlineBtn = h('button', {
+        type: 'button', class: 'bk-studio-flag bk-prose-toggle', role: 'switch', id: `${idPrefix}-grounded-inline`,
+        dataset: { bkProseToggle: 'groundedInline' }, disabled: readOnly,
+        onclick: () => void persist({ ...value, groundedInline: !value.groundedInline }),
+    }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-prose-toggle-state' })]);
     const polishHint = h('p', { class: 'bk-quiet bk-studio-note' });
 
     const segs = (opts, attr, key) => opts.map(o => h('button', {
@@ -91,6 +97,8 @@ export function createProseControls({ initial = null, orchestration = 'swift', r
         proofBtn.querySelector('.bk-prose-toggle-state').textContent = f.proofreader ? 'On' : 'Off';
         dialogueBtn.setAttribute('aria-checked', String(f.dialogue));
         dialogueBtn.querySelector('.bk-prose-toggle-state').textContent = f.dialogue ? 'On' : 'Off';
+        groundedInlineBtn.setAttribute('aria-checked', String(value.groundedInline));
+        groundedInlineBtn.querySelector('.bk-prose-toggle-state').textContent = value.groundedInline ? 'On' : 'Off';
         polishHint.textContent = f.isAuto
             ? 'Default: Off on Swift, Proofreader On on Careful. Every rewrite is checked against the rules so rolls and outcomes never shift.'
             : 'Custom override active. Every rewrite is checked against the rules so rolls and outcomes never shift.';
@@ -108,6 +116,7 @@ export function createProseControls({ initial = null, orchestration = 'swift', r
         note ? h('p', { class: 'bk-quiet bk-studio-note', text: note }) : null,
     ]);
     const polishSection = h('div', { class: 'bk-prose-polish-grid' }, [
+        field('grounded-inline', 'Grounded Prose (inline)', groundedInlineBtn, 'Sent in the prompt on the first draft (no extra pass). Can run with Proofreader.', 'prose.groundedInline'),
         field('proofreader', 'Proofreader pass', proofBtn, 'Tightens prose clichés and stock reactions while preserving dialogue function.', 'prose.proofreader'),
         field('dialogue', 'Dialogue Humaniser pass', dialogueBtn, 'Sharpens spoken lines so characters sound distinct and unscripted.', 'prose.dialogue'),
         polishHint,

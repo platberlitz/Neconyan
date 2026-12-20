@@ -43,7 +43,7 @@ export function resolveProsePlan({ limits = null, prose: proseInput = PROSE_DEFA
     else if (tierBand === 'large') groundedOn = true;
     else if (tierBand === 'medium') groundedOn = orchestration === 'careful';
 
-    return { prose, inputBudget, tierBand, styleTier, groundedOn };
+    return { prose, inputBudget, tierBand, styleTier, groundedOn, groundedInline: prose.groundedInline === true };
 }
 
 function personLine(voice) {
@@ -104,6 +104,18 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
         '- Use concrete nouns, direct verbs, precise sensory details, and spatially clear paragraphs. Describe bodies and movement literally and consistently.',
         '- Treat the setting as active physical reality that constrains movement, privacy, safety, and timing. Default to grounded narration without editorial moral judgment.',
         '- End at a meaningful handoff: an action, consequence, discovery, or unresolved tension, stopping cleanly before the player\'s next decision.',
+    ].join('\n');
+}
+
+/**
+ * Compact positive inline grounded-prose authoring instructions sent on the first
+ * draft prompt without adding a post-processing pass.
+ */
+export function groundedProseInlineBlock(enabled = false) {
+    if (!enabled) return '';
+    return [
+        '# Grounded prose (inline)',
+        'Write immediate, concrete, observable prose on the first pass. Lead with direct physical action, posture, grip, distance, balance, and object handling. Show feeling through specific habits, voice shifts, breath, throat-clearing, quiet laughter, mutters, or broken phrases. Anchor every setting cue in real material detail: light source, residue, wear, layout, temperature, texture, and object placement. Give each speaker their own rhythm, goal, and plain diction rooted in their work and history.',
     ].join('\n');
 }
 

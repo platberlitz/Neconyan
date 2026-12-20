@@ -149,6 +149,7 @@ const proseShape = closed({
     directorStyle: { check: value => DIRECTOR_STYLES.includes(value), code: 'bad_prose' },
     styleBudget: { check: value => STYLE_BUDGETS.includes(value), code: 'bad_prose' },
     groundedRules: { check: value => GROUNDED_MODES.includes(value), code: 'bad_prose' },
+    groundedInline: { check: value => typeof value === 'boolean', code: 'bad_prose' },
     banDefaultNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
     banExtendedNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
     extraBannedNames: { check: isStringList(PROSE_LIMITS.extraBannedNames, PROSE_LIMITS.extraBannedNameChars), code: 'bad_prose' },
