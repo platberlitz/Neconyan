@@ -84,7 +84,7 @@ test('all 94 scenario characters across 12 scenarios + 4 explicit pursuit mappin
     let totalCharacters = 0;
     const missed = [];
 
-    const map = JSON.parse(fs.readFileSync('/tmp/opencode/bk-prebuilt-npc-portraits/full-production/mapping-all-104.json', 'utf8'));
+    const map = JSON.parse(fs.readFileSync(new URL('./fixtures/boxes-and-kitties/prebuilt-scenario-cast-94.json', import.meta.url), 'utf8'));
     const all94 = [...(map.preservedCrownOfThistles8 || []), ...(map.newScenario86 || [])];
     assert.equal(all94.length, 94, `expected 94 authored scenario identities, got ${all94.length}`);
     for (const item of all94) {

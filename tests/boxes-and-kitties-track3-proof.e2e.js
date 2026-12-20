@@ -18,12 +18,15 @@ import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOT_DIR = path.join(REPO_ROOT, 'screenshots');
-const BEFORE_DICE_JS = execFileSync(
-    'git',
-    ['show', 'd18e41909~1:public/scripts/boxes-and-kitties/components/dice-theatre.js'],
-    { cwd: REPO_ROOT, encoding: 'utf8' },
-);
 const MOTION = { reducedMotion: 'no-preference' };
+
+function loadBeforeDiceJs() {
+    return execFileSync(
+        'git',
+        ['-c', `safe.directory=${REPO_ROOT}`, 'show', 'd18e41909~1:public/scripts/boxes-and-kitties/components/dice-theatre.js'],
+        { cwd: REPO_ROOT, encoding: 'utf8' },
+    );
+}
 
 function ensureShotDir() {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
@@ -358,10 +361,11 @@ for (const phone of [true, false]) {
             const context = page.context();
             const video = page.video();
             if (variant === 'before') {
+                const beforeDiceJs = loadBeforeDiceJs();
                 await page.route('**/scripts/boxes-and-kitties/components/dice-theatre.js*', route => route.fulfill({
                     status: 200,
                     contentType: 'application/javascript',
-                    body: BEFORE_DICE_JS,
+                    body: beforeDiceJs,
                 }));
             }
             // Mock fast choose response with compact battle check ruling.

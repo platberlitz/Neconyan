@@ -1,0 +1,476 @@
+{
+  "preservedCrownOfThistles8": [
+    {
+      "id": "wil-harrow",
+      "name": "Wil Harrow",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "aldous-fenn",
+      "name": "Aldous Fenn",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "lord-malvern-corse",
+      "name": "Lord Malvern Corse",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "seren-ashbough",
+      "name": "Seren Ashbough",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "brokk-ironmantle",
+      "name": "Brokk Ironmantle",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "maddy-tull",
+      "name": "Maddy Tull",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "ally-sir-hesketh-marr",
+      "name": "Sir Hesketh Marr",
+      "scenarioId": "crown-of-thistles"
+    },
+    {
+      "id": "hill-troll",
+      "name": "Thorn-Collared Hill Troll",
+      "scenarioId": "crown-of-thistles"
+    }
+  ],
+  "newScenario86": [
+    {
+      "id": "ada",
+      "name": "Ada Marsh",
+      "scenarioId": "the-lantern-below"
+    },
+    {
+      "id": "martin",
+      "name": "Martin Crane",
+      "scenarioId": "the-lantern-below"
+    },
+    {
+      "id": "the-keeper",
+      "name": "The Keeper",
+      "scenarioId": "the-lantern-below"
+    },
+    {
+      "id": "tam",
+      "name": "Tam Wren",
+      "scenarioId": "the-lantern-below"
+    },
+    {
+      "id": "sister-agnes",
+      "name": "Sister Agnes",
+      "scenarioId": "the-lantern-below"
+    },
+    {
+      "id": "wrecker-captain",
+      "name": "Wrecker Captain",
+      "scenarioId": "the-lantern-below"
+    },
+    {
+      "id": "ilse-varrow",
+      "name": "Ilse Varrow",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "aubert-lisle",
+      "name": "Aubert Lisle",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "provost-sabeth-mourne",
+      "name": "Provost Sabeth Mourne",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "nettle-crane",
+      "name": "Nettle Crane",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "brother-hobb",
+      "name": "Brother Hobb",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "marta-kell",
+      "name": "Marta Kell",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "ally-gerrit-holm",
+      "name": "Gerrit Holm",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "hollow-knight",
+      "name": "Hollow Knight",
+      "scenarioId": "the-ninth-bell"
+    },
+    {
+      "id": "sable-okafor",
+      "name": "Sable Okafor",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "imre-halasz",
+      "name": "Imre Halasz",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "gareth-morrow",
+      "name": "Gareth Morrow",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "lark-delgado",
+      "name": "Lark Delgado",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "pocket-ruiz",
+      "name": "Pocket Ruiz",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "harlan-shoji",
+      "name": "Harlan Shoji",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "ally-dez-marlowe",
+      "name": "Dez Marlowe",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "halcyon-executive",
+      "name": "Halcyon Executive",
+      "scenarioId": "neon-wake"
+    },
+    {
+      "id": "hattie-moss",
+      "name": "Hattie Moss",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "abel-pruitt",
+      "name": "Abel Pruitt",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "absalom-grey",
+      "name": "Absalom Grey",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "dolly-reese",
+      "name": "Dolly Reese",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "judge-amos-bridger",
+      "name": "Judge Amos Bridger",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "dr-hannah-lindholm",
+      "name": "Dr Hannah Lindholm",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "ally-otis-tolliver",
+      "name": "Otis Tolliver",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "the-iron-preacher",
+      "name": "The Iron Preacher",
+      "scenarioId": "last-train-to-perdition"
+    },
+    {
+      "id": "vivienne-marchetti",
+      "name": "Vivienne Marchetti",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "juno-park",
+      "name": "Juno Park",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "felix-ashdown",
+      "name": "Felix Ashdown",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "rosa-kline",
+      "name": "Rosa Kline",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "sid-ferraro",
+      "name": "Sid Ferraro",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "dot-callahan",
+      "name": "Dot Callahan",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "ally-teddy-okonkwo",
+      "name": "Teddy Okonkwo",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "rival-crew-thief",
+      "name": "Rival Crew Thief",
+      "scenarioId": "the-glass-vault"
+    },
+    {
+      "id": "peg-hawkins",
+      "name": "Peg Hawkins",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "mister-barnacle",
+      "name": "Mister Barnacle",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "cormac-marlowe",
+      "name": "Cormac Marlowe",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "esperanza-vale",
+      "name": "Esperanza Vale",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "barnaby-gull",
+      "name": "Barnaby Gull",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "nell-saltmarsh",
+      "name": "Nell Saltmarsh",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "ally-finn-driscoll",
+      "name": "Finn Driscoll",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "the-admiral",
+      "name": "The Admiral",
+      "scenarioId": "salt-and-thunder"
+    },
+    {
+      "id": "sparrow",
+      "name": "Sparrow",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "hollis-reed",
+      "name": "Hollis Reed",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "cinder",
+      "name": "Cinder",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "mae-lowry",
+      "name": "Mae Lowry",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "ada-whitaker",
+      "name": "Ada Whitaker",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "juniper",
+      "name": "Juniper",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "ally-old-tom",
+      "name": "Old Tom",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "brute-of-ashfall",
+      "name": "The Brute of Ashfall",
+      "scenarioId": "ashfall-road"
+    },
+    {
+      "id": "winifred-crane",
+      "name": "Winifred Crane",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "marmalade",
+      "name": "Marmalade",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "doreen-plum",
+      "name": "Doreen Plum",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "hettie-pennywhistle",
+      "name": "Hettie Pennywhistle",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "reverend-alder",
+      "name": "Reverend Alder",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "arthur-finch",
+      "name": "Arthur Finch",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "ally-lettie-moss",
+      "name": "Lettie Moss",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "pemberton-sister",
+      "name": "Pemberton Sister",
+      "scenarioId": "murder-at-wren-cottage"
+    },
+    {
+      "id": "orla-tess",
+      "name": "Orla Tess",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "rory-dorran",
+      "name": "Rory Dorran",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "grell-ashkar",
+      "name": "Grell Ashkar",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "k7-keel",
+      "name": "K7-Keel",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "seren-halstead",
+      "name": "Seren Halstead",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "talin-ro",
+      "name": "Talin Ro",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "ally-nim-calder",
+      "name": "Nim Calder",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "hired-hunter",
+      "name": "Hired Hunter",
+      "scenarioId": "the-quiet-between-stars"
+    },
+    {
+      "id": "miss-cecily-aldridge",
+      "name": "Miss Cecily Aldridge",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "major-arthur-crane",
+      "name": "Major Arthur Crane",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "lady-morwenna-blackwater",
+      "name": "Lady Morwenna Blackwater",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "father-ambrose-bellamy",
+      "name": "Father Ambrose Bellamy",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "ezekiel-marsh",
+      "name": "Ezekiel Marsh",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "mrs-prudence-finch",
+      "name": "Mrs Prudence Finch",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "ally-isadora-wilde",
+      "name": "Isadora Wilde",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "drowned-heir",
+      "name": "Drowned Heir",
+      "scenarioId": "blackwater-manor"
+    },
+    {
+      "id": "shen-lan",
+      "name": "Shen Lan",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "su-wanru",
+      "name": "Su Wanru",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "yan-qiu",
+      "name": "Yan Qiu",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "han-tie",
+      "name": "Han Tie",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "bai-yue",
+      "name": "Bai Yue",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "lu-jinghong",
+      "name": "Lu Jinghong",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "ally-zhao-ling",
+      "name": "Zhao Ling",
+      "scenarioId": "the-jade-stair"
+    },
+    {
+      "id": "masked-assassin",
+      "name": "Masked Assassin",
+      "scenarioId": "the-jade-stair"
+    }
+  ]
+}
