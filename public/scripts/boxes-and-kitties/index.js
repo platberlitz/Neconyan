@@ -8,7 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_VERSION = '20261220-bk-prose-controls';
+const STYLESHEET_VERSION = '20261220-bk-workshop-global-cues';
 const BASE_STYLESHEETS = Object.freeze([
     ['bk-stylesheet', `css/neconyan-boxes-and-kitties.css?v=${STYLESHEET_VERSION}`],
     ['bk-panels-stylesheet', `css/neconyan-boxes-and-kitties-panels.css?v=${STYLESHEET_VERSION}`],

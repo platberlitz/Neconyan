@@ -215,13 +215,13 @@ export default [
     {
         id: 'bk.prompt-drafts',
         title: 'Boxes & Kitties: Workshop prompt modes, Automatic draft and Review draft',
-        keys: ['Automatic draft', 'Review draft', 'Review the final prompts', 'Workshop prompt', 'sprite prompt', 'LLM prompt for sprites', 'edit the image prompt', 'completely sfw', 'fully clothed sprite', 'sprite generated naked', 'PixAI naked sprite', 'Extra art cues', 'Workshop draft model', 'appearance notes to the draft'],
+        keys: ['Automatic draft', 'Review draft', 'Review the final prompts', 'Workshop prompt', 'sprite prompt', 'LLM prompt for sprites', 'edit the image prompt', 'completely sfw', 'fully clothed sprite', 'sprite generated naked', 'PixAI naked sprite', 'Extra art cues', 'Global extra art cues', 'Workshop draft model', 'appearance notes to the draft'],
         sources: [
             bk + 'views/workshop-person.js',
             bk + 'views/workshop-prompts.js',
         ],
-        anchors: ['Prompt', 'Direct', 'Automatic draft', 'Review draft', 'Review the final prompts', 'Extra art cues (optional)', 'Share appearance notes'],
-        content: 'In the Boxes & Kitties Workshop, Prompt under Extra art cues (optional) sets how sprite prompts are written for all sprites across your account. Direct is default: the app keeps your cues, global art instructions and negative prompt, with no Text AI call. Automatic draft and Review draft use the separate image Text AI profile in Quick Image Gen (one request per batch, sending only cues, role and expression names by default). Share appearance notes also applies to all sprites (off by default); ticked, it adds this sprite\'s appearance and selected Scenario Note. Automatic draft draws straight away; Review draft opens Review the final prompts to edit each face before Draw. PixAI is text-only here, so saved PixAI LoRAs and negative prompts stay intact.',
+        anchors: ['Prompt', 'Direct', 'Automatic draft', 'Review draft', 'Review the final prompts', 'Extra art cues (optional)', 'Global extra art cues (optional)', 'Save global cues', 'Clear global cues', 'Share appearance notes'],
+        content: 'In the Boxes & Kitties Workshop, Extra art cues (optional) apply only to the current sprite draw, while Global extra art cues (optional) sit in their own account-wide card for all Library and campaign sprites (up to 400 characters, Save global cues and Clear global cues; separate from per-character cues and general image instructions, and never sent to backgrounds or ordinary Quick Image Gen). Prompt sets how sprite prompts are written across your account. Direct is default: the app combines both cue scopes once with general art instructions and negative prompt, with no Text AI call. Automatic draft and Review draft use the separate image Text AI profile in Quick Image Gen (one request per batch, sending only cues, role and expression names by default). Share appearance notes adds this sprite\'s appearance and selected Scenario Note. Automatic draft draws straight away; Review draft opens Review the final prompts to edit each face before Draw. PixAI LoRAs and negatives stay intact.',
     },
     {
         id: 'bk.gm-outfits',

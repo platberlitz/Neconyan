@@ -14,7 +14,7 @@ import { gmFilePath, readGmPack, readGmSource } from '../gms.js';
 import { notePortrait, personaDetail } from '../personas.js';
 import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
-import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, applyPromptOverride, assemblePrompt, combineArtCues, composeDraftPrompt, cueLine, draftLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity } from './prompt-fit.js';
+import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, SPRITE_COMBINED_CUE_MAX_CHARS, applyPromptOverride, assemblePrompt, combineArtCues, combineSpriteArtCues, composeDraftPrompt, cueLine, draftLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity } from './prompt-fit.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
 import { HOME_CHAR_IMG_DIR, installedChaptersSet, isSlotCoveredByArtPacks, resolveArtAsset, resolveArtDataRoot } from './packs.js';
 import { matchScenarioSprite } from './match.js';
@@ -405,7 +405,7 @@ export function buildSpritePrompt({
 } = {}) {
     const actor = cleanSnippet(subject || actorName || campaign?.frozen?.gm?.displayName || 'expressive tabletop character', 220);
     const roleLabel = cleanSnippet(actorRole, 60);
-    const cues = cleanSnippet(styleNote, ART_CUE_MAX_CHARS * 2);
+    const cues = cleanSnippet(styleNote, SPRITE_COMBINED_CUE_MAX_CHARS);
     const safe = wantsSafeClothing(cues);
     const described = cleanDescriptionData(actorDetails, draft ? Math.max(MAX_APPEARANCE_DATA_CHARS, appearanceLimit) : appearanceLimit);
     const details = safe ? withoutNudity(described).text : described;
@@ -482,7 +482,7 @@ export function buildGmGenreOutfitPrompt({
     const actor = cleanSnippet(gmName || campaign?.frozen?.gm?.displayName || 'the Game Master', 120);
     const mood = cleanSnippet(expression || 'neutral', 40);
     const outfit = cleanSnippet(wearing, 260);
-    const cues = cleanSnippet(styleNote, ART_CUE_MAX_CHARS * 2);
+    const cues = cleanSnippet(styleNote, SPRITE_COMBINED_CUE_MAX_CHARS);
     const safe = wantsSafeClothing(cues);
     const look = safe ? withoutNudity(cleanDescriptionData(identity, 1200)).text : cleanDescriptionData(identity, 1200);
     const keyName = (chromaKey || backdropColor || 'magenta') === 'green' ? 'green' : 'magenta';
@@ -1040,6 +1040,8 @@ export function prepareCampaignQigRequest({
     styleNote = '',
     artInstructions = '',
     getArtInstructions = null,
+    globalArtCues = '',
+    getGlobalArtCues = null,
     backdropColor = 'magenta',
     chromaKey = null,
     referenceAssetId = null,
@@ -1204,7 +1206,11 @@ export function prepareCampaignQigRequest({
     }
 
     const keyName = chromaKey || backdropColor || 'magenta';
-    const effectiveStyleNote = combineArtCues(styleNote, typeof getArtInstructions === 'function' ? getArtInstructions() : artInstructions);
+    const resolvedGeneral = typeof getArtInstructions === 'function' ? getArtInstructions() : artInstructions;
+    const resolvedGlobalCues = typeof getGlobalArtCues === 'function' ? getGlobalArtCues() : globalArtCues;
+    const effectiveStyleNote = cleanKind === 'sprite'
+        ? combineSpriteArtCues(styleNote, resolvedGlobalCues, resolvedGeneral)
+        : combineArtCues(styleNote, resolvedGeneral);
     const isPersonaSlot = Boolean(targetSlot && targetSlot.startsWith('pc:'));
     // Never trust client-supplied subject text to override server-sourced campaign actors.
     const spriteSubject = slotContext.resolvedFromServer ? '' : cleanSnippet(subject, 160);
@@ -1329,6 +1335,8 @@ export function prepareLibraryQigRequest({
     usePixaiRef = false,
     settingsOverride = null,
     getArtInstructions = null,
+    globalArtCues = '',
+    getGlobalArtCues = null,
     draft = null,
     promptOverride = null,
     appearanceLimit = MAX_APPEARANCE_DATA_CHARS,
@@ -1350,8 +1358,12 @@ export function prepareLibraryQigRequest({
         actorRole: cleanSnippet(role, 60),
         actorDetails,
         expression: face,
-        // Same as campaign art: the local cues and the global instructions together.
-        styleNote: combineArtCues(styleNote, typeof getArtInstructions === 'function' ? getArtInstructions() : ''),
+        // Same as campaign sprites: per-character cues, account-wide Global extra art cues, then general art instructions.
+        styleNote: combineSpriteArtCues(
+            styleNote,
+            typeof getGlobalArtCues === 'function' ? getGlobalArtCues() : globalArtCues,
+            typeof getArtInstructions === 'function' ? getArtInstructions() : '',
+        ),
         backdropColor: chromaKey === 'green' ? 'green' : 'magenta',
         editMode: Boolean(editReference),
         userNegative: settings.negativePrompt,

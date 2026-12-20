@@ -24,7 +24,7 @@ import {
 import { MAX_DRAFT_APPEARANCE_CHARS, getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { installedChaptersSet, resolveArtDataRoot } from './art/packs.js';
 import { matchScenarioSprite } from './art/match.js';
-import { applyPromptOverride, combineArtCues, promptLimitsFor } from './art/prompt-fit.js';
+import { applyPromptOverride, combineSpriteArtCues, promptLimitsFor } from './art/prompt-fit.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
 import { exportCollector, faceTitle, safeName } from './art/export.js';
 import { cleanAndEncodeSpriteWebp } from './art/sprite-cleanup.js';
@@ -119,7 +119,7 @@ function libraryPerson(set, extra) {
     return { faces, have: Object.keys(faces).length, ...extra };
 }
 
-export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '', draftArt = null, draftLabel = () => null }) {
+export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '', globalArtCues = () => '', draftArt = null, draftLabel = () => null }) {
     const libraryQueues = new Map();
 
     async function accountGroups(root, q) {
@@ -588,6 +588,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             gm: reference.gm ?? null,
             settingsOverride: qigOverride()?.settings ?? null,
             getArtInstructions: () => artInstructions(root),
+            getGlobalArtCues: () => globalArtCues(root),
             draft,
             promptOverride: job.prompts?.[job.expression] ?? null,
             ...(maxDetails ? { appearanceLimit: maxDetails } : {}),
@@ -772,7 +773,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         if (key && answered.has(key)) return { ...answered.get(key), idempotent: true };
         let draft = null;
         if (body.mode === 'draft') {
-            const cues = combineArtCues(typeof body.details === 'string' ? body.details.slice(0, 400) : '', artInstructions(root));
+            const cues = combineSpriteArtCues(typeof body.details === 'string' ? body.details.slice(0, 400) : '', globalArtCues(root), artInstructions(root));
             const firstPrepared = (await generate(accountRoot, { ...body, requestId: '' }, { preview: true, ...(body.context === true ? { maxDetails: MAX_DRAFT_APPEARANCE_CHARS } : {}) }))[0]?.prepared;
             // Opt-in only: full appearance (and chosen note), capped at MAX_DRAFT_APPEARANCE_CHARS so late visual traits reach the drafter.
             const appearance = body.context === true ? String(firstPrepared?.promptSpec?.appearance || '') : '';

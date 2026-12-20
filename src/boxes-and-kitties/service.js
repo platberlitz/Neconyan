@@ -115,7 +115,7 @@ import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
-import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
+import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS } from './rules/constants.js';
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
@@ -411,6 +411,7 @@ const artQueue = createCampaignArtQueue({
     getQigRunner: () => qigOverride?.runner ?? null,
     getQigSettingsOverride: () => qigOverride?.settings ?? null,
     getArtInstructions: root => readSettings(root).values?.artInstructions ?? '',
+    getGlobalArtCues: root => readSettings(root).values?.workshopGlobalArtCues ?? '',
 });
 
 const workshop = createWorkshop({
@@ -424,6 +425,7 @@ const workshop = createWorkshop({
     directoriesOf: root => accountDirectories.get(root) ?? null,
     qigOverride: () => qigOverride,
     artInstructions: root => readSettings(root).values?.artInstructions ?? '',
+    globalArtCues: root => readSettings(root).values?.workshopGlobalArtCues ?? '',
     draftArt: async (directories, settings, input) => {
         const modules = await generationModules();
         const labelOf = binding => {
@@ -5811,6 +5813,7 @@ export function rules() {
         decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
         customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
         artInstructionsMaxChars: ART_INSTRUCTIONS_MAX_CHARS,
+        workshopGlobalArtCuesMaxChars: WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS,
         story: publicStoryCatalog(),
         hardRules: HARD_RULES_SUMMARY,
     };
@@ -5841,6 +5844,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     decisionFallbacks: Object.freeze([]),
     customPrompt: '',
     artInstructions: '',
+    workshopGlobalArtCues: '',
     workshopPromptMode: 'direct',
     workshopShareAppearance: false,
     storyLanguage: DEFAULT_STORY_LANGUAGE,
@@ -5879,6 +5883,7 @@ function settingsView(settings) {
             decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks, values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
+            workshopGlobalArtCues: normaliseCustomPrompt(values.workshopGlobalArtCues, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS),
             workshopPromptMode: WORKSHOP_PROMPT_MODES.includes(values.workshopPromptMode) ? values.workshopPromptMode : 'direct',
             workshopShareAppearance: values.workshopShareAppearance === true,
             writeForPlayer: personaModeOf(values) !== 'off',
@@ -6014,6 +6019,12 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.artInstructions !== undefined) {
         patch.artInstructions = normaliseCustomPrompt(patch.artInstructions, ART_INSTRUCTIONS_MAX_CHARS);
+    }
+    if (patch.workshopGlobalArtCues !== undefined) {
+        if (typeof patch.workshopGlobalArtCues !== 'string' || patch.workshopGlobalArtCues.length > WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS) {
+            throw new StoreError(400, 'bad_workshop_global_art_cues', `Global extra art cues must be ${WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS} characters or fewer.`);
+        }
+        patch.workshopGlobalArtCues = normaliseCustomPrompt(patch.workshopGlobalArtCues, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS);
     }
     if (patch.workshopPromptMode !== undefined) {
         if (!WORKSHOP_PROMPT_MODES.includes(patch.workshopPromptMode)) {
@@ -6976,6 +6987,7 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
             auto: Boolean(body?.auto),
             settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
             getArtInstructions: () => readSettings(root).values?.artInstructions ?? '',
+            getGlobalArtCues: () => readSettings(root).values?.workshopGlobalArtCues ?? '',
         });
     });
 

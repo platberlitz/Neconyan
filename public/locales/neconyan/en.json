@@ -30856,5 +30856,13 @@
   "Story so far uses this Storyteller model by default, or give it its own profile and backups under Specialist roles.": "Story so far uses this Storyteller model by default, or give it its own profile and backups under Specialist roles.",
   "Story so far uses its own profile across your whole account. You can change it or its backups in Models & profiles.": "Story so far uses its own profile across your whole account. You can change it or its backups in Models & profiles.",
   "Story so far uses your Storyteller model by default across your whole account. You can give it its own profile and backups in Models & profiles.": "Story so far uses your Storyteller model by default across your whole account. You can give it its own profile and backups in Models & profiles.",
-  "Could not send right now. Your text is still here, so please try again.": "Could not send right now. Your text is still here, so please try again."
+  "Could not send right now. Your text is still here, so please try again.": "Could not send right now. Your text is still here, so please try again.",
+  "Global extra art cues (optional)": "Global extra art cues (optional)",
+  "Save global cues": "Save global cues",
+  "Clear global cues": "Clear global cues",
+  "Saved global extra art cues.": "Saved global extra art cues.",
+  "Cleared global extra art cues.": "Cleared global extra art cues.",
+  "Global extra art cues could not be saved.": "Global extra art cues could not be saved.",
+  "Unsaved changes. Save to apply to all sprites.": "Unsaved changes. Save to apply to all sprites.",
+  "Saved across your account for all sprites.": "Saved across your account for all sprites."
 }

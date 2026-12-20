@@ -12,7 +12,7 @@ import * as bk from '../boxes-and-kitties/service.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
-import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
+import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import { MAX_ATTACHED_BOOKS } from '../boxes-and-kitties/budget.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
@@ -197,6 +197,7 @@ const settingsPatch = closed({
     decisionFallbacks: { check: value => validateDecisionFallbacks(value).ok, code: 'bad_decision_fallbacks' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
+    workshopGlobalArtCues: { check: isString(WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS), code: 'bad_workshop_global_art_cues' },
     workshopPromptMode: { check: value => bk.WORKSHOP_PROMPT_MODES.includes(value), code: 'bad_workshop_prompt_mode' },
     workshopShareAppearance: { check: value => typeof value === 'boolean', code: 'bad_workshop_share_appearance' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },

@@ -1117,4 +1117,5 @@ export const refreshedKnowledgeCases = [
     ['How do I change Story language in Boxes & Kitties?', 'bk.prose-trope-panels', 'Story language (global) sets British English'],
     ['How do I allow or re-ban individual names in the 90 banned names list in Boxes & Kitties?', 'bk.prose-trope-panels', 'searchable 90-name global banned-name list'],
     ['Can I edit the Grounded Prose (inline) instructions in Boxes & Kitties?', 'bk.prose-trope-panels', 'Edit, Save, Cancel and Restore default'],
+    ['Where do I set Global extra art cues for all Workshop sprites in Boxes & Kitties?', 'bk.prompt-drafts', 'Global extra art cues (optional)'],
 ];

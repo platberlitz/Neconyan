@@ -1,27 +1,47 @@
 import { getPixaiModelFamily } from '../../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
-import { ART_INSTRUCTIONS_MAX_CHARS } from '../rules/constants.js';
+import { ART_INSTRUCTIONS_MAX_CHARS, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS } from '../rules/constants.js';
 import { StoreError } from '../store/paths.js';
 
 // Fits Workshop art cues, appearance data and negatives into what the image
 // provider accepts, so the player's own cues are never the part that is lost.
 
 export const ART_CUE_MAX_CHARS = 400;
+export const SPRITE_COMBINED_CUE_MAX_CHARS = ART_CUE_MAX_CHARS + WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS + ART_INSTRUCTIONS_MAX_CHARS + 16;
 const NEGATIVE_LIMIT = 4096;
 
 const flat = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 const ended = text => (!text || /[.!?)\]"']$/.test(text) ? text : `${text}.`);
 
+/** Combines cue strings in priority order without repeating matching substrings. */
+function joinUniqueCues(parts) {
+    const kept = [];
+    for (const part of parts) {
+        if (!part) continue;
+        const lower = part.toLowerCase();
+        if (kept.some(existing => existing.toLowerCase().includes(lower))) continue;
+        for (let i = kept.length - 1; i >= 0; i -= 1) {
+            if (lower.includes(kept[i].toLowerCase())) kept.splice(i, 1);
+        }
+        kept.push(part);
+    }
+    return kept.map((part, index) => (index < kept.length - 1 ? ended(part) : part)).join(' ');
+}
+
 /** The player's own cues for this picture, then the account-wide art instructions. */
 export function combineArtCues(local, global) {
-    const own = flat(local, ART_CUE_MAX_CHARS);
-    const shared = flat(global, ART_INSTRUCTIONS_MAX_CHARS);
-    if (!own) return shared;
-    if (!shared) return own;
-    const a = own.toLowerCase();
-    const b = shared.toLowerCase();
-    if (a.includes(b)) return own;
-    if (b.includes(a)) return shared;
-    return `${ended(own)} ${shared}`;
+    return joinUniqueCues([
+        flat(local, ART_CUE_MAX_CHARS),
+        flat(global, ART_INSTRUCTIONS_MAX_CHARS),
+    ]);
+}
+
+/** Sprite-only cue merge: per-character cues, account-wide Global extra art cues, then general art instructions. */
+export function combineSpriteArtCues(local, globalCues, generalInstructions) {
+    return joinUniqueCues([
+        flat(local, ART_CUE_MAX_CHARS),
+        flat(globalCues, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS),
+        flat(generalInstructions, ART_INSTRUCTIONS_MAX_CHARS),
+    ]);
 }
 
 const SAFE_CUE = /(?:^|[^a-z])(?:sfw|safe[\s-]for[\s-]work|fully (?:clothed|dressed)|no (?:nudity|nsfw)|not (?:nude|naked)|modest(?:ly)? dressed)(?![a-z])/i;

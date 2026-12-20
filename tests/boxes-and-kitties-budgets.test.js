@@ -81,8 +81,8 @@ function rules(nodes, visit, media = '') {
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 22 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
-        // Raised 28 -> 33 KiB (33,733 B measured) for lazy prose controls UI (global story language card, 90-name searchable grid, Grounded Prose inline editor, CSS contract tokens).
-        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(33 * KIB);
+        // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
         // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
@@ -122,8 +122,8 @@ describe('Boxes & Kitties budgets', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
-        // Raised 1298.5 -> 1302.5 KiB (1,333,243 B measured) for cast-picker mutation queue, Talk stale-reply/composer guards, Battle Retry busy/maxRounds fixes, and Story so far role copy.
-        expect(total).toBeLessThanOrEqual(1302.5 * KIB);
+        // Raised 1298.5 -> 1302.5 -> 1308.5 KiB (1,339,394 B measured) for cast-picker queue, Talk guards, Battle Retry/Story so far fixes, and Workshop Global extra art cues UI.
+        expect(total).toBeLessThanOrEqual(1308.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

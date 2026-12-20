@@ -132,27 +132,83 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const share = h('input', { type: 'checkbox', class: 'bk-ws-draft-context' });
     const hasPixaiRef = Boolean(roster.qig?.hasSavedPixaiRef);
     const pixaiRefBox = h('input', { type: 'checkbox', class: 'bk-ws-pixai-ref' });
+    const maxGlobalCues = 400;
+    const globalCuesInput = h('textarea', {
+        class: 'bk-as-textarea bk-ws-global-cues',
+        rows: '2',
+        placeholder: 'Account-wide cues for all sprites, such as painterly gouache shading or fully clothed...',
+        'aria-label': 'Global extra art cues (optional)',
+    });
+    const globalCuesCount = h('span', { class: 'bk-prose-char-count bk-ws-global-cues-count', 'aria-live': 'polite', text: `0 / ${maxGlobalCues}` });
+    const globalCuesStatus = h('p', { class: 'bk-quiet bk-ws-global-cues-status', role: 'status', 'aria-live': 'polite', text: '' });
+    const globalCuesSave = h('button', {
+        type: 'button',
+        class: 'bk-btn bk-btn-small bk-ws-global-cues-save',
+        text: 'Save global cues',
+    });
+    const globalCuesClear = h('button', {
+        type: 'button',
+        class: 'bk-btn bk-btn-small bk-btn-ghost bk-ws-global-cues-clear',
+        text: 'Clear global cues',
+    });
     let savedPrefs = null;
-    let prefRev = { workshopPromptMode: 'direct', workshopShareAppearance: false };
+    let prefRev = { workshopPromptMode: 'direct', workshopShareAppearance: false, workshopGlobalArtCues: '' };
     let dirtyMode = false;
     let dirtyShare = false;
+    let dirtyGlobalCues = false;
+    let savingGlobalCues = false;
     let seqMode = 0;
     let seqShare = 0;
+    let seqGlobalCues = 0;
     let prefChain = Promise.resolve();
+    const syncGlobalCuesUi = (statusText = null) => {
+        const raw = String(globalCuesInput.value || '');
+        const over = raw.length > maxGlobalCues;
+        const trimmed = raw.trim();
+        const saved = String(prefRev.workshopGlobalArtCues || '');
+        globalCuesCount.textContent = `${raw.length} / ${maxGlobalCues}`;
+        globalCuesCount.dataset.bkOverLimit = String(over);
+        globalCuesSave.disabled = savingGlobalCues || over || trimmed === saved;
+        globalCuesClear.disabled = savingGlobalCues || (!raw && !saved);
+        if (over) {
+            globalCuesStatus.textContent = `Global extra art cues must be ${maxGlobalCues} characters or fewer. Shorten them before saving.`;
+            globalCuesStatus.dataset.bkError = 'true';
+        } else if (statusText !== null) {
+            globalCuesStatus.textContent = statusText;
+            delete globalCuesStatus.dataset.bkError;
+        } else if (savingGlobalCues) {
+            globalCuesStatus.textContent = 'Saving global extra art cues...';
+            delete globalCuesStatus.dataset.bkError;
+        } else if (dirtyGlobalCues && trimmed !== saved) {
+            globalCuesStatus.textContent = 'Unsaved changes. Save to apply to all sprites.';
+            delete globalCuesStatus.dataset.bkError;
+        } else {
+            globalCuesStatus.textContent = saved ? 'Saved across your account for all sprites.' : '';
+            delete globalCuesStatus.dataset.bkError;
+        }
+    };
     const applyPrefs = snap => {
         if (!snap?.values) return;
         savedPrefs = snap;
         const m = ['direct', 'auto', 'review'].includes(snap.values.workshopPromptMode) ? snap.values.workshopPromptMode : 'direct';
         const sh = snap.values.workshopShareAppearance === true;
-        prefRev = { workshopPromptMode: m, workshopShareAppearance: sh };
+        const gc = typeof snap.values.workshopGlobalArtCues === 'string' ? snap.values.workshopGlobalArtCues : '';
+        prefRev = { workshopPromptMode: m, workshopShareAppearance: sh, workshopGlobalArtCues: gc };
         if (!dirtyMode) mode.value = draftBy ? m : 'direct';
         if (!dirtyShare) share.checked = sh;
+        if (!dirtyGlobalCues) globalCuesInput.value = gc;
+        syncGlobalCuesUi();
     };
     const loadPrefs = () => (typeof api?.settings === 'function' ? api.settings().then(snap => { applyPrefs(snap); return snap; }).catch(() => null) : Promise.resolve(null));
     const savePref = patch => {
         if (typeof api?.putSettings !== 'function') return;
         const mSeq = patch.workshopPromptMode !== undefined ? ++seqMode : null;
         const sSeq = patch.workshopShareAppearance !== undefined ? ++seqShare : null;
+        const gSeq = patch.workshopGlobalArtCues !== undefined ? ++seqGlobalCues : null;
+        if (gSeq !== null) {
+            savingGlobalCues = true;
+            syncGlobalCuesUi();
+        }
         prefChain = prefChain.then(async () => {
             if (!savedPrefs) await loadPrefs();
             try {
@@ -161,22 +217,67 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     savedPrefs = updated;
                     if (mSeq !== null) { prefRev.workshopPromptMode = updated.values.workshopPromptMode; if (mSeq === seqMode) dirtyMode = false; }
                     if (sSeq !== null) { prefRev.workshopShareAppearance = updated.values.workshopShareAppearance === true; if (sSeq === seqShare) dirtyShare = false; }
+                    if (gSeq !== null) {
+                        const savedCues = typeof updated.values.workshopGlobalArtCues === 'string' ? updated.values.workshopGlobalArtCues : '';
+                        prefRev.workshopGlobalArtCues = savedCues;
+                        if (gSeq === seqGlobalCues) {
+                            dirtyGlobalCues = false;
+                            globalCuesInput.value = savedCues;
+                            savingGlobalCues = false;
+                            syncGlobalCuesUi(savedCues ? 'Saved global extra art cues.' : 'Cleared global extra art cues.');
+                            say(savedCues ? 'Saved global extra art cues.' : 'Cleared global extra art cues.');
+                        }
+                    }
                 }
             } catch (error) {
                 const latestM = mSeq !== null && mSeq === seqMode;
                 const latestS = sSeq !== null && sSeq === seqShare;
+                const latestG = gSeq !== null && gSeq === seqGlobalCues;
                 if (latestM) dirtyMode = false;
                 if (latestS) dirtyShare = false;
+                if (latestG) {
+                    savingGlobalCues = false;
+                    dirtyGlobalCues = false;
+                }
                 settingsFailure(error, snap => applyPrefs(snap), say);
                 if (error?.code !== 'settings_conflict') {
                     if (latestM) mode.value = draftBy ? prefRev.workshopPromptMode : 'direct';
                     if (latestS) share.checked = prefRev.workshopShareAppearance;
+                    if (latestG) {
+                        globalCuesInput.value = prefRev.workshopGlobalArtCues;
+                        syncGlobalCuesUi(errText(error, 'Global extra art cues could not be saved.'));
+                    }
                 }
             }
         });
     };
     mode.addEventListener('change', () => { dirtyMode = true; savePref({ workshopPromptMode: mode.value }); });
     share.addEventListener('change', () => { dirtyShare = true; savePref({ workshopShareAppearance: share.checked }); });
+    globalCuesInput.addEventListener('input', () => {
+        dirtyGlobalCues = globalCuesInput.value.trim() !== String(prefRev.workshopGlobalArtCues || '');
+        syncGlobalCuesUi();
+    });
+    globalCuesSave.addEventListener('click', () => {
+        const raw = String(globalCuesInput.value || '');
+        if (raw.length > maxGlobalCues) {
+            syncGlobalCuesUi();
+            return;
+        }
+        const cleaned = raw.trim();
+        dirtyGlobalCues = true;
+        savePref({ workshopGlobalArtCues: cleaned });
+    });
+    globalCuesClear.addEventListener('click', () => {
+        globalCuesInput.value = '';
+        if (String(prefRev.workshopGlobalArtCues || '')) {
+            dirtyGlobalCues = true;
+            savePref({ workshopGlobalArtCues: '' });
+        } else {
+            dirtyGlobalCues = false;
+            syncGlobalCuesUi('Cleared global extra art cues.');
+        }
+    });
+    syncGlobalCuesUi();
     void loadPrefs();
     const generate = list => run(mode.value === 'direct' ? 'Queuing sprites...' : 'Drafting prompts...', async () => {
         const base = body({
@@ -428,6 +529,16 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                         button(`Batch generate expressions (${todo.length})`, { variant: 'primary', iconName: 'fa-layer-group', className: 'bk-ws-batch-go', disabled: busy || !qigOk || !todo.length, onclick: () => generate(todo) })]) : null,
                     queuePanel(),
                     canEdit ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Extra art cues (optional)' }), details]) : null,
+                    canEdit ? h('div', { class: 'bk-ws-global-cues-card' }, [
+                        h('div', { class: 'bk-ws-global-cues-head' }, [
+                            h('label', { class: 'bk-as-field-head bk-ws-global-cues-title', for: `bk-ws-global-cues-${p.key}`, text: 'Global extra art cues (optional)' }),
+                            globalCuesCount,
+                        ]),
+                        h('p', { class: 'bk-ws-quiet', text: 'All sprites · Saved across your account for Library and campaign sprites. Does not affect backgrounds or ordinary Quick Image Gen, and stays separate from per-character cues and general image instructions.' }),
+                        (() => { globalCuesInput.id = `bk-ws-global-cues-${p.key}`; return globalCuesInput; })(),
+                        h('div', { class: 'bk-as-actions bk-ws-global-cues-actions' }, [globalCuesSave, globalCuesClear]),
+                        globalCuesStatus,
+                    ]) : null,
                     qigOk ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Prompt' }), mode,
                         h('span', { class: 'bk-ws-quiet', text: draftBy ? `All sprites · Drafts use ${draftBy}, one Text AI request per batch.` : 'All sprites · Turn on Use separate AI for image prompts in Quick Image Gen to draft.' })]) : null,
                     qigOk && draftBy ? h('label', { class: 'bk-as-check' }, [share, h('span', { text: 'Share appearance notes' })]) : null,

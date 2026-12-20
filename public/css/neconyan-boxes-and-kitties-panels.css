@@ -980,6 +980,58 @@
     color: var(--bk-ink);
 }
 
+#bk-root .bk-ws-global-cues-card {
+    display: grid;
+    gap: 0.45rem;
+    min-width: 0;
+    padding: 0.68rem 0.75rem;
+    border: 1px solid var(--bk-rule);
+    border-radius: var(--bk-radius-plaque);
+    background: var(--bk-plaque);
+}
+
+#bk-root .bk-ws-global-cues-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+#bk-root .bk-ws-global-cues-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+#bk-root .bk-ws-global-cues-save,
+#bk-root .bk-ws-global-cues-clear {
+    min-height: 44px;
+    padding: 0.45rem 0.9rem;
+    border: 1px solid var(--bk-rule);
+    border-radius: var(--bk-radius-plaque);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#bk-root .bk-ws-global-cues-save {
+    background: var(--bk-plaque);
+    color: var(--bk-ink);
+}
+
+#bk-root .bk-ws-global-cues-save:disabled,
+#bk-root .bk-ws-global-cues-clear:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+#bk-root .bk-ws-global-cues-status[data-bk-error='true'] {
+    color: var(--bk-accent-ink);
+    font-weight: 600;
+}
+
 #bk-root .bk-prose-editor-actions,
 #bk-root .bk-prose-lang-custom-row {
     display: flex;

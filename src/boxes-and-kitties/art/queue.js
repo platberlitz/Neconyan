@@ -488,6 +488,7 @@ export function createCampaignArtQueue({
     getQigRunner,
     getQigSettingsOverride,
     getArtInstructions,
+    getGlobalArtCues,
 } = {}) {
     const queues = new Map();
     const recent = new Map();
@@ -606,6 +607,7 @@ export function createCampaignArtQueue({
                 auto: Boolean(auto),
                 settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
                 getArtInstructions: () => getArtInstructions?.(root) ?? '',
+                getGlobalArtCues: () => getGlobalArtCues?.(root) ?? '',
             });
 
             if (auto && prepared.autoAssign !== false && prepared.slot) {
@@ -713,6 +715,7 @@ export function createCampaignArtQueue({
                 auto: false,
                 settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
                 getArtInstructions: () => getArtInstructions?.(root) ?? '',
+                getGlobalArtCues: () => getGlobalArtCues?.(root) ?? '',
             }),
         }));
     }
@@ -755,6 +758,7 @@ export function createCampaignArtQueue({
             auto: false,
             settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
             getArtInstructions: () => getArtInstructions?.(root) ?? '',
+            getGlobalArtCues: () => getGlobalArtCues?.(root) ?? '',
             promptOverride: payload.prompts?.[expr] ?? null,
         });
         const planned = await withCampaignLock(root, campaignId, () => {
@@ -1452,6 +1456,7 @@ export function createCampaignArtQueue({
                             auto: true,
                             settingsOverride: effectiveSettings,
                             getArtInstructions: () => getArtInstructions?.(root) ?? '',
+                            getGlobalArtCues: () => getGlobalArtCues?.(root) ?? '',
                         });
                     },
                     qigRunner,

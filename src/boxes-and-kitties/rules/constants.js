@@ -65,6 +65,9 @@ export const CUSTOM_PROMPT_MAX_CHARS = 1200;
 // Global Quick Image Gen custom instructions cap (matches per-generation styleNote cap).
 export const ART_INSTRUCTIONS_MAX_CHARS = 240;
 
+// Account-wide Workshop global extra art cues cap (sprites only, separate from per-character cues and artInstructions).
+export const WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS = 400;
+
 // Read-only summary of immutable hard rules enforced by the server.
 export const HARD_RULES_SUMMARY = Object.freeze([
     Object.freeze({
