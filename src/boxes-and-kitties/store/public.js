@@ -645,6 +645,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                     ? clone(state.table.gmOutfitChoice)
                     : null,
                 autoArt: normaliseAutoArtSettings(state.table?.autoArt),
+                moments: state.table?.moments === true,
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,
                 personaMode: personaModeOf(state.table),

@@ -201,6 +201,18 @@ export default [
         content: 'A finished Boxes & Kitties adventure, won or lost, stays sealed in the Hall of Records exactly as it ended, and that ending is permanent. To play it again, open its chronicle or ending screen and tap Play again. Under Start from, pick The beginning (the opening scene) or Saved checkpoint, which is greyed out with No checkpoint was saved when you never used Save once. Start copy begins a separate copy with fresh dice and its own one-time save; it is not a reload. The original record, its ending, its save and any Load save option stay exactly as they were, and the confirmation always defaults to Cancel. When 12 adventures are already open, pick one to wait and tap Park & start copy.',
     },
     {
+        id: 'bk.moments',
+        title: 'Boxes & Kitties: special moment pictures and mood marks',
+        keys: ['special moments', 'moment pictures', 'Draw special moments', 'Back to the scene', 'hug picture', 'CG', 'event illustration', 'mood marks', 'flower above a character', 'rain cloud above a character'],
+        sources: [
+            bk + 'components/moment.js',
+            bk + 'components/emote.js',
+            bk + 'views/workshop-backgrounds.js',
+        ],
+        anchors: ['Back to the scene', 'Draw special moments, like a hug or a farewell, as a full-scene picture'],
+        content: 'Special moment pictures are off until you tick Draw special moments, like a hug or a farewell, as a full-scene picture in the Workshop Backgrounds tab. When the story shows a hug, comfort, a celebration or a farewell with someone it knows by name, Quick Image Gen draws one picture after the turn is saved, so play never waits. Each moment is drawn once, up to 3 per campaign, and each costs one image from your image provider; moment pictures do not use the 4 automatic backgrounds. The picture fills the stage in place of the separate sprites; tap Back to the scene, or carry on to the next turn, and the sprites return. Mood marks are small drawn symbols, such as a flower for happiness or falling rain for sadness, that pop up briefly beside a speaker when their mood changes; they stay still with Reduced Motion.',
+    },
+    {
         id: 'bk.workshop-export',
         title: 'Boxes & Kitties: Export Workshop sprites and backgrounds',
         keys: ['Export all Library art', 'Export all campaign art', 'Export all backgrounds', 'Export selected', 'export workshop images', 'download my sprites', 'download workshop sprites', 'save sprites to my device', 'export backgrounds', 'zip of sprites'],

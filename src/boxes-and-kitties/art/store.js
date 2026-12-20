@@ -212,9 +212,15 @@ function normaliseOutfitGroup(raw) {
     };
 }
 
+function normaliseMoment(raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.key !== 'string' || !/^[a-z0-9-]{1,48}$/.test(raw.key)) return null;
+    return { key: raw.key, kind: String(raw.kind || '').slice(0, 24) };
+}
+
 export function publicAssetRecord(campaignId, item) {
     if (!item || typeof item !== 'object') return null;
     const outfitGroup = normaliseOutfitGroup(item.outfitGroup);
+    const moment = normaliseMoment(item.moment);
     return {
         id: item.id,
         url: campaignAssetUrl(campaignId, item.id),
@@ -228,6 +234,7 @@ export function publicAssetRecord(campaignId, item) {
         cutout: Boolean(item.cutout),
         auto: Boolean(item.auto),
         ...(outfitGroup ? { outfitGroup } : {}),
+        ...(moment ? { moment } : {}),
         focalX: clampFocal(item.focalX, 50),
         focalY: clampFocal(item.focalY, 50),
         focal: { x: clampFocal(item.focalX, 50), y: clampFocal(item.focalY, 50) },
@@ -272,6 +279,7 @@ export function saveCampaignAsset(root, id, {
     cutout = false,
     auto = false,
     outfitGroup = null,
+    moment = null,
     focalX = 50,
     focalY = 50,
 } = {}) {
@@ -296,6 +304,7 @@ export function saveCampaignAsset(root, id, {
         cutout: Boolean(cutout),
         auto: Boolean(auto),
         ...(cleanOutfitGroup ? { outfitGroup: cleanOutfitGroup } : {}),
+        ...(normaliseMoment(moment) ? { moment: normaliseMoment(moment) } : {}),
         focalX: clampFocal(focalX, 50),
         focalY: clampFocal(focalY, 50),
         width: Number(width) || 0,

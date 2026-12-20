@@ -279,6 +279,40 @@ export function buildSceneBackgroundPrompt({
 }
 
 /**
+ * Builds a wide event illustration for a special moment (art/moments.js): the
+ * people in it, what they do and where, drawn together in one picture.
+ */
+export function buildMomentPrompt({
+    campaign = null,
+    world = null,
+    state = null,
+    genre = '',
+    moment = null,
+    styleNote = '',
+    userNegative = '',
+    limits = null,
+} = {}) {
+    const locId = state?.scene?.location || '';
+    const loc = (world?.sealed?.locations ?? []).find(entry => entry.id === locId);
+    const placeName = cleanSnippet(loc?.name || locId || 'the scene', 80);
+    const who = (moment?.who ?? []).map(person => {
+        const look = cleanSnippet(person.look, 220);
+        return `${cleanSnippet(person.name, 60)}${look ? `: ${look}` : ''}.`;
+    });
+    const parts = [
+        `Wide 16:9 visual novel event illustration at ${placeName}: ${cleanSnippet(moment?.sentence, 240)}`,
+        who.length ? `In the picture: ${who.join(' ')}` : '',
+        cueLine(cleanSnippet(styleNote, ART_CUE_MAX_CHARS * 2)),
+        worldLine(campaign, world, genre, 'World'),
+        'Characters drawn together and in contact, faces readable, warm emotional focus; the setting frames them.',
+        'Painterly warm lighting, crisp detail. No text, no letters, no UI borders, no speech bubbles, no watermarks.',
+    ];
+    const { prompt, fit } = assemblePrompt({ before: parts, limit: limits?.prompt });
+    const { negative, dropped } = mergeNegatives(['text, watermark, signature, logo, frame, border, speech bubble, split panel, collage, blurry, extra limbs', userNegative], limits?.negative);
+    return { prompt, negative, fit: { ...fit, negativeDropped: dropped } };
+}
+
+/**
  * Builds a character/GM/party/NPC sprite portrait prompt with a flat solid
  * chroma-key backdrop (magenta by default) so automatic cut-out strips both
  * outer background and enclosed interior pockets cleanly.
@@ -1059,10 +1093,14 @@ export function prepareCampaignQigRequest({
     draft = null,
     promptOverride = null,
     maxDetails = MAX_APPEARANCE_DATA_CHARS,
+    moment = null,
 } = {}) {
     const isGmOutfit = purpose === 'gm-outfit';
-    const cleanKind = (isGmOutfit || kind === 'sprite') ? 'sprite' : 'background';
-    const effectiveAutoAssign = isGmOutfit ? false : (autoAssign !== false);
+    const isMoment = !isGmOutfit && typeof moment?.key === 'string' && /^[a-z0-9-]{1,48}$/.test(moment.key);
+    const cleanKind = (isGmOutfit || (!isMoment && kind === 'sprite')) ? 'sprite' : 'background';
+    // A moment picture belongs to its moment, never to a slot.
+    const effectiveAutoAssign = (isGmOutfit || isMoment) ? false : (autoAssign !== false);
+    if (isMoment) slot = null;
     if (!slot && effectiveAutoAssign && cleanKind === 'sprite') {
         throw new StoreError(400, 'slot_required', 'Choose whose picture this is first.');
     }
@@ -1265,7 +1303,16 @@ export function prepareCampaignQigRequest({
                 editMode: Boolean(editReference),
                 appearanceLimit: maxDetails,
             })
-            : buildSceneBackgroundPrompt({
+            : isMoment ? buildMomentPrompt({
+                campaign: loaded.campaign,
+                world,
+                state: loaded.state,
+                genre,
+                moment,
+                styleNote: effectiveStyleNote,
+                userNegative: settings.negativePrompt,
+                limits: promptLimitsFor(settings),
+            }) : buildSceneBackgroundPrompt({
                 campaign: loaded.campaign,
                 world,
                 state: loaded.state,
@@ -1292,7 +1339,8 @@ export function prepareCampaignQigRequest({
 
     return {
         campaignId,
-        purpose: isGmOutfit ? 'gm-outfit' : 'slot',
+        purpose: isGmOutfit ? 'gm-outfit' : (isMoment ? 'moment' : 'slot'),
+        ...(isMoment ? { moment: { key: moment.key, kind: cleanSnippet(moment.kind, 24) } } : {}),
         kind: cleanKind,
         slot: targetSlot,
         outfitGroup,
@@ -1520,6 +1568,7 @@ export function commitCampaignQigAsset({
         cutout: Boolean(encoded.cutoutApplied),
         auto: Boolean(prepared.auto),
         outfitGroup: prepared.outfitGroup ?? null,
+        moment: prepared.moment ?? null,
         focalX: prepared.focalX,
         focalY: prepared.focalY,
     });

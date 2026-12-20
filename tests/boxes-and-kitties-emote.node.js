@@ -171,7 +171,9 @@ test('a new line, a hidden slot or leaving the table removes the mark', () => {
 
 test('the marks animate only with motion allowed and use no copied art or hex colours', () => {
     const css = fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties-play.css', import.meta.url), 'utf8');
-    const block = css.slice(css.indexOf('/* Mood marks'));
+    const start = css.indexOf('/* Mood marks');
+    const end = css.indexOf('\n/* ', start + 1);
+    const block = css.slice(start, end === -1 ? undefined : end);
     const guard = block.match(/@media \(prefers-reduced-motion:reduce\)\{([^{}]*)\{animation:none\}\}/);
     assert.ok(guard, 'a reduced-motion guard stops the marks');
     const guarded = guard[1].split(',');

@@ -47,6 +47,7 @@ import {
 } from './assets/download-all.js';
 import {
     applyCampaignAssetOverrides,
+    campaignAssetUrl,
     isBundledGm,
     assertWritableCampaign,
     listCampaignAssets,
@@ -65,6 +66,7 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
+import { MOMENT_ART_MAX, detectMoment, momentPeople } from './art/moments.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
 import { draftArtDirection, draftProfileOf } from './art/draft.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
@@ -395,6 +397,8 @@ const artQueue = createCampaignArtQueue({
     isFenced: (root, id) => isCampaignFenced(root, id),
     onProgress: (root, id, progress) => {
         publish(root, id, { type: 'art-progress', ...progress });
+        // A moment picture changes the table view, not a slot, so send it fresh.
+        if (progress.moment && ['queued', 'done'].includes(progress.status)) publishFresh(root, id);
     },
     onStateChanged: (root, id) => {
         publishFresh(root, id);
@@ -460,7 +464,56 @@ function scheduleAutoArtCheck(root, id) {
             dataRoot,
             campaignId: id,
         }).catch(() => { /* Auto art is best-effort and never blocks play. */ });
+        void queueMomentArt(root, id, directories, dataRoot).catch(() => { /* Moments are best-effort too. */ });
     });
+}
+
+function latestMoment(loaded, world, cast = null) {
+    if (loaded.state?.table?.moments !== true) return null;
+    const turn = (loaded.state?.turns ?? []).at(-1);
+    if (!turn) return null;
+    return detectMoment(turn, momentPeople({
+        state: loaded.state,
+        world,
+        gm: loaded.campaign?.frozen?.gm ?? null,
+        persona: readPersona(loaded.dir),
+        cast,
+    }));
+}
+
+// Draws the latest turn's special moment when the player opted in. Runs after
+// the turn is saved, so play never waits for it, and the queue keeps one
+// picture per moment and MOMENT_ART_MAX per campaign.
+async function queueMomentArt(root, id, directories, dataRoot) {
+    const loaded = loadCampaign(root, id);
+    if (loaded.state?.table?.moments !== true || loaded.state?.status !== 'active') return null;
+    if (!getQigStatus({ directories, settingsOverride: qigOverride?.settings ?? null }).available) return null;
+    const moment = latestMoment(loaded, readWorld(loaded.dir), readCampaignCast(loaded.dir));
+    if (!moment) return null;
+    return artQueue.enqueue({
+        root,
+        directories,
+        dataRoot,
+        campaignId: id,
+        momentLimit: MOMENT_ART_MAX,
+        payload: { kind: 'background', autoAssign: false, label: moment.caption, moment },
+    });
+}
+
+function momentView(id, loaded, world, cast, assetsManifest, jobs) {
+    const moment = latestMoment(loaded, world, cast);
+    if (!moment) return null;
+    const saved = Object.values(assetsManifest?.items ?? {}).find(item => item?.moment?.key === moment.key);
+    const drawing = (jobs ?? []).some(job => job.moment === moment.key && ['queued', 'running', 'saving'].includes(job.status));
+    if (!saved && !drawing) return null;
+    return {
+        key: moment.key,
+        kind: moment.kind,
+        turn: moment.turn,
+        caption: moment.caption,
+        status: saved ? 'ready' : 'drawing',
+        url: saved ? campaignAssetUrl(id, saved.id) : null,
+    };
 }
 
 export function openingArtJobs(openingArt, loaded, { backdropCovered = false } = {}) {
@@ -776,6 +829,7 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         autoLimit: jobsSnap.autoLimit,
         autoRemaining: jobsSnap.autoRemaining,
     };
+    view.moment = momentView(id, loaded, world, cast, assetsManifest, jobsSnap.jobs);
     view.save = summarizeSave(root, {
         campaignId: id,
         campaign: loaded.campaign,
@@ -3863,6 +3917,9 @@ function tableCommand(state, game, body, loaded = null, root = null) {
     if (body.autoArt !== undefined) {
         table.autoArt = normaliseAutoArtSettings(body.autoArt, table.autoArt);
     }
+    if (body.moments !== undefined) {
+        table.moments = body.moments === true;
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     // The reducer merges a story patch into the old one, so a tone reset is
     // logged as an explicit null for it to survive replay.
@@ -6775,11 +6832,13 @@ export async function listCampaignArtAssets(accountRoot, id) {
     }
     const qig = await getQigArtStatus(accountRoot);
     let autoArt = normaliseAutoArtSettings();
+    let moments = false;
     let seq = null;
     if (!archived) {
         try {
             const loaded = loadCampaign(root, id);
             autoArt = normaliseAutoArtSettings(loaded.state?.table?.autoArt);
+            moments = loaded.state?.table?.moments === true;
             seq = loaded.state?.seq ?? 0;
         } catch { /* default cap */ }
     }
@@ -6799,6 +6858,8 @@ export async function listCampaignArtAssets(accountRoot, id) {
         packDefaults,
         qig,
         autoArt,
+        moments,
+        momentLimit: MOMENT_ART_MAX,
         artJobs,
     };
 }
@@ -7539,6 +7600,11 @@ export const testing = Object.freeze({
     },
     setQig(override) {
         qigOverride = override ?? null;
+    },
+    // Runs the after-turn moment check now instead of in a microtask.
+    queueMomentArt(accountRoot, id) {
+        const root = rootFor(accountRoot);
+        return queueMomentArt(root, id, accountDirectories.get(root) ?? null, resolveArtDataRoot(root));
     },
     // Narrates with a scripted provider: { binding, generate, orchestration }; null restores settings.
     setNarrator(narrator) {

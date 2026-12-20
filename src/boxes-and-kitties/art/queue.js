@@ -128,6 +128,7 @@ function safePublicJob(entry) {
         status: entry.status,
         paused: Boolean(entry.paused),
         assetId: entry.assetId ?? null,
+        moment: entry.prepared?.moment?.key ?? null,
         assigned: Boolean(entry.assigned),
         deferred: Boolean(entry.deferred),
         error: entry.error ?? null,
@@ -144,6 +145,15 @@ function countSavedAutoAssets(root, campaignId, { kind = null } = {}) {
         return items.filter(item => item.auto && (!kind || item.kind === kind)).length;
     } catch {
         return 0;
+    }
+}
+
+function savedMomentKeys(root, campaignId) {
+    try {
+        const listed = listCampaignAssets(root, campaignId);
+        return (Array.isArray(listed?.assets) ? listed.assets : []).map(item => item.moment?.key).filter(Boolean);
+    } catch {
+        return [];
     }
 }
 
@@ -578,6 +588,7 @@ export function createCampaignArtQueue({
         qigRunner = null,
         settingsOverride = null,
         applyOutfit = false,
+        momentLimit = 0,
     } = {}) {
         const key = campaignKey(root, campaignId);
         if (isFenced?.(root, campaignId)) {
@@ -597,6 +608,18 @@ export function createCampaignArtQueue({
             const budget = autoStats(root, campaignId, cap, budgetScope === 'background' ? 'background' : 'all');
             if (auto && budgetScope !== 'sprite' && budget.autoRemaining <= 0) {
                 return { skipped: 'budget_exhausted', budget };
+            }
+            // Moments keep their own count: one picture per moment, a few per campaign.
+            const momentKey = payload.moment?.key ?? null;
+            if (momentKey) {
+                const queuedMoments = getQueue(key).filter(item => item.prepared?.moment && PENDING.has(item.status));
+                const saved = savedMomentKeys(root, campaignId);
+                if (saved.includes(momentKey) || queuedMoments.some(item => item.prepared.moment.key === momentKey)) {
+                    return { skipped: 'moment_drawn', budget };
+                }
+                if (saved.length + queuedMoments.length >= Math.max(0, momentLimit)) {
+                    return { skipped: 'moment_budget', budget };
+                }
             }
 
             const prepared = prepareCampaignQigRequest({
@@ -630,7 +653,8 @@ export function createCampaignArtQueue({
             const existing = getQueue(key).find(
                 item => (item.status === 'queued' || item.status === 'running')
                     && item.slot === prepared.slot
-                    && item.kind === prepared.kind,
+                    && item.kind === prepared.kind
+                    && (item.prepared?.moment?.key ?? null) === (prepared.moment?.key ?? null),
             );
             if (existing) {
                 return { duplicate: existing, budget };

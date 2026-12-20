@@ -240,6 +240,25 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
             ]),
             toggle('backgrounds', 'Fill missing scene backgrounds automatically (up to 4 per campaign)'),
             toggle('sprites', 'Fill missing character sprites automatically (reuses Library first; up to 3 new expressions per turn, uses your Quick Image Gen provider)'),
+            momentToggle(),
+        ]);
+    }
+
+    // Opt-in pictures of special moments, such as a hug or a farewell.
+    function momentToggle() {
+        const limit = data.momentLimit ?? 3;
+        const input = h('input', { type: 'checkbox', checked: data.moments === true, disabled: busy || !canMutate() });
+        input.addEventListener('change', () => run('Updating moment pictures...', async () => {
+            const res = await patchTable(api, campaignId, data, { moments: input.checked });
+            data.moments = res?.campaign?.state?.table?.moments ?? input.checked;
+            await refresh();
+            say(data.moments
+                ? `Moment pictures are on: up to ${limit} per campaign, each one image from your Quick Image Gen provider.`
+                : 'Moment pictures are off for this campaign.');
+        }));
+        return h('label', { class: 'bk-as-check bk-as-moments' }, [
+            input,
+            h('span', { text: `Draw special moments, like a hug or a farewell, as a full-scene picture (up to ${limit} per campaign; each one uses one image from your Quick Image Gen provider)` }),
         ]);
     }
 

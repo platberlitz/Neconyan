@@ -995,6 +995,8 @@ export const refreshedKnowledgeCases = [
     ['How do I switch Boxes & Kitties between Book pages and Classic scroll or pick Phantom Stage?', 'bk.studio-prompts-perf', 'Reading flow switches between Book pages'],
     ['How do I choose separate Phone and Desktop layouts like Casebook Column in Boxes & Kitties Table Studio?', 'bk.studio-prompts-perf', 'Edit layout for Phone or Desktop'],
     ['Where did the big Table Studio preview go on my phone in Boxes & Kitties?', 'bk.studio-prompts-perf', 'tap Show preview to see it and Hide preview to fold it again'],
+    ['How do I turn on moment pictures, like a hug picture, in Boxes & Kitties?', 'bk.moments', 'Each moment is drawn once, up to 3 per campaign'],
+    ['How do I get the sprites back after a Boxes & Kitties moment picture?', 'bk.moments', 'tap Back to the scene, or carry on to the next turn'],
     ['Can the Game Master write dialogue for my persona in Boxes & Kitties?', 'bk.play-combat', 'Game Master writes for your persona'],
     ['What can I do if the Boxes & Kitties Game Master is taking a long time to finish a turn?', 'bk.play-combat', 'Use the house template'],
     ['How do Proofreader pass, Dialogue Humaniser pass and banned names work in Boxes & Kitties?', 'bk.prose-trope-panels', 'default to off on Swift and Proofreader on Careful'],

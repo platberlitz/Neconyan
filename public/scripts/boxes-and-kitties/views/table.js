@@ -137,6 +137,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
+    let moments = null;
+    let momentsLoading = null;
     const topTitle = h('strong', { class: 'bk-topbar-title' });
     const topMeta = h('span', { class: 'bk-topbar-meta' });
     const topClocks = h('span', { class: 'bk-topbar-clocks', dataset: { bkWidget: 'clocks' } });
@@ -1293,6 +1295,19 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     let renderedStateKey = '';
+    // A special-moment picture fills the stage; its code loads only when one exists.
+    function syncMoment() {
+        if (moments || !view.moment) {
+            moments?.update(view);
+            return;
+        }
+        momentsLoading ??= Promise.all([import('../components/moment.js'), actions?.ensurePlayStyles?.()]).then(([{ createMomentStage }]) => {
+            if (destroyed) return;
+            moments = createMomentStage({ stage, campaignId: view.id, announce: text => { announcer.textContent = text; } });
+            moments.update(view);
+        }).catch(() => { momentsLoading = null; });
+    }
+
     function update(next) {
         if (destroyed || !next?.state) return;
         if (next.state.seq < view.state.seq) return;
@@ -1313,6 +1328,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         view = next;
         renderedStateKey = stateKey;
         renderNotice();
+        syncMoment();
         if (sameState) return;
         cue('view', view);
         if (!isStoryWaiting(view)) {
@@ -1434,6 +1450,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             liveProp = null;
             battleView?.destroy?.();
             sideController?.destroyStageMotion();
+            moments?.destroy();
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();
