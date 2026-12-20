@@ -22,6 +22,8 @@ import {
     targetLibraryKey,
 } from './art/library.js';
 import { MAX_DRAFT_APPEARANCE_CHARS, getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
+import { installedChaptersSet, resolveArtDataRoot } from './art/packs.js';
+import { matchScenarioSprite } from './art/match.js';
 import { applyPromptOverride, combineArtCues, promptLimitsFor } from './art/prompt-fit.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
 import { exportCollector, faceTitle, safeName } from './art/export.js';
@@ -188,6 +190,22 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const library = readLibrary(root).sets;
         const castThumb = member => (member?.portraitFile ? `/api/boxes-and-kitties/campaigns/${campaignId}/cast/${member.id}/portrait` : '');
 
+        const scenarioId = loaded.campaign?.frozen?.scenario?.id || null;
+        const useArtPacks = loaded.state?.table?.useArtPacks !== false;
+        const installedChapters = installedChaptersSet(resolveArtDataRoot(path.dirname(root)));
+        const packFor = actor => matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks });
+        const packObj = hit => (hit?.assetId ? {
+            neutral: {
+                url: hit.url.startsWith('/') ? hit.url : `/${hit.url}`,
+                assetId: hit.assetId,
+                source: 'pack',
+                x: hit.focus?.x ?? 50,
+                y: hit.focus?.y ?? 20,
+                ...(hit.focus?.headTop !== undefined ? { headTop: hit.focus.headTop } : {}),
+                ...(hit.focus?.headH !== undefined ? { headH: hit.focus.headH } : {}),
+            },
+        } : null);
+
         const person = (base, extra) => {
             const faces = {};
             for (const face of WORKSHOP_FACES) {
@@ -237,8 +255,11 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             if (member.gm) continue;
             const castMember = castById.get(member.castId);
             if (castMember) shownCast.add(castMember.id);
+            const packHit = packFor({ id, name: member.name || id, role: member.role || '' })
+                || (castMember ? packFor({ id: castMember.id, name: castMember.name || member.name || id, role: castMember.role || member.role || '' }) : null);
             partyPeople.push(person(`party:${id}`, {
                 tag: 'party', name: member.name || id, role: member.role || '', thumb: castThumb(castMember),
+                pack: packObj(packHit),
                 lib: castMember?.avatar ? { kind: 'character', owner: castMember.avatar } : { kind: 'foe', owner: foeOwner(member.name || id) },
                 autoSave: Boolean(castMember?.avatar),
             }));
@@ -248,8 +269,10 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         for (const member of cast) {
             if (shownCast.has(member.id)) continue;
             shownCast.add(member.id);
+            const packHit = packFor({ id: member.id, name: member.name || member.id, role: member.role || '' });
             castPeople.push(person(`cast:${member.id}`, {
                 tag: 'cast', name: member.name || member.id, role: member.role || '', thumb: castThumb(member),
+                pack: packObj(packHit),
                 lib: member.avatar ? { kind: 'character', owner: member.avatar } : null, autoSave: Boolean(member.avatar),
             }));
         }
@@ -257,8 +280,10 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         for (const npc of world?.sealed?.cast ?? []) {
             if (!npc?.id || !met.has(npc.id) || shownCast.has(npc.id) || !/^[a-z0-9_-]{1,48}$/.test(npc.id)) continue;
             shownCast.add(npc.id);
+            const packHit = packFor({ id: npc.id, name: npc.name || npc.id, role: npc.role || '' });
             castPeople.push(person(`cast:${npc.id}`, {
                 tag: 'cast', name: npc.name || npc.id, role: npc.role || '',
+                pack: packObj(packHit),
                 lib: { kind: 'foe', owner: foeOwner(npc.name || npc.id) }, autoSave: false,
             }));
         }
@@ -266,8 +291,11 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const foePeople = [];
         for (const actor of Object.values(loaded.state?.battle?.actors ?? {})) {
             if (!actor?.id || (actor.side !== 'enemy' && actor.side !== 'foe') || !/^[a-z0-9_-]{1,48}$/.test(actor.id)) continue;
+            const packHit = packFor({ id: actor.id, name: actor.name || actor.id, role: actor.role || '' });
             foePeople.push(person(`enemy:${actor.id}`, {
-                tag: 'foe', name: actor.name || actor.id, lib: { kind: 'foe', owner: foeOwner(actor.name || actor.id) }, autoSave: false,
+                tag: 'foe', name: actor.name || actor.id,
+                pack: packObj(packHit),
+                lib: { kind: 'foe', owner: foeOwner(actor.name || actor.id) }, autoSave: false,
             }));
         }
         return [
@@ -594,11 +622,42 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
 
     // ---- Shared actions ------------------------------------------------------
 
+    function packNeutralFor(root, loaded, base) {
+        if (!base || base === 'pc' || base === 'gm') return null;
+        const scenarioId = loaded.campaign?.frozen?.scenario?.id || null;
+        const useArtPacks = loaded.state?.table?.useArtPacks !== false;
+        if (!scenarioId || !useArtPacks) return null;
+        const installedChapters = installedChaptersSet(resolveArtDataRoot(root));
+        const matchFor = actor => matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks });
+        if (base.startsWith('party:')) {
+            const actorId = base.slice(6);
+            const member = loaded.state?.party?.members?.[actorId];
+            if (!member) return null;
+            const cast = readWorld(loaded.dir)?.cast ?? [];
+            const castMember = member.castId ? cast.find(entry => entry.id === member.castId) : null;
+            return matchFor({ id: actorId, name: member.name || actorId, role: member.role || '' })
+                || (castMember ? matchFor({ id: castMember.id, name: castMember.name || member.name || actorId, role: castMember.role || member.role || '' }) : null);
+        }
+        if (base.startsWith('cast:')) {
+            const actorId = base.slice(5);
+            const world = readWorld(loaded.dir);
+            const member = [...(world?.cast ?? []), ...(world?.sealed?.cast ?? [])].find(entry => entry?.id === actorId);
+            return member ? matchFor({ id: member.id, name: member.name || member.id, role: member.role || '' }) : null;
+        }
+        if (base.startsWith('enemy:')) {
+            const actorId = base.slice(6);
+            const actor = loaded.state?.battle?.actors?.[actorId];
+            return actor ? matchFor({ id: actor.id, name: actor.name || actor.id, role: actor.role || '' }) : null;
+        }
+        return null;
+    }
+
     function campaignOptions(root, campaignId, base, person) {
         const loaded = loadCampaign(root, campaignId);
         const assets = loaded.state?.assets ?? {};
-        const hasNeutral = Boolean(assets[faceSlot(base, 'neutral')]?.assetId);
-        return { loaded, hasNeutral, person };
+        const packNeutral = packNeutralFor(root, loaded, base);
+        const hasNeutral = Boolean(assets[faceSlot(base, 'neutral')]?.assetId || packNeutral?.assetId);
+        return { loaded, hasNeutral, packNeutral, person };
     }
 
     // A Library row shown inside a campaign has no campaign base, so it stays a Library request.
@@ -655,7 +714,8 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
         const lib = body.target?.lib && body.target?.autoSave ? cleanTarget({ ...body.target.lib, name: body.target.name }) : null;
-        const { loaded, hasNeutral } = campaignOptions(root, campaignId, base);
+        const { loaded, hasNeutral, packNeutral } = campaignOptions(root, campaignId, base);
+        const hasCampaignNeutral = Boolean(loaded.state?.assets?.[faceSlot(base, 'neutral')]?.assetId);
         const persona = base === 'pc' ? readPersona(loaded.dir) : null;
         const noteId = typeof body.target?.noteId === 'string'
             ? body.target.noteId
@@ -667,6 +727,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         }
         if (base === 'gm') referenceSource = 'gm';
         if (base.startsWith('cast:') || base.startsWith('party:')) referenceSource = 'cast';
+        if (base.startsWith('enemy:') && packNeutral?.assetId) referenceSource = 'pack';
         const request = {
             kind: 'sprite',
             slot: base === 'pc' || base === 'gm' ? `${base}:neutral` : base,
@@ -678,7 +739,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             ...(referenceSource ? { useReference: true, referenceSource } : {}),
         };
         const result = await generateCampaignArtAsset(accountRoot, campaignId, request, {
-            chainReference: hasNeutral || faces.includes('neutral'),
+            chainReference: hasCampaignNeutral || (hasNeutral && !packNeutral?.assetId) || faces.includes('neutral'),
             library: lib,
             prompts,
             preview,

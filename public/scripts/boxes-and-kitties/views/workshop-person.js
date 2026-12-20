@@ -48,7 +48,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const body = extra => ({ campaignId: campaignId || null, target: target(), ...extra });
     const active = () => jobs.filter(job => ACTIVE.has(job.status));
     const jobFor = f => active().find(job => job.expression === f) || jobs.find(job => job.expression === f && job.status === 'failed');
-    const urlOf = f => p.faces?.[f]?.url || p.defaults?.[f] || '';
+    const urlOf = f => p.faces?.[f]?.url || (f === 'neutral' ? p.pack?.neutral?.url : '') || p.defaults?.[f] || '';
+    const frameMetaOf = f => p.faces?.[f] || (f === 'neutral' ? p.pack?.neutral : null);
     const scopeFaces = () => (scope === 'core' ? core : faces);
     const own = f => p.faces?.[f] && !p.faces[f].inherited;
     const missing = () => scopeFaces().filter(f => !own(f) && !active().some(job => job.expression === f));
@@ -64,7 +65,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     function stateOf(f) {
         const job = jobFor(f);
         if (job) return { running: 'Drawing', saving: 'Saving', failed: 'Failed' }[job.status] || (job.paused ? 'Paused' : 'Queued');
-        return own(f) ? 'Custom' : p.faces?.[f] ? 'Using Default' : p.defaults?.[f] ? 'Default' : 'Missing';
+        return own(f) ? 'Custom' : p.faces?.[f] ? 'Using Default' : f === 'neutral' && p.pack?.neutral ? 'Pack' : p.defaults?.[f] ? 'Default' : 'Missing';
     }
 
     // Polls redraw only on a change, so sprites do not blink.
@@ -246,7 +247,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const row = h('div', { class: 'bk-as-actions' });
         if (canEdit) {
             row.append(
-                button(p.faces?.neutral ? 'Redraw base' : 'Generate base', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-base', disabled: busy || !qigOk, onclick: () => generate(['neutral']) }),
+                button(p.faces?.neutral || p.pack?.neutral ? 'Redraw base' : 'Generate base', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-base', disabled: busy || !qigOk, onclick: () => generate(['neutral']) }),
                 button('Upload', { iconName: 'fa-upload', className: 'bk-ws-upload', disabled: busy, onclick: pick }),
             );
         }
@@ -268,7 +269,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const state = stateOf(f);
         const url = urlOf(f);
         const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
-        if (url) fitFace(img, url, { x: p.faces?.[f]?.x, ...headOf(p.faces?.[f]) }, 55, 12);
+        if (url) fitFace(img, url, { x: frameMetaOf(f)?.x, ...headOf(frameMetaOf(f)) }, 55, 12);
         const pic = h('span', { class: 'bk-ws-face-pic', 'aria-hidden': 'true' }, [url ? img : icon('fa-image')]);
         return h('button', {
             type: 'button',

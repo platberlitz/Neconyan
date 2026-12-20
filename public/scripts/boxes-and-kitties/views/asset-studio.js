@@ -24,13 +24,13 @@ export async function exportArt(api, say, q) {
 
 export function readiness(p) {
     if (p.have) return `${p.have}/14`;
-    return p.defaults ? 'Default only' : p.thumb ? 'Portrait only' : 'Needs base';
+    return p.defaults ? 'Default only' : p.pack?.neutral ? 'Pack base' : p.thumb ? 'Portrait only' : 'Needs base';
 }
 
 export function sourceOf(p) {
     if (p.base && p.have) return 'This campaign';
     if (p.libraryCount || (!p.base && p.have)) return 'Library';
-    return p.defaults ? 'Core' : p.thumb ? 'Portrait' : '';
+    return p.defaults ? 'Core' : p.pack?.neutral ? 'Pack' : p.thumb ? 'Portrait' : '';
 }
 
 // The head ({top, h, cx} shares) fills fill% of the frame, its top at top%.

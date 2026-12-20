@@ -117,10 +117,11 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,263 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,263.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        // Raised 1,261 -> 1,263 KiB (1,293,169 B measured) for global Workshop Prompt & Share persistence in workshop-person.js.
-        expect(total).toBeLessThanOrEqual(1263 * KIB);
+        // Raised 1,261 -> 1,263 KiB (1,293,169 B measured) for global Workshop Prompt & Share persistence,
+        // and 1,263 -> 1,263.5 KiB (1,293,435 B measured, +266 B) for Prebuilt NPC pack neutral base UI.
+        expect(total).toBeLessThanOrEqual(1263.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

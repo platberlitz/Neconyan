@@ -834,11 +834,32 @@ function actorFocusEntry(focus, framing = 'standing') {
  * A bundled scenario's own sprite for one of its people, matched by the
  * scenario id and the person's exact in-game name. Nothing else can use it.
  */
+// Authored third-encounter pursuit skirmishers whose encounter names differ from their scenario portrait names.
+// Scoped strictly to each scenario and its numbered skirmisher pair (1 or 2).
+const SCENARIO_PURSUIT_SPRITE_ALIASES = Object.freeze({
+    'the-glass-vault': Object.freeze({ 'rival crew': 'rival crew thief' }),
+    'murder-at-wren-cottage': Object.freeze({ 'sharp tongued heiress': 'pemberton sister' }),
+    'the-quiet-between-stars': Object.freeze({ 'bounty hunter': 'hired hunter' }),
+    'blackwater-manor': Object.freeze({ 'wailing shade': 'drowned heir' }),
+});
+
+function scenarioSpriteAlias(scenarioId, rawName) {
+    const table = SCENARIO_PURSUIT_SPRITE_ALIASES[scenarioId];
+    if (!table || !rawName) return '';
+    const trimmed = normalisePhrase(rawName);
+    if (table[trimmed]) return table[trimmed];
+    const numbered = trimmed.match(/^(.+?)\s+[12]$/);
+    return numbered ? (table[numbered[1]] ?? '') : '';
+}
+
 export function matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks = true, index = getArtSearchIndex() } = {}) {
     if (!useArtPacks || !scenarioId || !actor?.name) return null;
+    const raw = normalisePhrase(actor.name);
     const name = normalisePhrase(stripActorOrdinal(actor.name));
-    const entry = (index.byKind.get('scenario-sprite') ?? []).find(item => item.scenario === scenarioId
-        && item.names.includes(name) && chapterReady(item, installedChapters));
+    const alias = scenarioSpriteAlias(scenarioId, raw);
+    const list = index.byKind.get('scenario-sprite') ?? [];
+    const entry = list.find(item => item.scenario === scenarioId && item.names.includes(name) && chapterReady(item, installedChapters))
+        || (alias ? list.find(item => item.scenario === scenarioId && item.names.includes(alias) && chapterReady(item, installedChapters)) : null);
     if (!entry) return null;
     return { asset: entry.asset, assetId: entry.id, url: `api/boxes-and-kitties/art/asset/${entry.id}`, source: 'pack', focus: entry.focus };
 }

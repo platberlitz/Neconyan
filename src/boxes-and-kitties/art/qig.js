@@ -16,7 +16,8 @@ import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, applyPromptOverride, assemblePrompt, combineArtCues, composeDraftPrompt, cueLine, draftLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity } from './prompt-fit.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
-import { HOME_CHAR_IMG_DIR, isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
+import { HOME_CHAR_IMG_DIR, installedChaptersSet, isSlotCoveredByArtPacks, resolveArtAsset, resolveArtDataRoot } from './packs.js';
+import { matchScenarioSprite } from './match.js';
 import { slotKey, writtenSince } from './revisions.js';
 import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
 import { assertQuickImageGenConfigured } from '../../generation/quick-image-gen-config.js';
@@ -1120,14 +1121,39 @@ export function prepareCampaignQigRequest({
                 };
                 resolvedRefSource = 'gm';
             }
-        } else if (effectiveSource === 'cast') {
+        } else if (effectiveSource === 'cast' || effectiveSource === 'pack') {
             const actorId = String(targetSlot || '').split(':')[1] || '';
             const castId = loaded.state?.party?.members?.[actorId]?.castId || actorId;
-            const member = readCampaignCast(loaded.dir)?.members?.find(entry => entry.id === castId);
-            const castBytes = member?.portraitFile ? readCampaignAsset(loaded.dir, member.portraitFile) : null;
-            if (castBytes?.length && status.supportsEditing) {
-                editReference = { base64: castBytes.toString('base64'), mimeType: detectImageMime(castBytes), source: 'cast' };
-                resolvedRefSource = 'cast';
+            const member = effectiveSource === 'cast' ? readCampaignCast(loaded.dir)?.members?.find(entry => entry.id === castId) : null;
+            let refBytes = member?.portraitFile ? readCampaignAsset(loaded.dir, member.portraitFile) : null;
+            let refSource = 'cast';
+            if ((!refBytes || !refBytes.length) && status.supportsEditing && loaded.state?.table?.useArtPacks !== false) {
+                const scenarioId = loaded.campaign?.frozen?.scenario?.id || null;
+                if (scenarioId) {
+                    const installedChapters = installedChaptersSet(resolveArtDataRoot(root));
+                    const partyMember = targetSlot?.startsWith('party:') ? loaded.state?.party?.members?.[actorId] : null;
+                    const world = readWorld(loaded.dir);
+                    const castEntry = [...(world?.cast ?? []), ...(world?.sealed?.cast ?? [])].find(entry => entry?.id === castId);
+                    const enemyEntry = targetSlot?.startsWith('enemy:') ? loaded.state?.battle?.actors?.[actorId] : null;
+                    const actor = partyMember
+                        ? { id: actorId, name: partyMember.name || actorId, role: partyMember.role || '' }
+                        : enemyEntry
+                            ? { id: actorId, name: enemyEntry.name || actorId, role: enemyEntry.role || '' }
+                            : castEntry
+                                ? { id: castEntry.id, name: castEntry.name || castEntry.id, role: castEntry.role || '' }
+                                : member ? { id: member.id, name: member.name || member.id, role: member.role || '' } : null;
+                    const hit = (actor ? matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks: true }) : null)
+                        || (partyMember && castEntry ? matchScenarioSprite({ actor: { id: castEntry.id, name: castEntry.name || partyMember.name || actorId, role: castEntry.role || '' }, scenarioId, installedChapters, useArtPacks: true }) : null);
+                    const resolved = hit?.assetId ? resolveArtAsset(hit.assetId, { dataRoot: resolveArtDataRoot(root) }) : null;
+                    if (resolved?.filePath && fs.existsSync(resolved.filePath)) {
+                        refBytes = fs.readFileSync(resolved.filePath);
+                        refSource = 'pack';
+                    }
+                }
+            }
+            if (refBytes?.length && status.supportsEditing) {
+                editReference = { base64: refBytes.toString('base64'), mimeType: detectImageMime(refBytes), source: refSource };
+                resolvedRefSource = refSource;
             }
         } else if (effectiveSource === 'persona') {
             if (referenceAssetId) {
