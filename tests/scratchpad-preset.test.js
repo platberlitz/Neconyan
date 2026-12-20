@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { getChatCompletionSamplerCapabilities } from '../public/scripts/openai-model-capabilities.js';
+import { checkPreset } from '../public/scripts/scratchpad/checks/preset.js';
+import { formatPresetValues } from '../public/scripts/scratchpad/checks/index.js';
 
 const script = { main_api: 'openai' };
 const oai_settings = { preset_settings_openai: 'Lantern' };
@@ -22,9 +25,11 @@ const power_user = {
     context: { preset: 'Default', story_string: '{{description}}' },
 };
 const presetName = { value: 'Samplers' };
+let getSamplerCapabilities = () => ({ supportedParameters: Object.freeze(new Set(['temperature', 'top_p'])) });
+const getChatCompletionSamplerCapabilitiesForSettings = jest.fn(settings => getSamplerCapabilities(settings));
 
 jest.unstable_mockModule('../public/script.js', () => ({ main_api: script.main_api, amount_gen: 80, max_context: 4096 }));
-jest.unstable_mockModule('../public/scripts/openai.js', () => ({ oai_settings, promptManager, model_list: [], getChatCompletionModel: () => '', getChatCompletionSamplerCapabilitiesForSettings: () => ({ supportedParameters: [] }) }));
+jest.unstable_mockModule('../public/scripts/openai.js', () => ({ oai_settings, promptManager, model_list: [], getChatCompletionModel: () => '', getChatCompletionSamplerCapabilitiesForSettings }));
 jest.unstable_mockModule('../public/scripts/textgen-settings.js', () => ({ textgenerationwebui_settings: {} }));
 jest.unstable_mockModule('../public/scripts/PromptManager.js', () => ({ INJECTION_POSITION: { RELATIVE: 0, ABSOLUTE: 1 } }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user }));
@@ -40,6 +45,19 @@ async function load(api) {
 const { readCurrentPreset, currentPromptOrderId } = await load('openai');
 
 beforeEach(() => {
+    for (const key of Object.keys(oai_settings)) {
+        delete oai_settings[key];
+    }
+    Object.assign(oai_settings, {
+        preset_settings_openai: 'Lantern',
+        temp_openai: 0.8,
+        top_p_openai: 0.95,
+        freq_pen_openai: 0.2,
+        top_k_openai: 40,
+        seed_openai: 42,
+    });
+    getSamplerCapabilities = () => ({ supportedParameters: Object.freeze(new Set(['temperature', 'top_p'])) });
+    getChatCompletionSamplerCapabilitiesForSettings.mockClear();
     promptManager.orders = new Map([
         [7, [{ identifier: 'main', enabled: true }, { identifier: 'charDescription', enabled: true }, { identifier: 'nsfw', enabled: false }, { identifier: 'reminder', enabled: true }, { identifier: 'missing', enabled: true }]],
         [100001, [{ identifier: 'main', enabled: false }]],
@@ -98,5 +116,96 @@ describe('Scratchpad preset reader', () => {
             { api: 'context', name: 'Default', fields: { story_string: '{{description}}', example_separator: '', chat_start: '' } },
             expect.objectContaining({ api: 'instruct', name: 'Alpaca', fields: expect.objectContaining({ input_sequence: '', output_sequence: '' }) }),
         ]);
+    });
+
+    test('filters Chat Completion samplers using a frozen Set in canonical CHAT_SAMPLERS order', () => {
+        getSamplerCapabilities = () => ({ supportedParameters: Object.freeze(new Set(['top_p', 'temperature'])) });
+
+        const preset = readCurrentPreset();
+
+        expect(getChatCompletionSamplerCapabilitiesForSettings).toHaveBeenCalledWith(oai_settings);
+        expect(preset.values.samplers).toEqual([
+            { key: 'temperature', label: 'Temperature', value: 0.8 },
+            { key: 'top_p', label: 'Top P', value: 0.95 },
+        ]);
+    });
+
+    test('routes through real getChatCompletionSamplerCapabilities without mock drift', () => {
+        oai_settings.chat_completion_source = 'openai';
+        oai_settings.openai_model = 'gpt-4o';
+        getSamplerCapabilities = settings => getChatCompletionSamplerCapabilities({
+            source: settings.chat_completion_source,
+            model: settings.openai_model,
+        });
+
+        const preset = readCurrentPreset();
+        const expected = getChatCompletionSamplerCapabilities({ source: 'openai', model: 'gpt-4o' });
+
+        expect(expected.supportedParameters).toBeInstanceOf(Set);
+        expect(preset.values.samplers.map(item => item.key)).toEqual(
+            ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'top_k', 'min_p', 'top_a', 'typical_p', 'repetition_penalty', 'seed']
+                .filter(key => expected.supportedParameters.has(key)),
+        );
+    });
+
+    test('returns empty samplers when supportedParameters is a genuine empty frozen Set', () => {
+        getSamplerCapabilities = () => ({ supportedParameters: Object.freeze(new Set()) });
+
+        const preset = readCurrentPreset();
+
+        expect(preset.values.samplers).toEqual([]);
+    });
+
+    test('supports Array supportedParameters including empty arrays', () => {
+        getSamplerCapabilities = () => ({ supportedParameters: ['seed', 'temperature'] });
+        expect(readCurrentPreset().values.samplers).toEqual([
+            { key: 'temperature', label: 'Temperature', value: 0.8 },
+            { key: 'seed', label: 'Seed', value: 42 },
+        ]);
+
+        getSamplerCapabilities = () => ({ supportedParameters: [] });
+        expect(readCurrentPreset().values.samplers).toEqual([]);
+    });
+
+    test('falls back to all 10 CHAT_SAMPLERS when resolver throws or returns missing/null/invalid supportedParameters', () => {
+        const cases = [
+            () => null,
+            () => undefined,
+            () => ({}),
+            () => ({ supportedParameters: null }),
+            () => ({ supportedParameters: 'temperature' }),
+            () => { throw new Error('boom'); },
+        ];
+
+        for (const resolver of cases) {
+            getSamplerCapabilities = resolver;
+            const keys = readCurrentPreset().values.samplers.map(item => item.key);
+            expect(keys).toEqual([
+                'temperature',
+                'top_p',
+                'frequency_penalty',
+                'presence_penalty',
+                'top_k',
+                'min_p',
+                'top_a',
+                'typical_p',
+                'repetition_penalty',
+                'seed',
+            ]);
+        }
+    });
+
+    test('omits temperature-extreme check and sampler summary line for empty Set while keeping positive control when temperature is supported', () => {
+        oai_settings.temp_openai = 0;
+
+        getSamplerCapabilities = () => ({ supportedParameters: Object.freeze(new Set()) });
+        const emptyPreset = readCurrentPreset();
+        expect(checkPreset(emptyPreset).findings.some(item => item.rule === 'preset-temperature-extreme')).toBe(false);
+        expect(formatPresetValues(emptyPreset)).not.toContain('Temperature');
+
+        getSamplerCapabilities = () => ({ supportedParameters: Object.freeze(new Set(['temperature'])) });
+        const supportedPreset = readCurrentPreset();
+        expect(checkPreset(supportedPreset).findings.some(item => item.rule === 'preset-temperature-extreme')).toBe(true);
+        expect(formatPresetValues(supportedPreset)).toContain('Temperature: 0');
     });
 });
