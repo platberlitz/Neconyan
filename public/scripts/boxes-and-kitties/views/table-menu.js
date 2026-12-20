@@ -41,7 +41,7 @@ export function fillTableMenu(menu, ctx) {
         }
         await refetch();
     });
-    const tradeItem = mi('Turn on shops and trading', 'fa-store', 'bk-menu-trade', async () => {
+    const tradeItem = mi('Turn on shops and trading', 'fa-scale-balanced', 'bk-menu-trade', async () => {
         const view = getView();
         if (!view.state?.adventure || view.state?.trade || !actions.confirm) return;
         const ok = await actions.confirm({

@@ -290,12 +290,12 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         const off = busy || !canDeal('drop');
         // Dropping asks once more: the row turns into Keep and Drop it, so a stray tap never loses an item.
         return h('div', armed ? { class: 'bk-bag-deals', role: 'group', 'aria-label': `Drop ${entry.name} for good?` } : { class: 'bk-bag-deals' }, armed ? [
-            button('Keep', { className: 'bk-bag-deal', iconName: 'fa-hand-holding-heart', dataset: { bkDeal: 'keep' }, onclick: arm(null) }),
+            button('Keep', { className: 'bk-bag-deal', iconName: 'fa-hand-fist', dataset: { bkDeal: 'keep' }, onclick: arm(null) }),
             button('Drop it', { className: 'bk-bag-deal bk-bag-deal-armed', iconName: 'fa-trash-can', dataset: { bkDeal: 'drop' }, disabled: off, onclick: () => deal({ action: 'drop', itemKey: key }, entry.name) }),
         ] : [
-            button('Drop', { className: 'bk-bag-deal', iconName: 'fa-hand-holding', dataset: { bkDeal: 'drop' }, disabled: off, onclick: arm(key) }),
+            button('Drop', { className: 'bk-bag-deal', iconName: 'fa-hand', dataset: { bkDeal: 'drop' }, disabled: off, onclick: arm(key) }),
             shop && Number.isInteger(value) ? button(`Sell for ${value}`, {
-                className: 'bk-bag-deal', iconName: 'fa-coins', dataset: { bkDeal: 'sell' }, 'aria-label': `Sell for ${coinsLabel(value)}`,
+                className: 'bk-bag-deal', iconName: 'fa-circle-dot', dataset: { bkDeal: 'sell' }, 'aria-label': `Sell for ${coinsLabel(value)}`,
                 disabled: busy || !canDeal('sell'), onclick: () => deal({ action: 'sell', shop: shop.id, itemKey: key }, entry.name),
             }) : null,
         ]);
@@ -307,13 +307,13 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         const fight = view?.state?.mode === 'battle';
         return [
             h('div', { class: 'bk-bag-purse' }, [
-                h('span', { class: 'bk-bag-coins' }, [icon('fa-coins'), h('strong', { text: coinsLabel(tr.coins) })]),
+                h('span', { class: 'bk-bag-coins' }, [icon('fa-circle-dot'), h('strong', { text: coinsLabel(tr.coins) })]),
                 h('span', { class: 'bk-bag-room bk-quiet', dataset: { bkFull: String(Boolean(tr.full)) }, text: `Bag ${tr.slots.used} of ${tr.slots.max}` }),
             ]),
             tr.held?.length ? heldPanel(tr) : null,
             shops.length && !fight ? h('div', { class: 'bk-bag-shops' }, shops.map(shop => button(`Visit ${shop.name}`, {
                 variant: 'primary',
-                iconName: 'fa-store',
+                iconName: 'fa-tags',
                 className: 'bk-bag-shop',
                 dataset: { bkShop: shop.id },
                 disabled: busy,
@@ -324,7 +324,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
                 h('span', { class: 'bk-bag-prompt', text: 'Ask a friend for something' }),
                 ...people.map(person => button(person.name, {
                     className: 'bk-bag-chip',
-                    iconName: 'fa-hand-holding-heart',
+                    iconName: 'fa-heart',
                     dataset: { bkAsk: person.id },
                     disabled: busy || !canDeal('ask'),
                     onclick: () => deal({ action: 'ask', npc: person.id }, ''),

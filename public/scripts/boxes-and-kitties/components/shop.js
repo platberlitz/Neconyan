@@ -8,7 +8,7 @@ import { trade as postTrade, requestId } from '../api-play.js';
 
 const SETTLED = new Set(['awaiting-choice', 'awaiting-advance']);
 const MOODS = Object.freeze({ hostile: 'Hostile', wary: 'Wary', neutral: 'Neutral', friendly: 'Friendly', devoted: 'Devoted' });
-const SIGNS = Object.freeze({ apothecary: 'fa-mortar-pestle', provisioner: 'fa-basket-shopping', curio: 'fa-gem', smith: 'fa-hammer', pedlar: 'fa-box-open', general: 'fa-store' });
+const SIGNS = Object.freeze({ apothecary: 'fa-flask', provisioner: 'fa-drumstick-bite', curio: 'fa-star', smith: 'fa-toolbox', pedlar: 'fa-box-open', general: 'fa-tags' });
 
 const coinsLabel = n => (n === 1 ? '1 coin' : `${n} coins`);
 let sheets = 0;
@@ -70,7 +70,7 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
     }
 
     function price(n) {
-        return h('span', { class: 'bk-shop-price', 'aria-hidden': 'true' }, [icon('fa-coins'), h('span', { text: String(n) })]);
+        return h('span', { class: 'bk-shop-price', 'aria-hidden': 'true' }, [icon('fa-circle-dot'), h('span', { text: String(n) })]);
     }
 
     function card({ id, name, kind, consumable, meta, cost, action, label, reason }) {
@@ -171,7 +171,7 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
                 button('', { variant: 'menu', iconName: 'fa-xmark', className: 'bk-icon-btn bk-shop-close', 'aria-label': 'Close the shop', onclick: close }),
             ]),
             h('div', { class: 'bk-shop-purse' }, [
-                h('span', { class: 'bk-shop-coins' }, [icon('fa-coins'), h('strong', { text: coinsLabel(purse.coins) })]),
+                h('span', { class: 'bk-shop-coins' }, [icon('fa-circle-dot'), h('strong', { text: coinsLabel(purse.coins) })]),
                 h('span', { class: 'bk-shop-room', dataset: { bkFull: String(Boolean(purse.full)) }, text: `Bag ${purse.slots.used} of ${purse.slots.max}` }),
             ]),
             current.open ? h('div', { class: 'bk-shop-tabs', role: 'tablist', 'aria-label': 'Shop' }, [tabButton('buy', 'Buy'), tabButton('sell', 'Sell')]) : null,

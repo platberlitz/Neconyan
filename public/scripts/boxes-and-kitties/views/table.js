@@ -871,7 +871,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const shop = !battle && !full ? (state.trade?.shops || []).find(entry => entry.open) : null;
         const shopRow = shop ? h('div', { class: 'bk-shop-row' }, [
             button(`Visit ${shop.name}`, {
-                iconName: 'fa-store',
+                iconName: 'fa-tags',
                 className: 'bk-shop-chip',
                 dataset: { bkShop: shop.id },
                 disabled: submittingFreeAction,
