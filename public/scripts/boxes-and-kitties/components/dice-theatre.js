@@ -7,8 +7,9 @@ import { dicePath, tensFace } from '../shared/dice-path.js';
 import { dieShape } from './dice-shape.js';
 import { outcomeKey, skillLabel } from '../shared/labels.js';
 
-const FULL = Object.freeze({ count: 260, shake: 300, land: 1200, stamp: 1400, close: 3700 });
-const COMPACT = Object.freeze({ count: 0, shake: 100, land: 600, stamp: 700, close: 900 });
+const RESULT_HOLD_MS = 2300;
+const FULL = Object.freeze({ count: 260, shake: 300, land: 1200, stamp: 1400, close: 1400 + RESULT_HOLD_MS });
+const COMPACT = Object.freeze({ count: 0, shake: 100, land: 600, stamp: 700, close: 700 + RESULT_HOLD_MS });
 const HARD_STOP = 4800;
 const SKIP_HOLD = 500;
 const SKIP_KEYS = new Set(['Enter', ' ', 'Escape']);

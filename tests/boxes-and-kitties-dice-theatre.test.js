@@ -165,17 +165,46 @@ describe('Boxes & Kitties grand roll', () => {
         fail.close();
     });
 
-    test('the compact battle roll skips the rating and closes in 900 ms', async () => {
+    test('the compact battle roll skips the rating and holds the outcome stamp for 2300 ms', async () => {
         const root = host();
-        const roll = playGrandRoll({ host: root, ruling: ruling(), compact: true, cue: () => {} });
+        const cues = [];
+        const roll = playGrandRoll({ host: root, ruling: ruling(), compact: true, cue: name => cues.push(name) });
         expect(roll.panel.dataset.bkCompact).toBe('true');
         expect(roll.panel.querySelector('.bk-dt-rating')).toBe(null);
         expect(text(roll.panel, '.bk-dt-target-n')).toBe('50');
         page.runFrames();
         page.runFrames();
-        jest.advanceTimersByTime(900);
+        // Outcome stamp appears at 700 ms; it must stay readable for the same 2300 ms as story rolls.
+        jest.advanceTimersByTime(700);
+        expect(cues).toContain('roll-stamp');
+        expect(roll.panel.parentNode).not.toBe(null);
+        jest.advanceTimersByTime(2299);
+        expect(roll.panel.parentNode).not.toBe(null);
+        jest.advanceTimersByTime(1);
         expect(roll.panel.parentNode).toBe(null);
         await expect(roll.done).resolves.toBe(true);
+    });
+
+    test('compact battle roll skip closes after SKIP_HOLD and consecutive rolls both hold cleanly', async () => {
+        const root = host();
+        const first = playGrandRoll({ host: root, ruling: ruling(), compact: true, cue: () => {} });
+        page.runFrames();
+        page.runFrames();
+        first.skip();
+        expect(first.panel.dataset.bkRoll).toBe('done');
+        jest.advanceTimersByTime(500);
+        await expect(first.done).resolves.toBe(true);
+
+        const secondCues = [];
+        const second = playGrandRoll({ host: root, ruling: ruling({ turn: 3, roll: 22 }), compact: true, cue: name => secondCues.push(name) });
+        page.runFrames();
+        page.runFrames();
+        jest.advanceTimersByTime(700);
+        expect(secondCues).toContain('roll-stamp');
+        expect(second.panel.parentNode).not.toBe(null);
+        jest.advanceTimersByTime(2300);
+        expect(second.panel.parentNode).toBe(null);
+        await expect(second.done).resolves.toBe(true);
     });
 
     test('opens nothing without a check record', async () => {
