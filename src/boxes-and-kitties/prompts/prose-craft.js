@@ -46,6 +46,12 @@ export function resolveProsePlan({ limits = null, prose: proseInput = PROSE_DEFA
     return { prose, inputBudget, tierBand, styleTier, groundedOn, groundedInline: prose.groundedInline === true };
 }
 
+// Turn endings follow the bundled Director preset's main prompt (Turn End):
+// the scene stops where it lands, and the choice cards ask.
+export const TURN_END_LINE = 'End where the moment naturally lands: a remark, an action, a reaction, a consequence, a discovery, a silence, or unresolved tension. A question or new complication is optional; a character asks one only when they genuinely want the answer.';
+export const TURN_STOP_LINE = 'Stop before any decision or reaction reserved for the player and leave it open inside the fiction. The choice cards carry the next decision, so the story never recaps, lists options, prompts the player to act, or has everyone pause and turn to them.';
+export const NATURAL_STOP = 'Stop where the scene naturally lands, before the player\'s next decision. The choice cards ask for that decision, so the story itself never does.';
+
 function personLine(voice) {
     return voice?.narrationPerson === 'third'
         ? 'Narrate in the third person, grounded in what is present and observable.'
@@ -54,7 +60,7 @@ function personLine(voice) {
 
 function agencyLine(writeForPlayer, personaMode) {
     if (personaMode === 'full') {
-        return 'Write the player character as a co-protagonist: their speech MUST use @say pc (expression):, their actions and inner thought go in @narrate:; NEVER quote the player character speaking inside @narrate:, and never invent a roll, a success, a cost or a new attempt for them, commit them to the next choice, or contradict what they chose or spoke.';
+        return 'Write the player character as a co-protagonist: their speech MUST use @say pc (expression):, their actions and inner thought go in @narrate:; NEVER quote the player character speaking inside @narrate:, and never invent a roll, a success, a cost or a new attempt for them, decide their next consequential action, or contradict what they chose or spoke.';
     }
     return writeForPlayer
         ? 'Player character speech MUST use @say pc (expression): (brief lines, colour only); NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and never decide their actions, invent new attempts, or contradict what they chose or spoke.'
@@ -76,8 +82,10 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
             `- ${agencyLine(writeForPlayer, personaMode)}`,
             '- Start at the exact endpoint of the previous beat. Carry prior events forward through consequences rather than recapping.',
             '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Answer what just happened through natural spoken exchanges: unequal lengths, contractions, fragments, indirect answers, interruptions, brief silence, or action where it fits each speaker, keeping formal or quirky voices intact without forced slang, recap, or mechanical Q&A.',
+            '- Respond to the meaning and social effect of each line. Characters live inside their world and speak to each other and to the situation, never to an audience or a game. Avoid sitcom-style dialogue and dialogue beats.',
             '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising; brief in-character banter and sharp exchanges are welcome when they fit the voices and moment.',
-            '- End on a concrete handoff (an action, consequence, discovery, or live tension) just before the next player decision.',
+            `- ${TURN_END_LINE}`,
+            `- ${TURN_STOP_LINE}`,
         ].join('\n');
     }
 
@@ -98,12 +106,16 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
         '- Make dialogue carry real scene work: pursue goals, trade information, test boundaries, lie, negotiate, and shift trust. Give each speaker a distinct rhythm and diction, keeping formal voices formal and blunt voices blunt without forced slang or stock tics.',
         '- Let lines sound spoken rather than scripted: answer what just happened and what the speaker wants or knows. Mix unequal lengths, contractions, fragments, indirect replies, interruptions, brief pauses, or physical action where natural instead of mechanical Q&A, recap, exposition, or forced quips. Brief in-character banter works when it fits the speakers and moment.',
         '- Let dialogue carry its own meaning; add explanation only when it reveals something the spoken exchange does not establish.',
+        '- Respond to the meaning and social effect of each line, and carry promises, lies, insults, and disclosures forward. Process others\' words through a meaningful response or action rather than echoing them.',
+        '- Characters live inside their world: they speak to each other and to the situation, never to an audience, a reader, or a game. Avoid sitcom-style dialogue and dialogue beats.',
+        '- A turn may develop a single beat; quiet exchanges, straightforward cooperation, hesitation, and unresolved tension can all carry the scene. Give side characters their own interests and voices without making every bystander react.',
         '',
         '## Causality, narration and turn end',
         '- Resolve events through concrete cause and effect: event, uptake, appraisal, action, result. Track obstacles, light, weather, resources, access, and evidence.',
         '- Use concrete nouns, direct verbs, precise sensory details, and spatially clear paragraphs. Describe bodies and movement literally and consistently.',
         '- Treat the setting as active physical reality that constrains movement, privacy, safety, and timing. Default to grounded narration without editorial moral judgment.',
-        '- End at a meaningful handoff: an action, consequence, discovery, or unresolved tension, stopping cleanly before the player\'s next decision.',
+        `- ${TURN_END_LINE}`,
+        `- ${TURN_STOP_LINE}`,
     ].join('\n');
 }
 

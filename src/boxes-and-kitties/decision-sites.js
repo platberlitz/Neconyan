@@ -102,7 +102,7 @@ export const J3_QUESTIONS = Object.freeze({
         fails: 'yes',
         instructions: 'Judge only the NARRATION against the CHOSEN ACTION.',
         true: 'The narration makes a new decision for the player character beyond the chosen action.',
-        false: 'The narration shows only the chosen action and its result, and stops where the next decision is needed.',
+        false: 'The narration shows only the chosen action and its result, and leaves the next decision to the player.',
     },
     persona_action: {
         hard: true,

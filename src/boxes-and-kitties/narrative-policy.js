@@ -104,8 +104,8 @@ export function lengthPhrase(policy) {
 
 const FULL_PERSONA = [
     'Write the Persona as a co-protagonist. Give them sustained replies, initiative, banter, emotional reactions, movement and inner thought.',
-    'Use @say pc (expression): for their spoken lines and @narrate: for their actions and thoughts. Let other people answer. Present the next consequential choice to the player.',
-    'Their lines never invent a roll, a success, an attack result, a cost, an item changing hands, a party change or a move to a new place, never commit them to the next choice and never contradict the chosen action.',
+    'Use @say pc (expression): for their spoken lines and @narrate: for their actions and thoughts. Let other people answer. Leave the next consequential choice to the player and the choice cards.',
+    'Their lines never invent a roll, a success, an attack result, a cost, an item changing hands, a party change or a move to a new place, never decide their next consequential action and never contradict the chosen action.',
 ].join('\n');
 
 /** Extra task lines for a chosen length, a dialogue floor or a full-character Persona. */
@@ -116,7 +116,7 @@ export function policyInstruction(policy) {
     if (policy.minExchanges > 0) {
         lines.push(
             `Give the present characters at least ${policy.minExchanges} complete exchanges: an exchange is one spoken line and an answer from a different speaker, so write at least ${policy.minExchanges * 2} @say lines.`,
-            'Let the exchange move naturally: replies can answer directly, sidestep, misunderstand, push back, or land unevenly while still carrying the settled result through to the next choice.',
+            'Let the exchange move naturally: replies can answer directly, sidestep, misunderstand, push back, or land unevenly while still carrying the settled result. The last line can be a remark, a reaction or a silence; nobody needs to hand the moment back to the player.',
         );
     }
     if (policy.personaMode === 'full') lines.push(FULL_PERSONA);

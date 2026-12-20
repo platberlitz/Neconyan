@@ -36,7 +36,7 @@ export const SCENE_FOCUSES = Object.freeze([
         id: 'quiet',
         label: 'Quiet moments',
         hint: 'Give an ordinary job, meal or small kindness a little room.',
-        prose: 'Give an ordinary job, meal or small kindness a little room. Keep strange things in the background and show the next decision clearly.',
+        prose: 'Give an ordinary job, meal or small kindness a little room. Keep strange things in the background and the stakes easy to read.',
         choice: 'Offer a practical approach without postponing an active threat.',
     }),
     Object.freeze({

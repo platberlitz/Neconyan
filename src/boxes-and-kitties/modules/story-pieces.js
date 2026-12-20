@@ -63,7 +63,7 @@ function reactionTask(ctx, policy) {
 
 function continuationTask(ctx, policy) {
     const lines = [
-        'Write Part 2 of 2 (Continuation): carry the scene forward from Part 1, show how the people present react or how the room shifts, and stop at the moment the next decision is needed.',
+        'Write Part 2 of 2 (Continuation): carry the scene forward from Part 1, show how the people present react or how the room shifts, and stop where the scene naturally lands. The choice cards ask for the next decision, so the story itself never does.',
         size(policy, 'One or two short paragraphs, about 60 to 100 words.', 'Do not repeat Part 1 or contradict any settled fact in the RULING.'),
         priorPieceBlock(ctx.priorPiece),
         TURN_FORMAT,
@@ -83,7 +83,7 @@ function openingArrivalTask(ctx, policy) {
 
 function openingSceneTask(ctx, policy) {
     return [
-        'Write Part 2 of 2 (Scene hook): continue directly from Part 1, introduce the people present and the live tension, and end just before the first decision.',
+        'Write Part 2 of 2 (Scene hook): continue directly from Part 1, introduce the people present and the live tension, and stop where the scene naturally lands. The choice cards ask for the first decision, so the story itself never does.',
         size(policy, 'One or two short paragraphs, about 50 to 90 words.', 'Do not repeat Part 1.'),
         priorPieceBlock(ctx.priorPiece),
         TURN_FORMAT,

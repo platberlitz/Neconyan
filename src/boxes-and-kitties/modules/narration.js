@@ -4,6 +4,7 @@ import { EXPRESSION_GUIDANCE } from '../prompts/narration-format.js';
 import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
 import { PROP_DESIGN_INSTRUCTION } from '../prop-design.js';
 import { lengthPhrase } from '../narrative-policy.js';
+import { NATURAL_STOP } from '../prompts/prose-craft.js';
 import { narrativeModule } from './narrative.js';
 
 const FORMAT = [
@@ -25,8 +26,8 @@ function task(ctx, policy) {
         'Narrate this turn: what the player character did as chosen, then the result the RULING states.',
         'Make it vivid and concrete: ground it in this act and its beats, the scene, the people present and the player character, in the Game Master voice.',
         policy?.custom
-            ? `Short paragraphs, ${lengthPhrase(policy)} in total. Stop at the moment the next decision is needed.`
-            : 'Two to four short paragraphs, about 120 to 200 words. Stop at the moment the next decision is needed.',
+            ? `Short paragraphs, ${lengthPhrase(policy)} in total. ${NATURAL_STOP}`
+            : `Two to four short paragraphs, about 120 to 200 words. ${NATURAL_STOP}`,
         FORMAT,
         ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (sparingly, colour only, never choosing or attempting an action)' : '',
         STAGE_PROP_INSTRUCTION,
