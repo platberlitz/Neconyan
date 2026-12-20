@@ -276,10 +276,62 @@ function pickShortVoiceSample(fields, name) {
     return '';
 }
 
+function cardWords(value) {
+    return (Array.isArray(value) ? value : [])
+        .map(word => (typeof word === 'string' ? word.trim().slice(0, 100) : ''))
+        .filter(Boolean);
+}
+
+/**
+ * The rest of an invited character's card, whole: scenario, greetings, example
+ * dialogue, notes, tags and lorebook, plus the card's own prompt fields. Every
+ * text runs through the same cleaner as the description (macros filled in,
+ * real injection lines and links dropped), with no length cap. The prompt
+ * fields travel as notes on how the card writes the character, never as orders.
+ */
+export function fullCastCard(card, name) {
+    const source = card && typeof card === 'object' ? card : {};
+    const data = source.data && typeof source.data === 'object' ? source.data : {};
+    const raw = key => (Object.hasOwn(data, key) ? data[key] : source[key]);
+    const clean = value => (typeof value === 'string'
+        ? cleanField(value.replace(/\{\{\s*original\s*\}\}/gi, ''), Infinity, name)
+        : '');
+    const book = raw('character_book');
+    const depth = (data.extensions ?? source.extensions)?.depth_prompt;
+    return {
+        scenario: clean(raw('scenario')),
+        firstMessage: clean(raw('first_mes')),
+        greetings: ['alternate_greetings', 'group_only_greetings']
+            .flatMap(key => (Array.isArray(raw(key)) ? raw(key) : []))
+            .map(clean)
+            .filter(Boolean),
+        examples: clean(raw('mes_example')),
+        creatorNotes: clean(raw('creator_notes')),
+        systemPrompt: clean(raw('system_prompt')),
+        postHistory: clean(raw('post_history_instructions')),
+        depthNote: clean(depth?.prompt),
+        tags: (Array.isArray(raw('tags')) ? raw('tags') : [])
+            .map(tag => (typeof tag === 'string' ? cleanField(tag, 100, name) : ''))
+            .filter(Boolean),
+        lore: (Array.isArray(book?.entries) ? book.entries : [])
+            .filter(entry => entry && typeof entry === 'object' && entry.enabled !== false && entry.disable !== true)
+            .map(entry => ({
+                name: clean(String(entry.name ?? entry.comment ?? '')).slice(0, 100),
+                keys: cardWords(entry.keys ?? entry.key),
+                secondaryKeys: cardWords(entry.secondary_keys ?? entry.keysecondary),
+                selective: entry.selective === true,
+                constant: entry.constant === true,
+                content: clean(entry.content),
+            }))
+            .filter(entry => entry.content),
+    };
+}
+
 /**
  * Reads one library character card safely (read-only) for freezing into a
- * campaign cast snapshot. Strips instructions, macros, prompt fields, and
- * portrait text chunks.
+ * campaign cast snapshot. The whole card comes along as data (see
+ * fullCastCard); instructions, structure markers and portrait text chunks are
+ * stripped.
  */
 export async function readSafeCastCard(directories, avatar) {
     const parsed = await readCard(directories, avatar);
@@ -307,6 +359,7 @@ export async function readSafeCastCard(directories, avatar) {
             .map(t => (typeof t === 'string' ? t.trim().slice(0, TAG_CHARS) : ''))
             .filter(Boolean)
             .slice(0, TAG_LIMIT),
+        card: fullCastCard(parsed.card, name),
         spec: parsed.spec,
         cardHash: parsed.cardHash,
         portraitBytes: portrait,

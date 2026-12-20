@@ -242,7 +242,7 @@ export async function readCard(directories, avatar) {
     if (isReservedCard(card)) throw new StoreError(400, 'reserved_character', 'That character cannot run the table.');
     const fields = extractCardFields(card);
     if (!fields.name) throw new StoreError(400, 'bad_card', 'That character card has no name.');
-    return { fields, spec: cardSpec(card), cardHash: sha256Hex(bytes), bytes };
+    return { fields, card, spec: cardSpec(card), cardHash: sha256Hex(bytes), bytes };
 }
 
 // The avatar without its text chunks, so the card's prompt fields never travel with the image.

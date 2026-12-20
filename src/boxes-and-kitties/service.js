@@ -215,6 +215,7 @@ import {
     pageCampaignCast,
     readCampaignCast,
     updateCastSelection,
+    withWholeCards,
 } from './store/cast.js';
 import {
     UI_GROUPS,
@@ -1487,7 +1488,7 @@ function holdForRetry(root, id, loaded, world, game, notice) {
     return true;
 }
 
-function narrationInput(root, loaded, world) {
+async function narrationInput(root, loaded, world) {
     const accountSettings = readSettings(root).values ?? {};
     const lore = { spokenLinesWakeLore: accountSettings.spokenLinesWakeLore !== false };
     return {
@@ -1495,7 +1496,7 @@ function narrationInput(root, loaded, world) {
         world,
         state: loaded.state,
         persona: readPersona(loaded.dir),
-        cast: readCampaignCast(loaded.dir),
+        cast: await withWholeCards(readCampaignCast(loaded.dir), accountDirectories.get(root)),
         accountSettings,
         lore,
     };
@@ -1755,7 +1756,7 @@ async function executeJob(job) {
             let narrated;
             try {
                 narrated = await narrateJobEvents({
-                    loaded: narrationInput(root, loaded, world),
+                    loaded: await narrationInput(root, loaded, world),
                     events: prepared.events,
                     gm: gmVoiceWithWardrobe(root, loaded),
                     binding: narrator.binding,
@@ -1971,8 +1972,8 @@ async function executeOpening(job) {
             {
                 key: 'opening',
                 stepNamespace: `bk:${loaded.campaign.id}:opening`,
-                run: stepCtx => narrateJobEvents({
-                    loaded: narrationInput(root, loaded, world),
+                run: async stepCtx => narrateJobEvents({
+                    loaded: await narrationInput(root, loaded, world),
                     events: prepared.events,
                     gm: gmVoiceWithWardrobe(root, loaded),
                     binding: narrator.binding,
@@ -3480,7 +3481,7 @@ export async function retryBattleNarration(accountRoot, id, body = {}) {
         let runError = null;
         try {
             narrated = await narrateJobEvents({
-                loaded: narrationInput(root, prepared.loaded, prepared.world),
+                loaded: await narrationInput(root, prepared.loaded, prepared.world),
                 events: prepared.events,
                 gm: gmVoiceWithWardrobe(root, prepared.loaded),
                 binding: narrator.binding,

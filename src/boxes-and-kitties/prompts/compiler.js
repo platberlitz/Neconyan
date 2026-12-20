@@ -49,11 +49,11 @@ function overBudgetDetails(tokens, limits) {
  * evidence: the L4 slice; voice: L5; spoken: L2b.
  */
 export const LAYER_TABLE = Object.freeze({
-    narration: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'full' },
-    opening: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: false, story: 'full' },
-    epilogue: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'epilogue' },
-    'scene-plan': { rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, prose: false, bans: false, spoken: true, story: 'plan' },
-    choices: { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: 'choices' },
+    narration: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'full', guests: true },
+    opening: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: false, story: 'full', guests: true },
+    epilogue: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'epilogue', guests: true },
+    'scene-plan': { rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, prose: false, bans: false, spoken: true, story: 'plan', guests: true },
+    choices: { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: 'choices', guests: true },
     'scene-extract': { rules: 'struct', truth: 'ruling', world: 'narration', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     summary: { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     worldgen: { rules: 'struct', truth: null, world: 'full', player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null },
@@ -63,7 +63,7 @@ export const LAYER_TABLE = Object.freeze({
     'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'setup-field': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
-    'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle' },
+    'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
 });
 
@@ -460,7 +460,7 @@ export function compilePrompt(input) {
 
     const trimmed = [];
     let evidenceKept = [...allEvidence];
-    let guestsOn = Boolean(table.world === 'full' && guestSliceText);
+    let guestsOn = Boolean(table.guests && guestSliceText);
     let guestsKept = guestEntries ? guestEntries.length : 0;
     let recentDropped = 0;
     let storyDropped = 0;

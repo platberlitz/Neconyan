@@ -371,6 +371,7 @@ const choicesModule = Object.freeze({
             moduleId: 'choices',
             campaign: ctx.campaign,
             world: ctx.world,
+            guests: ctx.guests ?? null,
             history: ctx.history,
             persona: ctx.persona,
             ruling,
