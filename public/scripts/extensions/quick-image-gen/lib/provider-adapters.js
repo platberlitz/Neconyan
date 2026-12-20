@@ -1,6 +1,7 @@
 import { formatLocaleSlots } from '../../../localization-format.js';
 import { uiText } from '../../../ui-text.js';
 import { detectImageFormat } from './image-metadata.js';
+import { encodeNanobananaModelPath, normalizeNanobananaModel } from './nanobanana-settings.js';
 import { providerError } from './provider-error.js';
 import {
     MAX_IMAGE_BYTES,
@@ -240,16 +241,17 @@ export async function requestGptImageWithRouteRetry(endpoint, request, onRetry =
 }
 
 export function getNanobananaApiUrl(proxyUrl = '', model = 'gemini-3-pro-image', apiKey = '') {
+    const modelPath = encodeNanobananaModelPath(normalizeNanobananaModel(model));
     const trimmedProxy = String(proxyUrl || '').trim();
     if (!trimmedProxy) {
-        return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        return `https://generativelanguage.googleapis.com/v1beta/models/${modelPath}:generateContent`;
     }
     if (isOpenAIChatCompletionsEndpoint(trimmedProxy)) return trimmedProxy;
     if (getUrlPath(trimmedProxy).includes(':generateContent')) return removeUrlQueryParameter(trimmedProxy, 'key');
     const endpoint = editUrlPath(trimmedProxy, path => {
         const base = path.replace(/\/+$/, '');
         const versioned = /\/v1beta$/i.test(base) ? base : `${base}/v1beta`;
-        return `${versioned}/models/${model}:generateContent`;
+        return `${versioned}/models/${modelPath}:generateContent`;
     });
     // A key left in the proxy base's query string must not survive into the final endpoint.
     return removeUrlQueryParameter(endpoint, 'key');

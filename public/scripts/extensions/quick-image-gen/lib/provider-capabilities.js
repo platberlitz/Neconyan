@@ -1,6 +1,6 @@
 import { formatLocaleSlots } from "../../../localization-format.js";
 import { uiText } from "../../../ui-text.js";
-import { getPixaiModelFamily } from "./pixai.js";
+import { getPixaiModelFamily, supportsPixaiNegativePrompt } from "./pixai.js";
 
 const ALL_CONTROLS = Object.freeze({
     steps: true,
@@ -300,12 +300,22 @@ export function getProviderGenerationCapabilities(provider, settings = {}, custo
 // NanoGPT has no negative prompt field, and diffusion models read negative words added to the prompt as things to draw.
 const PROVIDERS_WITHOUT_NEGATIVE_PROMPT = new Set(["nanogpt"]);
 
-export function providerSupportsNegativePrompt(provider) {
-    return !PROVIDERS_WITHOUT_NEGATIVE_PROMPT.has(String(provider || ""));
+function getSettingsPixaiModel(settingsOrModel) {
+    if (typeof settingsOrModel === "string") return settingsOrModel;
+    return settingsOrModel?.pixaiModel;
 }
 
-export function getProviderNegativePrompt(provider, negative) {
-    return providerSupportsNegativePrompt(provider) ? negative : "";
+export function providerSupportsNegativePrompt(provider, settingsOrModel = null) {
+    const name = String(provider || "");
+    if (PROVIDERS_WITHOUT_NEGATIVE_PROMPT.has(name)) return false;
+    if (name === "pixai" && settingsOrModel != null) {
+        return supportsPixaiNegativePrompt(getSettingsPixaiModel(settingsOrModel));
+    }
+    return true;
+}
+
+export function getProviderNegativePrompt(provider, negative, settingsOrModel = null) {
+    return providerSupportsNegativePrompt(provider, settingsOrModel) ? negative : "";
 }
 
 export function getFalEffectiveSteps(model, steps) {

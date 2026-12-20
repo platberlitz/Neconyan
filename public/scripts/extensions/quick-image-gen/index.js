@@ -70,7 +70,9 @@ import {
 import { mergeSTStylePrompts, resolveSTStyleSettings } from "./lib/st-style.js";
 import { applyQuickImageStyle, QIG_STYLES as STYLES } from "./lib/styles.js";
 import { NBP_DIRECTOR_PROMPTS, normalizeNbpDirectorPreset, buildNbpDirectorInstruction,
-    getNanobananaAspectRatio, getNanobananaImageSize, NANOBANANA_MODEL_OPTIONS } from "./lib/nanobanana-settings.js";
+    getNanobananaAspectRatio, getNanobananaImageSize, NANOBANANA_MODEL_OPTIONS,
+    NANOBANANA_CUSTOM_MODEL_VALUE, NANOBANANA_DEFAULT_MODEL,
+    isValidNanobananaModel, normalizeNanobananaModel } from "./lib/nanobanana-settings.js";
 import { createDialogHost, DEFAULT_DIALOG_TITLE } from "./lib/st-dialogs.js";
 import { getConfigurationSaveDefaultName, resolveConfigurationSave } from "./lib/configuration-save.js";
 import { createNotifier } from "./lib/notifications.js";
@@ -483,18 +485,55 @@ const QIG_DEFAULT_COLLAPSED_SECTIONS = {
 };
 let qigKeyboardShortcutsBound = false;
 
+function isKnownNanobananaModel(value) {
+    const id = normalizeNanobananaModel(value);
+    return NANOBANANA_MODEL_OPTIONS.some(model => model.id === id);
+}
+
 function buildNanobananaModelOptions(selectedModel) {
-    const selected = String(selectedModel || "").trim();
-    const seen = new Set();
-    const options = NANOBANANA_MODEL_OPTIONS.map(model => {
-        seen.add(model.id);
-        return `<option value="${escapeHtml(model.id)}" ${selected === model.id ? "selected" : ""}>${escapeHtml(model.name)}</option>`;
-    });
-    if (selected && !seen.has(selected)) {
-        const label = formatLocaleSlots(translate('${0} (custom saved model)', 'scoped.qig.model_custom_saved'), selected);
-        options.push(`<option value="${escapeHtml(selected)}" data-i18n-ignore selected>${escapeHtml(label)}</option>`);
-    }
+    const selected = normalizeNanobananaModel(selectedModel);
+    const known = isKnownNanobananaModel(selected);
+    const options = NANOBANANA_MODEL_OPTIONS.map(model =>
+        `<option value="${escapeHtml(model.id)}" ${known && selected === model.id ? "selected" : ""}>${escapeHtml(model.name)}</option>`);
+    options.push(`<option value="${NANOBANANA_CUSTOM_MODEL_VALUE}" ${known ? "" : "selected"}>Custom model name</option>`);
     return options.join("");
+}
+
+function syncNanobananaModelControls(settings = getSettings(), { showCustom = null } = {}) {
+    const select = document.getElementById("qig-nanobanana-model");
+    const customWrap = document.getElementById("qig-nanobanana-custom-model-wrap");
+    const customInput = document.getElementById("qig-nanobanana-custom-model");
+    const raw = String(settings?.nanobananaModel ?? "").trim();
+    const known = isKnownNanobananaModel(raw);
+    const custom = showCustom ?? !known;
+    if (select) select.value = custom ? NANOBANANA_CUSTOM_MODEL_VALUE : normalizeNanobananaModel(raw);
+    if (customWrap) customWrap.hidden = !custom;
+    if (customInput && document.activeElement !== customInput) customInput.value = custom ? raw : "";
+}
+
+function setupNanobananaModelControls() {
+    const select = document.getElementById("qig-nanobanana-model");
+    if (select) select.onchange = (e) => {
+        if (settingsImportInProgress) return;
+        const settings = getSettings();
+        const custom = e.target.value === NANOBANANA_CUSTOM_MODEL_VALUE;
+        if (!custom) settings.nanobananaModel = e.target.value;
+        syncNanobananaModelControls(settings, { showCustom: custom });
+        if (custom) document.getElementById("qig-nanobanana-custom-model")?.focus();
+        saveSettingsDebounced();
+        updateQigStatusLine();
+        syncConfigurationIndicators();
+    };
+    const customInput = document.getElementById("qig-nanobanana-custom-model");
+    if (customInput) customInput.oninput = (e) => {
+        if (settingsImportInProgress) return;
+        const settings = getSettings();
+        settings.nanobananaModel = String(e.target.value || "").trim() || NANOBANANA_DEFAULT_MODEL;
+        syncNanobananaModelControls(settings, { showCustom: true });
+        saveSettingsDebounced();
+        updateQigStatusLine();
+        syncConfigurationIndicators();
+    };
 }
 
 function getCollapsedSections(settings = getSettings()) {
@@ -6836,7 +6875,7 @@ async function prepareQigFinalPrompt({
         if (signal?.aborted) throw getAbortError(signal);
         pipelineState = updatePromptPipelineState(pipelineState, {
             positive: dedupePromptTags(contextualApplied.prompt),
-            negative: dedupePromptTags(getProviderNegativePrompt(settings.provider, contextualApplied.negative)),
+            negative: dedupePromptTags(getProviderNegativePrompt(settings.provider, contextualApplied.negative, settings)),
             finalPromptEdited: false,
         });
 
@@ -6845,13 +6884,13 @@ async function prepareQigFinalPrompt({
                 pipelineState.positive,
                 pipelineState.negative,
                 signal,
-                { canGoBack: !!settings.useLLMPrompt, provider: settings.provider },
+                { canGoBack: !!settings.useLLMPrompt, provider: settings.provider, settings },
             );
             if (!reviewed) throw getAbortError(signal, "Prompt review cancelled");
             if (reviewed.action === "back" && settings.useLLMPrompt) continue;
             pipelineState = setAuthoritativeFinalPrompt(pipelineState, {
                 positive: reviewed.prompt,
-                negative: getProviderNegativePrompt(settings.provider, reviewed.negative),
+                negative: getProviderNegativePrompt(settings.provider, reviewed.negative, settings),
             });
         }
 
@@ -8513,14 +8552,18 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
         { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "OFF" },
     ];
 
+    const nanobananaModel = normalizeNanobananaModel(s.nanobananaModel);
+    if (!isValidNanobananaModel(nanobananaModel)) {
+        throw new Error(uiText("The saved Nanobanana model is invalid."));
+    }
     const apiKey = s.nanobananaProxyKey || s.nanobananaKey;
-    const url = getNanobananaApiUrl(s.nanobananaProxyUrl, s.nanobananaModel, apiKey);
+    const url = getNanobananaApiUrl(s.nanobananaProxyUrl, nanobananaModel, apiKey);
     if (s.nanobananaProxyUrl) assertSafeConfigurableEndpoint(url, "Nanobanana proxy URL");
     const isOpenAIProxy = isOpenAIChatCompletionsEndpoint(url);
     const headers = { "Content-Type": "application/json", ...getNanobananaAuthHeaders(url, apiKey) };
     const payload = buildNanobananaPayload({
         endpointUrl: url,
-        model: s.nanobananaModel,
+        model: nanobananaModel,
         parts,
         generationConfig,
         safetySettings,
@@ -12362,12 +12405,15 @@ function commitSuccessfulPrompt(run, {
 }
 
 // Regenerate uses the current provider, so a provider without a negative prompt locks the result editor's box.
-function syncNegativePromptSupport(textarea, provider = getSettings().provider) {
+function syncNegativePromptSupport(textarea, settingsOrProvider = getSettings()) {
     if (!textarea) return;
-    const supported = providerSupportsNegativePrompt(provider);
+    const provider = typeof settingsOrProvider === "string"
+        ? settingsOrProvider
+        : (settingsOrProvider?.provider || getSettings().provider);
+    const supported = providerSupportsNegativePrompt(provider, settingsOrProvider);
     textarea.disabled = !supported;
     if (supported) textarea.removeAttribute("title");
-    else textarea.title = getNegativePromptUnsupportedNote(provider);
+    else textarea.title = getNegativePromptUnsupportedNote(provider, settingsOrProvider);
 }
 
 function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
@@ -13349,20 +13395,20 @@ async function reviewSceneSummaryResult(result, signal) {
     });
 }
 
-function getNegativePromptUnsupportedNote(provider) {
+function getNegativePromptUnsupportedNote(provider, settingsOrModel = null) {
     const name = PROVIDERS[provider]?.name || t`This provider`;
     return t`${name} has no negative prompt, so QIG leaves it out. Describe what you want in the positive prompt instead.`;
 }
 
-async function reviewFinalImagePrompt(prompt, negative, signal, { canGoBack = false, provider = "" } = {}) {
-    const negativeSupported = providerSupportsNegativePrompt(provider);
+async function reviewFinalImagePrompt(prompt, negative, signal, { canGoBack = false, provider = "", settings = null } = {}) {
+    const negativeSupported = providerSupportsNegativePrompt(provider, settings);
     return await showPromptReviewStage({
         mode: "final",
         title: "Review Image Prompt",
         description: "This is the QIG-final prompt after styles, quality tags, Neconyan Style, and Contextual Filters. Wildcards and provider wrappers are applied later.",
         prompt,
         negative: negativeSupported ? negative : "",
-        negativeUnsupportedNote: negativeSupported ? "" : getNegativePromptUnsupportedNote(provider),
+        negativeUnsupportedNote: negativeSupported ? "" : getNegativePromptUnsupportedNote(provider, settings),
         canGoBack,
         signal,
     });
@@ -14173,7 +14219,7 @@ async function generateForProvider(prompt, negative, settings, signal, options =
     const runSignal = deadline?.signal || signal;
     let result;
     try {
-        result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative), settings, runSignal, { ...options, reserveOutput });
+        result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative, settings), settings, runSignal, { ...options, reserveOutput });
         let normalized;
         try {
             normalized = normalizeProviderResult(result, settings, {
@@ -14308,7 +14354,7 @@ async function executeExternalImageGeneration(prompt, negative, settings, contex
                 setGenerationSeedValue(settings, contextual.seedOverride);
             }
         }
-        finalNegative = getProviderNegativePrompt(settings.provider, finalNegative);
+        finalNegative = getProviderNegativePrompt(settings.provider, finalNegative, settings);
 
         const commitGuard = () => assertExternalGenerationRun(run);
         try {
@@ -14426,7 +14472,8 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
         || reproducibleSettings?.provider
         || sourceEntry?.provider
         || liveSettings.provider;
-    const regenerationNegative = getProviderNegativePrompt(provider, storedRegenerationNegative);
+    const regenerationNegative = getProviderNegativePrompt(provider, storedRegenerationNegative,
+        reproducibleSettings || liveSettings);
     const referenceLookup = sourceEntry
         ? regenerationReferenceStore.lookup(sourceEntry, { scopeId: getRegenerationReferenceScopeId(getContextMediaChatId(ctx)) })
         : { found: false, referencesRetained: false, references: null };
@@ -17939,13 +17986,13 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         nanogpt: [["qig-nanogpt-key", "nanogptKey"], ["qig-nanogpt-model", "nanogptModel"], ["qig-nanogpt-strength", "nanogptStrength"]],
         chutes: [["qig-chutes-key", "chutesKey"], ["qig-chutes-model", "chutesModel"]],
         civitai: [["qig-civitai-key", "civitaiKey"], ["qig-civitai-model", "civitaiModel"], ["qig-civitai-scheduler", "civitaiScheduler"], ["qig-civitai-loras", "civitaiLoras"]],
-        nanobanana: [["qig-nanobanana-key", "nanobananaKey"], ["qig-nanobanana-proxy-url", "nanobananaProxyUrl"], ["qig-nanobanana-proxy-key", "nanobananaProxyKey"], ["qig-nanobanana-model", "nanobananaModel"], ["qig-nanobanana-nbp-mode", "nanobananaNbpMode"], ["qig-nanobanana-nbp-preset", "nanobananaNbpPreset"], ["qig-nanobanana-nbp-negative", "nanobananaNbpUseNegative"], ["qig-nanobanana-nbp-custom-director", "nanobananaNbpCustomDirector"], ["qig-nanobanana-nbp-custom", "nanobananaNbpCustomPrompt"], ["qig-nanobanana-extra", "nanobananaExtraInstructions"]],
+        nanobanana: [["qig-nanobanana-key", "nanobananaKey"], ["qig-nanobanana-proxy-url", "nanobananaProxyUrl"], ["qig-nanobanana-proxy-key", "nanobananaProxyKey"], ["qig-nanobanana-nbp-mode", "nanobananaNbpMode"], ["qig-nanobanana-nbp-preset", "nanobananaNbpPreset"], ["qig-nanobanana-nbp-negative", "nanobananaNbpUseNegative"], ["qig-nanobanana-nbp-custom-director", "nanobananaNbpCustomDirector"], ["qig-nanobanana-nbp-custom", "nanobananaNbpCustomPrompt"], ["qig-nanobanana-extra", "nanobananaExtraInstructions"]],
         stability: [["qig-stability-key", "stabilityKey"]],
         replicate: [["qig-replicate-key", "replicateKey"], ["qig-replicate-model", "replicateModel"]],
         fal: [["qig-fal-key", "falKey"], ["qig-fal-model", "falModel"]],
         together: [["qig-together-key", "togetherKey"], ["qig-together-model", "togetherModel"]],
         zai: [["qig-zai-key", "zaiKey"], ["qig-zai-model", "zaiModel"], ["qig-zai-quality", "zaiQuality"]],
-        pixai: [["qig-pixai-key", "pixaiKey"], ["qig-pixai-mode", "pixaiMode"], ["qig-pixai-prompt-helper", "pixaiPromptHelper"], ["qig-pixai-loras", "pixaiLoras"]],
+        pixai: [["qig-pixai-key", "pixaiKey"], ["qig-pixai-mode", "pixaiMode"], ["qig-pixai-prompt-helper", "pixaiPromptHelper"]],
         local: [
             ["qig-local-url", "localUrl"],
             ["qig-local-type", "localType"],
@@ -18101,6 +18148,8 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         updateProxyCompatibilityUI();
     }
     if (provider === "nanobanana") {
+        syncNanobananaModelControls(s);
+        setupNanobananaModelControls();
         renderNanobananaRefImages();
         syncNanobananaNbpVisibility(s);
     }
@@ -18118,7 +18167,11 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         renderCustomApiRefImages();
         updateCustomApiUI();
     }
-    if (provider === "pixai") syncPixaiModelControls(s);
+    if (provider === "pixai") {
+        syncPixaiModelControls(s);
+        renderPixaiLoraRows(s);
+        setupPixaiLoraRows();
+    }
     syncGenerationSettingsControls(s);
     if (updateProviderVisibility) updateProviderUI();
 }
@@ -18390,12 +18443,12 @@ function updateGenerationCapabilitiesUI(settings = getSettings()) {
                 : "Reference URLs and files are checked when generation starts.";
         }
     }
-    const negativeSupported = providerSupportsNegativePrompt(settings.provider);
+    const negativeSupported = providerSupportsNegativePrompt(settings.provider, settings);
     const negativeField = document.getElementById("qig-negative");
     // Disable rather than clear, so the saved negative comes back with a provider that uses it.
     if (negativeField) negativeField.disabled = !negativeSupported;
     const negativeHint = document.getElementById("qig-negative-hint");
-    if (negativeHint) negativeHint.textContent = negativeSupported ? NEGATIVE_PROMPT_HINT : getNegativePromptUnsupportedNote(settings.provider);
+    if (negativeHint) negativeHint.textContent = negativeSupported ? NEGATIVE_PROMPT_HINT : getNegativePromptUnsupportedNote(settings.provider, settings);
     const seqSeeds = document.getElementById("qig-seq-seeds-wrap");
     if (seqSeeds) seqSeeds.style.display = !capabilities.sequentialSeeds
         ? "none"
@@ -18799,7 +18852,7 @@ function pixaiModeOptions(model, mode) {
 }
 
 // The Model picker names the recommended models; a custom version ID gets its own field.
-// Mode applies to Tsubaki models only, so it is hidden for anything else.
+// Mode applies only to models that offer modes, so it is hidden for anything else.
 function syncPixaiModelControls(settings = getSettings(), { showCustom = null } = {}) {
     const select = document.getElementById("qig-pixai-model");
     const customWrap = document.getElementById("qig-pixai-custom-model-wrap");
@@ -18810,9 +18863,115 @@ function syncPixaiModelControls(settings = getSettings(), { showCustom = null } 
     if (select) select.value = custom ? PIXAI_CUSTOM_MODEL_VALUE : (model || PIXAI_DEFAULT_MODEL);
     if (customWrap) customWrap.hidden = !custom;
     if (customInput && document.activeElement !== customInput) customInput.value = custom ? model : "";
-    if (modeWrap) modeWrap.hidden = getPixaiModelFamily(model) !== "tsubaki";
+    if (modeWrap) modeWrap.hidden = getPixaiModes(model).length === 0;
     const modeSelect = document.getElementById("qig-pixai-mode");
     if (modeSelect) modeSelect.innerHTML = pixaiModeOptions(model, settings?.pixaiMode);
+}
+
+const PIXAI_LORA_ROW_PATTERN = /^(https:\/\/(?:www\.)?pixai\.art\/model\/\d+\/\d+\/?|\d+)(?:\s*:\s*(.*))?$/i;
+
+function pixaiLoraRowsFromSetting(value) {
+    const text = String(value ?? "").trim();
+    if (!text) return [];
+    return text.split(',').map(part => {
+        const raw = part.trim();
+        const match = PIXAI_LORA_ROW_PATTERN.exec(raw);
+        return match
+            ? { version: match[1], weight: match[2] === undefined ? '1' : match[2].trim() }
+            : { version: raw, weight: '1' };
+    });
+}
+
+function createPixaiLoraRowElement(row) {
+    const rowEl = document.createElement("div");
+    rowEl.className = "qig-lora-row";
+    const versionInput = document.createElement("input");
+    versionInput.type = "text";
+    versionInput.dataset.loraField = "version";
+    versionInput.value = row.version ?? "";
+    versionInput.placeholder = "Version link or ID";
+    versionInput.autocomplete = "off";
+    versionInput.setAttribute("autocapitalize", "none");
+    versionInput.spellcheck = false;
+    versionInput.setAttribute("aria-label", "LoRA version link or ID");
+    const weightInput = document.createElement("input");
+    weightInput.type = "text";
+    weightInput.inputMode = "decimal";
+    weightInput.dataset.loraField = "weight";
+    weightInput.value = row.weight ?? "1";
+    weightInput.placeholder = "1";
+    weightInput.autocomplete = "off";
+    weightInput.setAttribute("aria-label", "LoRA weight");
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "menu_button qig-lora-delete";
+    removeButton.dataset.loraDelete = "true";
+    removeButton.title = "Remove LoRA";
+    removeButton.setAttribute("aria-label", "Remove LoRA");
+    removeButton.innerHTML = '<span class="fa-solid fa-trash-can" aria-hidden="true"></span>';
+    rowEl.append(versionInput, weightInput, removeButton);
+    return rowEl;
+}
+
+function serializePixaiLoraRows(container) {
+    if (!container) return "";
+    return [...container.querySelectorAll(".qig-lora-row")].map(row => {
+        const version = row.querySelector('[data-lora-field="version"]')?.value.trim() || "";
+        const weight = row.querySelector('[data-lora-field="weight"]')?.value.trim() || "";
+        if (!version) return "";
+        if (!weight || Number(weight) === 1) return version;
+        return `${version}:${weight}`;
+    }).filter(Boolean).join(", ");
+}
+
+function syncPixaiLoraAddButton(container) {
+    const addButton = document.getElementById("qig-pixai-lora-add");
+    if (addButton) addButton.disabled = (container?.querySelectorAll(".qig-lora-row").length || 0) >= 15;
+}
+
+function savePixaiLoraRows(container) {
+    const settings = getSettings();
+    const serialized = serializePixaiLoraRows(container);
+    container.dataset.loraSource = serialized;
+    syncPixaiLoraAddButton(container);
+    if (settings.pixaiLoras === serialized) return;
+    settings.pixaiLoras = serialized;
+    saveSettingsDebounced();
+    updateQigStatusLine();
+    syncConfigurationIndicators();
+}
+
+function renderPixaiLoraRows(settings = getSettings(), { force = false } = {}) {
+    const container = document.getElementById("qig-pixai-loras");
+    if (!container) return;
+    const source = String(settings?.pixaiLoras ?? "");
+    if (!force && container.dataset.loraSource === source) return;
+    container.dataset.loraSource = source;
+    container.replaceChildren(...pixaiLoraRowsFromSetting(source).map(createPixaiLoraRowElement));
+    syncPixaiLoraAddButton(container);
+}
+
+function setupPixaiLoraRows() {
+    const container = document.getElementById("qig-pixai-loras");
+    const addButton = document.getElementById("qig-pixai-lora-add");
+    if (addButton) addButton.onclick = () => {
+        if (!container || container.querySelectorAll(".qig-lora-row").length >= 15) return;
+        const row = createPixaiLoraRowElement({ version: "", weight: "1" });
+        container.appendChild(row);
+        syncPixaiLoraAddButton(container);
+        row.querySelector('[data-lora-field="version"]')?.focus();
+    };
+    if (!container) return;
+    container.oninput = (event) => {
+        if (!event.target.closest?.('[data-lora-field]')) return;
+        savePixaiLoraRows(container);
+    };
+    container.onclick = (event) => {
+        const removeButton = event.target.closest?.('[data-lora-delete]');
+        if (!removeButton) return;
+        removeButton.closest(".qig-lora-row")?.remove();
+        savePixaiLoraRows(container);
+    };
 }
 
 function buildOptions(items, selectedValue, labelFn) {
@@ -19126,6 +19285,11 @@ function createUI() {
                             <select id="qig-nanobanana-model">
                                 ${buildNanobananaModelOptions(s.nanobananaModel)}
                             </select>
+                            <div id="qig-nanobanana-custom-model-wrap" ${isKnownNanobananaModel(s.nanobananaModel) ? "hidden" : ""}>
+                                <label for="qig-nanobanana-custom-model">Custom model name</label>
+                                <input id="qig-nanobanana-custom-model" type="text" value="${isKnownNanobananaModel(s.nanobananaModel) ? "" : esc(s.nanobananaModel)}" placeholder="gemini-3-pro-image" autocomplete="off" autocapitalize="none" spellcheck="false">
+                                <small>Use the model name your reverse proxy expects. Leave blank for Nano Banana Pro.</small>
+                            </div>
                             <small>Nano Banana 3 is the newest model and needs a paid Gemini API key. Pro suits the built-in director, and Flash is better for quick drafts.</small>
                         </div>
                     </div>
@@ -19233,14 +19397,22 @@ function createUI() {
                         <input id="qig-pixai-custom-model" type="text" inputmode="numeric" autocomplete="off" value="${isKnownPixaiModel(s.pixaiModel) ? "" : esc(s.pixaiModel)}" placeholder="Leave blank for Tsubaki.3">
                         <small>The last number in the model version's address on pixai.art. Mode and sampling are only sent for the listed models.</small>
                     </div>
-                    <div id="qig-pixai-mode-wrap" ${getPixaiModelFamily(s.pixaiModel) === "tsubaki" ? "" : "hidden"}>
+                    <div id="qig-pixai-mode-wrap" ${getPixaiModes(s.pixaiModel).length ? "" : "hidden"}>
                         <label for="qig-pixai-mode">Mode</label>
                         <select id="qig-pixai-mode">${pixaiModeOptions(s.pixaiModel, s.pixaiMode)}</select>
                         <small>Tsubaki models only. Some modes need a higher PixAI plan.</small>
                     </div>
-                    <label for="qig-pixai-loras">PixAI LoRAs</label>
-                    <input id="qig-pixai-loras" type="text" value="${esc(s.pixaiLoras)}" placeholder="1234567890123456789:0.8" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="qig-pixai-loras-hint">
-                    <small id="qig-pixai-loras-hint">Paste LoRA version links or IDs, separated by commas. Add :0.8 for a weight of 0.8 (default 1). Choose LoRAs for the same base model, or leave blank.</small>
+                    <div class="qig-lora-field">
+                        <label id="qig-pixai-loras-label">PixAI LoRAs</label>
+                        <div class="qig-lora-head" aria-hidden="true">
+                            <span>Version link or ID</span>
+                            <span>Weight</span>
+                            <span></span>
+                        </div>
+                        <div id="qig-pixai-loras" class="qig-lora-list" role="group" aria-labelledby="qig-pixai-loras-label"></div>
+                        <button id="qig-pixai-lora-add" class="menu_button qig-lora-add" type="button">Add LoRA</button>
+                        <small id="qig-pixai-loras-hint">Add one row per LoRA. Weights run from 0 to 1 and default to 1. Choose LoRAs for the same base model, or leave blank.</small>
+                    </div>
                     <label for="qig-pixai-prompt-helper">Prompt helper</label>
                     <select id="qig-pixai-prompt-helper">
                         <option value="disable" ${s.pixaiPromptHelper === "disable" ? "selected" : ""}>Off (send my prompt as written)</option>
@@ -20380,7 +20552,6 @@ function createUI() {
     bind("qig-nanobanana-key", "nanobananaKey");
     bind("qig-nanobanana-proxy-url", "nanobananaProxyUrl");
     bind("qig-nanobanana-proxy-key", "nanobananaProxyKey");
-    bind("qig-nanobanana-model", "nanobananaModel");
     document.getElementById("qig-nanobanana-nbp-mode").onchange = (e) => {
         const enabled = e.target.checked;
         getSettings().nanobananaNbpMode = enabled;
@@ -20415,7 +20586,6 @@ function createUI() {
     bind("qig-pixai-key", "pixaiKey");
     bind("qig-pixai-mode", "pixaiMode");
     bind("qig-pixai-prompt-helper", "pixaiPromptHelper");
-    bind("qig-pixai-loras", "pixaiLoras");
     const pixaiModelSelect = document.getElementById("qig-pixai-model");
     if (pixaiModelSelect) pixaiModelSelect.onchange = (e) => {
         if (settingsImportInProgress) return;
@@ -21422,6 +21592,11 @@ function createUI() {
     bindGenerationSetting("qig-cfg", "cfgScale", "proxyCfg", true);
     bindGenerationSetting("qig-sampler", "sampler", "proxySampler");
     bindGenerationSetting("qig-seed", "seed", "proxySeed", true);
+
+    syncNanobananaModelControls(getSettings());
+    setupNanobananaModelControls();
+    renderPixaiLoraRows(getSettings(), { force: true });
+    setupPixaiLoraRows();
 
     updateProviderUI();
     updatePromptSourceUI(s);

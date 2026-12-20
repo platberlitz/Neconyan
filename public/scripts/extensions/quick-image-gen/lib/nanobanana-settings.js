@@ -1,6 +1,8 @@
 // Shared browser and server settings for the configured Gemini image provider.
 // Google documents up to 14 reference images per request for its Gemini image models.
 export const NANOBANANA_MAX_REFERENCE_IMAGES = 14;
+export const NANOBANANA_DEFAULT_MODEL = 'gemini-3-pro-image';
+export const NANOBANANA_CUSTOM_MODEL_VALUE = 'custom';
 
 export const NBP_DIRECTOR_PROMPTS = {
     house: {
@@ -54,6 +56,22 @@ export const NANOBANANA_MODEL_OPTIONS = Object.freeze([
     Object.freeze({ id: 'gemini-2.5-flash-image', name: 'Nano Banana (Gemini 2.5 Flash Image)' }),
     Object.freeze({ id: 'gemini-2.0-flash-exp', name: 'Gemini 2.0 Flash Exp' }),
 ]);
+
+/** Trim a saved model name, falling back to the existing default when blank. */
+export function normalizeNanobananaModel(value) {
+    return String(value ?? '').trim() || NANOBANANA_DEFAULT_MODEL;
+}
+
+/** Reverse proxy aliases may contain slashes; whitespace, query and fragment characters are not model names. */
+export function isValidNanobananaModel(value) {
+    const model = String(value ?? '').trim();
+    return !!model && model.length <= 256 && !/[?#\s\\]/.test(model);
+}
+
+/** Encode each model path segment while keeping aliases such as provider/model readable. */
+export function encodeNanobananaModelPath(model) {
+    return normalizeNanobananaModel(model).split('/').map(encodeURIComponent).join('/');
+}
 
 export function normalizeNbpDirectorPreset(value) {
     return Object.hasOwn(NBP_DIRECTOR_PROMPTS, value) ? value : 'house';
