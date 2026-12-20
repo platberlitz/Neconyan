@@ -117,9 +117,10 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,261 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,263 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1261 * KIB);
+        // Raised 1,261 -> 1,263 KiB (1,293,169 B measured) for global Workshop Prompt & Share persistence in workshop-person.js.
+        expect(total).toBeLessThanOrEqual(1263 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -249,8 +250,8 @@ describe('Boxes & Kitties budgets', () => {
         const entryPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour.js');
         const runnerPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour-runner.js');
         const cssPath = path.join(repoRoot, 'public', 'css', 'neconyan-bk-tour.css');
-        // Raised entry 13 -> 16 KiB (15,950 B measured) for BK20 scoped menu observer + keyboard open and BK24 stylesheet ready/retry/error handling.
-        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(16 * KIB);
+        // Raised entry 13 -> 16.5 KiB (16,506 B measured) for BK20 scoped menu observer + keyboard open and BK24 empty-sheet/inline-error/retry handling.
+        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(16.5 * KIB);
         expect(fs.statSync(runnerPath).size).toBeLessThanOrEqual(24 * KIB);
         expect(fs.statSync(cssPath).size).toBeLessThanOrEqual(10 * KIB);
 

@@ -186,6 +186,8 @@ const settingsPatch = closed({
     decisionFallbacks: { check: value => validateDecisionFallbacks(value).ok, code: 'bad_decision_fallbacks' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
+    workshopPromptMode: { check: value => bk.WORKSHOP_PROMPT_MODES.includes(value), code: 'bad_workshop_prompt_mode' },
+    workshopShareAppearance: { check: value => typeof value === 'boolean', code: 'bad_workshop_share_appearance' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },

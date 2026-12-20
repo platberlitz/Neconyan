@@ -1,5 +1,6 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../../popup.js';
+import { putSettingsPatch, settingsFailure } from '../components/settings-patch.js';
 import { button, clear, append, h, icon, sectionTitle } from '../ui.js';
 import { avatar, errText, exportArt, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, refit, sourceOf } from './asset-studio.js';
 
@@ -128,6 +129,52 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const mode = h('select', { class: 'bk-as-select bk-ws-prompt-mode', 'aria-label': 'Prompt' },
         [['direct', 'Direct'], ['auto', 'Automatic draft'], ['review', 'Review draft']].map(([value, text]) => h('option', { value, text, disabled: value !== 'direct' && !draftBy })));
     const share = h('input', { type: 'checkbox', class: 'bk-ws-draft-context' });
+    let savedPrefs = null;
+    let prefRev = { workshopPromptMode: 'direct', workshopShareAppearance: false };
+    let dirtyMode = false;
+    let dirtyShare = false;
+    let seqMode = 0;
+    let seqShare = 0;
+    let prefChain = Promise.resolve();
+    const applyPrefs = snap => {
+        if (!snap?.values) return;
+        savedPrefs = snap;
+        const m = ['direct', 'auto', 'review'].includes(snap.values.workshopPromptMode) ? snap.values.workshopPromptMode : 'direct';
+        const sh = snap.values.workshopShareAppearance === true;
+        prefRev = { workshopPromptMode: m, workshopShareAppearance: sh };
+        if (!dirtyMode) mode.value = draftBy ? m : 'direct';
+        if (!dirtyShare) share.checked = sh;
+    };
+    const loadPrefs = () => (typeof api?.settings === 'function' ? api.settings().then(snap => { applyPrefs(snap); return snap; }).catch(() => null) : Promise.resolve(null));
+    const savePref = patch => {
+        if (typeof api?.putSettings !== 'function') return;
+        const mSeq = patch.workshopPromptMode !== undefined ? ++seqMode : null;
+        const sSeq = patch.workshopShareAppearance !== undefined ? ++seqShare : null;
+        prefChain = prefChain.then(async () => {
+            if (!savedPrefs) await loadPrefs();
+            try {
+                const updated = await putSettingsPatch(api, savedPrefs || { revision: 0, values: prefRev }, patch);
+                if (updated?.values) {
+                    savedPrefs = updated;
+                    if (mSeq !== null) { prefRev.workshopPromptMode = updated.values.workshopPromptMode; if (mSeq === seqMode) dirtyMode = false; }
+                    if (sSeq !== null) { prefRev.workshopShareAppearance = updated.values.workshopShareAppearance === true; if (sSeq === seqShare) dirtyShare = false; }
+                }
+            } catch (error) {
+                const latestM = mSeq !== null && mSeq === seqMode;
+                const latestS = sSeq !== null && sSeq === seqShare;
+                if (latestM) dirtyMode = false;
+                if (latestS) dirtyShare = false;
+                settingsFailure(error, snap => applyPrefs(snap), say);
+                if (error?.code !== 'settings_conflict') {
+                    if (latestM) mode.value = draftBy ? prefRev.workshopPromptMode : 'direct';
+                    if (latestS) share.checked = prefRev.workshopShareAppearance;
+                }
+            }
+        });
+    };
+    mode.addEventListener('change', () => { dirtyMode = true; savePref({ workshopPromptMode: mode.value }); });
+    share.addEventListener('change', () => { dirtyShare = true; savePref({ workshopShareAppearance: share.checked }); });
+    void loadPrefs();
     const generate = list => run(mode.value === 'direct' ? 'Queuing sprites...' : 'Drafting prompts...', async () => {
         const base = body({ expressions: list, details: details.value.trim() });
         const send = extra => api.workshopDo('generate', { ...base, ...extra });
@@ -375,9 +422,9 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     queuePanel(),
                     canEdit ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Extra art cues (optional)' }), details]) : null,
                     qigOk ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Prompt' }), mode,
-                        h('span', { class: 'bk-ws-quiet', text: draftBy ? `Drafts use ${draftBy}, one Text AI request per batch.` : 'To draft prompts, turn on Use separate AI for image prompts and choose a Connection Profile in Quick Image Gen.' })]) : null,
+                        h('span', { class: 'bk-ws-quiet', text: draftBy ? `All sprites · Drafts use ${draftBy}, one Text AI request per batch.` : 'All sprites · Turn on Use separate AI for image prompts in Quick Image Gen to draft.' })]) : null,
                     qigOk && draftBy ? h('label', { class: 'bk-as-check' }, [share, h('span', { text: 'Share appearance notes' })]) : null,
-                    qigOk && draftBy ? h('p', { class: 'bk-ws-quiet', text: `Ticked, ${draftBy} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.` }) : null,
+                    qigOk && draftBy ? h('p', { class: 'bk-ws-quiet', text: `All sprites · Ticked, ${draftBy} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.` }) : null,
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),
                     qigOk && !roster.qig.edit ? h('p', { class: 'bk-ws-quiet', text: 'This provider cannot use a reference picture, so each face is drawn from the description alone.' }) : null,
                     libraryRow.childElementCount ? libraryRow : null,

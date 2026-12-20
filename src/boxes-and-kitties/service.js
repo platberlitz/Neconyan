@@ -5612,6 +5612,8 @@ export function rules() {
     };
 }
 
+const WORKSHOP_PROMPT_MODES = Object.freeze(['direct', 'auto', 'review']);
+
 export const SETTINGS_DEFAULTS = Object.freeze({
     defaultTier: 'alley-cat',
     defaultLength: 'standard',
@@ -5634,6 +5636,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     decisionFallbacks: Object.freeze([]),
     customPrompt: '',
     artInstructions: '',
+    workshopPromptMode: 'direct',
+    workshopShareAppearance: false,
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
     toneInstructionDefaults: Object.freeze({}),
@@ -5644,7 +5648,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     storyCalls: DEFAULT_STORY_CALLS,
     audio: AUDIO_SETTINGS_DEFAULTS,
 });
-export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES };
+export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES, WORKSHOP_PROMPT_MODES };
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
@@ -5666,6 +5670,8 @@ function settingsView(settings) {
             decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks, values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
+            workshopPromptMode: WORKSHOP_PROMPT_MODES.includes(values.workshopPromptMode) ? values.workshopPromptMode : 'direct',
+            workshopShareAppearance: values.workshopShareAppearance === true,
             writeForPlayer: personaModeOf(values) !== 'off',
             personaMode: personaModeOf(values),
             prose: normaliseProseSettings(values.prose),
@@ -5794,6 +5800,14 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.artInstructions !== undefined) {
         patch.artInstructions = normaliseCustomPrompt(patch.artInstructions, ART_INSTRUCTIONS_MAX_CHARS);
+    }
+    if (patch.workshopPromptMode !== undefined) {
+        if (!WORKSHOP_PROMPT_MODES.includes(patch.workshopPromptMode)) {
+            throw new StoreError(400, 'bad_workshop_prompt_mode', 'That sprite prompt mode is not valid.');
+        }
+    }
+    if (patch.workshopShareAppearance !== undefined) {
+        patch.workshopShareAppearance = patch.workshopShareAppearance === true;
     }
     if (patch.personaMode !== undefined || patch.writeForPlayer !== undefined) {
         patch.personaMode = personaModeOf(patch.personaMode !== undefined ? patch : { writeForPlayer: patch.writeForPlayer });

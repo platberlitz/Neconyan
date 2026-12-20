@@ -57,12 +57,12 @@ for (const device of ['phone', 'desktop']) {
         await expect(person).toBeVisible();
         const mode = person.locator('.bk-ws-prompt-mode');
         await expect(mode).toHaveValue('direct');
-        await expect(person).toContainText(`Drafts use ${DRAFTER}, one Text AI request per batch.`);
+        await expect(person).toContainText(`All sprites · Drafts use ${DRAFTER}, one Text AI request per batch.`);
         await person.locator('.bk-ws-details').fill('completely sfw');
         const share = person.locator('.bk-ws-draft-context');
         await expect(share).not.toBeChecked();
         await expect(person).toContainText('Share appearance notes');
-        await expect(person).toContainText(`Ticked, ${DRAFTER} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.`);
+        await expect(person).toContainText(`All sprites · Ticked, ${DRAFTER} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.`);
         await mode.scrollIntoViewIfNeeded();
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-workshop-prompt-mode`);
@@ -172,6 +172,42 @@ for (const device of ['phone', 'desktop']) {
         await press(page, generateFace, phone);
         await expect.poll(() => calls.generate.length).toBe(4);
         expect(calls.generate[3].prompts).toBeUndefined();
+        expect(calls.preview).toHaveLength(previews);
+
+        // Account-wide persistence: change once on Beau, see it on Bella and after reload, without leaking cues.
+        await mode.selectOption('review');
+        await share.check();
+        await expect.poll(() => page.evaluate(async () => {
+            const res = await fetch('/api/boxes-and-kitties/settings');
+            const data = await res.json();
+            return { m: data.values?.workshopPromptMode, s: data.values?.workshopShareAppearance };
+        })).toEqual({ m: 'review', s: true });
+        await screenshot(page, info, phone ? 'phone-workshop-global-prefs' : 'desktop-workshop-global-prefs');
+        await press(page, person.locator('.bk-ws-back'), phone);
+        await expect(workshop).toBeVisible();
+        await press(page, workshop.locator('.bk-ws-row', { hasText: 'Bella' }).first(), phone);
+        await expect(person.locator('.bk-ws-prompt-mode')).toHaveValue('review');
+        await expect(person.locator('.bk-ws-draft-context')).toBeChecked();
+        await expect(person.locator('.bk-ws-details')).toHaveValue('');
+        await page.reload();
+        await expect(page.locator('body.neconyan-rail-ready')).toBeVisible({ timeout: 30000 });
+        await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+        await openMode(page);
+        const openWorkshopAgain = page.locator(`${ROOT} .bk-workshop-open`);
+        await expect(openWorkshopAgain).toBeVisible({ timeout: 30000 });
+        await press(page, openWorkshopAgain, phone);
+        await expect(workshop).toBeVisible({ timeout: 30000 });
+        await press(page, workshop.locator('.bk-ws-row', { hasText: 'Bella' }).first(), phone);
+        await expect(person.locator('.bk-ws-prompt-mode')).toHaveValue('review');
+        await expect(person.locator('.bk-ws-draft-context')).toBeChecked();
+        // Reset back to safe defaults for the next run.
+        await person.locator('.bk-ws-prompt-mode').selectOption('direct');
+        await person.locator('.bk-ws-draft-context').uncheck();
+        await expect.poll(() => page.evaluate(async () => {
+            const res = await fetch('/api/boxes-and-kitties/settings');
+            const data = await res.json();
+            return { m: data.values?.workshopPromptMode, s: data.values?.workshopShareAppearance };
+        })).toEqual({ m: 'direct', s: false });
         expect(calls.preview).toHaveLength(previews);
         expect(errors).toEqual([]);
     });
