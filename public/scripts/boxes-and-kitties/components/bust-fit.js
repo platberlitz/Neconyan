@@ -20,11 +20,13 @@ function scanBounds(img) {
         mid.getContext('2d')?.drawImage(img, 0, 0, mid.width, mid.height);
         ctx.drawImage(mid, 0, 0, w, h);
         const d = ctx.getImageData(0, 0, w, h).data;
-        let x0 = w, y0 = h, x1 = -1, y1 = -1, tr = 0;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1, tr = 0, lo = 0;
+        const ly = Math.floor(h * 0.9);
         const rows = Array(h).fill(null);
         for (let i = 3, p = 0; i < d.length; i += 4, p += 1) {
             if (d[i] <= 20) { tr += 1; continue; }
             const x = p % w, y = (p - x) / w;
+            if (y === ly) lo += 1;
             const row = rows[y] ||= [x / w, (x + 1) / w];
             row[1] = (x + 1) / w;
             if (x < x0) x0 = x;
@@ -41,7 +43,7 @@ function scanBounds(img) {
                 if (a > 20) { sx += x * a; sw += a; }
             }
         }
-        return { bounds: { minX: x0 / w, minY: y0 / h, maxX: (x1 + 1) / w, maxY: (y1 + 1) / h, upperX: sw > 0 ? (sx / sw) / w : (x0 + x1 + 1) / (2 * w) }, rows, failed: false };
+        return { bounds: { minX: x0 / w, minY: y0 / h, maxX: (x1 + 1) / w, maxY: (y1 + 1) / h, upperX: sw > 0 ? (sx / sw) / w : (x0 + x1 + 1) / (2 * w) }, rows, lowerFill: lo / w, failed: false };
     } catch {
         return { bounds: null, failed: true };
     }
@@ -51,7 +53,7 @@ export function readImageBounds(img, url) {
     let info = url ? CACHE.get(url) : null;
     if (info) return info;
     const scan = scanBounds(img);
-    info = { nw: img.naturalWidth, nh: img.naturalHeight, bounds: scan.bounds, rows: scan.rows, failed: scan.failed };
+    info = { nw: img.naturalWidth, nh: img.naturalHeight, bounds: scan.bounds, rows: scan.rows, lowerFill: scan.lowerFill, failed: scan.failed };
     if (url && info.nw) {
         if (CACHE.size >= 128) CACHE.delete(CACHE.keys().next().value);
         CACHE.set(url, info);

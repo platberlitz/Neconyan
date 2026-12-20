@@ -1,6 +1,6 @@
 // Downloadable Art Packs for Boxes & Kitties (platberlitz/neconyan-bk-art).
 //
-// Manifest v1.1.0 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
+// Manifest v1.3.0 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
 // Downloaded chapters live in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/<version>/<chapter>/
 // so every account shares one cache and account reset/backup/import never touch it.
 
@@ -749,7 +749,8 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
             }
         }
 
-        // Graceful fallback to bundled core art ONLY for canonical base Beau/Bella sprites.
+        // Graceful fallback to bundled core art ONLY for canonical base Beau/Bella sprites,
+        // and to Home-character faces for canonical base Mecha-Kris sprites.
         if (asset.kind === 'gm-sprite' || asset.kind === 'gm-combat-pose') {
             const match = /^gm-(beau|bella)-([a-z-]+)$/.exec(asset.id);
             if (match && Object.hasOwn(CORE_GM_FACE, match[2])) {
@@ -762,6 +763,22 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
                         source: 'core-fallback',
                         contentType: 'image/webp',
                         fileName: fallbackName,
+                        asset,
+                    };
+                }
+            }
+            const mechaMatch = /^gm-mecha-kris-([a-z-]+)$/.exec(asset.id);
+            if (mechaMatch && Object.hasOwn(CORE_GM_FACE, mechaMatch[1])) {
+                const expr = mechaMatch[1];
+                const coreFace = CORE_GM_FACE[expr];
+                const homeFile = MECHA_KRIS_HOME_FACES[expr] || MECHA_KRIS_HOME_FACES[coreFace];
+                const homePath = path.join(HOME_CHAR_IMG_DIR, 'mecha-kris', 'expressions', homeFile);
+                if (fs.existsSync(homePath)) {
+                    return {
+                        filePath: homePath,
+                        source: 'home-character',
+                        contentType: 'image/webp',
+                        fileName: homeFile,
                         asset,
                     };
                 }

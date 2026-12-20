@@ -7,7 +7,7 @@ const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 export const CORE_HEADS = Object.freeze({
     beau: { top: 0.021, h: 0.141, cx: 0.561, bounds: { minX: 0.184, maxX: 0.887, minY: 0.021, maxY: 1 } },
     bella: { top: 0.021, h: 0.143, cx: 0.467, bounds: { minX: 0.279, maxX: 0.719, minY: 0.021, maxY: 1 } },
-    'mecha-kris': { top: 0.026, h: 0.323, cx: 0.49 },
+    'mecha-kris': { top: 0.021, h: 0.1875, cx: 0.519, bounds: { minX: 0.18, maxX: 0.818, minY: 0.021, maxY: 1 } },
 });
 
 /** Classic art only; a genre outfit never borrows it. */

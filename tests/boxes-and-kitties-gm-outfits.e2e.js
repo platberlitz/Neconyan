@@ -24,7 +24,7 @@ const SCREENS_DIR = process.env.NECONYAN_BK_OUTFITS_SCREENS_DIR || '';
 const ART_MANIFEST = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'src/boxes-and-kitties/art/manifest-v1.json'), 'utf8'),
 );
-const STAGED_CYBERPUNK_ZIP = '/tmp/opencode/neconyan-bk-art-staging/release-v1.1.0/bk-art-genre-cyberpunk-v1.1.0.zip';
+const STAGED_CYBERPUNK_ZIP = '/tmp/opencode/bk-art-release-v1.3.0/bk-art-genre-cyberpunk-v1.3.0.zip';
 
 function crc32(buffer) {
     let crc = 0xffffffff;

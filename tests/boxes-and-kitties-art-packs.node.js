@@ -266,18 +266,33 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         fs.rmSync(tempDataRoot, { recursive: true, force: true });
     });
 
-    it('bundles the verified v1.1.0 manifest with 18 chapters, 925 files, and 19 core WebPs on disk', () => {
+    it('bundles the verified v1.3.0 manifest with 18 chapters, 1033 files, and 19 core WebPs on disk', () => {
         assert.equal(ART_MANIFEST.schema, 'bk.art-manifest/1');
-        assert.equal(ART_MANIFEST.artVersion, '1.1.0');
-        assert.equal(ART_MANIFEST.catalogue?.revision, 3);
+        assert.equal(ART_MANIFEST.artVersion, '1.3.0');
+        assert.equal(ART_MANIFEST.catalogue?.revision, 4);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, 'b096c12e0f6a557a0393b9da0e02a2a45392e1dab8ce21ba56d00264ada2b464');
+        assert.equal(ART_MANIFEST_SHA256, '969243d118058030bbcd14febb9a2b2a13a9dbd0a2250c57012427ca97918ebe');
         assert.equal(ART_MANIFEST.chapters.length, 18);
-        assert.equal(ART_MANIFEST.counts.chapterFiles, 925);
+        assert.equal(ART_MANIFEST.counts.chapterFiles, 1033);
         assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 16);
 
+        for (const chapter of ART_MANIFEST.chapters) {
+            assert.equal(Number.isInteger(chapter.bytes) && chapter.bytes > 0, true, `Invalid bytes on ${chapter.id}`);
+            assert.match(String(chapter.sha256 || ''), /^[0-9a-f]{64}$/, `Invalid sha256 on ${chapter.id}`);
+            if (Object.hasOwn(chapter, 'zipBytes')) {
+                assert.equal(chapter.bytes, chapter.zipBytes, `Stale chapter.bytes vs zipBytes on ${chapter.id}`);
+            }
+            if (Object.hasOwn(chapter, 'zipSha256')) {
+                assert.equal(chapter.sha256, chapter.zipSha256, `Stale chapter.sha256 vs zipSha256 on ${chapter.id}`);
+            }
+            if (Object.hasOwn(chapter, 'totalBytes')) {
+                assert.equal(chapter.totalBytes, chapter.bytes, `Mismatched totalBytes vs bytes on ${chapter.id}`);
+            }
+            assert.equal(chapter.url, `${ART_MANIFEST.baseUrl}/${chapter.archive}`, `Unexpected URL on ${chapter.id}`);
+        }
+
         const totalFiles = ART_MANIFEST.chapters.reduce((sum, chapter) => sum + chapter.files.length, 0);
-        assert.equal(totalFiles, 925);
+        assert.equal(totalFiles, 1033);
 
         const coreFiles = ART_MANIFEST.assets.filter(asset => asset.coreFile).map(asset => asset.coreFile);
         assert.equal(coreFiles.length, 19);
@@ -400,7 +415,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             await downloadChapter('gm', { dataRoot: tempDataRoot });
 
             const listing = listArtPacks({ dataRoot: tempDataRoot });
-            assert.equal(listing.version, '1.1.0');
+            assert.equal(listing.version, '1.3.0');
             assert.equal(listing.installedCount, 3);
             assert.equal(listing.totalChapters, 18);
 
@@ -474,7 +489,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             // GET /art/packs
             const listBefore = await httpRequest(apiBaseUrl, 'GET', '/api/boxes-and-kitties/art/packs');
             assert.equal(listBefore.status, 200);
-            assert.equal(listBefore.json.version, '1.1.0');
+            assert.equal(listBefore.json.version, '1.3.0');
             assert.equal(listBefore.json.totalChapters, 18);
 
             // POST /art/packs/:chapter/download rejects arbitrary body fields (never accepts user URL!)

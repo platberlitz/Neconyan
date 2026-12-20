@@ -165,7 +165,7 @@ test('first bundled scenario matches downloaded cover, background and cast sprit
     const world = readWorld(loaded.dir);
     const stateWithCast = { ...loaded.state, met: ['martin', 'ada'] };
     const matched = campaignArt(loaded.campaign, stateWithCast, { dataRoot, useArtPacks: true, world });
-    assert.equal(matched.actorSprites['cast:martin'], 'api/boxes-and-kitties/art/asset/ally-ch-archivist');
+    assert.equal(matched.actorSprites['cast:martin'], 'api/boxes-and-kitties/art/asset/sc-the-lantern-below-martin');
 
     // A cast member with real bundled art keeps it and is not replaced by a pack sprite.
     const worldWithBundledPortrait = {

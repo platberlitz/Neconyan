@@ -1,4 +1,4 @@
-import { coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
+import { CORE_HEADS, coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
@@ -28,6 +28,8 @@ function figureOf(slot, img, url, art) {
     const bounds = info.failed ? core?.bounds : info.bounds;
     const manual = savedHead(art, img.getAttribute('src'));
     if (manual) return { info, head: manual, bounds };
+    // Home bust fallback when gm pack is absent.
+    if (core === CORE_HEADS['mecha-kris'] && info.lowerFill > 0.55) return { info, head: { top: 0.026, h: 0.323, cx: 0.49 }, bounds };
     const key = `${slot.dataset.bkSpeaker}|${outfitKey(url)}`;
     let figure = HEADS.get(key);
     if (!figure) {

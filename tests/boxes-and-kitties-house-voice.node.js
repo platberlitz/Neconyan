@@ -269,15 +269,15 @@ describe('Boxes & Kitties Wave 1A: Beau kaomojis, Bella zero-kaomoji, and Mecha-
                 version: ART_MANIFEST.artVersion,
                 files: gmChapter.files.length,
             }));
-            const dummyWebp = path.join(gmDir, 'gm-mecha-kris-neutral.webp');
-            fs.writeFileSync(dummyWebp, Buffer.from('RIFF....WEBP'));
+            const neutralFile = path.join(gmDir, 'gm-mecha-kris-neutral.webp');
             const upgraded = resolveArtAsset('gm-mecha-kris-neutral', { dataRoot: tmpRoot });
             assert.equal(upgraded.source, 'pack');
-            assert.equal(upgraded.filePath, dummyWebp);
+            assert.equal(upgraded.filePath, neutralFile);
             const sprites = houseGmArtSprites('mecha-kris', { dataRoot: tmpRoot });
             assert.ok(sprites);
             assert.equal(sprites.flustered, 'api/boxes-and-kitties/art/asset/gm-mecha-kris-flustered');
             // Unshipped expression in partial pack cleanly falls back to home-character portrait.
+            fs.rmSync(path.join(gmDir, 'gm-mecha-kris-flustered.webp'));
             const fallbackExpr = resolveArtAsset('gm-mecha-kris-flustered', { dataRoot: tmpRoot });
             assert.equal(fallbackExpr.source, 'home-character');
         } finally {

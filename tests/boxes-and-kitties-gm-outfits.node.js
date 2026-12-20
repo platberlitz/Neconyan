@@ -49,11 +49,11 @@ import { gmVoiceFor } from '../src/boxes-and-kitties/turn-job.js';
 const GENRE_IDS = Object.keys(GENRES);
 
 describe('Boxes & Kitties GM genre outfits', () => {
-    it('pins Art Pack v1.1.0 manifest with 644 approved genre outfit sprites across all 16 genres and 14 expressions', () => {
-        assert.equal(ART_MANIFEST.artVersion, '1.1.0');
-        assert.equal(ART_MANIFEST.catalogue?.revision, 3);
+    it('pins Art Pack v1.3.0 manifest with 644 approved genre outfit sprites across all 16 genres and 14 expressions', () => {
+        assert.equal(ART_MANIFEST.artVersion, '1.3.0');
+        assert.equal(ART_MANIFEST.catalogue?.revision, 4);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, 'b096c12e0f6a557a0393b9da0e02a2a45392e1dab8ce21ba56d00264ada2b464');
+        assert.equal(ART_MANIFEST_SHA256, '969243d118058030bbcd14febb9a2b2a13a9dbd0a2250c57012427ca97918ebe');
 
         let outfitCount = 0;
         for (const genreId of GENRE_IDS) {
@@ -66,7 +66,7 @@ describe('Boxes & Kitties GM genre outfits', () => {
                 assert.ok(map, `Expected manifest genre outfit map for ${gmId} in ${genreId}`);
                 for (const expr of GM_EXPRESSION_SLOTS) {
                     const asset = map[expr];
-                    assert.ok(asset, `Missing ${gmId}/${genreId}/${expr} in v1.1.0 manifest`);
+                    assert.ok(asset, `Missing ${gmId}/${genreId}/${expr} in v1.3.0 manifest`);
                     assert.equal(asset.subkind, 'genre-outfit');
                     assert.equal(asset.gmId, gmId);
                     assert.equal(asset.genre, genreId);
@@ -320,8 +320,8 @@ describe('Boxes & Kitties GM genre outfits', () => {
         assert.equal(art.gmAppearance.source, 'pack-genre');
         assert.equal(art.actorSprites['gm:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-combat-ready');
         assert.equal(art.actorSprites['gm:combat-struck'], 'api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-combat-struck');
-        assert.match(art.battleSprites.gmCombat.ready, /^\/api\/boxes-and-kitties\/art\/asset\/gm-beau-cyberpunk-combat-ready\?v=1\.1\.0/);
-        assert.match(art.battleSprites.gmCombat.struck, /^\/api\/boxes-and-kitties\/art\/asset\/gm-beau-cyberpunk-combat-struck\?v=1\.1\.0/);
+        assert.match(art.battleSprites.gmCombat.ready, /^\/api\/boxes-and-kitties\/art\/asset\/gm-beau-cyberpunk-combat-ready\?v=1\.3\.0/);
+        assert.match(art.battleSprites.gmCombat.struck, /^\/api\/boxes-and-kitties\/art\/asset\/gm-beau-cyberpunk-combat-struck\?v=1\.3\.0/);
     });
 
     it('locks narration prompts and polish pass to the confirmed on-screen wardrobe and forbids inventing uninstalled clothes', () => {
@@ -495,7 +495,7 @@ describe('Boxes & Kitties GM genre outfits', () => {
             }
             assert.equal(served.get('mecha-kris in cosy-mystery').appearance.source, 'pack-genre');
             const krisClassic = served.get('mecha-kris in classic');
-            assert.equal(krisClassic.appearance.source, 'core-base');
+            assert.equal(krisClassic.appearance.source, 'pack-base');
             assert.ok(krisClassic.appearance.slots['combat-ready'] && krisClassic.appearance.slots['combat-struck']);
             for (const genreKey of GENRE_IDS) {
                 if (isClassicAliasOutfit('beau', genreKey)) continue;

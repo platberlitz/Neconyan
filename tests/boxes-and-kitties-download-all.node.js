@@ -137,7 +137,7 @@ describe('Boxes & Kitties Download all optional assets', () => {
             'audio-music-future': { bytes: null, sha256: null },
         });
         const catalogue = await optionalAssetsCatalogue({ dataRoot });
-        assert.match(catalogue.catalogueVersion, /^art-1\.1\.0\+audio-1\.0\.0$/);
+        assert.match(catalogue.catalogueVersion, /^art-1\.3\.0\+audio-1\.0\.0$/);
         const byId = new Map(catalogue.packs.map(pack => [pack.id, pack]));
         assert.equal(byId.get(ART_PACK).type, 'art');
         assert.equal(byId.get(SFX_PACK).type, 'audio');
