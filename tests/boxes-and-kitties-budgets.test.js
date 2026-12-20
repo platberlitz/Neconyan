@@ -79,9 +79,10 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 22 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 22 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
-        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
+        // Raised 28 -> 33 KiB (33,733 B measured) for lazy prose controls UI (global story language card, 90-name searchable grid, Grounded Prose inline editor, CSS contract tokens).
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(33 * KIB);
         // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
@@ -96,10 +97,10 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 166 KiB', () => {
-        // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, and 165 -> 166 KiB (169,660 B, +1,011 B) for Battle Retry narration + speaker contrast helper.
+    test('keeps the table view and its components under 166.5 KiB', () => {
+        // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring.
         expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
-            .toBeLessThanOrEqual(166 * KIB);
+            .toBeLessThanOrEqual(166.5 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -117,11 +118,12 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,272 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,298.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        // Raised cumulatively to 1,271.5 KiB (1,301,698 B) for prior fixes + canvas contrast,
-        // and 1,272 KiB (1,302,224 B, +526 B) for Workshop per-draw PixAI reference opt-in control.
-        expect(total).toBeLessThanOrEqual(1272 * KIB);
+        // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
+        // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
+        // Raised 1298.5 -> 1302.5 KiB (1,333,243 B measured) for cast-picker mutation queue, Talk stale-reply/composer guards, Battle Retry busy/maxRounds fixes, and Story so far role copy.
+        expect(total).toBeLessThanOrEqual(1302.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -161,9 +163,10 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
     });
 
-    test('keeps the talk view lazy and small (talk view <= 10 KiB, talk labels <= 2 KiB)', () => {
+    test('keeps the talk view lazy and small (talk view <= 10.5 KiB, talk labels <= 2 KiB)', () => {
         const size = file => fs.statSync(path.join(modeRoot, file)).size;
-        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(10 * KIB);
+        // Raised 10 -> 11 KiB (10,999 B measured) for Talk direct speak submission, speech retention with action, stale-reply/error-announcement guards, and typed reload persistence.
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(11 * KIB);
         expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
         const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
         for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {

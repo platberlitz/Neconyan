@@ -30844,5 +30844,17 @@
   "There is no active battle round to rewrite.": "There is no active battle round to rewrite.",
   "This battle round already has Storyteller narration.": "This battle round already has Storyteller narration.",
   "Battle narration retry was cancelled.": "Battle narration retry was cancelled.",
-  "That battle round has already moved on.": "That battle round has already moved on."
+  "That battle round has already moved on.": "That battle round has already moved on.",
+  "Story language (global)": "Story language (global)",
+  "American English": "American English",
+  "British English": "British English",
+  "Custom": "Custom",
+  "Allow": "Allow",
+  "Re-ban": "Re-ban",
+  "Retrying...": "Retrying...",
+  "Storyteller model": "Storyteller model",
+  "Story so far uses this Storyteller model by default, or give it its own profile and backups under Specialist roles.": "Story so far uses this Storyteller model by default, or give it its own profile and backups under Specialist roles.",
+  "Story so far uses its own profile across your whole account. You can change it or its backups in Models & profiles.": "Story so far uses its own profile across your whole account. You can change it or its backups in Models & profiles.",
+  "Story so far uses your Storyteller model by default across your whole account. You can give it its own profile and backups in Models & profiles.": "Story so far uses your Storyteller model by default across your whole account. You can give it its own profile and backups in Models & profiles.",
+  "Could not send right now. Your text is still here, so please try again.": "Could not send right now. Your text is still here, so please try again."
 }
