@@ -79,7 +79,7 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 32 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 35 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
@@ -91,7 +91,8 @@ describe('Boxes & Kitties budgets', () => {
         expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
         // Raised 22 -> 31.5 KiB (31,653 B measured) for the shop sheet, purse, full-bag panel and trade buttons. Lazy, loaded with the item bag.
         // Raised 31.5 -> 32 KiB (32,400 B measured) so the phone shop sheet keeps clear of the status bar with compact cards.
-        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(32 * KIB);
+        // Raised 32 -> 35 KiB (35,818 B measured) for the mood marks beside speakers, with their reduced-motion guards.
+        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(35 * KIB);
     });
 
     test('keeps the entry module and the Hall under 61 KiB', () => {
@@ -120,7 +121,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,333.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,340.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -128,7 +129,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1308.5 -> 1331 KiB (1,362,501 B measured) for the lazy shop sheet, trading in the item bag and the Drop confirm row.
         // Raised 1331 -> 1332 KiB (1,363,531 B measured) for the Models & profiles view guard and the phone shop sheet fix.
         // Raised 1332 -> 1333.5 KiB (1,365,238 B measured) for the phone Table Studio preview toggle and keeping the settings scroll on a change.
-        expect(total).toBeLessThanOrEqual(1333.5 * KIB);
+        // Raised 1333.5 -> 1340.5 KiB (1,372,143 B measured) for the lazy mood marks module and its styles.
+        expect(total).toBeLessThanOrEqual(1340.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

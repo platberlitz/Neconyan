@@ -108,6 +108,8 @@ export function createTableSide({
     let storytellerLoading = null;
     let stageMotion = null;
     let stageMotionLoading = null;
+    let emotes = null;
+    let emotesLoading = null;
     let stageFit = null;
     let stageFitLoading = null;
     let stagePropMod = null;
@@ -520,6 +522,19 @@ export function createTableSide({
         });
     }
 
+    function syncEmotes(snap) {
+        if (emotes) {
+            emotes.update(snap);
+            return;
+        }
+        emotesLoading ??= import('../components/emote.js').then(({ createStageEmotes }) => {
+            if (isDestroyed()) return;
+            actions?.ensurePlayStyles?.();
+            emotes = createStageEmotes(bkRoot || document.getElementById('bk-root'));
+            emotes.update({ ...snap, isInitial: true });
+        }).catch(() => { emotesLoading = null; });
+    }
+
     function syncStageMotion(isHistory = false) {
         const meta = getStageMeta?.();
         if (!meta || !stage) return;
@@ -545,6 +560,7 @@ export function createTableSide({
             isHistory: Boolean(isHistory || meta.activePageKind === 'history' || view.state?.status === 'archived'),
             isReplay: Boolean(view.frozen?.origin?.continuedFromSave && tableMotionBaseline),
         };
+        syncEmotes(snap);
         if (stageMotion) {
             stageMotion.update(snap);
             tableMotionBaseline = false;
@@ -714,6 +730,7 @@ export function createTableSide({
 
     function destroyStageMotion() {
         stageMotion?.destroy();
+        emotes?.destroy();
         stageFit?.destroy();
         workingCard?.destroy();
         bag?.destroy();

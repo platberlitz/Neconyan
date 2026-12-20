@@ -2,10 +2,11 @@ import { CORE_HEADS, coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox, out
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
+const HEAD_VARS = ['--bk-head-x', '--bk-head-y', '--bk-head-s'];
 const HEADS = new Map();
 
 function clearFit(slot) {
-    for (const name of VARS) slot.style.removeProperty(name);
+    for (const name of [...VARS, ...HEAD_VARS]) slot.style.removeProperty(name);
     for (const key of ['bkFit', 'bkCutout', 'bkFitSig', 'bkFitGlide']) delete slot.dataset[key];
 }
 
@@ -87,6 +88,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
             [fit.left, fit.top, fit.width, fit.height].forEach((v, i) => slot.style.setProperty(VARS[i], `${v}px`));
+            // Where the head sits, so mood marks land beside it.
+            const at = fit.cutout && head ? [fit.left + head.cx * fit.width, fit.top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, fit.top + fit.height * 0.08, fit.width * 0.4];
+            at.forEach((v, i) => slot.style.setProperty(HEAD_VARS[i], `${Math.round(v)}px`));
             d.bkCutout = String(fit.cutout);
             d.bkFitSig = sig;
             d.bkFit = 'head';

@@ -304,3 +304,33 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
 #bk-root .bk-relog-summary-actions{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
 #bk-root .bk-relog-summary-actions>:is(.bk-button,.menu_button){width:100%;min-width:0}
 #bk-root .bk-relog-summary :is(button,.menu_button){min-height:44px;justify-content:center}
+/* Mood marks: small original symbols beside a speaker's head (components/emote.js). */
+#bk-root .bk-emote{position:absolute;z-index:4;left:clamp(.25rem,var(--bk-emote-x,50%),calc(100% - 2.25rem));top:clamp(.25rem,var(--bk-emote-y,1rem),calc(100% - 2.25rem));width:2rem;height:2rem;pointer-events:none;filter:drop-shadow(0 1px 1.5px rgb(0 0 0/.45));animation:bk-emote-life 2600ms ease-out both}
+#bk-root .bk-emote-svg{display:block;width:100%;height:100%;overflow:visible;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#bk-root .bk-emote-petal{fill:oklch(.82 .11 0);stroke:white;stroke-width:1.2}
+#bk-root .bk-emote-heart{fill:oklch(.86 .15 90);stroke:white;stroke-width:1.2}
+#bk-root .bk-emote-cloud{fill:oklch(.86 .03 250);stroke:white;stroke-width:1.4}
+#bk-root .bk-emote-cloud-dark{fill:oklch(.45 .03 260)}
+#bk-root .bk-emote-ray{stroke:oklch(.84 .16 85);stroke-width:2.6}
+#bk-root .bk-emote-bead{fill:oklch(.86 .08 225);stroke:white;stroke-width:1.4}
+#bk-root .bk-emote-shine{stroke:white;stroke-width:1.6}
+#bk-root .bk-emote-scribble{stroke:oklch(.7 .17 0);stroke-width:2.4}
+#bk-root .bk-emote[data-bk-mood='bloom'] .bk-emote-svg{animation:bk-emote-bloom 700ms ease-out both}
+#bk-root .bk-emote[data-bk-mood='burst'] .bk-emote-svg{animation:bk-emote-pop 420ms ease-out both}
+#bk-root .bk-emote[data-bk-mood='sweat'] .bk-emote-svg{animation:bk-emote-slide 1300ms ease-out both}
+#bk-root .bk-emote[data-bk-mood='fluster'] .bk-emote-svg{animation:bk-emote-wiggle 650ms ease-out 2 both}
+#bk-root .bk-emote-drop{stroke:oklch(.7 .13 240);stroke-width:2.2;animation:bk-emote-rain 900ms ease-out infinite both}
+#bk-root .bk-emote-drop:nth-of-type(3){animation-delay:300ms}
+#bk-root .bk-emote-drop:nth-of-type(4){animation-delay:600ms}
+#bk-root .bk-emote-bolt{fill:oklch(.86 .16 90);stroke:white;stroke-width:1;animation:bk-emote-flash 1300ms ease-out both}
+@keyframes bk-emote-life{0%{opacity:0;translate:0 .5rem;scale:.6}14%{opacity:1;translate:0 0;scale:1}80%{opacity:1;translate:0 0}100%{opacity:0;translate:0 -.375rem}}
+@keyframes bk-emote-bloom{from{rotate:-50deg;scale:.4}to{rotate:0deg;scale:1}}
+@keyframes bk-emote-pop{0%{scale:.3}60%{scale:1.15}100%{scale:1}}
+@keyframes bk-emote-slide{from{translate:0 -.25rem}to{translate:0 .25rem}}
+@keyframes bk-emote-wiggle{0%{rotate:-8deg}50%{rotate:8deg}100%{rotate:0deg}}
+@keyframes bk-emote-rain{from{opacity:1;translate:0 -2px}to{opacity:0;translate:0 5px}}
+@keyframes bk-emote-flash{0%,30%{opacity:0}40%{opacity:1}55%{opacity:.3}70%,100%{opacity:1}}
+@media (max-width:768px){#bk-root .bk-emote{width:1.75rem;height:1.75rem;left:clamp(.25rem,var(--bk-emote-x,50%),calc(100% - 2rem));top:clamp(.25rem,var(--bk-emote-y,1rem),calc(100% - 2rem))}}
+#bk-root[data-bk-layout='nvl-overlay'] .bk-emote{left:6.25rem;top:.5rem}
+@media (prefers-reduced-motion:reduce){#bk-root .bk-emote,#bk-root .bk-emote[data-bk-mood='bloom'] .bk-emote-svg,#bk-root .bk-emote[data-bk-mood='burst'] .bk-emote-svg,#bk-root .bk-emote[data-bk-mood='sweat'] .bk-emote-svg,#bk-root .bk-emote[data-bk-mood='fluster'] .bk-emote-svg,#bk-root .bk-emote-drop,#bk-root .bk-emote-drop:nth-of-type(3),#bk-root .bk-emote-drop:nth-of-type(4),#bk-root .bk-emote-bolt{animation:none}}
+body.reduced-motion #bk-root :is(.bk-emote,.bk-emote-svg,.bk-emote-drop,.bk-emote-bolt),#bk-root:is([data-bk-motion='off'],[data-bk-perf='lite']) :is(.bk-emote,.bk-emote-svg,.bk-emote-drop,.bk-emote-bolt){animation:none}
