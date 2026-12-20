@@ -223,6 +223,7 @@ describe('Boxes & Kitties reducer', () => {
             styleBudget: 'auto',
             groundedRules: 'auto',
             groundedInline: false,
+            groundedInlineText: '',
             banDefaultNames: true,
             banExtendedNames: true,
             extraBannedNames: [],

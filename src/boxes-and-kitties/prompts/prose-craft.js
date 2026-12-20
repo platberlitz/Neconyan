@@ -107,16 +107,19 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
     ].join('\n');
 }
 
+export const GROUNDED_INLINE_TEXT_MAX = 4000;
+export const DEFAULT_GROUNDED_INLINE_TEXT = 'Write immediate, concrete, observable prose on the first pass. Lead with direct physical action, posture, grip, distance, balance, and object handling. Show feeling through specific habits, voice shifts, breath, throat-clearing, quiet laughter, mutters, or broken phrases. Anchor every setting cue in real material detail: light source, residue, wear, layout, temperature, texture, and object placement. Give each speaker their own rhythm, goal, and plain diction rooted in their work and history.';
+
 /**
  * Compact positive inline grounded-prose authoring instructions sent on the first
- * draft prompt without adding a post-processing pass.
+ * draft prompt without adding a post-processing pass. Custom text replaces the
+ * built-in wording completely (never double-appended).
  */
-export function groundedProseInlineBlock(enabled = false) {
+export function groundedProseInlineBlock(enabled = false, customText = '') {
     if (!enabled) return '';
-    return [
-        '# Grounded prose (inline)',
-        'Write immediate, concrete, observable prose on the first pass. Lead with direct physical action, posture, grip, distance, balance, and object handling. Show feeling through specific habits, voice shifts, breath, throat-clearing, quiet laughter, mutters, or broken phrases. Anchor every setting cue in real material detail: light source, residue, wear, layout, temperature, texture, and object placement. Give each speaker their own rhythm, goal, and plain diction rooted in their work and history.',
-    ].join('\n');
+    const trimmed = typeof customText === 'string' ? customText.trim().slice(0, GROUNDED_INLINE_TEXT_MAX) : '';
+    const body = trimmed || DEFAULT_GROUNDED_INLINE_TEXT;
+    return `# Grounded prose (inline)\n${body}`;
 }
 
 /**

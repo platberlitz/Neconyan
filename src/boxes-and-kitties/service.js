@@ -238,7 +238,7 @@ import { campaignSeed } from './store/secret.js';
 import { describeChangesSince } from './store/events.js';
 import { createInitialState, eventsPath } from './store/state.js';
 import { personaModeOf } from './narrative-policy.js';
-import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
+import { DEFAULT_STORY_LANGUAGE, normaliseProseSettings, normaliseStoryLanguage, PROSE_DEFAULTS, STORY_LANGUAGE_CUSTOM_MAX, STORY_LANGUAGE_MODES } from './prompts/banned-names.js';
 import { AUDIO_SETTINGS_DEFAULTS, isAudioSettingsPatch, normaliseAudioSettings } from './audio/settings.js';
 import {
     addAudioToLibrary,
@@ -2931,7 +2931,7 @@ function talkReplyJob(state, result) {
     if (!talk || !Number.isInteger(exchange)) return null;
     const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
     const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
-    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets, groundedInline: after.table?.prose?.groundedInline === true }, abandoned: false, promise: null };
+    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets, groundedInline: after.table?.prose?.groundedInline === true, groundedInlineText: after.table?.prose?.groundedInlineText || '', storyLanguage: after.table?.prose?.storyLanguage ?? null }, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
     return replyLands(after, job) ? job : null;
 }
@@ -5823,6 +5823,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     artInstructions: '',
     workshopPromptMode: 'direct',
     workshopShareAppearance: false,
+    storyLanguage: DEFAULT_STORY_LANGUAGE,
+    globalAllowNames: Object.freeze([]),
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
     toneInstructionDefaults: Object.freeze({}),
@@ -5852,6 +5854,8 @@ function settingsView(settings) {
             concurrency: normaliseConcurrency(values.concurrency),
             webSearch: normalizeWebSearchMode(values.webSearch),
             decision: normaliseDecisionSetting(values.decision),
+            storyLanguage: normaliseStoryLanguage(values.storyLanguage),
+            globalAllowNames: Array.isArray(values.globalAllowNames) ? values.globalAllowNames.filter(n => typeof n === 'string' && n.trim()).slice(0, 90) : [],
             decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks, values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
@@ -5993,6 +5997,25 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.workshopShareAppearance !== undefined) {
         patch.workshopShareAppearance = patch.workshopShareAppearance === true;
+    }
+    if (patch.storyLanguage !== undefined) {
+        const rawLang = patch.storyLanguage;
+        if (!rawLang || typeof rawLang !== 'object' || !STORY_LANGUAGE_MODES.includes(rawLang.mode)) {
+            throw new StoreError(400, 'bad_story_language', 'Choose British English, American English, or Custom.');
+        }
+        const custom = typeof rawLang.custom === 'string'
+            ? rawLang.custom.replace(/\s+/g, ' ').trim().slice(0, STORY_LANGUAGE_CUSTOM_MAX)
+            : '';
+        if (rawLang.mode === 'custom' && !custom) {
+            throw new StoreError(400, 'bad_story_language', 'Enter a language name when Custom is selected.');
+        }
+        patch.storyLanguage = { mode: rawLang.mode, custom: rawLang.mode === 'custom' ? custom : '' };
+    }
+    if (patch.globalAllowNames !== undefined) {
+        if (!Array.isArray(patch.globalAllowNames)) {
+            throw new StoreError(400, 'bad_prose', 'Global allowed names must be a list.');
+        }
+        patch.globalAllowNames = [...new Set(patch.globalAllowNames.filter(n => typeof n === 'string').map(n => n.trim()).filter(Boolean))].slice(0, 90);
     }
     if (patch.personaMode !== undefined || patch.writeForPlayer !== undefined) {
         patch.personaMode = personaModeOf(patch.personaMode !== undefined ? patch : { writeForPlayer: patch.writeForPlayer });

@@ -472,6 +472,10 @@ export function proseFor(state, accountSettings = null) {
     if (typeof state?.table?.prose?.groundedInline !== 'boolean' && typeof accountSettings?.prose?.groundedInline === 'boolean') {
         out.groundedInline = accountSettings.prose.groundedInline;
     }
+    if (accountSettings?.storyLanguage) out.storyLanguage = accountSettings.storyLanguage;
+    if (Array.isArray(accountSettings?.globalAllowNames) && accountSettings.globalAllowNames.length) {
+        out.allowNames = [...new Set([...(out.allowNames || []), ...accountSettings.globalAllowNames])];
+    }
     return out;
 }
 

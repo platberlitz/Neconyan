@@ -53,6 +53,27 @@ export const DIRECTOR_STYLES = Object.freeze(['standard', 'minimal']);
 export const STYLE_BUDGETS = Object.freeze(['auto', 'compact', 'full']);
 export const GROUNDED_MODES = Object.freeze(['auto', 'on', 'off']);
 export const POLISH_MODES = Object.freeze(['auto', 'off', 'proofreader', 'dialogue', 'both']);
+export const STORY_LANGUAGE_MODES = Object.freeze(['en-gb', 'en-us', 'custom']);
+export const STORY_LANGUAGE_CUSTOM_MAX = 80;
+
+export const DEFAULT_STORY_LANGUAGE = Object.freeze({ mode: 'en-gb', custom: '' });
+
+export function normaliseStoryLanguage(input) {
+    const raw = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+    const mode = STORY_LANGUAGE_MODES.includes(raw.mode) ? raw.mode : 'en-gb';
+    const custom = typeof raw.custom === 'string'
+        ? sanitiseText(raw.custom, { max: STORY_LANGUAGE_CUSTOM_MAX }).replace(/\s+/g, ' ').trim()
+        : '';
+    if (mode === 'custom' && !custom) return { mode: 'en-gb', custom: '' };
+    return { mode, custom };
+}
+
+export function storyLanguageDirective(input) {
+    const lang = normaliseStoryLanguage(input);
+    if (lang.mode === 'en-us') return 'Write all story prose and spoken dialogue in American English (American spelling and idiom).';
+    if (lang.mode === 'custom' && lang.custom) return `Write all story prose and spoken dialogue in ${lang.custom}. Keep structured @tags, speaker IDs, JSON keys, and game mechanics unchanged.`;
+    return 'Write all story prose and spoken dialogue in British English (British spelling and idiom).';
+}
 
 export const PROSE_LIMITS = Object.freeze({
     extraBannedNames: 100,
@@ -68,6 +89,7 @@ export const PROSE_DEFAULTS = Object.freeze({
     styleBudget: 'auto',
     groundedRules: 'auto',
     groundedInline: false,
+    groundedInlineText: '',
     banDefaultNames: true,
     banExtendedNames: true,
     extraBannedNames: Object.freeze([]),
@@ -106,6 +128,7 @@ export function normaliseProseSettings(input, base = PROSE_DEFAULTS) {
         styleBudget: STYLE_BUDGETS.includes(merged.styleBudget) ? merged.styleBudget : PROSE_DEFAULTS.styleBudget,
         groundedRules: GROUNDED_MODES.includes(merged.groundedRules) ? merged.groundedRules : PROSE_DEFAULTS.groundedRules,
         groundedInline: merged.groundedInline === true,
+        groundedInlineText: typeof merged.groundedInlineText === 'string' ? sanitiseText(merged.groundedInlineText, { max: 4000 }).trim() : '',
         banDefaultNames: merged.banDefaultNames !== false,
         banExtendedNames: merged.banExtendedNames !== false,
         extraBannedNames: cleanList(merged.extraBannedNames, PROSE_LIMITS.extraBannedNames, PROSE_LIMITS.extraBannedNameChars),
@@ -137,11 +160,12 @@ export function nameTokensFrom(names = []) {
  * Computes the active banned names and phrases after applying toggles, custom
  * additions, user allow-list entries, and runtime allow-list tokens (PC + cast).
  */
-export function effectiveBannedLexicon(proseInput = PROSE_DEFAULTS, runtimeAllowNames = []) {
+export function effectiveBannedLexicon(proseInput = PROSE_DEFAULTS, runtimeAllowNames = [], globalAllowNames = []) {
     const prose = normaliseProseSettings(proseInput);
     const allow = new Set([
         ...nameTokensFrom(prose.allowNames),
         ...nameTokensFrom(runtimeAllowNames),
+        ...nameTokensFrom(globalAllowNames),
     ].map(item => item.toLowerCase()));
 
     const rawNames = [
@@ -162,8 +186,8 @@ export function effectiveBannedLexicon(proseInput = PROSE_DEFAULTS, runtimeAllow
     return { names, phrases };
 }
 
-export function bannedLexiconBlock(proseInput = PROSE_DEFAULTS, runtimeAllowNames = []) {
-    const { names, phrases } = effectiveBannedLexicon(proseInput, runtimeAllowNames);
+export function bannedLexiconBlock(proseInput = PROSE_DEFAULTS, runtimeAllowNames = [], globalAllowNames = []) {
+    const { names, phrases } = effectiveBannedLexicon(proseInput, runtimeAllowNames, globalAllowNames);
     if (!names.length && !phrases.length) return '';
     const sections = ['# Naming and phrase bans'];
     if (names.length) {

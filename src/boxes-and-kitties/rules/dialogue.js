@@ -56,11 +56,6 @@ const REFUSE_ITEM = Object.freeze([
     '{name} shakes their head. \'That is no use to me.\'',
     '\'Put that away,\' {name} says, not unkindly.',
 ]);
-const MUDDLES = Object.freeze([
-    '{name} does not follow.',
-    '{name} frowns. \'Say that again, slower?\'',
-    '{name} waits for the rest of the sentence. It does not come.',
-]);
 
 const STOP_WORDS = new Set(['about', 'after', 'again', 'their', 'there', 'these', 'they', 'this', 'that', 'them', 'what', 'with', 'your', 'from', 'have', 'into', 'would', 'tell', 'were', 'been', 'here', 'some', 'just', 'like', 'will', 'want', 'does', 'make', 'whether', 'round']);
 

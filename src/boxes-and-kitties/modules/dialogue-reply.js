@@ -8,6 +8,7 @@ import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
 import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
 import { groundedProseInlineBlock } from '../prompts/prose-craft.js';
+import { storyLanguageDirective } from '../prompts/banned-names.js';
 import { personaBlocks } from '../prompts/compiler.js';
 import { TALK_REPLY_MAX } from '../rules/dialogue.js';
 import { DISPOSITIONS, DISPOSITION_MIN } from '../rules/tables/v1.js';
@@ -25,7 +26,7 @@ const LEAD_EXPR = /^\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:?\s*/i;
 
 const SYSTEM = [
     'You write one reply spoken by one person in a tabletop visual novel.',
-    'Speak only as that person, in their own voice, in British English.',
+    'Speak only as that person, in their own voice.',
     `Supported expressions (12): ${EXPRESSION_LIST_TEXT}.`,
     'Begin the reply with one fitting expression in parentheses, such as (thinking) or (worried), followed by one to three short spoken sentences. Vary the expression to match the speaker\'s mood rather than repeating (neutral).',
     'Let the line sound genuinely spoken: answer what the hero just said from this person\'s own mood and motive, varying length and using contractions, fragments, hesitation, or an indirect turn where it fits their natural register. Keep formal or distinct voices intact without forcing slang or quips.',
@@ -121,12 +122,12 @@ export const dialogueReplyModule = Object.freeze({
     // A reasoning model spends its thinking from the same budget.
     maxTokens: BK_OUTPUT_FLOOR,
     buildMessages(ctx) {
-        const system = ctx?.groundedInline
-            ? `${SYSTEM}\n\n${groundedProseInlineBlock(true)}`
-            : SYSTEM;
+        const lang = storyLanguageDirective(ctx?.storyLanguage);
+        const parts = [SYSTEM, lang];
+        if (ctx?.groundedInline) parts.push(groundedProseInlineBlock(true, ctx?.groundedInlineText || ''));
         return {
             messages: [
-                { role: 'system', content: system },
+                { role: 'system', content: parts.join('\n\n') },
                 { role: 'user', content: userText(ctx) },
             ],
             prefill: '',

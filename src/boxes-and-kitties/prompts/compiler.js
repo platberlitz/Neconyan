@@ -10,7 +10,7 @@ import { PROMPT_ESTIMATE_MARGIN, PROMPT_OVERHEAD_TOKENS, reservedOutputTokens } 
 import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS } from '../rules/constants.js';
-import { bannedLexiconBlock } from './banned-names.js';
+import { bannedLexiconBlock, storyLanguageDirective } from './banned-names.js';
 import { groundedProseBlock, groundedProseInlineBlock, proseCraftBlock, resolveProsePlan } from './prose-craft.js';
 import { storyDirectionsBlock } from './story-controls.js';
 import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
@@ -386,6 +386,8 @@ export function compilePrompt(input) {
         personaMode = null,
         style = '',
         prose = null,
+        storyLanguage = null,
+        globalAllowNames = [],
         story = null,
         dead = false,
         storyPiece = null,
@@ -443,7 +445,7 @@ export function compilePrompt(input) {
         ...(Array.isArray(world?.cast) ? world.cast.map(person => person?.name) : []),
         ...guestNames,
     ].filter(Boolean);
-    const bannedTextFull = table.bans ? bannedLexiconBlock(prosePlan.prose, runtimeAllow) : '';
+    const bannedTextFull = table.bans ? bannedLexiconBlock(prosePlan.prose, runtimeAllow, globalAllowNames) : '';
     const worldText = worldBlock(world, table.world === 'digest+scene' ? 'digest' : table.world);
     const historySlice = table.world === 'full' ? 'full' : table.world === 'narration' ? 'narration' : table.world === 'digest+scene' ? 'scene' : null;
     const allEvidence = evidenceEntries(evidence, table.evidence);
@@ -493,7 +495,7 @@ export function compilePrompt(input) {
             : (storyTier === 'compact' ? storyTextCompact : '');
         const groundedText = [
             groundedOn ? groundedProseBlock(true) : '',
-            groundedInlineOn ? groundedProseInlineBlock(true) : '',
+            groundedInlineOn ? groundedProseInlineBlock(true, prosePlan.prose.groundedInlineText) : '',
         ].filter(Boolean).join('\n\n');
         const bannedText = bansOn ? bannedTextFull : '';
         const tropeText = tropeGuardOn ? String(tropeGuardText).trim() : '';
@@ -504,6 +506,7 @@ export function compilePrompt(input) {
             { id: 'L5d', text: bannedText },
             { id: 'L5e', text: tropeText },
             { id: 'L5s', text: storyDirText },
+            { id: 'L5l', text: table.prose ? storyLanguageDirective(storyLanguage || prose?.storyLanguage) : '' },
         ].filter(part => part.text);
         const sharedL5 = prefixMode === 'shared';
         const systemBlocks = [

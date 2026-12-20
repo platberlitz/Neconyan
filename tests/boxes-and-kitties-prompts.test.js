@@ -105,9 +105,9 @@ describe('Rules Core', () => {
 describe('compilePrompt layers', () => {
     it('follows the layer table for every call', () => {
         const expected = {
-            narration: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
-            opening: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L1', 'L6'],
-            epilogue: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            narration: ['L0', 'L5a', 'L5b', 'L5d', 'L5l', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            opening: ['L0', 'L5a', 'L5b', 'L5d', 'L5l', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L1', 'L6'],
+            epilogue: ['L0', 'L5a', 'L5b', 'L5d', 'L5l', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             'scene-plan': ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             choices: ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
             'free-action-adjudicate': ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
@@ -120,7 +120,7 @@ describe('compilePrompt layers', () => {
             'pc-suggest': ['L0', 'L5d', 'L3b', 'L1', 'L6'],
             'setup-field': ['L0', 'L5d', 'L1', 'L6'],
             'power-draft': ['L0', 'L5d', 'L3b', 'L4', 'L1', 'L6'],
-            'battle-narration': ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            'battle-narration': ['L0', 'L5a', 'L5b', 'L5d', 'L5l', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
         };
         expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
         for (const [moduleId, ids] of Object.entries(expected)) {

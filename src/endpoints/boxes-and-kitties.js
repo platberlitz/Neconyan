@@ -28,6 +28,7 @@ import {
     GROUNDED_MODES,
     POLISH_MODES,
     PROSE_LIMITS,
+    STORY_LANGUAGE_MODES,
     STYLE_BUDGETS,
 } from '../boxes-and-kitties/prompts/banned-names.js';
 import {
@@ -150,6 +151,7 @@ const proseShape = closed({
     styleBudget: { check: value => STYLE_BUDGETS.includes(value), code: 'bad_prose' },
     groundedRules: { check: value => GROUNDED_MODES.includes(value), code: 'bad_prose' },
     groundedInline: { check: value => typeof value === 'boolean', code: 'bad_prose' },
+    groundedInlineText: { check: isString(4000), code: 'bad_prose' },
     banDefaultNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
     banExtendedNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
     extraBannedNames: { check: isStringList(PROSE_LIMITS.extraBannedNames, PROSE_LIMITS.extraBannedNameChars), code: 'bad_prose' },
@@ -179,6 +181,13 @@ const settingsPatch = closed({
     preparation: { check: value => validateEditorRole(value).ok, code: 'bad_preparation' },
     tropeGuardRoute: { check: value => validateEditorRole(value).ok, code: 'bad_trope_guard_route' },
     summary: { check: value => validateEditorRole(value).ok, code: 'bad_summary_route' },
+    storyLanguage: {
+        check: value => isPlainObject(value)
+            && STORY_LANGUAGE_MODES.includes(value.mode)
+            && (value.mode !== 'custom' || (typeof value.custom === 'string' && value.custom.trim().length > 0 && value.custom.trim().length <= 80)),
+        code: 'bad_story_language',
+    },
+    globalAllowNames: { check: isStringList(90, 40), code: 'bad_prose' },
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
     concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
