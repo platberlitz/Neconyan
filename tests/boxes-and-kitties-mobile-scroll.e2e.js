@@ -4,7 +4,7 @@ import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, findEncounter, openAccount, openMode, openStudioTab, playToEnd, press, waitForChoices,
+    ROOT, beginCampaign, findEncounter, openAccount, openMode, openStudioTab, playToEnd, press, showStudioPreview, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 const DIAG = process.env.BK_SCROLL_DIAG === '1';
@@ -445,6 +445,7 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     assertScrolled('Table Studio controls (diagonal-start)', studioCtrlRes);
 
     // If the fixed preview pane overflows on this screen height, verify its inner touch scroll works too.
+    await showStudioPreview(page, true);
     const previewCanScroll = await page.evaluate(() => {
         const preview = document.querySelector('#bk-root .bk-studio-preview');
         if (!preview) return false;

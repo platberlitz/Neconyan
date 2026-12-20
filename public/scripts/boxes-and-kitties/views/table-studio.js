@@ -343,7 +343,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     const stageTypeGroups = h('div', { class: 'bk-studio-groups' });
     const choicesGroups = h('div', { class: 'bk-studio-groups' });
     const looks = h('div', { class: 'bk-studio-looks' });
-    const previewBox = h('div', { class: 'bk-studio-preview', 'aria-label': 'Preview', role: 'region' });
+    const previewBox = h('div', { id: 'bk-studio-preview', class: 'bk-studio-preview', 'aria-label': 'Preview', role: 'region' });
     const deviceSwitch = button('This device uses its own look', {
         iconName: 'fa-mobile-screen',
         className: 'bk-studio-device',
@@ -560,6 +560,23 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         onfocusout: () => queueMicrotask(holdControls),
     }, [status, studioTabBar, ...Object.values(studioPanels)]);
 
+    // Phones lead with the settings: the preview stays folded until asked for, on every visit.
+    const previewToggle = button('Show preview', {
+        iconName: 'fa-eye',
+        className: 'bk-studio-preview-toggle',
+        'aria-expanded': 'false',
+        'aria-controls': 'bk-studio-preview',
+        onclick: () => showPreview(previewHolder.dataset.bkPreview !== 'open'),
+    });
+    const previewHolder = h('div', { class: 'bk-studio-preview-holder', dataset: { bkPreview: 'closed' } }, [previewToggle, previewBox]);
+    function showPreview(open) {
+        // The settings move with the preview, so the next tap must not count that as a jump to undo.
+        controlsTop = null;
+        previewHolder.dataset.bkPreview = open ? 'open' : 'closed';
+        previewToggle.setAttribute('aria-expanded', String(open));
+        previewToggle.replaceChildren(icon(open ? 'fa-eye-slash' : 'fa-eye'), h('span', { text: open ? 'Hide preview' : 'Show preview' }));
+    }
+
     const element = h('section', { class: 'bk-studio', 'aria-labelledby': 'bk-studio-title' }, [
         h('header', { class: 'bk-studio-top' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-studio-back', onclick: () => leave() }),
@@ -574,7 +591,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ]),
         ]),
         h('div', { class: 'bk-studio-body' }, [
-            h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),
+            previewHolder,
             controls,
         ]),
         fileInput,
@@ -1010,6 +1027,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function groupSections() {
+        // A change redraws every group: keep the list where it was and focus on the control just used.
+        const scroller = surfaceGroups.closest('.bk-studio-controls');
+        const keep = scroller?.scrollTop ?? 0;
+        const was = scroller?.contains(document.activeElement) ? document.activeElement.closest('[data-bk-field]') : null;
+        const spot = was ? [was.dataset.bkField, [...was.querySelectorAll('button, input, select, textarea')].indexOf(document.activeElement)] : null;
         clear(surfaceGroups);
         clear(stageTypeGroups);
         clear(choicesGroups);
@@ -1047,6 +1069,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ]));
         }
         decisionPicker.draw();
+        if (scroller) scroller.scrollTop = keep;
+        const again = spot && scroller?.querySelector(`[data-bk-field="${CSS.escape(spot[0])}"]`);
+        again?.querySelectorAll('button, input, select, textarea')[spot[1]]?.focus({ preventScroll: true });
     }
 
     function drawPreview() {

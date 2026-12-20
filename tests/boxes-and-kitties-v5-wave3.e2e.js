@@ -11,6 +11,7 @@ import {
     openMode,
     openStudioTab,
     press,
+    showStudioPreview,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
 
@@ -88,6 +89,7 @@ async function runWave3Flow(page, { phone, tag }) {
     await press(page, comicBtn, phone);
 
     // Switch preview line to Shout (!) and verify automatic comic cue is active.
+    await showStudioPreview(page, phone);
     const shoutBtn = page.locator(`${ROOT} .bk-studio-preview-tones button`, { hasText: 'Shout !' });
     await shoutBtn.scrollIntoViewIfNeeded();
     await press(page, shoutBtn, phone);

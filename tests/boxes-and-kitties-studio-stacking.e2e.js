@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, openAccount, openStudioTab, openWebKitAccount, openMode, press } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, openAccount, openStudioTab, openWebKitAccount, openMode, press, showStudioPreview } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Table Studio preview must stay on top of the scrolling controls: the layout miniatures and
 // preset cards used to paint over the sticky preview on phones while the Layout tab scrolled.
@@ -13,6 +13,7 @@ async function openStudio(page, phone) {
     await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
     await page.waitForFunction(() => Boolean(document.querySelector('#bk-studio-stylesheet')?.sheet || document.querySelector('link[href*="neconyan-boxes-and-kitties-studio.css"]')?.sheet));
     await openStudioTab(page, 'layout', phone);
+    await showStudioPreview(page, phone);
     await expect(page.locator(`${ROOT} .bk-studio-preview .bk-studio-stage-frame`)).toBeVisible();
 }
 

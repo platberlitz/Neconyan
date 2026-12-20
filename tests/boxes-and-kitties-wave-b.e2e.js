@@ -15,6 +15,7 @@ import {
     openMode,
     openStudioTab,
     press,
+    showStudioPreview,
     waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
@@ -211,6 +212,7 @@ test('Wave B phone: B1 active pills, B2 two-line nametag, B3 bottom dock, B4/B5 
     expect(closeRgb(segColors.bg, segColors.ginger)).toBe(true);
     expect(contrastRatio(segColors.bg, segColors.fg)).toBeGreaterThanOrEqual(4.5);
 
+    await showStudioPreview(page, true);
     const studioPreview = await page.evaluate(() => {
         const preview = document.querySelector('#bk-root .bk-studio-preview');
         const frame = document.querySelector('#bk-root .bk-studio-stage-frame');

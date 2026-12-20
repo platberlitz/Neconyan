@@ -111,6 +111,15 @@ export async function openStudioTab(page, tab, phone) {
     await expect(button).toHaveAttribute('aria-selected', 'true');
 }
 
+// Phones keep the Table Studio preview folded until asked for; desktop always shows it.
+export async function showStudioPreview(page, phone) {
+    const toggle = page.locator(`${ROOT} .bk-studio-preview-toggle`);
+    if (!await toggle.isVisible()) return;
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await press(page, toggle, phone);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`${ROOT} .bk-studio-preview`)).toBeVisible();
+}
+
 export async function goToChoicesPage(page, phone) {
     const isPages = await page.evaluate(() => document.querySelector('#bk-root')?.dataset.bkFlow === 'pages');
     if (!isPages) return;
