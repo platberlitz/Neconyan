@@ -1,0 +1,1 @@
+**Text to Speech** now shows one error notice when a character's chosen voice cannot be found, instead of stacking a second technical **Unable to attain voiceId** pop-up on top of it or repeating the notice for every part of the same message.
