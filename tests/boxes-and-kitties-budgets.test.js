@@ -79,7 +79,7 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 22 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 31.5 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
@@ -89,7 +89,8 @@ describe('Boxes & Kitties budgets', () => {
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40 * KIB);
         expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
-        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(22 * KIB);
+        // Raised 22 -> 31.5 KiB (31,653 B measured) for the shop sheet, purse, full-bag panel and trade buttons. Lazy, loaded with the item bag.
+        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(31.5 * KIB);
     });
 
     test('keeps the entry module and the Hall under 61 KiB', () => {
@@ -97,10 +98,10 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 166.5 KiB', () => {
-        // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring.
+    test('keeps the table view and its components under 168 KiB', () => {
+        // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices.
         expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
-            .toBeLessThanOrEqual(166.5 * KIB);
+            .toBeLessThanOrEqual(168 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -118,12 +119,13 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,298.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,331 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
         // Raised 1298.5 -> 1302.5 -> 1308.5 KiB (1,339,394 B measured) for cast-picker queue, Talk guards, Battle Retry/Story so far fixes, and Workshop Global extra art cues UI.
-        expect(total).toBeLessThanOrEqual(1308.5 * KIB);
+        // Raised 1308.5 -> 1331 KiB (1,362,501 B measured) for the lazy shop sheet, trading in the item bag and the Drop confirm row.
+        expect(total).toBeLessThanOrEqual(1331 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -140,16 +142,19 @@ describe('Boxes & Kitties budgets', () => {
         expect(table).toMatch(/import\('\.\.\/components\/roll-card\.js'\)/);
     });
 
-    test('keeps the item bag lazy and small (bag <= 14 KiB, item labels <= 3 KiB, play api <= 1.5 KiB)', () => {
+    test('keeps the item bag and shop lazy and small (bag <= 20.5 KiB, shop <= 11.5 KiB, item labels <= 3 KiB, play api <= 1.5 KiB)', () => {
         const size = file => fs.statSync(path.join(modeRoot, file)).size;
-        expect(size(path.join('components', 'item-bag.js'))).toBeLessThanOrEqual(14 * KIB);
+        // Raised 14 -> 20.5 KiB (20,635 B measured) for the purse, full-bag panel, Drop, Sell, Ask a friend and focus return from the shop.
+        expect(size(path.join('components', 'item-bag.js'))).toBeLessThanOrEqual(20.5 * KIB);
+        expect(size(path.join('components', 'shop.js'))).toBeLessThanOrEqual(11.5 * KIB);
         expect(size(path.join('shared', 'item-labels.js'))).toBeLessThanOrEqual(3 * KIB);
         expect(size('api-play.js')).toBeLessThanOrEqual(1.5 * KIB);
         const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
-        for (const file of ['components/item-bag.js', 'shared/item-labels.js', 'api-play.js']) {
+        for (const file of ['components/item-bag.js', 'components/shop.js', 'shared/item-labels.js', 'api-play.js']) {
             expect(eager.has(path.join(modeRoot, file))).toBe(false);
         }
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/item-bag\.js'\)/);
+        expect(fs.readFileSync(path.join(modeRoot, 'components', 'item-bag.js'), 'utf8')).toMatch(/import\('\.\/shop\.js'\)/);
     });
 
     test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {

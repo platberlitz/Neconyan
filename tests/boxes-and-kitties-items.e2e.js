@@ -38,7 +38,7 @@ function stored(app) {
     return loadCampaign(campaignRoot(app), onlyCampaign(app));
 }
 
-// A new hero carries nothing; this packs the bag the way loot would, then opens the table again.
+// A new hero starts with two kit items; this adds four more the way loot would, then opens the table again.
 async function packBag(app, page, phone) {
     await waitForChoices(page);
     const root = campaignRoot(app);
@@ -109,12 +109,21 @@ async function bagGeometry(page) {
         const boxes = selector => [...document.querySelectorAll(`${root} ${selector}`)]
             .filter(node => node.getClientRects().length)
             .map(node => { const box = node.getBoundingClientRect(); return { width: Math.round(box.width * 10) / 10, height: box.height }; });
-        return { slots: boxes('.bk-bag-slot:not(.bk-bag-empty)'), verbs: boxes('.bk-bag-verb') };
+        const lines = [...document.querySelectorAll(`${root} .bk-bag-deal span`)]
+            .filter(node => node.getClientRects().length)
+            .map(node => node.getClientRects().length === 1 && node.getBoundingClientRect().height < parseFloat(getComputedStyle(node).fontSize) * 2);
+        return { slots: boxes('.bk-bag-slot:not(.bk-bag-empty)'), verbs: boxes('.bk-bag-verb'), deals: boxes('.bk-bag-deal'), lines };
     }, ROOT);
 }
 
 async function expectBagTargets(page) {
-    const { slots, verbs } = await bagGeometry(page);
+    const { slots, verbs, deals, lines } = await bagGeometry(page);
+    // Drop, and Sell where a shop is open, sit on their own row of equal buttons below the four verbs.
+    expect(deals.length).toBeGreaterThanOrEqual(1);
+    for (const deal of deals) expect(deal.height).toBeGreaterThanOrEqual(44);
+    const dealWidths = deals.map(deal => deal.width);
+    expect(Math.max(...dealWidths) - Math.min(...dealWidths), 'deal buttons share their row equally').toBeLessThanOrEqual(1);
+    expect(lines.every(Boolean), 'deal labels stay on one line').toBe(true);
     expect(slots.length).toBeGreaterThanOrEqual(ITEMS.length);
     for (const slot of slots) {
         expect(slot.width).toBeGreaterThanOrEqual(44);

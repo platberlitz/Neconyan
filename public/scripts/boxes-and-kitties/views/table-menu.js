@@ -41,6 +41,24 @@ export function fillTableMenu(menu, ctx) {
         }
         await refetch();
     });
+    const tradeItem = mi('Turn on shops and trading', 'fa-store', 'bk-menu-trade', async () => {
+        const view = getView();
+        if (!view.state?.adventure || view.state?.trade || !actions.confirm) return;
+        const ok = await actions.confirm({
+            title: 'Turn on shops and trading?',
+            text: 'You get a small purse of coins, shops open as the story reaches them, and friends may share things with you. When your bag is full, new finds wait until you make room. This is one way, and going back to an older version of the app afterwards is not supported.',
+            ok: 'Turn on',
+        });
+        if (!ok) return;
+        try {
+            const { tradingOn, requestId } = await import('../api-play.js');
+            await tradingOn(api, view.id, { seq: getView().state.seq, requestId: requestId() });
+            say('Shops and trading are on. Your purse is in the Items tab.');
+        } catch (error) {
+            say(error?.message || 'Shops and trading could not be turned on. Try again.');
+        }
+        await refetch();
+    });
     menu.replaceChildren(...[
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
         actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
@@ -53,8 +71,9 @@ export function fillTableMenu(menu, ctx) {
         saveOnceItem,
         loadSaveItem,
         adventureItem,
+        tradeItem,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ].filter(Boolean));
-    return { saveOnceItem, loadSaveItem, adventureItem };
+    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem };
 }

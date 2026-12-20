@@ -362,8 +362,8 @@ export function layoutProblems(page) {
 
 // Text at 4.5:1 and marks at 3:1 against what is painted behind them, read through a canvas
 // so color-mix() and oklch() resolve exactly as the browser paints them.
-export function contrastProblems(page) {
-    return page.evaluate(() => {
+export function contrastProblems(page, { text: extraText = [] } = {}) {
+    return page.evaluate(extra => {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -408,7 +408,7 @@ export function contrastProblems(page) {
             '.bk-plaque-text', '.bk-odds', '.bk-stakes', '.bk-deadly', '.bk-reroll', '.bk-reroll-badge',
             '.bk-reroll-note', '.bk-ruling-check', '.bk-ruling-roll', '.bk-effects li', '.bk-final', '.bk-die', '.bk-stamp',
             '.bk-caption strong', '.bk-caption span', '.bk-name', '.bk-name .bk-quiet', '.bk-vital-head', '.bk-clock-label',
-            '.bk-chip', '.bk-journal-list li', '.bk-empty', '.bk-quiet', '.bk-strip-vitals', '.bk-strip-reroll', '.bk-tab'];
+            '.bk-chip', '.bk-journal-list li', '.bk-empty', '.bk-quiet', '.bk-strip-vitals', '.bk-strip-reroll', '.bk-tab', ...extra];
         for (const selector of text) {
             for (const node of [...document.querySelectorAll(`#bk-root ${selector}`)].filter(visible).slice(0, 4)) {
                 const back = behind(node);
@@ -430,7 +430,7 @@ export function contrastProblems(page) {
             }
         }
         return problems;
-    });
+    }, extraText);
 }
 
 export async function useTheme(page, name) {

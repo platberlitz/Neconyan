@@ -157,6 +157,11 @@ export function createTableSide({
         return bagLoading?.then(() => bag?.showTo(npc, start));
     }
 
+    function visitShop(shopId) {
+        ensureBag();
+        return (bagLoading || Promise.resolve()).then(() => bag?.visit(shopId));
+    }
+
     function ensureLeads() {
         leadsLoading ??= import('../components/leads.js').then(mod => {
             if (isDestroyed()) return;
@@ -414,10 +419,11 @@ export function createTableSide({
     }
 
     function syncSaveMenuItems() {
-        const { saveOnceItem, loadSaveItem, adventureItem } = menuItems;
+        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem } = menuItems;
         const view = getView();
         const save = view.save || null;
         if (adventureItem) adventureItem.hidden = Boolean(view.state?.adventure) || view.state?.status !== 'active' || !actions.confirm;
+        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
                 saveOnceItem.hidden = true;
@@ -735,5 +741,6 @@ export function createTableSide({
         onKey,
         destroyStageMotion,
         showItem,
+        visitShop,
     });
 }

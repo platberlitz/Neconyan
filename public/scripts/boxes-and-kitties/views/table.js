@@ -864,7 +864,41 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return void append(choicesBox, talk.render(freeFocused));
         }
         if (!offered.length) return;
-        const talkRow = !battle && state.choices?.talks?.length ? (talk ? talk.row(state.choices.talks, submittingFreeAction, choose) : void ensureTalk()) : null;
+        // A find waiting for room in a full bag holds the story until the player decides.
+        const full = !battle && Boolean(state.trade?.held?.length);
+        const locked = submittingFreeAction || full;
+        const talkRow = !battle && state.choices?.talks?.length ? (talk ? talk.row(state.choices.talks, locked, choose) : void ensureTalk()) : null;
+        const shop = !battle && !full ? (state.trade?.shops || []).find(entry => entry.open) : null;
+        const shopRow = shop ? h('div', { class: 'bk-shop-row' }, [
+            button(`Visit ${shop.name}`, {
+                iconName: 'fa-store',
+                className: 'bk-shop-chip',
+                dataset: { bkShop: shop.id },
+                disabled: submittingFreeAction,
+                onclick: () => ensureSide().then(side => side?.visitShop(shop.id)),
+            }),
+        ]) : null;
+        const bagAlert = full ? h('div', { class: 'bk-bag-alert', role: 'status' }, [
+            icon('fa-triangle-exclamation', 'bk-bag-alert-icon'),
+            h('p', { class: 'bk-bag-alert-text' }, [
+                h('strong', { text: 'Your bag is full.' }),
+                ' ',
+                h('span', { text: 'Make room or leave the new find behind, then the story carries on.' }),
+            ]),
+            button('Open Items', {
+                variant: 'primary',
+                iconName: 'fa-box-open',
+                className: 'bk-bag-alert-open',
+                onclick: () => {
+                    setTab('items');
+                    ensureSide().then(() => requestAnimationFrame(() => {
+                        const panel = element.querySelector('.bk-bag-full');
+                        panel?.scrollIntoView?.({ block: 'nearest' });
+                        panel?.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+                    }));
+                },
+            }),
+        ]) : null;
         if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
         const setKey = `${state.seq}:${state.choices?.set}`;
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
@@ -878,7 +912,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         };
         const plaques = primary.map((choice, index) => {
             const node = plaque(choice, {
-                state: submittingFreeAction || (battle && !battleView) ? 'locked' : 'rest',
+                state: locked || (battle && !battleView) ? 'locked' : 'rest',
                 onChoose: () => (battle && battleView ? battleView.preview(choice) : choose(choice)),
             });
             node.dataset.bkChoiceIndex = String(index + 1);
@@ -889,7 +923,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const leads = routes.length
             ? h('div', { class: 'bk-lead-routes', role: 'group', 'aria-label': 'Lead' }, [
                 h('p', { class: 'bk-quiet', text: 'Or find another way past a lead.' }),
-                ...routes.map(choice => confirmable(plaque(choice, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(choice) }), choice)),
+                ...routes.map(choice => confirmable(plaque(choice, { state: locked ? 'locked' : 'rest', onChoose: () => choose(choice) }), choice)),
             ])
             : null;
         const deck = battle && battleView
@@ -898,17 +932,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const encounter = !battle && state.choices?.encounter
             ? h('div', { class: 'bk-encounter' }, [
                 h('p', { class: 'bk-quiet', text: 'Or stand and fight. The battle runs until one side gives way.' }),
-                plaque(state.choices.encounter, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(state.choices.encounter) }),
+                plaque(state.choices.encounter, { state: locked ? 'locked' : 'rest', onChoose: () => choose(state.choices.encounter) }),
             ])
             : null;
-        const freeBar = composer?.barControl({ disabled: state.phase !== 'awaiting-choice' || submittingFreeAction || Boolean(state.choices?.finale && !battle) }) || null;
+        const freeBar = composer?.barControl({ disabled: state.phase !== 'awaiting-choice' || locked || Boolean(state.choices?.finale && !battle) }) || null;
         const speechChip = composer?.speechChip() || null;
         const liveStatus = submittingFreeAction
             ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })
             : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
-            : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, talkRow, ...deck, leads, encounter]
+            : [sectionTitle('What do you do?'), bagAlert, rerollControl(freeBar), speechChip, liveStatus, talkRow, shopRow, ...deck, leads, encounter]
         ).filter(Boolean));
         pillWanted = true;
         syncPill();

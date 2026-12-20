@@ -1,14 +1,26 @@
 import { append, button, clear, h, icon } from '../ui.js';
 import { effectLines } from '../shared/labels.js';
 import { VERB_LABELS, itemEffect, kindIcon, usesLabel } from '../shared/item-labels.js';
-import { item as postItem, requestId } from '../api-play.js';
+import { item as postItem, trade as postTrade, requestId } from '../api-play.js';
 
 const GEAR_SLOTS = 8;
 const SETTLED = new Set(['awaiting-choice', 'awaiting-advance']);
 const CUES = Object.freeze({ applied: 'item-use', matched: 'item-combine' });
 const PROMPTS = Object.freeze({ combine: 'Pick the second item', show: 'Show it to', give: 'Give it to', use: 'On what?' });
+const DEAL_CUES = Object.freeze({ sell: 'item-use', ask: 'item-combine', take: 'item-combine', drop: 'item-use', leave: 'item-use' });
+const BATTLE_DEALS = new Set(['drop', 'take', 'leave']);
 
 export const isSettled = state => SETTLED.has(state?.phase) && !state?.pending;
+const coinsLabel = n => (n === 1 ? '1 coin' : `${n} coins`);
+
+function dealText(action, name, price, giver) {
+    if (action === 'sell') return `Sold ${name} for ${coinsLabel(price ?? 0)}.`;
+    if (action === 'drop') return `Dropped ${name}.`;
+    if (action === 'leave') return `Left ${name} behind.`;
+    if (action === 'take') return `Packed ${name}.`;
+    if (action === 'ask') return giver ? `${giver} gave you ${name}.` : `You were given ${name}.`;
+    return 'Done.';
+}
 
 export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = () => {} } = {}) {
     const node = h('div', { class: 'bk-bag', role: 'group', 'aria-label': 'Items' });
@@ -22,17 +34,22 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
     let focusKey = null;
     let destroyed = false;
     let aim = null;
+    let dropArmed = null;
+    let shopSheet = null;
+    let shopLoading = null;
 
     node.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !(mode || aim)) return;
+        if (event.key !== 'Escape' || !(mode || aim || dropArmed)) return;
         event.preventDefault();
         event.stopPropagation();
-        mode = aim = null;
+        mode = aim = dropArmed = null;
         focusKey = selected;
         render();
     });
 
     const adventure = () => view?.state?.adventure || null;
+    const trade = () => view?.state?.trade || null;
+    const canDeal = action => isSettled(view?.state) && (view?.state?.mode !== 'battle' || BATTLE_DEALS.has(action));
     const carried = () => [
         ...(view?.state?.sheet?.inventory || []).map(entry => ({ ...entry, pocket: false })),
         ...(adventure()?.pockets || []).map(entry => ({ ...entry, pocket: true })),
@@ -106,6 +123,61 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         await onRefetch?.();
     }
 
+    // Trading moves: selling, dropping, asking someone here for something,
+    // and deciding about whatever is waiting for room in the bag.
+    async function deal(action, label) {
+        if (busy || destroyed || !canDeal(action.action)) return;
+        busy = true;
+        render();
+        const giver = action.npc ? (trade()?.people || []).find(entry => entry.id === action.npc)?.name : '';
+        try {
+            const out = await postTrade(api, view.id, { seq: view.state.seq, requestId: requestId(), ...action });
+            const result = out?.result || {};
+            if (out?.state) view = { ...view, state: out.state };
+            notice = dealText(action.action, result.name || label, result.price, giver);
+            tone = 'done';
+            cue(DEAL_CUES[action.action] || 'item-use');
+            if (action.action === 'drop' || action.action === 'sell') selected = null;
+        } catch (error) {
+            notice = error?.message || 'That did not go through. Try again.';
+            tone = 'refused';
+            cue('item-refuse');
+            if (error?.body?.state) view = { ...view, state: error.body.state };
+        } finally {
+            busy = false;
+            dropArmed = null;
+        }
+        say(notice);
+        if (!destroyed) render();
+        shopSheet?.update(view);
+        await onRefetch?.();
+    }
+
+    function visit(shopId) {
+        if (shopSheet?.open || destroyed) return shopLoading;
+        shopLoading ??= import('./shop.js').then(mod => {
+            shopLoading = null;
+            if (destroyed) return;
+            shopSheet = mod.openShop({
+                host: node.closest('#bk-root') || document.getElementById('bk-root') || document.body,
+                api,
+                getView: () => getView?.() || view,
+                shopId,
+                onRefetch,
+                cue,
+                say,
+                onClose: () => {
+                    shopSheet = null;
+                    // Back to the visible Visit button, whether it was on the table or in the bag.
+                    const root = document.getElementById('bk-root') || node;
+                    const openers = [...root.querySelectorAll(`[data-bk-shop="${CSS.escape(shopId)}"]`)];
+                    openers.find(opener => opener.getClientRects().length)?.focus();
+                },
+            });
+        }).catch(() => { shopLoading = null; });
+        return shopLoading;
+    }
+
     function pick(key) {
         if (busy) return;
         if (aim) {
@@ -119,7 +191,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
             return;
         }
         selected = selected === key ? null : key;
-        mode = null;
+        mode = dropArmed = null;
         focusKey = key;
         render();
     }
@@ -202,7 +274,83 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
                 ...choices(key),
                 button('Cancel', { className: 'bk-bag-chip', iconName: 'fa-xmark', onclick: () => { mode = null; focusKey = key; render(); } }),
             ]) : null,
+            entry.pocket ? null : dealRow(entry),
             reasons.length ? h('ul', { class: 'bk-bag-reasons' }, reasons.map(text => h('li', { text }))) : null,
+        ]);
+    }
+
+    function dealRow(entry) {
+        const tr = trade();
+        if (!tr) return null;
+        const key = entry.key;
+        const value = tr.values?.[key];
+        const shop = (tr.shops || []).find(item => item.open);
+        const armed = dropArmed === key;
+        const arm = next => () => { dropArmed = next; render(); node.querySelector('[data-bk-deal="drop"]')?.focus(); };
+        const off = busy || !canDeal('drop');
+        // Dropping asks once more: the row turns into Keep and Drop it, so a stray tap never loses an item.
+        return h('div', armed ? { class: 'bk-bag-deals', role: 'group', 'aria-label': `Drop ${entry.name} for good?` } : { class: 'bk-bag-deals' }, armed ? [
+            button('Keep', { className: 'bk-bag-deal', iconName: 'fa-hand-holding-heart', dataset: { bkDeal: 'keep' }, onclick: arm(null) }),
+            button('Drop it', { className: 'bk-bag-deal bk-bag-deal-armed', iconName: 'fa-trash-can', dataset: { bkDeal: 'drop' }, disabled: off, onclick: () => deal({ action: 'drop', itemKey: key }, entry.name) }),
+        ] : [
+            button('Drop', { className: 'bk-bag-deal', iconName: 'fa-hand-holding', dataset: { bkDeal: 'drop' }, disabled: off, onclick: arm(key) }),
+            shop && Number.isInteger(value) ? button(`Sell for ${value}`, {
+                className: 'bk-bag-deal', iconName: 'fa-coins', dataset: { bkDeal: 'sell' }, 'aria-label': `Sell for ${coinsLabel(value)}`,
+                disabled: busy || !canDeal('sell'), onclick: () => deal({ action: 'sell', shop: shop.id, itemKey: key }, entry.name),
+            }) : null,
+        ]);
+    }
+
+    function purse(tr) {
+        const shops = (tr.shops || []).filter(entry => entry.open);
+        const people = (tr.people || []).filter(entry => entry.canAsk);
+        const fight = view?.state?.mode === 'battle';
+        return [
+            h('div', { class: 'bk-bag-purse' }, [
+                h('span', { class: 'bk-bag-coins' }, [icon('fa-coins'), h('strong', { text: coinsLabel(tr.coins) })]),
+                h('span', { class: 'bk-bag-room bk-quiet', dataset: { bkFull: String(Boolean(tr.full)) }, text: `Bag ${tr.slots.used} of ${tr.slots.max}` }),
+            ]),
+            tr.held?.length ? heldPanel(tr) : null,
+            shops.length && !fight ? h('div', { class: 'bk-bag-shops' }, shops.map(shop => button(`Visit ${shop.name}`, {
+                variant: 'primary',
+                iconName: 'fa-store',
+                className: 'bk-bag-shop',
+                dataset: { bkShop: shop.id },
+                disabled: busy,
+                onclick: () => visit(shop.id),
+            }))) : null,
+            !shops.length && !fight ? h('p', { class: 'bk-bag-noshop bk-quiet', text: 'No shop here. Every act has one somewhere along the way.' }) : null,
+            people.length && !fight ? h('div', { class: 'bk-bag-ask bk-bag-people', role: 'group', 'aria-label': 'Ask a friend for something' }, [
+                h('span', { class: 'bk-bag-prompt', text: 'Ask a friend for something' }),
+                ...people.map(person => button(person.name, {
+                    className: 'bk-bag-chip',
+                    iconName: 'fa-hand-holding-heart',
+                    dataset: { bkAsk: person.id },
+                    disabled: busy || !canDeal('ask'),
+                    onclick: () => deal({ action: 'ask', npc: person.id }, ''),
+                })),
+            ]) : null,
+        ];
+    }
+
+    function heldPanel(tr) {
+        const titleId = 'bk-bag-full-title';
+        return h('section', { class: 'bk-bag-full', 'aria-labelledby': titleId }, [
+            h('p', { class: 'bk-bag-full-title', id: titleId }, [icon('fa-triangle-exclamation'), h('strong', { text: 'Your bag is full' })]),
+            h('p', { class: 'bk-bag-full-text', text: 'Make room for what you found: use, drop, give or sell something, or leave it here. The story waits until you decide.' }),
+            h('ul', { class: 'bk-bag-held' }, tr.held.map(item => h('li', { class: 'bk-bag-held-item', dataset: { bkKind: item.kind } }, [
+                icon(kindIcon(item.kind), 'bk-bag-icon'),
+                h('span', { class: 'bk-bag-held-text' }, [
+                    h('strong', { text: item.name }),
+                    h('span', { class: 'bk-quiet', text: itemEffect(item, item.kind) }),
+                ]),
+                button('Leave it here', {
+                    className: 'bk-bag-chip',
+                    dataset: { bkLeave: item.key },
+                    disabled: busy || !canDeal('leave'),
+                    onclick: () => deal({ action: 'leave', itemKey: item.key }, item.name),
+                }),
+            ]))),
         ]);
     }
 
@@ -231,6 +379,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
             ]) : null,
             notice ? h('p', { class: 'bk-bag-notice', role: 'status', dataset: { bkTone: tone }, text: notice }) : null,
             h('p', { class: 'bk-bag-quick bk-quiet', text: `Quick uses left: ${quick.left} of ${quick.max}` }),
+            ...(trade() ? purse(trade()) : []),
             settled ? null : h('p', { class: 'bk-bag-wait bk-quiet', text: 'The GM is writing. Pick one action to queue it.' }),
             queued ? h('div', { class: 'bk-bag-queued' }, [
                 h('span', { text: `Queued: ${actionText(queued)}` }),
@@ -251,6 +400,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
 
     function update(next) {
         view = next || getView?.() || view;
+        shopSheet?.update(view);
         if (queued && isSettled(view?.state) && !busy) {
             const action = queued;
             queued = null;
@@ -271,6 +421,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
             focusKey = carried()[0]?.key || null;
             render();
         },
-        destroy() { destroyed = true; clear(node); },
+        visit,
+        destroy() { destroyed = true; shopSheet?.close(); clear(node); },
     };
 }
