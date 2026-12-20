@@ -67,14 +67,115 @@ function getOutputName(relativePath, hash) {
     return path.join(parsed.dir, `${parsed.name}-${hash}${parsed.ext}`);
 }
 
-function minifyCss(source) {
-    return source
-        .replace(/\/\*[\s\S]*?\*\//g, '')
+function minifyCssSegment(segment) {
+    return segment
         .replace(/\s+/g, ' ')
         // Keep calc() spacing and descendant whitespace before pseudo-classes.
         .replace(/\s*([{};,>~])\s*/g, '$1')
-        .replace(/;}/g, '}')
-        .trim();
+        .replace(/;}/g, '}');
+}
+
+function minifyCss(source) {
+    const parts = [];
+    let codeStart = 0;
+    let codeChunk = '';
+    const length = source.length;
+    let index = 0;
+
+    const flushCode = () => {
+        if (index > codeStart) {
+            codeChunk += source.slice(codeStart, index);
+        }
+        if (codeChunk) {
+            parts.push(minifyCssSegment(codeChunk));
+            codeChunk = '';
+        }
+    };
+
+    while (index < length) {
+        const ch = source[index];
+
+        // Skip CSS backslash escapes outside strings/URLs so \' \" \/* cannot flip quote/comment state.
+        if (ch === '\\' && index + 1 < length && source[index + 1] !== '\n' && source[index + 1] !== '\r' && source[index + 1] !== '\f') {
+            index += 2;
+            continue;
+        }
+
+        // Strip CSS comments outside strings and unquoted url(...) tokens.
+        if (ch === '/' && source[index + 1] === '*') {
+            if (index > codeStart) {
+                codeChunk += source.slice(codeStart, index);
+            }
+            const end = source.indexOf('*/', index + 2);
+            index = end === -1 ? length : end + 2;
+            codeStart = index;
+            continue;
+        }
+
+        // Preserve single- and double-quoted string literals verbatim (including escapes).
+        if (ch === '"' || ch === '\'') {
+            flushCode();
+            let end = index + 1;
+            while (end < length) {
+                if (source[end] === '\\') {
+                    end = source[end + 1] === '\r' && source[end + 2] === '\n'
+                        ? end + 3
+                        : Math.min(end + 2, length);
+                    continue;
+                }
+                if (source[end] === ch) {
+                    end++;
+                    break;
+                }
+                end++;
+            }
+            parts.push(source.slice(index, end));
+            index = end;
+            codeStart = index;
+            continue;
+        }
+
+        // Preserve unquoted url(...) tokens verbatim so data: URIs keep punctuation and /* sequences.
+        if (
+            (ch === 'u' || ch === 'U')
+            && (index === 0 || !/[a-zA-Z0-9_-]/.test(source[index - 1]))
+            && /^url\(/i.test(source.slice(index, index + 4))
+        ) {
+            let valueStart = index + 4;
+            while (valueStart < length && /\s/.test(source[valueStart])) {
+                valueStart++;
+            }
+            if (
+                valueStart < length
+                && source[valueStart] !== '"'
+                && source[valueStart] !== '\''
+                && !(source[valueStart] === '/' && source[valueStart + 1] === '*')
+            ) {
+                flushCode();
+                let end = valueStart;
+                while (end < length) {
+                    if (source[end] === '\\') {
+                        end = Math.min(end + 2, length);
+                        continue;
+                    }
+                    if (source[end] === ')') {
+                        end++;
+                        break;
+                    }
+                    end++;
+                }
+                parts.push(source.slice(index, end));
+                index = end;
+                codeStart = index;
+                continue;
+            }
+        }
+
+        index++;
+    }
+
+    flushCode();
+    return parts.join('').trim();
 }
 
 async function runWebpackCompiler(config) {
@@ -296,7 +397,7 @@ async function build() {
     warnings.forEach(warning => console.warn(warning));
 }
 
-export { optimizeAsset, optimizeAssetWithMap };
+export { minifyCss, optimizeAsset, optimizeAssetWithMap };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     build().catch((error) => {
