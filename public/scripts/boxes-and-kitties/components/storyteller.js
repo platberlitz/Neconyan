@@ -403,7 +403,7 @@ export function storytellerNotice(notice, { onSettings, onRetry, label = '', tex
             h('span', { text }),
         ]),
         h('div', { class: 'bk-storyteller-notice-actions' }, [
-            onRetry ? button(notice.retry ? 'Retry' : 'Retry opening', { iconName: 'fa-rotate-right', className: 'bk-storyteller-retry', onclick: () => onRetry() }) : null,
+            onRetry ? button(notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening', { iconName: 'fa-rotate-right', className: 'bk-storyteller-retry', onclick: () => onRetry() }) : null,
             onSettings ? button('Storyteller model', { iconName: 'fa-sliders', className: 'bk-storyteller-settings', title: 'Storyteller model', onclick: () => onSettings() }) : null,
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connect', title: 'Connections', onclick: () => openConnections() }),
         ].filter(Boolean)),

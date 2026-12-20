@@ -885,6 +885,18 @@ export function rememberDirectories(accountRoot, directories) {
 const NARRATOR_PROFILE_ID = /^[\w-]{1,128}$/;
 // The latest step that fell back to template words, per campaign: { step, reason }.
 const storytellerNotices = new Map();
+const battleRetries = new Set();
+
+function isTemplateBattleRound(state) {
+    return Boolean(
+        state?.status === 'active'
+        && state.mode === 'battle'
+        && state.battle
+        && !state.battle.result
+        && state.battle.lastReport
+        && state.battle.lastNarrationSource === 'template',
+    );
+}
 // Why stock words stand in outside narration (a world part at Begin, or the
 // last free action's ruling) after a failed model call: { step, reason, detail? }.
 const sideNotices = new Map();
@@ -1349,6 +1361,14 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
             if (!accountDirectories.has(root)) return { step: 'opening', reason: 'no_connection' };
         }
         return { step: 'opening', reason: 'opening_fallback' };
+    }
+    if (isTemplateBattleRound(state)) {
+        if (!narratorOverride) {
+            const setting = narratorSetting(root);
+            if (setting.kind === 'none') return { step: 'battle', reason: 'offline_mode' };
+            if (!accountDirectories.has(root)) return { step: 'battle', reason: 'no_connection' };
+        }
+        return { step: 'battle', reason: 'invalid_narration' };
     }
     if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
     return null;
@@ -2911,7 +2931,7 @@ function talkReplyJob(state, result) {
     if (!talk || !Number.isInteger(exchange)) return null;
     const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
     const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
-    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets }, abandoned: false, promise: null };
+    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets, groundedInline: after.table?.prose?.groundedInline === true }, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
     return replyLands(after, job) ? job : null;
 }
@@ -3329,6 +3349,151 @@ export async function retryOpening(accountRoot, id) {
     });
 }
 
+/**
+ * Re-narrates the current resolved battle round from its saved report using the
+ * currently chosen Storyteller model. Never rolls, spends resources, applies
+ * damage, awards loot or advances the round.
+ */
+export async function retryBattleNarration(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const key = streamKey(root, id);
+    if (battleRetries.has(key)) {
+        throw new StoreError(409, 'battle_retry_pending', 'This round is already being rewritten.');
+    }
+    const prepared = await withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id, { write: true });
+        const { state } = loaded;
+        if (state.status !== 'active') {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        if (state.mode !== 'battle' || !state.battle || state.battle.result || !state.battle.lastReport) {
+            throw new StoreError(409, 'no_battle_round', 'There is no active battle round to rewrite.');
+        }
+        if (state.battle.lastNarrationSource !== 'template') {
+            throw new StoreError(409, 'battle_already_narrated', 'This battle round already has Storyteller narration.');
+        }
+        if (battleRetries.has(key)) {
+            throw new StoreError(409, 'battle_retry_pending', 'This round is already being rewritten.');
+        }
+        battleRetries.add(key);
+        const expectedRound = Math.max(1, (state.battle.round ?? 2) - 1);
+        const world = readWorld(loaded.dir);
+        const events = [{
+            type: 'battle.narrated',
+            turn: state.turn,
+            data: {
+                round: expectedRound,
+                narration: state.battle.lastNarration ?? '',
+                source: 'template',
+            },
+        }];
+        return { loaded, world, game: gameFor(loaded, world), events, expectedRound, expectedSeq: state.seq };
+    });
+
+    const controller = new AbortController();
+    const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
+    try {
+        const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
+        if (controller.signal.aborted || isCampaignFenced(root, id)) {
+            throw new StoreError(409, 'battle_retry_cancelled', 'Battle narration retry was cancelled.');
+        }
+        if (!narrator) {
+            const notice = { step: 'battle', reason, ...(narratorDetail ? { detail: narratorDetail } : {}) };
+            noteStoryteller(root, id, notice);
+            const fresh = await withLock(campaignLockKey(root, id), () => {
+                if (!fs.existsSync(campaignDir(root, id))) return null;
+                const loaded = loadCampaign(root, id);
+                return viewOf(root, id, loaded, readWorld(loaded.dir));
+            });
+            if (fresh) publish(root, id, { type: 'state', view: fresh });
+            return { status: 200, body: { ok: false, campaign: fresh, state: fresh?.state ?? null, storyteller: fresh?.storyteller ?? null } };
+        }
+        const jobContext = await stepContext(root, narrator, {
+            signal: controller.signal,
+            checkFence: () => controller.signal.aborted || isCampaignFenced(root, id),
+        });
+        let narrated;
+        let runError = null;
+        try {
+            narrated = await narrateJobEvents({
+                loaded: narrationInput(root, prepared.loaded, prepared.world),
+                events: prepared.events,
+                gm: gmVoiceWithWardrobe(root, prepared.loaded),
+                binding: narrator.binding,
+                generate: narrator.generate,
+                orchestration: narrator.orchestration,
+                jobContext,
+                at: prepared.game.at,
+                game: prepared.game,
+                resolveEvidence: resolveEvidenceFor(root, prepared.loaded, prepared.world),
+                streamStory: false,
+                storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
+                jobId: `battle-retry-${id}-${prepared.expectedRound}-${Date.now()}`,
+            });
+        } catch (error) {
+            runError = error;
+        }
+        if (controller.signal.aborted || isCampaignFenced(root, id)) {
+            throw new StoreError(409, 'battle_retry_cancelled', 'Battle narration retry was cancelled.');
+        }
+        const nextEvent = narrated?.events?.find(item => item?.type === 'battle.narrated');
+        const notice = runError
+            ? openingFailureNotice(runError)
+            : templateNotice(narrated?.events);
+        const succeeded = !runError && nextEvent?.data?.source === 'model';
+        const outcome = await withLock(campaignLockKey(root, id), () => {
+            if (controller.signal.aborted || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) {
+                return { stale: true, view: null };
+            }
+            const fresh = loadCampaign(root, id);
+            const { state } = fresh;
+            const currentRound = Math.max(1, (state.battle?.round ?? 2) - 1);
+            if (
+                state.status !== 'active'
+                || state.mode !== 'battle'
+                || !state.battle
+                || state.battle.result
+                || state.battle.lastNarrationSource !== 'template'
+                || currentRound !== prepared.expectedRound
+                || state.seq !== prepared.expectedSeq
+            ) {
+                return { stale: true, view: viewOf(root, id, fresh, readWorld(fresh.dir)) };
+            }
+            if (!succeeded) {
+                const battleNotice = notice
+                    ? { ...notice, step: 'battle' }
+                    : { step: 'battle', reason: 'invalid_narration' };
+                noteStoryteller(root, id, battleNotice);
+                const view = viewOf(root, id, fresh, readWorld(fresh.dir));
+                publish(root, id, { type: 'state', view });
+                return { ok: false, view };
+            }
+            const world = readWorld(fresh.dir);
+            const replaced = commitEvents(root, id, state, [nextEvent], { at: prepared.game.at, campaign: fresh.campaign });
+            noteStoryteller(root, id, null);
+            const view = viewOf(root, id, { ...fresh, state: replaced }, world);
+            publish(root, id, { type: 'state', view });
+            return { ok: true, view };
+        });
+        if (outcome.stale) {
+            throw new StoreError(409, 'battle_round_changed', 'That battle round has already moved on.');
+        }
+        return {
+            status: 200,
+            body: {
+                ok: outcome.ok,
+                campaign: outcome.view,
+                state: outcome.view?.state ?? null,
+                storyteller: outcome.view?.storyteller ?? null,
+            },
+        };
+    } finally {
+        unregister();
+        battleRetries.delete(key);
+    }
+}
+
 export async function skipNarration(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
@@ -3642,26 +3807,31 @@ function tableCommand(state, game, body, loaded = null, root = null) {
 export async function setTable(accountRoot, id, body) {
     const { view } = await play(accountRoot, id, tableCommand, body);
     const root = rootFor(accountRoot);
-    if (body?.prose && Object.prototype.hasOwnProperty.call(body.prose, 'polishMode')) {
-        const nextPolish = view?.state?.table?.prose?.polishMode;
-        if (nextPolish) {
-            await withLock(accountLockKey(root), () => {
-                const settings = readSettings(root);
-                const currentProse = normaliseProseSettings(settings.values?.prose);
-                if (currentProse.polishMode !== nextPolish) {
-                    const next = {
-                        ...settings,
-                        schema: SETTINGS_SCHEMA,
-                        revision: settings.revision + 1,
-                        values: {
-                            ...settings.values,
-                            prose: { ...currentProse, polishMode: nextPolish },
-                        },
-                    };
-                    writeJsonAtomic(settingsPath(root), next);
-                }
-            });
-        }
+    const proseMirror = {};
+    if (body?.prose && Object.prototype.hasOwnProperty.call(body.prose, 'polishMode') && view?.state?.table?.prose?.polishMode) {
+        proseMirror.polishMode = view.state.table.prose.polishMode;
+    }
+    if (body?.prose && Object.prototype.hasOwnProperty.call(body.prose, 'groundedInline') && typeof view?.state?.table?.prose?.groundedInline === 'boolean') {
+        proseMirror.groundedInline = view.state.table.prose.groundedInline;
+    }
+    if (Object.keys(proseMirror).length) {
+        await withLock(accountLockKey(root), () => {
+            const settings = readSettings(root);
+            const currentProse = normaliseProseSettings(settings.values?.prose);
+            const changed = Object.entries(proseMirror).some(([k, v]) => currentProse[k] !== v);
+            if (changed) {
+                const next = {
+                    ...settings,
+                    schema: SETTINGS_SCHEMA,
+                    revision: settings.revision + 1,
+                    values: {
+                        ...settings.values,
+                        prose: { ...currentProse, ...proseMirror },
+                    },
+                };
+                writeJsonAtomic(settingsPath(root), next);
+            }
+        });
     }
     if (Object.prototype.hasOwnProperty.call(body ?? {}, 'useArtPacks') && view?.state?.table?.useArtPacks !== false) {
         artQueue.cancelCoveredAutoJobs(root, id, { dataRoot: resolveArtDataRoot(root) });

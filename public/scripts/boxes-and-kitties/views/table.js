@@ -587,6 +587,36 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const isHeld = () => view.state?.phase === 'paused-error' && view.storyteller?.notice?.retry === true;
 
+    let battleRetryBusy = false;
+    function canRetryBattle(target = view) {
+        const s = target?.state;
+        const n = target?.storyteller?.notice;
+        return Boolean(
+            s?.status === 'active'
+            && s.mode === 'battle'
+            && s.battle
+            && !s.battle.result
+            && s.battle.narrationSource === 'template'
+            && n?.step === 'battle'
+            && n.reason !== 'offline_mode'
+            && n.reason !== 'no_connection'
+            && !battleRetryBusy,
+        );
+    }
+
+    async function retryBattle() {
+        if (!canRetryBattle()) return;
+        battleRetryBusy = true;
+        sideController?.renderNotice();
+        try {
+            const result = await intent(() => api.retryBattleNarration(view.id));
+            if (result?.campaign) update(result.campaign);
+        } finally {
+            battleRetryBusy = false;
+            sideController?.renderNotice();
+        }
+    }
+
     async function retryOpening() {
         if (!canRetryOpening()) return;
         const result = await intent(() => api.retryOpening(view.id));
@@ -932,8 +962,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 getTab: () => tab,
                 getBattleView: () => battleView,
                 isDestroyed: () => destroyed,
-                canRetryOpening: () => isHeld() || canRetryOpening(),
-                onRetryOpening: () => (isHeld() ? resume() : retryOpening()),
+                canRetryOpening: () => isHeld() || canRetryOpening() || canRetryBattle(),
+                onRetryOpening: () => (isHeld() ? resume() : canRetryBattle() ? retryBattle() : retryOpening()),
                 onShowSheet: showSheet,
                 onSetTab: setTab,
                 onRefetch: refetch,

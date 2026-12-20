@@ -1756,6 +1756,7 @@ router.post('/campaigns/:id/advance', generationRoute('turn', SCHEMAS.advance, b
 router.post('/campaigns/:id/forfeit', generationRoute('turn', SCHEMAS.forfeit, bk.forfeit));
 router.post('/campaigns/:id/resume', generationRoute('turn', SCHEMAS.resume, bk.resume));
 router.post('/campaigns/:id/retry-opening', generationRoute('opening', SCHEMAS.empty, bk.retryOpening));
+router.post('/campaigns/:id/battle/retry-narration', playRoute(SCHEMAS.empty, bk.retryBattleNarration));
 router.post('/campaigns/:id/skip-narration', playRoute(SCHEMAS.empty, bk.skipNarration));
 router.post('/campaigns/:id/story-summary/draft', auxRoute('story-summary', SCHEMAS.empty,
     (request, root, _body, signal) => bk.draftStorySummary(root, request.params.id, { signal })));
@@ -2138,6 +2139,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/advance',
     'POST /campaigns/:id/forfeit',
     'POST /campaigns/:id/resume',
+    'POST /campaigns/:id/battle/retry-narration',
     'POST /campaigns/:id/retry-opening',
     'POST /campaigns/:id/skip-narration',
     'POST /campaigns/:id/story-summary/draft',
