@@ -375,6 +375,11 @@ function navigateSafelyForStep(fromStep, toStep) {
     }
 
     if (toStep.id === 'hall' && view === 'setup' && activeTour.openedSetupFromTour && isSetupWizardAccessible(root)) {
+        const hasSurpriseWork = Boolean(root.querySelector('.bk-setup .bk-srp-result, .bk-setup .bk-srp-card, .bk-setup .bk-srp-draw[disabled], .bk-setup .bk-srp-busy'));
+        if (hasSurpriseWork) {
+            activeTour.openedSetupFromTour = false;
+            return;
+        }
         const backBtn = root.querySelector('.bk-setup .bk-back');
         if (isButton(backBtn) && !backBtn.disabled && isVisible(backBtn)) {
             activeTour.openedSetupFromTour = false;
@@ -476,7 +481,9 @@ function createTourDialog() {
 
 export function noteUserClick(target) {
     if (!activeTour) return;
-    if (target.closest('.bk-setup') && target.closest('.bk-scn-card, .bk-gm-card, .bk-option, input, select, textarea')) {
+    if (!target.closest('.bk-setup')) return;
+    if (target.closest('[data-bk-setup-step], .bk-back')) return;
+    if (target.closest('.bk-scn-card, .bk-gm-card, .bk-option, .bk-persona-option, .bk-srp-draw, .bk-srp-reroll, .bk-srp-use, [data-bk-persona], [role="radio"], [role="option"], [role="checkbox"], [aria-pressed], input, select, textarea, button')) {
         activeTour.openedSetupFromTour = false;
     }
 }
@@ -580,10 +587,27 @@ export function closeBkTourRunner({ restoreFocus = true, root = null } = {}) {
 
     const liveRoot = root || (state.root?.isConnected ? state.root : null);
     if (!restoreFocus || !liveRoot) return;
-    const fallback = liveRoot.querySelector('.neconyan-bk-tour-button') || liveRoot;
-    const destination = state.opener && state.opener.isConnected && isVisible(state.opener)
-        ? state.opener
-        : fallback;
+    const isUsable = el => el instanceof HTMLElement && el.isConnected && isVisible(el) && !el.hasAttribute('disabled');
+    const setupStep = liveRoot.querySelector('.bk-setup [data-bk-setup-step][aria-current="step"]');
+    const setupBack = liveRoot.querySelector('.bk-setup .bk-back');
+    const heading = liveRoot.querySelector('h1, h2');
+    const replayBtn = liveRoot.querySelector('.neconyan-bk-tour-button');
+    let destination = null;
+    if (isUsable(state.opener)) {
+        destination = state.opener;
+    } else if (isUsable(replayBtn)) {
+        destination = replayBtn;
+    } else if (isUsable(setupStep)) {
+        destination = setupStep;
+    } else if (isUsable(setupBack)) {
+        destination = setupBack;
+    } else if (heading instanceof HTMLElement && isVisible(heading)) {
+        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        destination = heading;
+    } else {
+        if (!liveRoot.hasAttribute('tabindex')) liveRoot.setAttribute('tabindex', '-1');
+        destination = liveRoot;
+    }
     if (destination instanceof HTMLElement) {
         destination.focus({ preventScroll: true });
     }

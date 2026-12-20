@@ -24,6 +24,10 @@ async function call(method, path, body, signal) {
 
 const hash = text => [...text].reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 const norm = key => String(key || '').replace(/^((?:gm|party|npc|enemy):[^:]+):.*$/, '$1');
+const voiceAudible = () => {
+    const s = voice?.audio?.settings?.();
+    return !s || (!s.muted && Number(s.master) > 0 && Number(s.voice) > 0);
+};
 const live = el => el?.isConnected && !el.closest('[data-bk-active="false"], [inert], [aria-hidden="true"]');
 const lineKey = el => el.dataset.bkSpeakerKey + '|' + lineText(el);
 const mode = () => (v => demoted && v === 'auto' ? 'tap' : v)(info?.active?.mode || 'off');
@@ -120,12 +124,24 @@ export async function browserVoices(provider) {
 
 async function utter(run, { provider, key, narrator, text, voiceId, campaignId }) {
     const { signal } = run.ctl;
+    const silent = () => signal.aborted || (run.el && !voiceAudible());
     const name = () => browserVoices(provider).then(pool => voiceId || pick(provider, key, narrator, pool));
-    if (provider === 'system') return speakSystem(run, text, await name());
+    if (provider === 'system') {
+        const chosen = await name();
+        if (silent()) return;
+        return speakSystem(run, text, chosen);
+    }
     const blobs = provider === 'kokoro'
-        ? await kokoro().synthesise(text, await name(), { signal })
-        : [await call('POST', '/voice/speak', { campaignId: campaignId || undefined, speakerKey: key, narrator, text, ...(voiceId && { provider, voiceId }) }, signal)];
-    for (const blob of blobs) if (!signal.aborted) await playBlob(run, blob);
+        ? await (async () => {
+            const chosen = await name();
+            if (silent()) return [];
+            return kokoro().synthesise(text, chosen, { signal });
+        })()
+        : await (async () => {
+            if (silent()) return [];
+            return [await call('POST', '/voice/speak', { campaignId: campaignId || undefined, speakerKey: key, narrator, text, ...(voiceId && { provider, voiceId }) }, signal)];
+        })();
+    for (const blob of blobs) if (!silent()) await playBlob(run, blob);
 }
 
 export function stopVoice() {
@@ -164,6 +180,10 @@ async function start(el, options) {
 }
 
 function speak(el) {
+    if (!voiceAudible()) {
+        announce('Sound is muted or voice volume is off.');
+        return Promise.resolve();
+    }
     const key = norm(el.dataset.bkSpeakerKey) || 'narrator';
     spoken.add(lineKey(el));
     return start(el, {
@@ -181,8 +201,8 @@ export function previewVoice({ provider, voiceId, speakerKey = 'narrator', text,
 
 function queueAuto() {
     clearTimeout(autoTimer);
-    if (voice && mode() === 'auto') autoTimer = setTimeout(() => {
-        if (job || mode() !== 'auto' || document.hidden || voice?.graph()?.context.state !== 'running') return;
+    if (voice && mode() === 'auto' && voiceAudible()) autoTimer = setTimeout(() => {
+        if (job || mode() !== 'auto' || document.hidden || !voiceAudible() || voice?.graph()?.context.state !== 'running') return;
         const next = [...voice.root.querySelectorAll(LINES)]
             .find(el => live(el) && !el.closest('[data-bk-live="true"], .bk-report-line') && !spoken.has(lineKey(el)));
         if (next) speak(next);
@@ -289,13 +309,25 @@ export function mountVoice(state, audio, graphOf) {
         if (job?.el && !live(job.el)) stopVoice();
         voice.frame ||= requestAnimationFrame(() => { if (voice) { voice.frame = 0; scan(); } });
     });
-    voice = { state, root, graph: graphOf, campaignId: null };
+    voice = { state, root, audio, graph: graphOf, campaignId: null };
     audio.loadStyles?.();
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bk-active', 'inert'] });
     const hide = () => document.hidden && stopVoice();
     document.addEventListener('visibilitychange', hide);
+    let wasAudible = voiceAudible();
+    const unsubscribe = audio.subscribe?.(() => {
+        const audible = voiceAudible();
+        if (!audible) {
+            clearTimeout(autoTimer);
+            if (job?.el) stopVoice();
+        } else if (!wasAudible) {
+            queueAuto();
+        }
+        wasAudible = audible;
+    }) || (() => {});
     state.signal?.addEventListener('abort', () => {
         observer.disconnect();
+        unsubscribe();
         document.removeEventListener('visibilitychange', hide);
         stopVoice();
         clearTimeout(autoTimer);

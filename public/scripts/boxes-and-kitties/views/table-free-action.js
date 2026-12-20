@@ -3,6 +3,10 @@ import { gmName } from '../shared/gm-face.js';
 export async function runFreeAction(ctx, freeActionText) {
     const view = ctx.getView();
     if (view.state.phase !== 'awaiting-choice' || ctx.isSubmitting()) return false;
+    if (view.state.choices?.finale && view.state.mode !== 'battle') {
+        ctx.announce('Choose one of the finale choices to end the story.');
+        return false;
+    }
     const cleaned = String(freeActionText ?? '').trim();
     if (!cleaned) return false;
     const composer = ctx.getComposer();

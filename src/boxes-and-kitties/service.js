@@ -94,6 +94,7 @@ import {
     configureGenerationJobs,
     fenceAccount,
     interruptAccountGenerations,
+    isAccountFenced,
     observeRunnerJob,
     setGenerationOutcome,
     testing as generationTesting,
@@ -131,7 +132,7 @@ import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetP
 import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } from './jobs/power-compile.js';
 import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
-import { canChangeCampaignLength, effectiveLengthId, objectiveMaxFor } from './rules/arc.js';
+import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
 import { adventureTerms, battleTerms, rulesTerms } from './rules/version.js';
 import {
@@ -266,12 +267,14 @@ import {
 import { clearVoiceCache } from './audio/voice-cache.js';
 import {
     audioPreviewFile,
+    cancelAccountAudioJobs,
     cancelAudioJob,
     discardAudioJob,
     keepAudioJob,
     listAudioJobs,
     startAudioJob,
 } from './audio/jobs.js';
+import { invalidateAccountRevisions } from './art/revisions.js';
 import {
     isStoryPatchValid,
     isToneDefaultsPatchValid,
@@ -522,7 +525,7 @@ function campaignJobKey(root, id) {
 }
 
 function isCampaignFenced(root, id) {
-    return runner.isCampaignFenced(campaignJobKey(root, id));
+    return isAccountFenced(root) || (id ? runner.isCampaignFenced(campaignJobKey(root, id)) : false);
 }
 
 /**
@@ -3041,6 +3044,15 @@ export async function choose(accountRoot, id, body) {
     const isTyped = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0 && body.freeAction.length <= FREE_ACTION_MAX_CHARS;
     const talking = talkSnapshot(root, id, body);
     if (talking) return chooseInTalk(accountRoot, root, id, body, talking, isTyped);
+    if (isTyped) {
+        let loaded = null;
+        try { loaded = loadCampaign(root, id); } catch (error) { if (!(error instanceof StoreError) && error?.code !== 'ENOENT') throw error; }
+        const st = loaded?.state;
+        if (st && st.status === 'active' && st.phase === 'awaiting-choice' && st.mode !== 'battle'
+            && (st.choices?.finale || finaleDue(st, effectiveLengthId(st, loaded.campaign)).forced)) {
+            throw new PlayError(409, 'finale_required', 'Choose one of the finale choices to end the story.');
+        }
+    }
     const decision = await decisionFor(root);
     const concurrency = normaliseConcurrency(readSettings(root).values?.concurrency);
     const isFreeAction = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0 && body.freeAction.length <= FREE_ACTION_MAX_CHARS;
@@ -3451,11 +3463,24 @@ function findLiveGenerationJob(accountRoot, { kind, campaignId, draftId }) {
     return null;
 }
 
+function abortAccountWork(root, reason) {
+    const settled = [];
+    runner.abortRoot(root, reason);
+    for (const key of [...tacticJobs.keys()]) {
+        if (key.startsWith(`${root}:`)) tacticJobs.delete(key);
+    }
+    invalidateAccountRevisions(root);
+    settled.push(...(workshop.cancelAccount(root).settled ?? []));
+    settled.push(...(artQueue.cancelAccountJobs(root).settled ?? []));
+    settled.push(...(cancelAccountAudioJobs(root).settled ?? []));
+    return settled;
+}
+
 configureGenerationJobs({
     findLiveJob: findLiveGenerationJob,
     stop: stopGenerationWork,
     retry: retryGenerationWork,
-    abortAccount: (accountRoot, reason) => runner.abortRoot(rootFor(accountRoot), reason),
+    abortAccount: (accountRoot, reason) => abortAccountWork(rootFor(accountRoot), reason),
 });
 
 let auxSequence = 0;
@@ -3889,7 +3914,7 @@ export async function personaNotePortrait(accountRoot, directories, id, noteId) 
     return notePortrait(directories, id, noteId);
 }
 
-export async function suggestCharacter(accountRoot, directories, body) {
+export async function suggestCharacter(accountRoot, directories, body, { signal = null } = {}) {
     const root = await ready(accountRoot);
     if (!directories?.root) throw new StoreError(404, 'unknown_persona', 'That persona no longer exists.');
     const detail = personaDetail(directories, body.personaId);
@@ -3905,7 +3930,7 @@ export async function suggestCharacter(accountRoot, directories, body) {
     };
     const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'preparation');
     const prose = normaliseProseSettings(readSettings(root).values?.prose);
-    const step = await runBkModelStep(await directStepContext(root, narrator), {
+    const step = await runBkModelStep(await directStepContext(root, narrator, { signal }), {
         module: pcSuggestModule,
         ctx: { persona, prose, allowNames: persona?.name ? [persona.name] : [], limits: narrator?.limits ?? null },
         binding: narrator?.binding ?? null,
@@ -7178,8 +7203,9 @@ export async function beforeAccountImport(accountRoot, directories = null) {
     const release = fenceAccount(accountRoot);
     try {
         const root = rootFor(accountRoot);
-        interruptAccountGenerations(accountRoot, directories ?? accountDirectories.get(root) ?? { root: accountRoot }, 'account_import');
         const draining = [...runner.liveForRoot(root)].map(job => job._settled).filter(Boolean);
+        draining.push(...abortAccountWork(root, 'account_import'));
+        interruptAccountGenerations(accountRoot, directories ?? accountDirectories.get(root) ?? { root: accountRoot }, 'account_import');
         await Promise.race([Promise.allSettled(draining), new Promise(resolve => setTimeout(resolve, ACCOUNT_DRAIN_MS).unref?.())]);
     } catch (error) {
         release();
@@ -7195,10 +7221,7 @@ export async function beforeAccountImport(accountRoot, directories = null) {
  */
 export function afterAccountImport(accountRoot) {
     const root = rootFor(accountRoot);
-    runner.abortRoot(root, 'account_import');
-    for (const key of [...tacticJobs.keys()]) {
-        if (key.startsWith(`${root}:`)) tacticJobs.delete(key);
-    }
+    abortAccountWork(root, 'account_import');
     resetRecoveryMemo(root);
 }
 

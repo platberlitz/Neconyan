@@ -990,6 +990,7 @@ export function createCampaignArtQueue({
             }
             const library = entry.library ?? groups.get(entry.groupId)?.payload?.library ?? null;
             if (onCommitted && (library || entry.applyOutfit)) {
+                if (controller.signal.aborted || isFenced?.(root, campaignId)) return finish('cancelled');
                 // The Library copy or outfit is part of the request, so it finishes before 'done'.
                 entry.status = 'saving';
                 recordRecent(key, entry);
@@ -1582,6 +1583,44 @@ export function createCampaignArtQueue({
     /** True while a batch is paused, including the face that was already drawing. */
     const isGroupPaused = groupId => paused.has(groupId);
 
+    function cancelAccountJobs(root) {
+        if (!root) return { cancelled: 0, settled: [] };
+        const prefix = `${root}::`;
+        let cancelled = 0;
+        const settled = [];
+        for (const [key, list] of [...queues.entries()]) {
+            if (!key.startsWith(prefix)) continue;
+            for (const entry of [...list]) {
+                cancelled += 1;
+                entry.controller.abort();
+                if (entry.status === 'queued') {
+                    entry.status = 'cancelled';
+                    entry.finishedAt = new Date().toISOString();
+                }
+            }
+            queues.delete(key);
+        }
+        for (const [key, activeDrain] of draining.entries()) {
+            if (key.startsWith(prefix) && activeDrain) settled.push(activeDrain);
+        }
+        for (const key of [...deferred.keys()]) {
+            if (key.startsWith(prefix)) deferred.delete(key);
+        }
+        for (const key of [...recent.keys()]) {
+            if (key.startsWith(prefix)) recent.delete(key);
+        }
+        for (const [groupId, group] of [...groups.entries()]) {
+            if (group.key?.startsWith(prefix)) {
+                groups.delete(groupId);
+                paused.delete(groupId);
+            }
+        }
+        for (const key of [...spriteTurnCounts.keys()]) {
+            if (key.startsWith(prefix)) spriteTurnCounts.delete(key);
+        }
+        return { cancelled, settled };
+    }
+
     async function idle() {
         while (draining.size > 0) {
             await Promise.allSettled([...draining.values()]);
@@ -1598,6 +1637,7 @@ export function createCampaignArtQueue({
         cancelJob,
         cancelCoveredAutoJobs,
         cancelCampaignJobs,
+        cancelAccountJobs,
         flushDeferredAssignments,
         flushDeferredAssignmentsSync,
         maybeQueueMissingAutoArt,

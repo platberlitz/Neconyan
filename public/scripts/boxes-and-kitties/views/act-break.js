@@ -22,17 +22,20 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     const state = view.state;
     const advance = state.advance || { act: state.act, offers: [] };
     const supplies = Math.max(0, Number(state.sheet?.supplies) || 0);
-    const restLimit = Math.min(REST_MAX_SUPPLIES, supplies);
+    const extra = Math.max(0, Number(advance.restExtraSupplies) || 0);
+    const restLimit = Math.max(0, Math.min(REST_MAX_SUPPLIES, supplies - extra));
     let rest = 0;
     let picked = null;
 
     const restValue = h('strong', { class: 'bk-rest-value', text: '0' });
+    const restCost = extra > 0 ? h('p', { class: 'bk-quiet bk-rest-cost' }) : null;
     const restLess = button('Less rest', { iconName: 'fa-minus', className: 'bk-rest-less', 'aria-label': 'Spend one less Supply on rest' });
     const restMore = button('More rest', { iconName: 'fa-plus', className: 'bk-rest-more', 'aria-label': 'Spend one more Supply on rest' });
     const go = button('Begin the next act', { variant: 'primary', iconName: 'fa-book-open', className: 'bk-advance-go', disabled: true });
 
     function refresh() {
         restValue.textContent = String(rest);
+        if (restCost) restCost.textContent = rest > 0 ? `Total cost: ${rest + extra} Supplies (${rest} rest + ${extra} scarcity).` : `Resting costs ${extra} extra Supplies here.`;
         restLess.disabled = rest <= 0;
         restMore.disabled = rest >= restLimit;
         go.disabled = !picked;
@@ -93,10 +96,15 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
         sectionTitle('Rest'),
         restLimit
             ? h('div', { class: 'bk-rest' }, [
-                h('p', { class: 'bk-quiet', text: `Spend up to ${restLimit} Supplies to recover Health and Resolve. You have ${supplies}.` }),
+                h('p', { class: 'bk-quiet', text: extra > 0
+                    ? `Spend up to ${restLimit} rest (plus ${extra} scarcity fee) to recover Health and Resolve. You have ${supplies}.`
+                    : `Spend up to ${restLimit} Supplies to recover Health and Resolve. You have ${supplies}.` }),
+                restCost,
                 h('div', { class: 'bk-rest-row' }, [restLess, restValue, restMore]),
-            ])
-            : h('p', { class: 'bk-quiet', text: 'No Supplies to spend on rest.' }),
+            ].filter(Boolean))
+            : h('p', { class: 'bk-quiet', text: extra > 0 && supplies > 0
+                ? `Resting needs at least ${1 + extra} Supplies here (${extra} scarcity fee). You have ${supplies}.`
+                : 'No Supplies to spend on rest.' }),
         h('div', { class: 'bk-act-actions' }, [go]),
     ]);
 }

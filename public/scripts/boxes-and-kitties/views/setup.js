@@ -194,6 +194,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onEdit: scenario => void openEditor(scenario),
         srp: {
             slot: srpSlot,
+            signal,
             onTab: on => { surprising = on; dock(); },
             context: () => ({
                 gmInStory: draft.gmInStory,
@@ -453,6 +454,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const powersPanel = createPowersPanel({
         api,
         kittyless,
+        signal,
         onSettings: openStoryteller,
         context: () => {
             const chosen = personaPicker.current();

@@ -168,8 +168,9 @@ export function advanceOffers(state) {
     ];
 }
 
-export function restLimit(state) {
-    return Math.max(0, Math.min(REST.maxSupplies, state.sheet?.supplies ?? 0));
+export function restLimit(state, restExtraSupplies = 0) {
+    const extra = Math.max(0, Number.isInteger(restExtraSupplies) ? restExtraSupplies : 0);
+    return Math.max(0, Math.min(REST.maxSupplies, (state.sheet?.supplies ?? 0) - extra));
 }
 
 // Effects applied at an act boundary, in the fixed order: marked penalty,
@@ -184,10 +185,11 @@ export function boundaryEffects(state, { tierId, offer, rest = 0, restExtraSuppl
         effects.push({ type: 'doom', value: 1, source: 'marked' });
         effects.push({ type: 'status.remove', id: 'marked' });
     }
-    const spend = Math.max(0, Math.min(Number.isInteger(rest) ? rest : 0, restLimit(state)));
+    const extra = Math.max(0, Number.isInteger(restExtraSupplies) ? restExtraSupplies : 0);
+    const spend = Math.max(0, Math.min(Number.isInteger(rest) ? rest : 0, restLimit(state, extra)));
     if (spend > 0) {
         effects.push({ type: 'supplies', value: -spend, source: 'rest' });
-        if (restExtraSupplies > 0) effects.push({ type: 'supplies', value: -restExtraSupplies, source: 'scarcity' });
+        if (extra > 0) effects.push({ type: 'supplies', value: -extra, source: 'scarcity' });
         effects.push({ type: 'health', value: spend * tier.restHealthPerSupply, source: 'rest' });
         effects.push({ type: 'resolve', value: spend * REST.resolvePerSupply, source: 'rest' });
         if (statuses.some(status => status.id === 'wounded')) effects.push({ type: 'status.remove', id: 'wounded' });

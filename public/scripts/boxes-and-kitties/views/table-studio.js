@@ -293,6 +293,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let profiles = [];
     let saveTimer = 0;
     let dirty = false;
+    let pendingSave = null;
     let saving = Promise.resolve();
     let decisionRules = null;
     let decisionStatus = null;
@@ -691,36 +692,54 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         say(`Copied ${PRESET_LABELS[sourcePreset]} to Phone.`);
     }
 
+    function snapshotSave() {
+        return { campaignOwn, campaignId, deviceOwn, ui: structuredClone(ui) };
+    }
+
     function queueSave() {
         window.clearTimeout(saveTimer);
         dirty = true;
+        pendingSave = snapshotSave();
         say('Saving...');
         saveTimer = window.setTimeout(() => {
+            const job = pendingSave;
             saveTimer = 0;
             dirty = false;
-            saving = saving.then(() => save()).catch(() => undefined);
+            pendingSave = null;
+            if (job) saving = saving.then(() => save(job)).catch(() => undefined);
         }, SAVE_DELAY_MS);
     }
 
-    async function save() {
+    async function save(target = null) {
+        const job = target ?? snapshotSave();
         const state = look.get();
-        dirty = false;
+        if (!target) {
+            dirty = false;
+            pendingSave = null;
+        }
         try {
-            if (campaignOwn && campaignId) {
-                await api.putCampaignLook(campaignId, ui);
-                look.setCampaignLook?.(campaignId, ui);
+            if (job.campaignOwn && job.campaignId) {
+                await api.putCampaignLook(job.campaignId, job.ui);
+                look.setCampaignLook?.(job.campaignId, job.ui);
                 say('Saved for this adventure.');
                 return;
             }
-            const settings = await api.putUi(state.revision, ui);
+            if (job.deviceOwn) {
+                look.draw({ device: job.ui });
+                say('Saved for this device.');
+                return;
+            }
+            const settings = await api.putUi(state.revision, job.ui);
             look.adopt(settings);
             say('Saved.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
             if (error?.code === 'settings_conflict' && error.data?.settings) {
                 look.adopt(error.data.settings);
-                ui = safeUi(look.get().ui);
-                render();
+                if (!campaignOwn && !deviceOwn) {
+                    ui = safeUi(look.get().ui);
+                    render();
+                }
                 say('Your look changed on another device. Showing the latest.');
                 return;
             }
@@ -729,11 +748,13 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function flush() {
-        if (saveTimer || dirty) {
+        if (saveTimer || dirty || pendingSave) {
+            const job = pendingSave ?? ((campaignOwn || !deviceOwn) ? snapshotSave() : null);
             window.clearTimeout(saveTimer);
             saveTimer = 0;
             dirty = false;
-            if (campaignOwn || !deviceOwn) saving = saving.then(() => save()).catch(() => undefined);
+            pendingSave = null;
+            if (job) saving = saving.then(() => save(job)).catch(() => undefined);
         }
         await saving;
     }
@@ -848,6 +869,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             say('Turn off the adventure-only look first to set a device look.');
             return;
         }
+        void flush();
         deviceOwn = !deviceOwn;
         deviceSwitch.setAttribute('aria-pressed', deviceOwn ? 'true' : 'false');
         if (deviceOwn) {
@@ -1574,8 +1596,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function saveCampaignProse(next) {
         if (!campaignId || !api.putTable) return saveDefaultProse(next);
         await putCampaignTable({ prose: next });
-        if (next?.polishMode && api.getSettings) {
-            const refreshed = await api.getSettings().catch(() => null);
+        if (next?.polishMode && api.settings) {
+            const refreshed = await api.settings().catch(() => null);
             if (refreshed) look.adopt(refreshed);
         }
         say('Campaign prose settings saved.');

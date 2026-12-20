@@ -305,3 +305,93 @@ test('a ticket the host job store interrupted on restart reads as interrupted an
     const surprise = generationTicket({ ...record, bk: { ...record.bk, kind: 'surprise' } });
     assert.equal(surprise.retryable, false, 'stock content covers a lost Surprise; nothing paid is repeated');
 });
+
+test('BK01: account import and reset fence art revisions, audio jobs and workshop queues without touching other accounts', async t => {
+    const { invalidateAccountRevisions, markWritten, revisionTick, slotKey, writtenSince } = await import('../src/boxes-and-kitties/art/revisions.js');
+    const { cancelAccountAudioJobs, listAudioJobs, startAudioJob } = await import('../src/boxes-and-kitties/audio/jobs.js');
+    const { setAudioProviderTestHooks } = await import('../src/boxes-and-kitties/audio/providers.js');
+    const { isCampaignFenced } = await import('../src/boxes-and-kitties/service.js');
+    const http = await import('node:http');
+
+    const rootA = fs.mkdtempSync(path.join(os.tmpdir(), 'bk01-a-'));
+    const rootB = fs.mkdtempSync(path.join(os.tmpdir(), 'bk01-b-'));
+    const srv = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+            res.writeHead(req.url.includes('fail') ? 500 : 200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(req.url.includes('fail') ? { error: 'boom' } : { ok: true }));
+        });
+    });
+    await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+    setAudioProviderTestHooks({ allowPrivate: true });
+    t.after(async () => {
+        await cancelAccountAudioJobs(rootA);
+        await cancelAccountAudioJobs(rootB);
+        setAudioProviderTestHooks({});
+        srv.closeAllConnections?.();
+        await new Promise(resolve => srv.close(resolve));
+        fs.rmSync(rootA, { recursive: true, force: true });
+        fs.rmSync(rootB, { recursive: true, force: true });
+    });
+
+    const keyA = slotKey(rootA, 'camp-1', 'gm:neutral');
+    const keyB = slotKey(rootB, 'camp-1', 'gm:neutral');
+    markWritten(keyA);
+    markWritten(keyB);
+    const tickBefore = revisionTick();
+    invalidateAccountRevisions(rootA);
+    assert.equal(writtenSince(keyA, tickBefore), true, 'account A pre-import tick invalidated');
+    assert.equal(writtenSince(keyB, tickBefore), false, 'account B unaffected');
+
+    const failJob = await startAudioJob(rootA, {
+        provider: 'generic-http',
+        kind: 'sfx',
+        description: 'Failing sound',
+        key: 'k',
+        options: { url: `${baseUrl}/fail`, allowPrivate: true },
+    });
+    assert.ok(failJob?.id);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.ok(listAudioJobs(rootA).length >= 1, 'failed job exists before reset');
+    const otherJob = await startAudioJob(rootB, {
+        provider: 'generic-http',
+        kind: 'sfx',
+        description: 'Other account sound',
+        key: 'k',
+        options: { url: `${baseUrl}/fail`, allowPrivate: true },
+    });
+    assert.ok(otherJob?.id);
+    await cancelAccountAudioJobs(rootA);
+    assert.equal(listAudioJobs(rootA).length, 0, 'account A failed audio job cleared');
+    assert.equal(listAudioJobs(rootB).length, 1, 'account B audio job untouched');
+    const { isAccountFenced } = await import('../src/boxes-and-kitties/generation-jobs.js');
+    assert.equal(typeof isAccountFenced, 'function');
+    const release = await beforeAccountImport(rootA, { root: rootA, avatars: rootA });
+    try {
+        assert.equal(isAccountFenced(rootA), true, 'account-wide fence covers every campaign');
+        assert.equal(isAccountFenced(rootB), false, 'second account stays unfenced');
+    } finally {
+        release();
+    }
+});
+
+test('BK07: forced finale rejects typed freeAction with 409 finale_required before calling any model', async t => {
+    const server = await startServer(t);
+    const begun = await call(server, 'POST', '/begin', BEGIN);
+    await settled(server, begun.data.generation.operationId);
+    const campaign = await call(server, 'GET', `/campaigns/${begun.data.campaignId}`);
+    const beforeCalls = server.model.calls.length;
+    const { saveVolatileState, loadCampaign } = await import('../src/boxes-and-kitties/store/campaign-store.js');
+    const doc = loadCampaign(featureRoot(server.accountRoot), begun.data.campaignId);
+    doc.state.turn = 31;
+    doc.state.choices = { ...doc.state.choices, finale: true };
+    saveVolatileState(featureRoot(server.accountRoot), begun.data.campaignId, doc.state);
+    const refused = await call(server, 'POST', `/campaigns/${begun.data.campaignId}/choose`, {
+        seq: campaign.data.state.seq,
+        freeAction: 'I nod.',
+    });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.data.error, 'finale_required');
+    assert.equal(server.model.calls.length, beforeCalls, 'no model call made');
+});

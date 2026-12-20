@@ -377,4 +377,22 @@ describe('Boxes & Kitties Download all optional assets', () => {
         const cancel = await httpRequest(api.baseUrl, 'POST', '/api/boxes-and-kitties/assets/download-all/cancel', {});
         assert.equal(cancel.status, 409);
     });
+
+    it('serialises concurrent startDownloadAll calls without leaving done+active state (BK12)', async () => {
+        const fantasyPath = `/${fantasyFixture.spec.archive}`;
+        packServer.behave(fantasyPath, { slowChunk: 4096, slowDelayMs: 40 });
+        const [first, second] = await Promise.all([
+            httpRequest(api.baseUrl, 'POST', '/api/boxes-and-kitties/assets/download-all', { packs: [FANTASY_PACK] }),
+            httpRequest(api.baseUrl, 'POST', '/api/boxes-and-kitties/assets/download-all', { packs: [FANTASY_PACK] }),
+        ]);
+        const statuses = [first.status, second.status].sort((a, b) => a - b);
+        assert.deepEqual(statuses, [200, 409]);
+        const rejected = first.status === 409 ? first : second;
+        assert.equal(rejected.body.error, 'job_running');
+        const snap = await httpRequest(api.baseUrl, 'GET', '/api/boxes-and-kitties/assets/download-all');
+        assert.equal(snap.body.job.state, 'running');
+        const cancel = await httpRequest(api.baseUrl, 'POST', '/api/boxes-and-kitties/assets/download-all/cancel', {});
+        assert.equal(cancel.status, 200);
+        await downloadAllTesting.waitForIdle(dataRoot);
+    });
 });

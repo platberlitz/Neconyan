@@ -18,7 +18,12 @@ const EXTENSIONS = new Set(Object.values(AUDIO_FORMATS).map(format => format.ext
 const MIMES = new Map(Object.values(AUDIO_FORMATS).map(format => [format.ext, format.mime]));
 
 const jobs = new Map();
+const generations = new Map();
 const timing = { pollMs: 2000, pollLimitMs: POLL_LIMIT_MS };
+
+function accountGeneration(root) {
+    return generations.get(root) ?? 0;
+}
 
 function accountJobs(root) {
     if (!jobs.has(root)) jobs.set(root, new Map());
@@ -121,8 +126,12 @@ async function runJob(root, job, adapter, { key, options }) {
             }
         }
         const checked = checkAudioBody(result.audio, { kind: job.kind, contentType: result.mime });
-        if (signal.aborted) throw new AudioProviderError('cancelled', 'Stopped.', 499);
+        if (signal.aborted || accountGeneration(root) !== job.generation) throw new AudioProviderError('cancelled', 'Stopped.', 499);
         writeFileAtomic(previewPath(root, job.id, checked.ext), checked.bytes);
+        if (signal.aborted || accountGeneration(root) !== job.generation) {
+            try { fs.rmSync(previewPath(root, job.id, checked.ext), { force: true }); } catch { /* best effort */ }
+            throw new AudioProviderError('cancelled', 'Stopped.', 499);
+        }
         job.ext = checked.ext;
         job.bytes = checked.bytes.length;
         job.state = 'ready';
@@ -179,6 +188,7 @@ export function startAudioJob(root, { provider, kind, description, seconds, loop
         loop: loop === true,
         created: now,
         updated: now,
+        generation: accountGeneration(root),
         controller: new AbortController(),
     };
     job.finished = new Promise(resolve => { job.done = resolve; });
@@ -313,6 +323,31 @@ export async function keepAudioJob(root, id, { name } = {}) {
     });
     discardAudioJob(root, id);
     return entry;
+}
+
+/**
+ * Abort active AI audio jobs and clear all in-memory job records (including
+ * failed/cancelled entries) for one account without affecting other accounts.
+ */
+export function cancelAccountAudioJobs(root) {
+    if (!root) return { cancelled: 0, cleared: 0, settled: [] };
+    generations.set(root, accountGeneration(root) + 1);
+    const list = jobs.get(root);
+    if (!list) return { cancelled: 0, cleared: 0, settled: [] };
+    let cancelled = 0;
+    const settled = [];
+    for (const job of list.values()) {
+        if (ACTIVE.has(job.state)) {
+            cancelled += 1;
+            job.controller?.abort();
+            job.state = 'cancelled';
+            job.updated = new Date().toISOString();
+        }
+        if (job.finished) settled.push(job.finished);
+    }
+    const cleared = list.size;
+    jobs.delete(root);
+    return { cancelled, cleared, settled };
 }
 
 /** Test hooks: faster polling, and a way to await a job. */

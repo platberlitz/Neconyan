@@ -343,3 +343,31 @@ describe('Second Winds spent in battle', () => {
         expect(twoWinds('forbidden-knowledge')).toBe(8);
     });
 });
+
+describe('scarcity rest fee (BK08)', () => {
+    it('subtracts restExtraSupplies from restLimit and exposes the fee on public advance state', async () => {
+        const { restLimit } = await import('../src/boxes-and-kitties/rules/arc.js');
+        const { publicCampaign } = await import('../src/boxes-and-kitties/store/public.js');
+        const { game, state } = newGame({ signatureId: 'scarcity', seedText: 'bk08-rest' });
+        const strapped = clone(state);
+        strapped.sheet.supplies = 1;
+        expect(restLimit(strapped, 1)).toBe(0);
+        strapped.sheet.supplies = 2;
+        expect(restLimit(strapped, 1)).toBe(1);
+        const effects = boundaryEffects(strapped, { tierId: 'alley-cat', rest: 2, restExtraSupplies: 1 });
+        expect(effects).toContainEqual(expect.objectContaining({ source: 'rest', type: 'supplies', value: -1 }));
+        expect(effects).toContainEqual(expect.objectContaining({ source: 'scarcity', type: 'supplies', value: -1 }));
+        strapped.phase = 'advancing';
+        strapped.advance = { act: 1, done: false, rest: null, supplies: 2 };
+        const view = publicCampaign({ id: 'c1', frozen: { genre: game.genreId, signature: 'scarcity' } }, { sealed: { signatureId: 'scarcity' } }, strapped);
+        expect(view.state.advance.restExtraSupplies).toBe(1);
+    });
+
+    it('rejects typed free actions when a forced finale is due (BK07)', () => {
+        const { game, state } = newGame({ seedText: 'bk07-finale', lengthId: 'standard' });
+        const finale = clone(state);
+        finale.turn = 31;
+        finale.choices = { ...finale.choices, finale: true };
+        expect(() => tm.choose(finale, game, { seq: finale.seq, freeAction: 'I nod.' })).toThrow(/finale/i);
+    });
+});

@@ -415,7 +415,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
     // ---- Library-only jobs (no campaign) ----------------------------------
 
     function libQueue(root) {
-        if (!libraryQueues.has(root)) libraryQueues.set(root, { jobs: [], draining: false });
+        if (!libraryQueues.has(root)) libraryQueues.set(root, { jobs: [], draining: false, generation: 0, drainingPromise: null });
         return libraryQueues.get(root);
     }
 
@@ -473,45 +473,63 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
 
     async function drainLibrary(root) {
         const queue = libQueue(root);
-        if (queue.draining) return;
+        if (queue.draining) return queue.drainingPromise;
         queue.draining = true;
-        try {
-            for (;;) {
-                const job = queue.jobs.find(item => item.status === 'queued' && !item.paused && !PENDING.has(item.base?.status));
-                if (!job) break;
-                const key = faceKey(root, job.person, job.expression);
-                if (writtenSince(key, job.tick)) {
-                    Object.assign(job, { status: 'superseded', error: SUPERSEDED });
-                    continue;
-                }
-                if (job.base && job.base.status !== 'done' && job.base.status !== 'superseded') {
-                    Object.assign(job, { status: 'failed', error: BASE_MISSING });
-                    continue;
-                }
-                job.status = 'running';
-                try {
-                    const prepared = await prepareLibraryJob(root, job);
-                    const encoded = await runCampaignQigProvider({
-                        prepared, directories: job.directories, qigRunner: qigOverride()?.runner ?? null, signal: job.controller.signal,
-                    });
-                    if (job.status === 'cancelled') continue;
-                    const saved = await putLibraryFace(root, { ...job.target, face: job.expression, ...encoded, source: 'qig', since: job.tick });
-                    Object.assign(job, saved.superseded ? { status: 'superseded', error: SUPERSEDED } : { status: 'done' });
-                } catch (error) {
-                    if (job.status !== 'cancelled') {
-                        job.status = 'failed';
-                        job.error = failureDetail(error) || 'The picture could not be drawn.';
+        const run = (async () => {
+            try {
+                for (;;) {
+                    const job = queue.jobs.find(item => item.status === 'queued' && !item.paused && !PENDING.has(item.base?.status));
+                    if (!job) break;
+                    if (queue.generation !== job.generation || job.status === 'cancelled' || job.controller.signal.aborted || isFenced?.(root, null)) {
+                        job.status = 'cancelled';
+                        continue;
+                    }
+                    const key = faceKey(root, job.person, job.expression);
+                    if (writtenSince(key, job.tick)) {
+                        Object.assign(job, { status: 'superseded', error: SUPERSEDED });
+                        continue;
+                    }
+                    if (job.base && job.base.status !== 'done' && job.base.status !== 'superseded') {
+                        Object.assign(job, { status: 'failed', error: BASE_MISSING });
+                        continue;
+                    }
+                    job.status = 'running';
+                    try {
+                        const prepared = await prepareLibraryJob(root, job);
+                        if (queue.generation !== job.generation || job.status === 'cancelled' || job.controller.signal.aborted || isFenced?.(root, null)) {
+                            job.status = 'cancelled';
+                            continue;
+                        }
+                        const encoded = await runCampaignQigProvider({
+                            prepared, directories: job.directories, qigRunner: qigOverride()?.runner ?? null, signal: job.controller.signal,
+                        });
+                        if (queue.generation !== job.generation || job.status === 'cancelled' || job.controller.signal.aborted || isFenced?.(root, null)) {
+                            job.status = 'cancelled';
+                            continue;
+                        }
+                        const saved = await putLibraryFace(root, { ...job.target, face: job.expression, ...encoded, source: 'qig', since: job.tick });
+                        Object.assign(job, saved.superseded ? { status: 'superseded', error: SUPERSEDED } : { status: 'done' });
+                    } catch (error) {
+                        if (queue.generation !== job.generation || job.status === 'cancelled' || job.controller.signal.aborted || isFenced?.(root, null)) {
+                            job.status = 'cancelled';
+                        } else {
+                            job.status = 'failed';
+                            job.error = failureDetail(error) || 'The picture could not be drawn.';
+                        }
                     }
                 }
+            } finally {
+                queue.draining = false;
+                queue.drainingPromise = null;
+                const finished = queue.jobs.filter(item => !PENDING.has(item.status));
+                if (finished.length > MAX_LIBRARY_RECENT) {
+                    const drop = new Set(finished.slice(0, finished.length - MAX_LIBRARY_RECENT));
+                    queue.jobs = queue.jobs.filter(item => !drop.has(item));
+                }
             }
-        } finally {
-            queue.draining = false;
-            const finished = queue.jobs.filter(item => !PENDING.has(item.status));
-            if (finished.length > MAX_LIBRARY_RECENT) {
-                const drop = new Set(finished.slice(0, finished.length - MAX_LIBRARY_RECENT));
-                queue.jobs = queue.jobs.filter(item => !drop.has(item));
-            }
-        }
+        })();
+        queue.drainingPromise = run;
+        return run;
     }
 
     async function prepareLibraryJob(root, job, draft = null, maxDetails = undefined) {
@@ -561,7 +579,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             const job = {
                 jobId: `bklibjob_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
                 groupId, person, expression, target, status: 'queued', paused: false, error: null,
-                tick: revisionTick(), createdAt: new Date().toISOString(),
+                tick: revisionTick(), generation: queue.generation, createdAt: new Date().toISOString(),
                 // Expressions drawn with a new base wait for it and never fall back to an unrelated reference.
                 base: expression === 'neutral' ? null : base,
                 directories: directoriesOf(root), controller: new AbortController(), ...options,
@@ -638,7 +656,6 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const base = cleanBase(body.target?.base);
         const lib = body.target?.lib && body.target?.autoSave ? cleanTarget({ ...body.target.lib, name: body.target.name }) : null;
         const { loaded, hasNeutral } = campaignOptions(root, campaignId, base);
-        if (base !== 'gm' && !hasNeutral && !faces.includes('neutral')) faces = ['neutral', ...faces];
         const persona = base === 'pc' ? readPersona(loaded.dir) : null;
         const noteId = typeof body.target?.noteId === 'string'
             ? body.target.noteId
@@ -661,7 +678,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             ...(referenceSource ? { useReference: true, referenceSource } : {}),
         };
         const result = await generateCampaignArtAsset(accountRoot, campaignId, request, {
-            chainReference: base !== 'gm' || hasNeutral || faces.includes('neutral'),
+            chainReference: hasNeutral || faces.includes('neutral'),
             library: lib,
             prompts,
             preview,
@@ -1010,5 +1027,23 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return readLibraryObject(root, assetId);
     }
 
-    return Object.freeze({ roster, generate: (accountRoot, body) => generate(accountRoot, body), preview, jobs, control, upload, clear, library, copyOnBegin, autoSave, libraryAsset, exportPlan });
+    function cancelAccount(root) {
+        if (!root) return { cancelled: 0, settled: [] };
+        const queue = libraryQueues.get(root);
+        if (!queue) return { cancelled: 0, settled: [] };
+        queue.generation += 1;
+        let cancelled = 0;
+        for (const job of queue.jobs) {
+            if (PENDING.has(job.status)) {
+                cancelled += 1;
+                job.status = 'cancelled';
+                job.paused = false;
+                job.controller?.abort();
+            }
+        }
+        queue.jobs = [];
+        return { cancelled, settled: queue.drainingPromise ? [queue.drainingPromise] : [] };
+    }
+
+    return Object.freeze({ roster, generate: (accountRoot, body) => generate(accountRoot, body), preview, jobs, control, upload, clear, library, copyOnBegin, autoSave, libraryAsset, exportPlan, cancelAccount });
 }

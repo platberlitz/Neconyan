@@ -49,10 +49,16 @@ function handleFor(dataRoot) {
     const key = rootKey(dataRoot);
     let handle = jobs.get(key);
     if (!handle) {
-        handle = { dataRoot: key, snapshot: null, abort: null, runner: null, writes: Promise.resolve(), lastPersist: 0, loaded: false };
+        handle = { dataRoot: key, snapshot: null, abort: null, runner: null, writes: Promise.resolve(), ops: Promise.resolve(), loadPromise: null, lastPersist: 0, loaded: false };
         jobs.set(key, handle);
     }
     return handle;
+}
+
+function serialise(handle, fn) {
+    const run = handle.ops.then(fn, fn);
+    handle.ops = run.then(() => {}, () => {});
+    return run;
 }
 
 function publicSnapshot(snapshot) {
@@ -95,20 +101,26 @@ function readStoredJob(dataRoot) {
 
 async function ensureLoaded(handle) {
     if (handle.loaded) return handle;
-    handle.loaded = true;
-    await sweepStaleFiles(downloadDir(handle.dataRoot)).catch(() => {});
-    const stored = readStoredJob(handle.dataRoot);
-    if (stored) {
-        if (stored.state === 'running') {
-            // The server stopped mid-download: come back paused so nothing starts by itself.
-            stored.state = 'paused';
-            for (const item of stored.items) if (item.state === 'active') item.state = 'waiting';
-            stored.current = null;
+    handle.loadPromise ||= (async () => {
+        await sweepStaleFiles(downloadDir(handle.dataRoot)).catch(() => {});
+        const stored = readStoredJob(handle.dataRoot);
+        if (stored) {
+            if (stored.state === 'running') {
+                // The server stopped mid-download: come back paused so nothing starts by itself.
+                stored.state = 'paused';
+                for (const item of stored.items) if (item.state === 'active') item.state = 'waiting';
+                stored.current = null;
+            }
+            handle.snapshot = stored;
+            recount(handle.snapshot, handle.dataRoot);
+            await persist(handle);
         }
-        handle.snapshot = stored;
-        recount(handle.snapshot, handle.dataRoot);
-        await persist(handle);
-    }
+        handle.loaded = true;
+    })().catch(error => {
+        handle.loadPromise = null;
+        throw error;
+    });
+    await handle.loadPromise;
     return handle;
 }
 
@@ -270,40 +282,43 @@ export async function getDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
  * Starts a new job for every available pack that is not installed yet.
  * @param {{ dataRoot?: string, packs?: string[]|null }} [options] packs limits the job to these ids.
  */
-export async function startDownloadAll({ dataRoot = globalThis.DATA_ROOT, packs = null } = {}) {
-    const handle = await ensureLoaded(handleFor(dataRoot));
-    if (handle.snapshot && ACTIVE_STATES.has(handle.snapshot.state)) {
-        const error = new StoreError(409, 'job_running', handle.snapshot.state === 'paused'
-            ? 'A download is paused. Resume or cancel it first.'
-            : 'A download is already running.');
-        error.job = publicSnapshot(handle.snapshot);
-        throw error;
-    }
-    const wanted = Array.isArray(packs) && packs.length ? new Set(packs.map(String)) : null;
-    const items = listOptionalPacks({ dataRoot: handle.dataRoot })
-        .filter(pack => pack.available && !pack.installed && (!wanted || wanted.has(pack.id)))
-        .map(pack => ({ id: pack.id, type: pack.type, title: pack.title, bytes: pack.bytes, state: 'waiting' }));
-    const disk = await assertDiskFor(items, handle.dataRoot);
-    const now = new Date().toISOString();
-    handle.snapshot = {
-        schema: JOB_SCHEMA,
-        id: crypto.randomUUID(),
-        state: items.length ? 'running' : 'done',
-        startedAt: now,
-        finishedAt: items.length ? null : now,
-        packsTotal: 0,
-        packsDone: 0,
-        packsFailed: 0,
-        bytesTotal: 0,
-        bytesDone: 0,
-        disk,
-        current: null,
-        items,
-    };
-    recount(handle.snapshot, handle.dataRoot);
-    await persist(handle);
-    if (items.length) startRunner(handle);
-    return publicSnapshot(handle.snapshot);
+export function startDownloadAll({ dataRoot = globalThis.DATA_ROOT, packs = null } = {}) {
+    const handle = handleFor(dataRoot);
+    return serialise(handle, async () => {
+        await ensureLoaded(handle);
+        if (handle.snapshot && ACTIVE_STATES.has(handle.snapshot.state)) {
+            const error = new StoreError(409, 'job_running', handle.snapshot.state === 'paused'
+                ? 'A download is paused. Resume or cancel it first.'
+                : 'A download is already running.');
+            error.job = publicSnapshot(handle.snapshot);
+            throw error;
+        }
+        const wanted = Array.isArray(packs) && packs.length ? new Set(packs.map(String)) : null;
+        const items = listOptionalPacks({ dataRoot: handle.dataRoot })
+            .filter(pack => pack.available && !pack.installed && (!wanted || wanted.has(pack.id)))
+            .map(pack => ({ id: pack.id, type: pack.type, title: pack.title, bytes: pack.bytes, state: 'waiting' }));
+        const disk = await assertDiskFor(items, handle.dataRoot);
+        const now = new Date().toISOString();
+        handle.snapshot = {
+            schema: JOB_SCHEMA,
+            id: crypto.randomUUID(),
+            state: items.length ? 'running' : 'done',
+            startedAt: now,
+            finishedAt: items.length ? null : now,
+            packsTotal: 0,
+            packsDone: 0,
+            packsFailed: 0,
+            bytesTotal: 0,
+            bytesDone: 0,
+            disk,
+            current: null,
+            items,
+        };
+        recount(handle.snapshot, handle.dataRoot);
+        await persist(handle);
+        if (items.length) startRunner(handle);
+        return publicSnapshot(handle.snapshot);
+    });
 }
 
 function requireJob(handle, states, code, message) {
@@ -314,76 +329,91 @@ function requireJob(handle, states, code, message) {
     }
 }
 
-export async function pauseDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
-    const handle = await ensureLoaded(handleFor(dataRoot));
-    if (handle.snapshot?.state === 'paused') return publicSnapshot(handle.snapshot);
-    requireJob(handle, ['running'], 'job_not_running', 'There is no running download to pause.');
-    handle.snapshot.state = 'paused';
-    await stopRunner(handle);
-    for (const item of handle.snapshot.items) if (item.state === 'active') item.state = 'waiting';
-    handle.snapshot.current = null;
-    recount(handle.snapshot, handle.dataRoot);
-    await persist(handle);
-    return publicSnapshot(handle.snapshot);
+export function pauseDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
+    const handle = handleFor(dataRoot);
+    return serialise(handle, async () => {
+        await ensureLoaded(handle);
+        if (handle.snapshot?.state === 'paused') return publicSnapshot(handle.snapshot);
+        requireJob(handle, ['running'], 'job_not_running', 'There is no running download to pause.');
+        handle.snapshot.state = 'paused';
+        await stopRunner(handle);
+        for (const item of handle.snapshot.items) if (item.state === 'active') item.state = 'waiting';
+        handle.snapshot.current = null;
+        recount(handle.snapshot, handle.dataRoot);
+        await persist(handle);
+        return publicSnapshot(handle.snapshot);
+    });
 }
 
-export async function resumeDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
-    const handle = await ensureLoaded(handleFor(dataRoot));
-    if (handle.snapshot?.state === 'running') return publicSnapshot(handle.snapshot);
-    requireJob(handle, ['paused'], 'job_not_paused', 'There is no paused download to resume.');
-    const waiting = handle.snapshot.items.filter(item => item.state === 'waiting');
-    handle.snapshot.disk = await assertDiskFor(waiting, handle.dataRoot);
-    await stopRunner(handle);
-    handle.snapshot.state = 'running';
-    recount(handle.snapshot, handle.dataRoot);
-    await persist(handle);
-    startRunner(handle);
-    return publicSnapshot(handle.snapshot);
+export function resumeDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
+    const handle = handleFor(dataRoot);
+    return serialise(handle, async () => {
+        await ensureLoaded(handle);
+        if (handle.snapshot?.state === 'running') return publicSnapshot(handle.snapshot);
+        requireJob(handle, ['paused'], 'job_not_paused', 'There is no paused download to resume.');
+        const waiting = handle.snapshot.items.filter(item => item.state === 'waiting');
+        handle.snapshot.disk = await assertDiskFor(waiting, handle.dataRoot);
+        await stopRunner(handle);
+        handle.snapshot.state = 'running';
+        recount(handle.snapshot, handle.dataRoot);
+        await persist(handle);
+        startRunner(handle);
+        return publicSnapshot(handle.snapshot);
+    });
 }
 
-export async function cancelDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
-    const handle = await ensureLoaded(handleFor(dataRoot));
-    if (handle.snapshot?.state === 'cancelled') return publicSnapshot(handle.snapshot);
-    requireJob(handle, ['running', 'paused'], 'job_not_active', 'There is no download to cancel.');
-    handle.snapshot.state = 'cancelled';
-    await stopRunner(handle);
-    for (const item of handle.snapshot.items) {
-        if (item.state === 'active' || item.state === 'waiting') item.state = 'cancelled';
-        if (item.state !== 'installed') await fs.promises.rm(partPathFor(handle.dataRoot, item), { force: true }).catch(() => {});
-    }
-    handle.snapshot.current = null;
-    handle.snapshot.finishedAt = new Date().toISOString();
-    recount(handle.snapshot, handle.dataRoot);
-    await persist(handle);
-    return publicSnapshot(handle.snapshot);
+export function cancelDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
+    const handle = handleFor(dataRoot);
+    return serialise(handle, async () => {
+        await ensureLoaded(handle);
+        if (handle.snapshot?.state === 'cancelled') return publicSnapshot(handle.snapshot);
+        requireJob(handle, ['running', 'paused'], 'job_not_active', 'There is no download to cancel.');
+        handle.snapshot.state = 'cancelled';
+        await stopRunner(handle);
+        for (const item of handle.snapshot.items) {
+            if (item.state === 'active' || item.state === 'waiting') item.state = 'cancelled';
+            if (item.state !== 'installed') await fs.promises.rm(partPathFor(handle.dataRoot, item), { force: true }).catch(() => {});
+        }
+        handle.snapshot.current = null;
+        handle.snapshot.finishedAt = new Date().toISOString();
+        recount(handle.snapshot, handle.dataRoot);
+        await persist(handle);
+        return publicSnapshot(handle.snapshot);
+    });
 }
 
-export async function retryFailedDownloads({ dataRoot = globalThis.DATA_ROOT } = {}) {
-    const handle = await ensureLoaded(handleFor(dataRoot));
-    requireJob(handle, ['failed', 'done', 'cancelled'], 'job_running', 'Wait for the current download to finish first.');
-    const failed = handle.snapshot.items.filter(item => item.state === 'failed');
-    if (!failed.length) throw new StoreError(409, 'nothing_to_retry', 'No packs failed.');
-    handle.snapshot.disk = await assertDiskFor(failed, handle.dataRoot);
-    for (const item of failed) {
-        item.state = 'waiting';
-        delete item.error;
-    }
-    handle.snapshot.state = 'running';
-    handle.snapshot.finishedAt = null;
-    recount(handle.snapshot, handle.dataRoot);
-    await persist(handle);
-    startRunner(handle);
-    return publicSnapshot(handle.snapshot);
+export function retryFailedDownloads({ dataRoot = globalThis.DATA_ROOT } = {}) {
+    const handle = handleFor(dataRoot);
+    return serialise(handle, async () => {
+        await ensureLoaded(handle);
+        requireJob(handle, ['failed', 'done', 'cancelled'], 'job_running', 'Wait for the current download to finish first.');
+        const failed = handle.snapshot.items.filter(item => item.state === 'failed');
+        if (!failed.length) throw new StoreError(409, 'nothing_to_retry', 'No packs failed.');
+        handle.snapshot.disk = await assertDiskFor(failed, handle.dataRoot);
+        for (const item of failed) {
+            item.state = 'waiting';
+            delete item.error;
+        }
+        handle.snapshot.state = 'running';
+        handle.snapshot.finishedAt = null;
+        recount(handle.snapshot, handle.dataRoot);
+        await persist(handle);
+        startRunner(handle);
+        return publicSnapshot(handle.snapshot);
+    });
 }
 
 /** Forgets a finished job so the Packs tab stops showing its summary. */
-export async function dismissDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
-    const handle = await ensureLoaded(handleFor(dataRoot));
-    if (!handle.snapshot) return null;
-    requireJob(handle, ['done', 'failed', 'cancelled'], 'job_running', 'Pause or cancel the download first.');
-    handle.snapshot = null;
-    await persist(handle);
-    return null;
+export function dismissDownloadAll({ dataRoot = globalThis.DATA_ROOT } = {}) {
+    const handle = handleFor(dataRoot);
+    return serialise(handle, async () => {
+        await ensureLoaded(handle);
+        if (!handle.snapshot) return null;
+        requireJob(handle, ['done', 'failed', 'cancelled'], 'job_running', 'Pause or cancel the download first.');
+        handle.snapshot = null;
+        await persist(handle);
+        return null;
+    });
 }
 
 export const downloadAllTesting = {

@@ -26,6 +26,7 @@ import { GENRES } from '../src/boxes-and-kitties/genres.js';
 import { bundledScenarios } from '../src/boxes-and-kitties/scenarios.js';
 import { STOCK_CAST, stockAllies, stockContext } from '../src/boxes-and-kitties/worldgen/stock.js';
 import { checkWorld } from '../src/boxes-and-kitties/worldgen/checks.js';
+import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 
 function member(id, extra = {}) {
     return { ...buildMember({ id, name: id, role: 'striker' }), ...extra };
@@ -221,5 +222,28 @@ describe('ally ids from names of any length', () => {
             broken.sealed.allies = [{ ...broken.sealed.allies[0], id: 'ally-lady-evangeline-rooke' }];
             expect(checkWorld(broken).errors).toContain('ally.ally-lady-evangeline-rooke:id');
         }
+    });
+});
+
+describe('party: clean retreat leaves nobody behind (BK06)', () => {
+    it('keeps a downed dying ally alive on a clean retreat with noCost and empty leftBehind', async () => {
+        const { newGame, startBattle } = await import('./boxes-and-kitties-play-harness.js');
+        const { resolveRound } = await import('../src/boxes-and-kitties/rules/battle.js');
+        const { game, state } = newGame({ tierId: 'feral', party: { companion: 'beau' } });
+        const { battle, sheet, turn } = startBattle({ game, state }, 'quay-wreckers');
+        const member = Object.values(battle.actors).find(a => a.kind === 'member');
+        Object.assign(member, { hp: 0, downed: { dying: 2, round: 1 } });
+        battle.round = 2;
+        const res = resolveRound(battle, {
+            card: { type: 'retreat', skill: 'athletics', band: 'standard' },
+            sheet,
+            tierId: game.tierId,
+            ctx: { ...game, turn, committedDraws: { [`${turn}:battle:2:check:pc`]: { roll: 1 } } },
+        });
+        expect(res.end.result).toBe('escaped');
+        expect(res.end.noCost).toBe(true);
+        expect(res.log.actions[0].detail).toBe('everyone gets away clean');
+        expect(battle.leftBehind).toEqual([]);
+        expect(res.end.died).toEqual([]);
     });
 });

@@ -30,36 +30,60 @@ export async function followGeneration(api, ticket, { signal, until } = {}) {
                 || (next.attempt === current.attempt && next.statusVersion >= current.statusVersion))) current = next;
         } catch (error) {
             signal?.throwIfAborted();
+            if (error?.name === 'AbortError') throw error;
             if (error?.status === 404) current = { ...current, status: 'interrupted', reason: 'server_restarted' };
         }
     }
     return current;
 }
 
+const stopSignal = () => (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(10000) : null);
+const failedStatus = status => ['failed', 'cancelled', 'interrupted', 'conflict'].includes(status);
+
 // A dropped reply resends the same key; the server answers with its ticket.
 export async function submit(api, path, body, aux, stop) {
-    const extra = { 'X-BK-Submission': `bk.${Date.now().toString(36)}.${Math.round(performance.now() * 1e3).toString(36)}` };
+    const submission = `bk.${Date.now().toString(36)}.${Math.round(performance.now() * 1e3).toString(36)}`;
+    const extra = { 'X-BK-Submission': submission };
     if (aux) extra['X-BK-Async'] = '1';
     let data;
     for (let tries = 0; data === undefined; tries += 1) {
         data = await api.call('POST', path, body, stop, extra).catch(async error => {
-            if (!(error instanceof TypeError) || tries > 3 || stop?.aborted) throw error;
+            if (stop?.aborted) {
+                api.call('POST', '/generations/stop-by-submission', { submission }, stopSignal()).catch(() => null);
+                throw error;
+            }
+            if (!(error instanceof TypeError) || tries > 3) throw error;
             await new Promise(done => setTimeout(done, 800 * (tries + 1)));
         });
+    }
+    if (stop?.aborted) {
+        const id = data?.generation?.operationId;
+        if (id) api.call('POST', ticketPath(id, '/stop'), {}, stopSignal()).catch(() => null);
+        else api.call('POST', '/generations/stop-by-submission', { submission }, stopSignal()).catch(() => null);
+        throw stop.reason ?? new DOMException('Aborted', 'AbortError');
     }
     if (!data?.replay && !aux) return data;
     const ticket = await followGeneration(api, data.generation, {
         signal: stop,
-        until: next => !aux && (next.campaignId || next.draftId),
+        until: next => !aux && !failedStatus(next.status) && (next.campaignId || next.draftId),
     }).catch(error => {
-        if (stop?.aborted) api.call('POST', ticketPath(data.generation.operationId, '/stop'), {}).catch(() => null);
+        if (stop?.aborted) api.call('POST', ticketPath(data.generation.operationId, '/stop'), {}, stopSignal()).catch(() => null);
         throw error;
     });
-    if (!aux && ticket.campaignId) {
+    const accepted = !failedStatus(ticket.status);
+    if (accepted && !aux && ticket.campaignId) {
         const campaign = await api.campaign(ticket.campaignId);
         return { ...data, campaignId: ticket.campaignId, campaign, state: campaign.state };
     }
-    if (!aux && ticket.draftId) return { ...data, ...await api.draft(ticket.draftId) };
-    if (ticket.status === 'completed') return aux ? ticket.result : data;
+    if (accepted && !aux && ticket.draftId) return { ...data, ...await api.draft(ticket.draftId) };
+    if (ticket.status === 'completed') {
+        if (aux) return ticket.result;
+        if (ticket.gmId) {
+            const got = await api.gm(ticket.gmId);
+            const copy = got?.copy ?? ticket.result?.copy;
+            return { ...data, gm: got?.gm ?? got, ...(copy ? { copy } : {}) };
+        }
+        return data;
+    }
     throw new BkRequestError(409, ticket.reason, ticket.message || 'That did not go through. Try again.', { generation: ticket });
 }

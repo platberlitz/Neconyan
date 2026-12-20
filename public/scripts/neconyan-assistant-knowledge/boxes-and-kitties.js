@@ -507,7 +507,7 @@ export default [
             'boxes and kitties tour',
             'guided tour in boxes & kitties',
             'tour in boxes & kitties',
-            'guided tour',
+            'beau guided tour',
             'beau tour',
             'beau\'s tour',
             'replay boxes and kitties tour',

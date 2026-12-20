@@ -206,6 +206,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /drafts/:id/world',
         'POST /generations/:id/retry',
         'POST /generations/:id/stop',
+        'POST /generations/stop-by-submission',
         'POST /gms',
         'POST /notes',
         'POST /personas/suggest',

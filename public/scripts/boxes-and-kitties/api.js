@@ -90,14 +90,14 @@ function queryString(params = {}) {
 }
 
 export function createApi({ signal } = {}) {
-    async function send(method, path, body, refresh = false, base = BASE, stop = signal, extra = {}) {
+    async function send(method, path, body, refresh = false, base = BASE, stop, extra = {}) {
         const token = await csrfToken(refresh);
         const file = body instanceof Blob;
         const type = file ? (/^audio\//.test(body.type) ? body.type : 'application/octet-stream') : 'application/json';
         const init = {
             method,
             headers: { 'Content-Type': type, 'X-CSRF-Token': token, ...extra },
-            signal: stop,
+            signal: stop === null ? undefined : (stop ?? signal),
             cache: 'no-store',
             credentials: 'same-origin',
         };
@@ -109,13 +109,20 @@ export function createApi({ signal } = {}) {
         let response = await send(method, path, body, false, base, stop, extra);
         if (await invalidToken(response)) response = await send(method, path, body, true, base, stop, extra);
         let data = null;
-        try {
-            data = await response.json();
-        } catch {
-            data = null;
+        let parseError = null;
+        const empty = response.status === 204 || response.headers?.get?.('content-length') === '0';
+        if (!empty) {
+            try {
+                data = await response.json();
+            } catch (error) {
+                parseError = error;
+            }
         }
         if (!response.ok) {
             throw new BkRequestError(response.status, data?.error, data?.message, data || {});
+        }
+        if (parseError) {
+            throw new TypeError(`Could not read JSON from ${method} ${path}.`, { cause: parseError });
         }
         return data;
     }
@@ -196,7 +203,7 @@ export function createApi({ signal } = {}) {
         adaptGm: avatar => long('/gms', { avatar: String(avatar) }),
         personas: () => request('GET', '/personas'),
         persona: id => request('GET', personaPath(id)),
-        suggestCharacter: body => long('/personas/suggest', body, true),
+        suggestCharacter: (body, stop) => long('/personas/suggest', body, true, stop),
         generateField: (body, stop) => long('/setup/generate-field', body, true, stop),
         notes: () => request('GET', '/notes'),
         createNote: body => request('POST', '/notes', body),

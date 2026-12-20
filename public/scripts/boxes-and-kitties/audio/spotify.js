@@ -54,6 +54,8 @@ function createSpotify(state) {
     let ducked = null;
     let lastDuck = 0;
     let duckTimer = 0;
+    let disposed = false;
+    let intent = 0;
     const live = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
     root.append(live);
     root.dataset.bkSpotify = mode;
@@ -91,9 +93,19 @@ function createSpotify(state) {
         repick();
     }
 
+    function restoreVolume() {
+        clearTimeout(duckTimer);
+        if (ducked === null) return;
+        const percent = ducked;
+        ducked = null;
+        if (device?.supportsVolume && device?.id) {
+            void send('POST', '/volume', { percent, deviceId: device.id });
+        }
+    }
+
     function apply() {
         clearTimeout(switchTimer);
-        if (!slot || fallback || embed || busy || !musicOn() || playingUri === slot.uri) return;
+        if (disposed || !slot || fallback || embed || busy || !musicOn() || playingUri === slot.uri) return;
         const wait = lastSwitch + SWITCH_MS - Date.now();
         if (wait > 0) {
             switchTimer = setTimeout(apply, wait);
@@ -101,19 +113,27 @@ function createSpotify(state) {
         }
         lastSwitch = Date.now();
         const target = slot;
+        const run = intent;
+        const stale = () => disposed || run !== intent || slot !== target || fallback || embed || !musicOn();
         busy = (async () => {
             const status = await send('GET', '/status');
+            if (stale()) return;
             const chosen = status.devices?.find(item => item.id === savedDevice());
             if (status.state !== 'ready' && !(chosen && status.state === 'no-device')) return giveUp(status);
             device = chosen || status.device;
-            const played = await send('POST', '/play', { uri: target.uri, deviceId: device?.id });
+            const sentDevice = device;
+            const played = await send('POST', '/play', { uri: target.uri, deviceId: sentDevice?.id });
+            if (stale()) {
+                if (played.ok) await send('POST', '/pause', sentDevice?.id ? { deviceId: sentDevice.id } : {});
+                return;
+            }
             if (!played.ok) return giveUp(played);
             playingUri = target.uri;
             publish('playing', `Playing ${target.name || 'your Spotify link'} on ${device?.name || 'Spotify'}.`);
             poll();
-        })().catch(() => giveUp(null)).finally(() => {
+        })().catch(() => { if (!stale()) giveUp(null); }).finally(() => {
             busy = null;
-            apply();
+            if (!disposed) apply();
         });
     }
 
@@ -122,6 +142,7 @@ function createSpotify(state) {
         clearTimeout(pollTimer);
         if (!playingUri) return;
         playingUri = '';
+        restoreVolume();
         if (mode === 'playing') publish('idle');
         await send('POST', '/pause', device?.id ? { deviceId: device.id } : {});
     }
@@ -130,10 +151,10 @@ function createSpotify(state) {
     function poll() {
         clearTimeout(pollTimer);
         pollTimer = setTimeout(async () => {
-            if (!playingUri) return;
+            if (disposed || !playingUri) return;
             if (document.visibilityState === 'visible') {
                 const status = await send('GET', '/status');
-                if (!playingUri) return;
+                if (disposed || !playingUri) return;
                 if (status.state !== 'ready' && status.state !== 'playing') return giveUp(status);
                 device = status.device || device;
             }
@@ -144,6 +165,7 @@ function createSpotify(state) {
     // Voices lower Spotify like they lower the music here, at most once every 1.5 s.
     function duck() {
         clearTimeout(duckTimer);
+        if (disposed) return;
         const on = root.dataset.bkVoiceDuck === 'on';
         if (!playingUri || !device?.supportsVolume || on === (ducked !== null)) return;
         const wait = lastDuck + DUCK_GAP_MS - Date.now();
@@ -161,14 +183,25 @@ function createSpotify(state) {
     const watcher = new MutationObserver(duck);
     watcher.observe(root, { attributes: true, attributeFilter: ['data-bk-voice-duck'] });
     const unsubscribe = audio.subscribe(() => {
-        if (playingUri && !musicOn()) void stop();
+        if (!musicOn()) {
+            intent += 1;
+            clearTimeout(switchTimer);
+            if (playingUri) void stop();
+        }
     });
     state.signal?.addEventListener('abort', () => {
+        disposed = true;
+        intent += 1;
         watcher.disconnect();
         unsubscribe();
         clearTimeout(switchTimer);
         clearTimeout(duckTimer);
         clearTimeout(pollTimer);
+        if (playingUri) {
+            playingUri = '';
+            restoreVolume();
+            void send('POST', '/pause', device?.id ? { deviceId: device.id } : {});
+        }
         live.remove();
         delete root.dataset.bkSpotify;
         instances.delete(audio);
@@ -177,7 +210,10 @@ function createSpotify(state) {
     return {
         /** Own music for a Spotify mood: null while Spotify (or its Embed player) has it, undefined for the default music. */
         route(next) {
-            if (slot?.uri !== next.uri) fallback = false;
+            if (slot?.uri !== next.uri) {
+                fallback = false;
+                intent += 1;
+            }
             slot = next;
             if (embed) return null;
             if (fallback) return undefined;
@@ -185,12 +221,14 @@ function createSpotify(state) {
             return null;
         },
         release() {
+            intent += 1;
             slot = null;
             embed = false;
             void stop();
             for (const listener of listeners) listener();
         },
         retry() {
+            intent += 1;
             fallback = false;
             embed = false;
             lastSwitch = 0;
@@ -198,14 +236,17 @@ function createSpotify(state) {
             repick();
         },
         playHere() {
+            intent += 1;
             embed = true;
             void stop();
             publish('embed');
             repick();
         },
         useDefault() {
+            intent += 1;
             embed = false;
             fallback = true;
+            void stop();
             publish('fallback');
             repick();
         },

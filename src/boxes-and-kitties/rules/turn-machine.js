@@ -518,6 +518,9 @@ export function choose(state, game, body = {}) {
     if (hasFreeAction) {
         const stances = checkStances(state, body.stances);
         const inBattle = state.mode === 'battle' && Boolean(state.battle);
+        if (!inBattle && (state.choices?.finale || finaleDue(state, game.lengthId).forced)) {
+            throw new PlayError(409, 'finale_required', 'Choose one of the finale choices to end the story.');
+        }
         const adjudicated = combineGuardAndAdjudication({
             rawText: rawFree,
             state,
@@ -757,7 +760,9 @@ export function advance(state, game, body = {}) {
     if (!offer) throw new PlayError(400, 'unknown_offer', 'That advance is not on offer.');
     const rest = body.rest ?? 0;
     if (!Number.isInteger(rest) || rest < 0) throw new PlayError(400, 'bad_rest', 'Rest must be a whole number.');
-    const restUsed = Math.min(rest, restLimit(state));
+    const signature = signatureFor(game.signatureId ?? 'none');
+    const restExtraSupplies = signature.restExtraSupplies;
+    const restUsed = Math.min(rest, restLimit(state, restExtraSupplies));
     const effectCtx = {
         seed: game.seed,
         campaignId: game.campaignId,
@@ -765,9 +770,8 @@ export function advance(state, game, body = {}) {
         world: game.world,
         tierId: game.tierId,
         noSecondWind: true,
-        signature: signatureFor(game.signatureId ?? 'none'),
+        signature,
     };
-    const restExtraSupplies = effectCtx.signature.restExtraSupplies;
     const boundary = resolveEffects(state, boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed, restExtraSupplies }), effectCtx);
     const nextAct = state.act + 1;
     const events = [];

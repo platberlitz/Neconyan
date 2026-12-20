@@ -34,7 +34,7 @@ function wait(ms) {
 
 // Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
 // A brief asks the model for that world; it never falls back silently.
-export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, slot = null }) {
+export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, slot = null, signal = null }) {
     const ticked = new Set();
     const options = { gm: false, tier: false, ironcat: false };
     let profileId = storedProfile();
@@ -224,11 +224,15 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             draftId = next.draft.id;
             revision = next.draft.revision;
             for (let ticket = next.generation, idle = 0; !next.draft.surprise?.ready && !next.draft.surprise?.failed;) {
-                if (ticket) await (await import('../generation-follow.js')).followGeneration(api, ticket);
+                if (ticket) await (await import('../generation-follow.js')).followGeneration(api, ticket, { signal });
                 else await wait(POLL_MS);
                 ticket = null;
-                if (mine !== draws || !result.isConnected) return;
-                next = await api.draft(draftId).catch(() => next);
+                if (mine !== draws || !result.isConnected || signal?.aborted) return;
+                try {
+                    next = await api.draft(draftId);
+                } catch (error) {
+                    if (error?.name === 'AbortError' || signal?.aborted || [401, 403, 404].includes(error?.status) || error?.code === 'unknown_draft') throw error;
+                }
                 idle = next.job ? 0 : idle + 1;
                 if (idle > 3) throw new Error('The surprise could not be drawn. Try again.');
             }

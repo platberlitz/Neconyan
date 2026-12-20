@@ -18,14 +18,18 @@ export const BK_TOUR_INVITE = Object.freeze({
     text: 'I\'m Beau, your butler; let me show you how to play before I drop the dice again (；・∀・)',
 });
 
-/** @type {{ root: HTMLElement | null, token: number, rootObserver: MutationObserver | null, bodyObserver: MutationObserver | null, onRootClick: ((event: MouseEvent) => void) | null, onRootInput: (() => void) | null, syncFrame: number, menuFrame: number, runner: any }} */
+/** @type {{ root: HTMLElement | null, token: number, rootObserver: MutationObserver | null, bodyObserver: MutationObserver | null, menuObserver: MutationObserver | null, menuObservedEl: HTMLElement | null, onRootClick: ((event: MouseEvent) => void) | null, onRootKeydown: ((event: KeyboardEvent) => void) | null, onRootInput: (() => void) | null, onRootChange: (() => void) | null, syncFrame: number, menuFrame: number, runner: any }} */
 const mountState = {
     root: null,
     token: 0,
     rootObserver: null,
     bodyObserver: null,
+    menuObserver: null,
+    menuObservedEl: null,
     onRootClick: null,
+    onRootKeydown: null,
     onRootInput: null,
+    onRootChange: null,
     syncFrame: 0,
     menuFrame: 0,
     runner: null,
@@ -63,9 +67,45 @@ function getBkRoot(explicitRoot = null) {
     return byId instanceof HTMLElement ? byId : null;
 }
 
+function removeFailedTourStylesheet() {
+    const existing = document.getElementById('bk-tour-stylesheet');
+    if (existing instanceof HTMLLinkElement && existing.dataset.loaded !== 'true' && !existing.sheet) {
+        existing.remove();
+    }
+}
+
+function announceTourLoadError() {
+    const message = t`Beau's tour could not load its styles. Please try again.`;
+    const toaster = /** @type {any} */ (globalThis)?.toastr;
+    if (typeof toaster?.error === 'function') {
+        toaster.error(message);
+        return;
+    }
+    const root = getBkRoot(mountState.root);
+    if (!root) return;
+    let notice = root.querySelector('.neconyan-bk-tour-error');
+    if (!(notice instanceof HTMLElement)) {
+        notice = element('p', 'bk-quiet neconyan-bk-tour-error');
+        notice.setAttribute('role', 'alert');
+        root.prepend(notice);
+    }
+    notice.textContent = message;
+}
+
 export function ensureBkTourStylesheet() {
-    if (typeof document === 'undefined' || !document.head) return Promise.resolve();
-    return loadStylesheetAsync(`css/neconyan-bk-tour.css?v=${BK_TOUR_STYLESHEET_VERSION}`, { id: 'bk-tour-stylesheet' }).catch(() => null);
+    if (typeof document === 'undefined' || !document.head) return Promise.resolve(null);
+    removeFailedTourStylesheet();
+    return loadStylesheetAsync(`css/neconyan-bk-tour.css?v=${BK_TOUR_STYLESHEET_VERSION}`, { id: 'bk-tour-stylesheet', priority: 'high' })
+        .then(link => {
+            if (!link || (link.dataset?.loaded !== 'true' && !link.sheet)) {
+                throw new Error('Beau tour stylesheet did not become ready.');
+            }
+            return link;
+        })
+        .catch(error => {
+            removeFailedTourStylesheet();
+            throw error;
+        });
 }
 
 async function loadRunner() {
@@ -85,15 +125,29 @@ export async function startBkTour({ trigger = null, stepId = '' } = {}) {
     if (!root) return null;
     const activeToken = mountState.token;
 
-    void ensureBkTourStylesheet();
-    dismissTourInvitation(BK_TOUR_INVITE_KEY);
+    let runner;
+    try {
+        const [, loadedRunner] = await Promise.all([ensureBkTourStylesheet(), loadRunner()]);
+        runner = loadedRunner;
+    } catch {
+        const liveRoot = getBkRoot(mountState.root);
+        if (liveRoot && (!activeToken || mountState.token === activeToken)) {
+            announceTourLoadError();
+            if (trigger instanceof HTMLElement && trigger.isConnected) {
+                trigger.focus({ preventScroll: true });
+            }
+        }
+        return null;
+    }
 
-    const runner = await loadRunner();
     const liveRoot = getBkRoot(mountState.root);
     if (!liveRoot || (activeToken && mountState.token !== activeToken)) return null;
     if (document.body && !document.body.classList.contains('bk-open') && mountState.root !== liveRoot) return null;
 
-    return runner.openBkTourRunner(liveRoot, { trigger, stepId });
+    liveRoot.querySelector('.neconyan-bk-tour-error')?.remove();
+    const card = runner.openBkTourRunner(liveRoot, { trigger, stepId });
+    if (card) dismissTourInvitation(BK_TOUR_INVITE_KEY);
+    return card;
 }
 
 /**
@@ -160,7 +214,7 @@ function syncHallControls(root) {
     if (!(hall instanceof HTMLElement) || !(hallHead instanceof HTMLElement)) return;
 
     if (!isTourButtonsHidden()) {
-        void ensureBkTourStylesheet();
+        void ensureBkTourStylesheet().catch(() => {});
     }
 
     const titles = hallHead.querySelector('.bk-hall-titles');
@@ -176,10 +230,40 @@ function syncHallControls(root) {
     }
 }
 
+function disconnectMenuObserver() {
+    mountState.menuObserver?.disconnect();
+    mountState.menuObserver = null;
+    mountState.menuObservedEl = null;
+}
+
+function observeTableMenu(root) {
+    if (typeof MutationObserver !== 'function') return;
+    const menu = root.querySelector('.bk-table-view .bk-menu');
+    if (!(menu instanceof HTMLElement)) {
+        disconnectMenuObserver();
+        return;
+    }
+    if (mountState.menuObservedEl === menu && mountState.menuObserver) return;
+    disconnectMenuObserver();
+    mountState.menuObservedEl = menu;
+    mountState.menuObserver = new MutationObserver(() => {
+        if (!mountState.root || !menu.isConnected) {
+            disconnectMenuObserver();
+            return;
+        }
+        syncTableMenuControl(mountState.root);
+    });
+    mountState.menuObserver.observe(menu, { childList: true });
+}
+
 function syncTableMenuControl(root) {
     const menu = root.querySelector('.bk-table-view .bk-menu');
-    if (!(menu instanceof HTMLElement) || menu.children.length === 0) return;
-    if (menu.querySelector('.neconyan-bk-tour-button')) return;
+    if (!(menu instanceof HTMLElement)) return false;
+    if (menu.children.length === 0) {
+        observeTableMenu(root);
+        return false;
+    }
+    if (menu.querySelector('.neconyan-bk-tour-button')) return true;
 
     const item = element('button', 'bk-menu-item neconyan-bk-tour-button');
     item.type = 'button';
@@ -194,12 +278,14 @@ function syncTableMenuControl(root) {
         void startBkTour({ trigger: menuToggle instanceof HTMLElement ? menuToggle : item, stepId: 'table' });
     });
 
-    const dangerItem = menu.querySelector('.bk-menu-danger');
+    const dangerItem = menu.querySelector('.bk-forfeit, .bk-menu-danger');
     if (dangerItem instanceof HTMLElement) {
         dangerItem.before(item);
     } else {
         menu.append(item);
     }
+    observeTableMenu(root);
+    return true;
 }
 
 function syncTourToLiveDom() {
@@ -225,6 +311,8 @@ function queueDomSync() {
 }
 
 function queueTableMenuSync() {
+    const liveRoot = getBkRoot(mountState.root);
+    if (liveRoot) observeTableMenu(liveRoot);
     if (mountState.menuFrame) return;
     mountState.menuFrame = scheduleFrame(() => {
         mountState.menuFrame = 0;
@@ -267,12 +355,26 @@ export function mountBkTour(explicitRoot = null) {
         }
     };
 
+    mountState.onRootKeydown = event => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || !target.closest('.bk-menu-button')) return;
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+            queueTableMenuSync();
+        }
+    };
+
     mountState.onRootInput = () => {
         mountState.runner?.noteUserEdit();
     };
 
+    mountState.onRootChange = () => {
+        mountState.runner?.noteUserEdit();
+    };
+
     root.addEventListener('click', mountState.onRootClick, true);
+    root.addEventListener('keydown', mountState.onRootKeydown, true);
     root.addEventListener('input', mountState.onRootInput, true);
+    root.addEventListener('change', mountState.onRootChange, true);
 
     if (typeof MutationObserver === 'function') {
         mountState.rootObserver = new MutationObserver(() => queueDomSync());
@@ -313,15 +415,24 @@ export function unmountBkTour() {
     if (mountState.root && mountState.onRootClick) {
         mountState.root.removeEventListener('click', mountState.onRootClick, true);
     }
+    if (mountState.root && mountState.onRootKeydown) {
+        mountState.root.removeEventListener('keydown', mountState.onRootKeydown, true);
+    }
     if (mountState.root && mountState.onRootInput) {
         mountState.root.removeEventListener('input', mountState.onRootInput, true);
     }
+    if (mountState.root && mountState.onRootChange) {
+        mountState.root.removeEventListener('change', mountState.onRootChange, true);
+    }
     mountState.rootObserver?.disconnect();
     mountState.bodyObserver?.disconnect();
+    disconnectMenuObserver();
 
     mountState.root = null;
     mountState.rootObserver = null;
     mountState.bodyObserver = null;
     mountState.onRootClick = null;
+    mountState.onRootKeydown = null;
     mountState.onRootInput = null;
+    mountState.onRootChange = null;
 }

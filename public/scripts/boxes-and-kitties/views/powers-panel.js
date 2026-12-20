@@ -67,7 +67,7 @@ function powerSeals(card, fits = false) {
     ]);
 }
 
-export function createPowersPanel({ api, kittyless = false, context, onSettings = null }) {
+export function createPowersPanel({ api, kittyless = false, context, onSettings = null, signal = null }) {
     const drafts = new Map();
     let scenarioKey = '';
     let view = null;
@@ -250,12 +250,23 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     }
 
     async function waitForSheet(id, mine, ticket) {
-        for (;;) {
-            if (ticket) await (await import('../generation-follow.js')).followGeneration(api, ticket);
-            else await new Promise(resolve => setTimeout(resolve, POLL_MS));
+        for (let fails = 0; ;) {
+            const done = ticket ? await (await import('../generation-follow.js')).followGeneration(api, ticket, { signal }) : null;
+            if (!ticket) await new Promise(resolve => setTimeout(resolve, POLL_MS));
             ticket = null;
-            if (mine !== token) return null;
-            const next = await api.powers(id).catch(() => null);
+            if (mine !== token || signal?.aborted) return null;
+            if (done && ['failed', 'cancelled', 'interrupted', 'conflict'].includes(done.status)) {
+                throw new Error(done.message || 'Your powers could not be compiled. Try again.');
+            }
+            let next = null;
+            try {
+                next = await api.powers(id);
+                fails = 0;
+            } catch (error) {
+                if (error?.name === 'AbortError' || signal?.aborted || [401, 403, 404].includes(error?.status) || error?.code === 'unknown_draft') throw error;
+                fails += 1;
+                if (fails > 3) throw error;
+            }
             if (next && next.status !== 'compiling') return next;
         }
     }

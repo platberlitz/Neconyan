@@ -113,6 +113,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         context: srp.context,
         settings: srp.settings,
         slot: srp.slot,
+        signal: srp.signal ?? null,
         onCard: drawn => {
             const wasSurprise = Boolean(surpriseCard) && selected === surpriseCard.id;
             surpriseCard = drawn;

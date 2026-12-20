@@ -1443,8 +1443,8 @@ export function finishBattle(battle, { result, noCost = false, holds = null, obj
             died.push({ memberId: actor.id, cause: 'the party fell' });
             continue;
         }
-        if (fight && actor.downed.dying > 0 && (result === 'escaped' || result === 'captured') && leftBehindDies(tierId)) {
-            died.push({ memberId: actor.id, cause: 'left behind' });
+        if (fight && actor.downed.dying > 0 && result === 'captured' && leftBehindDies(tierId)) {
+            died.push({ memberId: actor.id, cause: 'died in captivity' });
             continue;
         }
         if (leftBehind.has(actor.id)) loyalty[actor.id] = (loyalty[actor.id] ?? 0) - 2;

@@ -863,7 +863,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 plaque(state.choices.encounter, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(state.choices.encounter) }),
             ])
             : null;
-        const freeBar = composer?.barControl({ disabled: state.phase !== 'awaiting-choice' || submittingFreeAction }) || null;
+        const freeBar = composer?.barControl({ disabled: state.phase !== 'awaiting-choice' || submittingFreeAction || Boolean(state.choices?.finale && !battle) }) || null;
         const speechChip = composer?.speechChip() || null;
         const liveStatus = submittingFreeAction
             ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })

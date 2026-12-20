@@ -192,6 +192,7 @@
  #bk-root[data-bk-view='table'] { height: var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))); max-height: var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))); padding-bottom: 0; overflow: hidden; }
  #bk-root .bk-table-view { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
  #bk-root .bk-table-view > .bk-topbar { min-height: 44px; padding: 0.25rem 0.5rem; z-index: 6; }
+ #bk-root .bk-table-view .bk-menu { max-height: calc(var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))) - 3.75rem); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
  #bk-root .bk-table-view > .bk-strip { display: none; }
  #bk-root .bk-table-view:has(> .bk-strip [data-bk-surface='true']) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
  #bk-root .bk-table-view > .bk-strip:has([data-bk-surface='true']) { display: flex; margin: 0.25rem 0.5rem; padding: 0.25rem 0.625rem; border: 1px solid var(--bk-accent-line); border-radius: 999px; background: color-mix(in oklch, var(--bk-page) 94%, transparent); pointer-events: none; }

@@ -481,3 +481,20 @@ test('P1-52: a drawing outside any batch is listed for its person and can be can
     assert.equal(job.status, 'cancelled');
     assert.ok(!loadCampaign(featureRoot(root), campaign.id).state.assets?.['gm:neutral']);
 });
+
+test('BK14: requesting pleased without neutral draws only pleased, with no unrequested neutral', async t => {
+    const root = makeAccount(t);
+    const seen = [];
+    useRunner(async ({ prompt, slot }) => {
+        seen.push({ prompt, slot });
+        return { bytes: PNG };
+    });
+    const target = { kind: 'foe', owner: 'lynx', name: 'Lynx' };
+    await workshopGenerate(root, { target, expressions: ['pleased'] });
+    await settle(root);
+    const list = (await workshopJobs(root, {})).jobs;
+    assert.deepEqual(list.map(job => job.expression), ['pleased']);
+    assert.equal(seen.length, 1);
+    const faces = Object.keys(readLibrary(featureRoot(root)).sets[libraryKey('foe', 'lynx')].faces);
+    assert.deepEqual(faces, ['pleased']);
+});

@@ -200,9 +200,11 @@ export function setGenerationOutcome(job, outcome) {
 function idsFromBody(body) {
     const campaignId = body?.campaignId ?? body?.campaign?.id ?? null;
     const draftId = body?.draftId ?? body?.draft?.id ?? null;
+    const gmId = body?.gm?.id ?? body?.gmId ?? null;
     return {
         campaignId: typeof campaignId === 'string' ? campaignId : null,
         draftId: typeof draftId === 'string' ? draftId : null,
+        gmId: typeof gmId === 'string' ? gmId : null,
     };
 }
 
@@ -221,6 +223,7 @@ function settleScope(scope, outcome, body) {
         const bk = { ...current.bk };
         if (!bk.campaignId && ids.campaignId) bk.campaignId = ids.campaignId;
         if (!bk.draftId && ids.draftId) bk.draftId = ids.draftId;
+        if (!bk.gmId && ids.gmId) bk.gmId = ids.gmId;
         if (scope.bound || sameAttemptTerminal(current, link.attempt)) return { bk };
         scope.terminal = true;
         return terminalPatch({ ...current, bk }, outcome.state, outcome);
@@ -345,6 +348,19 @@ export async function stopGeneration({ root, directories, owner, id }) {
         }));
     }
     return generationTicket(readGenerationRecord(directories, owner, id, root));
+}
+
+/** Stop a generation identified by its client submission key (if accepted). */
+export async function stopGenerationBySubmission({ root, directories, owner, submission }) {
+    if (typeof submission !== 'string' || !/^[A-Za-z0-9._:-]{8,200}$/.test(submission)) {
+        throw new GenerationError(400, 'bad_submission', 'That submission key is not valid.');
+    }
+    const key = newSubmissionKey(submission);
+    const matched = selectJobs(directories, job => job.owner === owner
+        && job.type === GENERATION_JOB_TYPE
+        && job.submissionKey === key)[0] ?? null;
+    if (!matched) return null;
+    return stopGeneration({ root, directories, owner, id: matched.id });
 }
 
 /** Retry runs the same ticket again as a new attempt, never a second ticket. */

@@ -169,6 +169,7 @@ export function generationTicket(record) {
         retryable: (hostSettled ? retryableKind(bk.kind) : Boolean(bk.retryable)) && ['failed', 'interrupted', 'cancelled'].includes(record.state),
         campaignId: bk.campaignId ?? null,
         draftId: bk.draftId ?? null,
+        gmId: bk.gmId ?? null,
         createdAt: record.createdAt ?? null,
         updatedAt: bk.updatedAt ?? record.updatedAt ?? null,
         ...(record.state === 'completed' && bk.result != null ? { result: bk.result } : {}),

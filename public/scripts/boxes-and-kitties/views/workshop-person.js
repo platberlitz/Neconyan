@@ -155,7 +155,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     async function redo(list) {
         const todo = list.filter(f => !drawing(f));
         if (!todo.length) return say('Those faces are already drawing.');
-        const count = todo.length + (cid && p.base !== 'gm' && !p.faces?.neutral && !todo.includes('neutral') ? 1 : 0);
+        const count = todo.length;
         if (!await ask(`Redraw ${many(todo.length, 'picture')} of ${p.name}?`, `Your image provider may charge for each picture, so this asks for ${many(count, 'new picture')}. Each current picture stays until its new one is ready.`, 'Redraw')) return;
         pickMode(false);
         await generate(todo);

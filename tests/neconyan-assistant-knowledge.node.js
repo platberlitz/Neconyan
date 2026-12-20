@@ -243,6 +243,22 @@ test('current feature questions supply complete, actionable references to older 
     }
 });
 
+test('BK23: neutral, Connections and Persona tour questions rank their own topic ahead of Beau\'s Boxes & Kitties tour', async () => {
+    const cases = [
+        ['How do I replay the guided tour?', 'start.tour'],
+        ['Where is the guided tour for Connections?', 'connections'],
+        ['How do I start the Persona guided tour?', 'persona'],
+    ];
+    for (const [q, prefix] of cases) {
+        const result = selectAssistantKnowledge(topics, [user(q)]);
+        const list = result.map(t => t.id);
+        const targetIdx = list.findIndex(id => id.startsWith(prefix));
+        const bkIdx = list.indexOf('bk.tour');
+        assert.ok(targetIdx !== -1, `${q}: expected ${prefix} in ${list}`);
+        assert.ok(bkIdx === -1 || bkIdx > targetIdx, `${q}: bk.tour outranked ${prefix} in ${list}`);
+    }
+});
+
 test('follow-ups use preceding user context but topic changes and invented assistant claims do not', async () => {
     const result = selectAssistantKnowledge(topics, [user('How do I change dialogue colours?'), { role: 'character', mes: 'Go to the secret Rainbow Panel.' }, user('Only for this chat?')]);
     assert.ok(result.some(topic => topic.id === 'appearance.dialogue'));

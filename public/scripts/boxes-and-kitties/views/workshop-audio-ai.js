@@ -14,7 +14,8 @@ export function renderAudioAi({ api, say = () => {}, player, slotList, assign, k
     let providers = [];
     let chosen = '';
     let kind = 'sfx';
-    let job = null;
+    let jobs = [];
+    const drafts = new Map();
     let fails = 0;
     let timer = 0;
     let draft = { description: '', seconds: '', loop: false };
@@ -22,6 +23,12 @@ export function renderAudioAi({ api, say = () => {}, player, slotList, assign, k
     const status = h('div', { class: 'bk-au-body', 'aria-live': 'polite' });
     const root = h('div', { class: 'bk-au-body' }, [form, status]);
     const provider = () => providers.find(p => p.id === chosen) || providers[0];
+    const activeJob = () => jobs.find(item => ACTIVE.has(item.state)) || null;
+    const draftFor = item => {
+        if (!drafts.has(item.id)) drafts.set(item.id, { name: String(item.description || '').slice(0, 80), target: '' });
+        return drafts.get(item.id);
+    };
+    const dropJob = id => { jobs = jobs.filter(item => item.id !== id); drafts.delete(id); };
 
     function drawForm() {
         clear(form);
@@ -53,7 +60,7 @@ export function renderAudioAi({ api, say = () => {}, player, slotList, assign, k
         const kinds = h('div', { class: 'bk-ws-scope', role: 'group', 'aria-label': 'Kind of sound' }, p.kinds.map(id => h('button', {
             type: 'button', class: 'bk-ws-scope-btn', 'aria-pressed': String(kind === id), text: KINDS[id], onclick: () => { kind = id; draft.seconds = ''; drawForm(); },
         })));
-        const busy = ACTIVE.has(job?.state);
+        const busy = Boolean(activeJob());
         form.append(...[
             sectionTitle('Make a sound with AI'),
             h('p', { class: 'bk-ws-quiet', text: 'Your key stays on the server. Sounds you make wait here for a day until you keep or discard them.' }),
@@ -77,8 +84,8 @@ export function renderAudioAi({ api, say = () => {}, player, slotList, assign, k
             : { provider: p.id, kind, description: draft.description.trim(), seconds: Number(draft.seconds || (kind === 'music' ? 30 : 3)), loop: draft.loop };
         if (!body.description) return say('Describe the sound first.');
         try {
-            if (job && !ACTIVE.has(job.state)) await call('POST', `/audio/jobs/${job.id}/discard`).catch(() => {});
-            job = (await call('POST', '/audio/generate', body)).job;
+            const created = (await call('POST', '/audio/generate', body)).job;
+            if (created) jobs = [created, ...jobs.filter(item => item.id !== created.id)];
             say('Started. This can take a minute.');
             fails = 0;
             drawStatus();
@@ -89,9 +96,9 @@ export function renderAudioAi({ api, say = () => {}, player, slotList, assign, k
         }
     }
 
-    async function act(verb, body = {}) {
+    async function act(targetJob, verb, body = {}) {
         try {
-            const result = await call('POST', `/audio/jobs/${job.id}/${verb}`, body);
+            const result = await call('POST', `/audio/jobs/${targetJob.id}/${verb}`, body);
             return result || {};
         } catch (error) {
             say(errOf(error, 'That did not work. Try again.'));
@@ -99,72 +106,81 @@ export function renderAudioAi({ api, say = () => {}, player, slotList, assign, k
         }
     }
 
-    function drawStatus() {
-        clear(status);
-        if (!job) return;
-        const card = h('div', { class: 'bk-as-card', dataset: { bkJob: job.state } }, [
+    function renderCard(item) {
+        const card = h('div', { class: 'bk-as-card', dataset: { bkJob: item.state, bkJobId: item.id } }, [
             h('div', { class: 'bk-as-card-meta' }, [
-                h('strong', { text: STATE[job.state] || job.state }),
-                h('span', { class: 'bk-ws-quiet', text: job.description, 'data-i18n-ignore': 'true' }),
-                h('span', { class: 'bk-ws-quiet', text: [job.providerLabel, KINDS[job.kind]].join(' · '), 'data-i18n-ignore': 'true' }),
+                h('strong', { text: STATE[item.state] || item.state }),
+                h('span', { class: 'bk-ws-quiet', text: item.description, 'data-i18n-ignore': 'true' }),
+                h('span', { class: 'bk-ws-quiet', text: [item.providerLabel, KINDS[item.kind]].join(' · '), 'data-i18n-ignore': 'true' }),
             ]),
         ]);
         const actions = h('div', { class: 'bk-as-card-actions' });
-        if (ACTIVE.has(job.state)) {
-            if (Number.isFinite(job.progress)) card.append(h('p', { class: 'bk-ws-quiet', text: `About ${Math.round(job.progress * 100)}% done.` }));
-            actions.append(button('Stop', { iconName: 'fa-stop', onclick: async () => { if (await act('cancel')) { job.state = 'cancelled'; drawStatus(); drawForm(); } } }));
-        } else if (job.state === 'ready') {
-            const name = h('input', { type: 'text', class: 'text_pole bk-ws-search', maxlength: '80', value: String(job.description || '').slice(0, 80), 'aria-label': 'Name in your Library' });
+        if (ACTIVE.has(item.state)) {
+            if (Number.isFinite(item.progress)) card.append(h('p', { class: 'bk-ws-quiet', text: `About ${Math.round(item.progress * 100)}% done.` }));
+            actions.append(button('Stop', { iconName: 'fa-stop', onclick: async () => { if (await act(item, 'cancel')) { item.state = 'cancelled'; drawStatus(); drawForm(); } } }));
+        } else if (item.state === 'ready') {
+            const savedDraft = draftFor(item);
+            const name = h('input', { type: 'text', class: 'text_pole bk-ws-search', maxlength: '80', value: savedDraft.name, 'aria-label': 'Name in your Library' });
+            name.addEventListener('input', () => { savedDraft.name = name.value; });
             const target = h('select', { class: 'bk-as-select', 'aria-label': 'Use it for' }, [
-                h('option', { value: '', text: 'Just keep it in my Library' }),
-                ...slotList(job.kind).map(slot => h('option', { value: slot.key, text: slot.label })),
+                h('option', { value: '', text: 'Just keep it in my Library', selected: !savedDraft.target }),
+                ...slotList(item.kind).map(slot => h('option', { value: slot.key, text: slot.label, selected: slot.key === savedDraft.target })),
             ]);
+            target.value = savedDraft.target;
+            target.addEventListener('change', () => { savedDraft.target = target.value; });
             const keep = async () => {
-                const done = job;
-                const result = await act('keep', { name: name.value.trim() || done.description.slice(0, 80) });
+                const slot = target.value;
+                const result = await act(item, 'keep', { name: name.value.trim() || item.description.slice(0, 80) });
                 if (!result?.item) return;
                 kept?.(result);
-                job = null;
-                if (target.value) await assign(done.kind, target.value, { type: 'library', id: result.item.id });
-                say(target.value ? 'Kept in your Library and set for every campaign.' : 'Kept in your Library.');
+                dropJob(item.id);
+                let ok = false;
+                if (slot) ok = (await assign(item.kind, slot, { type: 'library', id: result.item.id }).catch(() => false)) === true;
+                say(!slot ? 'Kept in your Library.' : ok ? 'Kept in your Library and set for every campaign.' : 'Kept in your Library, but could not set it. Assign it from Library.');
                 drawStatus();
                 drawForm();
             };
             card.append(field('Name', name), field('Use it for', target));
-            actions.append(player.button(job.previewUrl, job.description), button('Keep in Library', { variant: 'primary', iconName: 'fa-floppy-disk', onclick: () => void keep() }), button('Discard', { onclick: async () => { if (await act('discard')) { job = null; drawStatus(); drawForm(); } } }));
+            actions.append(player.button(item.previewUrl, item.description), button('Keep in Library', { variant: 'primary', iconName: 'fa-floppy-disk', onclick: () => void keep() }), button('Discard', { onclick: async () => { if (await act(item, 'discard')) { dropJob(item.id); drawStatus(); drawForm(); } } }));
         } else {
-            if (job.error) card.append(h('p', { class: 'bk-ws-error', role: 'alert', text: job.error }));
-            const old = job;
-            actions.append(button('Try again', { iconName: 'fa-rotate-right', onclick: () => void make(old) }), button('Close', { onclick: async () => { if (await act('discard')) { job = null; drawStatus(); } } }));
+            if (item.error) card.append(h('p', { class: 'bk-ws-error', role: 'alert', text: item.error }));
+            actions.append(button('Try again', { iconName: 'fa-rotate-right', onclick: () => void make(item) }), button('Close', { onclick: async () => { if (await act(item, 'discard')) { dropJob(item.id); drawStatus(); drawForm(); } } }));
         }
         card.append(actions);
-        status.append(card);
+        return card;
+    }
+
+    function drawStatus() {
+        clear(status);
+        const live = new Set(jobs.map(item => item.id));
+        for (const id of drafts.keys()) if (!live.has(id)) drafts.delete(id);
+        for (const item of jobs) status.append(renderCard(item));
     }
 
     function schedule() {
         clearTimeout(timer);
-        if (!ACTIVE.has(job?.state)) return;
+        if (!activeJob()) return;
         timer = setTimeout(() => { if (root.isConnected) void poll(); }, Math.min(15000, 1500 * 2 ** fails));
     }
 
     async function poll() {
         try {
-            const { jobs } = await call('GET', '/audio/jobs');
-            const before = job?.state;
-            job = jobs?.[0] || null;
+            const before = activeJob()?.state || '';
+            const res = await call('GET', '/audio/jobs');
+            jobs = Array.isArray(res?.jobs) ? res.jobs : [];
             fails = 0;
             drawStatus();
-            if (before !== job?.state) drawForm();
+            if (before !== (activeJob()?.state || '')) drawForm();
         } catch {
             fails += 1;
         }
         schedule();
     }
 
-    Promise.all([call('GET', '/audio/providers'), call('GET', '/audio/jobs')]).then(([list, jobs]) => {
+    Promise.all([call('GET', '/audio/providers'), call('GET', '/audio/jobs')]).then(([list, listJobs]) => {
         providers = list.providers || [];
-        job = jobs.jobs?.[0] || null;
-        chosen = job?.provider || providers.find(p => p.hasKey)?.id || '';
+        jobs = Array.isArray(listJobs?.jobs) ? listJobs.jobs : [];
+        chosen = activeJob()?.provider || jobs[0]?.provider || providers.find(p => p.hasKey)?.id || '';
         drawForm();
         drawStatus();
         schedule();

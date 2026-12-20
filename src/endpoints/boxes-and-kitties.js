@@ -968,6 +968,14 @@ router.get('/generations/:id', route(QUERIES.none, async (request, response) => 
     response.json({ generation: generations.readGeneration({ ...generationContext(request), id: request.params.id }) });
 }));
 
+router.post('/generations/stop-by-submission', route(QUERIES.none, async (request, response) => {
+    const schema = closed({
+        submission: { required: true, check: value => typeof value === 'string' && /^[A-Za-z0-9._:-]{8,200}$/.test(value), code: 'bad_submission' },
+    });
+    const body = schema(request.body);
+    response.json({ generation: await generations.stopGenerationBySubmission({ ...generationContext(request), submission: body.submission }) });
+}));
+
 router.post('/generations/:id/stop', route(QUERIES.none, async (request, response) => {
     SCHEMAS.empty(request.body);
     response.json({ generation: await generations.stopGeneration({ ...generationContext(request), id: request.params.id }) });
@@ -1442,7 +1450,7 @@ router.get('/personas', route(QUERIES.none, async (request, response) => {
 }));
 
 router.post('/personas/suggest', auxRoute('suggest', SCHEMAS.suggest,
-    (request, root, body) => bk.suggestCharacter(root, request.user.directories, body)));
+    (request, root, body, signal) => bk.suggestCharacter(root, request.user.directories, body, { signal })));
 
 // Mine Generate: drafts one field with the current connection; nothing is saved.
 // A closed tab no longer cancels it: the answer waits on its ticket instead.
@@ -2011,6 +2019,7 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /overview',
     'GET /generations',
     'GET /generations/:id',
+    'POST /generations/stop-by-submission',
     'POST /generations/:id/stop',
     'POST /generations/:id/retry',
     'GET /rules',

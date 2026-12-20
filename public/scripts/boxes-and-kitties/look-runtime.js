@@ -283,9 +283,15 @@ export function createLookControls(state, draw) {
             state.look.safeBypass = true;
             draw();
             const strip = raw => (raw ? schema.stripLookStyle(raw) : raw);
+            const failed = [];
             if (campaignId && state.look.campaignUi?.style) {
-                state.look.campaignUi = strip(state.look.campaignUi);
-                await state.api.putCampaignLook(campaignId, state.look.campaignUi).catch(() => null);
+                const nextCampaign = strip(state.look.campaignUi);
+                try {
+                    await state.api.putCampaignLook(campaignId, nextCampaign);
+                    state.look.campaignUi = nextCampaign;
+                } catch {
+                    failed.push('adventure look');
+                }
             }
             if (state.look.device?.style) {
                 state.look.device = strip(state.look.device);
@@ -293,13 +299,21 @@ export function createLookControls(state, draw) {
             }
             if (state.look.ui?.style) {
                 const nextUi = strip(state.look.ui);
-                const saved = await state.api.putUi(state.look.revision, nextUi).catch(() => null);
-                if (saved?.ui) {
-                    state.look.revision = saved.revision;
-                    state.look.ui = schema.safeUi(saved.ui);
-                } else {
-                    state.look.ui = nextUi;
+                try {
+                    const saved = await state.api.putUi(state.look.revision, nextUi);
+                    if (saved?.ui) {
+                        state.look.revision = saved.revision;
+                        state.look.ui = schema.safeUi(saved.ui);
+                    } else {
+                        state.look.ui = nextUi;
+                    }
+                } catch {
+                    failed.push('account look');
                 }
+            }
+            if (failed.length) {
+                draw();
+                throw new Error(`Could not clear custom CSS for: ${failed.join(', ')}. Safe look stays on until you retry.`);
             }
             state.look.safeBypass = false;
             draw();
