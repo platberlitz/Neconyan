@@ -224,6 +224,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
             button('Export all Library art', { iconName: 'fa-file-zipper', className: 'bk-ws-export-library', onclick: () => exportArt(api, say, {}) }),
         ]), lists);
         if (!roster.qig?.available) host.append(h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }));
+        else if (!roster.qig?.draft) host.append(h('p', { class: 'bk-ws-quiet', text: 'To draft prompts, turn on Use separate AI for image prompts and choose a Connection Profile in Quick Image Gen.' }));
     }
 
     async function draw() {

@@ -52,8 +52,9 @@ async function approve(preview, prompts) {
 /** Drafts once for the whole batch, then draws straight away or after the player approves the final text. */
 export async function draftThenDraw({ api, base, review, context, send }) {
     const preview = await api.workshopDo('preview', { ...base, mode: 'draft', context, requestId: requestId() });
+    if (!preview?.faces?.length) throw new Error('The draft came back empty, so nothing was drawn. Try again, or switch to Direct.');
     const prompts = Object.fromEntries(preview.faces.map(face => [face.expression, { prompt: face.prompt, negative: face.negative }]));
-    if (review && !await approve(preview, prompts)) return { message: 'Cancelled. Nothing was drawn.' };
+    if (review && !await approve(preview, prompts)) return { message: 'Cancelled. Nothing was drawn.', notice: true };
     await send({ prompts, requestId: requestId() });
     return { message: `Queued with a draft by ${preview.draft?.label || 'your image Text AI'}.` };
 }

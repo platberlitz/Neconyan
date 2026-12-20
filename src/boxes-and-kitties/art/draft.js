@@ -62,18 +62,24 @@ export function parseDraft(text) {
     return { positive, negative: clean(parsed?.negative, DRAFT_NEGATIVE_MAX_CHARS) };
 }
 
+function cleanErrorDetail(error, fallback) {
+    // Strip ASCII control characters and collapse whitespace before surfacing provider errors.
+    const cleaned = String(error?.message || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+    return cleaned || fallback;
+}
+
 /** One Text AI request for a whole batch. A failure stops here: no picture is requested. */
 export async function draftArtDirection({ modules, directories, settings, input, signal = null, labelOf = () => '' }) {
     const choice = draftProfileOf(settings);
     if (!choice) {
-        throw new StoreError(409, 'draft_unavailable', 'Drafts use the separate image Text AI profile in Quick Image Gen. Choose one there first, or use Direct.');
+        throw new StoreError(409, 'draft_unavailable', 'Drafts need Use separate AI for image prompts and a Connection Profile in Quick Image Gen. Set one there first, or use Direct.');
     }
     let binding;
     try {
         binding = modules.profiles.captureGenerationBinding(directories, { kind: 'profile', profileId: choice.profileId });
         if (choice.preset) binding = modules.profiles.captureProfilePresetBinding(directories, binding, choice.preset);
     } catch (error) {
-        throw new StoreError(409, 'draft_unavailable', `The image Text AI profile is not ready: ${String(error?.message || 'unknown problem').slice(0, 160)}`);
+        throw new StoreError(409, 'draft_unavailable', `The image Text AI profile is not ready: ${cleanErrorDetail(error, 'unknown problem')}. Check Connection Manager, or use Direct.`);
     }
     const maxTokens = draftOutputTokens(settings);
     const messages = draftMessages(input);
@@ -89,6 +95,15 @@ export async function draftArtDirection({ modules, directories, settings, input,
             throw new StoreError(413, 'draft_too_long', 'The appearance notes do not fit the image Text AI context, so nothing was sent or drawn. Untick the appearance option, or use Direct.');
         }
     }
+    const backend = binding?.backend || 'chat';
+    let rawOptions;
+    if (backend === 'text') {
+        rawOptions = { includePreset: false, includeInstruct: false };
+    } else if (backend === 'chat') {
+        rawOptions = { includePreset: false, includeStructuredPrefill: false, resolvedStoppingStrings: [] };
+    } else {
+        throw new StoreError(409, 'draft_unavailable', 'Drafts need a Chat Completion or Text Completion Connection Profile in Quick Image Gen. Choose one there, or use Direct.');
+    }
     let result;
     try {
         result = await modules.service.runChatProfile({
@@ -99,9 +114,10 @@ export async function draftArtDirection({ modules, directories, settings, input,
             signal,
             generationType: 'quiet',
             stepNamespace: 'bk-workshop-draft',
+            rawOptions,
         });
     } catch (error) {
-        throw new StoreError(502, 'draft_failed', `The Text AI draft failed, so nothing was drawn: ${String(error?.message || 'unknown error').slice(0, 160)}`);
+        throw new StoreError(502, 'draft_failed', `The Text AI draft failed, so nothing was drawn: ${cleanErrorDetail(error, 'unknown error')}. Try again, or switch to Direct.`);
     }
     return { ...parseDraft(result?.text), label: labelOf(binding) || choice.profileId, maxTokens, requests: 1 };
 }

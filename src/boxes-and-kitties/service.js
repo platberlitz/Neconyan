@@ -435,6 +435,7 @@ const workshop = createWorkshop({
         const choice = draftProfileOf(settings);
         if (!choice) return null;
         const profile = directories ? savedProfiles(accountSettings(directories)).find(item => item.id === choice.profileId) : null;
+        if (directories && !profile) return null;
         return connectionLabel({ profile: profile ?? {} }) || sanitiseText(String(profile?.name || choice.profileId)).slice(0, 80);
     },
 });

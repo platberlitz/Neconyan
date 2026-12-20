@@ -26,6 +26,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     let scope = 'core';
     let jobs = [];
     let busy = false;
+    let notice = null;
     let timer = 0;
     let fails = 0;
     let polls = 0;
@@ -101,18 +102,26 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
 
     async function run(label, task, done) {
         if (busy) return;
+        notice = { text: label, error: false };
         busy = true;
         say(label);
         draw();
         try {
-            say((await task())?.message || done);
+            const res = await task();
+            const msg = res?.message || done;
+            notice = res?.notice ? { text: msg, error: false } : null;
+            say(msg);
             await reload();
             gmData = null;
         } catch (error) {
-            say(errText(error, 'That did not finish. Try again.'));
+            const msg = errText(error, 'That did not finish. Try again.');
+            notice = { text: msg, error: true };
+            say(msg);
+            draw();
         }
         busy = false;
         await sync();
+        if (notice?.error) root.querySelector('.bk-ws-action-error')?.scrollIntoView?.({ block: 'nearest' });
     }
 
     const draftBy = roster.qig?.draft;
@@ -341,6 +350,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                 avatar(p, 'bk-ws-thumb'),
                 h('div', { class: 'bk-ws-row-copy' }, [h('h2', { class: 'bk-heading', text: p.name, 'data-i18n-ignore': 'true' }), h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') })]),
             ]),
+            notice ? h('p', { class: notice.error ? 'bk-error bk-ws-error bk-ws-action-error' : 'bk-ws-note bk-ws-action-note', role: notice.error ? 'alert' : 'status', text: notice.text }) : null,
             h('div', { class: 'bk-ws-person-grid' }, [
                 standPanel(kept),
                 h('div', { class: 'bk-ws-faces-col' }, [
@@ -365,7 +375,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     queuePanel(),
                     canEdit ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Extra art cues (optional)' }), details]) : null,
                     qigOk ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Prompt' }), mode,
-                        h('span', { class: 'bk-ws-quiet', text: draftBy ? `Drafts use ${draftBy}, one Text AI request per batch.` : 'To draft prompts, choose a separate image Text AI profile in Quick Image Gen.' })]) : null,
+                        h('span', { class: 'bk-ws-quiet', text: draftBy ? `Drafts use ${draftBy}, one Text AI request per batch.` : 'To draft prompts, turn on Use separate AI for image prompts and choose a Connection Profile in Quick Image Gen.' })]) : null,
                     qigOk && draftBy ? h('label', { class: 'bk-as-check' }, [share, h('span', { text: 'Share appearance notes' })]) : null,
                     qigOk && draftBy ? h('p', { class: 'bk-ws-quiet', text: `Ticked, ${draftBy} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.` }) : null,
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),

@@ -196,10 +196,10 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     if (['kobold', 'novel', 'horde'].includes(binding?.backend)) return runLegacyProfile({ context, binding, messages, maxTokens, macroEnvironment,
         ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, jobContext,
         modelOverride, overridePayload, rawOptions, beforeDispatch, validatePrompt, stream, preparedText, cfgValues, onProviderStep, stepNamespace, captureMacroState, onPromptReady });
-    if (!raw && Object.keys(rawOptions).some(option => !['jsonSchema', 'cacheScope', 'includePreset', 'includeInstruct', 'resolvedStoppingStrings'].includes(option))) {
+    if (!raw && Object.keys(rawOptions).some(option => !['jsonSchema', 'cacheScope', 'includePreset', 'includeInstruct', 'includeStructuredPrefill', 'resolvedStoppingStrings'].includes(option))) {
         fail('This request option requires the acknowledged active connection.', 409);
     }
-    if (['includePreset', 'includeInstruct'].some(key => rawOptions[key] !== undefined && typeof rawOptions[key] !== 'boolean')) fail('Preset request controls must be boolean.', 400);
+    if (['includePreset', 'includeInstruct', 'includeStructuredPrefill'].some(key => rawOptions[key] !== undefined && typeof rawOptions[key] !== 'boolean')) fail('Preset request controls must be boolean.', 400);
     if (!raw && binding?.backend === 'text' && Object.keys(rawOptions).some(key => !['includePreset', 'includeInstruct'].includes(key))) {
         fail('Structured request controls require a Chat Completion connection.', 409);
     }
@@ -490,7 +490,7 @@ async function prepareChatRequest({ context, binding, samplerMetadata, messages,
     if (captureCleanupStops) captureCleanupStops(getStoppingStrings());
     // Quiet requests on profiles without a preset skip the request builder that registers tools.
     if (functionTools.length && !payload.tools) Object.assign(payload, { tools: structuredClone(functionTools), tool_choice: 'auto' });
-    if (power.structured_prefill?.enabled) {
+    if (rawOptions.includeStructuredPrefill !== false && power.structured_prefill?.enabled) {
         const { structuredPrefillRequest } = await import('../../public/scripts/structured-prefill.js');
         payload.structured_prefill = structuredPrefillRequest(payload, { ...power.structured_prefill, last_assistant: lastAssistant,
             starter_stopping_strings: getStoppingStrings(),
