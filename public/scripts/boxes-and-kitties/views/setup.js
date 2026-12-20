@@ -122,7 +122,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     let card = null;
     let beginning = false;
     let stockPowers = false;
-    const opened = { ...draft, polishMode: draft.prose?.polishMode };
+    const opened = { ...draft, polishMode: draft.prose?.polishMode, groundedInline: draft.prose?.groundedInline === true };
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const progressCard = createWorkingCard({
@@ -654,7 +654,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 const patch = {};
                 for (const key of ['artInstructions', 'customPrompt']) if (draft[key] !== opened[key] && draft[key] !== String(cur[key] || '')) patch[key] = draft[key];
                 const polish = draft.prose?.polishMode;
-                if (polish && polish !== opened.polishMode && polish !== (cur.prose?.polishMode || 'auto')) patch.prose = { ...(cur.prose || {}), polishMode: polish };
+                const gInline = draft.prose?.groundedInline === true;
+                const prosePatch = {};
+                if (polish && polish !== opened.polishMode && polish !== (cur.prose?.polishMode || 'auto')) prosePatch.polishMode = polish;
+                if (gInline !== opened.groundedInline && gInline !== (cur.prose?.groundedInline === true)) prosePatch.groundedInline = gInline;
+                if (Object.keys(prosePatch).length) patch.prose = { ...(cur.prose || {}), ...prosePatch };
                 if (Object.keys(patch).length) {
                     savedSettings = await putSettingsPatch(api, savedSettings, patch).catch(failure => {
                         if (failure?.data?.settings) savedSettings = failure.data.settings;

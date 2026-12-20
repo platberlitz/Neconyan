@@ -458,6 +458,7 @@ export function customPromptFor(campaign, state, accountSettings = null) {
 
 export function proseFor(state, accountSettings = null) {
     const campaignProse = normaliseProseSettings(state?.table?.prose);
+    const out = { ...campaignProse };
     const globalPolish = accountSettings?.prose?.polishMode;
     const campaignPolish = state?.table?.prose?.polishMode;
     if (typeof globalPolish === 'string' && POLISH_MODES.includes(globalPolish)) {
@@ -465,10 +466,13 @@ export function proseFor(state, accountSettings = null) {
             && POLISH_MODES.includes(campaignPolish)
             && campaignPolish !== 'auto';
         if (globalPolish !== 'auto' || !hasExplicitCampaignMode) {
-            return { ...campaignProse, polishMode: globalPolish };
+            out.polishMode = globalPolish;
         }
     }
-    return campaignProse;
+    if (typeof state?.table?.prose?.groundedInline !== 'boolean' && typeof accountSettings?.prose?.groundedInline === 'boolean') {
+        out.groundedInline = accountSettings.prose.groundedInline;
+    }
+    return out;
 }
 
 export function tropeGuardFor(state) {

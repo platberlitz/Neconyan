@@ -103,7 +103,7 @@ export default [
     {
         id: 'bk.prose-trope-panels',
         title: 'Boxes & Kitties: Standard prose, banned names, Proofreader, Dialogue Humaniser, Trope Guard and panels',
-        keys: ['Standard prose', 'Grounded Prose Rules', 'banned names', 'Proofreader pass', 'Dialogue Humaniser pass', 'Trope Guard', 'Trope Guard (optional)', 'Auto-rewrite when Slipped', 'Verdict card', 'Boxes & Kitties map', 'Boxes & Kitties cast', 'Boxes & Kitties sheet'],
+        keys: ['Standard prose', 'Grounded Prose (inline)', 'Grounded Prose Rules', 'banned names', 'Proofreader pass', 'Dialogue Humaniser pass', 'Trope Guard', 'Trope Guard (optional)', 'Auto-rewrite when Slipped', 'Verdict card', 'Boxes & Kitties map', 'Boxes & Kitties cast', 'Boxes & Kitties sheet'],
         sources: [
             bk + 'views/setup.js',
             bk + 'components/prose-controls.js',
@@ -112,8 +112,8 @@ export default [
             bk + 'components/trackers.js',
             bk + 'components/sheet.js',
         ],
-        anchors: ['Standard prose', 'Grounded Prose Rules', 'Proofreader pass', 'Dialogue Humaniser pass', 'Ban 55 common names', 'Ban 35 extended common names (on by default)', 'Trope Guard (optional)', 'Auto-rewrite when Slipped (opt-in, max 1 pass; rulings stay locked)'],
-        content: 'Under Rules & narrator notes (in setup and Table Studio), Boxes & Kitties layers Standard prose craft with Grounded Prose Rules and 90 default banned names (55 common names and 35 extended common names, plus your own custom bans and allow-list exceptions) strictly below Immutable hard rules. Post-narration Proofreader pass and Dialogue Humaniser pass default to off on Swift and Proofreader on Careful, with one-click toggles; every rewrite is mechanically re-checked so rolls and rulings never shift. Optional Trope Guard injects watched tropes before writing and shows a collapsible Verdict card below beats, with an opt-in one-pass auto-rewrite. The Map, Sheet, Cast and Journal panels show parchment cartography alongside your character sheet and clue log.',
+        anchors: ['Standard prose', 'Grounded Prose (inline)', 'Grounded Prose Rules', 'Proofreader pass', 'Dialogue Humaniser pass', 'Ban 55 common names', 'Ban 35 extended common names (on by default)', 'Trope Guard (optional)', 'Auto-rewrite when Slipped (opt-in, max 1 pass; rulings stay locked)'],
+        content: 'Under Rules & narrator notes (setup and Table Studio), Boxes & Kitties layers Standard prose craft, Grounded Prose Rules and 90 default banned names (55 common, 35 extended, plus custom bans and allow-lists) below Immutable hard rules. Grounded Prose (inline) defaults off and sends compact, positive instructions in the first draft prompt (opening, narration, battle, epilogue and Talk replies) with no extra pass; it can run together with Proofreader pass. Proofreader pass and Dialogue Humaniser pass default to off on Swift and Proofreader on Careful, mechanically re-checked so rulings never shift. Trope Guard shows a collapsible Verdict card below beats with opt-in auto-rewrite. Map, Sheet, Cast and Journal show cartography, sheet and clues.',
     },
     {
         id: 'bk.story-controls',

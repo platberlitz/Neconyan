@@ -1112,4 +1112,6 @@ export const refreshedKnowledgeCases = [
     ['Is there a guided tour in Boxes & Kitties?', 'bk.tour', 'seven-step walkthrough'],
     ['How do I replay Beau\'s tour in Boxes & Kitties?', 'bk.tour', 'Beau\'s tour in the Campaign Hall or inside the Table menu'],
     ['Will Beau\'s Boxes & Kitties tour start a campaign or spend tokens?', 'bk.tour', 'without starting a campaign, altering your selected Game Master or settings, or calling any model'],
+    ['What does Grounded Prose (inline) do in Boxes & Kitties?', 'bk.prose-trope-panels', 'sends compact, positive instructions in the first draft prompt'],
+    ['Can I turn on Grounded Prose (inline) and Proofreader pass together in Boxes & Kitties?', 'bk.prose-trope-panels', 'can run together with Proofreader pass'],
 ];

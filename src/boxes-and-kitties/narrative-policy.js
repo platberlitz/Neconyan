@@ -116,7 +116,7 @@ export function policyInstruction(policy) {
     if (policy.minExchanges > 0) {
         lines.push(
             `Give the present characters at least ${policy.minExchanges} complete exchanges: an exchange is one spoken line and an answer from a different speaker, so write at least ${policy.minExchanges * 2} @say lines.`,
-            'Each reply answers the previous speaker and changes what someone knows, wants or risks. Let the mains disagree, question and react to each other. Carry the settled result through the exchange. End at the next choice.',
+            'Let the exchange move naturally: replies can answer directly, sidestep, misunderstand, push back, or land unevenly while still carrying the settled result through to the next choice.',
         );
     }
     if (policy.personaMode === 'full') lines.push(FULL_PERSONA);

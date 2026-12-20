@@ -30835,5 +30835,14 @@
   "PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash": "PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash",
   "Pick PixAI as the provider to edit with PixAI": "Pick PixAI as the provider to edit with PixAI",
   "Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI": "Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI",
-  "PixAI could not read the image to upload (${0}).": "PixAI could not read the image to upload (${0})."
+  "PixAI could not read the image to upload (${0}).": "PixAI could not read the image to upload (${0}).",
+  "Grounded Prose (inline)": "Grounded Prose (inline)",
+  "Sent in the prompt on the first draft (no extra pass). Can run with Proofreader.": "Sent in the prompt on the first draft (no extra pass). Can run with Proofreader.",
+  "Pack base": "Pack base",
+  "Retry narration": "Retry narration",
+  "This round is already being rewritten.": "This round is already being rewritten.",
+  "There is no active battle round to rewrite.": "There is no active battle round to rewrite.",
+  "This battle round already has Storyteller narration.": "This battle round already has Storyteller narration.",
+  "Battle narration retry was cancelled.": "Battle narration retry was cancelled.",
+  "That battle round has already moved on.": "That battle round has already moved on."
 }
