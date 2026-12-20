@@ -67,6 +67,7 @@ const SPECIALIST_ROLES = Object.freeze([
     ['humaniser', 'human', 'Dialogue humaniser', 'Dialogue humaniser', ' profile', 'Dialogue humaniser model'],
     ['preparation', 'prep', 'Scenario and character prep', 'Scenario prep', '', 'Scenario and character prep model'],
     ['tropeGuardRoute', 'trope', 'Trope Guard', 'Trope Guard'],
+    ['summary', 'summary', 'Story so far (memory)', 'Story so far (memory)'],
 ].map(([key, slug, label, fb, suf = '', primaryLabel = `${label} model`]) => ({
     key, slug, label, primaryLabel,
     fb1Label: `${fb} fallback${suf}`,

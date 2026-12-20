@@ -178,6 +178,7 @@ const settingsPatch = closed({
     turnChecks: { check: value => validateEditorRole(value).ok, code: 'bad_turn_checks' },
     preparation: { check: value => validateEditorRole(value).ok, code: 'bad_preparation' },
     tropeGuardRoute: { check: value => validateEditorRole(value).ok, code: 'bad_trope_guard_route' },
+    summary: { check: value => validateEditorRole(value).ok, code: 'bad_summary_route' },
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
     concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },

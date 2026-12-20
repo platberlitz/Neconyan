@@ -496,8 +496,8 @@ export default [
             bkServer + 'modules/story-summary.js',
             bkServer + 'service.js',
         ],
-        anchors: ['Write with AI', 'Change model', 'Accept summary', 'Automatic summary is on. No extra model calls are made unless you ask.', 'Story so far shares your Storyteller model across your whole account.', 'Storyteller (and Story so far)', 'Specialist roles', 'Fallbacks'],
-        content: 'By default, Story so far is kept automatically with no extra model calls. Story so far shares your account-wide Storyteller model (never a separate per-campaign summary model). Inside the Story so far dialog, press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) in one extra call, or press Change model to open Models & profiles directly. Models & profiles groups Story length (Campaign length, Turn length, Dialogue depth), Models (Storyteller (and Story so far), Specialist roles and Decisions model) and Fallbacks (Storyteller fallbacks and Specialist role fallbacks). You review every draft and press Accept summary or Discard before anything changes.',
+        anchors: ['Write with AI', 'Change model', 'Accept summary', 'Automatic summary is on. No extra model calls are made unless you ask.', 'Story so far (memory)', 'Specialist roles', 'Fallbacks'],
+        content: 'By default, Story so far is kept automatically with no extra model calls. Under Models & profiles, Story so far (memory) defaults to your Storyteller model (including its fallbacks), or you can pick a dedicated account-wide connection profile with its own first and second fallbacks. Inside the Story so far dialog, press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) in one extra call, or press Change model to open Models & profiles. You review every draft and press Accept summary or Discard before anything changes.',
     },
     {
         id: 'bk.tour',

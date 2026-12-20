@@ -666,7 +666,7 @@ function storySummaryAvailability(root) {
         ...specialistRolesOf(setting),
     };
     const modules = generationOverride || cachedGenerationModules;
-    const first = expandRoleChoices('story', saved).choices.find(choice => {
+    const first = expandRoleChoices('summary', saved).choices.find(choice => {
         if (!connectionConfigured(settings, choice)) return false;
         if (!modules) return true;
         try {
@@ -3421,6 +3421,7 @@ export async function retryBattleNarration(accountRoot, id, body = {}) {
         }
         const jobContext = await stepContext(root, narrator, {
             signal: controller.signal,
+            onRouteNotice: notice => reportRouteNotice(root, id, notice),
             checkFence: () => controller.signal.aborted || isCampaignFenced(root, id),
         });
         let narrated;
@@ -4196,7 +4197,7 @@ export async function draftStorySummary(accountRoot, id, { signal = null } = {})
         throw new StoreError(409, 'summary_empty', 'Play the opening first: there is no story to summarise yet.');
     }
     const baseFingerprint = storySummaryFingerprint(loaded.state);
-    const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'story');
+    const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'summary');
     if (!narrator) {
         if (narratorReason === 'offline_mode') {
             throw new StoreError(409, 'offline_mode', 'Offline preview is on. Turn it off in Storyteller settings to write a Story so far with AI.');
@@ -5808,6 +5809,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     turnChecks: DEFAULT_EDITOR_ROLE,
     preparation: DEFAULT_EDITOR_ROLE,
     tropeGuardRoute: DEFAULT_EDITOR_ROLE,
+    summary: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
