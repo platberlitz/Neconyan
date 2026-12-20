@@ -152,7 +152,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true });
     let menuLoading = null;
     let menuOpening = false;
-    const onViewUpdate = next => { if (!destroyed && next?.state) update(next); };
+    // Only a full view of this campaign may replace the table's view: a bare state has no art and would blank the stage.
+    const onViewUpdate = next => {
+        const fresh = next?.campaign?.state ? next.campaign : next;
+        if (!destroyed && fresh?.state && fresh.id === view.id) update(fresh);
+    };
     const onModelsSaved = async () => { composer?.resetChecks(); if (!destroyed) await refetch(); };
     const buildMenu = () => (menuLoading ??= import('./table-menu.js').then(({ fillTableMenu }) => {
         if (destroyed) return;

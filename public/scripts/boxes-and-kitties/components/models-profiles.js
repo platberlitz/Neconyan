@@ -52,7 +52,11 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
 
     const storyLengthSection = liveView?.id && liveView?.state && api.putTable ? (() => {
         const campaignId = liveView.id;
-        const adoptCampaign = next => { if (next?.state) { liveView = next; onViewUpdate?.(next); } };
+        // Saving the table answers { seq, state, campaign }; only the full campaign view carries the art.
+        const adoptCampaign = next => {
+            const fresh = next?.campaign?.state ? next.campaign : next;
+            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; onViewUpdate?.(fresh); }
+        };
         const putTable = async patch => {
             const send = async () => adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
             try {
