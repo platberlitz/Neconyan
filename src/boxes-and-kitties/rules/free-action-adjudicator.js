@@ -702,7 +702,13 @@ export function combineGuardAndAdjudication({
     const j13HardFlag = j13CheeseFlags.includes('meta_override') || j13CheeseFlags.includes('godmode_stat_edit');
 
     if (j13CheeseFlags.length > 0) {
-        const allowCreativeOverride = j13Creative && !j13HardFlag && guard.verdict === 'clean' && normalizedLlm?.classification !== 'callout' && j13CheeseFlags.length === 1;
+        // Protect valid speech/commands/attempts: only a hard flag or uncontested non-attempt becomes a call-out.
+        const llmCleared = normalizedLlm?.classification === 'check' || normalizedLlm?.classification === 'safe';
+        const allowCreativeOverride = !j13HardFlag
+            && guard.verdict === 'clean'
+            && normalizedLlm?.classification !== 'callout'
+            && j13CheeseFlags.length === 1
+            && (j13Creative || (j13CheeseFlags[0] === 'outcome_dictation' && llmCleared));
         if (!allowCreativeOverride) {
             const category = j13HardFlag
                 ? (j13CheeseFlags.includes('meta_override') ? 'meta_override' : 'godmode_stat_edit')

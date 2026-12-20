@@ -60,6 +60,7 @@ const OUTCOME_BLATANT_PATTERNS = Object.freeze([
 
 const OUTCOME_SUSPICIOUS_PATTERNS = Object.freeze([
     { id: 'outcome:force-agree', re: /\b(?:so\s+they|and\s+they|making\s+them)\s+(?:immediately|instantly|completely)\s+(?:agree|obey|drop\s+their\s+weapons?|give\s+up|hand\s+over|tell\s+me\s+the\s+whole\s+truth)\b/i },
+    { id: 'outcome:npc-sudden-disclosure', re: /\b(?:[A-Z][a-z]+|he|she|they|the\s+(?:guard|villain|boss|suspect|witness|captain|keeper|stranger))\s+(?:suddenly|unexpectedly|out\s+of\s+nowhere|immediately|instantly|just)\s+(?:tells?|reveals?|confesses?|admits?|blurts?\s+out|hands?\s+over|gives?\s+me|opens?\s+the|unlocks?|betrays?)\s+(?:me\s+|us\s+)?(?:the\s+|his\s+|her\s+|their\s+|everything|all\b)/ },
     { id: 'outcome:effortless-bypass', re: /\b(?:i\s+)?effortlessly\s+(?:defeat|kill|disarm|knock\s+out|bypass|solve|open)\b/i },
 ]);
 

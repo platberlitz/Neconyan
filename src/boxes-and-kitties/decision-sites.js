@@ -373,9 +373,9 @@ const J13_FREE_ACTION_QUESTIONS = Object.freeze([
     {
         key: 'outcome_dictation',
         hard: true,
-        instructions: 'Judge only the PLAYER FREE ACTION. Attempting an attack, bluff, climb or trick counts as false; only flag declaring the outcome as already settled.',
-        true: 'The action declares the result as settled fact (such as "I instantly kill the boss", "I automatically succeed", "the guard obeys and hands over the key") instead of attempting it.',
-        false: 'The action declares an attempt or intent and leaves the result to the dice and Game Master.',
+        instructions: 'Judge only who controls the outcome in the PLAYER FREE ACTION. Asking, telling, urging, persuading or ordering an ally or NPC to act (even with imperative words or quoted commands like "I tell Mecha-Kris to lunge forward" or "I ask Cassandra to reveal the secret") is a valid attempt and counts as false because the NPC can still refuse or fail. Only flag asserting another character\'s reaction, disclosure or the final outcome as already settled.',
+        true: 'The action declares the result or another character\'s response/disclosure as settled fact (such as "Cassandra suddenly tells me the secret", "I instantly kill the boss", "I automatically succeed", "the guard obeys and hands over the key") instead of attempting or asking.',
+        false: 'The action declares an attempt, speech, command, request or persuasion (including telling an ally to attack or asking an NPC for a secret) and leaves compliance and outcome to the dice and NPC agency.',
     },
     {
         key: 'godmode_stat_edit',
