@@ -144,6 +144,11 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
         const active = document.activeElement;
         const hadFocus = active instanceof Node && dialog.contains(active);
         const focusTab = active?.getAttribute?.('role') === 'tab';
+        // A trade redraws the shelf: keep its scroll and focus near the card just used.
+        const was = body.querySelector('.bk-shop-panel');
+        const keep = was?.dataset.bkTab === tab ? was.scrollTop : 0;
+        const acts = () => [...body.querySelectorAll('.bk-shop-act')];
+        const used = acts().findIndex(node => node.dataset.bkDeal === focusId);
         clear(body);
         const current = shop();
         const purse = trade();
@@ -179,11 +184,13 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
             !current.open ? h('p', { class: 'bk-shop-notice', role: 'status', dataset: { bkTone: 'refused' }, text: current.reason || 'This shop is closed.' })
                 : !settled() ? h('p', { class: 'bk-shop-wait bk-quiet', text: view?.state?.mode === 'battle' ? 'Shops wait until the fight is over.' : 'The GM is writing. Trade when the table settles.' })
                     : held.length && tab === 'sell' ? h('p', { class: 'bk-shop-wait bk-quiet', text: `Selling makes room for ${held[0].name}.` }) : null,
-            current.open ? h('div', { class: 'bk-shop-panel', role: 'tabpanel', id: `${titleId}-panel`, 'aria-labelledby': `${titleId}-${tab}` }, [
+            current.open ? h('div', { class: 'bk-shop-panel', role: 'tabpanel', id: `${titleId}-panel`, 'aria-labelledby': `${titleId}-${tab}`, dataset: { bkTab: tab } }, [
                 tab === 'buy' ? buyShelf(current, purse.coins) : sellShelf(current),
+                keeper ? h('p', { class: 'bk-shop-foot bk-quiet', text: 'Prices follow how the keeper feels about you. Selling pays half the shelf price.' }) : null,
             ]) : null,
-            keeper && current.open ? h('p', { class: 'bk-shop-foot bk-quiet', text: 'Prices follow how the keeper feels about you. Selling pays half the shelf price.' }) : null,
         ]);
+        const panel = body.querySelector('.bk-shop-panel');
+        if (panel && keep) panel.scrollTop = keep;
         const tabs = [...body.querySelectorAll('.bk-shop-tab')];
         for (const node of tabs) {
             node.addEventListener('keydown', event => {
@@ -196,8 +203,10 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
         }
         if (focusTab) body.querySelector(`#${titleId}-${tab}`)?.focus();
         else if (hadFocus || focusId) {
-            const target = focusId && body.querySelector(`[data-bk-deal="${CSS.escape(focusId)}"]:not([disabled])`);
-            (target || body.querySelector('.bk-shop-act:not([disabled])') || body.querySelector('.bk-shop-close'))?.focus();
+            const near = acts().map((node, i) => [Math.abs(i - used), node]).filter(([, node]) => !node.disabled).sort((a, b) => a[0] - b[0])[0]?.[1];
+            const target = near || body.querySelector('.bk-shop-close');
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView?.({ block: 'nearest' });
         }
         focusId = '';
     }

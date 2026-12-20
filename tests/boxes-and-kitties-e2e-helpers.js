@@ -31,7 +31,7 @@ export async function openAccount(app, { phone = false, activeConnection = false
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
-export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings } = {}) {
+export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false } = {}) {
     await app.account({
         phone,
         seedConversation: false,
@@ -45,7 +45,7 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
     const context = await browser.newContext({
         ...(phone ? IPHONE_SAFARI_CONTEXT : {}),
         baseURL: app.url,
-        viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 },
+        viewport: viewport || (phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }),
         serviceWorkers: 'block',
     });
     const csrf = await (await context.request.get('/csrf-token', { headers: { Connection: 'close' } })).json();
@@ -53,7 +53,7 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
         headers: { 'X-CSRF-Token': csrf.token, Connection: 'close' },
         data: { handle: 'default-user', password: '' },
     });
-    if (phone) await installIPhoneSafari(context, { standalone: false });
+    if (phone) await installIPhoneSafari(context, { standalone });
     const page = await context.newPage();
     await page.route('**/api/server-admin/status', route => route.fulfill({ json: { repository: { isRepo: false } } }));
     await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.durableFixtureAppReady = true; }, { once: true }));
