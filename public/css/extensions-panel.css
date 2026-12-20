@@ -201,7 +201,7 @@ body .nn-ext-manager.extensions_info .nn-ext-filters .nn-ext-filter[aria-pressed
     align-items: baseline;
     gap: var(--nn-ext-gap);
     margin: 0;
-    font-family: var(--neco-heading-font, 'Fredoka One', 'Nunito', sans-serif);
+    font-family: var(--sb-font-display, 'Fredoka One', 'Nunito', sans-serif);
     font-size: 18px;
     font-weight: 400;
 }
