@@ -256,6 +256,10 @@ test('PixAI Tsubaki.3 with saved pixaiRefImages & LoRAs keeps every LoRA, weight
     assert.equal(refCaptured[0].body.loras, undefined);
     assert.equal(refCaptured[0].body.negativePrompt, undefined);
     assert.equal(refCaptured[0].body.promptHelper, undefined);
+    assert.equal(refCaptured[0].body.size, undefined);
+    assert.equal(refCaptured[0].body.width, undefined);
+    assert.equal(refCaptured[0].body.height, undefined);
+    assert.equal(refCaptured[0].body.aspectRatio, '1:1');
 
     await assert.rejects(
         () => runJob(account, {

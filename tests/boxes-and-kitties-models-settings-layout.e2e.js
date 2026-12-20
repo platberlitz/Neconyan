@@ -68,10 +68,10 @@ for (const phone of [true, false]) {
         await expect(turnLen).toBeVisible();
         await expect(dialDepth).toBeVisible();
 
-        // Models names Storyteller (and Story so far) with the shared-model note and Specialist roles.
+        // Models names Storyteller model with the default-or-dedicated Story so far note and Specialist roles.
         await expect(modelsSection.locator('h3')).toHaveText('Models');
-        await expect(modelsSection).toContainText('Storyteller (and Story so far)');
-        await expect(modelsSection).toContainText('Story so far shares this Storyteller model across your whole account.');
+        await expect(modelsSection).toContainText('Storyteller model');
+        await expect(modelsSection).toContainText('Story so far uses this Storyteller model by default, or give it its own profile and backups under Specialist roles.');
         await expect(modelsSection.locator('[data-bk-storyteller="roles"] summary')).toHaveText('Specialist roles');
         await expect(modelsSection.locator('[data-bk-decision-select="primary"]')).toBeVisible();
 
@@ -121,7 +121,7 @@ for (const phone of [true, false]) {
         const relog = page.locator(`${ROOT} dialog.popup.bk-relog`);
         await expect(relog).toBeVisible({ timeout: 30000 });
         const summaryCard = relog.locator('.bk-relog-summary');
-        await expect(summaryCard).toContainText('Story so far shares your Storyteller model across your whole account.');
+        await expect(summaryCard).toContainText('Story so far uses your Storyteller model by default across your whole account. You can give it its own profile and backups in Models & profiles.');
         const modelBtn = summaryCard.locator('.bk-relog-model-btn');
         await expect(modelBtn).toBeVisible();
         await expect(modelBtn).toHaveText('Change model');

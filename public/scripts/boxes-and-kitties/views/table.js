@@ -104,6 +104,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 root: bkRoot,
                 api,
                 getView: () => view,
+                isTalk: () => view.state.mode === 'dialogue',
+                onSendSpeech: line => ensureTalk().then(() => talk?.speak(line) ?? false),
                 onSubmitFreeAction: text => chooseFreeAction(text),
                 onChange: () => renderChoices(),
             });
@@ -519,7 +521,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     async function chooseFreeAction(freeActionText) {
-        if (view.state.mode === 'dialogue' && talk) return talk.typed(freeActionText);
+        if (view.state.mode === 'dialogue') {
+            await ensureTalk();
+            if (talk) return talk.typed(freeActionText);
+            return false;
+        }
         const { runFreeAction } = await import('./table-free-action.js');
         return runFreeAction({
             gm,
@@ -650,7 +656,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
         const round = inBattle(state) ? state.battle : null;
         topMeta.textContent = round
-            ? `Act ${Number(state.act) || 1} · Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 1}`
+            ? `Act ${Number(state.act) || 1} · Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 10}`
             : `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
@@ -965,6 +971,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 getBattleView: () => battleView,
                 isDestroyed: () => destroyed,
                 canRetryOpening: () => isHeld() || canRetryOpening() || canRetryBattle(),
+                isRetryBusy: () => battleRetryBusy,
                 onRetryOpening: () => (isHeld() ? resume() : canRetryBattle() ? retryBattle() : retryOpening()),
                 onShowSheet: showSheet,
                 onSetTab: setTab,

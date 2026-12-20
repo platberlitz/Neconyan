@@ -161,14 +161,18 @@ export function openRelog({
                 }),
             ]));
         } else {
+            const isDedicated = Boolean(summary.dedicated);
+            const roleWord = isDedicated ? 'dedicated Story so far model' : 'Storyteller model';
             const callInfo = lockReason || (summary.modelLabel
-                ? `Uses your Storyteller model (${summary.modelLabel}) in one extra call and sends the played story so far. Your model provider may charge for this call. You review the draft before anything changes.`
-                : 'Uses your Storyteller model in one extra call and sends the played story so far. Your model provider may charge for this call. You review the draft before anything changes.');
+                ? `Uses your ${roleWord} (${summary.modelLabel}) in one extra call and sends the played story so far. Your model provider may charge for this call. You review the draft before anything changes.`
+                : `Uses your ${roleWord} in one extra call and sends the played story so far. Your model provider may charge for this call. You review the draft before anything changes.`);
             summaryCard.append(h('p', { class: 'bk-quiet bk-relog-summary-note', text: callInfo }));
             summaryCard.append(h('p', {
                 class: 'bk-quiet bk-relog-summary-note',
                 dataset: { bkRelogModelNote: 'true' },
-                text: 'Story so far shares your Storyteller model across your whole account.',
+                text: isDedicated
+                    ? 'Story so far uses its own profile across your whole account. You can change it or its backups in Models & profiles.'
+                    : 'Story so far uses your Storyteller model by default across your whole account. You can give it its own profile and backups in Models & profiles.',
             }));
             const writeBtn = button(hasModelSummary ? 'Rewrite with AI' : 'Write with AI', {
                 variant: 'menu',

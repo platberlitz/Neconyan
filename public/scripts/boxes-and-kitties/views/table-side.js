@@ -66,6 +66,7 @@ export function createTableSide({
     getBattleView,
     isDestroyed,
     canRetryOpening,
+    isRetryBusy = () => false,
     onRetryOpening,
     onShowSheet,
     onSetTab,
@@ -216,7 +217,8 @@ export function createTableSide({
         const view = getView();
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
-        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry ? 'retry' : 'plain'}` : '';
+        const busyRetry = Boolean(isRetryBusy());
+        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry ? 'retry' : 'plain'}:${busyRetry ? 'busy' : 'idle'}` : '';
         if (key === noticeKey) return;
         noticeKey = key;
         clear(noticeHost);
@@ -227,7 +229,8 @@ export function createTableSide({
         }
         const card = storytellerMod.storytellerNotice(notice, {
             onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
-            onRetry: allowRetry ? () => onRetryOpening() : null,
+            onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
+            retryBusy: busyRetry,
         });
         if (card) noticeHost.append(card);
     }

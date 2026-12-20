@@ -202,10 +202,10 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     ]);
 
     const rolesDetails = extraBox('roles', split ? 'Specialist roles' : 'Model roles and fallbacks', split ? [
-        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard.' }),
+        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, and Story so far (memory).' }),
         ...roleGroups.map(({ spec, primary }) => fieldRow(spec.primaryLabel, primary)),
     ] : [
-        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard, or set up to two backup connections per role.' }),
+        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, and Story so far (memory), or set up to two backup connections per role.' }),
         fieldRow('Storyteller fallback profile', storyFb1),
         fieldRow('Storyteller second fallback', storyFb2),
         ...roleGroups.flatMap(({ spec, primary, fb1, fb2 }) => [
@@ -225,12 +225,12 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     ]) : null;
 
     const element = h('div', { class: 'bk-field bk-storyteller', dataset: { bkField: 'storyteller' } }, [
-        h('label', { class: 'bk-field-label', for: id, text: split ? 'Storyteller (and Story so far)' : 'Storyteller model' }),
+        h('label', { class: 'bk-field-label', for: id, text: 'Storyteller model' }),
         h('div', { class: 'bk-storyteller-row' }, [
             select,
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connections', onclick: () => openConnections() }),
         ]),
-        split ? h('p', { class: 'bk-quiet', text: 'Story so far shares this Storyteller model across your whole account.' }) : null,
+        split ? h('p', { class: 'bk-quiet', text: 'Story so far uses this Storyteller model by default, or give it its own profile and backups under Specialist roles.' }) : null,
         hint,
         mergeNote,
         chkRow(streamToggle, 'Show the story as it arrives'),
@@ -393,10 +393,13 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 }
 
 // `notice` is { step, reason } or null.
-export function storytellerNotice(notice, { onSettings, onRetry, label = '', text: wording = '' } = {}) {
+export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
     const text = wording || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
+    const retryLabel = retryBusy
+        ? 'Retrying...'
+        : (notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening');
     return h('div', { class: 'bk-storyteller-notice', role: 'status', dataset: { bkNotice: notice.reason } }, [
         h('span', { class: 'bk-storyteller-notice-mark', 'aria-hidden': 'true' }, [icon('fa-feather')]),
         h('p', { class: 'bk-storyteller-notice-text' }, [
@@ -404,7 +407,13 @@ export function storytellerNotice(notice, { onSettings, onRetry, label = '', tex
             h('span', { text }),
         ]),
         h('div', { class: 'bk-storyteller-notice-actions' }, [
-            onRetry ? button(notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening', { iconName: 'fa-rotate-right', className: 'bk-storyteller-retry', onclick: () => onRetry() }) : null,
+            onRetry ? button(retryLabel, {
+                iconName: 'fa-rotate-right',
+                className: 'bk-storyteller-retry',
+                disabled: retryBusy,
+                attrs: retryBusy ? { 'aria-busy': 'true' } : {},
+                onclick: () => { if (!retryBusy) onRetry(); },
+            }) : null,
             onSettings ? button('Storyteller model', { iconName: 'fa-sliders', className: 'bk-storyteller-settings', title: 'Storyteller model', onclick: () => onSettings() }) : null,
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connect', title: 'Connections', onclick: () => openConnections() }),
         ].filter(Boolean)),

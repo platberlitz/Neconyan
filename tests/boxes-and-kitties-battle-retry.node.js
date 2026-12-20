@@ -21,13 +21,13 @@ function makeBattleAccount(name) {
     const acctRoot = path.join(dataRoot, name);
     const bkRoot = path.join(acctRoot, 'boxes-and-kitties');
     fs.mkdirSync(bkRoot, { recursive: true });
-    const report = {
-        round: 1,
-        name: 'Pier Clash',
-        actions: [{ id: 'j3', actorId: 'pc', actorName: 'Pip', kind: 'attack', targetId: 'foe-1', targetName: 'Dock Thug', skill: 'Melee', outcome: 'SUCCESS', roll: 24, target: 50, damage: 4 }],
-        mustShow: ['j3:outcome_shown'],
-        hpDelta: { 'foe-1': -4 },
-    };
+    const report = [
+        '<battle_round_outcome round="1" of="10" frame="fight" trust="authoritative">',
+        'ORDER: Pip',
+        '1 Pip: Strike on Dock Thug. roll 24 vs 50, SUCCESS. 4 harm.',
+        'STANDING: Pip 10 of 12. Dock Thug 6 of 10.',
+        '</battle_round_outcome>',
+    ].join('\n');
     const initialState = {
         turn: 3,
         act: 1,
@@ -107,14 +107,16 @@ test('retryBattleNarration preserves fallback on failure, replaces narration onl
 
         // 2. Concurrent double-tap is rejected with 409 battle_retry_pending.
         let release;
+        let retryCalls = 0;
         const gate = new Promise(resolve => { release = resolve; });
         testing.setNarrator({
             binding: { source: 'mock', model: 'mock-storyteller' },
             orchestration: 'swift',
             streamStory: false,
             generate: async () => {
+                retryCalls += 1;
                 await gate;
-                return { text: '@narrate: Pip catches the thug square across the shoulder, knocking him back against the wet piling for 4 damage. Dock Thug staggers, still standing.' };
+                return { text: '@narrate: Pip drives a solid strike into Dock Thug for 4 harm, knocking him back against the wet piling. Dock Thug drops to 6 of 10 while Pip holds steady at 10 of 12.' };
             },
         });
         const firstPromise = retryBattleNarration(acctRoot, campaign.id);
@@ -125,20 +127,17 @@ test('retryBattleNarration preserves fallback on failure, replaces narration onl
         release();
         const retried = await firstPromise;
         assert.equal(retried.status, 200);
-        // Whether validator accepts or falls back, combat numbers must never change.
+        assert.equal(retryCalls, 1, 'retryBattleNarration must invoke the storyteller model');
+        assert.equal(retried.body.ok, true, `expected retryBattleNarration to succeed, got ${JSON.stringify(retried.body.storyteller)}`);
         const afterRetry = loadCampaign(bkRoot, campaign.id).state;
         assert.equal(afterRetry.battle.round, beforeRound);
         assert.equal(afterRetry.battle.actors.pc.hp, beforePcHp);
         assert.equal(afterRetry.battle.actors['foe-1'].hp, beforeFoeHp);
-        if (retried.body.ok) {
-            assert.equal(afterRetry.battle.lastNarrationSource, 'model');
-            await assert.rejects(
-                () => retryBattleNarration(acctRoot, campaign.id),
-                err => err?.status === 409 && err?.code === 'battle_already_narrated',
-            );
-        } else {
-            assert.equal(afterRetry.battle.lastNarrationSource, 'template');
-        }
+        assert.equal(afterRetry.battle.lastNarrationSource, 'model');
+        await assert.rejects(
+            () => retryBattleNarration(acctRoot, campaign.id),
+            err => err?.status === 409 && err?.code === 'battle_already_narrated',
+        );
     } finally {
         testing.setNarrator(null);
     }
