@@ -4,6 +4,7 @@ import { eventSource, event_types } from './events.js';
 
 export const TOOL_TOUR_INVITE_PREFIX = 'neconyanToolTourInvite.';
 export const LOREBOOK_TOUR_INVITE_KEY = 'neconyanLorebookTourInvite';
+export const BK_TOUR_INVITE_KEY = 'neconyanBkTourInvite';
 
 /** Remember dismissal for this page without removing its manual Tour button. */
 export function dismissTourInvitation(key) {
@@ -35,7 +36,7 @@ export function addTourInvitationDismiss(invite, key, root) {
     close.append(glyph);
     close.addEventListener('click', () => {
         dismissTourInvitation(key);
-        root?.querySelector('.neconyan-tool-tour-button, .neconyan-lorebook-tour-button')?.focus({ preventScroll: true });
+        root?.querySelector('.neconyan-tool-tour-button, .neconyan-lorebook-tour-button, .neconyan-bk-tour-button')?.focus({ preventScroll: true });
     });
     invite.append(close);
 }
@@ -43,7 +44,7 @@ export function addTourInvitationDismiss(invite, key, root) {
 /** Restore only page-tour invitations, never the first-paws tour or other preferences. */
 export function restoreTourInvitations() {
     for (const key of Object.keys(accountStorage.getState())) {
-        if (key.startsWith(TOOL_TOUR_INVITE_PREFIX) || key === LOREBOOK_TOUR_INVITE_KEY) {
+        if (key.startsWith(TOOL_TOUR_INVITE_PREFIX) || key === LOREBOOK_TOUR_INVITE_KEY || key === BK_TOUR_INVITE_KEY) {
             accountStorage.removeItem(key);
         }
     }

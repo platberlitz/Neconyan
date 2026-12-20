@@ -238,9 +238,43 @@ describe('Boxes & Kitties budgets', () => {
         expect(total).toBeLessThanOrEqual(2.5 * KIB * KIB);
     });
 
+    test('keeps Beau\'s lazy Boxes & Kitties tour entry, runner and CSS within explicit caps and out of startup', () => {
+        const entryPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour.js');
+        const runnerPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour-runner.js');
+        const cssPath = path.join(repoRoot, 'public', 'css', 'neconyan-bk-tour.css');
+        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(13 * KIB);
+        expect(fs.statSync(runnerPath).size).toBeLessThanOrEqual(24 * KIB);
+        expect(fs.statSync(cssPath).size).toBeLessThanOrEqual(10 * KIB);
+
+        const entrySource = fs.readFileSync(entryPath, 'utf8');
+        const tabsSource = fs.readFileSync(path.join(repoRoot, 'public', 'scripts', 'neconyan-tabs.js'), 'utf8');
+        expect(tabsSource).toMatch(/import\('\.\/neconyan-bk-tour\.js'\)/);
+        expect(tabsSource).not.toMatch(/from\s+['"]\.\/neconyan-bk-tour(?:-runner)?\.js['"]/);
+        expect(entrySource).toMatch(/import\('\.\/neconyan-bk-tour-runner\.js'\)/);
+        expect(entrySource).not.toMatch(/from\s+['"]\.\/neconyan-bk-tour-runner\.js['"]/);
+
+        const tourCssSource = fs.readFileSync(cssPath, 'utf8');
+        expect(tourCssSource).not.toMatch(/!\s*important/i);
+        expect(tourCssSource).not.toMatch(/backdrop-filter/i);
+        expect(tourCssSource).not.toMatch(/(^|[\s,}])body:has\(/m);
+        expect(tourCssSource).not.toMatch(/(^|[^:])\/\/[^*\n]*$/m);
+        expect(tourCssSource).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
+        const tourAst = parse(tourCssSource, { source: 'neconyan-bk-tour.css' });
+        const menuButtonRadiusViolations = [];
+        rules(tourAst.stylesheet.rules, (rule) => {
+            if (!rule.selectors.some(selector => /\.menu_button/.test(selector))) return;
+            for (const declaration of rule.declarations ?? []) {
+                if (declaration.property === '--neconyan-control-radius' || declaration.property === 'border-radius') {
+                    menuButtonRadiusViolations.push(`${rule.selectors.join(', ')} sets ${declaration.property}`);
+                }
+            }
+        });
+        expect(menuButtonRadiusViolations).toEqual([]);
+    });
+
     test('loads only from the mode, never at startup', () => {
         const indexHtml = fs.readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
-        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties(?:-[a-z-]+)?\.css|scripts\/boxes-and-kitties\//);
+        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties(?:-[a-z-]+)?\.css|neconyan-bk-tour\.css|scripts\/boxes-and-kitties\/|neconyan-bk-tour(?:-runner)?\.js/);
     });
 
     test('uses no !important, no root body:has() and no backdrop-filter', () => {

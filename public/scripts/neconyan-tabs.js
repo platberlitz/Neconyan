@@ -179,10 +179,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261220-bk-qig-merge';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261220-bk-beau-tour';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261220-bk-qig-merge', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261220-bk-beau-tour', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -690,6 +690,7 @@ export function getActualNeconyanMode() {
 
 // Boxes & Kitties loads only when opened; this stub forwards to the lazy module.
 let boxesAndKittiesModule = null;
+let boxesAndKittiesTour = null;
 let boxesAndKittiesChatId = '';
 function loadBoxesAndKitties() {
     boxesAndKittiesModule ||= import('./boxes-and-kitties/index.js').catch(error => {
@@ -712,9 +713,17 @@ globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
     async open(options = {}) {
         const module = await loadBoxesAndKitties();
         boxesAndKittiesChatId = String(getCurrentChatId() || '');
-        return module.open({ ...options, activeProof: activeGenerationProof });
+        const opened = await module.open({ ...options, activeProof: activeGenerationProof });
+        if (opened !== false) {
+            void import('./neconyan-bk-tour.js').then(tour => {
+                boxesAndKittiesTour = tour;
+                if (document.body?.classList.contains('bk-open')) tour.mountBkTour();
+            }).catch(() => {});
+        }
+        return opened;
     },
     async close() {
+        boxesAndKittiesTour?.unmountBkTour?.();
         return boxesAndKittiesModule ? (await boxesAndKittiesModule).close() : true;
     },
     isBusy() {
@@ -5992,7 +6001,7 @@ function setKittylessOverride(value) {
 globalThis.NeconyanShell = Object.assign(/** @type {any} */ (globalThis.NeconyanShell || {}), { setKittylessOverride, isKittylessChosen });
 
 // Tour buttons are created by several lazy modules, so one injected rule hides them wherever they appear.
-const NN_TOUR_BUTTON_SELECTOR = '.neconyan-tool-tour-button, .neconyan-lorebook-tour-button, .neconyan-tool-tour-invite, .neconyan-lorebook-tour-invite, [data-action="replay-tutorial"]';
+const NN_TOUR_BUTTON_SELECTOR = '.neconyan-tool-tour-button, .neconyan-lorebook-tour-button, .neconyan-bk-tour-button, .neconyan-tool-tour-invite, .neconyan-lorebook-tour-invite, .neconyan-bk-tour-invite, [data-action="replay-tutorial"]';
 
 function setTourButtonsHidden(hidden, { persist = true } = {}) {
     nnState.tourButtonsHidden = normalizeStoredBoolean(hidden, false);

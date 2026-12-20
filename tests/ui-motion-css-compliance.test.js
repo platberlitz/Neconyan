@@ -96,6 +96,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-boxes-and-kitties.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties Tour',
+        url: new URL('../public/css/neconyan-bk-tour.css', import.meta.url),
+    },
+    {
         name: 'Boxes & Kitties Panels',
         url: new URL('../public/css/neconyan-boxes-and-kitties-panels.css', import.meta.url),
     },

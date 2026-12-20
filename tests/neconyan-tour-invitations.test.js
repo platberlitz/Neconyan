@@ -93,7 +93,7 @@ describe('page-tour invitation dismissal', () => {
     });
 
     test('Settings restores seen tool and Lorebooks invitations, even when not mounted', () => {
-        state = { 'neconyanToolTourInvite.sampling': 'seen', 'neconyanToolTourInvite.server': 'seen', neconyanLorebookTourInvite: 'seen', firstPaws: 'seen', unrelated: 'keep' };
+        state = { 'neconyanToolTourInvite.sampling': 'seen', 'neconyanToolTourInvite.server': 'seen', neconyanLorebookTourInvite: 'seen', neconyanBkTourInvite: 'seen', firstPaws: 'seen', unrelated: 'keep' };
         const invite = node();
         addTourInvitationDismiss(invite, 'neconyanLorebookTourInvite', null);
         invites.push(invite);
@@ -119,6 +119,7 @@ describe('page-tour invitation dismissal', () => {
         const read = name => readFileSync(new URL(`../public/scripts/${name}.js`, import.meta.url), 'utf8');
         expect(read('neconyan-tool-tour')).toContain('addTourInvitationDismiss(invite, `${TOOL_TOUR_INVITE_PREFIX}${page.key}`, heading ?? root)');
         expect(read('neconyan-lorebook-tour')).toContain('addTourInvitationDismiss(invite, LOREBOOK_TOUR_INVITE_KEY, root)');
+        expect(read('neconyan-bk-tour')).toContain('addTourInvitationDismiss(invite, BK_TOUR_INVITE_KEY, hallHead)');
         expect(read('neconyan-tabs')).toContain('id: \'sb-restore-tour-invitations\'');
         expect(read('neconyan-tabs')).toContain('restoreTourInvitations();');
         const css = readFileSync(new URL('../public/css/neconyan.css', import.meta.url), 'utf8');
@@ -132,7 +133,7 @@ describe('page-tour invitation dismissal', () => {
         expect(tabs).toContain('onChange: input => setTourButtonsHidden(input.checked)');
         expect(tabs).toContain('setTourButtonsHidden(nnState.tourButtonsHidden, { persist: false });');
         const selector = tabs.match(/const NN_TOUR_BUTTON_SELECTOR = '([^']+)'/)?.[1] ?? '';
-        for (const target of ['.neconyan-tool-tour-button', '.neconyan-lorebook-tour-button', '.neconyan-tool-tour-invite', '.neconyan-lorebook-tour-invite', '[data-action="replay-tutorial"]']) {
+        for (const target of ['.neconyan-tool-tour-button', '.neconyan-lorebook-tour-button', '.neconyan-bk-tour-button', '.neconyan-tool-tour-invite', '.neconyan-lorebook-tour-invite', '.neconyan-bk-tour-invite', '[data-action="replay-tutorial"]']) {
             expect(selector).toContain(target);
         }
         expect(tabs).toMatch(/delete document\.documentElement\.dataset\.sbTourButtonsHidden;\s*style\?\.remove\(\);/);
