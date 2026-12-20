@@ -1028,6 +1028,7 @@ export const refreshedKnowledgeCases = [
     ['How do I download all my Boxes & Kitties Workshop sprites as a zip?', 'bk.workshop-export', 'Export all Library art'],
     ['I write completely sfw in the Workshop cues but PixAI still draws my persona naked. Can a model write the sprite prompt and let me check it first?', 'bk.prompt-drafts', 'Review draft'],
     ['How do I edit the final sprite prompt before the Workshop draws it?', 'bk.prompt-drafts', 'Review the final prompts'],
+    ['Does the Workshop draft model get my appearance notes, or only my cues?', 'bk.prompt-drafts', 'Share appearance notes'],
     ['Can I export just a few selected faces from the Boxes & Kitties Workshop?', 'bk.workshop-export', 'Export selected'],
     ['How do I make Beau, Bella or Mecha-Kris wear a genre outfit in Boxes & Kitties?', 'bk.gm-outfits', 'Match GM outfit to genre is on by default'],
     ['How do I generate a genre outfit for my custom Game Master in Boxes & Kitties?', 'bk.gm-outfits', 'Generate genre outfit'],
