@@ -146,7 +146,7 @@ test('approved prompts are drawn word for word, once, in the Library and in a ca
 
 // A long Persona whose own words fight the player's cue, plus the chosen note and an unrelated one.
 function seedPersona(root) {
-    const filler = 'Wren keeps a tidy ledger of every trade she makes along the river roads. '.repeat(50);
+    const filler = 'Wren keeps tidy notes of every trade she makes along the river roads. '.repeat(50);
     const description = `${filler}She is drawn completely naked in old sketches. PERSONA-LATE-SENTINEL: a copper ring on her left thumb.`;
     fs.mkdirSync(path.join(root, 'User Avatars'), { recursive: true });
     fs.writeFileSync(path.join(root, 'User Avatars', 'wren.png'), PNG);
