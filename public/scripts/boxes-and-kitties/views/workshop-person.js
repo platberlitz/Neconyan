@@ -1,6 +1,6 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../../popup.js';
-import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { button, clear, append, h, icon, sectionTitle } from '../ui.js';
 import { avatar, errText, exportArt, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, refit, sourceOf } from './asset-studio.js';
 
 const ACTIVE = new Set(['queued', 'running', 'saving']);
@@ -285,12 +285,12 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             if (saved.length && app.source !== 'saved') row.append(button('Use saved outfit', { onclick: () => setChoice({ gmOutfitChoice: { source: 'saved', groupId: saved[0].groupId }, matchGmOutfitToGenre: true }, 'Switched to the saved genre outfit.') }));
             if (!pd.customWorld) row.append(button(pd.ownLook ? 'Use the style pack look' : 'Switch to my world\'s look', { className: 'bk-as-own-look', disabled: busy, onclick: () => setChoice({ ownLook: !pd.ownLook }, pd.ownLook ? 'Back to the style pack look.' : 'Classic Game Master and a neutral stage. Nothing was deleted.') }));
             if (app.hasManualGm && app.overrideManualGm) row.append(button('Restore my GM art', { onclick: () => setChoice({ gmOutfitChoice: { source: 'manual' } }, 'Restored your manual GM artwork.') }));
-            clear(host).append(
+            append(clear(host), [
                 h('div', { class: 'bk-as-status-head' }, [h('strong', { text: 'Outfit' }), h('span', { class: 'bk-badge', text: OUTFITS[app.source] || 'Classic outfit' })]),
                 h('label', { class: 'bk-as-check' }, [check, h('span', { text: 'Match GM outfit to genre' })]),
-                app.needsChapterDownload ? h('p', { class: 'bk-ws-quiet', text: 'Classic outfit shown until this genre art pack is downloaded.' }) : '',
+                app.needsChapterDownload ? h('p', { class: 'bk-ws-quiet', text: 'Classic outfit shown until this genre art pack is downloaded.' }) : null,
                 row,
-            );
+            ]);
         };
         if (gmData) fill();
         else api.campaignAssets(cid).then(data => { gmData = data; fill(); }, () => {});
@@ -344,13 +344,13 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             has ? button('Clear', { iconName: 'fa-eraser', className: 'bk-ws-face-clear', disabled: busy, onclick: () => run('Clearing...', () => api.workshopDo('clear', body({ expression: face })), `Cleared ${faceLabel(face)}.`) }) : null,
             own(face) ? button('Export', { iconName: 'fa-file-arrow-down', className: 'bk-ws-face-export', onclick: () => exportArt(api, say, saved([face])) }) : null,
         ]) : null;
-        keepFocus(() => clear(root).append(
+        keepFocus(() => append(clear(root), [
             h('div', { class: 'bk-ws-person-head' }, [
                 button('All people', { iconName: 'fa-arrow-left', className: 'bk-ws-back', onclick: () => { clearTimeout(timer); back(); } }),
                 avatar(p, 'bk-ws-thumb'),
                 h('div', { class: 'bk-ws-row-copy' }, [h('h2', { class: 'bk-heading', text: p.name, 'data-i18n-ignore': 'true' }), h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') })]),
             ]),
-            notice ? h('p', { class: notice.error ? 'bk-error bk-ws-error bk-ws-action-error' : 'bk-ws-note bk-ws-action-note', role: notice.error ? 'alert' : 'status', text: notice.text }) : null,
+            notice?.text ? h('p', { class: notice.error ? 'bk-error bk-ws-error bk-ws-action-error' : 'bk-ws-note bk-ws-action-note', role: notice.error ? 'alert' : 'status', text: notice.text }) : null,
             h('div', { class: 'bk-ws-person-grid' }, [
                 standPanel(kept),
                 h('div', { class: 'bk-ws-faces-col' }, [
@@ -383,7 +383,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     libraryRow.childElementCount ? libraryRow : null,
                 ]),
             ]),
-        ));
+        ]));
         keepLoadedImages(old, root, { selector: '.bk-ws-stand-img, [data-bk-fit]' });
         for (const img of root.querySelectorAll('[data-bk-fit]')) if (img.naturalWidth) refit(img);
     }
