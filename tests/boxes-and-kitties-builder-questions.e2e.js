@@ -65,6 +65,17 @@ for (const device of ['phone', 'desktop']) {
         await expect(first.locator('.bk-bld-plain p')).toHaveText('How dark should it get?');
         await press(page, first.locator('.bk-bld-pick', { hasText: 'Grim' }), phone);
         await expect(first.locator('textarea')).toHaveValue('Grim');
+        // A chip fills the answer without focusing the box, so a phone keyboard stays closed and the bar stays shown.
+        expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('TEXTAREA');
+        await expect(page.locator(`${BUILDER} .bk-bld-bar`)).toBeVisible();
+        // The bar's two buttons share the width equally and neither label is cut.
+        const barButtons = await page.locator(`${BUILDER} .bk-bld-bar-buttons > button:visible`).evaluateAll(nodes => nodes.map(node => ({
+            width: node.getBoundingClientRect().width,
+            clipped: node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1,
+        })));
+        expect(barButtons).toHaveLength(2);
+        expect(Math.abs(barButtons[0].width - barButtons[1].width)).toBeLessThanOrEqual(1);
+        expect(barButtons.map(entry => entry.clipped)).toEqual([false, false]);
         await expect.poll(async () => (await build(page, made.id)).interview.rounds[0].questions[0].answer, { timeout: 15000 }).toBe('Grim');
         // Chips stay plain; the stored question is the plain wording.
         const stored = (await build(page, made.id)).interview.rounds[0];
