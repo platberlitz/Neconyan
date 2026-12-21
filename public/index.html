@@ -4823,30 +4823,21 @@
             </div>
             <div id="WorldInfo" class="drawer-content closedDrawer">
                 <div id="WorldInfoheader" class="fa-solid fa-grip drag-grabber"></div>
-                <div class="flex-container alignitemscenter gap10px">
-                    <div id="WI_panel_pin_div" title="Locked = World Editor will stay open" data-i18n="[title]Locked = World Editor will stay open">
-                        <input type="checkbox" id="WI_panel_pin">
-                        <label for="WI_panel_pin">
-                            <div class="unchecked fa-solid fa-unlock "></div>
-                            <div class="checked fa-solid fa-lock "></div>
-                        </label>
-                    </div>
-                    <h3 class="margin0">
-                        <span data-i18n="Lorebooks">Lorebooks</span>
-                        <a href="https://platberlitz.github.io/neconyan-docs/workspace/lorebooks/" class="notes-link" target="_blank">
-                            <span class="fa-solid fa-circle-question note-link-span"></span>
-                        </a>
-                    </h3>
-                </div>
                 <div id="wi-holder" class="margin5">
                     <div id="wiTopBlock" class="flex-container">
                         <div id="WIMultiSelector" class="flex1 flex alignSelfStart range-block">
                             <div class="range-block-title justifyLeft">
-                                <span>
-                                    <small data-i18n="Active World(s) for all chats">
-                                        Active World(s) for all chats
-                                    </small>
-                                </span>
+                                <div id="WI_panel_pin_div" title="Locked = World Editor will stay open" data-i18n="[title]Locked = World Editor will stay open">
+                                    <input type="checkbox" id="WI_panel_pin">
+                                    <label for="WI_panel_pin">
+                                        <div class="unchecked fa-solid fa-unlock "></div>
+                                        <div class="checked fa-solid fa-lock "></div>
+                                    </label>
+                                </div>
+                                <small data-i18n="Active World(s) for all chats">Active World(s) for all chats</small>
+                                <a href="https://platberlitz.github.io/neconyan-docs/workspace/lorebooks/" class="notes-link" target="_blank" aria-label="Lorebooks" data-i18n="[aria-label]Lorebooks">
+                                    <span class="fa-solid fa-circle-question note-link-span"></span>
+                                </a>
                             </div>
                             <div class="range-block-range">
                                 <select id="world_info" multiple data-i18n-ignore>
@@ -4855,14 +4846,9 @@
                             </div>
                         </div>
                         <div id="wiActivationCard" class="flex1 flex alignSelfStart range-block">
-                            <div class="range-block-title justifyLeft">
-                                <small data-i18n="Global Lorebook activation settings">
-                                    Global Lorebook activation settings
-                                </small>
-                            </div>
                             <div class="inline-drawer wide100p flexFlowColumn">
                                 <div class="standoutHeader inline-drawer-toggle inline-drawer-header">
-                                    <b><span data-i18n="Click to expand">Click to expand</span></b>
+                                    <b><span data-i18n="Global Lorebook activation settings">Global Lorebook activation settings</span></b>
                                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                 </div>
                                 <div class="inline-drawer-content" style="display:none">
