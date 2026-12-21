@@ -29,7 +29,7 @@
 #bk-root .bk-bld-writer-name { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 #bk-root :is(.bk-bld-writer-row, .bk-bld-by) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; margin: 0; }
 #bk-root .bk-bld-writer-row > .bk-bld-writer-name { flex: 1 1 12rem; min-width: 0; }
-#bk-root .bk-bld-by { font-size: 0.875rem; }
+#bk-root .bk-bld-by > span { font-size: 0.875rem; }
 #bk-root .bk-bld-gm .bk-gm-picker { gap: 0.5rem; }
 #bk-root .bk-bld-split { display: grid; gap: 0.75rem; min-width: 0; }
 #bk-root .bk-bld-detail { display: none; min-width: 0; }

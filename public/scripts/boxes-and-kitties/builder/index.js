@@ -8,7 +8,7 @@ import { button, h } from '../ui.js';
 import { createBuilderApi } from './api-builder.js';
 import { copyDiffers, createBuildState, readCopy } from './state.js';
 
-export const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css?v=20261221-bk-jobs';
+export const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css?v=20261221-bk-card';
 export const SIMPLE_MODE_CLASS = 'neconyan-simple-mode';
 export const SIMPLE_MODE_EVENT = 'neconyan:simple-mode-changed';
 export const NEW_TITLE = 'New campaign build';
