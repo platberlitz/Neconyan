@@ -1,7 +1,5 @@
-// Part cards for the tabs after the Brief (plan 1.6): a status chip and a
-// summary line per part, and the part's fields once opened. A wide builder
-// (container query) shows the open part in a second column; a phone opens it
-// inside its card. Every field saves as you type.
+// Part cards after the Brief (plan 1.6): chip, summary, and fields once opened,
+// in a second column when wide (container query), inside the card on a phone.
 
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';

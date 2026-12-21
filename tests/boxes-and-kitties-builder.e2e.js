@@ -18,7 +18,18 @@ const PLUM = 'rgba(126,34,206,1)';
 async function openMine(page, phone) {
     await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    // Bundled keeps its original toolbar: 'Build a campaign' belongs to Mine.
+    await expect(page.locator(`${GALLERY} .bk-scn-build`)).toBeHidden();
     await press(page, page.locator(`${GALLERY} [data-bk-scn-tab='mine']`), phone);
+}
+
+// Four card actions sit in two rows of two equal halves, each a 44 px target.
+async function actionGrid(card) {
+    const boxes = await card.locator('.bk-scn-actions > *').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => ({ x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) })));
+    expect(boxes).toHaveLength(4);
+    expect(new Set(boxes.map(box => box.y)).size).toBe(2);
+    expect(Math.max(...boxes.map(box => box.w)) - Math.min(...boxes.map(box => box.w))).toBeLessThanOrEqual(1);
+    for (const box of boxes) expect(box.h).toBeGreaterThanOrEqual(44);
 }
 
 async function saved(page) {
@@ -127,6 +138,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(card.locator('.bk-badge')).toHaveText(['Campaign build']);
         await expect(card.locator('[data-bk-build-progress]')).toHaveText(/^In progress: \d+ of 12 parts$/);
         await expect(page.locator(`${GALLERY} [data-bk-scn-tab='mine']`)).toHaveText('Mine (1)');
+        await actionGrid(card);
         expect(await layoutProblems(page)).toEqual([]);
         await card.scrollIntoViewIfNeeded();
         await screenshot(page, info, `after-${device}-mine-build-card`);
@@ -225,7 +237,10 @@ for (const device of ['phone', 'desktop']) {
         await press(second, editor.locator('.bk-scn-save'), phone);
         const scenarioCard = second.locator(`${GALLERY} .bk-scn-card[data-bk-source='user']`).filter({ hasText: `Lantern Watch ${device}` });
         await expect(scenarioCard.locator('.bk-scn-action')).toHaveText(['Edit', 'Build out', 'Export', 'Delete']);
+        await actionGrid(scenarioCard);
         expect(await layoutProblems(second)).toEqual([]);
+        await scenarioCard.scrollIntoViewIfNeeded();
+        await screenshot(second, info, `after-${device}-mine-scenario-card`);
         await press(second, scenarioCard.locator('[data-bk-scn-build]'), phone);
         await expect(second.locator(`${BUILDER} .bk-bld-title`)).toHaveText(`Lantern Watch ${device}`);
         await openTab(second, 'premise', phone);

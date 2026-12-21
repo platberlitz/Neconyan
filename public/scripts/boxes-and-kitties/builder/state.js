@@ -1,8 +1,6 @@
-// A campaign build on the builder screen and its autosave (plan 1.8, 3.7).
-// Typing reaches a copy on this device within 150 ms and the account 500 ms
-// after the last key or 5 s after the first. Only changed fields travel, each
-// part whole. A save against an older revision is refused; the device copy is
-// then kept so nothing typed is lost.
+// A build on the builder screen and its autosave (plan 1.8, 3.7): device copy
+// in 150 ms, account 500 ms after the last key or 5 s after the first, changed
+// parts only. A refused save keeps the device copy.
 
 export const DEVICE_COPY_MS = 150;
 export const SAVE_DELAY_MS = 500;

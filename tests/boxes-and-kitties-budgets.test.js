@@ -145,8 +145,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1354.5 -> 1355 KiB (1,387,312 B measured) for strict conflicting castId isolation and per-expression priority in actor-art.js.
         // Raised 1355 -> 1356 KiB (1,388,083 B measured) for separating tried vs skipped/unavailable profiles in storyteller.js notices.
         // Raised 1356 -> 1361 KiB (1,393,135 B measured) for saved campaign notes QoL (update, save new, clear, undo swap, 2-tap remove) in persona-picker.js.
-        // Raised 1361 -> 1433.5 KiB (1,467,770 B measured) for the lazy Campaign Builder: builder/ (64,887 B, under its own 64 KiB cap)
-        // plus 9,483 B in existing files for its entries in Mine (build cards, 'Build a campaign', 'Build out', build file import)
+        // Raised 1361 -> 1433.5 KiB (1,467,736 B measured) for the lazy Campaign Builder: builder/ (64,629 B, under its own 64 KiB cap)
+        // plus 9,707 B in existing files for its entries in Mine (build cards, 'Build a campaign', 'Build out', build file import)
         // and the builder's options on the Game Master, cast and persona pickers. Startup and table budgets are unchanged.
         expect(total).toBeLessThanOrEqual(1433.5 * KIB);
     });

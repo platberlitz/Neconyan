@@ -32,7 +32,7 @@ function slug(text) {
 const simpleMode = () => Boolean(globalThis.document?.documentElement?.classList?.contains('neconyan-simple-mode'));
 
 // Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
-// onBuild opens the Campaign Builder: { id } for a saved build, { scenarioId } for 'Build out', {} for a new one.
+// onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new).
 export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, onBuild = null, useArtPacks = true, srp = {} }) {
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
@@ -71,8 +71,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     const toolbar = api ? h('div', { class: 'bk-scn-toolbar' }, [
         button('Make your own', { iconName: 'fa-pen-nib', className: 'bk-scn-make', onclick: () => onEdit?.(null) }),
         button('Import a file', { iconName: 'fa-file-import', className: 'bk-scn-import', onclick: () => fileInput.click() }),
-        builder ? button('Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', onclick: () => startBuild() }) : null,
+        builder ? button('Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', hidden: true, onclick: () => startBuild() }) : null,
     ]) : null;
+    // Mine only.
+    const buildButton = toolbar?.querySelector('.bk-scn-build') ?? null;
 
     function all() {
         return [...bundled, ...mine];
@@ -161,7 +163,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             builds = Array.isArray(listed?.builds) ? listed.builds : [];
             buildLimit = Number(listed?.limits?.builds) || buildLimit;
         } catch {
-            // Mine still lists the scenarios; the builds come back on the next refresh.
+            // Mine keeps its scenarios meanwhile.
         }
         render();
     }
@@ -348,8 +350,13 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     h('span', { class: 'bk-scn-note', dataset: { bkBuildProgress: entry.id }, text: entry.readOnly ? entry.notice || '' : entry.progress?.label || 'Brief only' }),
                 ]),
             ]),
-            h('div', { class: 'bk-scn-actions' }, actions),
+            actionRow(actions),
         ]);
+    }
+
+    // 4+ actions: equal two-column grid; fewer keep the row.
+    function actionRow(actions) {
+        return h('div', { class: 'bk-scn-actions', dataset: actions.length > 3 ? { bkGrid: 'true' } : null }, actions);
     }
 
     function card(entry) {
@@ -405,7 +412,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     note ? h('span', { class: 'bk-scn-note', text: note }) : null,
                 ]),
             ]),
-            actions.length ? h('div', { class: 'bk-scn-actions' }, actions) : null,
+            actions.length ? actionRow(actions.filter(Boolean)) : null,
         ]);
     }
 
@@ -413,9 +420,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const surprising = tab === 'surprise';
         list.hidden = surprising;
         if (toolbar) toolbar.hidden = surprising;
+        if (buildButton) buildButton.hidden = tab !== 'mine';
         if (surprise) surprise.element.hidden = !surprising;
         if (surprising) return;
-        // Mine lists scenarios and campaign builds together, newest first.
+        // Builds beside scenarios, newest first.
         const mineItems = [...mine, ...builds.map(item => ({ ...item, bkBuild: true }))]
             .map((item, at) => ({ item, at }))
             .sort((a, b) => String(b.item.updatedAt ?? '').localeCompare(String(a.item.updatedAt ?? '')) || a.at - b.at)
@@ -457,7 +465,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             showTab('mine');
             return refresh(id);
         },
-        /** Back from the Campaign Builder: Mine, with that build's card in view. */
+        /** Back from the builder: Mine, card in view. */
         async showBuild(id) {
             showTab('mine');
             await loadBuilds();

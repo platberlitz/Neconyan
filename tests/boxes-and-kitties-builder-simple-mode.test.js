@@ -129,6 +129,8 @@ describe('Campaign Builder in Simple Mode', () => {
         await settle();
         const card = view.element.querySelector(`[data-build-id='${ID}']`);
         expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Edit', 'Duplicate', 'Delete']);
+        // Three actions keep the original row.
+        expect(card.querySelector('.bk-scn-actions').dataset.bkGrid).toBeUndefined();
         expect(view.element.querySelector('.bk-scn-build').textContent).toBe('Build a campaign');
     });
 });

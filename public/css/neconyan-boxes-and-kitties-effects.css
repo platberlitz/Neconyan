@@ -428,6 +428,10 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .b
 #bk-root .bk-storyteller > .bk-setup-extra { margin-block-start: 0.5rem; }
 #bk-root .bk-decision-status[data-bk-decision-status='off'] { display: none; }
 #bk-root .bk-hall > .bk-section-title { margin: 0.25rem 0 -1rem; }
+/* 4+ card actions: halves; an odd first spans */
+#bk-root .bk-scn-actions[data-bk-grid] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem; }
+#bk-root .bk-scn-actions[data-bk-grid] > * { width: 100%; min-width: 0; margin: 0; }
+#bk-root .bk-scn-actions[data-bk-grid] > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 @media (max-width: 768px) {
   #bk-root .bk-hall > .bk-section-title { margin: 1rem 0 -0.25rem; }
   #bk-root .bk-wizard-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }

@@ -438,6 +438,11 @@ describe('Campaign builds in Mine', () => {
         expect(card.querySelector('[data-bk-build-progress]').textContent).toBe('In progress: 4 of 12 parts');
         expect(root.querySelector(`[data-build-id='${OTHER}']`).querySelectorAll('.bk-badge').map(node => node.textContent)).toEqual(['Campaign build', 'Sealed']);
         expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Edit', 'Duplicate', 'Export', 'Delete']);
+        // Four actions lay out as an equal grid; a player scenario with 'Build out' does too.
+        expect(card.querySelector('.bk-scn-actions').dataset.bkGrid).toBe('true');
+        const scenario = root.querySelector('[data-bk-source=\'user\']');
+        expect(scenario.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Edit', 'Build out', 'Export', 'Delete']);
+        expect(scenario.querySelector('.bk-scn-actions').dataset.bkGrid).toBe('true');
         expect(card.querySelector('[data-bk-build-export]').getAttribute('href')).toBe(`/api/boxes-and-kitties/builds/${ID}/export`);
         expect(card.querySelector('[data-bk-build-export]').getAttribute('download')).toBe('the-salt-road.bk-build.json');
     });
@@ -446,6 +451,12 @@ describe('Campaign builds in Mine', () => {
         const { root, opened } = await mount({ builds: [SALT] });
         const toolbar = root.querySelector('.bk-scn-toolbar');
         expect(toolbar.children.map(node => node.textContent)).toEqual(['Make your own', 'Import a file', 'Build a campaign']);
+        expect(root.querySelector('.bk-scn-build').hidden).toBe(false);
+        // Bundled keeps its original two-button toolbar.
+        root.querySelector('[data-bk-scn-tab=\'bundled\']').click();
+        expect(root.querySelector('.bk-scn-build').hidden).toBe(true);
+        root.querySelector('[data-bk-scn-tab=\'mine\']').click();
+        expect(root.querySelector('.bk-scn-build').hidden).toBe(false);
         root.querySelector('.bk-scn-build').click();
         await settle();
         root.querySelector('[data-bk-scn-build]').click();
