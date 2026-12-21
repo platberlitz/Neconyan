@@ -231,4 +231,6 @@ test('describeChecksFailure distinguishes actually tried vs skipped/unavailable 
     assert.match(storytellerSrc, /skipped \$\{skippedItems\.join\(', '\)\}/);
     const serviceSrc = fs.readFileSync(new URL('../src/boxes-and-kitties/service.js', import.meta.url), 'utf8');
     assert.match(serviceSrc, /sanitiseNoticeRoute\(step\?\.route\)/);
+    const tableSrc = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/views/table.js', import.meta.url), 'utf8');
+    assert.match(tableSrc, /describeChecksFailure\(notice\)/);
 });
