@@ -43,7 +43,19 @@ export function stepOf(body) {
     if (part) return { id: part, part, prompt };
     if (revise) return { id: `revise:${revise}`, part: revise, prompt };
     if (/checking a Boxes & Kitties campaign build for continuity/.test(prompt)) return { id: 'review', prompt };
+    // 'Write a sample opening': the campaign opening step itself.
+    if (/Open the story\. Set the scene/.test(prompt)) return { id: 'sample-opening', prompt };
     return { id: null, prompt };
+}
+
+/** A first scene that names everyone the opening step says must be in it. */
+export function openingScene(prompt) {
+    const names = /In this opening scene, by name: ([^\n]+?)\.(?:\n|$)/.exec(prompt)?.[1]?.split(/, | and /) ?? [];
+    return [
+        '@narrate: Dusk settles over the hedge gate, and the lantern light shakes in the wind while you wait.',
+        ...names.map(name => `@narrate: ${name} stands close by, watching the dark road with you.`),
+        '@narrate: Somewhere beyond the briars a horn calls twice, and the gate begins to open.',
+    ].join('\n');
 }
 
 const completion = content => ({ id: 'bk-builder', object: 'chat.completion', model: 'mewmory-writer', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] });
@@ -65,6 +77,7 @@ export function scripted({ answers = {}, gate = null } = {}) {
         if (step.id === 'ask') return completion(JSON.stringify({ greeting: 'Pull up a crate, friend.', questions: [{ id: 'q-1', text: 'So, how grim are we going tonight?' }, { id: 'q-2', text: 'And who are you, wandering in out of the hedge?' }] }));
         if (step.part && PART_VALUES[step.part]) return completion(JSON.stringify({ value: PART_VALUES[step.part], coverage: `Wrote the ${step.part}.`, questions: [], characterChecks: [] }));
         if (step.id === 'review') return completion(JSON.stringify({ findings: [] }));
+        if (step.id === 'sample-opening') return completion(openingScene(step.prompt));
         return completion('{}');
     };
     return { seen, reply };

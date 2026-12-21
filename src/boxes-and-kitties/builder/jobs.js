@@ -44,6 +44,7 @@ export function buildJobView(job) {
  * @param {(root: string) => object|null} host.directoriesOf the account's folders
  * @param {(root: string, role: string, options: object) => Promise<{narrator: object|null, reason?: string, detail?: string}>} host.resolveNarrator
  * @param {(root: string, narrator: object|null, options: object) => Promise<object>} host.stepContext
+ * @param {(root: string, build: object, options: object) => Promise<object>} host.sampleOpening writes a sample opening (builder/sample.js)
  */
 export function createBuildJobs(host) {
     const { runner } = host;
@@ -81,7 +82,7 @@ export function createBuildJobs(host) {
 
     function joins(live, body) {
         if (live.action !== body.action) return false;
-        if (body.action === 'questions' || body.action === 'review') return true;
+        if (body.action === 'questions' || body.action === 'review' || body.action === 'sample-opening') return true;
         if (body.action === 'revise' && ((live.instruction ?? '') !== (body.instruction ?? '') || (live.askedChip ?? null) !== (body.chip ?? null))) return false;
         return sameParts(live.askedParts ?? [], body.parts ?? []);
     }
@@ -174,17 +175,21 @@ export function createBuildJobs(host) {
             prose: proseFor(null, job.snapshot ?? {}),
             concurrency: job.snapshot?.concurrency,
             touch: () => runner.touch(job.id),
-            contextFor: async ({ values, attemptTimeoutMs, deadlineAt, signal }) => {
+            contextFor: async ({ values, attemptTimeoutMs, deadlineAt, signal, narrate = false }) => {
                 // `values` already holds this step's builder job model pinned first (plan.js stepRouting).
                 const { narrator, reason = null, detail = '' } = await host.resolveNarrator(root, 'preparation', { values });
-                const jobContext = await host.stepContext(root, narrator, {
+                // A sample opening's narration runs on this step's model as well, not on the Storyteller's.
+                const routed = narrate && narrator?.routes ? { ...narrator, routes: { ...narrator.routes, story: narrator.routes.preparation } } : narrator;
+                const jobContext = await host.stepContext(root, routed, {
                     signal,
                     attemptTimeoutMs,
                     deadlineAt,
                     onStep: () => runner.touch(job.id),
                 });
-                return { jobContext, binding: narrator?.binding ?? null, generate: narrator?.generate ?? null, reason, detail };
+                // The sample opening narrates as play does, so it also reads the Storyteller's orchestration and story calls.
+                return { jobContext, binding: narrator?.binding ?? null, generate: narrator?.generate ?? null, orchestration: narrator?.orchestration, storyCalls: narrator?.storyCalls, reason, detail };
             },
+            sampleOpening: (build, options) => host.sampleOpening(root, build, options),
         });
     }
 

@@ -88,7 +88,8 @@ import {
     normalizeWebSearchMode,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
-import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
+import { copiedCast, namesList, openingLeavesOut, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
+import { writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
@@ -139,6 +140,7 @@ import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor 
 import * as tm from './rules/turn-machine.js';
 import { adventureTerms, battleTerms, rulesTerms, tradeTerms } from './rules/version.js';
 import {
+    campaignInMemory,
     commitEvents,
     createCampaign,
     loadCampaign,
@@ -3770,7 +3772,43 @@ const buildJobs = createBuildJobs({
     directoriesOf: root => accountDirectories.get(root) ?? null,
     resolveNarrator,
     stepContext,
+    sampleOpening: (root, build, options) => writeSampleOpening(build, { ...options, begin: (body, at) => sampleCampaign(root, build, body, at), notice: templateNotice }),
 });
+
+// 'Write a sample opening' (builder/sample.js): the build begun in memory with
+// Begin's own steps, and what the opening step reads of it. No campaign
+// folder, Campaign Register row or cast list is written or used up.
+async function sampleCampaign(root, build, body, at) {
+    const plan = playPlan(build);
+    // As at Play, a build whose cast list has gone is played without it.
+    if (body.castSelection) {
+        try {
+            getCastSelection(root, body.castSelection.id);
+        } catch {
+            delete body.castSelection;
+        }
+    }
+    const entry = { scenario: plan.scenario, world: plan.world };
+    const inputs = await beginInputs(root, body, entry);
+    const { world, frozen, initialState } = campaignTerms(root, body, entry, inputs);
+    const persona = inputs.snapshot?.persona ?? null;
+    const cast = inputs.frozenCast.manifest;
+    const created = campaignInMemory({
+        title: inputs.title, frozen, world, initialState, at,
+        seed: sha256Hex(`${build.seed}:sample-opening`),
+        ...campaignNotes(plan.play, plan.input, world, inputs),
+        firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: inputs.powers, companion: inputs.companion, persona, cast, at }),
+    });
+    const loaded = { campaign: created.campaign, state: created.state, seed: created.seed, persona, cast };
+    return {
+        loaded,
+        world,
+        game: gameFor(loaded, world, at),
+        input: await narrationInput(root, loaded, world),
+        gm: gmVoiceWithWardrobe(root, loaded),
+        resolveEvidence: resolveEvidenceFor(root, loaded, world),
+    };
+}
 
 // 'Keep this surprise' (builder/commands.js): the draw, its world and the input it was laid out over.
 async function keepSurpriseBuild(accountRoot, draftId) {

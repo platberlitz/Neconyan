@@ -20,7 +20,7 @@ import { BUILD_COUNTS } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
 
 export const PREMISE_FIRST_MESSAGE = 'This build needs its premise before it can be played. Open it and write the premise first.';
-const PART_LABELS = Object.freeze({
+export const PART_LABELS = Object.freeze({
     premise: 'the premise', core: 'the chapters', cast: 'the cast', places: 'the places', loot: 'the loot',
     calamities: 'the complications', finale: 'the finale', endings: 'the endings', facts: 'the facts',
     ally: 'the starting ally', encounters: 'the encounters', bestiary: 'the creatures', puzzles: 'the leads', world: 'the world',

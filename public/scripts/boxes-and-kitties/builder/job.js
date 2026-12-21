@@ -20,7 +20,7 @@ const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for
 const why = item => CLAUSES[item.reason] || reasonClause(item.reason, item.detail);
 
 /** Why a step gave nothing, with the first thing to try. */
-export const failText = item => [item.action === 'revise' ? `No suggestion: ${why(item)}.` : `Not written: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
+export const failText = item => [`${{ revise: 'No suggestion', 'sample-opening': 'No sample opening' }[item.action] || 'Not written'}: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
 
 /** 'About 12 requests, 1 with thinking', from the server's plan. */
 export function requestLine({ requests: asked, thinking } = {}) {
@@ -39,6 +39,7 @@ export function progressLine(job, gm) {
     if (job.action === 'questions') return thinking ? 'Thinking about what to ask...' : 'Writing the questions...';
     if (job.action === 'review') return thinking ? 'Thinking about the whole campaign...' : 'Checking the campaign...';
     if (job.action === 'revise') return `Writing a suggestion for ${PART_NAMES[job.parts?.[0]] || 'this part'}...`;
+    if (job.action === 'sample-opening') return 'Writing a sample opening...';
     if (!list) return `Writing the campaign: ${done} of ${total} parts done`;
     return thinking && running.includes('core') ? `Thinking about ${list}: ${done} of ${total} parts done` : `Writing ${list}: ${done} of ${total} parts done`;
 }
@@ -53,6 +54,7 @@ export function resultLine({ result = {}, status, run } = {}) {
         questions: result.questions && `${result.questions} questions are waiting on the Questions tab.`,
         review: result.findings && (!found ? 'The check found nothing that needs a change.' : found === 1 ? 'The check found 1 thing to look at.' : `The check found ${found} things to look at.`),
         revise: result.proposal && 'A suggestion is waiting on the part.',
+        'sample-opening': result.proposal && 'A sample opening is waiting on the Opening card.',
     }[run?.action], result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.'].filter(Boolean).join(' ');
 }
 
@@ -61,7 +63,7 @@ export function failLine({ result, status, reason, run } = {}) {
     const failed = result?.failed ?? [];
     if (status !== 'failed') return '';
     if (!failed.length) return `That did not finish: ${reasonClause(reason)}. Try again.`;
-    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: 'The suggestion was not written' }[run?.action];
+    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: 'The suggestion was not written', 'sample-opening': 'The sample opening was not written' }[run?.action];
     return `${what || (failed.length === 1 ? 'One part was not written' : `${failed.length} parts were not written`)}: ${why(failed[0])}.`;
 }
 

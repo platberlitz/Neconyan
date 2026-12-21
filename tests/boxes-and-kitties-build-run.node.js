@@ -279,10 +279,13 @@ test('one live job per build: the same request joins it, another is refused, a s
     const stale = await run(server, build, { action: 'write' });
     assert.equal(stale.status, 409);
     assert.equal(stale.data.error, 'build_changed');
-    // The sample opening arrives with its own milestone and is still refused.
-    const bad = await call(server, 'POST', `/builds/${build.id}/run`, { revision: 1, action: 'sample-opening' });
+    // An action a build does not know is refused; a sample opening waits for a complete build (build-sample test).
+    const bad = await call(server, 'POST', `/builds/${build.id}/run`, { revision: 1, action: 'sample' });
     assert.equal(bad.status, 400);
     assert.equal(bad.data.error, 'bad_action');
+    const early = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'sample-opening' });
+    assert.equal(early.status, 409);
+    assert.equal(early.data.error, 'build_incomplete');
     const none = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'write', parts: ['premise'] });
     assert.equal(none.status, 409);
     assert.equal(none.data.error, 'nothing_to_write');

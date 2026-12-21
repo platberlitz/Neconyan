@@ -93,7 +93,7 @@ export const SCHEMAS = Object.freeze({
     empty: closed({}),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
     restore: closed({ revision: { required: true, check: isRevision, code: 'bad_revision' } }),
-    // 'sample-opening' arrives with its own milestone. 'instruction' and 'chip' belong to 'revise'.
+    // 'instruction' and 'chip' belong to 'revise'; 'sample-opening' writes the first scene as a suggestion.
     run: closed({
         revision: { required: true, check: isRevision, code: 'bad_revision' },
         action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },

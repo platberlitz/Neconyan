@@ -26,6 +26,7 @@ import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
+import { SAMPLE_COVERAGE, SAMPLE_STAND_IN_COVERAGE, checkSampleOpening } from './sample.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -52,7 +53,7 @@ import {
     stepTiming,
 } from './plan.js';
 
-export const BUILD_ACTIONS = Object.freeze(['questions', 'write', 'revise', 'review']);
+export const BUILD_ACTIONS = Object.freeze(['questions', 'write', 'revise', 'review', 'sample-opening']);
 export const BUSY_MESSAGE = 'Something is already being written for this build.';
 export const NOTHING_TO_WRITE_MESSAGE = 'Every part you asked for is already written, edited by you or locked.';
 export const TOO_MANY_ROUNDS_MESSAGE = `This build holds ${BUILD_COUNTS.rounds} question rounds, the most it can keep. Write the campaign with the answers it has.`;
@@ -101,7 +102,7 @@ function revisionTarget(build, parts, { instruction = '', chip = null }) {
  * Master counts the Game Master's wording as one more request; a job that may
  * raise questions keeps room in its deadline for that wording. Pure.
  * @param {object} build
- * @param {{action: 'questions'|'write'|'revise'|'review', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null}} options
+ * @param {{action: 'questions'|'write'|'revise'|'review'|'sample-opening', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null}} options
  */
 export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null }) {
     if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
@@ -116,6 +117,11 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         revise = revisionTarget(build, parts, { instruction, chip });
         writing = [revise.part];
         groups = [['build-revise']];
+    } else if (action === 'sample-opening') {
+        // The first scene, written by the same opening step as a campaign's, on the 'Opening scene' model.
+        checkSampleOpening(build);
+        writing = ['opening'];
+        groups = [['build-opening']];
     } else if (action === 'review') {
         if (build.sealed) throw new StoreError(409, 'sealed_scenario', SEALED_RUN_MESSAGE);
         if (PART_IDS.every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
@@ -308,6 +314,7 @@ export function withInterview(build, { step, questions = [], characterChecks = [
  * @param {object} [deps.prose]
  * @param {() => void} [deps.touch]
  * @param {() => string} [deps.now]
+ * @param {(build: object, options: object) => Promise<object>} [deps.sampleOpening] writes a sample opening (sample.js)
  */
 export async function executeBuildJob(job, deps) {
     const { root, buildId: id } = job;
@@ -484,6 +491,7 @@ export async function executeBuildJob(job, deps) {
 
     if (job.action === 'revise') return reviseJob();
     if (job.action === 'review') return reviewJob();
+    if (job.action === 'sample-opening') return sampleJob();
 
     let plan;
     try {
@@ -696,6 +704,86 @@ export async function executeBuildJob(job, deps) {
         if (outcome === 'suggested') report.suggested.push(part);
         else if (outcome === 'locked' || outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
         await addRaised({ questions, characterChecks }, 'revise');
+        return finish(job, report);
+    }
+
+    /**
+     * 'Write a sample opening' (plan 1.6): the build begun in memory and its
+     * first scene written on the 'Opening scene' model with thinking off,
+     * returned as a suggestion beside the Opening part. Nothing else is written.
+     */
+    async function sampleJob() {
+        const part = 'opening';
+        progress.total = 1;
+        progress.parts[part] = 'running';
+        progress.running = ['sample'];
+        const build = store.requireBuild(root, id).build;
+        const before = valueHash(build.parts[part].value);
+        const timing = stepTiming('build-opening', { thinking });
+        const { values } = stepRouting(snapshot, 'build-opening', part);
+        const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
+        const resolved = await deps.contextFor({ moduleId: 'build-opening', part, think: false, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal: job.signal, narrate: true });
+        touch();
+        let written;
+        if (!resolved.binding || typeof resolved.generate !== 'function') {
+            written = { failure: { reason: resolved.reason || 'no_connection', ...(resolved.detail ? { detail: resolved.detail } : {}) } };
+        } else {
+            try {
+                written = await deps.sampleOpening(build, { narrator: resolved, jobContext: resolved.jobContext, at: now(), jobId: job.id });
+            } catch (error) {
+                if (job.abandoned || job.signal?.aborted) throw error;
+                // Begin's own refusals (a persona that cannot be read, a Game Master that is gone) say why.
+                written = { failure: { reason: error instanceof StoreError ? 'begin_refused' : 'model_error', detail: String(error?.message ?? '').slice(0, 300) } };
+            }
+        }
+        touch();
+        stopIfAbandoned();
+        progress.running = [];
+        progress.done = 1;
+        if (written.failure) {
+            progress.parts[part] = 'failed';
+            report.failed.push({ part, ...written.failure });
+            return finish(job, report);
+        }
+        const proposalId = `sample-${job.id}-${job.attempt ?? 1}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+        const coverage = written.standIn ? SAMPLE_STAND_IN_COVERAGE : SAMPLE_COVERAGE;
+        let outcome = null;
+        try {
+            const saved = await checkpoint(root, id, current => {
+                if (current.parts[part].locked) {
+                    outcome = 'locked';
+                    return null;
+                }
+                if (current.proposals.length >= BUILD_COUNTS.proposals) {
+                    outcome = 'too_many_suggestions';
+                    return null;
+                }
+                outcome = 'suggested';
+                return makeProposal(current, {
+                    id: proposalId,
+                    part,
+                    // The direction stays as the player has it; the scene is what 'Use suggestion' keeps.
+                    after: { direction: current.parts[part].value.direction, pinned: { text: written.text } },
+                    coverage,
+                    by: { kind: 'model', label: '' },
+                    at: now(),
+                    jobId: job.id,
+                    before,
+                });
+            }, now());
+            if (saved) {
+                report.revision = saved.revision;
+                const proposal = saved.proposals.find(item => item.id === proposalId);
+                report.proposal = { id: proposalId, part, coverage: proposal?.coverage ?? coverage, stale: proposal?.stale === true };
+            }
+        } catch (error) {
+            if (error?.status === 404) throw abortError('deleted');
+            outcome = 'failed';
+            report.failed.push({ part, reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
+        }
+        progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
+        if (outcome === 'suggested') report.suggested.push(part);
+        else if (outcome === 'locked' || outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
         return finish(job, report);
     }
 

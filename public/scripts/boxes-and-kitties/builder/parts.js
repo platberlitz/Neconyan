@@ -307,7 +307,7 @@ const TABS = {
         },
     ],
     opening: ({ state }) => [{
-        id: 'opening', label: 'Opening direction', parts: ['opening'], sum: v => v.opening?.direction,
+        id: 'opening', label: 'Opening direction', parts: ['opening'], sum: v => v.opening?.direction, sample: true,
         body: () => [
             field(state, ['a', 'opening', ['direction'], 'How the campaign opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the first hook, the mood.' }]),
             field(state, ['a', 'opening', ['pinned', 'text'], 'Keep this opening (optional)', 8000, { rows: 6, hint: 'Left empty, every campaign gets a newly written first scene. Written here, every campaign starts on it word for word, as long as it names the main characters.' }]),
@@ -367,6 +367,11 @@ export function renderTab(id, ctx) {
             item.lock = tool('', 'fa-lock-open', 'bk-bld-lock', () => void ctx.jobs?.act('PUT', '', revision => ({ revision, parts: Object.fromEntries(spec.parts.map(part => [part, { locked: item.lock.getAttribute('aria-pressed') !== 'true' }])) })), { 'aria-pressed': 'false', 'aria-label': `Lock ${spec.label}`, title: 'Lock' });
             item.state = h('p', { hidden: true });
             item.retry = tool('Try again', 'fa-rotate-right', 'bk-bld-retry', write, { hidden: true });
+            // How the first scene of a campaign from this build reads, as a suggestion on the card.
+            if (spec.sample) item.sample = tool('Write a sample opening', 'fa-book-open', 'bk-bld-sample', () => {
+                asked = spec.id;
+                run('sample-opening');
+            });
             item.suggest = h('div', { class: 'bk-bld-suggests' });
             item.form = h('div');
         }
@@ -376,7 +381,7 @@ export function renderTab(id, ctx) {
             item.by,
             item.state ? h('div', { class: 'bk-bld-card-status' }, [item.state, item.retry]) : null,
             item.suggest,
-            h('div', { class: 'bk-bld-card-tools' }, [item.open, item.write, item.update, item.change]),
+            h('div', { class: 'bk-bld-card-tools' }, [item.open, item.write, item.update, item.change, item.sample]),
             item.form,
         ]);
         return item;
@@ -405,13 +410,14 @@ export function renderTab(id, ctx) {
         const waiting = (state.build.proposals ?? []).filter(proposal => item.spec.parts.includes(proposal.part));
         const key = JSON.stringify([waiting.map(proposal => [proposal.id, proposal.stale]), locked]);
         [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || chip !== 'empty', locked || chip === 'empty', locked || chip !== 'stale'];
-        for (const node of [item.write, item.update, item.change, item.retry]) node.disabled = Boolean(jobs?.busy);
+        for (const node of [item.write, item.update, item.change, item.retry, item.sample]) if (node) node.disabled = Boolean(jobs?.busy);
+        if (item.sample) item.sample.hidden = locked;
         item.lock.setAttribute('aria-pressed', String(locked));
         item.lock.firstChild.className = `fa-solid ${locked ? 'fa-lock' : 'fa-lock-open'}`;
         item.state.hidden = !running && !failure;
         item.state.textContent = running ? 'Being written now...' : failure ? jobs.failText(failure) : '';
         item.state.className = `bk-bld-note bk-bld-card-state ${running || !failure ? 'bk-quiet' : 'bk-error'}`;
-        item.retry.hidden = running || !failure || failure.action === 'revise';
+        item.retry.hidden = running || !failure || failure.action !== 'write';
         if (locked && item.form.firstChild) toggleForm(item);
         if (key === item.suggestKey) return;
         item.suggestKey = key;
