@@ -669,6 +669,7 @@ export const power_user = {
     persona_description_depth: 2,
     persona_description_lorebook: '',
     persona_show_notifications: true,
+    persona_restore_last: false,
     persona_sort_order: 'asc',
 
     custom_stopping_strings: '',
@@ -3444,6 +3445,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#persona_show_notifications').prop('checked', power_user.persona_show_notifications);
     $('#persona_allow_multi_connections').prop('checked', power_user.persona_allow_multi_connections);
     $('#persona_auto_lock').prop('checked', power_user.persona_auto_lock);
+    $('#persona_restore_last').prop('checked', power_user.persona_restore_last);
     $('#encode_tags').prop('checked', power_user.encode_tags);
     $('#experimental_macro_engine').prop('checked', power_user.experimental_macro_engine);
     $('#example_messages_behavior').val(getExampleMessagesBehavior());
@@ -6042,6 +6044,11 @@ jQuery(async () => {
 
     $('#persona_auto_lock').on('input', function () {
         power_user.persona_auto_lock = !!$(this).prop('checked');
+        saveSettingsDebounced();
+    });
+
+    $('#persona_restore_last').on('input', function () {
+        power_user.persona_restore_last = this.checked;
         saveSettingsDebounced();
     });
 

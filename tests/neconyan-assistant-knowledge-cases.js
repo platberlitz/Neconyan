@@ -844,6 +844,7 @@ export const refreshedKnowledgeCases = [
     ['Do I need Facts and events for Mewmory to work?', 'mewmory.setup', 'Without saved memories, replies get only attached files'],
     ['Can I set reasoning effort for Meower?', 'meower.reasoning-effort', 'Use connection setting (the default)'],
     ['Meower refresh failed with Bad Request', 'meower.reasoning-effort', 'stays readable below the composer'],
+    ['Can I reopen a chat with the persona from my last message without locking it?', 'personas.restore-last', 'Reopen chats with the persona from my last message'],
     ['How do I edit my persona from the bottom bar persona picker?', 'personas.picker-edit', 'The pencil at the far right of each row'],
     ['Why did my reasoning effort Auto change to None?', 'generation.reasoning-auto', 'Auto now stays selected'],
     ['Why is None unavailable for a NanoGPT thinking model?', 'generation.reasoning-auto', 'NanoGPT thinking variants'],
