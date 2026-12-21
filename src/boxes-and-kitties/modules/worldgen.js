@@ -85,7 +85,8 @@ export const worldCoreModule = part('core', {
     ].join('\n'),
     repair: 'Give exactly six places and exactly three acts, each with exactly three beats.',
     check(parsed, ctx, errors) {
-        const digest = cleanLine(parsed.digest, 600);
+        // A campaign build's truth may run longer (worldgen/authored.js passes digestMax).
+        const digest = cleanLine(parsed.digest, Number.isInteger(ctx.digestMax) ? ctx.digestMax : 600);
         if (!digest) errors.push('digest');
         const places = cleanLines(parsed.places, ctx.skeleton.locations.length, 48, errors, 'places');
         if (places && new Set(places.map(name => name.toLowerCase())).size !== places.length) errors.push('places:duplicate');

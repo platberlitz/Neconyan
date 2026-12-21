@@ -16,7 +16,7 @@ import {
     worldCoreModule,
     worldEncountersModule,
 } from '../modules/worldgen.js';
-import { checkWorld } from './checks.js';
+import { TEXT_CAPS, checkWorld } from './checks.js';
 import { applyCast, applyCore, applyParts, skeletonOf, worldgenInput } from './run.js';
 import { buildPuzzles } from './puzzles.js';
 import {
@@ -32,8 +32,8 @@ import {
 export const AUTHORED_FACTS = 9;
 export const AUTHORED_ENCOUNTERS = 3;
 
-function checked(module, value, skeleton, errors) {
-    const verdict = module.validate(value ?? {}, { skeleton });
+function checked(module, value, skeleton, errors, extra = {}) {
+    const verdict = module.validate(value ?? {}, { skeleton, ...extra });
     if (!verdict.ok) {
         errors.push(...verdict.errors.map(error => `${module.part}.${error}`));
         return null;
@@ -121,7 +121,9 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     });
     const ctx = stockContext(named);
     const first = skeletonOf(ctx, stockCast(ctx));
-    const core = absent('core') ? null : checked(worldCoreModule, words?.core, first, errors);
+    // A build's truth may use the whole length checkWorld allows; bundled words keep the generated cap.
+    const coreLimits = source === 'build' ? { digestMax: TEXT_CAPS.digest } : {};
+    const core = absent('core') ? null : checked(worldCoreModule, words?.core, first, errors, coreLimits);
     const castWords = absent('cast') ? null : checked(worldCastModule, words?.cast, first, errors);
     const cast = applyCast(stockCast(ctx), castWords);
     const skeleton = skeletonOf(ctx, cast);

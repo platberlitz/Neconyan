@@ -32,6 +32,8 @@ import { createBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { listDraftIds } from '../src/boxes-and-kitties/store/drafts.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { listUserScenarios } from '../src/boxes-and-kitties/store/user-scenarios.js';
+import { worldCoreModule } from '../src/boxes-and-kitties/modules/worldgen.js';
+import { authoredWorld } from '../src/boxes-and-kitties/worldgen/authored.js';
 import { checkWorld } from '../src/boxes-and-kitties/worldgen/checks.js';
 import { makeAccount } from './boxes-and-kitties-store-fixture.js';
 
@@ -170,6 +172,36 @@ test('the same build compiles to the same world every time', () => {
     assert.equal(second.wordsHash, first.wordsHash);
     const own = completeBuild({ genre: 'open-table' });
     assert.equal(JSON.stringify(compileBuild(own).world), JSON.stringify(compileBuild(structuredClone(own)).world));
+});
+
+test('a build keeps up to 1,200 characters of the truth; other worlds keep the generated cap', () => {
+    const sentence = 'The thistle crown was never stolen; the regent hid it to stop the vote, and the knights who hunt it serve him without knowing. ';
+    const truth = sentence.repeat(9).trim();
+    assert.ok(truth.length > 1000 && truth.length <= 1200, `fixture length ${truth.length}`);
+    const build = setPart(completeBuild(), 'core', { ...completeBuild().parts.core.value, digest: truth }, { by: MODEL });
+    assert.equal(build.parts.core.value.digest, truth, 'the build record keeps the whole truth');
+    const result = compileBuild(build);
+    assert.equal(result.ok, true, JSON.stringify(result.errors));
+    assert.equal(result.world.sealed.digest, truth, 'the compiled world keeps it word for word');
+    assert.equal(checkWorld(result.world).ok, true);
+
+    // Longer than 1,200 is capped in the record.
+    const longer = setPart(build, 'core', { ...build.parts.core.value, digest: `${truth} ${sentence.repeat(2)}` }, { by: MODEL });
+    assert.equal(longer.parts.core.value.digest.length, 1200);
+
+    // The same words through the bundled path keep the 600-character cap generated worlds use.
+    const bundled = authoredWorld(result.input, result.words);
+    assert.equal(bundled.ok, true, JSON.stringify(bundled.errors));
+    assert.ok(bundled.world.sealed.digest.length <= 600, `bundled digest ${bundled.world.sealed.digest.length}`);
+    assert.equal(bundled.world.checks.source, 'bundled');
+
+    // Ordinary world generation reads the core reply exactly as before.
+    const reply = { digest: truth, places: CROWN.words.core.places, acts: CROWN.words.core.acts };
+    const skeleton = { locations: CROWN.words.core.places.map(name => ({ name, tags: [] })) };
+    const generated = worldCoreModule.validate(reply, { skeleton });
+    assert.equal(generated.ok, true, JSON.stringify(generated.errors));
+    assert.ok(generated.value.digest.length <= 600);
+    assert.equal(worldCoreModule.validate(reply, { skeleton, digestMax: 1200 }).value.digest, truth);
 });
 
 test('the skeleton depends only on the worldgen input, so stored words fit it on every later Begin', () => {

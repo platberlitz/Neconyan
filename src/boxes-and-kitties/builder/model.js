@@ -84,7 +84,7 @@ export const BUILD_COUNTS = Object.freeze({
 // Caps follow the scenario editor and the worldgen validators the words go through.
 const CAPS = Object.freeze({
     title: 80, pitch: 300, setting: 300, playerRole: 200, objective: 200, threat: 200, notes: 2000,
-    digest: 600, placeName: 48, actTitle: 60, actGoal: 200, beat: 160,
+    digest: 1200, placeName: 48, actTitle: 60, actGoal: 200, beat: 160,
     personName: 48, personRole: 60, secret: 200, action: 120, about: 600,
     lootName: 40, cardTitle: 60, mustDepict: 200, finale: 140, endingTitle: 60, epilogue: 200,
     fact: 200, allyAbout: 200, encounterTitle: 60, encounterPrompt: 200, foe: 48, look: 160, tag: 24,
