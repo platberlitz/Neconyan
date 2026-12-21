@@ -1,4 +1,4 @@
-/* global document */
+/* global document, getComputedStyle */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -98,8 +98,30 @@ for (const device of ['phone', 'desktop']) {
         const rows = page.locator(`${ROOT} [data-bk-widget='persona-sheet']`).first();
         await expect(rows).toBeVisible();
         await expect(rows).toContainText('Level 1');
-        await expect(rows).toContainText('Strength4/10');
+        await expect(rows.locator('.bk-vt-attrs li')).toHaveCount(7);
+        await expect(rows.locator('.bk-vt-attrs li[aria-label=\'Strength 4/10\']')).toHaveText('Str4/10');
+        // Plan 8.7: two skill columns on desktop, one on phones; every row on one line of cells; groups closed at first.
+        const layout = await rows.evaluate(node => ({
+            attrsTop: new Set([...node.querySelectorAll('.bk-vt-attrs li')].map(cell => Math.round(cell.getBoundingClientRect().top))).size,
+            columns: getComputedStyle(node.querySelector('.bk-vt-twin')).gridTemplateColumns.split(' ').length,
+            twin: getComputedStyle(node.querySelector('.bk-vt-twin')).display,
+            clipped: [...node.querySelectorAll('li, li > span, summary')].filter(item => item.scrollWidth > item.clientWidth + 1).map(item => item.textContent),
+            open: [...node.querySelectorAll('details')].filter(group => group.open).length,
+            summaries: [...node.querySelectorAll('summary')].map(item => Math.round(item.getBoundingClientRect().height)),
+            width: Math.round(node.getBoundingClientRect().width),
+            cell: Math.round(node.querySelector('.bk-vt-twin li').getBoundingClientRect().width),
+        }));
+        info.annotations.push({ type: 'sheet-rows', description: `rows ${layout.width}px, skill cell ${layout.cell}px` });
+        console.log(`sheet rows on ${device}: rows ${layout.width}px, skill cell ${layout.cell}px`);
+        expect(layout.attrsTop).toBe(1);
+        expect(phone ? layout.twin : layout.columns).toBe(phone ? 'flex' : 2);
+        expect(layout.clipped).toEqual([]);
+        expect(layout.open).toBe(0);
+        expect(Math.min(...layout.summaries)).toBeGreaterThanOrEqual(44);
         await expect(rows).toContainText('Old Maps');
+        await rows.evaluate(node => node.scrollIntoView({ block: 'start' }));
+        await settle(page);
+        await screenshot(page, info, `after-${device}-table-sheet-rows`);
         const perks = rows.locator('details[data-bk-sheet-group=\'perks\']');
         await perks.locator('summary').click();
         await expect(perks).toContainText('Fen Sense');
@@ -107,7 +129,7 @@ for (const device of ['phone', 'desktop']) {
         await perks.scrollIntoViewIfNeeded();
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
-        await screenshot(page, info, `after-${device}-table-sheet-rows`);
+        await screenshot(page, info, `after-${device}-table-sheet-groups`);
     });
 
     test(`Simple Mode drafts at once and shows the summary card on ${device}`, async ({ app }, info) => {

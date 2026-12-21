@@ -142,10 +142,13 @@ describe('the sheet panel rows', () => {
         });
         const text = panel.textContent;
         expect(text).toContain('Level 1');
-        expect(text).toContain('Perception8/10');
+        const attrs = [...panel.querySelectorAll('.bk-vt-attrs li')];
+        expect(attrs.map(cell => cell.getAttribute('aria-label'))).toEqual(['Strength 3/10', 'Perception 8/10', 'Endurance 5/10', 'Presence 4/10', 'Intelligence 7/10', 'Agility 4/10', 'Luck 4/10']);
+        expect(attrs.map(cell => cell.textContent)).toEqual(['Str3/10', 'Per8/10', 'End5/10', 'Pre4/10', 'Int7/10', 'Agi4/10', 'Luc4/10']);
         expect(text).toContain('Old Maps53 Average');
         expect(text).toContain('Melee12 Low');
-        expect(text).toContain('Channel Pilot+5 to Survival when a move uses it');
+        // A speciality sits inside its parent skill's line.
+        expect(panel.querySelector('[data-bk-skill=\'survival\']').textContent).toContain('Channel Pilot: +5 to Survival when a move uses it');
         const groups = [...panel.querySelectorAll('details')];
         expect(groups.map(group => group.dataset.bkSheetGroup)).toEqual(['traits', 'perks']);
         expect(groups.every(group => !group.hasAttribute('open'))).toBe(true);

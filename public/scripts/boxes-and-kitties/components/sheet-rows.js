@@ -1,9 +1,7 @@
 import { h, sectionTitle } from '../ui.js';
 import { skillLabel } from '../shared/labels.js';
 
-/* A persona sheet in the sheet panel (plan 8.7), loaded only for campaigns that have one:
-   attributes, the rating each roll is made against with its scale word, specialities under
-   their skill, and traits, perks and weaknesses with their rules in plain words. */
+/* A persona sheet in the sheet panel (plan 8.7), loaded only for campaigns that have one. */
 const ATTRS = ['strength', 'perception', 'endurance', 'presence', 'intelligence', 'agility', 'luck'];
 const GROUPS = [['Combat', ['melee', 'ranged', 'defence']], ['Utility', ['athletics', 'stealth', 'survival', 'tinker', 'lore', 'notice']], ['Social', ['persuade', 'deceive', 'intimidate']]];
 
@@ -23,22 +21,20 @@ export function sheetRows(sheet) {
     const name = id => labels[id] || skillLabel(id);
     return h('div', { class: 'bk-sheet-skills bk-vt-section', dataset: { bkWidget: 'persona-sheet' } }, [
         sectionTitle(`Level ${Number(sheet.level) || 1}`),
-        h('ul', { class: 'bk-skills bk-vt-stats', 'aria-label': 'Attributes' }, ATTRS.map(id => h('li', {}, [
-            h('span', { text: id[0].toUpperCase() + id.slice(1) }),
-            h('strong', { text: `${Number(sheet.attributes?.[id]) || 0}/10` }),
-        ]))),
+        // Seven 'X/10' cells; the full name is the label.
+        h('ul', { class: 'bk-vt-stats bk-vt-attrs', 'aria-label': 'Attributes' }, ATTRS.map(id => {
+            const full = id[0].toUpperCase() + id.slice(1);
+            const value = `${Number(sheet.attributes?.[id]) || 0}/10`;
+            return h('li', { title: full, 'aria-label': `${full} ${value}` }, [h('span', { text: full.slice(0, 3) }), h('strong', { text: value })]);
+        })),
+        // Two columns on desktop; a speciality sits in its skill's line.
         ...GROUPS.map(([title, ids]) => h('div', { class: 'bk-vt-section' }, [
             sectionTitle(title),
-            h('ul', { class: 'bk-vt-inv' }, ids.flatMap(id => [
-                h('li', { dataset: { bkSkill: id } }, [
-                    h('span', { text: name(id), 'data-i18n-ignore': labels[id] ? 'true' : null }),
-                    h('span', { text: `${sheet.ratings?.[id] ?? 0} ${sheet.scale?.[id] || ''}`.trim() }),
-                ]),
-                ...(sheet.specialities || []).filter(entry => entry.parent === id).map(entry => h('li', { class: 'bk-quiet', 'data-i18n-ignore': 'true' }, [
-                    h('span', { text: `\u00a0\u00a0${entry.name}` }),
-                    h('span', { text: entry.rule }),
-                ])),
-            ])),
+            h('ul', { class: 'bk-vt-inv bk-vt-twin' }, ids.map(id => h('li', { dataset: { bkSkill: id } }, [
+                h('span', { text: name(id), 'data-i18n-ignore': labels[id] ? 'true' : null }),
+                h('span', { text: `${sheet.ratings?.[id] ?? 0} ${sheet.scale?.[id] || ''}`.trim() }),
+                ...(sheet.specialities || []).filter(entry => entry.parent === id).map(entry => h('span', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: `${entry.name}: ${entry.rule}` })),
+            ]))),
         ])),
         entryList('Traits', sheet.traits),
         entryList('Perks', sheet.perks),
