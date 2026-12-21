@@ -1537,6 +1537,7 @@
         "specialityUses": {},
         "heldPerkSlots": 0,
         "pendingPowerUpgrades": 0,
+        "reasons": [],
         "seen": {
           "acts": [],
           "encounters": [],
@@ -3270,6 +3271,7 @@
         "specialityUses": {},
         "heldPerkSlots": 0,
         "pendingPowerUpgrades": 0,
+        "reasons": [],
         "seen": {
           "acts": [],
           "encounters": [],
