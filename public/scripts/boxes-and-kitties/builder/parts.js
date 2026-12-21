@@ -4,6 +4,7 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
 import { checkField, linesField, selectField, textField } from './fields.js';
+import { changeButton, settingsLink } from './models.js';
 import { CHIP_TEXT, isEmptyValue } from './state.js';
 
 const OWN = 'open-table';
@@ -345,12 +346,15 @@ export function renderTab(id, ctx) {
     const split = h('div', { class: 'bk-bld-split', dataset: { bkBldTab: id } }, [h('div', { class: 'bk-bld-cards' }), detail]);
     let openId = '';
     let editor = null;
+    const link = settingsLink(ctx);
     const cards = specs.map(spec => {
-        const item = { spec, chip: h('span', { class: 'bk-badge bk-bld-chip' }), summary: h('p', { class: 'bk-bld-summary', 'data-i18n-ignore': 'true' }) };
+        const item = { spec, chip: h('span', { class: 'bk-badge bk-bld-chip' }), summary: h('p', { class: 'bk-bld-summary', 'data-i18n-ignore': 'true' }), byText: h('span', { 'data-i18n-ignore': 'true' }) };
+        item.by = h('p', { class: 'bk-quiet bk-bld-by', hidden: true }, [item.byText, changeButton(ctx, link)]);
         item.open = sealed ? null : button('Open', { className: 'bk-bld-open', 'aria-expanded': 'false', 'aria-controls': `bk-bld-edit-${spec.id}`, dataset: { bkBldOpen: spec.id }, onclick: () => void toggle(spec.id) });
         item.node = h('article', { class: 'bk-bld-card', dataset: { bkBldCard: spec.id } }, [
             h('div', { class: 'bk-bld-card-head' }, [h('h3', { class: 'bk-bld-card-title', text: spec.label }), item.chip]),
             item.summary,
+            item.by,
             item.open,
         ]);
         return item;
@@ -366,6 +370,11 @@ export function renderTab(id, ctx) {
             item.chip.textContent = chip ? CHIP_TEXT[chip] : '';
             if (chip) item.chip.dataset.bkChip = chip;
             const text = String(item.spec.sum(values) ?? '').replace(/\s+/g, ' ').trim();
+            // A part a model wrote names it ('Written by Kimi K3, 21 Dec'); a typed part does not.
+            const part = item.spec.parts.find(id => state.build.parts?.[id]?.by?.kind === 'model');
+            const record = part ? state.build.parts[part] : null;
+            item.by.hidden = !record || sealed;
+            if (record) item.byText.textContent = `Written by ${[record.by.label || 'a model', record.at && new Date(record.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })].filter(Boolean).join(', ')}`;
             item.summary.textContent = sealed ? 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
         }
     }

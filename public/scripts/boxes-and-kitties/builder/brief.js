@@ -4,33 +4,21 @@
 
 import { h, icon, sectionTitle } from '../ui.js';
 import { textField } from './fields.js';
+import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
 import { BRIEF_MAX } from './state.js';
+
+export { writerLabel };
 
 export const BRIEF_HINT = 'A setting, a fandom, a mood, a single scene. A few words is enough.';
 export const BRIEF_LIMIT = 'The brief holds up to 8,000 characters. Shorten it to add more.';
 
-/** The model that would write this build: the scenario prep model, as Setup resolves it. */
-export function writerLabel(settings) {
-    const values = settings?.values || {};
-    const storyteller = settings?.storyteller || {};
-    let choice = values.preparation?.primary || { kind: 'story' };
-    if (choice.kind === 'story') choice = values.narrator || { kind: 'active' };
-    if (choice.kind === 'profile') {
-        const profile = (storyteller.profiles || []).find(item => item.id === choice.profileId);
-        if (!profile) return 'Unavailable saved profile';
-        return profile.model ? `${profile.name} (${profile.model})` : profile.name;
-    }
-    if (choice.kind === 'none') return 'Offline preview (no model)';
-    return `Current Neconyan connection (${storyteller.active?.label || 'none connected yet'})`;
-}
-
-function drawer(title, key, open) {
+function drawer(title, key, open, dataset = { bkBldBring: key }) {
     const body = h('div', { class: 'bk-setup-extra-body' });
     const badge = h('span', { class: 'bk-setup-cast-badge' });
     let opened = false;
     const node = h('details', {
         class: 'bk-setup-extra',
-        dataset: { bkBldBring: key },
+        dataset,
         ontoggle: () => {
             if (!node.open || opened) return;
             opened = true;
@@ -165,6 +153,27 @@ export function renderBrief(ctx) {
         }).catch(() => failed(body));
     });
 
+    let tuning = null;
+    const link = settingsLink(ctx, () => {
+        drawWriter();
+        tuning?.draw();
+    });
+    const writer = h('div', { class: 'bk-bld-section bk-bld-writer' });
+    const change = changeButton(ctx, link);
+    function drawWriter() {
+        const snap = link.read();
+        writer.replaceChildren(...[
+            sectionTitle('Written by'),
+            h('div', { class: 'bk-bld-writer-row' }, [h('p', { class: 'bk-bld-writer-name', 'data-i18n-ignore': 'true', text: writerLabel(snap) }), change]),
+            ...jobLines(snap).map(text => h('p', { class: 'bk-quiet bk-bld-note', 'data-i18n-ignore': 'true', text })),
+            snap?.values?.builder?.primary ? null : h('p', { class: 'bk-quiet bk-bld-note', text: 'Same as scenario prep model.' }),
+        ].filter(Boolean));
+    }
+    const fine = drawer('Fine-tuning', '', body => {
+        tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link) });
+        body.append(tuning.element);
+    }, { bkBldFine: '' });
+
     const element = h('div', { class: 'bk-bld-brief' }, [
         h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
         h('div', { class: 'bk-bld-section' }, [
@@ -178,11 +187,9 @@ export function renderBrief(ctx) {
             cast,
             persona,
         ]),
-        h('div', { class: 'bk-bld-section bk-bld-writer' }, [
-            sectionTitle('Written by'),
-            h('p', { class: 'bk-bld-writer-name', 'data-i18n-ignore': 'true', text: writerLabel(ctx.settings?.()) }),
-            h('p', { class: 'bk-quiet bk-bld-note', text: 'Same as scenario prep model.' }),
-        ]),
+        writer,
+        h('div', { class: 'bk-bld-section' }, [fine]),
     ]);
+    drawWriter();
     return { element };
 }

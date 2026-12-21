@@ -1010,6 +1010,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             notes,
             lorebooks,
             settings: () => savedSettings,
+            adoptSettings: next => {
+                savedSettings = next;
+                narratorField?.draw?.();
+                decisionField?.draw?.();
+            },
             signal,
             onClose: id => {
                 editorHost.hidden = true;
