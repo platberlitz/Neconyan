@@ -63,7 +63,7 @@ function titleOf(state) {
 }
 
 /**
- * Opens a build: `target` is { id } for a saved build, { scenarioId } for 'Build out', or {} for 'Build a campaign'.
+ * Opens a build: `target` is { id } for a saved build, { scenarioId, sealed? } for 'Build out', or {} for 'Build a campaign'.
  * Resolves to the screen, or rejects with the server's reason so the gallery can say it.
  */
 export async function openBuilder(options) {
@@ -72,7 +72,7 @@ export async function openBuilder(options) {
     const styles = Promise.all([import('./job.js').catch(() => null), loadStyles()]);
     let answer;
     if (target.id) answer = await builderApi.read(target.id);
-    else if (target.scenarioId) answer = await builderApi.create({ scenarioId: target.scenarioId });
+    else if (target.scenarioId) answer = await builderApi.create({ scenarioId: target.scenarioId, sealed: target.sealed });
     else answer = { build: emptyBuild(), readOnly: false };
     const [jobs] = await styles;
     return renderBuilder({ ...options, builderApi, answer, jobs });

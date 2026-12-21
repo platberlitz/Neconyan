@@ -45,6 +45,15 @@ function authoredEncounters(ctx, locations, list, errors) {
     });
 }
 
+/** Whether the battle words are the stock ones: every battle's foes and every kind of foe as stock lays them out. */
+function stockBattleWords(ctx, locations, words) {
+    const encounters = stockEncounters(ctx, locations);
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    return Array.isArray(words?.encounters) && Array.isArray(words?.bestiary)
+        && same(words.encounters.map(entry => entry?.foes), encounters.map(entry => entry.enemies.map(enemy => enemy.name)))
+        && same(words.bestiary.map(entry => [entry?.look, entry?.weak, entry?.resist]), stockBestiary(ctx, encounters).map(entry => [entry.look, entry.weak, entry.resist]));
+}
+
 /**
  * Lays authored words over the worldgen skeleton.
  * @param {object} input worldgenInput() fields: genreId, secondaryId, premise, title, pitch, seed, intensity, cover
@@ -56,14 +65,16 @@ function authoredEncounters(ctx, locations, list, errors) {
  * @param {string[]|null} [options.castSeeds] the names the cast slots are laid out with, in place of the
  *   people's own names: a kept world's people ids, so each person keeps the id the world gave them
  * @param {boolean} [options.keptWorld] the words of a world that was already played or drawn: its people may share a name
+ * @param {boolean} [options.stockFoes] the kept world's battles kept their stock foes battle by battle: while the
+ *   battle words are still those stock ones, the battles are laid out the same way again
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object|null}}
  */
-export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false } = {}) {
+export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false, stockFoes = false } = {}) {
     const errors = [];
     const absent = part => partial && words?.[part] === undefined;
     const ownWorld = input?.genreId === OPEN_TABLE_ID;
     // Foe names and a bestiary are battle words; the player's own world needs them, having no stock.
-    const battle = ownWorld || partial || words?.bestiary !== undefined
+    const battleWords = ownWorld || partial || words?.bestiary !== undefined
         || (Array.isArray(words?.encounters) && words.encounters.some(entry => entry?.foes !== undefined));
     const people = Array.isArray(castSeeds) ? castSeeds : Array.isArray(words?.cast?.people) ? words.cast.people.map(person => person?.name) : [];
     const named = worldgenInput({
@@ -82,6 +93,7 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     const cast = applyCast(stockCast(ctx), castWords);
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
+    const battle = battleWords && !(stockFoes && !partial && stockBattleWords(ctx, skeleton.locations, words));
     const values = Object.fromEntries(WORD_MODULES.map(module => [module.part, absent(module.part) ? null : checked(module, words?.[module.part], skeleton, errors, limits(module.part))]));
     if (battle) {
         skeleton.digest = core?.digest ?? '';

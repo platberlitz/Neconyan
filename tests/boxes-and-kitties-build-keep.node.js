@@ -7,11 +7,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { canonicalJson } from '../src/boxes-and-kitties/rules/canonical.js';
+import { WORLD_UNKEPT_NOTICE } from '../src/boxes-and-kitties/builder/commands.js';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { keptBuild, keptPremise } from '../src/boxes-and-kitties/builder/keep.js';
-import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { PART_IDS, newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { bundledScenarios, bundledWorldInput } from '../src/boxes-and-kitties/scenarios.js';
+import { readCampaignMeta, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { archiveDir, campaignDir, registerPath } from '../src/boxes-and-kitties/store/paths.js';
 import { stockWorld } from '../src/boxes-and-kitties/worldgen/stock.js';
 import { worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
 import { readBuild as storedBuild } from '../src/boxes-and-kitties/store/builds.js';
@@ -271,7 +277,7 @@ test('a sealed build never shows a secret through any route', async t => {
     // The routes checked here are every route that answers with a build's words.
     const checked = new Set(['GET /', 'GET /:id', 'PUT /:id', 'POST /:id/copy', 'POST /:id/versions', 'GET /:id/versions', 'POST /:id/versions/:n/restore', 'POST /:id/estimate', 'POST /:id/run', 'GET /:id/job']);
     // Export is the one exception: a sealed build's file can be read in a text editor, and the export dialog says so (plan 2.6).
-    const elsewhere = new Set(['GET /:id/export', 'POST /import', 'POST /', 'POST /from-draft/:draftId', 'DELETE /:id', 'DELETE /:id/versions/:n', 'POST /:id/proposals/:proposalId/accept', 'DELETE /:id/proposals/:proposalId']);
+    const elsewhere = new Set(['GET /:id/export', 'POST /import', 'POST /', 'POST /from-draft/:draftId', 'POST /from-campaign/:campaignId', 'DELETE /:id', 'DELETE /:id/versions/:n', 'POST /:id/proposals/:proposalId/accept', 'DELETE /:id/proposals/:proposalId']);
     for (const route of BUILD_ROUTE_TABLE) assert.ok(checked.has(route) || elsewhere.has(route), `a new route ${route} needs a sealed check`);
 });
 
@@ -306,4 +312,185 @@ test('a kept surprise for the player\'s own world keeps its one fact and compile
     const compiled = compileBuild(build);
     assert.equal(compiled.ok, true, JSON.stringify(compiled.errors));
     assert.equal(playable(compiled.world), playable(world));
+});
+
+// ---------------------------------------------------------------- 'Build out' and 'Keep as a build' (M10)
+
+const CHARACTER = { character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: 'alley-cat', length: 'standard' };
+
+async function campaignView(server, id) {
+    const view = await call(server, 'GET', `/campaigns/${id}`);
+    assert.equal(view.status, 200, JSON.stringify(view.data));
+    return view.data;
+}
+
+/** A campaign begun from one of the player's own scenarios: its world written at Begin by the model. */
+async function worldgenCampaign(server) {
+    const copied = await call(server, 'POST', '/scenarios/crown-of-thistles/copy');
+    const scenario = copied.data.scenario;
+    const own = await call(server, 'POST', '/scenarios', { scenario: { ...scenario, id: undefined, title: 'Thorn Road', prebuiltWorld: null } });
+    assert.equal(own.status, 201, JSON.stringify(own.data));
+    const made = await call(server, 'POST', '/drafts', { scenarioId: own.data.scenario.id });
+    let view = (await call(server, 'POST', `/drafts/${made.data.draft.id}/world`, { revision: made.data.draft.revision })).data;
+    for (let i = 0; i < 500 && !view.draft.worldReady; i += 1) {
+        await testing.idle();
+        view = (await call(server, 'GET', `/drafts/${made.data.draft.id}`)).data;
+    }
+    assert.equal(view.draft.worldReady, true, JSON.stringify(view.draft));
+    const begun = await call(server, 'POST', `/drafts/${view.draft.id}/begin`, { revision: view.draft.revision, ...CHARACTER });
+    assert.equal(begun.status, 201, JSON.stringify(begun.data));
+    await testing.idle();
+    return begun.data.campaignId;
+}
+
+async function forfeit(server, id) {
+    const view = await campaignView(server, id);
+    const ended = await call(server, 'POST', `/campaigns/${id}/forfeit`, { seq: view.state.seq, confirm: 'forfeit' });
+    assert.equal(ended.status, 202, JSON.stringify(ended.data));
+    await testing.idle();
+    assert.equal(fs.existsSync(archiveDir(server.root, id)), true);
+}
+
+const registerBytes = server => fs.readFileSync(registerPath(server.root), 'utf8');
+
+test('every bundled world, built out, compiles to the very same world; one made in code keeps its premise', async t => {
+    for (const [id, { scenario, world }] of Object.entries(bundledScenarios().entries)) {
+        const input = bundledWorldInput(scenario);
+        const kept = keptBuild({ world, input, premise: keptPremise(world, input, scenario), by: { kind: 'scenario', label: '' } });
+        const { build } = newBuild({ id: 'abcdefghijklmnopqrst', seed: 'other-seed', at: '2026-12-21T10:00:00.000Z', origin: { kind: 'scenario', layout: kept.layout }, parts: kept.parts });
+        const compiled = compileBuild(build);
+        if (id === 'the-lantern-below') {
+            assert.equal(compiled.ok, false, 'The Lantern Below is laid out in code, not over the skeleton');
+            continue;
+        }
+        assert.equal(compiled.ok, true, `${id}: ${JSON.stringify(compiled.errors)}`);
+        assert.equal(playable(compiled.world), playable(world), id);
+    }
+    const server = await startServer(t);
+    const lantern = await call(server, 'POST', '/builds', { scenarioId: 'the-lantern-below' });
+    assert.equal(lantern.status, 201, JSON.stringify(lantern.data));
+    assert.deepEqual(lantern.data.notices, [WORLD_UNKEPT_NOTICE]);
+    const stored = storedBuild(server.root, lantern.data.build.id).build;
+    assert.equal(stored.sealed, false);
+    assert.deepEqual(PART_IDS.filter(part => stored.parts[part].status !== 'empty'), ['premise']);
+});
+
+test('Build out of a copy of a bundled adventure keeps its whole world, sealed unless the player asks to see it', async t => {
+    const server = await startServer(t);
+    const copied = await call(server, 'POST', '/scenarios/crown-of-thistles/copy');
+    const id = copied.data.scenario.id;
+    const sealed = await call(server, 'POST', '/builds', { scenarioId: id });
+    assert.equal(sealed.status, 201, JSON.stringify(sealed.data));
+    const build = storedBuild(server.root, sealed.data.build.id).build;
+    assert.equal(build.sealed, true);
+    assert.equal(build.origin.scenarioId, id);
+    assert.equal(build.origin.layout.seed, 'bundled|crown-of-thistles');
+    assert.equal(build.origin.layout.foes, 'stock');
+    assert.equal(compileBuild(build).ok, true);
+    // The same world word for word; only the title is the copy's own.
+    const bundled = bundledScenarios().entries['crown-of-thistles'].world;
+    assert.equal(build.title, 'Crown of Thistles (copy)');
+    assert.equal(playable(compileBuild(build).world), playable({ ...bundled, public: { ...bundled.public, title: 'Crown of Thistles (copy)' } }));
+    const json = JSON.stringify(sealed.data);
+    for (const secret of secretsOf(bundledScenarios().entries['crown-of-thistles'].world)) assert.equal(json.includes(secret), false, secret);
+    const open = await call(server, 'POST', '/builds', { scenarioId: id, sealed: false });
+    assert.equal(open.data.build.sealed, false);
+    assert.equal(open.data.build.parts.core.value.digest, build.parts.core.value.digest);
+    // A scenario whose world is written at Begin still builds out its premise alone, open.
+    const own = await call(server, 'POST', '/scenarios', { scenario: { ...copied.data.scenario, id: undefined, title: 'Thorn Road', prebuiltWorld: null } });
+    const premiseOnly = await call(server, 'POST', '/builds', { scenarioId: own.data.scenario.id, sealed: true });
+    assert.equal(premiseOnly.data.build.sealed, false);
+    assert.equal(premiseOnly.data.build.parts.core.status, 'empty');
+});
+
+test('Keep as a build: an ended campaign\'s start recompiles to the byte-identical world, plays, and leaves Play again and the Campaign Register as they were', async t => {
+    const server = await startServer(t);
+    answerWorld(server);
+    const id = await worldgenCampaign(server);
+    const dir = campaignDir(server.root, id);
+    const meta = readCampaignMeta(dir);
+    assert.ok(meta.worldInput?.seed, 'Begin records the input the world was laid out over');
+    assert.equal(meta.frozen.worldInput, undefined);
+    const world = readWorld(dir);
+    assert.deepEqual(world.sealed.cast.map(person => person.name), PEOPLE);
+    const opening = (await campaignView(server, id)).state.opening.text;
+    assert.ok(opening);
+    await forfeit(server, id);
+
+    const register = registerBytes(server);
+    const kept = await call(server, 'POST', `/builds/from-campaign/${id}`, {});
+    assert.equal(kept.status, 201, JSON.stringify(kept.data));
+    assert.deepEqual(kept.data.notices, []);
+    assert.equal(registerBytes(server), register, 'the Campaign Register is not written');
+    const build = storedBuild(server.root, kept.data.build.id).build;
+    assert.equal(build.sealed, false);
+    assert.deepEqual(build.origin, { kind: 'campaign', campaignId: id, layout: { seed: meta.worldInput.seed, cast: world.sealed.cast.map(person => person.id), cover: world.public.cover } });
+    assert.equal(build.parts.opening.value.pinned.text, opening.trim());
+    assert.equal(build.setup.tier, 'alley-cat');
+    assert.equal(build.setup.length, 'standard');
+    const compiled = compileBuild(build);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.errors));
+    // Byte for byte: everything the world holds, apart from the note of who made it.
+    assert.equal(playable(compiled.world), playable(world));
+
+    // It plays: a new setup on the same world, with no world-writing call.
+    const before = server.model.requests.length;
+    const play = await call(server, 'POST', '/drafts', { buildId: build.id });
+    assert.equal(play.status, 201, JSON.stringify(play.data));
+    assert.equal(play.data.draft.worldReady, true);
+    assert.equal(playable(readDraftWorld(server.root, play.data.draft.id)), playable(world));
+    assert.equal(server.model.requests.slice(before).some(request => /worldgen-/.test(String(request.stepNamespace ?? ''))), false);
+    // 'Play again' is unchanged.
+    const again = await call(server, 'POST', `/archive/${id}/restart`, { from: 'beginning', requestId: 'keep-then-restart-1', confirm: true });
+    assert.equal(again.status, 201, JSON.stringify(again.data));
+});
+
+test('a running campaign is kept only sealed and only its beginning, and the Campaign Register is not written', async t => {
+    const server = await startServer(t);
+    const begun = await call(server, 'POST', '/begin', { scenarioId: 'crown-of-thistles', ...CHARACTER });
+    assert.equal(begun.status, 201, JSON.stringify(begun.data));
+    await testing.idle();
+    const id = begun.data.campaignId;
+    assert.equal(readCampaignMeta(campaignDir(server.root, id)).worldInput.seed, 'bundled|crown-of-thistles');
+    const register = registerBytes(server);
+    const kept = await call(server, 'POST', `/builds/from-campaign/${id}`, {});
+    assert.equal(kept.status, 201, JSON.stringify(kept.data));
+    assert.equal(registerBytes(server), register);
+    assert.equal(kept.data.build.sealed, true);
+    const world = readWorld(campaignDir(server.root, id));
+    for (const secret of secretsOf(world)) assert.equal(JSON.stringify(kept.data).includes(secret), false, secret);
+    const build = storedBuild(server.root, kept.data.build.id).build;
+    assert.equal(playable(compileBuild(build).world), playable(world));
+    // Only the beginning: the world and the first scene, no turn, no save.
+    assert.equal(build.parts.opening.value.pinned.text, (await campaignView(server, id)).state.opening.text.trim());
+    assert.deepEqual(build.plays, []);
+    assert.equal(JSON.stringify(build).includes('"turns"'), false);
+    assert.equal((await call(server, 'POST', '/builds/from-campaign/abcdefghijklmnopqrst', {})).status, 404);
+});
+
+test('a campaign begun before worlds kept their layout keeps its premise, or its whole world when that world was bundled', async t => {
+    const server = await startServer(t);
+    answerWorld(server);
+    const id = await worldgenCampaign(server);
+    const file = path.join(campaignDir(server.root, id), 'campaign.json');
+    const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete meta.worldInput;
+    fs.writeFileSync(file, JSON.stringify(meta, null, 2));
+    const kept = await call(server, 'POST', `/builds/from-campaign/${id}`, {});
+    assert.equal(kept.status, 201, JSON.stringify(kept.data));
+    assert.deepEqual(kept.data.notices, [WORLD_UNKEPT_NOTICE]);
+    const build = storedBuild(server.root, kept.data.build.id).build;
+    assert.deepEqual(PART_IDS.filter(part => build.parts[part].status !== 'empty'), ['premise']);
+    assert.equal(build.origin.layout, undefined);
+    assert.equal(build.parts.premise.value.title, readWorld(campaignDir(server.root, id)).public.title);
+
+    const bundled = (await call(server, 'POST', '/begin', { scenarioId: 'crown-of-thistles', ...CHARACTER })).data.campaignId;
+    await testing.idle();
+    const bundledFile = path.join(campaignDir(server.root, bundled), 'campaign.json');
+    const old = JSON.parse(fs.readFileSync(bundledFile, 'utf8'));
+    delete old.worldInput;
+    fs.writeFileSync(bundledFile, JSON.stringify(old, null, 2));
+    const whole = await call(server, 'POST', `/builds/from-campaign/${bundled}`, {});
+    assert.deepEqual(whole.data.notices, []);
+    assert.equal(playable(compileBuild(storedBuild(server.root, whole.data.build.id).build).world), playable(readWorld(campaignDir(server.root, bundled))));
 });

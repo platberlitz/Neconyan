@@ -59,6 +59,15 @@ export function fillTableMenu(menu, ctx) {
         }
         await refetch();
     });
+    // A running campaign is kept sealed, and only its beginning: never its progress or its save (plan 2.7).
+    const keepItem = mi('Keep as a build', 'fa-cubes-stacked', 'bk-menu-keep-build', async () => {
+        try {
+            const kept = await api.call('POST', `/builds/from-campaign/${getView().id}`, {});
+            say(['Kept its beginning as a sealed build. Find it in Mine.', ...(kept?.notices ?? [])].join(' '));
+        } catch (error) {
+            say(error?.message || 'This campaign could not be kept as a build. Try again.');
+        }
+    });
     menu.replaceChildren(...[
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
         actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
@@ -72,6 +81,7 @@ export function fillTableMenu(menu, ctx) {
         loadSaveItem,
         adventureItem,
         tradeItem,
+        api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ].filter(Boolean));

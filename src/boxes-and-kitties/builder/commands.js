@@ -8,17 +8,20 @@
 import { readCard } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
-import { bundledEntry } from '../scenarios.js';
+import { bundledEntry, bundledWorldInput, worldShape } from '../scenarios.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, deleteCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError, isCampaignId } from '../store/paths.js';
 import { readUserScenario } from '../store/user-scenarios.js';
+import { worldgenInput } from '../worldgen/run.js';
+import { compileBuild } from './compile.js';
 import {
     BUILD_LIMITS,
     PART_IDS,
     acceptProposal,
     buildProgress,
     discardProposal,
+    newBuild,
     sanitiseBuild,
     sanitisePartValue,
     setLock,
@@ -132,18 +135,40 @@ function premiseFromScenario(root, scenarioId) {
  */
 export async function createBuild(root, body = {}, { at = nowIso() } = {}) {
     const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: { ...body.setup }, origin: { kind: body.origin ?? 'mine' } };
+    let notices = [];
     if (body.scenarioId !== undefined) {
         const premise = premiseFromScenario(root, body.scenarioId);
         init.title ||= premise.title;
         init.origin = { kind: 'scenario', scenarioId: body.scenarioId };
-        init.parts = { premise: { value: premise.value, status: 'drafted', by: { kind: 'scenario', label: '' }, at } };
+        init.parts = { premise: { value: premise.value, status: 'drafted', by: SCENARIO_BY, at } };
+        // A scenario that comes with its world (a bundled adventure, or a copy still using its world) is built
+        // out whole, laid out as that world is, and sealed unless the player asked to see its secrets.
+        const shipped = shippedWorld(root, body.scenarioId);
+        if (shipped) {
+            const { world, input } = shipped;
+            const kept = compiledOrPremise(keptBuild({ world, input, premise: keptPremise(world, input, premise.value), by: SCENARIO_BY, at }), init.origin);
+            init.parts = kept.parts;
+            if (kept.layout) init.origin.layout = kept.layout;
+            init.sealed = Boolean(kept.layout) && body.sealed !== false;
+            notices = kept.notices;
+        }
     }
     if (init.origin.kind === 'surprise') {
         init.sealed = body.sealed === true;
         // The build keeps its own copy of the main characters, so starting the drawn surprise never takes them away.
         init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
     }
-    return { status: 201, body: answerOf(await createOwned(root, init, { at })) };
+    return { status: 201, body: { ...answerOf(await createOwned(root, init, { at })), ...(notices.length ? { notices } : {}) } };
+}
+
+/** The world a scenario comes with, and the input it was laid out over; null for a world written at Begin. */
+function shippedWorld(root, scenarioId) {
+    const bundled = bundledEntry(scenarioId);
+    if (bundled) return { world: bundled.world, input: bundledWorldInput(bundled.scenario) };
+    const own = isCampaignId(scenarioId) ? readUserScenario(root, scenarioId) : null;
+    const base = own?.prebuiltWorld ? bundledEntry(own.prebuiltWorld) : null;
+    if (!base || worldShape(base.scenario) !== worldShape(own)) return null;
+    return { world: base.world, input: bundledWorldInput(base.scenario) };
 }
 
 /** Makes the build; a cast copy made for it goes again if the build cannot be kept. */
@@ -157,6 +182,68 @@ async function createOwned(root, init, options) {
 }
 
 const SURPRISE_BY = Object.freeze({ kind: 'model', label: '' });
+const CAMPAIGN_BY = Object.freeze({ kind: 'campaign', label: '' });
+const SCENARIO_BY = Object.freeze({ kind: 'scenario', label: '' });
+export const WORLD_UNKEPT_NOTICE = 'Its world could not be kept word for word, so the rest is written when you play it.';
+
+/**
+ * Kept words that the world checks refuse (a world laid out by an older
+ * version of the rules) keep the premise only, and the rest is written at
+ * Play; the kept build is never stored broken.
+ */
+function compiledOrPremise(kept, origin) {
+    const { build } = newBuild({ id: 'aaaaaaaaaaaaaaaaaaaa', seed: 'check', at: null, origin: { ...origin, ...(kept.layout ? { layout: kept.layout } : {}) }, parts: kept.parts });
+    if (!compileBuild(build).errors.length) return { ...kept, notices: [] };
+    return { parts: { premise: kept.parts.premise }, layout: null, notices: [WORLD_UNKEPT_NOTICE] };
+}
+
+/**
+ * The worldgen input a campaign's world was laid out over: recorded at
+ * Begin, or for a campaign begun before that, the bundled scenario its
+ * bundled world came from. Null when it cannot be known.
+ */
+function campaignInput(root, campaign, world) {
+    if (campaign.worldInput?.seed) return worldgenInput(campaign.worldInput);
+    if (world?.madeBy?.kind !== 'bundled') return null;
+    const ref = campaign.frozen?.scenario ?? {};
+    const own = ref.source === 'user' && isCampaignId(ref.id) ? readUserScenario(root, ref.id) : null;
+    const entry = bundledEntry(own?.prebuiltWorld ?? ref.id);
+    return entry ? bundledWorldInput(entry.scenario) : null;
+}
+
+/**
+ * 'Keep as a build' (plan 2.7): a campaign's beginning (the scenario, the
+ * world and the opening) becomes a build. An ended campaign is kept open; a
+ * running one only sealed, so its secrets stay sealed until it ends. Its
+ * progress and its saved checkpoint are never read, and the Campaign Register
+ * is not written.
+ * @param {{campaign: object, world: object, opening: string|null, ended: boolean}} beginning from store/restart.js readBeginning
+ */
+export async function keepCampaign(root, { campaign, world, opening, ended }, { at = nowIso() } = {}) {
+    const frozen = campaign.frozen ?? {};
+    const input = campaignInput(root, campaign, world);
+    const base = input ?? { genreId: frozen.genre, secondaryId: frozen.secondaryGenre ?? null, intensity: frozen.content?.intensity ?? null, premise: {} };
+    const premise = keptPremise(world, base, { title: campaign.title, length: frozen.length ?? null, recommendedTier: frozen.tier ?? null });
+    // Without the layout the words cannot be laid out again: the premise is kept and the rest written at Play.
+    const kept = input
+        ? compiledOrPremise(keptBuild({ world, input, premise, opening, by: CAMPAIGN_BY, at }), { kind: 'campaign' })
+        : { ...keptBuild({ input: null, premise, by: CAMPAIGN_BY, at }), notices: [WORLD_UNKEPT_NOTICE] };
+    const init = {
+        title: campaign.title ?? '',
+        origin: { kind: 'campaign', campaignId: campaign.id, ...(kept.layout ? { layout: kept.layout } : {}) },
+        sealed: !ended,
+        setup: {
+            gm: frozen.gm?.id ?? null,
+            gmInStory: frozen.gm?.asNpc === true,
+            tier: frozen.tier ?? null,
+            length: frozen.length ?? null,
+            lore: frozen.lore ?? undefined,
+            webSearch: frozen.webSearch ?? 'off',
+        },
+        parts: kept.parts,
+    };
+    return { status: 201, body: { ...answerOf(await store.createBuild(root, init, { at })), notices: kept.notices } };
+}
 
 /**
  * 'Keep this surprise' (plan 2.2): the drawn surprise becomes a sealed build,
@@ -171,13 +258,13 @@ export async function keepSurprise(root, { draft, world, input }, { at = nowIso(
     const draws = surprise.draws ?? {};
     const scenario = draft.scenario ?? {};
     const tier = options.tier && typeof draws.tier === 'string' ? draws.tier : null;
-    const kept = keptBuild({
+    const kept = compiledOrPremise(keptBuild({
         world,
         input,
         premise: keptPremise(world, input, { title: scenario.title, pitch: scenario.pitch, length: scenario.length ?? null, recommendedTier: tier ?? scenario.recommendedTier ?? null, notes: scenario.notes ?? '' }),
         by: SURPRISE_BY,
         at,
-    });
+    }), { kind: 'surprise' });
     const setup = options.setup ?? {};
     const init = {
         title: scenario.title ?? '',
@@ -194,7 +281,7 @@ export async function keepSurprise(root, { draft, world, input }, { at = nowIso(
         },
         parts: kept.parts,
     };
-    return { status: 201, body: answerOf(await createOwned(root, init, { at })) };
+    return { status: 201, body: { ...answerOf(await createOwned(root, init, { at })), notices: kept.notices } };
 }
 
 /** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */

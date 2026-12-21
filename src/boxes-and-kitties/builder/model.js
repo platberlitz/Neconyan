@@ -419,15 +419,17 @@ function sanitisePart(ctx, part, raw, where) {
 
 /**
  * Reads origin.layout: how a kept world was laid out (its worldgen seed, the
- * names its cast slots were seeded with, which are its people's ids, and its
- * cover). Compiling uses it unchanged, so the kept words land on the same
- * places, people, cards and battles as the world they came from.
+ * names its cast slots were seeded with, which are its people's ids, its
+ * cover, and whether its battles kept their stock foes). Compiling uses it
+ * unchanged, so the kept words land on the same places, people, cards and
+ * battles as the world they came from.
  */
 export function layoutOf(raw) {
     if (!isObject(raw) || typeof raw.seed !== 'string' || !/^[A-Za-z0-9|:_.-]{1,120}$/.test(raw.seed)) return null;
     const cast = Array.isArray(raw.cast) ? raw.cast.slice(0, 8).filter(name => typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) : [];
     const cover = typeof raw.cover === 'string' && /^[A-Za-z0-9/_.:-]{1,200}$/.test(raw.cover) ? raw.cover : null;
-    return { seed: raw.seed, cast, cover };
+    // 'stock': its battles kept the stock foes laid out battle by battle (worldgen/authored.js stockFoes).
+    return { seed: raw.seed, cast, cover, ...(raw.foes === 'stock' ? { foes: 'stock' } : {}) };
 }
 
 function sanitiseOrigin(ctx, raw) {

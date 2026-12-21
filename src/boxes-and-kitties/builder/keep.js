@@ -11,12 +11,26 @@ import { OPEN_TABLE_ID } from '../rules/open-table.js';
 /** The longest opening a build keeps word for word (the opening part's own cap). */
 export const KEPT_OPENING_MAX = 8000;
 
+/**
+ * Whether the world's battles kept their stock foes as laid out: a bundled or
+ * wholly stock world may give one kind of foe its own weaknesses in each
+ * battle, where a written bestiary gives each kind one set.
+ */
+function stockFoes(world) {
+    const kinds = new Map((world?.sealed?.bestiary ?? []).map(entry => [String(entry.name).toLowerCase(), JSON.stringify([entry.weak, entry.resist])]));
+    return (world?.sealed?.encounters ?? []).some(encounter => (encounter.enemies ?? []).some(enemy => {
+        const kind = kinds.get(String(enemy.name).toLowerCase());
+        return kind !== undefined && kind !== JSON.stringify([enemy.weak, enemy.resist]);
+    }));
+}
+
 /** How the world was laid out, for origin.layout. */
 export function keptLayout(input, world) {
     return {
         seed: String(input?.seed ?? ''),
         cast: (world?.sealed?.cast ?? []).slice(0, 6).map(person => person.id),
         cover: world?.public?.cover ?? null,
+        ...(stockFoes(world) ? { foes: 'stock' } : {}),
     };
 }
 
@@ -50,20 +64,22 @@ function leadWords(lead) {
  * @param {{by: {kind: string, label?: string}, at?: string|null}} options
  */
 export function keptParts(world, { by, at = null }) {
-    const sealed = world.sealed;
-    const own = !sealed.allies?.length;
+    const sealed = world.sealed ?? {};
+    // An older world can lack a piece; the compile check then keeps the premise only.
+    const all = key => (Array.isArray(sealed[key]) ? sealed[key] : []);
+    const own = !all('allies').length;
     const value = {
-        core: { digest: sealed.digest, places: sealed.locations.map(place => place.name), acts: sealed.acts.map(act => ({ title: act.title, goal: act.goal, beats: act.beats })) },
-        cast: sealed.cast.slice(0, 6).map(person => ({ name: person.name, role: person.role, secret: person.secret, disposition: person.disposition })),
-        places: sealed.locations.map(place => ({ about: '', actions: place.affordances.map(entry => entry.text) })),
-        loot: sealed.acts.flatMap(act => (act.lootTable ?? []).map(item => item.name)),
-        calamities: sealed.calamities.map(card => ({ title: card.title, mustDepict: card.mustDepict })),
-        finale: sealed.finale.map(entry => entry.text),
-        endings: sealed.endings.map(ending => ({ title: ending.title, epilogue: ending.epilogueFacts?.[0] ?? '' })),
-        facts: sealed.facts.map(fact => fact.text),
-        encounters: sealed.encounters.map(encounter => ({ title: encounter.title, prompt: encounter.prompt, foes: encounter.enemies.map(enemy => enemy.name) })),
-        bestiary: sealed.bestiary.map(entry => ({ look: entry.look, weak: entry.weak, resist: entry.resist })),
-        puzzles: (sealed.puzzles ?? []).map(leadWords),
+        core: { digest: sealed.digest ?? '', places: all('locations').map(place => place.name), acts: all('acts').map(act => ({ title: act.title, goal: act.goal, beats: act.beats })) },
+        cast: all('cast').slice(0, 6).map(person => ({ name: person.name, role: person.role, secret: person.secret, disposition: person.disposition })),
+        places: all('locations').map(place => ({ about: '', actions: (place.affordances ?? []).map(entry => entry.text) })),
+        loot: all('acts').flatMap(act => (act.lootTable ?? []).map(item => item.name)),
+        calamities: all('calamities').map(card => ({ title: card.title, mustDepict: card.mustDepict })),
+        finale: all('finale').map(entry => entry.text),
+        endings: all('endings').map(ending => ({ title: ending.title, epilogue: ending.epilogueFacts?.[0] ?? '' })),
+        facts: all('facts').map(fact => fact.text),
+        encounters: all('encounters').map(encounter => ({ title: encounter.title, prompt: encounter.prompt, foes: (encounter.enemies ?? []).map(enemy => enemy.name) })),
+        bestiary: all('bestiary').map(entry => ({ look: entry.look, weak: entry.weak, resist: entry.resist })),
+        puzzles: all('puzzles').map(leadWords),
         ...(own ? {} : { ally: { name: sealed.allies[0].name, about: sealed.allies[0].about } }),
     };
     return Object.fromEntries(Object.entries(value).map(([part, words]) => [part, { value: words, status: 'drafted', by, at }]));

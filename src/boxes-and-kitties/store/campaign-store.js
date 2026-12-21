@@ -19,6 +19,12 @@ export function frozenHash(frozen) {
     return sha256Hex(canonicalJson(frozen ?? {}));
 }
 
+function withoutHash(value) {
+    const copy = clone(value);
+    delete copy.hash;
+    return copy;
+}
+
 export function campaignJsonPath(dir) {
     return campaignFile(dir, 'campaign.json');
 }
@@ -94,7 +100,7 @@ export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
  * staging folder, then renamed into place in one step. A crash part-way
  * leaves only the staging folder, which recovery deletes.
  */
-export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir, builtFrom = null } = {}) {
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir, builtFrom = null, worldInput = null } = {}) {
     assertCampaignId(id);
     if (!initialState || typeof initialState !== 'object') {
         throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
@@ -125,6 +131,9 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
         art: null,
         // The campaign build it started from (plan 3.4); the Campaign Register row is unchanged.
         ...(builtFrom ? { builtFrom: { buildId: builtFrom.buildId, version: builtFrom.version } } : {}),
+        // The worldgen input the world was laid out over, so 'Keep as a build' compiles it back to the same world.
+        // Outside the frozen terms: it changes no rule, and the Campaign Register row is unchanged.
+        ...(worldInput?.seed ? { worldInput: withoutHash(worldInput) } : {}),
     };
     writeJsonAtomic(campaignJsonPath(staging), campaign);
     writeJsonAtomic(campaignFile(staging, 'world.json'), { ...clone(world), schema: WORLD_SCHEMA });

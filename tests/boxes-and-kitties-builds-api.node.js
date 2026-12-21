@@ -90,6 +90,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'POST /:id/run',
         'POST /:id/versions',
         'POST /:id/versions/:n/restore',
+        'POST /from-campaign/:campaignId',
         'POST /from-draft/:draftId',
         'POST /import',
         'PUT /:id',
@@ -191,16 +192,21 @@ test('bodies are closed and checked', async t => {
     expectError(await call(server.url, 'GET', '/builds?all=1'), 400, 'unknown_field');
 });
 
-test('a build from a scenario starts with its premise', async t => {
+test('a build from a scenario starts with its premise, and a bundled one with its whole world, sealed', async t => {
     const server = await startServer(t);
+    // 'Build out' of a bundled adventure copies its whole world (milestone M10) and keeps it sealed until asked.
     const made = await call(server.url, 'POST', '/builds', { scenarioId: 'crown-of-thistles' });
     assert.equal(made.status, 201, JSON.stringify(made.data));
     const build = made.data.build;
-    assert.deepEqual(build.origin, { kind: 'scenario', scenarioId: 'crown-of-thistles' });
+    assert.deepEqual(build.origin, { kind: 'scenario' });
+    assert.equal(build.sealed, true);
     assert.equal(build.parts.premise.status, 'drafted');
     assert.equal(build.parts.premise.value.genre, 'high-fantasy');
-    assert.ok(build.parts.premise.value.objective);
-    assert.equal(build.parts.core.status, 'empty', 'only the premise comes from the scenario');
+    assert.equal(build.parts.core.status, 'drafted', 'the world comes with the scenario');
+    const open = (await call(server.url, 'POST', '/builds', { scenarioId: 'crown-of-thistles', sealed: false })).data.build;
+    assert.equal(open.origin.scenarioId, 'crown-of-thistles');
+    assert.ok(open.parts.premise.value.objective);
+    assert.ok(open.parts.core.value.digest);
     expectError(await call(server.url, 'POST', '/builds', { scenarioId: 'no-such-tale' }), 404, 'unknown_scenario');
     const surprise = await call(server.url, 'POST', '/builds', { origin: 'surprise', brief: { text: 'Genshin, but cosier.' }, setup: { lore: { books: ['Teyvat'] } } });
     assert.equal(surprise.status, 201);

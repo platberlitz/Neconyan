@@ -251,6 +251,16 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         void buildWork(() => onBuild({}), 'The Campaign Builder could not open. Try again.');
     }
 
+    function toggleOut(id) {
+        confirming = confirming === `out:${id}` ? '' : `out:${id}`;
+        render();
+    }
+
+    function buildOut(scenarioId, sealed) {
+        confirming = '';
+        void buildWork(() => onBuild({ scenarioId, sealed }), 'The Campaign Builder could not open. Try again.');
+    }
+
     function removeBuild(entry) {
         const key = `build:${entry.id}`;
         if (confirming !== key) {
@@ -392,7 +402,9 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     iconName: 'fa-layer-group',
                     className: 'bk-scn-action',
                     'data-bk-scn-build': entry.id,
-                    onclick: () => void buildWork(() => onBuild({ scenarioId: entry.id }), 'The Campaign Builder could not open. Try again.'),
+                    'aria-expanded': entry.prebuilt ? String(confirming === `out:${entry.id}`) : null,
+                    // A copy of a bundled adventure keeps its secrets unless the player asks to see them.
+                    onclick: () => (entry.prebuilt ? toggleOut(entry.id) : buildOut(entry.id)),
                 }) : null,
                 h('a', {
                     class: 'bk-button bk-button-quiet bk-scn-action',
@@ -413,6 +425,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const alliesText = Array.isArray(entry.startingAllies) && entry.startingAllies.length > 0
             ? `Starts with: ${entry.startingAllies.map(a => a.name).join(', ')}`
             : '';
+        if (confirming === `out:${entry.id}`) {
+            actions.push(button('Show me the secrets of this adventure', { iconName: 'fa-eye', className: 'bk-scn-action', 'data-bk-scn-reveal': entry.id, onclick: () => buildOut(entry.id, false) }));
+            actions.push(button('Keep the secrets sealed', { iconName: 'fa-lock', className: 'bk-scn-action', 'data-bk-scn-seal': entry.id, onclick: () => buildOut(entry.id, true) }));
+        }
         return h('div', { class: 'bk-scn-card', dataset: { scenarioId: entry.id, bkSource: entry.source || 'bundled' } }, [
             h('button', {
                 type: 'button',

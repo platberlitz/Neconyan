@@ -93,7 +93,7 @@ import {
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
-import { keepSurprise } from './builder/commands.js';
+import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -209,7 +209,7 @@ import {
     loadFromOneTimeSave,
     resolveFamilyId,
 } from './store/continuations.js';
-import { restartArchivedCampaign as restartFromArchive } from './store/restart.js';
+import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
 } from './cast-library.js';
@@ -369,6 +369,7 @@ import {
     MAX_USER_SCENARIOS,
     bundledEntry,
     bundledScenarios,
+    bundledWorldInput,
     exportScenario as exportedScenario,
     fitIntensity,
     sanitiseScenario,
@@ -3861,6 +3862,13 @@ async function keepSurpriseBuild(accountRoot, draftId) {
     return keepSurprise(root, { draft, world: draftWorld(root, draft), input: draftWorldInput(draft) });
 }
 
+// 'Keep as a build' (builder/commands.js): the campaign's beginning, read under its lock and never written.
+async function keepCampaignBuild(accountRoot, campaignId) {
+    const root = await ready(accountRoot);
+    assertCampaignId(campaignId);
+    return keepCampaign(root, await withCampaignLocks(root, [campaignId], () => readBeginning(root, campaignId)));
+}
+
 /** Campaign build jobs (builder/jobs.js): estimate, start or join, follow, stop; and keeping a start as a build. */
 export const builds = Object.freeze({
     estimate: buildJobs.estimate,
@@ -3868,6 +3876,7 @@ export const builds = Object.freeze({
     view: buildJobs.view,
     stop: async (accountRoot, id, reason) => buildJobs.stop(await ready(accountRoot), id, reason),
     keepSurprise: keepSurpriseBuild,
+    keepCampaign: keepCampaignBuild,
 });
 
 configureGenerationJobs({
@@ -4642,6 +4651,7 @@ export async function beginCampaign(accountRoot, body) {
     try {
         const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), {
             powersDraftId,
+            worldInput: prebuiltInput(root, body.scenarioId),
             assertSetup: claim ? () => assertBeginClaim(root, claim, powersDraftId, { scenarioId: body.scenarioId, powersRevision: body.powersRevision }) : null,
         });
         if (claim) await consumeBeginClaim(root, claim);
@@ -4696,7 +4706,7 @@ function consumeBeginClaim(root, claim) {
     });
 }
 
-async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null } = {}) {
+async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null, worldInput = null } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -4867,6 +4877,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             builtFrom: build ? { buildId: build.id, version: build.version } : null,
+            worldInput,
             persona: snapshot?.persona ?? null,
             cast: frozenCast.manifest,
             assets: [...(snapshot?.assets ?? []), ...(frozenCast.assets ?? [])],
@@ -4931,6 +4942,14 @@ function scenarioEntry(root, scenarioId) {
     const base = own.prebuiltWorld ? bundledEntry(own.prebuiltWorld) : null;
     const world = base && worldShape(base.scenario) === worldShape(own) ? base.world : null;
     return { scenario: own, world };
+}
+
+// The input a bundled world was laid out over, for a bundled scenario or a copy that still uses its world.
+function prebuiltInput(root, scenarioId) {
+    const entry = scenarioEntry(root, scenarioId);
+    if (!entry?.world) return null;
+    const bundled = bundledEntry(scenarioId) ?? bundledEntry(entry.scenario.prebuiltWorld);
+    return bundled ? bundledWorldInput(bundled.scenario) : null;
 }
 
 function checkGenres(genreId, secondaryId) {
@@ -5497,6 +5516,7 @@ export async function beginDraft(accountRoot, id, body) {
         const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
             powersDraftId,
             build: draft.build ?? null,
+            worldInput: draft.prebuilt ? prebuiltInput(root, draft.scenarioId) : draftWorldInput(draft),
             assertSetup: () => assertBeginClaim(root, claim, powersDraftId, {
                 scenarioId: powersDraftId !== id ? draft.scenarioId : null,
                 powersRevision: body.powersRevision,

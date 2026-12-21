@@ -152,6 +152,28 @@ function saveOf(root, familyId) {
     };
 }
 
+/**
+ * A campaign's beginning, only read (for 'Keep as a build', plan 2.7): its
+ * campaign record, its world and its opening scene, never its progress or its
+ * save. An ended campaign is read from its sealed archive, back to its
+ * family's true beginning; a running one from its own folder. Nothing is
+ * written, the Campaign Register included.
+ * @returns {{campaign: object, world: object, opening: string|null, ended: boolean}}
+ */
+export function readBeginning(root, campaignId) {
+    assertCampaignId(campaignId);
+    if (exists(archiveDir(root, campaignId))) {
+        const found = beginningOf(root, resolveFamilyId(root, campaignId));
+        if (!found) throw new StoreError(409, 'beginning_unavailable', 'The opening of this adventure is no longer on this device, so it cannot be kept as a build.');
+        return { campaign: found.campaign, world: found.world, opening: found.state?.opening?.text ?? null, ended: true };
+    }
+    const dir = campaignDir(root, campaignId);
+    if (!exists(dir)) throw new StoreError(404, 'unknown_campaign', 'No campaign has that id.');
+    const bundle = readBundle(dir);
+    const { events } = readLog(eventsPath(dir), campaignId);
+    return { campaign: bundle.campaign, world: bundle.world, opening: openingStateOf(events)?.opening?.text ?? null, ended: false };
+}
+
 function readReceipt(root, requestId) {
     const receipt = readJson(restartReceiptPath(root, requestId), RESTART_SCHEMA, { optional: true });
     if (receipt?.requestId !== requestId || !isCampaignId(receipt.id)) return null;

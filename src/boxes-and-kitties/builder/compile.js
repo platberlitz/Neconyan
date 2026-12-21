@@ -161,7 +161,7 @@ export function compileBuild(build) {
     }
     const input = compileInput(build, scenario);
     const words = compileWords(build);
-    const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout) });
+    const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout), stockFoes: build.origin?.layout?.foes === 'stock' });
     const errors = [...new Set(built.errors)].map(code => ({ part: partForError(code), code }));
     return {
         ...base,

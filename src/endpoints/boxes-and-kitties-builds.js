@@ -78,7 +78,7 @@ export const SCHEMAS = Object.freeze({
         setup: { check: isPlainObject, code: 'bad_setup' },
         origin: { check: value => value === 'mine' || value === 'surprise', code: 'bad_origin' },
         scenarioId: { check: value => typeof value === 'string' && (ID_PATTERN.test(value) || BUNDLED_ID_PATTERN.test(value)), code: 'bad_scenario' },
-        // 'Keep the secrets sealed' from Surprise Me.
+        // 'Keep the secrets sealed' from Surprise Me, or for 'Build out' of a scenario that comes with its world.
         sealed: { check: value => typeof value === 'boolean', code: 'bad_sealed' },
     }),
     put: closed({
@@ -166,6 +166,11 @@ router.param('id', (request, response, next, id) => {
     sendError(response, new RequestError(400, 'bad_id', 'That build id is not valid.'));
 });
 
+router.param('campaignId', (request, response, next, campaignId) => {
+    if (typeof campaignId === 'string' && ID_PATTERN.test(campaignId)) return next();
+    sendError(response, new RequestError(400, 'bad_id', 'That campaign id is not valid.'));
+});
+
 router.param('draftId', (request, response, next, draftId) => {
     if (typeof draftId === 'string' && ID_PATTERN.test(draftId)) return next();
     sendError(response, new RequestError(400, 'bad_id', 'That setup id is not valid.'));
@@ -190,8 +195,8 @@ router.post('/', route(async (request, response) => {
     if (body.scenarioId !== undefined && body.origin !== undefined) {
         throw new RequestError(400, 'bad_request', 'A build from a scenario starts from that scenario alone.');
     }
-    if (body.sealed !== undefined && body.origin !== 'surprise') {
-        throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me starts sealed.');
+    if (body.sealed !== undefined && body.origin !== 'surprise' && body.scenarioId === undefined) {
+        throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me or from a scenario can start sealed.');
     }
     sendResult(response, await builds.createBuild(await featureRoot(request), body));
 }));
@@ -200,6 +205,12 @@ router.post('/', route(async (request, response) => {
 router.post('/from-draft/:draftId', route(async (request, response) => {
     SCHEMAS.empty(request.body ?? {});
     sendResult(response, await bk.builds.keepSurprise(accountRoot(request), request.params.draftId));
+}));
+
+// 'Keep as a build' (plan 2.7): a campaign's beginning, open once it has ended and sealed while it runs.
+router.post('/from-campaign/:campaignId', route(async (request, response) => {
+    SCHEMAS.empty(request.body ?? {});
+    sendResult(response, await bk.builds.keepCampaign(accountRoot(request), request.params.campaignId));
 }));
 
 router.post('/import', route(async (request, response) => {
@@ -312,6 +323,7 @@ router.get('/:id/job', route(async (request, response) => {
 export const BUILD_ROUTE_TABLE = Object.freeze([
     'GET /',
     'POST /',
+    'POST /from-campaign/:campaignId',
     'POST /from-draft/:draftId',
     'POST /import',
     'GET /:id',
