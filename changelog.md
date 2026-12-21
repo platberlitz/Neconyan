@@ -145,6 +145,7 @@
 - In **Persona → More → Settings**, you can now reopen each chat with the persona you last sent a message as, without locking it to the chat.
 - I slimmed down the buttons on **Compact Home** for desktop, added clearer arrows to **Fine-tuning** and **Switching Presets**, fixed the **New snippet** accent and brought back the reasoning picker beside your persona for **OpenAI (Responses)**.
 - Choose **One prompt** for **After-reply agents** or **Companion agents** to send compatible tasks in one request and still see each agent in the progress toast.
+- **Quick Image Gen** now accepts proxy URLs ending in `/v1` for **Nanobanana** without adding a second version to the URL and getting a 404.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -316,6 +317,7 @@
 - PR #1286 (2026-12-21) `feat(conversation): stagger incoming reply bubbles`
 - PR #1287 (2026-12-21) `feat(agents): add one prompt for Companions and after-reply agents`
 - PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
+- PR #1289 (2026-12-21) `fix(qig): replace the proxy v1 suffix for Nanobanana requests`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
