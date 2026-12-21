@@ -160,8 +160,8 @@ export async function call(server, method, pathname, body, headers = {}) {
 }
 
 /** A build for a style pack, with the fixture's seed so the fixture words fit its skeleton. */
-export async function makeBuild(server, { withCard = false, parts = {} } = {}) {
-    const setup = {};
+export async function makeBuild(server, { withCard = false, parts = {}, setup: extra = {}, sealed = false } = {}) {
+    const setup = { ...extra };
     if (withCard) {
         const selection = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
         setup.castSelection = { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash };
@@ -171,6 +171,7 @@ export async function makeBuild(server, { withCard = false, parts = {} } = {}) {
         brief: { text: 'A thorny court intrigue in a hedge kingdom.', genres: ['high-fantasy'], mode: 'auto' },
         setup,
         parts,
+        sealed,
     }, { seed: SEED });
 }
 

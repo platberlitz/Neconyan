@@ -69,12 +69,15 @@ export const LAYER_TABLE = Object.freeze({
     // 'build-prose' is for parts the player reads in play as prose (the endings' epilogues).
     build: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null, guests: true },
     'build-prose': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: true, bans: true, spoken: false, story: null, guests: true },
+    // The Game Master's wording of a question round (plan 3.13): the questions, the names
+    // and the Voice Sheet travel in the task as data; never a card, the persona or the lore.
+    'build-ask': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
 });
 
 const LANGUAGE_DIRECTIVE_MODULES = new Set([
     'narration', 'opening', 'epilogue', 'battle-narration',
     'choices', 'summary', 'worldgen', 'gm-voice', 'surprise',
-    'pc-card', 'pc-suggest', 'setup-field', 'power-draft', 'build', 'build-prose',
+    'pc-card', 'pc-suggest', 'setup-field', 'power-draft', 'build', 'build-prose', 'build-ask',
 ]);
 
 export const GENRE_TONES = Object.freeze({

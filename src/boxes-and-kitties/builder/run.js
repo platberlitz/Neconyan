@@ -12,6 +12,7 @@ import { setGenerationOutcome } from '../generation-jobs.js';
 import { loadLorebookEntries } from '../lore.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
+import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
@@ -21,6 +22,7 @@ import { fallbackReason, runBkModelStep } from '../run-step.js';
 import * as store from '../store/builds.js';
 import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
+import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
 import {
     BUILD_COUNTS,
@@ -73,17 +75,20 @@ function ownWorld(build, knownGenres) {
 /**
  * What a job would do, before it runs: the parts, the groups they run in,
  * how many requests that is and how many of them think, and the job's
- * deadline and stall timer (plan 3.9). Pure.
+ * deadline and stall timer (plan 3.9). A question round asked by a Game
+ * Master counts the Game Master's wording as one more request; a writing job
+ * that may raise questions keeps room in its deadline for that wording. Pure.
  * @param {object} build
  * @param {{action: 'questions'|'write', parts?: string[]|null, thinking?: boolean, knownGenres?: string[]}} options
  */
 export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [] }) {
     if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
+    const voice = Boolean(build.setup?.gm);
     let groups;
     let writing = [];
     if (action === 'questions') {
         if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', TOO_MANY_ROUNDS_MESSAGE);
-        groups = [['build-questions']];
+        groups = [['build-questions'], ...(voice ? [['build-ask']] : [])];
     } else {
         const asked = parts ?? PART_IDS;
         const applicable = PART_IDS.filter(part => asked.includes(part) && !(part === 'ally' && ownWorld(build, knownGenres)));
@@ -95,13 +100,16 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     }
     const modules = groups.flat();
     const settings = { thinking: thinking === true };
+    // Questions raised while writing are worded together at the end of the job.
+    const timed = voice && action === 'write' ? [...groups, ['build-ask']] : groups;
     return {
         action,
         parts: writing,
         groups,
+        voice,
         requests: modules.length,
         thinking: modules.filter(moduleId => stepTiming(moduleId, settings).think).length,
-        operationDeadlineMs: jobDeadlineMs(groups, settings),
+        operationDeadlineMs: jobDeadlineMs(timed, settings),
         stallTimeoutMs: jobStallTimeoutMs(groups, settings),
     };
 }
@@ -287,13 +295,13 @@ export async function executeBuildJob(job, deps) {
     report.notes.push(...material.notes);
     stopIfAbandoned();
 
-    const runStep = async (moduleId, part, module, makeCtx, signal) => {
+    const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true } = {}) => {
         const timing = stepTiming(moduleId, { thinking });
         const { think, values } = stepRouting(snapshot, moduleId, part);
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
         const resolved = await deps.contextFor({ moduleId, part, think, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal });
         const limits = resolved.jobContext?.limits ?? null;
-        const { lore, dropped } = loreForBand(material.lore, limits);
+        const { lore, dropped } = withLore ? loreForBand(material.lore, limits) : { lore: [], dropped: 0 };
         if (dropped) report.notes.push(`lore_trimmed:${part ?? moduleId}:${dropped}`);
         if (think) progress.thinking = true;
         touch();
@@ -307,6 +315,108 @@ export async function executeBuildJob(job, deps) {
         });
         touch();
         return { result, think, resolved };
+    };
+
+    /** What a part's own step reads. */
+    const partCtx = (build, skeleton, data, limits) => {
+        const genres = allowedGenres(build.brief, deps.knownGenres ?? []);
+        return {
+            build,
+            skeleton,
+            material: data,
+            cards: data.cards,
+            people: build.parts.cast.value.map(person => person.name).filter(Boolean),
+            allyAllowed: skeleton ? skeleton.ally : true,
+            genres,
+            secondaryGenres: genres.includes(OPEN_TABLE_GENRE) ? [] : (deps.knownGenres ?? []).filter(genre => genre !== OPEN_TABLE_GENRE),
+            allowNames: [...data.cards.map(card => card.name), data.persona?.name].filter(Boolean),
+            prose: deps.prose ?? null,
+            limits,
+        };
+    };
+
+    /**
+     * The Game Master's wording of a round that is already saved in plain
+     * words (plan 3.13). Nothing waits on it: the plain round is on disk first,
+     * a failed or skipped wording leaves it plain with the real reason, and
+     * the job never fails because of it.
+     */
+    const voiceRound = async roundId => {
+        if (!roundId) return;
+        const build = store.requireBuild(root, id).build;
+        const round = build.interview.rounds.find(item => item.id === roundId);
+        if (!round) return;
+        const asker = resolveAsker(root, build);
+        if (!asker) {
+            report.voice = { round: roundId, state: 'no_gm' };
+            return;
+        }
+        if (asker.unavailable) {
+            report.voice = { round: roundId, state: 'no_gm', reason: asker.unavailable };
+            return;
+        }
+        if (asker.adapting) report.notes.push('gm_voice_adapting');
+        const names = knownNames(build, material);
+        const used = [...new Set(Object.values(namesIn(round.questions, names)).flat())];
+        const questions = round.questions.map(question => ({ id: question.id, plain: question.plain }));
+        progress.total += 1;
+        progress.running = ['ask'];
+        touch();
+        let wording;
+        let failure = null;
+        try {
+            const { result, resolved } = await runStep('build-ask', null, buildAskModule, (data, limits) => ({
+                gm: asker.gm,
+                questions,
+                names: used,
+                answers: data.answers,
+                prose: deps.prose ?? null,
+                limits,
+            }), job.signal, { withLore: false });
+            if (result.source === 'fallback' || !result.value) {
+                failure = stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail });
+            } else {
+                wording = checkVoicedRound(asker.gm, questions, result.value, { names, prose: deps.prose ?? null });
+                if (questions.every(question => wording.voiced[question.id] === null)) failure = { reason: 'checks_failed', detail: wording.fallbacks.map(item => `${item.id}:${item.reason}`).join(', ') };
+            }
+        } catch (error) {
+            if (job.abandoned || job.signal?.aborted) throw error;
+            failure = { reason: 'model_error', detail: String(error?.message ?? '').slice(0, 300) };
+        }
+        stopIfAbandoned();
+        progress.running = [];
+        progress.done += 1;
+        const voiceFailed = failure?.reason ?? null;
+        const saved = await checkpoint(root, id, current => withRoundWording(current, roundId, {
+            askedBy: asker.askedBy,
+            greeting: failure ? '' : wording.greeting,
+            voiced: failure ? {} : wording.voiced,
+            voiceFailed,
+        }), now());
+        if (saved) report.revision = saved.revision;
+        report.voice = {
+            round: roundId,
+            state: failure ? 'plain' : 'voiced',
+            gmId: asker.askedBy.gmId,
+            ...(failure ? failure : {}),
+            ...(!failure && wording.fallbacks.length ? { fallbacks: wording.fallbacks } : {}),
+        };
+    };
+
+    /** Questions and checks a writing step raised: one round, worded at the end. */
+    const addRaised = async (raised, step) => {
+        if (!raised.questions.length && !raised.characterChecks.length) return;
+        let added = null;
+        const saved = await checkpoint(root, id, current => {
+            added = withInterview(current, { step, ...raised });
+            return added.round || added.checks ? added.build : null;
+        }, now());
+        report.round = added?.round?.id ?? null;
+        report.questions = added?.round?.questions.length ?? 0;
+        report.checks = added?.checks ?? 0;
+        if (added?.dropped) report.notes.push(`questions_dropped:${added.dropped}`);
+        if (saved) report.revision = saved.revision;
+        if (report.round) await voiceRound(report.round);
     };
 
     if (job.action === 'questions') {
@@ -335,6 +445,7 @@ export async function executeBuildJob(job, deps) {
             report.questions = added?.round?.questions.length ?? 0;
             report.checks = added?.checks ?? 0;
             if (saved) report.revision = saved.revision;
+            await voiceRound(report.round);
         }
         return finish(job, report);
     }
@@ -395,20 +506,7 @@ export async function executeBuildJob(job, deps) {
                     progress.parts[part] = 'running';
                     progress.running = [...progress.running, part];
                     const module = buildPartModule(part);
-                    const genres = allowedGenres(build.brief, deps.knownGenres ?? []);
-                    const out = await runStep(moduleId, part, module, (data, limits) => ({
-                        build,
-                        skeleton,
-                        material: data,
-                        cards: data.cards,
-                        people: build.parts.cast.value.map(person => person.name).filter(Boolean),
-                        allyAllowed: skeleton ? skeleton.ally : true,
-                        genres,
-                        secondaryGenres: genres.includes(OPEN_TABLE_GENRE) ? [] : (deps.knownGenres ?? []).filter(genre => genre !== OPEN_TABLE_GENRE),
-                        allowNames: [...data.cards.map(card => card.name), data.persona?.name].filter(Boolean),
-                        prose: deps.prose ?? null,
-                        limits,
-                    }), stepCtx.signal);
+                    const out = await runStep(moduleId, part, module, (data, limits) => partCtx(build, skeleton, data, limits), stepCtx.signal);
                     progress.running = progress.running.filter(item => item !== part);
                     return out;
                 },
@@ -482,18 +580,7 @@ export async function executeBuildJob(job, deps) {
         }
     }
     stopIfAbandoned();
-    if (raised.questions.length || raised.characterChecks.length) {
-        let added = null;
-        const saved = await checkpoint(root, id, current => {
-            added = withInterview(current, { step: 'write', ...raised });
-            return added.round || added.checks ? added.build : null;
-        }, now());
-        report.round = added?.round?.id ?? null;
-        report.questions = added?.round?.questions.length ?? 0;
-        report.checks = added?.checks ?? 0;
-        if (added?.dropped) report.notes.push(`questions_dropped:${added.dropped}`);
-        if (saved) report.revision = saved.revision;
-    }
+    await addRaised(raised, 'write');
     return finish(job, report);
 }
 

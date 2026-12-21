@@ -212,7 +212,7 @@ test('questions arrive in plain words with chips; character checks quote the car
     assert.equal(done.result.checks, 1);
     const after = await readBuild(server, build.id);
     const round = after.interview.rounds[0];
-    assert.equal(round.askedBy, null, 'no Game Master wording in this milestone: the round is plain');
+    assert.equal(round.askedBy, null, 'no Game Master is picked: the round is plain');
     assert.equal(round.step, 'questions');
     assert.deepEqual(round.questions.map(question => [question.plain, question.voiced, question.suggestions, question.answer, question.skipped]), [
         ['How dark should it get?', null, ['Light', 'Grim'], '', false],
