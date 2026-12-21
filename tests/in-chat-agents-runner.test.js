@@ -2505,6 +2505,21 @@ describe('in-chat agent post-processing runner', () => {
             expect(runtime.getCompanionResults(chat[0]).B.error).toContain('cycle');
         });
 
+        test('one prompt groups unlinked Companions and keeps their changing notes after the task list', async () => {
+            globalSettings.companionExecutionMode = 'single';
+            const agents = ['A', 'B'].map(id => createCompanionAgent({ id, prompt: `Task ${id}`, companion: { includeHistory: id === 'A', historyDepth: 1 } }));
+            const runtime = await setup(agents);
+            for (const agent of agents) runtime.setCompanionResult(chat[0], agent, { status: 'done', content: `Private history ${agent.id}` });
+            chat.push({ name: 'Assistant', mes: 'New reply', is_user: false, extra: {} });
+            generateQuietPrompt.mockResolvedValue('<<<companion:A>>>New A<<<end:A>>>\n<<<companion:B>>>New B<<<end:B>>>');
+            await runtime.runCompanionsOnMessage(1);
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+            const prompt = generateQuietPrompt.mock.calls[0][0].quietPrompt;
+            expect(prompt).toMatch(/Task A[\s\S]+Task B[\s\S]+New reply[\s\S]+Private history A/);
+            expect(prompt).not.toContain('Private history B');
+            expect(agents.map(agent => runtime.getCompanionResults(chat[1])[agent.id].content)).toEqual(['New A', 'New B']);
+        });
+
         test('each batched task receives its own previous notes', async () => {
             const agents = ['A', 'B'].map((id, index, ids) => createCompanionAgent({
                 id, companion: { batch: true, batchAgentIds: [ids[1 - index]], includeHistory: true, historyDepth: 1 },
@@ -13061,6 +13076,66 @@ describe('in-chat agent post-processing runner', () => {
             clearAllAgentProgressToasts();
         });
 
+        test('one prompt lists all running Agents, combines rewrites once and keeps additions separate', async () => {
+            notifyAll('single');
+            for (let index = 0; index < 5; index++) {
+                const agent = structuredClone(enabledAgents[0]);
+                enabledAgents.push({ ...agent, id: `menu-${index}`, name: `Menu ${index}`, prompt: `Add ${index}`,
+                    injection: { order: 300 + index }, postProcess: { ...agent.postProcess, promptTransformMode: 'append' } });
+            }
+            let release;
+            generateQuietPrompt.mockImplementation(() => new Promise(resolve => { release = resolve; }));
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            const pending = eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+            await waitFor(() => Boolean(release));
+            const during = await progressState();
+            const parts = enabledAgents.slice(2).map((agent, i) => `<<<append-${i + 3}>>>${agent.name}<<<end:append-${i + 3}>>>`);
+            release(['<<<reply>>>Edited reply<<<end:reply>>>', ...parts].join('\n'));
+            await pending;
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+            const prompt = generateQuietPrompt.mock.calls[0][0].quietPrompt;
+            expect(prompt).toMatch(/Rewrite as A[\s\S]+Rewrite as B[\s\S]+Add 4[\s\S]+Main reply/);
+            expect(prompt.split('Main reply')).toHaveLength(2);
+            expect(during.agents.map(chip => [chip.name, chip.status])).toEqual(enabledAgents.map(agent => [agent.name, 'running']));
+            expect(await progressState()).toMatchObject({ phase: 'done', settled: 7 });
+            expect(chat[0].mes).toBe(['Edited reply', ...enabledAgents.slice(2).map(agent => agent.name)].join('\n\n'));
+            await eventSource.emit(eventTypes.GENERATION_STOPPED);
+        });
+
+        test('one prompt respects a different connection between two compatible additions and keeps their order', async () => {
+            notifyAll('single');
+            for (const agent of enabledAgents) agent.postProcess.promptTransformMode = 'append';
+            enabledAgents.splice(1, 0, { ...structuredClone(enabledAgents[0]), id: 'aside', name: 'Aside', prompt: 'Write an aside',
+                connectionProfile: 'aside-profile', injection: { order: 105 } });
+            connectionManagerRequestService = { sendRequest: jest.fn().mockResolvedValue({ content: 'Middle' }) };
+            generateQuietPrompt.mockResolvedValue('<<<append-1>>>First<<<end:append-1>>>\n<<<append-2>>>Last<<<end:append-2>>>');
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+            expect(generateQuietPrompt.mock.calls[0][0].quietPrompt).not.toContain('Write an aside');
+            expect(connectionManagerRequestService.sendRequest).toHaveBeenCalledTimes(1);
+            expect(chat[0].mes).toBe('Main reply\n\nFirst\n\nMiddle\n\nLast');
+            expect(await progressState()).toMatchObject({ phase: 'done', settled: 3 });
+            await eventSource.emit(eventTypes.GENERATION_STOPPED);
+        });
+
+        test('one prompt keeps the original when an addition is missing', async () => {
+            notifyAll('single');
+            enabledAgents[1].postProcess.promptTransformMode = 'append';
+            generateQuietPrompt.mockResolvedValue('<<<reply>>>Partial edit<<<end:reply>>>');
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+            expect(chat[0].mes).toBe('Main reply');
+            expect(await progressState()).toMatchObject({ phase: 'failed', settled: 2 });
+        });
+
         test('parallel rewrites tick off each Agent, show Combining while merging and end Done', async () => {
             notifyAll('parallel');
             const { getAgentProgressToast } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
@@ -13190,6 +13265,40 @@ describe('in-chat agent post-processing runner', () => {
 
         afterEach(async () => {
             (await progressToasts()).clearAllAgentProgressToasts();
+        });
+
+        test('one prompt shows concurrent Companion and post groups until their own requests finish', async () => {
+            globalSettings.companionConcurrentWithPostGen = true;
+            globalSettings.promptTransformShowNotifications = true;
+            globalSettings.companionExecutionMode = 'single';
+            globalSettings.appendAgentsExecutionMode = 'single';
+            useManualTransformAgents();
+            for (const agent of enabledAgents) Object.assign(agent.postProcess, { enabled: true, promptTransformShowNotifications: true });
+            enabledAgents.push(...['Scout', 'Scribe'].map(id => ({ ...createCompanionAgent({ id, name: id }), connectionProfile: 'notes' })));
+            let finishNotes, finishPost;
+            connectionManagerRequestService = { sendRequest: jest.fn(() => new Promise(resolve => { finishNotes = resolve; })) };
+            generateQuietPrompt.mockImplementation(() => new Promise(resolve => { finishPost = resolve; }));
+            chat.push({ mes: 'Original reply', name: 'Assistant', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.registerCompanionRuntime(await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js'));
+            runner.initAgentRunner();
+            const { getAgentProgressToast } = await progressToasts();
+            const pending = eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+            await waitFor(() => Boolean(finishNotes && finishPost));
+            const notes = getAgentProgressToast('companion:0');
+            const post = getAgentProgressToast('post-gen:0');
+            expect(notes.getState().agents.map(chip => [chip.name, chip.status])).toEqual([['Scout', 'running'], ['Scribe', 'running']]);
+            expect(post.getState()).toMatchObject({ phase: 'running', total: 2 });
+            finishPost('<<<reply>>>Edited reply<<<end:reply>>>');
+            await waitFor(() => post.getState().phase === 'done');
+            expect(notes.getState().phase).toBe('running');
+            finishNotes({ content: '<<<companion:Scout>>>A<<<end:Scout>>>\n<<<companion:Scribe>>>B<<<end:Scribe>>>' });
+            await pending;
+            await waitFor(() => notes.getState().phase === 'done');
+            expect(notes.getState().settled).toBe(2);
+            expect(connectionManagerRequestService.sendRequest).toHaveBeenCalledTimes(1);
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+            await eventSource.emit(eventTypes.GENERATION_STOPPED);
         });
 
         test('concurrent Post-Gen and Companion runs keep separate toasts that each finish on their own', async () => {

@@ -1,4 +1,5 @@
 import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
+import { companionBatchContent } from '../../public/scripts/extensions/in-chat-agents/single-prompt.js';
 import { getStringHash } from '../../public/scripts/macro-primitives.js';
 import { getActiveCompanionResults, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, isEmptyOutputSentinel, isPlotCompassAgent, MEMORY_SHARD_TEMPLATE_ID, TRACKER_EMPTY_OUTPUT_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { TRACKER_REPAIR_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
@@ -156,14 +157,15 @@ export function singleCompanionPrompt(options, agent, linked = []) {
 }
 
 export function batchCompanionPrompt(options, agents, linked = []) {
+    const single = options.snapshot.agents.companionMode === 'single';
     const context = companionContextSections(options, agents[0], { previous: false, linked });
     const tasks = agents.map(agent => {
         const notes = agent.companion.includeHistory ? previousCompanionNotes(options, agent).map(formatPreviousNote).join('\n\n') : '';
-        return { agentId: agent.id, content: [`<<<companion:${agent.id}>>>`, `Agent: ${agent.name || agent.id}`, COMPANION_GUARD_INSTRUCTION,
-            'Instruction:', expandedCompanionPrompt(options, agent), ...(notes ? [`[Your previous notes]\n${notes}`] : []),
+        return { agentId: agent.id, notes: single ? notes : '', content: [`<<<companion:${agent.id}>>>`, `Agent: ${agent.name || agent.id}`, COMPANION_GUARD_INSTRUCTION,
+            'Instruction:', expandedCompanionPrompt(options, agent), ...(notes && !single ? [`[Your previous notes]\n${notes}`] : []),
             ...(agent.companion.rawPrompt ? [] : ['Output format:', getCompanionFormatInstruction(agent.companion.format)]), COMPANION_FINAL_BOUNDARY, `<<<end:${agent.id}>>>`].join('\n') };
     });
     return { tasks, coverage: context.coverage, messages: [{ role: 'system',
         content: 'Run each companion task independently in its requested format. Put every result inside its matching <<<companion:agentId>>> and <<<end:agentId>>> markers. Text outside markers is ignored.' },
-    { role: 'user', content: `${context.sections || '[Recent conversation]\nConversation context is empty.'}\n\n[Tasks]\n${tasks.map(task => task.content).join('\n\n')}\n\nPlace every result inside its markers now.\n${COMPANION_BATCH_FINAL_BOUNDARY}` }] };
+    { role: 'user', content: companionBatchContent(tasks, context.sections, COMPANION_BATCH_FINAL_BOUNDARY, single) }] };
 }

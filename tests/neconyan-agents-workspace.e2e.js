@@ -491,6 +491,21 @@ for (const width of [1280, 393]) {
 for (const width of [1280, 393]) {
     test.describe(`Agent prefills at ${width}px`, () => {
         test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, isMobile: width === 393, hasTouch: width === 393 });
+        test('One prompt can be selected independently for after-reply and Companion agents', async ({ page }) => {
+            await openAgents(page);
+            await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await page.locator('#ica--execution-group > summary').click();
+            const post = page.locator('#ica--appendAgentsExecutionMode');
+            const companions = page.locator('#ica--companionExecutionMode');
+            const settings = () => page.evaluate(async () => (await import('/scripts/extensions/in-chat-agents/agent-store.js')).getGlobalSettings());
+            await companions.selectOption('sequential');
+            await post.selectOption('single');
+            expect(await settings()).toMatchObject({ appendAgentsExecutionMode: 'single', companionExecutionMode: 'sequential' });
+            await companions.selectOption('single');
+            await post.selectOption('parallel');
+            expect(await settings()).toMatchObject({ appendAgentsExecutionMode: 'parallel', companionExecutionMode: 'single' });
+        });
+
         test('labels, examples and partial prefills stay usable and save independently', async ({ page }, info) => {
             await openAgents(page);
             const skip = page.getByRole('region', { name: 'Neconyan interactive tutorial' }).getByRole('button', { name: 'Skip', exact: true });

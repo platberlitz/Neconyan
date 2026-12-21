@@ -322,7 +322,7 @@ export function hasPendingAgentRecovery() {
 
 /**
  * Returns the global settings.
- * @returns {{ enabled: boolean, pathfinderEnabled: boolean, separateRecentChats: boolean, enabledAgentIdsByChatType: Record<string, string[]>, scopedEnabledAgentIdsInitialized: boolean, connectionProfile: string, companionConnectionProfile: string, connectionFallbacks: string[], companionConnectionFallbacks: string[], promptTransformShowNotifications: boolean, postMainInterceptShowMessageFirst: boolean, promptTransformRefusalGuard: boolean, appendAgentsExecutionMode: 'parallel'|'sequential', helperPrefillMessages: string, hiddenCompanionAgentIds: string[] }}
+ * @returns {{ enabled: boolean, pathfinderEnabled: boolean, separateRecentChats: boolean, enabledAgentIdsByChatType: Record<string, string[]>, scopedEnabledAgentIdsInitialized: boolean, connectionProfile: string, companionConnectionProfile: string, connectionFallbacks: string[], companionConnectionFallbacks: string[], promptTransformShowNotifications: boolean, postMainInterceptShowMessageFirst: boolean, promptTransformRefusalGuard: boolean, appendAgentsExecutionMode: 'parallel'|'sequential'|'single', companionExecutionMode: 'parallel'|'sequential'|'single', helperPrefillMessages: string, hiddenCompanionAgentIds: string[] }}
  */
 export function getGlobalSettings() {
     return globalSettings;

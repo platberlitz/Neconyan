@@ -119,6 +119,7 @@ import {
     writeTrackerMetadataValue,
 } from './tracker-state.js';
 import { buildPromptTransformSynthesisMessages, composePromptTransformDraft, runPromptTransformStages } from './prompt-transform-synthesis.js';
+import { groupByRequest, postPromptBatches } from './single-prompt.js';
 import { isLikelyMainReplyRefusal, isLikelyPromptTransformRefusal } from './prompt-transform-refusal.js';
 import { buildThinkingRecoveryMessages, cleanThinkingRecoveryOutput, formatToolResults, isThinkingRecoveryAgent, isThinkingRecoveryEligible, precedingToolInvocations, thinkingRecoveryInput, THINKING_RECOVERY_RUN_EXTRA_KEY } from './thinking-recovery.js';
 import { isStreamCompleted, setContinuationEmptyMarker } from '../../stream-completion.js';
@@ -4603,6 +4604,14 @@ async function runPromptTransformAgent(agent, message, generationType, messageTe
     }
 }
 
+function expandPostPrompt(agent, message, generationType, text) {
+    return withGroupTargetPrompt(message, chat, () => substituteParams(agent.prompt, {
+        name2Override: String(message?.name ?? '').trim(),
+        original: text,
+        dynamicMacros: buildPromptDynamicMacros(text, message, agent, generationType),
+    }).trim(), readGroupSceneRules(chat_metadata, chat));
+}
+
 async function runPromptTransformAgentRequest(agent, message, generationType, messageTextOverride = null, messageIndex = null, options = {}) {
     // The recovery Agent writes a missing reply through its own path; as a normal rewrite it would edit a reply that already exists.
     if (isThinkingRecoveryAgent(agent)) {
@@ -4648,11 +4657,10 @@ async function runPromptTransformAgentRequest(agent, message, generationType, me
             return result;
         }
 
-        const expandedPrompt = withGroupTargetPrompt(message, chat, () => substituteParams(agent.prompt, {
-            name2Override: String(message?.name ?? '').trim(),
-            original: transformMessageText,
-            dynamicMacros: buildPromptDynamicMacros(transformMessageText, message, agent, generationType),
-        }).trim(), readGroupSceneRules(chat_metadata, chat));
+        const batch = options.batches?.get(agent);
+        const prepared = options.prompts?.get(agent);
+        if (prepared?.error) throw prepared.error;
+        const expandedPrompt = prepared?.prompt ?? expandPostPrompt(agent, message, generationType, transformMessageText);
 
         if (!expandedPrompt) {
             const result = {
@@ -4673,15 +4681,12 @@ async function runPromptTransformAgentRequest(agent, message, generationType, me
             return result;
         }
 
-        const helperRequest = appendConfiguredHelperPrefillMessages(options.promptMessages ?? buildPromptTransformMessages(
-            expandedPrompt,
-            transformMessageText,
-            String(message?.name ?? '').trim(),
-            normalizedGenerationType,
-            promptTransformMode,
-            getPromptTransformRecentChat(agent, message, options.recentChatEndIndex ?? messageIndex),
-            getPromptTransformCharacterContext(agent, message, normalizedGenerationType, promptTransformMode),
-        ));
+        const taskFor = item => ({
+            prompt: options.prompts?.get(item)?.prompt ?? expandedPrompt,
+            recentChat: getPromptTransformRecentChat(item, message, options.recentChatEndIndex ?? messageIndex),
+            characterContext: getPromptTransformCharacterContext(item, message, normalizedGenerationType, getPromptTransformMode(item)),
+        });
+        const assistantName = String(message?.name ?? '').trim();
         const progressToast = options.progressToast ?? null;
         const runningToast = showNotifications && !progressToast
             ? showPromptTransformRunningToast(agent, promptTransformMode, profileId)
@@ -4691,20 +4696,29 @@ async function runPromptTransformAgentRequest(agent, message, generationType, me
         }
 
         try {
-            const maxTokens = normalizePromptTransformMaxTokens(agent.postProcess?.promptTransformMaxTokens);
+            const limit = item => normalizePromptTransformMaxTokens(item.postProcess?.promptTransformMaxTokens);
             const cleanOutput = output => stripEchoedPartialPrefill(unwrapAssistantResponseWrapper(output).trim(),
                 promptTransformMode === 'append' ? '' : protectedPartialPrefill);
-            const response = await requestPromptTransform(
-                agent,
-                helperRequest.promptMessages,
-                maxTokens,
-                { allowAssistantPrefillTail: helperRequest.allowAssistantPrefillTail, runtimeAgents: options.runtimeAgents, diagnosticHandle,
+            const send = async () => {
+                const task = batch || options.promptMessages ? null : taskFor(agent);
+                const messages = options.promptMessages ?? (batch ? batch.messages(taskFor, transformMessageText, assistantName, normalizedGenerationType)
+                    : buildPromptTransformMessages(expandedPrompt, transformMessageText, assistantName, normalizedGenerationType,
+                        promptTransformMode, task.recentChat, task.characterContext));
+                const helperRequest = appendConfiguredHelperPrefillMessages(messages);
+                const maxTokens = batch ? normalizePromptTransformMaxTokens(batch.agents.reduce((sum, item) => sum + limit(item), 0)) : limit(agent);
+                return requestPromptTransform(agent, helperRequest.promptMessages, maxTokens, {
+                    allowAssistantPrefillTail: helperRequest.allowAssistantPrefillTail, diagnosticHandle,
+                    runtimeAgents: batch ? [...(options.runtimeAgents ?? []), ...batch.agents] : options.runtimeAgents,
                     fallbackOnRefusal: true, isEmptyOutput: output => !cleanOutput(output),
-                    acceptOutput: output => !isGuardedRefusal(cleanOutput(output), transformMessageText) && (!options.acceptOutput || options.acceptOutput(output)) },
-            );
+                    acceptOutput: output => batch ? batch.accepts(unwrapAssistantResponseWrapper(output), value => isGuardedRefusal(value, transformMessageText))
+                        : !isGuardedRefusal(cleanOutput(output), transformMessageText) && (!options.acceptOutput || options.acceptOutput(output)),
+                });
+            };
+            const response = batch ? await batch.run(agent, send, 'output', unwrapAssistantResponseWrapper) : await send();
+            if (response.batchError) throw new Error(response.batchError);
             const promptOutputText = cleanOutput(response.output);
 
-            if (!promptOutputText) {
+            if (!promptOutputText && !(batch && response.lengthLimited)) {
                 console.warn(`[InChatAgents] ${describePromptTransformMode(promptTransformMode)} agent "${agent.name}" returned an empty response.`);
                 const result = {
                     agentId: agent.id,
@@ -4842,7 +4856,7 @@ async function runPromptTransformAgentRequest(agent, message, generationType, me
     } catch (error) { diagnosticOutcome = error?.name === 'AbortError' ? 'cancel' : 'error'; throw error; } finally { try { globalThis.NeconyanCrashDiagnostics?.endAgent?.(diagnosticHandle, diagnosticOutcome); } catch { /* Optional diagnostics. */ } }
 }
 
-async function runPromptTransformAppendBatch(agents, message, generationType, messageTextOverride = null, messageIndex = null, { cancelRevision = null, runtimeAgents = [], stopOnBlocked = false, recentChatEndIndex = null, executionMode = getGlobalSettings().appendAgentsExecutionMode, failureNotices = null, progressToast = null } = {}) {
+async function runPromptTransformAppendBatch(agents, message, generationType, messageTextOverride = null, messageIndex = null, { cancelRevision = null, runtimeAgents = [], stopOnBlocked = false, recentChatEndIndex = null, executionMode = getGlobalSettings().appendAgentsExecutionMode, failureNotices = null, progressToast = null, batches, prompts } = {}) {
     const targetState = captureMessageTargetState(message);
     const currentMessageText = unwrapAssistantResponseWrapper(
         messageTextOverride !== null ? messageTextOverride : message?.mes,
@@ -4894,9 +4908,10 @@ async function runPromptTransformAppendBatch(agents, message, generationType, me
             }
         }
     } else {
-        results = await mapWithConcurrency(agents, PARALLEL_AGENT_REQUEST_LIMIT, async (agent) => {
+        const run = async agent => {
             try {
                 return await runPromptTransformAgent(agent, message, generationType, currentMessageText, messageIndex, {
+                    batches, prompts,
                     applyToMessage: false,
                     stopOnBlocked,
                     runtimeAgents,
@@ -4921,7 +4936,18 @@ async function runPromptTransformAppendBatch(agents, message, generationType, me
                     beforeText: currentMessageText,
                 };
             }
-        });
+        };
+        if (batches?.size) {
+            // Limit requests, not the number of progress entries for a shared request.
+            const groups = groupByRequest(agents, agent => batches.get(agent) ?? agent);
+            const completed = new Map();
+            await mapWithConcurrency(groups, PARALLEL_AGENT_REQUEST_LIMIT, group => Promise.all(group.map(async agent => {
+                completed.set(agent, await run(agent));
+            })));
+            results = agents.map(agent => completed.get(agent));
+        } else {
+            results = await mapWithConcurrency(agents, PARALLEL_AGENT_REQUEST_LIMIT, run);
+        }
     }
 
     if (isCancelled() || results.some(result => result?.status === 'cancelled')) {
@@ -4976,6 +5002,24 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
         timestamp: new Date().toISOString(),
     });
 
+    const prompts = new Map();
+    let batches;
+    if (executionMode === 'single' && agents.length > 1 && !isCancelled()) {
+        const body = initialText.slice(getProtectedKimiPartialPrefill(message, messageIndex, initialText).length);
+        const eligible = agents.filter(agent => isAgentRuntimeAllowed(agent) && !isThinkingRecoveryAgent(agent) && !isTranslatorAgent(agent) && !isTrackerRepairRunAgent(agent));
+        // Expand each macro once. A broken task must settle its own progress entry without blocking its peers.
+        for (const agent of eligible) {
+            try {
+                prompts.set(agent, { prompt: expandPostPrompt(agent, message, generationType, body) });
+            } catch (error) {
+                prompts.set(agent, { error });
+            }
+        }
+        batches = postPromptBatches(eligible.filter(agent => prompts.get(agent).prompt), agent => {
+            const profile = resolveAgentConnectionProfile(agent);
+            return JSON.stringify([profile, profile && agent.modelOverride?.trim() || '', getAgentConnectionFallbacks(agent, profile)]);
+        }, agent => getPromptTransformMode(agent) === 'append');
+    }
     let threw = false;
     const { draft } = await runPromptTransformStages({
         agents,
@@ -4993,6 +5037,7 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
             let result;
             try {
                 result = await runPromptTransformAgent(agent, message, generationType, body, messageIndex, {
+                    batches, prompts,
                     applyToMessage: false,
                     stopOnBlocked,
                     runtimeAgents,
@@ -5027,7 +5072,7 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
             return { text: result.nextMessageText };
         },
         runAppend: async (batchAgents, body) => {
-            const batch = await runPromptTransformAppendBatch(batchAgents, message, generationType, body, messageIndex, { cancelRevision, runtimeAgents, stopOnBlocked, recentChatEndIndex, executionMode, failureNotices, progressToast: progress });
+            const batch = await runPromptTransformAppendBatch(batchAgents, message, generationType, body, messageIndex, { cancelRevision, runtimeAgents, stopOnBlocked, recentChatEndIndex, executionMode, failureNotices, progressToast: progress, batches, prompts });
             promptRuns.push(...batch.results);
             if (batch.cancelled || isCancelled()) {
                 outcome.cancelled = true;
@@ -8323,7 +8368,7 @@ async function executeRerunPostGenerationAgentsOnMessage(submittedTarget, cancel
         return null;
     }
 
-    const executionMode = getGlobalSettings().appendAgentsExecutionMode === 'sequential' ? 'sequential' : 'parallel';
+    const executionMode = getGlobalSettings().appendAgentsExecutionMode;
     let promptTransformResult;
     try {
         promptTransformResult = await runPromptTransformPasses(promptTransformAgents, message, 'normal', baselineText, messageIndex, {

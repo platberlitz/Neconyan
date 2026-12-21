@@ -11,6 +11,7 @@ import { resolveActiveAuthorsNote } from '../../public/scripts/authors-note-prof
 import { readRoleplayAgents } from './roleplay-agents-source.js';
 import { isNativeCompanion } from './agent-definition.js';
 import { runAgentModelStep } from './agent-model-step.js';
+import { groupByRequest } from '../../public/scripts/extensions/in-chat-agents/single-prompt.js';
 import { roleplayPresetPrompts, runRoleplayAgentPostprocessing, scannedAgentLoreText } from './roleplay-agent-processing.js';
 import { ACTIVE_LORE_MACRO, PRESET_PROMPTS_MACRO, usesAgentMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { companionEnvironment, companionMessageTokens, previousCompanionNoteRecords, previousCompanionNotes, recentCompanionContext, resolveCompanionText, singleCompanionPrompt, batchCompanionPrompt } from './companion-context.js';
@@ -92,11 +93,12 @@ function linkedContext(options, agent, sources, index, completed) {
     });
 }
 
-function units(agents, linked, binding) {
+function units(agents, linked, binding, single) {
     const compatible = agent => roleplayHash({ binding: agent.binding ?? binding, model: agent.binding ? agent.modelOverride : '',
         ...(agent.fallbacks?.length ? { fallbacks: agent.fallbacks.map(fallback => fallback.binding) } : {}),
         context: Object.fromEntries(['contextMessages', 'skipUserMessages', 'minContextTokens', 'includeCharacterCard', 'includePersona', 'includeWorldInfo',
-            'includeAuthorsNote', 'includeSystemPrompt', 'includeHistory', 'historyDepth'].map(key => [key, agent.companion[key]])), linked: linked.get(agent.id) ?? [] });
+            'includeAuthorsNote', 'includeSystemPrompt', ...(single ? [] : ['includeHistory', 'historyDepth'])].map(key => [key, agent.companion[key]])), linked: linked.get(agent.id) ?? [] });
+    if (single) return groupByRequest(agents, compatible);
     const ids = referenceMap(agents), edges = new Map(agents.map(agent => [agent.id, new Set()]));
     for (const agent of agents.filter(item => item.companion.batch)) {
         for (const id of agent.companion.batchAgentIds) {
@@ -510,7 +512,7 @@ export async function runRoleplayCompanions(context, options) {
         const refusedMember = agent => unusedFallbacks.length > 0 && !model.lengthLimited && isCompanionRefusal(parsed.get(agent.id) ?? '');
         const retryRefusedMember = agent => runSingle({ ...agent, binding: unusedFallbacks[0].binding, modelOverride: '', fallbacks: unusedFallbacks.slice(1) },
             sections.get(agent.id), ':refused-batch-result');
-        const taskCounts = await Promise.all(prompt.tasks.map(task => count(task.content)));
+        const taskCounts = await Promise.all(prompt.tasks.map(task => count([task.content, task.notes].filter(Boolean).join('\n\n'))));
         const total = await count(JSON.stringify(prompt.messages)), sharedTokens = Math.max(0, total - taskCounts.reduce((sum, value) => sum + value, 0)) / group.length;
         const outputs = [];
         for (let offset = 0; offset < group.length; offset++) {
@@ -543,13 +545,13 @@ export async function runRoleplayCompanions(context, options) {
                 remember(result);
             }
             const sections = new Map(ready.map(agent => [agent.id, linkedContext(input, agent, sources, index, completed)]));
-            const groups = units(ready, sections, binding);
+            const groups = units(ready, sections, binding, snapshot.agents.companionMode === 'single');
             const runRemaining = group => runUnit(group, sections).catch(error => {
                 if (!isRoleplayAgentStop(error)) throw error;
                 return [];
             });
             let results = [];
-            if (snapshot.agents.companionMode === 'parallel') {
+            if (['parallel', 'single'].includes(snapshot.agents.companionMode)) {
                 const settled = await Promise.allSettled(groups.map(runRemaining));
                 const failure = settled.find(item => item.status === 'rejected');
                 if (failure) throw failure.reason;

@@ -457,6 +457,8 @@ export const refreshedKnowledgeCases = [
     ['Why did my agents not run when the reply was a refusal?', 'agents.nsfw-refusals', 'after-reply Agents and Companions do not run on it'],
     ['Where kept notes go: what does One labelled block mean?', 'agents.kept-notes-placement', 'Position, Depth, Sent as and World Info fields'],
     ['What does After-reply agents Run together do with rewrites?', 'agents.rewrite-order', 'one extra combining request'],
+    ['How do I send my Companions in one prompt for cache hits?', 'agents.single-prompt', 'one request per compatible group'],
+    ['Can I use One prompt for After-reply agents?', 'agents.single-prompt', 'one edited reply'],
     ['How do I search my Input History?', 'chat.shortcuts', 'Search input history filters the list'],
     ['JannyAI login needed on the server when importing a link', 'tools.janny-import-errors', 'logging in from your own browser does not count'],
     ['Termux recovery: how does start-termux-import.sh find my Termux import folder?', 'start.termux-recovery', '~/.neconyan-import-folder on port 5534'],

@@ -435,6 +435,20 @@ test('native server Chatroom companions inject only the active per-site prompt a
     assert.ok(!redditPrompt.includes('USER WAS BANNED FOR THIS POST'));
 });
 
+test('one prompt batches compatible Companions before the conversation and waits for dependencies', async t => {
+    const f = prepared(t, [companion('a'), companion('b'), companion('c', { dependencies: ['a'], waitForDependencies: true })],
+        { global: { companionExecutionMode: 'single' } });
+    const calls = [];
+    await f.run({ generate: paid('main', 'Main reply'), generateAgent: paid('agent', ({ messages }) => {
+        calls.push(messages.map(message => message.content).join('\n'));
+        return { text: calls.length === 1 ? '<<<companion:a>>>A note<<<end:a>>>\n<<<companion:b>>>B note<<<end:b>>>' : 'C note' };
+    }) });
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /TASK_A[\s\S]+TASK_B[\s\S]+Main reply/);
+    assert.match(calls[1], /TASK_C[\s\S]+A note/);
+    assert.deepEqual(Object.values(f.rows().at(-1).extra.inChatAgentCompanionResults).map(result => result.content), ['A note', 'B note', 'C note']);
+});
+
 test('saved companion batches, waiting dependencies and manual dependants run in deterministic waves', async t => {
     const tracker = { ...companion('a', { batch: true, batchAgentIds: ['b'] }), category: 'tracker' };
     const f = prepared(t, [tracker, companion('b'),

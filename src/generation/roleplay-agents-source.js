@@ -11,6 +11,7 @@ import { isSettingsFileTooLarge, settingsTooLargeError } from '../settings-read-
 import { MAX_AGENT_FALLBACK_CONNECTIONS, agentNeedsModel, isNativeCompanion, nativeAgentDefinition } from './agent-definition.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_SOURCE_CHANGED', message, 409);
+const executionMode = value => ['single', 'sequential'].includes(value) ? value : 'parallel';
 
 /** The caller holds the account lock. Only record identities and private-profile fingerprints are saved. */
 export function captureRoleplayAgents(lease, settings, { group = false, serverPrompt = true, characterAvatars = [], historyAgentIds = [], hasHistory = false, forcedIds = [] } = {}) {
@@ -90,8 +91,8 @@ export function captureRoleplayAgentSet(lease, settings, { group = false, server
     const policy = { version: 1, group: Boolean(group), globalHash: roleplayHash(global), agents, historyAgents, hiddenIds,
         ...(excludedCompanionPromptIds.length ? { excludedCompanionPromptIds } : {}),
         characterAvatars, historyAgentIds, hasHistory, forcedIds, extraCharacters: [...extraCharacters.values()],
-        appendMode: global.appendAgentsExecutionMode === 'sequential' ? 'sequential' : 'parallel',
-        companionMode: global.companionExecutionMode === 'sequential' ? 'sequential' : 'parallel',
+        appendMode: executionMode(global.appendAgentsExecutionMode),
+        companionMode: executionMode(global.companionExecutionMode),
         concurrentCompanions: Boolean(global.companionConcurrentWithPostGen),
         // Saved settings without the choice keep running Companions after every group reply.
         ...(group && global.companionGroupCadence === 'turn' ? { groupCadence: 'turn' } : {}),
