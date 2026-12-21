@@ -27,5 +27,5 @@ export function isReasoningEffortSupported({ mainApi, source, dataSource } = {})
     return String(dataSource ?? '')
         .split(',')
         .map(entry => entry.trim())
-        .includes(currentSource);
+        .includes(currentSource === 'openai_responses' ? 'openai' : currentSource);
 }
