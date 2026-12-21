@@ -4,6 +4,7 @@
  */
 import { DEFAULT_PAPER_SETTINGS, normalizePaperSettings } from './papers.js';
 import { normalizeRoleBindings } from './routing.js';
+import { STORY_DIRECTION_KEY, STORY_RULES_KEY } from '../../../../story-prompt-keys.js';
 
 export const SETTINGS_KEY = 'Neconyan-Story-Mode';
 /** chat_metadata key: { enabled, paper?, outline?, beats? } (outline and beats hold headings and notes, never prose) */
@@ -12,8 +13,8 @@ export const CHAT_KEY = 'story_mode';
 export const EXTRA_KEY = 'story_mode';
 /** character.data.extensions key: { default, instruction } */
 export const CARD_KEY = 'story_mode';
-export const PROMPT_RULES_KEY = 'sbstory_rules';
-export const PROMPT_DIRECTION_KEY = 'sbstory_direction';
+export const PROMPT_RULES_KEY = STORY_RULES_KEY;
+export const PROMPT_DIRECTION_KEY = STORY_DIRECTION_KEY;
 export const BODY_CLASS = 'sbstory';
 
 export const DEFAULT_RULES = '[Story Mode: you and {{user}} are co-writing one continuous manuscript. '

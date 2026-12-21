@@ -10,6 +10,7 @@
 import * as api from './api.js';
 import { button, h } from './dom.js';
 import { assertCurrentSource, captureSource, sourceIsCurrent } from './state-contract.js';
+import { STORY_SUMMARIES_KEY } from '../../../../story-prompt-keys.js';
 import { CHAT_KEY, countWords, escapeMacros, estimateTokens } from './core.js';
 import { renderTemplate, requestState, systemPromptFor } from './prompt-blocks.js';
 import { ROLE_LIBRARIAN, ROLE_PREWRITER, resolveRoleRoute } from './routing.js';
@@ -30,7 +31,7 @@ export const DEFAULT_CONTEXT_BUDGET = Object.freeze({ mode: 'all', limit: 0, aut
 export const SUMMARY_KINDS = Object.freeze(['chapter', 'era']);
 export const MAX_SUMMARY_CHARS = 2400;
 export const MAX_SUMMARIES = 200;
-export const SUMMARIES_PROMPT_KEY = 'page_sbstory_summaries';
+export const SUMMARIES_PROMPT_KEY = STORY_SUMMARIES_KEY;
 export const SUMMARY_WORDS = Object.freeze({ chapter: 250, era: 350 });
 
 const MAX_TITLE_CHARS = 120;

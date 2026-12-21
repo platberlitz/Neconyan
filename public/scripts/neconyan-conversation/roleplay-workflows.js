@@ -37,12 +37,11 @@ import { needsTransferredDataRepair, roleplayKeptReplyNotice, roleplayReplyNotic
 import { roleplayFocusFromLocator, showRoleplayRecoveryToast } from '../roleplay-recovery-route.js';
 import { LOST_ANSWER_DELAYS, isUnconfirmedSubmission, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
 import { waitForSettingsSetup } from '../settings-setup.js';
+import { STORY_DIRECTION_KEY, STORY_RULES_KEY } from '../story-prompt-keys.js';
 
 const WORKFLOW_EVENT = 'neconyan:roleplay-workflow-finished';
 const IMAGE_REFUSED_EVENT = 'neconyan:image-input-refused';
 const RECONNECT_REASON = Symbol('roleplay-receipt-reconnect');
-const STORY_RULES_KEY = 'sbstory_rules';
-const STORY_DIRECTION_KEY = 'sbstory_direction';
 const STORY_RULES_DEPTH = 1;
 const STORY_DIRECTION_DEPTH = 0;
 
