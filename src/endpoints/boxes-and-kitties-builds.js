@@ -9,6 +9,8 @@ import express from 'express';
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
 import { PART_IDS } from '../boxes-and-kitties/builder/model.js';
+import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
+import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
 
@@ -21,6 +23,7 @@ export const BUILD_BODY_LIMIT = '3mb';
 const SERVER_FAULT = 'Something went wrong. Your campaign builds are safe; try again.';
 const VERSION = /^[1-9]\d{0,5}$/;
 const SAVE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const SUBMISSION = /^[A-Za-z0-9._:-]{8,200}$/;
 
 class RequestError extends Error {
     constructor(status, code, message) {
@@ -54,6 +57,9 @@ function closed(shape) {
     return validate;
 }
 
+const isPartList = value => Array.isArray(value) && value.length > 0 && value.length <= PART_IDS.length
+    && value.every(part => PART_IDS.includes(part)) && new Set(value).size === value.length;
+
 function isPartChanges(value) {
     if (!isPlainObject(value)) return false;
     return Object.entries(value).every(([part, change]) => PART_IDS.includes(part)
@@ -83,6 +89,16 @@ export const SCHEMAS = Object.freeze({
     empty: closed({}),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
     restore: closed({ revision: { required: true, check: isRevision, code: 'bad_revision' } }),
+    // 'revise', 'review' and 'sample-opening' arrive with their own milestones.
+    run: closed({
+        revision: { required: true, check: isRevision, code: 'bad_revision' },
+        action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },
+        parts: { check: isPartList, code: 'bad_part' },
+    }),
+    estimate: closed({
+        action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },
+        parts: { check: isPartList, code: 'bad_part' },
+    }),
 });
 
 function accountRoot(request) {
@@ -97,6 +113,11 @@ async function featureRoot(request) {
     return bk.readyRoot(accountRoot(request));
 }
 
+function generationContext(request) {
+    const root = accountRoot(request);
+    return { root, directories: request.user.directories, owner: generations.generationOwner(root, request.user.profile?.handle) };
+}
+
 function sendError(response, error) {
     const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
     if (status >= 500) {
@@ -107,6 +128,8 @@ function sendError(response, error) {
     const body = { error: error.code ?? 'bad_request', message: redactSecrets(error.message) };
     if (Number.isInteger(error.revision)) body.revision = error.revision;
     if (Array.isArray(error.errors)) body.errors = error.errors;
+    if (error.job !== undefined) body.job = error.job;
+    if (error.generation !== undefined) body.generation = error.generation;
     if (!response.headersSent) response.status(status).json(body);
 }
 
@@ -164,7 +187,10 @@ router.put('/:id', route(async (request, response) => {
 }));
 
 router.delete('/:id', route(async (request, response) => {
-    response.json(await builds.deleteBuild(await featureRoot(request), request.params.id));
+    const root = await featureRoot(request);
+    // A job still writing this build stops first, with the reason 'deleted'.
+    await bk.builds.stop(accountRoot(request), request.params.id, 'deleted');
+    response.json(await builds.deleteBuild(root, request.params.id));
 }));
 
 router.post('/:id/copy', route(async (request, response) => {
@@ -197,6 +223,45 @@ router.delete('/:id/versions/:n', route(async (request, response) => {
     response.json(await builds.deleteVersion(await featureRoot(request), request.params.id, Number(request.params.n)));
 }));
 
+// Writing with a model (plan 3.6, 3.7). The request returns once the job is
+// accepted; a ticket in the host job store follows it, and a repeated
+// X-BK-Submission returns that ticket instead of starting the work again.
+router.post('/:id/run', route(async (request, response) => {
+    const body = SCHEMAS.run(request.body);
+    const id = request.params.id;
+    const submission = request.get('X-BK-Submission') ?? null;
+    if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
+    await featureRoot(request);
+    const context = generationContext(request);
+    const outcome = await generations.runGeneration({
+        ...context,
+        kind: 'build',
+        target: { buildId: id },
+        buildRun: { action: body.action, parts: body.parts ?? null },
+        submission,
+        request: { kind: 'build', id, body },
+        label: 'Boxes & Kitties: campaign build',
+    }, () => bk.builds.start(context.root, id, body));
+    if (outcome.replay) {
+        response.status(202).json({ replay: true, generation: outcome.ticket });
+        return;
+    }
+    const { status, body: result } = outcome.result;
+    response.status(status).json({ ...result, generation: outcome.ticket });
+}));
+
+router.post('/:id/estimate', route(async (request, response) => {
+    const body = SCHEMAS.estimate(request.body);
+    response.json(await bk.builds.estimate(accountRoot(request), request.params.id, body));
+}));
+
+router.get('/:id/job', route(async (request, response) => {
+    const id = request.params.id;
+    const { job } = await bk.builds.view(accountRoot(request), id);
+    const tickets = generations.listGenerations({ ...generationContext(request), buildId: id }).slice(0, 10);
+    response.json({ job, generations: tickets });
+}));
+
 // Every route a body can reach. The builds API test compares this with the router itself.
 export const BUILD_ROUTE_TABLE = Object.freeze([
     'GET /',
@@ -211,4 +276,7 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'POST /:id/versions',
     'POST /:id/versions/:n/restore',
     'DELETE /:id/versions/:n',
+    'POST /:id/run',
+    'POST /:id/estimate',
+    'GET /:id/job',
 ]);

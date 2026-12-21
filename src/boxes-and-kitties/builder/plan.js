@@ -72,6 +72,17 @@ export const JOB_DEADLINE_MARGIN_MS = 60_000;
 export const DEFAULT_STALL_MS = 300_000;
 export const THINKING_STALL_MS = 660_000;
 
+/**
+ * Lorebook evidence one builder step carries, in tokens, by the context band
+ * of the step's model (resolveProsePlan): the highest-ranked entries that fit.
+ * Pinned in M6a; the scene budget of 900 tokens is too small for planning.
+ */
+export const BUILD_LORE_TOKENS = Object.freeze({ small: 2_000, medium: 6_000, large: 16_000 });
+
+/** What to try when a reply held only reasoning (plan 3.9). Never retried without thinking. */
+export const REASONING_ONLY_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit.';
+export const REASONING_ONLY_THINKING_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit, or turn off \'Let the model think while planning\'.';
+
 /** The builder job a step belongs to; a revision belongs to the job of its part. */
 export function jobForModule(moduleId, part = null) {
     if (Object.hasOwn(STEP_JOBS, moduleId)) return STEP_JOBS[moduleId];

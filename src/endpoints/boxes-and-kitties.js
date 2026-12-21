@@ -857,7 +857,7 @@ const QUERIES = Object.freeze({
     audioUpload: ['kind', 'name'],
     audioAssignments: ['campaign'],
     voices: ['campaign'],
-    generations: ['campaignId', 'draftId', 'live'],
+    generations: ['campaignId', 'draftId', 'buildId', 'live'],
 });
 
 function checkQuery(request, allowed) {
@@ -988,13 +988,14 @@ function auxRoute(kind, schema, call) {
 }
 
 router.get('/generations', route(QUERIES.generations, async (request, response) => {
-    const { campaignId, draftId, live } = request.query;
+    const { campaignId, draftId, buildId, live } = request.query;
     if (live !== undefined && live !== '1' && live !== '0') throw new RequestError(400, 'bad_live', 'Use live=1 or live=0.');
     response.json({
         generations: generations.listGenerations({
             ...generationContext(request),
             campaignId: campaignId === undefined ? null : targetId(campaignId) ?? '-',
             draftId: draftId === undefined ? null : targetId(draftId) ?? '-',
+            buildId: buildId === undefined ? null : targetId(buildId) ?? '-',
             live: live === '1',
         }),
     });

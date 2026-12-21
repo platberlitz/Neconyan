@@ -1,0 +1,509 @@
+// Runs one campaign build job (plan 3.2, 3.7, 3.9): the steps in order, the
+// parts of one group together, every step on its own derived step context
+// (its own attempt timeout and deadline, its own model), and a checkpoint to
+// build.json after every step, so a stopped, failed or interrupted job keeps
+// every finished part and a retry writes only what is still missing.
+//
+// A job writes a part only while it is empty and unlocked. A part the player
+// edited while the job ran gets the result as a suggestion marked 'You
+// changed this part while it was being written'; a locked part gets nothing.
+
+import { setGenerationOutcome } from '../generation-jobs.js';
+import { loadLorebookEntries } from '../lore.js';
+import { normaliseBuilderSettings } from '../model-routing.js';
+import { buildPartModule, allowedGenres } from '../modules/build-part.js';
+import { buildQuestionsModule } from '../modules/build-questions.js';
+import { snapshotPersona } from '../personas.js';
+import { resolveProsePlan } from '../prompts/prose-craft.js';
+import { sanitiseText } from '../prompts/sanitise.js';
+import { runParallelSteps } from '../concurrency.js';
+import { fallbackReason, runBkModelStep } from '../run-step.js';
+import * as store from '../store/builds.js';
+import { buildFrozenCast, getCastSelection } from '../store/cast.js';
+import { StoreError } from '../store/paths.js';
+import { buildSkeleton, missingParts } from './compile.js';
+import {
+    BUILD_COUNTS,
+    OPEN_TABLE_GENRE,
+    PART_IDS,
+    emptyPartValue,
+    jobMayWrite,
+    makeProposal,
+    setPart,
+    valueHash,
+} from './model.js';
+import {
+    BUILD_LORE_TOKENS,
+    PART_DEPENDENCIES,
+    REASONING_ONLY_HINT,
+    REASONING_ONLY_THINKING_HINT,
+    basisFor,
+    jobDeadlineMs,
+    jobStallTimeoutMs,
+    markStale,
+    partsToWrite,
+    stepOrder,
+    stepRouting,
+    stepTiming,
+} from './plan.js';
+
+export const BUILD_ACTIONS = Object.freeze(['questions', 'write']);
+export const BUSY_MESSAGE = 'Something is already being written for this build.';
+export const NOTHING_TO_WRITE_MESSAGE = 'Every part you asked for is already written, edited by you or locked.';
+export const TOO_MANY_ROUNDS_MESSAGE = `This build holds ${BUILD_COUNTS.rounds} question rounds, the most it can keep. Write the campaign with the answers it has.`;
+// Leads are written over the finished world's places, people and facts.
+const LAST_PARTS = Object.freeze(['puzzles']);
+
+const NO_CHANGE = Symbol('no change');
+
+function abortError(reason = 'stopped') {
+    const error = new Error(String(reason));
+    error.name = 'AbortError';
+    return error;
+}
+
+/** Whether the build will be the player's own world (no starting ally). */
+function ownWorld(build, knownGenres) {
+    const genre = build.parts.premise.value.genre;
+    if (build.parts.premise.status !== 'empty' && genre) return genre === OPEN_TABLE_GENRE;
+    const allowed = allowedGenres(build.brief, knownGenres);
+    return allowed.length === 1 && allowed[0] === OPEN_TABLE_GENRE;
+}
+
+/**
+ * What a job would do, before it runs: the parts, the groups they run in,
+ * how many requests that is and how many of them think, and the job's
+ * deadline and stall timer (plan 3.9). Pure.
+ * @param {object} build
+ * @param {{action: 'questions'|'write', parts?: string[]|null, thinking?: boolean, knownGenres?: string[]}} options
+ */
+export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [] }) {
+    if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
+    let groups;
+    let writing = [];
+    if (action === 'questions') {
+        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', TOO_MANY_ROUNDS_MESSAGE);
+        groups = [['build-questions']];
+    } else {
+        const asked = parts ?? PART_IDS;
+        const applicable = PART_IDS.filter(part => asked.includes(part) && !(part === 'ally' && ownWorld(build, knownGenres)));
+        writing = partsToWrite(build, applicable);
+        if (!writing.length) throw new StoreError(409, 'nothing_to_write', NOTHING_TO_WRITE_MESSAGE);
+        const first = stepOrder(writing.filter(part => !LAST_PARTS.includes(part)));
+        const last = writing.filter(part => LAST_PARTS.includes(part));
+        groups = [...first, ...(last.length ? [last] : [])].map(group => group.map(part => `build-${part}`));
+    }
+    const modules = groups.flat();
+    const settings = { thinking: thinking === true };
+    return {
+        action,
+        parts: writing,
+        groups,
+        requests: modules.length,
+        thinking: modules.filter(moduleId => stepTiming(moduleId, settings).think).length,
+        operationDeadlineMs: jobDeadlineMs(groups, settings),
+        stallTimeoutMs: jobStallTimeoutMs(groups, settings),
+    };
+}
+
+function personaText(persona) {
+    return [persona.description, persona.campaignNotes, ...persona.notes.map(note => note.description)].filter(Boolean).join('\n\n');
+}
+
+/**
+ * What every step reads as data: the brief, the answers, the decided checks,
+ * the invited cards whole, the persona with every selected Scenario Note, and
+ * the lorebooks. Cards and the persona are only read, never written.
+ */
+export async function gatherMaterial(root, build, directories, { at = new Date().toISOString() } = {}) {
+    const material = {
+        brief: build.brief,
+        answers: build.interview.rounds.flatMap(round => round.questions.map(question => ({ plain: question.plain, answer: question.answer, skipped: question.skipped }))),
+        checks: [],
+        cards: [],
+        castFit: build.setup.castFit,
+        persona: null,
+        lore: [],
+        notes: [],
+    };
+    if (build.setup.castSelection && directories) {
+        try {
+            const { manifest } = await buildFrozenCast(getCastSelection(root, build.setup.castSelection.id), directories, { at });
+            material.cards = (manifest?.members ?? []).map(member => ({
+                key: member.key,
+                name: member.name,
+                role: member.role,
+                cardHash: member.cardHash ?? null,
+                text: [member.description, member.personality, member.voiceSample].filter(text => typeof text === 'string' && text.trim()).join('\n\n'),
+            }));
+        } catch {
+            material.notes.push('cast_unavailable');
+        }
+    }
+    const persona = build.setup.persona;
+    if (persona?.id && directories?.root) {
+        try {
+            const { persona: snapshot } = await snapshotPersona(directories, { personaId: persona.id, noteIds: persona.noteIds }, at);
+            material.persona = {
+                key: persona.id,
+                name: snapshot.name,
+                pronouns: snapshot.pronouns,
+                description: [snapshot.description, snapshot.campaignNotes].filter(Boolean).join('\n'),
+                notes: snapshot.notes.map(note => ({ name: note.name, text: note.description })).filter(note => note.text),
+                text: personaText(snapshot),
+            };
+        } catch {
+            material.notes.push('persona_unavailable');
+        }
+    }
+    if (build.setup.lore.books.length && directories) {
+        const { entries } = await loadLorebookEntries(directories, build.setup.lore.books);
+        const lore = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(Boolean);
+        material.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
+    }
+    const names = new Map([
+        ...material.cards.map(card => [card.key, card.name]),
+        ...(material.persona ? [[material.persona.key, material.persona.name]] : []),
+    ]);
+    material.checks = build.interview.characterChecks.map(check => ({ ...check, subjectName: names.get(check.subject.key) ?? check.subject.key }));
+    return material;
+}
+
+/**
+ * The lore one step carries: the highest-ranked entries that fit the step's
+ * context band (BUILD_LORE_TOKENS). How many were left out is reported.
+ */
+export function loreForBand(lore, limits) {
+    const band = resolveProsePlan({ limits }).tierBand;
+    const budget = BUILD_LORE_TOKENS[band] ?? BUILD_LORE_TOKENS.small;
+    const ranked = [...lore].sort((a, b) => b.score - a.score);
+    const kept = [];
+    let used = 0;
+    for (const entry of ranked) {
+        const cost = Math.ceil(entry.text.length / 4);
+        if (used + cost > budget) continue;
+        kept.push(entry);
+        used += cost;
+    }
+    return { lore: kept, dropped: lore.length - kept.length, band };
+}
+
+/** Why a step gave no value, in the reason vocabulary the screen already words. */
+export function stepFailureOf(result, { narratorReason = null, narratorDetail = '', think = false } = {}) {
+    const errors = Array.isArray(result?.errors) ? result.errors : [];
+    let reason = errors.includes('no-model') && narratorReason ? narratorReason : fallbackReason(errors);
+    if (reason === 'no_connection' && narratorReason) reason = narratorReason;
+    const detail = String(result?.detail || (reason === narratorReason ? narratorDetail : '') || '').slice(0, 300);
+    const out = { reason, ...(detail ? { detail } : {}) };
+    if (/only reasoning and no text/.test(detail)) out.hint = think ? REASONING_ONLY_THINKING_HINT : REASONING_ONLY_HINT;
+    return out;
+}
+
+async function checkpoint(root, id, mutate, at) {
+    try {
+        return await store.updateBuild(root, id, { at }, current => {
+            const next = mutate(current);
+            if (!next) throw NO_CHANGE;
+            return next;
+        });
+    } catch (error) {
+        if (error === NO_CHANGE) return null;
+        throw error;
+    }
+}
+
+function nextNumber(ids, prefix) {
+    const pattern = new RegExp(`^${prefix}-(\\d+)$`);
+    return ids.reduce((max, id) => Math.max(max, Number(pattern.exec(id)?.[1] ?? 0)), 0) + 1;
+}
+
+/** Adds a plain question round and new character checks ('Keep as written' until the player says otherwise). */
+export function withInterview(build, { step, questions = [], characterChecks = [] }) {
+    const next = { ...build, interview: { rounds: [...build.interview.rounds], characterChecks: [...build.interview.characterChecks] } };
+    let round = null;
+    let dropped = 0;
+    if (questions.length) {
+        if (next.interview.rounds.length >= BUILD_COUNTS.rounds) {
+            dropped = questions.length;
+        } else {
+            const n = nextNumber(next.interview.rounds.map(item => item.id), 'round');
+            round = {
+                id: `round-${n}`,
+                step,
+                askedBy: null,
+                greeting: '',
+                voiceFailed: null,
+                questions: questions.slice(0, BUILD_COUNTS.questionsPerRound).map((question, index) => ({
+                    id: `q-${index + 1}`,
+                    plain: question.plain,
+                    voiced: null,
+                    suggestions: question.suggestions,
+                    answer: '',
+                    skipped: false,
+                })),
+            };
+            next.interview.rounds.push(round);
+        }
+    }
+    const seen = new Set(next.interview.characterChecks.map(check => `${check.subject.key}|${check.trait}|${check.proposed}`));
+    let checks = 0;
+    for (const check of characterChecks) {
+        const key = `${check.subject.key}|${check.trait}|${check.proposed}`;
+        if (seen.has(key) || next.interview.characterChecks.length >= BUILD_COUNTS.characterChecks) continue;
+        seen.add(key);
+        const n = nextNumber(next.interview.characterChecks.map(item => item.id), 'check');
+        next.interview.characterChecks.push({ id: `check-${n}`, ...check, decision: 'keep' });
+        checks += 1;
+    }
+    return { build: next, round, checks, dropped };
+}
+
+/**
+ * Runs one accepted build job.
+ * @param {object} job runner job: { id, root, buildId, action, parts, instruction, snapshot, signal, deadlineAt }
+ * @param {object} deps
+ * @param {object} deps.directories the account's folders (cards, personas, lorebooks)
+ * @param {(step: {moduleId: string, part: string|null, think: boolean, values: object, attemptTimeoutMs: number, deadlineAt: number, signal: AbortSignal}) => Promise<{jobContext: object, binding: object|null, generate: Function|null, reason?: string|null, detail?: string}>} deps.contextFor
+ * @param {string[]} [deps.knownGenres]
+ * @param {object} [deps.prose]
+ * @param {() => void} [deps.touch]
+ * @param {() => string} [deps.now]
+ */
+export async function executeBuildJob(job, deps) {
+    const { root, buildId: id } = job;
+    const now = deps.now ?? (() => new Date().toISOString());
+    const touch = () => deps.touch?.();
+    const snapshot = job.snapshot ?? {};
+    const thinking = normaliseBuilderSettings(snapshot.builder).thinking;
+    const report = { buildId: id, action: job.action, written: [], suggested: [], failed: [], waiting: [], skipped: [], round: null, questions: 0, checks: 0, notes: [], revision: null };
+    const progress = job.progress = { action: job.action, total: 0, done: 0, running: [], parts: {}, thinking: false };
+    const stopIfAbandoned = () => {
+        if (job.abandoned || job.signal?.aborted) throw abortError(job.abortReason ?? 'stopped');
+    };
+
+    const found = store.requireBuild(root, id);
+    if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to change it.`);
+    const material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
+    report.notes.push(...material.notes);
+    stopIfAbandoned();
+
+    const runStep = async (moduleId, part, module, makeCtx, signal) => {
+        const timing = stepTiming(moduleId, { thinking });
+        const { think, values } = stepRouting(snapshot, moduleId, part);
+        const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
+        const resolved = await deps.contextFor({ moduleId, part, think, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal });
+        const limits = resolved.jobContext?.limits ?? null;
+        const { lore, dropped } = loreForBand(material.lore, limits);
+        if (dropped) report.notes.push(`lore_trimmed:${part ?? moduleId}:${dropped}`);
+        if (think) progress.thinking = true;
+        touch();
+        const result = await runBkModelStep(resolved.jobContext, {
+            module,
+            ctx: makeCtx({ ...material, lore }, limits),
+            binding: resolved.binding ?? null,
+            generate: resolved.generate ?? null,
+            namespace: `bk-build:${id}:${job.id}`,
+            think,
+        });
+        touch();
+        return { result, think, resolved };
+    };
+
+    if (job.action === 'questions') {
+        progress.total = 1;
+        progress.running = ['questions'];
+        const build = store.requireBuild(root, id).build;
+        const premise = build.parts.premise.value;
+        const { result, think, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
+            material: data,
+            premise: { title: premise.title, pitch: premise.pitch, genre: premise.genre, length: premise.length },
+            prose: deps.prose ?? null,
+            limits,
+        }), job.signal);
+        stopIfAbandoned();
+        progress.running = [];
+        progress.done = 1;
+        if (result.source === 'fallback' || !result.value) {
+            report.failed.push({ part: 'questions', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+        } else {
+            let added = null;
+            const saved = await checkpoint(root, id, current => {
+                added = withInterview(current, { step: 'questions', ...result.value });
+                return added.round || added.checks ? added.build : null;
+            }, now());
+            report.round = added?.round?.id ?? null;
+            report.questions = added?.round?.questions.length ?? 0;
+            report.checks = added?.checks ?? 0;
+            if (saved) report.revision = saved.revision;
+        }
+        return finish(job, report);
+    }
+
+    let plan;
+    try {
+        plan = planBuildRun(found.build, { action: 'write', parts: job.parts, thinking, knownGenres: deps.knownGenres ?? [] });
+    } catch (error) {
+        // A retry after every asked part was written has nothing left to do.
+        if (error?.code === 'nothing_to_write') return finish(job, report);
+        throw error;
+    }
+    progress.total = plan.parts.length;
+    for (const part of plan.parts) progress.parts[part] = 'waiting';
+    const raised = { questions: [], characterChecks: [] };
+    const blocked = new Set();
+    // The job writes empty parts only: a suggestion is measured against the empty part it read.
+    const before = Object.fromEntries(PART_IDS.map(part => [part, valueHash(emptyPartValue(part))]));
+
+    for (const group of plan.groups) {
+        stopIfAbandoned();
+        const build = store.requireBuild(root, id).build;
+        const skeleton = buildSkeleton(build);
+        const tasks = [];
+        for (const moduleId of group) {
+            const part = moduleId.slice('build-'.length);
+            if (PART_DEPENDENCIES[part].some(dep => blocked.has(dep) && build.parts[dep].status === 'empty')) {
+                blocked.add(part);
+                report.waiting.push(part);
+                progress.parts[part] = 'waiting-on-failed';
+                progress.done += 1;
+                continue;
+            }
+            if (!jobMayWrite(build.parts[part])) {
+                report.skipped.push({ part, reason: build.parts[part].locked ? 'locked' : 'edited' });
+                progress.parts[part] = 'skipped';
+                progress.done += 1;
+                continue;
+            }
+            if (part !== 'premise' && !skeleton) {
+                blocked.add(part);
+                report.failed.push({ part, reason: 'needs_premise' });
+                progress.parts[part] = 'failed';
+                progress.done += 1;
+                continue;
+            }
+            if (LAST_PARTS.includes(part) && missingParts(build).length) {
+                blocked.add(part);
+                report.waiting.push(part);
+                progress.parts[part] = 'waiting-on-failed';
+                progress.done += 1;
+                continue;
+            }
+            tasks.push({
+                key: part,
+                stepNamespace: `bk-build:${id}:${job.id}:${part}`,
+                run: async stepCtx => {
+                    progress.parts[part] = 'running';
+                    progress.running = [...progress.running, part];
+                    const module = buildPartModule(part);
+                    const genres = allowedGenres(build.brief, deps.knownGenres ?? []);
+                    const out = await runStep(moduleId, part, module, (data, limits) => ({
+                        build,
+                        skeleton,
+                        material: data,
+                        cards: data.cards,
+                        people: build.parts.cast.value.map(person => person.name).filter(Boolean),
+                        allyAllowed: skeleton ? skeleton.ally : true,
+                        genres,
+                        secondaryGenres: genres.includes(OPEN_TABLE_GENRE) ? [] : (deps.knownGenres ?? []).filter(genre => genre !== OPEN_TABLE_GENRE),
+                        allowNames: [...data.cards.map(card => card.name), data.persona?.name].filter(Boolean),
+                        prose: deps.prose ?? null,
+                        limits,
+                    }), stepCtx.signal);
+                    progress.running = progress.running.filter(item => item !== part);
+                    return out;
+                },
+            });
+        }
+        if (!tasks.length) continue;
+        const batch = await runParallelSteps({ concurrency: deps.concurrency, signal: job.signal }, tasks, { scope: 'worldgen' });
+        stopIfAbandoned();
+        for (const item of batch.results) {
+            const part = item.key;
+            progress.done += 1;
+            if (!item.ok) {
+                blocked.add(part);
+                progress.parts[part] = 'failed';
+                report.failed.push({ part, reason: item.timedOut ? 'timeout' : 'model_error', ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
+                continue;
+            }
+            const { result, think, resolved } = item.value;
+            if (result.source === 'fallback' || !result.value) {
+                blocked.add(part);
+                progress.parts[part] = 'failed';
+                report.failed.push({ part, ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+                continue;
+            }
+            const { value, coverage, questions, characterChecks } = result.value;
+            raised.questions.push(...questions);
+            raised.characterChecks.push(...characterChecks);
+            const by = { kind: 'model', label: String(result.route?.label ?? '').slice(0, 120) };
+            if (result.route?.usedFallback) report.notes.push(`fallback:${part}`);
+            let outcome = null;
+            try {
+                const saved = await checkpoint(root, id, current => {
+                    const record = current.parts[part];
+                    if (record.locked) {
+                        outcome = 'locked';
+                        return null;
+                    }
+                    if (jobMayWrite(record)) {
+                        outcome = 'written';
+                        return markStale(setPart(current, part, value, { by, at: now(), basis: basisFor(current, part), status: 'drafted' }));
+                    }
+                    if (current.proposals.length >= BUILD_COUNTS.proposals) {
+                        outcome = 'too_many_suggestions';
+                        return null;
+                    }
+                    outcome = 'suggested';
+                    return makeProposal(current, {
+                        id: `${part}-${job.id}`.toLowerCase().slice(0, 40),
+                        part,
+                        after: value,
+                        coverage,
+                        questions: questions.map(question => question.plain),
+                        by,
+                        at: now(),
+                        jobId: job.id,
+                        before: before[part],
+                    });
+                }, now());
+                if (saved) report.revision = saved.revision;
+            } catch (error) {
+                if (error?.status === 404) throw abortError('deleted');
+                outcome = 'failed';
+                report.failed.push({ part, reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
+                blocked.add(part);
+            }
+            progress.parts[part] = outcome === 'failed' ? 'failed' : outcome === 'written' ? 'done' : outcome;
+            if (outcome === 'written') report.written.push(part);
+            else if (outcome === 'suggested') report.suggested.push(part);
+            else if (outcome === 'locked' || outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
+            touch();
+        }
+    }
+    stopIfAbandoned();
+    if (raised.questions.length || raised.characterChecks.length) {
+        let added = null;
+        const saved = await checkpoint(root, id, current => {
+            added = withInterview(current, { step: 'write', ...raised });
+            return added.round || added.checks ? added.build : null;
+        }, now());
+        report.round = added?.round?.id ?? null;
+        report.questions = added?.round?.questions.length ?? 0;
+        report.checks = added?.checks ?? 0;
+        if (added?.dropped) report.notes.push(`questions_dropped:${added.dropped}`);
+        if (saved) report.revision = saved.revision;
+    }
+    return finish(job, report);
+}
+
+function finish(job, report) {
+    report.notes = [...new Set(report.notes)];
+    job.progress = { ...job.progress, running: [] };
+    const first = report.failed[0];
+    setGenerationOutcome(job, first
+        ? { state: 'failed', reason: first.reason, retryable: true, result: report }
+        : { state: 'completed', reason: null, retryable: false, result: report });
+    job.generationResult = report;
+    return report;
+}

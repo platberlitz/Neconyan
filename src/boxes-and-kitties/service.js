@@ -92,6 +92,7 @@ import {
     searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
+import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
     fenceAccount,
@@ -1115,7 +1116,10 @@ function specialistRolesOf(values = {}) {
 }
 
 function narratorSetting(root) {
-    const values = readSettings(root).values ?? {};
+    return narratorSettingOf(readSettings(root).values ?? {});
+}
+
+function narratorSettingOf(values) {
     return {
         ...narratorChoice(values.narrator),
         narratorFallbacks: normaliseFallbackList(values.narratorFallbacks),
@@ -1217,8 +1221,9 @@ function labelForChoice(settings, choice) {
  * suppresses all text calls even when fallbacks or editor roles are saved.
  * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
  */
-async function resolveNarrator(root, role = 'story', { profileId = null } = {}) {
-    const setting = narratorSetting(root);
+async function resolveNarrator(root, role = 'story', { profileId = null, values = null } = {}) {
+    // A Campaign Builder job routes from the settings it took when it was accepted.
+    const setting = values ? narratorSettingOf(values) : narratorSetting(root);
     if (narratorOverride) {
         return {
             narrator: {
@@ -1712,6 +1717,7 @@ async function executeJob(job) {
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
     if (job.kind === 'power-compile') return executePowerCompile(job);
+    if (job.kind === 'build') return buildJobs.execute(job);
     const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
@@ -2611,7 +2617,8 @@ function crashNotice(error) {
 
 async function handleJobFailure(job, error) {
     // The code-made card stays when its optional refinement fails.
-    if (job.kind === 'pc-card' || job.kind === 'aux') return;
+    // A build keeps every part it finished; its ticket names the step that failed.
+    if (job.kind === 'pc-card' || job.kind === 'aux' || job.kind === 'build') return;
     if (job.kind === 'opening') {
         // The opening is saved; only the optional card refinement failed.
         if (job.openingCommitted) return;
@@ -3732,6 +3739,7 @@ export async function skipNarration(accountRoot, id) {
 // replaying a paid call by itself; other work simply stops.
 async function stopGenerationWork(accountRoot, ticket) {
     const id = ticket.campaignId;
+    if (ticket.buildId) return buildJobs.stopForTicket(ticket);
     if (!id) {
         const job = ticket.jobId ? runner.get(ticket.jobId) : null;
         if (job && runner.isLive(job.id)) runner.abort(job.key, 'stopped');
@@ -3781,6 +3789,7 @@ async function stopGenerationWork(accountRoot, ticket) {
 }
 
 async function retryGenerationWork(accountRoot, ticket) {
+    if (ticket.kind === 'build') return buildJobs.retry(accountRoot, ticket);
     const id = ticket.campaignId;
     if ((ticket.kind === 'opening' || ticket.kind === 'begin') && id) {
         const root = await ready(accountRoot);
@@ -3796,8 +3805,9 @@ async function retryGenerationWork(accountRoot, ticket) {
     throw new StoreError(409, 'not_retryable', 'There is nothing left to try again here.');
 }
 
-function findLiveGenerationJob(accountRoot, { kind, campaignId, draftId }) {
+function findLiveGenerationJob(accountRoot, { kind, campaignId, draftId, buildId }) {
     const root = rootFor(accountRoot);
+    if (buildId) return buildJobs.liveJob(root, buildId);
     if (campaignId) return runner.liveFor(streamKey(root, campaignId)) ?? runner.liveFor(openingJobKey(root, campaignId));
     if (draftId) {
         const keys = kind === 'powers'
@@ -3823,6 +3833,23 @@ function abortAccountWork(root, reason) {
     settled.push(...(cancelAccountAudioJobs(root).settled ?? []));
     return settled;
 }
+
+const buildJobs = createBuildJobs({
+    runner,
+    ready,
+    readValues: root => readSettings(root).values ?? {},
+    directoriesOf: root => accountDirectories.get(root) ?? null,
+    resolveNarrator,
+    stepContext,
+});
+
+/** Campaign build jobs (builder/jobs.js): estimate, start or join, follow, stop. */
+export const builds = Object.freeze({
+    estimate: buildJobs.estimate,
+    start: buildJobs.start,
+    view: buildJobs.view,
+    stop: async (accountRoot, id, reason) => buildJobs.stop(await ready(accountRoot), id, reason),
+});
 
 configureGenerationJobs({
     findLiveJob: findLiveGenerationJob,

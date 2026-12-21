@@ -2,8 +2,10 @@
 // a validated account setting, off by default, that lifts the reasoning
 // override for build-questions, build-core and build-review only. Every other
 // builder step and every Boxes & Kitties call outside the builder keeps
-// reasoning switched off. The figures for timeouts are pinned in
-// boxes-and-kitties-build-compile.node.js; the job runner arrives in M6a.
+// reasoning switched off. The plan's figures are pinned in
+// boxes-and-kitties-build-compile.node.js; the M6a section below pins what a
+// running build job does with them: attempt and step deadlines, the job
+// deadline, the stall timer and replies that held only reasoning.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -214,5 +216,202 @@ describe('Campaign Builder thinking: the setting', () => {
         assert.equal(view.values.builder.thinking, false);
         assert.equal(view.values.showOdds, false);
         assert.equal(stepRouting(view.values, 'build-core').think, false);
+    });
+});
+
+// ---------------------------------------------------------------- M6a: the job runner
+
+const { createJobRunner, DEFAULT_JOB_STALL_TIMEOUT_MS } = await import('../src/boxes-and-kitties/jobs.js');
+const { executeBuildJob, planBuildRun } = await import('../src/boxes-and-kitties/builder/run.js');
+const { REASONING_ONLY_THINKING_HINT, THINKING_ATTEMPT_MS, THINKING_STEP_DEADLINE_MS, ORDINARY_ATTEMPT_MS, ORDINARY_STEP_DEADLINE_MS, JOB_DEADLINE_MARGIN_MS } = await import('../src/boxes-and-kitties/builder/plan.js');
+const { createBuild } = await import('../src/boxes-and-kitties/store/builds.js');
+const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
+const { PART_VALUES, SEED } = await import('./boxes-and-kitties-build-run-fixture.js');
+
+async function emptyBuild() {
+    const accountRoot = makeAccount();
+    const root = featureRoot(accountRoot);
+    const build = await createBuild(root, { brief: { text: 'A thorny court intrigue.', genres: ['high-fantasy'], mode: 'auto' } }, { seed: SEED });
+    return { root, build };
+}
+
+/** Runs a build job with a scripted connection and records what each step was given. */
+async function runJob({ root, build }, { parts, thinking, answer = moduleId => JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' }) }) {
+    const steps = [];
+    const calls = [];
+    const job = {
+        id: 'bkjob_thinkingtest01',
+        root,
+        buildId: build.id,
+        action: 'write',
+        parts,
+        snapshot: { builder: { thinking } },
+        signal: new AbortController().signal,
+        deadlineAt: Date.now() + 3_600_000,
+    };
+    const report = await executeBuildJob(job, {
+        knownGenres: ['high-fantasy', 'open-table'],
+        contextFor: async step => {
+            steps.push({ ...step, at: Date.now() });
+            return {
+                jobContext: createStepContext({ signal: step.signal, attemptTimeoutMs: step.attemptTimeoutMs, deadlineAt: step.deadlineAt }),
+                binding: BINDINGS.profile,
+                generate: async request => {
+                    const moduleId = /:(build-[a-z]+)/.exec(request.stepNamespace)[1];
+                    calls.push({ moduleId, request });
+                    const text = answer(moduleId, request);
+                    if (text instanceof Error) throw text;
+                    return typeof text === 'string' ? { text, model: 'mock' } : text;
+                },
+            };
+        },
+    });
+    return { report, steps, calls, job };
+}
+
+describe('Campaign Builder thinking: the job', () => {
+    it('a thinking step gets 600 s per attempt and 900 s in all; every other step 120 s and 300 s', async t => {
+        t.after(() => bk.testing.restart());
+        const { steps, report } = await runJob(await emptyBuild(), { parts: ['premise', 'core', 'bible'], thinking: true });
+        assert.deepEqual(report.written.sort(), ['bible', 'core', 'premise']);
+        const by = Object.fromEntries(steps.map(step => [step.moduleId, step]));
+        assert.equal(by['build-core'].think, true);
+        assert.equal(by['build-core'].attemptTimeoutMs, THINKING_ATTEMPT_MS);
+        assert.ok(Math.abs(by['build-core'].deadlineAt - by['build-core'].at - THINKING_STEP_DEADLINE_MS) < 1000);
+        for (const moduleId of ['build-premise', 'build-bible']) {
+            assert.equal(by[moduleId].think, false, moduleId);
+            assert.equal(by[moduleId].attemptTimeoutMs, ORDINARY_ATTEMPT_MS, moduleId);
+            assert.ok(Math.abs(by[moduleId].deadlineAt - by[moduleId].at - ORDINARY_STEP_DEADLINE_MS) < 1000, moduleId);
+        }
+        const off = await runJob(await emptyBuild(), { parts: ['premise', 'core'], thinking: false });
+        assert.ok(off.steps.every(step => step.think === false && step.attemptTimeoutMs === ORDINARY_ATTEMPT_MS));
+    });
+
+    it('the job deadline is the sum of its steps, a parallel group counted once by its longest member, plus 60 s', async () => {
+        const { build } = await emptyBuild();
+        const on = planBuildRun(build, { action: 'write', thinking: true });
+        const off = planBuildRun(build, { action: 'write', thinking: false });
+        const groups = on.groups.length;
+        assert.ok(on.groups.some(group => group.includes('build-core')));
+        assert.equal(on.operationDeadlineMs, (groups - 1) * ORDINARY_STEP_DEADLINE_MS + THINKING_STEP_DEADLINE_MS + JOB_DEADLINE_MARGIN_MS);
+        assert.equal(off.operationDeadlineMs, groups * ORDINARY_STEP_DEADLINE_MS + JOB_DEADLINE_MARGIN_MS);
+        assert.equal(on.thinking, 1);
+        assert.equal(off.thinking, 0);
+        const questions = planBuildRun(build, { action: 'questions', thinking: true });
+        assert.equal(questions.operationDeadlineMs, THINKING_STEP_DEADLINE_MS + JOB_DEADLINE_MARGIN_MS);
+        assert.equal(questions.requests, 1);
+        assert.equal(questions.thinking, 1);
+    });
+
+    it('only a job holding a thinking step passes a 660 s stall timer; every other job keeps 300 s', async t => {
+        t.after(() => bk.testing.restart());
+        const { build } = await emptyBuild();
+        assert.equal(planBuildRun(build, { action: 'write', thinking: true }).stallTimeoutMs, 660_000);
+        assert.equal(planBuildRun(build, { action: 'questions', thinking: true }).stallTimeoutMs, 660_000);
+        assert.equal(planBuildRun(build, { action: 'write', thinking: false }).stallTimeoutMs, 300_000);
+        assert.equal(planBuildRun(build, { action: 'write', parts: ['premise', 'bible'], thinking: true }).stallTimeoutMs, 300_000, 'no thinking step, no longer timer');
+        // The runner keeps 300 s for itself and for every job that does not ask.
+        assert.equal(DEFAULT_JOB_STALL_TIMEOUT_MS, 300_000);
+        assert.equal(bk.testing.getStallTimeoutMs(), 300_000);
+        const accountRoot = makeAccount();
+        const aux = bk.startAuxGeneration(accountRoot, async () => ({}));
+        assert.equal(aux.stallTimeoutMs, undefined);
+        await bk.testing.idle();
+    });
+
+    it('with fake timers a 400 s silent thinking job survives and the same silence ends an ordinary job', async t => {
+        t.mock.timers.enable({ apis: ['setTimeout', 'setImmediate', 'Date'] });
+        // A silent call: nothing touches the job until it answers or the runner gives up on it.
+        const runner = createJobRunner({
+            execute: job => new Promise((resolve, reject) => {
+                setTimeout(resolve, job.silentMs);
+                job.signal.addEventListener('abort', () => reject(job.signal.reason), { once: true });
+            }),
+        });
+        const thinking = runner.accept({ key: 'thinking', kind: 'build', silentMs: 400_000, stallTimeoutMs: 660_000, operationDeadlineMs: 960_000 });
+        const ordinary = runner.accept({ key: 'ordinary', kind: 'build', silentMs: 400_000 });
+        t.mock.timers.tick(1);
+        for (let second = 0; second < 401; second += 1) {
+            t.mock.timers.tick(1000);
+            await Promise.resolve();
+        }
+        await thinking._settled;
+        await ordinary._settled;
+        assert.equal(thinking.status, 'done');
+        assert.equal(ordinary.status, 'failed');
+        assert.equal(ordinary.timedOut, true);
+    });
+
+    it('with fake timers a thinking attempt may stay silent 400 s, and one silent past 600 s fails with timeout', async t => {
+        t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+        const step = (silentMs, generateCalls) => runBkModelStep(createStepContext({ attemptTimeoutMs: THINKING_ATTEMPT_MS, deadlineAt: Date.now() + THINKING_STEP_DEADLINE_MS }), {
+            module: fakeModule('build-core'),
+            ctx: {},
+            binding: BINDINGS.profile,
+            namespace: `bk:build:silent:${silentMs}`,
+            allowRetry: false,
+            think: true,
+            generate: request => {
+                generateCalls.push(request);
+                return new Promise(resolve => {
+                    if (Number.isFinite(silentMs)) setTimeout(() => resolve({ text: '{"ok":true}' }), silentMs);
+                });
+            },
+        });
+        const quiet = [];
+        const survived = step(400_000, quiet);
+        await Promise.resolve();
+        t.mock.timers.tick(400_000);
+        const kept = await survived;
+        assert.equal(kept.source, 'model');
+        const stuck = [];
+        const failing = step(Infinity, stuck);
+        await Promise.resolve();
+        t.mock.timers.tick(THINKING_ATTEMPT_MS);
+        const failed = await failing;
+        assert.equal(failed.source, 'fallback');
+        assert.ok(failed.errors.includes('timeout'), JSON.stringify(failed.errors));
+    });
+
+    it('a timed-out thinking step leaves finished parts in place, later independent steps run, and it can be tried again', async t => {
+        t.after(() => bk.testing.restart());
+        const made = await emptyBuild();
+        const timeout = Object.assign(new Error('Model attempt timed out.'), { name: 'BkAttemptTimeout', code: 'BK_ATTEMPT_TIMEOUT', limitMs: THINKING_ATTEMPT_MS });
+        const { report, job } = await runJob(made, {
+            parts: ['premise', 'core', 'bible', 'cast'],
+            thinking: true,
+            answer: moduleId => (moduleId === 'build-core' ? timeout : JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' })),
+        });
+        assert.deepEqual(report.failed.map(item => [item.part, item.reason]), [['core', 'timeout']]);
+        assert.deepEqual(report.written.sort(), ['bible', 'premise']);
+        assert.deepEqual(report.waiting, ['cast']);
+        assert.equal(job.generationOutcome.state, 'failed');
+        assert.equal(job.generationOutcome.reason, 'timeout');
+        assert.equal(job.generationOutcome.retryable, true, 'Try again');
+    });
+
+    it('think blocks are stripped, and a reply that held only reasoning says what to try without a silent retry off thinking', async t => {
+        t.after(() => bk.testing.restart());
+        const stripped = await runJob(await emptyBuild(), {
+            parts: ['premise', 'core'],
+            thinking: true,
+            answer: moduleId => `<think>Plan the chapters first.</think>${JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' })}`,
+        });
+        assert.deepEqual(stripped.report.written.sort(), ['core', 'premise']);
+
+        const only = await runJob(await emptyBuild(), {
+            parts: ['premise', 'core'],
+            thinking: true,
+            answer: moduleId => (moduleId === 'build-core' ? { text: '', reasoning: 'Thinking about the chapters...' } : JSON.stringify({ value: PART_VALUES.premise, coverage: '' })),
+        });
+        const failure = only.report.failed.find(item => item.part === 'core');
+        assert.equal(failure.reason, 'empty_reply');
+        assert.equal(failure.detail, 'the reply held only reasoning and no text');
+        assert.equal(failure.hint, REASONING_ONLY_THINKING_HINT);
+        const coreCalls = only.calls.filter(call => call.moduleId === 'build-core');
+        assert.ok(coreCalls.length >= 1);
+        assert.ok(coreCalls.every(call => sendsNoOverride(call.request)), 'every core request keeps the connection\'s own thinking');
+        const premiseCall = only.calls.find(call => call.moduleId === 'build-premise');
+        assert.ok(sendsReasoningOff(premiseCall.request, BINDINGS.profile));
     });
 });

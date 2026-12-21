@@ -65,12 +65,16 @@ export const LAYER_TABLE = Object.freeze({
     'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
     'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
+    // Campaign Builder steps (plan 3.10): the persona and invited cards whole, lore as evidence.
+    // 'build-prose' is for parts the player reads in play as prose (the endings' epilogues).
+    build: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null, guests: true },
+    'build-prose': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: true, bans: true, spoken: false, story: null, guests: true },
 });
 
 const LANGUAGE_DIRECTIVE_MODULES = new Set([
     'narration', 'opening', 'epilogue', 'battle-narration',
     'choices', 'summary', 'worldgen', 'gm-voice', 'surprise',
-    'pc-card', 'pc-suggest', 'setup-field', 'power-draft',
+    'pc-card', 'pc-suggest', 'setup-field', 'power-draft', 'build', 'build-prose',
 ]);
 
 export const GENRE_TONES = Object.freeze({
