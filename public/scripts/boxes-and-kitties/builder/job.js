@@ -1,5 +1,5 @@
-// Model work from the builder's bar (plan 1.6, 3.7): the primary button, 'Save a version', progress,
-// Stop, 'Carry on' and failed parts. Jobs run on the server; this follows
+// Model work from the builder's bar (plan 1.6, 1.7, 3.7): the primary button, 'Save a version', progress,
+// Stop, 'Carry on', failed parts and the check's findings. Jobs run on the server; this follows
 // GET /builds/:id/job, so a reload finds them again, and reads the build after every step.
 
 import { button, h } from '../ui.js';
@@ -14,13 +14,13 @@ export const PART_NAMES = Object.freeze({
     bestiary: 'the creatures', puzzles: 'the leads', bible: 'the Bible', opening: 'the opening', keepsakes: 'the keepsakes',
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
-const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'] };
+const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'] };
 const CLAUSES = { needs_premise: 'the premise has to be written first', waiting: 'a part it builds on was not written' };
 const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.' };
 const why = item => CLAUSES[item.reason] || reasonClause(item.reason, item.detail);
 
 /** Why a step gave nothing, with the first thing to try. */
-export const failText = item => [`Not written: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
+export const failText = item => [item.action === 'revise' ? `No suggestion: ${why(item)}.` : `Not written: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
 
 /** 'About 12 requests, 1 with thinking', from the server's plan. */
 export function requestLine({ requests: asked, thinking } = {}) {
@@ -37,6 +37,8 @@ export function progressLine(job, gm) {
     if (!job?.progress) return 'Starting...';
     if (running.includes('ask')) return `${gm || 'The Game Master'} is putting the questions in their own words...`;
     if (job.action === 'questions') return thinking ? 'Thinking about what to ask...' : 'Writing the questions...';
+    if (job.action === 'review') return thinking ? 'Thinking about the whole campaign...' : 'Checking the campaign...';
+    if (job.action === 'revise') return `Writing a suggestion for ${PART_NAMES[job.parts?.[0]] || 'this part'}...`;
     if (!list) return `Writing the campaign: ${done} of ${total} parts done`;
     return thinking && running.includes('core') ? `Thinking about ${list}: ${done} of ${total} parts done` : `Writing ${list}: ${done} of ${total} parts done`;
 }
@@ -45,10 +47,12 @@ export function progressLine(job, gm) {
 export function resultLine({ result = {}, status, run } = {}) {
     if (status === 'cancelled') return 'Stopped. Everything already written stays.';
     if (status === 'interrupted') return 'The server restarted while writing. What was finished is kept.';
-    const written = result.written?.length ?? 0;
+    const [written, found] = [result.written?.length ?? 0, result.findings?.length];
     return [{
         write: written === 1 ? 'Wrote 1 part.' : `Wrote ${written} parts.`,
         questions: result.questions && `${result.questions} questions are waiting on the Questions tab.`,
+        review: result.findings && (!found ? 'The check found nothing that needs a change.' : found === 1 ? 'The check found 1 thing to look at.' : `The check found ${found} things to look at.`),
+        revise: result.proposal && 'A suggestion is waiting on the part.',
     }[run?.action], result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.'].filter(Boolean).join(' ');
 }
 
@@ -57,7 +61,7 @@ export function failLine({ result, status, reason, run } = {}) {
     const failed = result?.failed ?? [];
     if (status !== 'failed') return '';
     if (!failed.length) return `That did not finish: ${reasonClause(reason)}. Try again.`;
-    const what = { questions: 'The questions were not written' }[run?.action];
+    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: 'The suggestion was not written' }[run?.action];
     return `${what || (failed.length === 1 ? 'One part was not written' : `${failed.length} parts were not written`)}: ${why(failed[0])}.`;
 }
 
@@ -71,7 +75,7 @@ export function attachJobs(ctx, { root, bar }) {
         const timer = setTimeout(end, ms);
         signal.addEventListener('abort', end);
     });
-    let ticket = null, job = null, carry = null, busy = false, plan = null, planKey = '';
+    let ticket = null, job = null, carry = null, busy = false, findings = null, plan = null, planKey = '';
     const failures = {};
     const watchers = new Set();
     try { ctx.askFirst ??= globalThis.localStorage?.getItem(ASK_FIRST_KEY) !== 'off'; } catch { ctx.askFirst = true; }
@@ -79,8 +83,11 @@ export function attachJobs(ctx, { root, bar }) {
     const [note, progress, alert] = [line('bk-quiet'), line('bk-quiet bk-bld-progress'), line('bk-error bk-bld-job-alert')];
     const version = button('Save a version', { iconName: 'fa-bookmark', className: 'bk-bld-version', dataset: { bkSimpleHide: 'true' }, onclick: () => void saveVersion() });
     const primary = button('', { variant: 'primary', iconName: 'fa-feather', className: 'bk-bld-primary', onclick: () => void press() });
+    const box = h('section', { class: 'bk-bld-findings', 'aria-label': 'Check the campaign', hidden: true });
     bar.before(note, progress, alert);
     bar.append(version, primary);
+    root.querySelector('.bk-bld-panel')?.before(box);
+    const emptyParts = () => Object.keys(state.build.parts ?? {}).filter(part => state.chip(part) === 'empty' && !(part === 'ally' && state.value('premise')?.genre === 'open-table'));
     const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build) ?? answer?.build, () => null);
     const shout = (error, text) => { alert.textContent = error?.message || text; };
 
@@ -89,12 +96,12 @@ export function attachJobs(ctx, { root, bar }) {
         if (!connected(ctx.settings?.())) return 'connect';
         if (carry) return 'carry';
         if (ctx.askFirst && !state.interview()?.rounds?.length) return 'questions';
-        return 'write';
+        return emptyParts().length ? 'write' : 'review';
     }
 
     function draw() {
         const now = mode();
-        const runs = ['questions', 'write'].includes(now);
+        const runs = ['questions', 'write', 'review'].includes(now);
         // 'About 12 requests' before anything is sent, from the saved build, asked again when the work would differ.
         const saved = state.build;
         const key = JSON.stringify([now, saved.id, Object.values(saved.parts ?? {}).map(record => record.status + record.locked), saved.interview?.rounds?.length, saved.setup?.gm, ctx.settings?.()?.values?.builder?.thinking]);
@@ -114,6 +121,20 @@ export function attachJobs(ctx, { root, bar }) {
 
     function changed() {
         draw();
+        box.hidden = !findings;
+        if (findings) box.replaceChildren(h('div', { class: 'bk-bld-findings-head' }, [
+            h('h3', { class: 'bk-bld-card-title', text: 'What the check found' }),
+            button('Close', { iconName: 'fa-xmark', className: 'bk-bld-findings-close', onclick: () => { findings = null; changed(); } }),
+        ]), findings.length ? h('ul', { class: 'bk-bld-findings-list' }, findings.map(item => h('li', { class: 'bk-bld-finding', dataset: { bkFinding: item.part } }, [
+            h('p', { class: 'bk-bld-item-title', text: (PART_NAMES[item.part] || item.part).replace(/^t/, 'T') }),
+            h('p', { 'data-i18n-ignore': 'true', text: item.issue }),
+            h('p', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: item.suggestion }),
+            // 'Ask for this change': the part's tab, its card, the change box filled in.
+            button('Ask for this change', { iconName: 'fa-pen', className: 'bk-bld-finding-ask', onclick: () => {
+                ctx.pendingChange = { part: item.part, instruction: item.suggestion || item.issue };
+                void ctx.select(Object.keys(ctx.tabParts).find(id => ctx.tabParts[id].includes(item.part)));
+            } }),
+        ]))) : h('p', { class: 'bk-quiet', text: 'Everything fits together. Nothing was changed.' }));
         watchers.forEach(watcher => watcher());
     }
 
@@ -166,9 +187,10 @@ export function attachJobs(ctx, { root, bar }) {
         for (const item of [...(result.failed ?? []), ...(result.waiting ?? []).map(part => ({ part, reason: 'waiting' }))]) {
             if (fresh || !PART_NAMES[item.part] || state.chip(item.part) === 'empty') failures[item.part] = { ...item, action: run?.action };
         }
+        if (result.findings && (fresh || result.reviewedRevision === state.build.revision)) findings = result.findings;
         carry = ['cancelled', 'interrupted'].includes(done?.status) && done.retryable ? done : null;
         if (fresh || carry) note.textContent = resultLine(done);
-        if (fresh) alert.textContent = failLine(done);
+        if (fresh) [alert.textContent, ctx.jobs.arrived] = [failLine(done), result.proposal?.id];
         changed();
     }
 
@@ -178,7 +200,8 @@ export function attachJobs(ctx, { root, bar }) {
             await state.flush();
             if (state.conflict) return null;
             if (!state.id) throw new Error('Write a brief first, then try again.');
-            for (const key of action === 'write' ? extra.parts ?? Object.keys(failures) : [action]) delete failures[key];
+            for (const key of action === 'write' ? extra.parts ?? Object.keys(failures) : [extra.parts?.[0] ?? action]) delete failures[key];
+            if (action === 'review') findings = null;
             const body = { revision: state.build.revision, action, ...extra };
             const key = `bk.build.${Date.now().toString(36)}.${Math.round(performance.now() * 1e3).toString(36)}`;
             for (let tries = 0; ; tries += 1) {
@@ -217,6 +240,7 @@ export function attachJobs(ctx, { root, bar }) {
         try {
             await state.flush();
             const made = state.id && !state.conflict ? await ctx.builderApi.saveVersion(state.id) : null;
+            if (made) ctx.versions?.();
             if (!state.conflict) note.textContent = made ? `Saved a version: ${made.version?.name || 'this build'}.` : 'Write something first, then save a version.';
         } catch (error) {
             note.textContent = error?.message || 'The version could not be saved. Try again.';
@@ -229,6 +253,18 @@ export function attachJobs(ctx, { root, bar }) {
         get busy() { return Boolean(job || busy); },
         failure: part => failures[part],
         partState: part => job?.progress?.parts?.[part],
+        /** Lock, 'Use suggestion', 'Discard': typing is saved first, then the build the route returns is adopted. */
+        async act(method, suffix, body) {
+            await state.flush();
+            if (state.conflict || !state.id) return false;
+            alert.textContent = note.textContent = '';
+            try {
+                state.adopt((await own(method, suffix, typeof body === 'function' ? body(state.build.revision) : body))?.build);
+                return true;
+            } catch (error) {
+                return shout(error, 'That did not go through. Try again.') ?? false;
+            }
+        },
         setAskFirst(on) {
             ctx.askFirst = on;
             try { globalThis.localStorage?.setItem(ASK_FIRST_KEY, on ? 'on' : 'off'); } catch { /* Private browsing: the choice lasts this visit. */ }

@@ -1,5 +1,6 @@
 /* global globalThis */
 import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
+import fs from 'node:fs';
 import { installMiniDom, settle } from './boxes-and-kitties-mini-dom.js';
 
 // Simple Mode shows the Campaign Builder trimmed (plan 1.11): 'Save a version' and Export are
@@ -107,6 +108,22 @@ describe('Campaign Builder in Simple Mode', () => {
         simple(false);
         fire('neconyan:simple-mode-changed');
         expect(shown()).toEqual(['Save a version', 'Ask me questions']);
+    });
+
+    test('Fine-tuning drops Versions, keeps \'Check the campaign\', and the switch stays a saved choice', async () => {
+        simple(true);
+        const { view } = await openBuilder();
+        const fine = view.querySelector('[data-bk-bld-fine]');
+        fine.open = true;
+        fine.dispatchEvent(new globalThis.Event('toggle'));
+        await settle();
+        expect(fine.querySelector('.bk-bld-review').textContent).toBe('Check the campaign');
+        // The Versions section is in place for when Simple Mode goes off, and hidden by the sheet while it is on.
+        const versions = fine.querySelector('.bk-bld-versions-box').parentNode;
+        expect(versions.dataset.bkSimpleHide).toBe('true');
+        expect(view.dataset.bkSimple).toBe('true');
+        expect(fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties-builder.css', import.meta.url), 'utf8')).toContain('#bk-root .bk-bld[data-bk-simple=\'true\'] [data-bk-simple-hide] { display: none; }');
+        expect(view.querySelector('.bk-bld-export')).toBeNull();
     });
 
     test('keeps the \'Written by\' line truthful with Simple Mode on', async () => {

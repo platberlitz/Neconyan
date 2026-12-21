@@ -1,11 +1,13 @@
-// Part cards after the Brief (plan 1.6): chip, summary, and fields once
+// Part cards after the Brief (plan 1.6, 1.7): chip, summary, and fields once
 // opened, in a second column when wide (container query), inside the card on
-// a phone; 'Write this part' and a failed part's reason sit on the card itself.
+// a phone; 'Write this part', 'Ask for a change', the padlock, a failed part's
+// reason and any waiting suggestion sit on the card itself.
 
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
 import { checkField, linesField, selectField, textField } from './fields.js';
 import { changeButton, settingsLink } from './models.js';
+import { changeForm, suggestionBox } from './revise.js';
 import { CHIP_TEXT, isEmptyValue } from './state.js';
 
 const OWN = 'open-table';
@@ -326,8 +328,8 @@ export function chipOf(state, card, values) {
     return ['stale', 'edited', 'drafted'].find(chip => chips.includes(chip)) ?? 'empty';
 }
 
-// Changed by a job's draft; the player's own typing leaves it as it is.
-const writtenKey = (state, parts) => JSON.stringify(parts.map(part => state.build.parts?.[part]).map(record => record?.by?.kind === 'player' || record?.at));
+// Changed by a job's draft, a used suggestion or a lock; the player's own typing leaves it as it is.
+const writtenKey = (state, parts) => JSON.stringify(parts.map(part => state.build.parts?.[part]).map(record => [record?.locked, record?.by?.kind === 'player' || record?.at]));
 
 export function renderTab(id, ctx) {
     const { state } = ctx;
@@ -336,6 +338,8 @@ export function renderTab(id, ctx) {
     const detail = h('div', { class: 'bk-bld-detail' });
     const split = h('div', { class: 'bk-bld-split', dataset: { bkBldTab: id } }, [h('div', { class: 'bk-bld-cards' }), detail]);
     let openId = '', editor = null, editorKey = '';
+    // The card the player asked a change for: its suggestion takes focus when it arrives.
+    let asked = null;
     const link = settingsLink(ctx);
     const run = (action, extra) => void ctx.jobs?.run(action, extra);
     const tool = (label, iconName, className, onclick, extra) => button(label, { iconName, className, onclick, ...extra });
@@ -346,32 +350,64 @@ export function renderTab(id, ctx) {
         if (!sealed && spec.parts.length) {
             const write = () => run('write', { parts: spec.parts });
             item.write = tool('Write this part', 'fa-feather', 'bk-bld-write', write);
+            item.update = tool('Update this part', 'fa-rotate', 'bk-bld-update', () => {
+                asked = spec.id;
+                run('revise', { parts: [spec.parts[0]], chip: 'update' });
+            });
+            item.change = tool('Ask for a change', 'fa-pen', 'bk-bld-change-open', () => toggleForm(item), { 'aria-expanded': 'false' });
+            // The padlock is a toggle: it locks or unlocks every part on the card.
+            item.lock = tool('', 'fa-lock-open', 'bk-bld-lock', () => void ctx.jobs?.act('PUT', '', revision => ({ revision, parts: Object.fromEntries(spec.parts.map(part => [part, { locked: item.lock.getAttribute('aria-pressed') !== 'true' }])) })), { 'aria-pressed': 'false', 'aria-label': `Lock ${spec.label}`, title: 'Lock' });
             item.state = h('p', { hidden: true });
             item.retry = tool('Try again', 'fa-rotate-right', 'bk-bld-retry', write, { hidden: true });
+            item.suggest = h('div', { class: 'bk-bld-suggests' });
+            item.form = h('div');
         }
         item.node = h('article', { class: 'bk-bld-card', dataset: { bkBldCard: spec.id } }, [
-            h('div', { class: 'bk-bld-card-head' }, [h('h3', { class: 'bk-bld-card-title', text: spec.label }), item.chip]),
+            h('div', { class: 'bk-bld-card-head' }, [h('h3', { class: 'bk-bld-card-title', text: spec.label }), h('span', { class: 'bk-bld-marks' }, [item.chip, item.lock])]),
             item.summary,
             item.by,
             item.state ? h('div', { class: 'bk-bld-card-status' }, [item.state, item.retry]) : null,
-            h('div', { class: 'bk-bld-card-tools' }, [item.open, item.write]),
+            item.suggest,
+            h('div', { class: 'bk-bld-card-tools' }, [item.open, item.write, item.update, item.change]),
+            item.form,
         ]);
         return item;
     });
     split.firstChild.append(...cards.map(item => item.node));
     const wide = () => typeof getComputedStyle === 'function' && split.isConnected && getComputedStyle(detail).display !== 'none';
 
+    function toggleForm(item, instruction = null, part = item.spec.parts[0]) {
+        const closing = Boolean(item.form.firstChild) && instruction === null;
+        item.form.replaceChildren();
+        item.change.setAttribute('aria-expanded', String(!closing));
+        if (closing) return;
+        item.form.append(changeForm(ctx, part, { instruction: instruction ?? '', onAsk: () => {
+            asked = item.spec.id;
+            toggleForm(item);
+            item.change.focus();
+        } }));
+        item.form.querySelector('textarea')?.focus();
+    }
+
     function drawTools(item, chip) {
         const { jobs } = ctx;
         const locked = chip === 'locked';
         const running = item.spec.parts.some(part => jobs?.partState(part) === 'running');
         const failure = item.spec.parts.map(part => jobs?.failure(part)).find(Boolean);
-        item.write.hidden = locked || chip !== 'empty';
-        for (const node of [item.write, item.retry]) node.disabled = Boolean(jobs?.busy);
+        const waiting = (state.build.proposals ?? []).filter(proposal => item.spec.parts.includes(proposal.part));
+        const key = JSON.stringify([waiting.map(proposal => [proposal.id, proposal.stale]), locked]);
+        [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || chip !== 'empty', locked || chip === 'empty', locked || chip !== 'stale'];
+        for (const node of [item.write, item.update, item.change, item.retry]) node.disabled = Boolean(jobs?.busy);
+        item.lock.setAttribute('aria-pressed', String(locked));
+        item.lock.firstChild.className = `fa-solid ${locked ? 'fa-lock' : 'fa-lock-open'}`;
         item.state.hidden = !running && !failure;
         item.state.textContent = running ? 'Being written now...' : failure ? jobs.failText(failure) : '';
         item.state.className = `bk-bld-note bk-bld-card-state ${running || !failure ? 'bk-quiet' : 'bk-error'}`;
-        item.retry.hidden = running || !failure;
+        item.retry.hidden = running || !failure || failure.action === 'revise';
+        if (locked && item.form.firstChild) toggleForm(item);
+        if (key === item.suggestKey) return;
+        item.suggestKey = key;
+        item.suggest.replaceChildren(...waiting.map(proposal => suggestionBox(ctx, proposal, { locked, after: () => (item.open ?? item.change).focus() })));
     }
 
     function draw() {
@@ -388,9 +424,9 @@ export function renderTab(id, ctx) {
             item.by.hidden = !record || sealed;
             if (record) item.byText.textContent = `Written by ${[record.by.label || 'a model', record.at && new Date(record.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })].filter(Boolean).join(', ')}`;
             item.summary.textContent = sealed ? 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
-            if (item.write) drawTools(item, chip);
+            if (item.lock) drawTools(item, chip);
         }
-        // A job's draft reaches an open editor once the player is not typing in it.
+        // A job's draft or a used suggestion reaches an open editor once the player is not typing in it.
         const open = cards.find(card => card.spec.id === openId);
         if (open && editor && editorKey !== writtenKey(state, open.spec.parts) && !editor.contains(globalThis.document?.activeElement)) void toggle(openId, false, true);
     }
@@ -426,10 +462,12 @@ export function renderTab(id, ctx) {
         await item.spec.prepare?.();
         openId = cardId;
         editorKey = writtenKey(state, item.spec.parts);
-        editor = h('div', { class: 'bk-bld-editor', id: `bk-bld-edit-${cardId}`, role: 'group', 'aria-label': item.spec.label }, item.spec.body());
+        const locked = item.spec.parts.some(part => state.build.parts?.[part]?.locked);
+        editor = h('div', { class: 'bk-bld-editor', id: `bk-bld-edit-${cardId}`, role: 'group', 'aria-label': item.spec.label }, [locked ? note('Unlock this part to change it.') : null, ...item.spec.body()].filter(Boolean));
+        if (locked) for (const control of editor.querySelectorAll('input, textarea, select, button')) control.disabled = true;
         place();
         draw();
-        if (focus) editor.querySelector('input, textarea, select')?.focus({ preventScroll: wide() });
+        if (focus) editor.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled])')?.focus({ preventScroll: wide() });
     }
 
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
@@ -438,9 +476,22 @@ export function renderTab(id, ctx) {
     }) : null;
     observer?.observe(split);
     const unsubscribe = state.subscribe(draw);
-    const unwatch = ctx.jobs?.watch(draw);
+    const unwatch = ctx.jobs?.watch(() => {
+        draw();
+        const box = asked && !ctx.jobs.busy && split.querySelector(`[data-bk-proposal='${ctx.jobs.arrived}']`);
+        if (!box) return;
+        box.focus();
+        asked = ctx.jobs.arrived = null;
+    });
     draw();
     for (const item of cards) void item.spec.prepare?.().then(draw);
+    // 'Ask for this change' from the check opens the change box on the part's card.
+    const pending = ctx.pendingChange;
+    const target = cards.find(item => item.change && item.spec.parts.includes(pending?.part));
+    if (target) {
+        ctx.pendingChange = null;
+        setTimeout(() => toggleForm(target, pending.instruction, pending.part), 0);
+    }
     return {
         element: h('div', { class: 'bk-bld-tab-body' }, [sealed ? note(SEALED_NOTE) : null, split]),
         open: toggle,

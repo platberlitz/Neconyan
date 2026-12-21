@@ -1,9 +1,9 @@
 // The Brief tab (plan 1.3): what to play, who runs the table, what comes
 // along and which model will write, then 'Ask me questions first'. The Game
 // Master, cast and persona pickers are the ones Setup uses, loaded when first
-// needed.
+// needed; Fine-tuning holds the models, 'Check the campaign' and Versions.
 
-import { h, icon, sectionTitle } from '../ui.js';
+import { button, h, icon, sectionTitle } from '../ui.js';
 import { checkField, textField } from './fields.js';
 import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
 import { BRIEF_MAX } from './state.js';
@@ -178,7 +178,15 @@ export function renderBrief(ctx) {
     }
     const fine = drawer('Fine-tuning', '', body => {
         tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link) });
-        body.append(tuning.element);
+        const versions = h('div', { class: 'bk-bld-section', dataset: { bkSimpleHide: 'true' } });
+        body.append(tuning.element, h('div', { class: 'bk-bld-section' }, [
+            sectionTitle('Check the campaign'),
+            h('p', { class: 'bk-quiet bk-bld-note', text: 'Reads every written part and lists what does not fit together. It changes nothing by itself.' }),
+            button('Check the campaign', { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') }),
+        ]), versions);
+        import('./versions.js').then(({ renderVersions }) => {
+            if (!signal?.aborted) versions.replaceChildren(renderVersions(ctx));
+        }).catch(() => failed(versions));
     }, { bkBldFine: '' });
     const askFirst = checkField({ name: 'askFirst', label: 'Ask me questions first', checked: ctx.askFirst !== false, onChange: on => ctx.jobs?.setAskFirst(on) });
 

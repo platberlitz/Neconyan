@@ -507,7 +507,7 @@ describe('Campaign builds in Mine', () => {
     });
 });
 
-// Writing from the part cards and the bar (plan 1.6, 3.7, 4.3).
+// Writing, revising, locking and checking from the part cards (plan 1.6, 1.7, 2.4, 3.7, 4.3).
 describe('Campaign Builder jobs on the cards', () => {
     function jobServer(start, routes = {}) {
         const server = { build: start, calls: [], acts: [] };
@@ -552,6 +552,7 @@ describe('Campaign Builder jobs on the cards', () => {
         await openTab(view, 'world');
         const card = view.querySelector('[data-bk-bld-card=\'facts\']');
         expect(card.querySelector('.bk-bld-write').hidden).toBe(false);
+        expect(card.querySelector('.bk-bld-change-open').hidden).toBe(true);
         card.querySelector('.bk-bld-write').click();
         await waitFor(() => server.calls.some(call => call.path === '/run'));
         expect(server.calls.find(call => call.path === '/run').body).toEqual({ revision: 2, action: 'write', parts: ['facts'] });
@@ -575,6 +576,108 @@ describe('Campaign Builder jobs on the cards', () => {
         expect(card.querySelector('.bk-bld-chip').textContent).toBe('Empty');
         await openTab(view, 'story');
         expect(view.querySelector('[data-bk-bld-card=\'puzzles\'] .bk-bld-card-state').textContent).toBe('Not written: a part it builds on was not written.');
+        close(view);
+    });
+
+    test('the padlock is a toggle that locks the card\'s parts, and a locked part offers nothing to write', async () => {
+        const server = jobServer(build({ parts: { ...build().parts, facts: part(['A fact'], 'edited') } }), {
+            'PUT ': body => ({ build: build({ revision: 3, parts: { ...build().parts, facts: part(['A fact'], 'edited', body.parts.facts.locked) } }) }),
+        });
+        const view = await openJobs(server);
+        await openTab(view, 'world');
+        const card = view.querySelector('[data-bk-bld-card=\'facts\']');
+        const lock = card.querySelector('.bk-bld-lock');
+        expect(lock.getAttribute('aria-label')).toBe('Lock Facts');
+        expect(lock.getAttribute('aria-pressed')).toBe('false');
+        expect(card.querySelector('.bk-bld-change-open').hidden).toBe(false);
+        lock.click();
+        await waitFor(() => lock.getAttribute('aria-pressed') === 'true');
+        expect(server.calls.find(call => call.method === 'PUT').body).toEqual({ revision: 2, parts: { facts: { locked: true } } });
+        expect(card.querySelector('.bk-bld-chip').textContent).toBe('Locked');
+        expect(card.querySelector('.bk-bld-change-open').hidden).toBe(true);
+        expect(card.querySelector('.bk-bld-write').hidden).toBe(true);
+        close(view);
+    });
+
+    test('\'Ask for a change\' sends the words and one chip for one part, and the suggestion takes focus', async () => {
+        const proposal = { id: 'facts-j1', part: 'facts', after: ['Darker fact one.', 'Darker fact two.'], coverage: 'Made both facts darker.', stale: false };
+        const written = build({ parts: { ...build().parts, facts: part(['Fact one.', 'Fact two.'], 'drafted') } });
+        let finished = false;
+        const server = jobServer(written, {
+            'POST /run': { job: { jobId: 'j1', action: 'revise', parts: ['facts'], progress: { total: 1, done: 0, running: ['facts'], parts: { facts: 'running' } } }, generation: { operationId: 'op1', run: { action: 'revise' } } },
+            'GET /job': () => (finished ? done('revise', { proposal, failed: [] }) : { job: null, generations: [] }),
+        });
+        const view = await openJobs(server);
+        await openTab(view, 'world');
+        const card = view.querySelector('[data-bk-bld-card=\'facts\']');
+        card.querySelector('.bk-bld-change-open').click();
+        const form = card.querySelector('.bk-bld-revise');
+        expect(form.querySelector('label').textContent).toBe('What should change?');
+        expect(form.querySelectorAll('[data-bk-chip]').map(node => node.textContent)).toEqual(['Darker', 'Funnier', 'More detail', 'Rename', 'Tie it to my character']);
+        form.querySelector('textarea').value = 'Make the ice feel alive';
+        form.querySelector('[data-bk-chip=\'darker\']').click();
+        expect(form.querySelector('[data-bk-chip=\'darker\']').getAttribute('aria-pressed')).toBe('true');
+        form.querySelector('.bk-bld-ask-change').click();
+        await waitFor(() => server.calls.some(call => call.path === '/run'));
+        expect(server.calls.find(call => call.path === '/run').body).toEqual({ revision: 2, action: 'revise', parts: ['facts'], instruction: 'Make the ice feel alive', chip: 'darker' });
+        finished = true;
+        server.build = { ...written, revision: 3, proposals: [proposal] };
+        await waitFor(() => card.querySelector('.bk-bld-suggest'), 4000);
+        const box = card.querySelector('.bk-bld-suggest');
+        expect(box.querySelector('.bk-bld-item-title').textContent).toBe('Generated suggestion');
+        expect(box.querySelector('.bk-bld-suggest-text').textContent).toBe('Darker fact one.\nDarker fact two.');
+        expect(box.textContent).toContain('What changed: Made both facts darker.');
+        await waitFor(() => globalThis.document.activeElement === box);
+        expect(view.querySelector('.bk-bld-bar-note').textContent).toBe('A suggestion is waiting on the part.');
+        expect(view.querySelector('[data-bk-bld-tab=\'world\'][role=\'tab\']').getAttribute('aria-label')).toBe('World, 1 waiting');
+        close(view);
+    }, 20000);
+
+    test('\'Use suggestion\' and \'Discard\' go to the account; a stale one asks twice; a locked part says why', async () => {
+        const stale = { id: 'facts-j1', part: 'facts', after: ['New fact.'], coverage: '', stale: true };
+        const server = jobServer(build({ parts: { ...build().parts, facts: part(['Mine.'], 'edited') }, proposals: [stale] }), {
+            'POST /proposals/facts-j1/accept': body => ({ build: build({ revision: 3, parts: { ...build().parts, facts: part(['New fact.'], 'drafted') }, proposals: [], accepted: body }) }),
+        });
+        const view = await openJobs(server);
+        await openTab(view, 'world');
+        const card = view.querySelector('[data-bk-bld-card=\'facts\']');
+        expect(card.querySelector('.bk-bld-stale').textContent).toBe('You changed this part while it was being written');
+        const use = card.querySelector('.bk-bld-use');
+        expect(use.textContent).toBe('Use suggestion');
+        use.click();
+        await settle();
+        expect(use.textContent).toBe('Replace my changes');
+        expect(server.calls.some(call => call.path.includes('/accept'))).toBe(false);
+        use.click();
+        await waitFor(() => !card.querySelector('.bk-bld-suggest'));
+        expect(server.calls.find(call => call.path.includes('/accept')).body).toEqual({ revision: 2, confirmStale: true });
+        expect(card.querySelector('.bk-bld-summary').textContent).toBe('New fact.');
+        close(view);
+
+        const lockedServer = jobServer(build({ parts: { ...build().parts, facts: part(['Mine.'], 'edited', true) }, proposals: [{ ...stale, stale: false }] }), {
+            'DELETE /proposals/facts-j1': { build: build({ revision: 3, parts: { ...build().parts, facts: part(['Mine.'], 'edited', true) } }) },
+        });
+        const locked = await openJobs(lockedServer);
+        await openTab(locked, 'world');
+        const lockedCard = locked.querySelector('[data-bk-bld-card=\'facts\']');
+        expect(lockedCard.querySelector('.bk-bld-locked-note').textContent).toBe('Unlock this part before accepting changes');
+        expect(lockedCard.querySelector('.bk-bld-use').disabled).toBe(true);
+        lockedCard.querySelector('.bk-bld-suggest .bk-bld-discard').click();
+        await waitFor(() => !lockedCard.querySelector('.bk-bld-suggest'));
+        expect(lockedServer.calls.find(call => call.method === 'DELETE').path).toBe('/proposals/facts-j1');
+        close(locked);
+    });
+
+    test('a part that needs another look offers \'Update this part\'', async () => {
+        const server = jobServer(build());
+        const view = await openJobs(server);
+        await openTab(view, 'cast');
+        const card = view.querySelector('[data-bk-bld-card=\'ally\']');
+        expect(card.querySelector('.bk-bld-chip').textContent).toBe('Needs another look');
+        expect(card.querySelector('.bk-bld-update').hidden).toBe(false);
+        card.querySelector('.bk-bld-update').click();
+        await waitFor(() => server.calls.some(call => call.path === '/run'));
+        expect(server.calls.find(call => call.path === '/run').body).toEqual({ revision: 2, action: 'revise', parts: ['ally'], chip: 'update' });
         close(view);
     });
 
@@ -603,4 +706,44 @@ describe('Campaign Builder jobs on the cards', () => {
         close(view);
     }, 20000);
 
+    test('\'Check the campaign\' lists findings that change nothing, each with \'Ask for this change\'', async () => {
+        const written = build({ parts: { ...build().parts, facts: part(['Fact one.'], 'drafted') } });
+        const findings = [{ id: 'finding-1', part: 'facts', issue: 'The second fact contradicts the truth.', suggestion: 'Make the second fact a rumour.' }];
+        const view = await openJobs(jobServer(written, { 'GET /job': done('review', { findings, reviewedRevision: 2, failed: [] }) }));
+        const box = await waitFor(() => view.querySelector('.bk-bld-findings:not([hidden])'));
+        expect(box.querySelector('h3').textContent).toBe('What the check found');
+        expect(box.querySelectorAll('.bk-bld-finding p').map(node => node.textContent)).toEqual(['The facts', 'The second fact contradicts the truth.', 'Make the second fact a rumour.']);
+        box.querySelector('.bk-bld-finding-ask').click();
+        await waitFor(() => view.querySelector('[data-bk-bld-card=\'facts\'] .bk-bld-revise textarea'));
+        expect(view.querySelector('.bk-bld-panel').dataset.bkBldTab).toBe('world');
+        expect(view.querySelector('[data-bk-bld-card=\'facts\'] .bk-bld-revise textarea').value).toBe('Make the second fact a rumour.');
+        box.querySelector('.bk-bld-findings-close').click();
+        expect(box.hidden).toBe(true);
+        close(view);
+    });
+
+    test('Versions in Fine-tuning restore after keeping the current build, and delete with two presses', async () => {
+        const server = jobServer(build(), {
+            'GET /versions': { versions: [{ n: 1, name: 'Before the cast', at: '2026-12-21T10:00:00.000Z', readOnly: false }, { n: 2, name: 'Draft two', at: '2026-12-21T11:00:00.000Z', readOnly: false }], limit: 20 },
+            'POST /versions/1/restore': { build: build({ revision: 3 }) },
+            'DELETE /versions/2': { n: 2, removed: true },
+        });
+        const view = await openJobs(server);
+        const fine = view.querySelector('[data-bk-bld-fine]');
+        fine.open = true;
+        fine.dispatchEvent(new MiniEvent('toggle'));
+        const list = await waitFor(() => fine.querySelector('.bk-bld-version-row') && fine.querySelector('.bk-bld-versions-box'));
+        expect(list.querySelector('[role=status]').textContent).toBe('2 of 20 versions kept.');
+        expect(list.querySelectorAll('.bk-bld-version-row .bk-bld-item-title').map(node => node.textContent)).toEqual(['Draft two', 'Before the cast']);
+        const remove = list.querySelector('[data-bk-version=\'2\'] .bk-bld-version-delete');
+        remove.click();
+        expect(remove.textContent).toBe('Delete for good');
+        remove.click();
+        await waitFor(() => server.calls.some(call => call.method === 'DELETE'));
+        list.querySelector('[data-bk-version=\'1\'] .bk-bld-version-restore').click();
+        await waitFor(() => server.calls.some(call => call.path === '/versions/1/restore'));
+        expect(server.calls.find(call => call.path === '/versions/1/restore').body).toEqual({ revision: 2 });
+        await waitFor(() => globalThis.document.querySelector('.bk-bld') !== view);
+        globalThis.document.querySelector('.bk-bld').bkBuilder.close();
+    });
 });

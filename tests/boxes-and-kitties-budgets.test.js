@@ -255,6 +255,7 @@ describe('Boxes & Kitties budgets', () => {
         // The bar's model work and the Questions tab load the same way.
         expect(index).toMatch(/import\('\.\/job\.js'\)/);
         expect(index).toMatch(/import\('\.\/questions\.js'\)/);
+        expect(fs.readFileSync(path.join(builderRoot, 'brief.js'), 'utf8')).toMatch(/import\('\.\/versions\.js'\)/);
         expect(index).toMatch(/'css\/neconyan-boxes-and-kitties-builder\.css\?v=[^']+'/);
     });
 
