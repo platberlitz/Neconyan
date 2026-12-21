@@ -19,8 +19,8 @@ import {
     worldLoreText,
 } from '../modules/worldgen.js';
 import { checkWeaknesses, checkWorldFit } from '../decision-sites.js';
-import { TEXT_CAPS, checkWorld } from './checks.js';
-import { authoredAllies, authoredFacts, authoredPart } from './pinned.js';
+import { checkWorld } from './checks.js';
+import { BUILD_PART_LIMITS, authoredAllies, authoredFacts, authoredPart, isSettingFact, settingFact } from './pinned.js';
 import { buildPuzzles } from './puzzles.js';
 import {
     assembleWorld,
@@ -280,7 +280,7 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     const report = stage => progress?.({ stage, completed, total });
     const step = async (module, skeleton, activeContext = jobContext) => {
         if (isPinned(module.part)) {
-            const checked = authoredPart(module, pins[module.part], skeleton, module.part === 'core' ? { digestMax: TEXT_CAPS.digest } : {});
+            const checked = authoredPart(module, pins[module.part], skeleton, BUILD_PART_LIMITS[module.part] ?? {});
             pinErrors.push(...checked.errors);
             sources[module.part] = checked.value ? 'build' : 'stock';
             return checked.value;
@@ -357,10 +357,11 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
         return { world: null, stockUsed, sources, errors: [], dropped: [], failure: failure ?? { errors: ['no-model'] } };
     }
     const pinnedErrors = [];
-    const facts = isPinned('facts')
-        ? authoredFacts(ctx, cast, pins.facts, pinnedErrors)
-        : ownWorld ? stockFacts(ctx, cast).slice(0, 1) : stockFacts(ctx, cast);
-    const ownFacts = ownWorld && !isPinned('facts');
+    // The player's own world keeps the one fact from its setting unless the build wrote all nine.
+    const ownFacts = ownWorld && (!isPinned('facts') || isSettingFact(pins.facts));
+    const facts = ownFacts
+        ? settingFact(ctx, cast, isPinned('facts') ? pins.facts : null, pinnedErrors)
+        : isPinned('facts') ? authoredFacts(ctx, cast, pins.facts, pinnedErrors) : stockFacts(ctx, cast);
     const draft = assembleWorld({
         core: {
             public: skeleton.public,

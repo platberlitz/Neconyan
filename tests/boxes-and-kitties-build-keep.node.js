@@ -1,0 +1,309 @@
+// Keeping a start as a campaign build (plan 2.2, 2.7, milestones M9 to M10):
+// 'Keep this surprise' turns a Surprise Me draw into a sealed build listed
+// under 'Kept surprises' and in Mine, 'Build it with me' starts a build from
+// the Surprise Me inputs, and a sealed build never shows a secret through any
+// route. A kept world keeps the layout it was made with (origin.layout), so
+// its words compile back to the very same world.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { canonicalJson } from '../src/boxes-and-kitties/rules/canonical.js';
+import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { keptBuild, keptPremise } from '../src/boxes-and-kitties/builder/keep.js';
+import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { stockWorld } from '../src/boxes-and-kitties/worldgen/stock.js';
+import { worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
+import { readBuild as storedBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { createCastSelection, getCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { readDraft, readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
+import { testing } from '../src/boxes-and-kitties/service.js';
+import { BUILD_ROUTE_TABLE } from '../src/endpoints/boxes-and-kitties-builds.js';
+import { call, makeBuild, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { completeBuild } from './boxes-and-kitties-build-fixture.js';
+
+const CORE = {
+    digest: 'The lighthouse keeper has been signalling the wreckers all along.',
+    places: ['Gull Quay', 'Lamp Stair', 'Brine Market', 'Old Customs', 'Kelp Caves', 'The Black Light'],
+    acts: [1, 2, 3].map(n => ({ title: `Tide ${n}`, goal: `Follow the light ${n}`, beats: ['A lamp gutters', 'A rope is cut', 'A bell tolls'] })),
+};
+const PEOPLE = ['Wenna Holt', 'Captain Ysolde', 'Dorrit Pike', 'Old Maddock', 'Sennen Ray', 'Tamsin Crow'];
+
+/** The model writes the core and the cast of a world; every other part falls back to stock words. */
+function answerWorld(server) {
+    server.model.answers.set(null, request => {
+        const space = String(request.stepNamespace ?? '');
+        if (space.includes('worldgen-core')) return { text: JSON.stringify(CORE), model: 'mock' };
+        if (space.includes('worldgen-cast')) return { text: JSON.stringify({ people: PEOPLE.map(name => ({ name, role: 'harbour local', secret: 'Saw the light move.' })) }), model: 'mock' };
+        return { text: 'not json at all', model: 'mock' };
+    });
+}
+
+const lines = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+
+/**
+ * The player's own world is never laid out on stock words, so the model
+ * writes all of it: the premise from the brief, then every part.
+ */
+function answerOwnWorld(server) {
+    const replies = {
+        'worldgen-core': CORE,
+        'worldgen-cast': { people: PEOPLE.map(name => ({ name, role: 'harbour local', secret: 'Saw the light move.' })) },
+        'worldgen-places': { places: lines(6, () => ({ actions: lines(5, i => `Check the harbour log, page ${i + 1}`) })) },
+        'worldgen-loot': { items: lines(14, i => `Harbour token ${i + 1}`) },
+        'worldgen-calamities': { cards: lines(10, i => ({ title: `Fog bank ${i + 1}`, mustDepict: 'The fog swallows the quay lamps one by one.' })) },
+        'worldgen-finale': { actions: ['Cut the signal rope', 'Ring the storm bell', 'Show the keeper\'s logbook', 'Bar the lamp room', 'Row out to the rocks'] },
+        'worldgen-endings': { endings: lines(4, i => ({ title: `Dawn on the quay ${i + 1}`, epilogue: 'The light goes dark and the boats come home.' })) },
+        'worldgen-encounters': ['1 | title=Knives at the Quay | prompt=Wreckers step out of the fog. | foes=Wrecker Chief, Wrecker', '2 | title=The Lamp Stair | prompt=The keeper\'s men hold the stair. | foes=Lamp Warden, Wrecker', '3 | title=Through the Caves | prompt=Runners flee into the kelp caves. | foes=Cave Runner'].join('\n'),
+        'worldgen-bestiary': lines(6, i => `${i + 1} | look=Oilskin coat and a hooked pole, wrecker ${i + 1}. | weak=ranged | resist=intimidate`).join('\n'),
+    };
+    server.model.answers.set(null, request => {
+        const space = String(request.stepNamespace ?? '');
+        if (space.includes('bk-surprise')) {
+            return { text: JSON.stringify({ title: 'The Black Light', pitch: 'A lighthouse lures ships onto the rocks. Find out who keeps it lit.', setting: 'A fog-bound harbour town under a black lighthouse.', playerRole: 'A ferry hand who saw the light move.', objective: 'Put out the black light before the spring tide.', threat: 'The lighthouse keeper and the wreckers he signals.', places: CORE.places.slice(0, 4), locals: [{ name: 'Old Maddock', role: 'net mender' }, { name: 'Tamsin Crow', role: 'harbour clerk' }] }), model: 'mock' };
+        }
+        const [, module] = /(worldgen-[a-z]+)/.exec(space) ?? [];
+        const reply = replies[module];
+        if (reply === undefined) return { text: 'not json at all', model: 'mock' };
+        return { text: typeof reply === 'string' ? reply : JSON.stringify(reply), model: 'mock' };
+    });
+}
+
+async function drawSurprise(server, surprise = {}) {
+    const made = await call(server, 'POST', '/drafts', { surprise });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    const id = made.data.draft.id;
+    let view = made.data;
+    for (let i = 0; i < 500 && !(view.draft.surprise?.ready && view.draft.worldReady); i += 1) {
+        await testing.idle();
+        view = (await call(server, 'GET', `/drafts/${id}`)).data;
+    }
+    assert.equal(view.draft.surprise.ready, true, JSON.stringify(view.draft));
+    assert.equal(view.draft.worldReady, true, JSON.stringify(view.draft));
+    return view.draft;
+}
+
+/** What a player could read of a world: the two halves that make it, never its provenance. */
+const playable = world => canonicalJson({ public: world.public, sealed: world.sealed });
+
+/** Every sealed word of a world long enough to be recognised in an answer. */
+function secretsOf(world) {
+    const sealed = world.sealed;
+    return [
+        sealed.digest,
+        ...sealed.cast.map(person => person.secret),
+        ...sealed.locations.flatMap(place => place.affordances.map(entry => entry.text)),
+        ...sealed.acts.flatMap(act => [act.goal, ...act.beats]),
+        ...sealed.calamities.map(card => card.mustDepict),
+        ...sealed.endings.map(ending => ending.title),
+        ...sealed.facts.map(fact => fact.text),
+    ].filter(text => typeof text === 'string' && text.length > 12);
+}
+
+test('Keep this surprise keeps the draw as a sealed build that compiles to the same world', async t => {
+    const server = await startServer(t);
+    answerWorld(server);
+    const draft = await drawSurprise(server);
+    const stored = readDraft(server.root, draft.id);
+    const world = readDraftWorld(server.root, draft.id);
+    // The draw's world was written over its own people, so their ids are not their names.
+    assert.deepEqual(world.sealed.cast.map(person => person.name), PEOPLE);
+    assert.notDeepEqual(world.sealed.cast.map(person => person.id), PEOPLE.map(name => name.toLowerCase().replace(/ /g, '-')));
+
+    const kept = await call(server, 'POST', `/builds/from-draft/${draft.id}`, {});
+    assert.equal(kept.status, 201, JSON.stringify(kept.data));
+    const build = storedBuild(server.root, kept.data.build.id).build;
+    assert.equal(build.sealed, true);
+    assert.equal(build.origin.kind, 'surprise');
+    assert.deepEqual(build.origin.layout, { seed: stored.seed, cast: world.sealed.cast.map(person => person.id), cover: world.public.cover });
+    assert.equal(build.title, stored.scenario.title);
+
+    const compiled = compileBuild(build);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.errors));
+    assert.equal(playable(compiled.world), playable(world));
+
+    // Listed in Mine as a sealed surprise; the answer shows the cover only.
+    const listed = (await call(server, 'GET', '/builds')).data.builds.find(card => card.id === build.id);
+    assert.equal(listed.sealed, true);
+    assert.equal(listed.origin, 'surprise');
+    assert.equal(listed.progress.label, 'Ready to play');
+    const json = JSON.stringify(kept.data);
+    for (const secret of secretsOf(world)) assert.equal(json.includes(secret), false, secret);
+    assert.deepEqual(Object.keys(kept.data.build.parts.premise.value).sort(), ['genre', 'length', 'pitch', 'title']);
+
+    // Played, it sets the table on the very same world with no world-writing call.
+    const before = server.model.requests.length;
+    const play = await call(server, 'POST', '/drafts', { buildId: build.id });
+    assert.equal(play.status, 201, JSON.stringify(play.data));
+    assert.equal(play.data.draft.worldReady, true);
+    assert.equal(play.data.draft.scenario.spoilerSealed, true);
+    assert.equal(playable(readDraftWorld(server.root, play.data.draft.id)), playable(world));
+    assert.equal(server.model.requests.slice(before).some(request => /worldgen-/.test(String(request.stepNamespace ?? ''))), false);
+});
+
+test('a world whose people share a name is kept whole, each lead still held by the same person', () => {
+    // Surprise Me seeds its people's names, and the naming bank can give the same name twice.
+    const input = worldgenInput({ genreId: 'high-fantasy', premise: { setting: 'A test town.', playerRole: 'A stranger.', objective: 'Win.', threat: 'Trouble.' }, title: 'T', pitch: 'P', seed: 'dup-0', intensity: null, seeds: { locations: [], cast: ['Brenna Holt', 'Brenna Holt'] } });
+    const world = stockWorld(input);
+    assert.deepEqual(world.sealed.cast.slice(0, 2).map(person => [person.id, person.name]), [['brenna-holt', 'Brenna Holt'], ['brenna-holt-2', 'Brenna Holt']]);
+    assert.ok(world.sealed.puzzles.some(lead => lead.holder?.npc));
+    const kept = keptBuild({ world, input, premise: keptPremise(world, input, { length: 'short', recommendedTier: 'alley-cat' }), by: { kind: 'model', label: '' } });
+    const { build } = newBuild({ id: 'abcdefghijklmnopqrst', seed: 'other-seed', at: '2026-12-21T10:00:00.000Z', origin: { kind: 'surprise', layout: kept.layout }, parts: kept.parts });
+    const compiled = compileBuild(build);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.errors));
+    assert.equal(playable(compiled.world), playable(world));
+    // A build of the player's own still may not give two people one name.
+    const own = newBuild({ id: 'abcdefghijklmnopqrst', seed: 'other-seed', at: '2026-12-21T10:00:00.000Z', parts: kept.parts }).build;
+    assert.ok(compileBuild(own).errors.some(error => error.code === 'cast.people:duplicate'));
+});
+
+test('a kept surprise brings its brief, lorebooks and its own copy of the main characters', async t => {
+    const server = await startServer(t);
+    const own = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+    const draft = await drawSurprise(server, {
+        genres: ['high-fantasy'],
+        tier: true,
+        instructions: 'A thorny court intrigue in a hedge kingdom.',
+        stock: true,
+        setup: { castSelection: { id: own.id, revision: own.revision, manifestHash: own.manifestHash }, lore: { books: ['Hedge Notes'], pathfinder: false }, gmInStory: true },
+    });
+    const kept = await call(server, 'POST', `/builds/from-draft/${draft.id}`, {});
+    assert.equal(kept.status, 201, JSON.stringify(kept.data));
+    const build = storedBuild(server.root, kept.data.build.id).build;
+    assert.deepEqual(build.brief, { text: 'A thorny court intrigue in a hedge kingdom.', genres: ['high-fantasy'], mode: 'auto' });
+    assert.deepEqual(build.setup.lore, { books: ['Hedge Notes'], pathfinder: false });
+    assert.equal(build.setup.gmInStory, true);
+    assert.equal(build.setup.tier, readDraft(server.root, draft.id).surprise.draws.tier);
+    assert.notEqual(build.setup.castSelection.id, own.id);
+    assert.deepEqual(getCastSelection(server.root, build.setup.castSelection.id).items.map(item => item.name), ['Mira']);
+    const c = compileBuild(build);
+    assert.equal(c.ok, true, JSON.stringify([c.errors, c.missing]));
+});
+
+test('a surprise is kept only once its card shows, and only a surprise can be kept', async t => {
+    const server = await startServer(t);
+    const held = server.model.hold(null);
+    const made = await call(server, 'POST', '/drafts', { surprise: {} });
+    await server.model.waitFor(null);
+    const early = await call(server, 'POST', `/builds/from-draft/${made.data.draft.id}`, {});
+    assert.equal(early.status, 409);
+    assert.equal(early.data.error, 'surprise_not_ready');
+    held.resolve();
+    server.model.holds.delete(null);
+    await testing.idle();
+    const plain = await call(server, 'POST', '/drafts', { scenarioId: 'crown-of-thistles' });
+    const refused = await call(server, 'POST', `/builds/from-draft/${plain.data.draft.id}`, {});
+    assert.equal(refused.status, 409);
+    assert.equal(refused.data.error, 'not_a_surprise');
+    assert.equal((await call(server, 'POST', '/builds/from-draft/nope', {})).status, 400);
+    assert.equal((await call(server, 'POST', '/builds/from-draft/abcdefghijklmnopqrst', {})).status, 404);
+});
+
+test('Build it with me starts a build from the Surprise Me inputs, sealed when asked, with its own cast copy', async t => {
+    const server = await startServer(t);
+    const own = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+    const body = {
+        origin: 'surprise',
+        sealed: true,
+        brief: { text: 'Smugglers under a lantern festival.', genres: ['cosy-mystery'], mode: 'auto' },
+        setup: { castSelection: { id: own.id, revision: own.revision, manifestHash: own.manifestHash }, lore: { books: ['Harbour Lore'], pathfinder: true } },
+    };
+    const made = await call(server, 'POST', '/builds', body);
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    const build = storedBuild(server.root, made.data.build.id).build;
+    assert.equal(build.sealed, true);
+    assert.equal(build.origin.kind, 'surprise');
+    assert.deepEqual(build.brief, body.brief);
+    assert.deepEqual(build.setup.lore.books, ['Harbour Lore']);
+    assert.notEqual(build.setup.castSelection.id, own.id);
+    assert.equal(getCastSelection(server.root, own.id).items.length, 1);
+    // 'See everything' starts it open; only a Surprise Me build may ask to be sealed.
+    const open = await call(server, 'POST', '/builds', { ...body, sealed: false, setup: {} });
+    assert.equal(storedBuild(server.root, open.data.build.id).build.sealed, false);
+    assert.equal((await call(server, 'POST', '/builds', { origin: 'mine', sealed: true })).status, 400);
+    assert.equal((await call(server, 'POST', '/builds', { sealed: true })).status, 400);
+});
+
+test('a sealed build never shows a secret through any route', async t => {
+    const server = await startServer(t);
+    const complete = completeBuild();
+    const parts = Object.fromEntries(Object.entries(complete.parts).filter(([, record]) => record.status !== 'empty').map(([part, record]) => [part, { value: record.value, status: 'drafted' }]));
+    parts.bible = { value: [{ title: 'The Thistle Court', kind: 'faction', keys: ['court'], text: 'The court secretly answers to the wolf riders beyond the hedge.' }], status: 'drafted' };
+    parts.keepsakes = { value: [{ owner: 'player', name: 'Silver hedge-key', about: 'Opens the gate the queen sealed in secret.' }], status: 'drafted' };
+    const build = await makeBuild(server, { parts, sealed: true });
+    const secrets = [
+        complete.parts.core.value.digest,
+        ...complete.parts.cast.value.map(person => person.secret),
+        ...complete.parts.facts.value,
+        complete.parts.ally.value.about,
+        'The court secretly answers to the wolf riders beyond the hedge.',
+        'Opens the gate the queen sealed in secret.',
+    ].filter(text => typeof text === 'string' && text.length > 12);
+    const answers = [];
+    const hit = async (method, pathname, body) => {
+        const answer = await call(server, method, pathname, body);
+        answers.push({ route: `${method} ${pathname}`, answer });
+        return answer;
+    };
+    const id = build.id;
+    await hit('GET', '/builds');
+    const read = await hit('GET', `/builds/${id}`);
+    const revision = read.data.build.revision;
+    const saved = await hit('PUT', `/builds/${id}`, { revision, brief: { text: 'Steer it darker.', genres: [], mode: 'auto' } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    const words = await hit('PUT', `/builds/${id}`, { revision: saved.data.build.revision, parts: { core: { value: complete.parts.core.value } } });
+    await hit('POST', `/builds/${id}/copy`, {});
+    const version = await hit('POST', `/builds/${id}/versions`, {});
+    await hit('GET', `/builds/${id}/versions`);
+    await hit('POST', `/builds/${id}/versions/${version.data.version.n}/restore`, { revision: saved.data.build.revision });
+    await hit('POST', `/builds/${id}/estimate`, { action: 'write', parts: ['puzzles'] });
+    await hit('POST', `/builds/${id}/run`, { revision: storedBuild(server.root, id).build.revision, action: 'review' });
+    await hit('GET', `/builds/${id}/job`);
+    await hit('POST', '/drafts', { buildId: id });
+    for (const { route, answer } of answers) {
+        const json = JSON.stringify(answer.data);
+        for (const secret of secrets) assert.equal(json.includes(secret), false, `${route} shows ${JSON.stringify(secret)}`);
+    }
+    // Words cannot be changed or checked on a sealed build.
+    assert.equal(words.status, 409);
+    assert.equal(words.data.error, 'sealed_scenario');
+    assert.equal(answers.find(item => item.route.endsWith('/run')).answer.data.error, 'sealed_scenario');
+    // The routes checked here are every route that answers with a build's words.
+    const checked = new Set(['GET /', 'GET /:id', 'PUT /:id', 'POST /:id/copy', 'POST /:id/versions', 'GET /:id/versions', 'POST /:id/versions/:n/restore', 'POST /:id/estimate', 'POST /:id/run', 'GET /:id/job']);
+    // Export is the one exception: a sealed build's file can be read in a text editor, and the export dialog says so (plan 2.6).
+    const elsewhere = new Set(['GET /:id/export', 'POST /import', 'POST /', 'POST /from-draft/:draftId', 'DELETE /:id', 'DELETE /:id/versions/:n', 'POST /:id/proposals/:proposalId/accept', 'DELETE /:id/proposals/:proposalId']);
+    for (const route of BUILD_ROUTE_TABLE) assert.ok(checked.has(route) || elsewhere.has(route), `a new route ${route} needs a sealed check`);
+});
+
+test('a kept build exported and imported again keeps its layout and compiles to the same world', async t => {
+    const server = await startServer(t);
+    answerWorld(server);
+    const draft = await drawSurprise(server);
+    const kept = await call(server, 'POST', `/builds/from-draft/${draft.id}`, {});
+    const file = await call(server, 'GET', `/builds/${kept.data.build.id}/export`);
+    assert.equal(file.status, 200);
+    assert.deepEqual(file.data.layout, storedBuild(server.root, kept.data.build.id).build.origin.layout);
+    const imported = await call(server, 'POST', '/builds/import', file.data);
+    assert.equal(imported.status, 201, JSON.stringify(imported.data));
+    const again = storedBuild(server.root, imported.data.build.id).build;
+    assert.equal(again.origin.kind, 'import');
+    assert.deepEqual(again.origin.layout, file.data.layout);
+    assert.equal(playable(compileBuild(again).world), playable(readDraftWorld(server.root, draft.id)));
+});
+
+test('a kept surprise for the player\'s own world keeps its one fact and compiles to the same world', async t => {
+    const server = await startServer(t);
+    answerOwnWorld(server);
+    const draft = await drawSurprise(server, { instructions: 'A quiet harbour of my own, with a lighthouse.' });
+    const world = readDraftWorld(server.root, draft.id);
+    assert.equal(readDraft(server.root, draft.id).scenario.genre, 'open-table');
+    assert.equal(world.sealed.facts.length, 1);
+    const kept = await call(server, 'POST', `/builds/from-draft/${draft.id}`, {});
+    assert.equal(kept.status, 201, JSON.stringify(kept.data));
+    const build = storedBuild(server.root, kept.data.build.id).build;
+    assert.deepEqual(build.parts.facts.value, [world.sealed.facts[0].text]);
+    assert.equal(build.parts.ally.status, 'empty');
+    const compiled = compileBuild(build);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.errors));
+    assert.equal(playable(compiled.world), playable(world));
+});

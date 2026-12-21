@@ -476,6 +476,8 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
         const behaviourHooks = new Set([
             'bk-heading', 'bk-new-game', 'bk-close', 'bk-back', 'bk-begin', 'bk-rest-less', 'bk-rest-more',
             'bk-advance-go', 'bk-open-chronicle', 'bk-copy', 'bk-export', 'bk-scn-make', 'bk-scn-import', 'bk-scn-file', 'bk-scn-build',
+            // Surprise Me's 'Build it with me' and the 'Kept surprises' list: styled by .bk-button, [data-bk-pair] and .bk-srp-set.
+            'bk-srp-build', 'bk-srp-build-row', 'bk-srp-kept',
         ]);
         const unstyled = [...drawn.classes]
             .filter(name => name.startsWith('bk-') && !/^bk-button-/.test(name) && !behaviourHooks.has(name))

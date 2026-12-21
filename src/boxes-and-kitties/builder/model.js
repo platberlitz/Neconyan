@@ -89,7 +89,7 @@ export const INVITED_ROLES = Object.freeze(['main', 'guest', 'chatroom']);
 const CAPS = Object.freeze({
     title: 80, pitch: 300, setting: 300, playerRole: 200, objective: 200, threat: 200, notes: 2000,
     digest: 1200, placeName: 48, actTitle: 60, actGoal: 200, beat: 160,
-    personName: 48, personRole: 60, secret: 200, action: 120, about: 600,
+    personName: 48, personRole: 60, secret: 200, action: 140, about: 600,
     lootName: 40, cardTitle: 60, mustDepict: 200, finale: 140, endingTitle: 60, epilogue: 200,
     fact: 200, allyAbout: 200, encounterTitle: 60, encounterPrompt: 200, foe: 48, look: 160, tag: 24,
     puzzleText: 400, bibleTitle: 80, bibleKey: 48, direction: 2000, opening: 8000,
@@ -417,13 +417,29 @@ function sanitisePart(ctx, part, raw, where) {
 
 // ---------------------------------------------------------------- the rest of the record
 
+/**
+ * Reads origin.layout: how a kept world was laid out (its worldgen seed, the
+ * names its cast slots were seeded with, which are its people's ids, and its
+ * cover). Compiling uses it unchanged, so the kept words land on the same
+ * places, people, cards and battles as the world they came from.
+ */
+export function layoutOf(raw) {
+    if (!isObject(raw) || typeof raw.seed !== 'string' || !/^[A-Za-z0-9|:_.-]{1,120}$/.test(raw.seed)) return null;
+    const cast = Array.isArray(raw.cast) ? raw.cast.slice(0, 8).filter(name => typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) : [];
+    const cover = typeof raw.cover === 'string' && /^[A-Za-z0-9/_.:-]{1,200}$/.test(raw.cover) ? raw.cover : null;
+    return { seed: raw.seed, cast, cover };
+}
+
 function sanitiseOrigin(ctx, raw) {
-    known(ctx, raw, ['kind', 'scenarioId', 'campaignId', 'buildId'], 'origin');
+    known(ctx, raw, ['kind', 'scenarioId', 'campaignId', 'buildId', 'layout'], 'origin');
     const r = isObject(raw) ? raw : {};
     const out = { kind: oneOf(r.kind, ORIGIN_KINDS, 'mine') };
     if (typeof r.scenarioId === 'string' && (ID_PATTERN.test(r.scenarioId) || SLUG.test(r.scenarioId))) out.scenarioId = r.scenarioId;
     if (typeof r.campaignId === 'string' && ID_PATTERN.test(r.campaignId)) out.campaignId = r.campaignId;
     if (typeof r.buildId === 'string' && ID_PATTERN.test(r.buildId)) out.buildId = r.buildId;
+    const layout = layoutOf(r.layout);
+    if (layout) out.layout = layout;
+    else if (r.layout !== undefined) ctx.advisories.push('origin.layout:dropped');
     return out;
 }
 
@@ -960,6 +976,8 @@ export function buildCard(build) {
         length: build.setup.length ?? premise.length,
         progress: buildProgress(build),
         sealed: build.sealed,
+        // Surprise Me lists the sealed builds it kept ('Kept surprises').
+        origin: build.origin.kind,
         updatedAt: build.updatedAt,
         plays: build.plays.length,
         // 'Play' needs the premise; the rest can be written at Begin.

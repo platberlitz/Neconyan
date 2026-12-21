@@ -228,7 +228,7 @@ const TABS = {
         { id: 'truth', label: 'The truth', parts: ['core'], slice: v => v.core?.digest, sum: v => v.core?.digest, body: () => [field(state, ['a', 'core', ['digest'], 'What is really going on', 1200, { rows: 5, hint: 'What lies behind the threat. Only the Game Master reads it.' }])] },
         {
             id: 'places', label: 'Places', parts: ['places', 'core'], slice: v => [v.core?.places, v.places], sum: v => joined(v.core?.places),
-            body: () => fixed(state, 6, 'Place', [['t', 'core', ['places', '#'], 'Name', 48], ['a', 'places', ['#', 'about'], 'Description', 600], ['l', 'places', ['#', 'actions'], 'Things to do there (one per line)', 8, { each: 120, rows: 3 }]]),
+            body: () => fixed(state, 6, 'Place', [['t', 'core', ['places', '#'], 'Name', 48], ['a', 'places', ['#', 'about'], 'Description', 600], ['l', 'places', ['#', 'actions'], 'Things to do there (one per line)', 8, { each: 140, rows: 3 }]]),
         },
         { id: 'facts', label: 'Facts', parts: ['facts'], sum: v => joined(v.facts), body: () => [field(state, ['l', 'facts', [], 'Things the party can learn (one per line)', 12, { each: 200, rows: 9, hint: 'Nine is the usual number.' }])] },
         {

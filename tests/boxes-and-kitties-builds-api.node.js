@@ -90,6 +90,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'POST /:id/run',
         'POST /:id/versions',
         'POST /:id/versions/:n/restore',
+        'POST /from-draft/:draftId',
         'POST /import',
         'PUT /:id',
     ]);

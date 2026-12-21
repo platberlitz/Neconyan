@@ -3,7 +3,7 @@
 // store/builds.js, so it runs under the build's lock and carries the revision
 // it was made against. `root` is the feature root. Writing parts with a model
 // is in run.js and jobs.js, playing a build in begin.js; 'Keep this surprise'
-// and 'Keep as a build' arrive with their own milestones.
+// and 'Keep as a build' read their world through keep.js.
 
 import { readCard } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
@@ -25,6 +25,7 @@ import {
     setPart,
     valueHash,
 } from './model.js';
+import { keptBuild, keptPremise } from './keep.js';
 import { basisFor, markStale, stepOrder } from './plan.js';
 import { buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
 
@@ -125,19 +126,75 @@ function premiseFromScenario(root, scenarioId) {
 
 /**
  * Makes a build: empty, from the Surprise Me inputs (a brief, genres,
- * lorebooks and a cast selection) or from a scenario's premise.
- * @param {{title?: string, brief?: object, setup?: object, origin?: 'mine'|'surprise', scenarioId?: string}} body
+ * lorebooks and a cast selection; sealed when the player chose 'Keep the
+ * secrets sealed') or from a scenario's premise.
+ * @param {{title?: string, brief?: object, setup?: object, origin?: 'mine'|'surprise', scenarioId?: string, sealed?: boolean}} body
  */
 export async function createBuild(root, body = {}, { at = nowIso() } = {}) {
-    const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: body.setup ?? {}, origin: { kind: body.origin ?? 'mine' } };
+    const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: { ...body.setup }, origin: { kind: body.origin ?? 'mine' } };
     if (body.scenarioId !== undefined) {
         const premise = premiseFromScenario(root, body.scenarioId);
         init.title ||= premise.title;
         init.origin = { kind: 'scenario', scenarioId: body.scenarioId };
         init.parts = { premise: { value: premise.value, status: 'drafted', by: { kind: 'scenario', label: '' }, at } };
     }
-    const build = await store.createBuild(root, init, { at });
-    return { status: 201, body: answerOf(build) };
+    if (init.origin.kind === 'surprise') {
+        init.sealed = body.sealed === true;
+        // The build keeps its own copy of the main characters, so starting the drawn surprise never takes them away.
+        init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
+    }
+    return { status: 201, body: answerOf(await createOwned(root, init, { at })) };
+}
+
+/** Makes the build; a cast copy made for it goes again if the build cannot be kept. */
+async function createOwned(root, init, options) {
+    try {
+        return await store.createBuild(root, init, options);
+    } catch (error) {
+        if (init.setup?.castSelection?.id) deleteCastSelection(root, init.setup.castSelection.id);
+        throw error;
+    }
+}
+
+const SURPRISE_BY = Object.freeze({ kind: 'model', label: '' });
+
+/**
+ * 'Keep this surprise' (plan 2.2): the drawn surprise becomes a sealed build,
+ * listed under 'Kept surprises' and in Mine. Its brief, lorebooks and main
+ * characters come along; its world comes along word for word when it is
+ * written, laid out as the draw laid it, and otherwise is written at Play.
+ * @param {{draft: object, world: object|null, input: object}} source the draft, its world and its worldgen input
+ */
+export async function keepSurprise(root, { draft, world, input }, { at = nowIso() } = {}) {
+    const surprise = draft.surprise ?? {};
+    const options = surprise.options ?? {};
+    const draws = surprise.draws ?? {};
+    const scenario = draft.scenario ?? {};
+    const tier = options.tier && typeof draws.tier === 'string' ? draws.tier : null;
+    const kept = keptBuild({
+        world,
+        input,
+        premise: keptPremise(world, input, { title: scenario.title, pitch: scenario.pitch, length: scenario.length ?? null, recommendedTier: tier ?? scenario.recommendedTier ?? null, notes: scenario.notes ?? '' }),
+        by: SURPRISE_BY,
+        at,
+    });
+    const setup = options.setup ?? {};
+    const init = {
+        title: scenario.title ?? '',
+        origin: { kind: 'surprise', ...(kept.layout ? { layout: kept.layout } : {}) },
+        sealed: true,
+        brief: { text: options.instructions ?? '', genres: options.genres ?? [], mode: options.random ? 'pack' : 'auto' },
+        setup: {
+            gm: options.gm && typeof draws.gm === 'string' ? draws.gm : null,
+            gmInStory: setup.gmInStory === true,
+            persona: setup.persona ? { id: setup.persona.id, noteIds: setup.persona.noteIds ?? [] } : undefined,
+            lore: setup.lore,
+            tier,
+            castSelection: copiedSelection(root, setup.castSelection),
+        },
+        parts: kept.parts,
+    };
+    return { status: 201, body: answerOf(await createOwned(root, init, { at })) };
 }
 
 /** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */

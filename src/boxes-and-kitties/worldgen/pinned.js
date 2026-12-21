@@ -6,9 +6,19 @@
 
 import { cleanLine } from '../modules/json-reply.js';
 import { worldBestiaryModule, worldEncountersModule } from '../modules/worldgen.js';
+import { TEXT_CAPS } from './checks.js';
 import { stockAllies, stockFacts } from './stock.js';
 
 export const AUTHORED_FACTS = 9;
+
+// A campaign build may use the whole length a world allows: the truth up to
+// the world's own cap, and each place's actions up to the length stock
+// actions run to, so a kept world keeps them whole. Words a model is asked
+// for, and bundled words, keep the shorter caps.
+export const BUILD_PART_LIMITS = Object.freeze({
+    core: Object.freeze({ digestMax: TEXT_CAPS.digest }),
+    places: Object.freeze({ actionMax: 140 }),
+});
 
 export function checked(module, value, skeleton, errors, extra = {}) {
     const verdict = module.validate(value ?? {}, { skeleton, ...extra });
@@ -49,6 +59,20 @@ export function authoredFacts(ctx, cast, lines, errors) {
         if (!text) errors.push(`facts.${index}:text`);
         return { ...fact, text: text || fact.text };
     });
+}
+
+/** One fact written for the player's own world: the line from its setting, which is all such a world keeps. */
+export function isSettingFact(lines) {
+    return Array.isArray(lines) && lines.length === 1;
+}
+
+/** The player's own world's one fact: the stock line from its setting, or the words written for it. */
+export function settingFact(ctx, cast, lines, errors) {
+    const [stock] = stockFacts(ctx, cast);
+    if (!isSettingFact(lines)) return [stock];
+    const text = cleanLine(lines[0], 200);
+    if (!text) errors.push('facts.0:text');
+    return [{ ...stock, text: text || stock.text }];
 }
 
 export function authoredAllies(ctx, ally, errors) {

@@ -27,7 +27,7 @@ export const BUILD_FILE_SUFFIX = '.bk-build.json';
 export const DROPPED_NOTICE = 'Parts the game does not use were left out';
 export const NEEDS_LOOK_NOTICE = 'Some parts need another look';
 
-const FILE_KEYS = ['schema', 'title', 'sealed', 'seed', 'brief', 'interview', 'parts', 'setup', 'cards'];
+const FILE_KEYS = ['schema', 'title', 'sealed', 'seed', 'layout', 'brief', 'interview', 'parts', 'setup', 'cards'];
 const FILE_PART_KEYS = ['value', 'status', 'locked', 'at', 'basis'];
 // Setup keys that point into the exporting account's own library. Cards
 // travel in `cards` instead; the rest have no meaning in another account.
@@ -75,6 +75,8 @@ export function exportBuildFile(build, { cards = [] } = {}) {
         title: build.title,
         sealed: build.sealed === true,
         seed: build.seed,
+        // A kept world's layout travels with its words, so they compile to the same world in another account.
+        ...(build.origin?.layout ? { layout: clone(build.origin.layout) } : {}),
         brief: clone(build.brief),
         // Character checks quote the card as written, so they stay in the account.
         interview: {
@@ -215,7 +217,7 @@ export function readBuildFile(raw) {
         id: 'aaaaaaaaaaaaaaaaaaaa',
         revision: 1,
         title: words.title,
-        origin: { kind: 'import' },
+        origin: raw.layout === undefined ? { kind: 'import' } : { kind: 'import', layout: raw.layout },
         sealed: raw.sealed === true,
         seed: raw.seed,
         brief: words.brief,
@@ -250,7 +252,7 @@ export function readBuildFile(raw) {
     return {
         init: {
             title: build.title,
-            origin: { kind: 'import' },
+            origin: build.origin,
             sealed: build.sealed,
             brief: build.brief,
             interview: build.interview,

@@ -300,6 +300,7 @@ describe('Campaign Builder screen', () => {
         expect(view.querySelector('.bk-bld-open')).toBeNull();
         expect(view.querySelector('.bk-bld-summary').textContent).toBe('Sealed until the campaign ends.');
         expect(view.textContent).toContain('This build keeps its secrets sealed.');
+        expect(view.querySelector('.bk-bld-head .bk-badge').textContent).toBe('Sealed');
     });
 
     test('a sealed build sends no words, and its written parts still read as written', async () => {

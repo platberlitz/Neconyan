@@ -134,7 +134,7 @@ export function renderBuilder(options) {
     const root = h('section', { class: 'bk-bld', 'aria-label': 'Campaign Builder', dataset: { bkBuildId: build.id || '', bkSealed: String(Boolean(build.sealed)) } }, [
         h('header', { class: 'bk-bld-head' }, [
             back,
-            h('div', { class: 'bk-bld-titles' }, [h('p', { class: 'bk-bld-kicker', text: 'Campaign Builder' }), title, saveLine]),
+            h('div', { class: 'bk-bld-titles' }, [h('p', { class: 'bk-bld-kicker', text: 'Campaign Builder' }), title, build.sealed ? h('span', { class: 'bk-scn-badges' }, [h('span', { class: 'bk-badge', text: 'Sealed' })]) : null, saveLine]),
         ]),
         recover,
         alertRow,

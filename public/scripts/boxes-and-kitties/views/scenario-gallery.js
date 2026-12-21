@@ -114,6 +114,8 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         return image;
     }
 
+    // Sealed builds kept from Surprise Me, listed again under its card (plan 2.2).
+    const kept = builder ? h('section', { class: 'bk-srp-set bk-srp-result bk-srp-kept', 'aria-label': 'Kept surprises', hidden: true }) : null;
     const surprise = api ? createSurprisePanel({
         genres,
         api,
@@ -124,6 +126,15 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         adopt: srp.adopt ?? null,
         slot: srp.slot,
         signal: srp.signal ?? null,
+        kept,
+        onBuild: builder ? async spec => {
+            const made = await builder.create({ origin: 'surprise', ...spec });
+            await onBuild({ id: made.build.id });
+        } : null,
+        onKeep: builder ? async draftId => {
+            await api.call('POST', `/builds/from-draft/${draftId}`, {});
+            await loadBuilds();
+        } : null,
         onCard: drawn => {
             const wasSurprise = Boolean(surpriseCard) && selected === surpriseCard.id;
             surpriseCard = drawn;
@@ -431,6 +442,11 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         if (toolbar) toolbar.hidden = surprising;
         if (buildButton) buildButton.hidden = tab !== 'mine';
         if (surprise) surprise.element.hidden = !surprising;
+        if (kept) {
+            const sealed = builds.filter(item => item.sealed && item.origin === 'surprise');
+            kept.hidden = !sealed.length;
+            kept.replaceChildren(h('p', { class: 'bk-field-label', text: 'Kept surprises' }), ...sealed.map(buildCard));
+        }
         if (surprising) return;
         // Builds beside scenarios, newest first.
         const mineItems = [...mine, ...builds.map(item => ({ ...item, bkBuild: true }))]

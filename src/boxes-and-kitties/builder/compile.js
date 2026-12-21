@@ -74,18 +74,33 @@ export function compileScenario(build) {
     return { scenario: { ...checked.scenario, source: 'build', basedOn }, errors: [] };
 }
 
-/** The worldgen input a build's world is laid over. The build's seed fixes the layout. */
+/**
+ * The worldgen input a build's world is laid over. The build's seed fixes the
+ * layout; a kept world (origin.layout) keeps the seed and cover it was laid
+ * out with, unchanged, so its words land on the same skeleton.
+ */
 export function compileInput(build, scenario) {
+    const layout = build.origin?.layout;
     return worldgenInput({
         genreId: scenario.genre,
         secondaryId: scenario.secondaryGenre ?? null,
         premise: scenario.premise,
         title: scenario.title,
         pitch: scenario.pitch,
-        seed: `build|${build.seed}`,
+        seed: layout ? layout.seed : `build|${build.seed}`,
         intensity: scenario.content.intensity,
-        cover: scenario.cover,
+        cover: layout ? layout.cover : scenario.cover,
     });
+}
+
+/**
+ * The names the six cast slots are laid out with: a kept world's own people
+ * ids, so each keeps its id, place and links; otherwise null and the build's
+ * own people name them.
+ */
+export function layoutCast(build) {
+    const cast = build.origin?.layout?.cast;
+    return Array.isArray(cast) && cast.length ? cast : null;
 }
 
 const WORD_OF = Object.freeze({
@@ -146,7 +161,7 @@ export function compileBuild(build) {
     }
     const input = compileInput(build, scenario);
     const words = compileWords(build);
-    const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0 });
+    const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout) });
     const errors = [...new Set(built.errors)].map(code => ({ part: partForError(code), code }));
     return {
         ...base,
@@ -187,7 +202,7 @@ export function buildSkeleton(build) {
     const people = Array.isArray(words.cast?.people) ? words.cast.people.map(person => person.name) : [];
     const ctx = stockContext(worldgenInput({
         ...compileInput(build, scenario),
-        seeds: { locations: words.core?.places ?? [], cast: [...people, words.ally?.name].filter(name => typeof name === 'string') },
+        seeds: { locations: words.core?.places ?? [], cast: [...(layoutCast(build) ?? people), words.ally?.name].filter(name => typeof name === 'string') },
     }));
     const skeleton = skeletonOf(ctx, applyCast(stockCast(ctx), null));
     return {

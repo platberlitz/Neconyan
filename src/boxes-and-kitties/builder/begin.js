@@ -15,7 +15,7 @@ import { cleanLine } from '../modules/json-reply.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
-import { compileBuild } from './compile.js';
+import { compileBuild, layoutCast } from './compile.js';
 import { BUILD_COUNTS } from './model.js';
 
 export const PREMISE_FIRST_MESSAGE = 'This build needs its premise before it can be played. Open it and write the premise first.';
@@ -36,10 +36,10 @@ export function namesList(names) {
  * compiles them. A starting ally written without its cast keeps its place
  * after six stand-in names the model then replaces.
  */
-function pinnedInput(input, words) {
+function pinnedInput(input, words, kept = null) {
     const fields = { ...input };
     delete fields.hash;
-    const people = Array.isArray(words.cast?.people) ? words.cast.people.map(person => person.name) : null;
+    const people = kept ?? (Array.isArray(words.cast?.people) ? words.cast.people.map(person => person.name) : null);
     const cast = words.ally?.name
         ? [...(people ?? stockContext(fields).people.slice(0, 6)), words.ally.name]
         : people ?? [];
@@ -74,7 +74,7 @@ export function playPlan(build) {
             errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
         });
     }
-    const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words);
+    const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words, layoutCast(build));
     const opening = build.parts.opening.value.pinned?.text || null;
     const sealed = build.sealed === true;
     const allies = sealed ? [] : startingAllies(compiled, input);

@@ -16,9 +16,9 @@ import {
     worldCoreModule,
     worldEncountersModule,
 } from '../modules/worldgen.js';
-import { TEXT_CAPS, checkWorld } from './checks.js';
+import { checkWorld } from './checks.js';
 import { applyCast, applyCore, applyParts, skeletonOf, worldgenInput } from './run.js';
-import { authoredAllies, authoredFacts, checked, checkedRows, foeLine, tagLine } from './pinned.js';
+import { BUILD_PART_LIMITS, authoredAllies, authoredFacts, checked, checkedRows, foeLine, isSettingFact, settingFact, tagLine } from './pinned.js';
 import { buildPuzzles } from './puzzles.js';
 import {
     assembleWorld,
@@ -26,7 +26,6 @@ import {
     stockCast,
     stockContext,
     stockEncounters,
-    stockFacts,
 } from './stock.js';
 
 export { AUTHORED_FACTS } from './pinned.js';
@@ -54,16 +53,19 @@ function authoredEncounters(ctx, locations, list, errors) {
  * @param {string} [options.source] checks.source of the world ('bundled' or 'build')
  * @param {object} [options.madeBy] who made it ({kind: 'bundled'} or {kind: 'build'})
  * @param {boolean} [options.partial] check only the parts present and build no world
+ * @param {string[]|null} [options.castSeeds] the names the cast slots are laid out with, in place of the
+ *   people's own names: a kept world's people ids, so each person keeps the id the world gave them
+ * @param {boolean} [options.keptWorld] the words of a world that was already played or drawn: its people may share a name
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object|null}}
  */
-export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false } = {}) {
+export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false } = {}) {
     const errors = [];
     const absent = part => partial && words?.[part] === undefined;
     const ownWorld = input?.genreId === OPEN_TABLE_ID;
     // Foe names and a bestiary are battle words; the player's own world needs them, having no stock.
     const battle = ownWorld || partial || words?.bestiary !== undefined
         || (Array.isArray(words?.encounters) && words.encounters.some(entry => entry?.foes !== undefined));
-    const people = Array.isArray(words?.cast?.people) ? words.cast.people.map(person => person?.name) : [];
+    const people = Array.isArray(castSeeds) ? castSeeds : Array.isArray(words?.cast?.people) ? words.cast.people.map(person => person?.name) : [];
     const named = worldgenInput({
         ...input,
         seeds: {
@@ -73,14 +75,14 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     });
     const ctx = stockContext(named);
     const first = skeletonOf(ctx, stockCast(ctx));
-    // A build's truth may use the whole length checkWorld allows; bundled words keep the generated cap.
-    const coreLimits = source === 'build' ? { digestMax: TEXT_CAPS.digest } : {};
-    const core = absent('core') ? null : checked(worldCoreModule, words?.core, first, errors, coreLimits);
-    const castWords = absent('cast') ? null : checked(worldCastModule, words?.cast, first, errors);
+    // A build's words may use the whole length the world allows; bundled words keep the generated caps.
+    const limits = part => (source === 'build' ? BUILD_PART_LIMITS[part] ?? {} : {});
+    const core = absent('core') ? null : checked(worldCoreModule, words?.core, first, errors, limits('core'));
+    const castWords = absent('cast') ? null : checked(worldCastModule, words?.cast, first, errors, keptWorld ? { allowDuplicates: true } : {});
     const cast = applyCast(stockCast(ctx), castWords);
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
-    const values = Object.fromEntries(WORD_MODULES.map(module => [module.part, absent(module.part) ? null : checked(module, words?.[module.part], skeleton, errors)]));
+    const values = Object.fromEntries(WORD_MODULES.map(module => [module.part, absent(module.part) ? null : checked(module, words?.[module.part], skeleton, errors, limits(module.part))]));
     if (battle) {
         skeleton.digest = core?.digest ?? '';
         values.encounters = absent('encounters') ? null : checkedRows(worldEncountersModule, words?.encounters, skeleton.encounters.length, (entry, index) => foeLine(entry, index, errors), skeleton, errors);
@@ -89,8 +91,8 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     const parts = applyParts(skeleton, values);
     const encounters = battle ? parts.encounters : authoredEncounters(ctx, parts.locations, words?.encounters, errors);
     // The player's own world keeps only the fact written from its setting unless the build wrote them all.
-    const ownFacts = ownWorld && words?.facts === undefined;
-    const facts = ownFacts ? stockFacts(ctx, cast).slice(0, 1) : absent('facts') ? [] : authoredFacts(ctx, cast, words?.facts, errors);
+    const ownFacts = ownWorld && (words?.facts === undefined || isSettingFact(words.facts));
+    const facts = ownFacts ? settingFact(ctx, cast, words?.facts, errors) : absent('facts') ? [] : authoredFacts(ctx, cast, words?.facts, errors);
     const allies = ownWorld ? [] : absent('ally') ? [] : authoredAllies(ctx, words?.ally, errors);
     if (partial) return { ok: errors.length === 0, errors, dropped: [], world: null };
     const world = assembleWorld({

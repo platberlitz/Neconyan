@@ -93,6 +93,7 @@ import {
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
+import { keepSurprise } from './builder/commands.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -3851,12 +3852,22 @@ const buildJobs = createBuildJobs({
     stepContext,
 });
 
-/** Campaign build jobs (builder/jobs.js): estimate, start or join, follow, stop. */
+// 'Keep this surprise' (builder/commands.js): the draw, its world and the input it was laid out over.
+async function keepSurpriseBuild(accountRoot, draftId) {
+    const root = await ready(accountRoot);
+    const draft = requireDraft(root, draftId);
+    if (!draft.surprise) throw new StoreError(409, 'not_a_surprise', 'This setup is not a surprise.');
+    if (!draft.surprise.ready) throw new StoreError(409, 'surprise_not_ready', 'The surprise is still being drawn. Keep it once its card shows.');
+    return keepSurprise(root, { draft, world: draftWorld(root, draft), input: draftWorldInput(draft) });
+}
+
+/** Campaign build jobs (builder/jobs.js): estimate, start or join, follow, stop; and keeping a start as a build. */
 export const builds = Object.freeze({
     estimate: buildJobs.estimate,
     start: buildJobs.start,
     view: buildJobs.view,
     stop: async (accountRoot, id, reason) => buildJobs.stop(await ready(accountRoot), id, reason),
+    keepSurprise: keepSurpriseBuild,
 });
 
 configureGenerationJobs({

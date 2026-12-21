@@ -78,6 +78,8 @@ export const SCHEMAS = Object.freeze({
         setup: { check: isPlainObject, code: 'bad_setup' },
         origin: { check: value => value === 'mine' || value === 'surprise', code: 'bad_origin' },
         scenarioId: { check: value => typeof value === 'string' && (ID_PATTERN.test(value) || BUNDLED_ID_PATTERN.test(value)), code: 'bad_scenario' },
+        // 'Keep the secrets sealed' from Surprise Me.
+        sealed: { check: value => typeof value === 'boolean', code: 'bad_sealed' },
     }),
     put: closed({
         revision: { required: true, check: isRevision, code: 'bad_revision' },
@@ -164,6 +166,11 @@ router.param('id', (request, response, next, id) => {
     sendError(response, new RequestError(400, 'bad_id', 'That build id is not valid.'));
 });
 
+router.param('draftId', (request, response, next, draftId) => {
+    if (typeof draftId === 'string' && ID_PATTERN.test(draftId)) return next();
+    sendError(response, new RequestError(400, 'bad_id', 'That setup id is not valid.'));
+});
+
 router.param('proposalId', (request, response, next, proposalId) => {
     if (typeof proposalId === 'string' && PROPOSAL_ID.test(proposalId)) return next();
     sendError(response, new RequestError(400, 'bad_proposal', 'That suggestion id is not valid.'));
@@ -183,7 +190,16 @@ router.post('/', route(async (request, response) => {
     if (body.scenarioId !== undefined && body.origin !== undefined) {
         throw new RequestError(400, 'bad_request', 'A build from a scenario starts from that scenario alone.');
     }
+    if (body.sealed !== undefined && body.origin !== 'surprise') {
+        throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me starts sealed.');
+    }
     sendResult(response, await builds.createBuild(await featureRoot(request), body));
+}));
+
+// 'Keep this surprise' (plan 2.2): the drawn surprise, kept as a sealed build.
+router.post('/from-draft/:draftId', route(async (request, response) => {
+    SCHEMAS.empty(request.body ?? {});
+    sendResult(response, await bk.builds.keepSurprise(accountRoot(request), request.params.draftId));
 }));
 
 router.post('/import', route(async (request, response) => {
@@ -296,6 +312,7 @@ router.get('/:id/job', route(async (request, response) => {
 export const BUILD_ROUTE_TABLE = Object.freeze([
     'GET /',
     'POST /',
+    'POST /from-draft/:draftId',
     'POST /import',
     'GET /:id',
     'PUT /:id',
