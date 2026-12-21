@@ -143,6 +143,7 @@
 - Added **Boxes & Kitties**, a new tabletop adventure mode where you play through interactive stories led by **Beau**, **Bella**, **Mecha-Kris** or your own character card.
 - When a reply in **Conversation** spans several lines, each bubble slides into view with a short pause between lines.
 - In **Persona → More → Settings**, you can now reopen each chat with the persona you last sent a message as, without locking it to the chat.
+- I slimmed down the buttons on **Compact Home** for desktop, added clearer arrows to **Fine-tuning** and **Switching Presets**, fixed the **New snippet** accent and brought back the reasoning picker beside your persona for **OpenAI (Responses)**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -310,6 +311,7 @@
 - PR #1282 (2026-12-20) `fix(build): preserve spaces inside CSS quoted strings when minifying`
 - PR #1283 (2026-12-20) `fix(css): use --sb-font-display on Extensions and Notes canvas headings`
 - PR #1284 (2026-12-21) `fix(agents): retry companion requests with a smaller output limit`
+- PR #1285 (2026-12-21) `fix(ui): slim desktop Home buttons and restore drawer and chat controls`
 - PR #1286 (2026-12-21) `feat(conversation): stagger incoming reply bubbles`
 - PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
 

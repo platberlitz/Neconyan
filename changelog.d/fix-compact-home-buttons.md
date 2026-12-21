@@ -1,1 +1,0 @@
-I slimmed down the buttons on **Compact Home** for desktop, added clearer arrows to **Fine-tuning** and **Switching Presets**, fixed the **New snippet** accent and brought back the reasoning picker beside your persona for **OpenAI (Responses)**.
