@@ -11,8 +11,7 @@ import { openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse, manuscriptWordCount } from './core.js';
-import { PAPERS } from './papers.js';
-import { applyStudio, runAction, typographyChanged, unmountStudio } from './studio.js';
+import { STUDIO_MOUNTS, applyStudio, configureStudio, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
 import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
@@ -28,6 +27,7 @@ let bar = null;
 let directionWrap = null;
 let directionInput = null;
 let wordCount = null;
+let stopExportFallback = null;
 let barStatus = null;
 let barStatusSaveWait = false;
 let thinkingPopup = null;
@@ -121,13 +121,13 @@ export function mountBar() {
         iconButton({ id: 'sbstory-undo', icon: 'fa-rotate-left', label: 'Undo', title: 'Remove the last continuation (Alt+Z)', onClick: () => runHistoryAction('undo', 'Undo') }),
         iconButton({ id: 'sbstory-redo', icon: 'fa-rotate-right', label: 'Redo', title: 'Put the last removed continuation back (Alt+Y)', onClick: () => runHistoryAction('redo', 'Redo') }),
         directionToggle,
-        wordCount,
-        iconButton({ id: 'sbstory-export', icon: 'fa-file-arrow-down', label: 'Export', title: 'Export the story as Markdown, HTML, plain text or a Story Bundle', onClick: () => runAction('onExport') || exportManuscript() }),
         directionWrap,
         barStatus,
         el('span', { className: 'sbstory-status', attrs: { id: 'sbstory-retry-reason' } }),
     );
     bar.querySelector('#sbstory-retry').setAttribute('aria-describedby', 'sbstory-retry-reason');
+    // The More menu's Export falls back to a plain-text download until the export dialog claims it.
+    stopExportFallback ??= configureStudio({ onExport: exportManuscript });
     placeBar();
     return bar;
 }
@@ -301,8 +301,15 @@ export function setBusy(busy) {
     }
 }
 
+/** The word count sits in the studio header beside the title; the header is rebuilt after Story Mode is left. */
+function placeWordCount() {
+    const slot = document.getElementById(STUDIO_MOUNTS.words);
+    if (wordCount && slot && wordCount.parentNode !== slot) slot.append(wordCount);
+}
+
 /** Undo/Retry/Redo only light up when the last block can actually be taken back or put back; the word count follows the chat. */
 export function refreshBar() {
+    placeWordCount();
     if (!bar || bar.hidden || bar.hasAttribute('data-busy')) {
         return;
     }
@@ -356,7 +363,7 @@ export function refreshBar() {
             setBarStatus('');
         }
     }
-    for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-redo', api.canRedo()], ['sbstory-export', words > 0]]) {
+    for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-redo', api.canRedo()]]) {
         const button = document.getElementById(id);
         if (button) {
             button.disabled = !enabled;
@@ -1055,33 +1062,6 @@ function field(labelText, control, hint = '') {
     return wrap;
 }
 
-function paperSelect(settings) {
-    const select = el('select', { className: 'text_pole', attrs: { id: 'sbstory-opt-paper' } });
-    select.append(el('option', { text: 'Auto (light or dark)', attrs: { value: 'auto' } }));
-    for (const paper of Object.values(PAPERS)) {
-        select.append(el('option', { text: `${paper.name} (${paper.tone})`, attrs: { value: paper.id } }));
-    }
-    select.value = settings.paper;
-    select.addEventListener('change', () => {
-        changeTypography({ paper: select.value });
-        drawerHandlers.onChange?.();
-    });
-    return select;
-}
-
-/** Applies a paper or typography setting to the page at once, then keeps the body classes in step. */
-function changeTypography(patch) {
-    typographyChanged(patch);
-    syncAppearanceClasses();
-}
-
-function syncAppearanceClasses() {
-    if (!document.body.classList.contains(BODY_CLASS)) return;
-    const settings = api.getSettings();
-    document.body.classList.toggle('sbstory-serif', settings.serif);
-    document.body.classList.toggle('sbstory-shade', settings.shading);
-}
-
 function agentLabel(agent) {
     // Every branch is the agent's name or a caption built with t; the row's label is marked as data where it is made.
     return !agent.enabled ? t`${agent.name} (switched off in Agents)`
@@ -1295,36 +1275,6 @@ export function renderDrawer() {
         },
     }));
 
-    content.append(el('h4', { text: 'Appearance' }));
-    content.append(checkboxRow({
-        id: 'sbstory-opt-shading',
-        label: 'Shade the model\'s text',
-        checked: settings.shading,
-        onChange: (value) => {
-            changeTypography({ shading: value });
-            drawerHandlers.onChange?.();
-        },
-    }));
-    content.append(checkboxRow({
-        id: 'sbstory-opt-serif',
-        label: 'Serif font in the manuscript',
-        checked: settings.serif,
-        onChange: (value) => {
-            changeTypography({ font: value ? 'book-serif' : 'clean-sans' });
-            drawerHandlers.onChange?.();
-        },
-    }));
-    content.append(field('Paper stock', paperSelect(settings), 'Auto follows the light or dark tone of the app. The Paper & Type button in the studio header has the full gallery.'));
-    content.append(checkboxRow({
-        id: 'sbstory-opt-grain',
-        label: 'Paper grain',
-        checked: settings.grain,
-        onChange: (value) => {
-            changeTypography({ grain: value });
-            drawerHandlers.onChange?.();
-        },
-    }));
-
     const agentSection = el('div');
     agentSection.append(el('h4', { text: 'In-Chat Agents' }));
     const agents = api.listAgents();
@@ -1421,8 +1371,11 @@ export function unmountAll() {
     prewriteTray = null;
     bar?.remove();
     bar = null;
+    stopExportFallback?.();
+    stopExportFallback = null;
     directionWrap = null;
     directionInput = null;
+    wordCount?.remove();
     wordCount = null;
     barStatus = null;
     barStatusSaveWait = false;

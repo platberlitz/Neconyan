@@ -68,125 +68,74 @@
     clip-path: inset(50%);
 }
 
-#sbstory-bar .sbstory-btn {
+/* Continue is the one filled action and takes the free width; Retry, Undo, Redo and Direction are
+   raised chips. The id after #send_form outranks the host's .menu_button fills without !important. */
+#send_form #sbstory-bar .sbstory-btn {
     white-space: nowrap;
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    height: var(--sbstory-action-size) !important;
-    min-height: var(--sbstory-action-size) !important;
-    max-height: var(--sbstory-action-size) !important;
-    min-width: var(--sbstory-action-size) !important;
-    border-radius: var(--sb-radius-button, 10px) !important;
-    padding: 0 10px !important;
-    gap: 6px;
-    font-size: var(--sb-composer-action-icon-size, 0.95em);
-    background: color-mix(in srgb, var(--SmartThemeBodyColor) 6%, transparent) !important;
-    border: 1px solid color-mix(in srgb, var(--sb-shell-border, var(--SmartThemeBorderColor)) 82%, transparent) !important;
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--SmartThemeShadowColor) 6%, transparent);
-    color: var(--SmartThemeBodyColor) !important;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
-}
-
-#sbstory-bar .sbstory-btn:hover {
-    background: color-mix(in srgb, var(--sb-button-hover, var(--SmartThemeQuoteColor)) 25%, transparent) !important;
-}
-
-#sbstory-bar .sbstory-btn:focus-visible {
-    outline: 2px solid var(--sbst-focus-ring);
-    outline-offset: 1px;
-}
-
-#sbstory-bar .sbstory-btn:active {
-    transform: scale(0.97);
-}
-
-#sbstory-bar #sbstory-continue {
-    padding: 0 12px !important;
-    background: color-mix(in srgb, var(--color-primary, var(--sb-accent, var(--SmartThemeQuoteColor))) 18%, transparent) !important;
-    border-color: color-mix(in srgb, var(--color-primary, var(--sb-accent, var(--SmartThemeQuoteColor))) 45%, transparent) !important;
-    font-weight: 500;
-}
-
-#sbstory-bar #sbstory-continue:hover {
-    background: color-mix(in srgb, var(--color-primary, var(--sb-accent, var(--SmartThemeQuoteColor))) 28%, transparent) !important;
-    border-color: color-mix(in srgb, var(--color-primary, var(--sb-accent, var(--SmartThemeQuoteColor))) 65%, transparent) !important;
-}
-
-/* The bar must stay one row: every extra row comes out of the manuscript. The labelled row measures
-   about 43em at the bar's own font size, so the history buttons go icon-only below 44em (a narrow
-   chat pane, a tablet in portrait); Continue keeps its label because a feather alone says nothing. */
-@container (width < 44em) {
-    #sbstory-bar .sbstory-btn:not(#sbstory-continue) .sbstory-btn-label {
-        display: none;
-    }
-    #sbstory-bar .sbstory-btn:not(#sbstory-continue) {
-        width: var(--sbstory-action-size) !important;
-        min-width: var(--sbstory-action-size) !important;
-        max-width: var(--sbstory-action-size) !important;
-        padding: 0 !important;
-    }
-}
-
-/* Export is a once-a-session action; hide below 28em so word count has ample room on mobile.
-   ponytail: add `/story export` if anyone wants the file on a phone. */
-@container (width < 28em) {
-    #sbstory-bar #sbstory-export {
-        display: none;
-    }
-}
-
-/* On very tight mobile widths, drop the "words" suffix to keep the count visible without wrapping. */
-@container (width < 22em) {
-    #sbstory-bar .sbstory-words-unit {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
-}
-
-/* Under 18em (extreme split screen / ultra narrow), hide the word count to prevent row wrapping. */
-@container (width < 18em) {
-    #sbstory-bar #sbstory-words {
-        display: none;
-    }
-}
-
-/* Export is a once-a-session action; icon-only at every width keeps the bar to one row. */
-#sbstory-bar #sbstory-export {
-    width: var(--sbstory-action-size) !important;
-    min-width: var(--sbstory-action-size) !important;
-    max-width: var(--sbstory-action-size) !important;
-    padding: 0 !important;
-}
-
-#sbstory-bar #sbstory-export .sbstory-btn-label {
-    display: none;
-}
-
-/* A typed direction with the panel closed: the toggle takes the same tint as the wand's On pill,
-   so an armed Continue is visible without opening the panel. */
-#sbstory-bar #sbstory-direction-toggle[data-set] {
-    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 22%, transparent) !important;
-    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 55%, transparent) !important;
-}
-
-/* Word count sits at the far end of the button row, vertically centered with the controls. */
-#sbstory-bar .sbstory-words {
-    margin-left: auto;
-    opacity: 0.65;
-    white-space: nowrap;
-    font-size: 0.85em;
-    padding: 0 4px;
-    font-variant-numeric: tabular-nums;
-    display: inline-flex;
-    align-items: center;
     height: var(--sbstory-action-size);
+    min-height: var(--sbstory-action-size);
+    max-height: var(--sbstory-action-size);
+    min-width: var(--sbstory-action-size);
+    margin: 0;
+    border-radius: 10px;
+    padding: 0 12px;
+    gap: 6px;
+    font-size: 13px;
+    background: var(--neco-raised);
+    border: 1px solid var(--neco-border);
+    box-shadow: none;
+    color: var(--neco-ink);
+    cursor: pointer;
+    transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+
+#send_form #sbstory-bar .sbstory-btn:is(:hover, :focus-visible):not(:disabled),
+#send_form #sbstory-bar #sbstory-direction-toggle:is([data-set], [aria-expanded='true']) {
+    background: color-mix(in srgb, var(--neco-ginger) 15%, var(--neco-raised));
+    border-color: var(--neco-ginger);
+}
+
+#send_form #sbstory-bar .sbstory-btn:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+#send_form #sbstory-bar .sbstory-btn:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+
+#send_form #sbstory-bar #sbstory-continue {
+    flex: 1 1 auto;
+    font-weight: 600;
+    background: var(--neco-ginger);
+    border-color: transparent;
+    color: var(--neco-on-accent);
+}
+
+/* The hover accent can sit far from the main one, so hover keeps the contrast-matched fill
+   and only deepens the edge. */
+#send_form #sbstory-bar #sbstory-continue:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--neco-ginger);
+    border-color: color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-ink));
+}
+
+/* The bar must stay one row: every extra row comes out of the manuscript. Below 34em the history
+   buttons go icon-only; Continue keeps its label because a feather alone says nothing. */
+@container (width < 34em) {
+    #send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) .sbstory-btn-label {
+        display: none;
+    }
+    #send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) {
+        width: var(--sbstory-action-size);
+        max-width: var(--sbstory-action-size);
+        padding: 0;
+    }
 }
 
 #sbstory-bar .sbstory-direction-wrap {
@@ -199,19 +148,19 @@
     display: none;
 }
 
-#sbstory-bar .sbstory-direction {
+#send_form #sbstory-bar .sbstory-direction {
     flex: 1;
     min-width: 0;
     height: var(--sbstory-action-size);
     min-height: var(--sbstory-action-size);
     max-height: var(--sbstory-action-size);
-    border-radius: var(--sb-radius-button, 10px) !important;
-    border: 1px solid color-mix(in srgb, var(--sb-shell-border, var(--SmartThemeBorderColor)) 82%, transparent);
-    background: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
+    border-radius: 10px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-surface);
     padding: 0 10px;
     box-sizing: border-box;
     font-size: 0.95em;
-    color: var(--SmartThemeBodyColor);
+    color: var(--neco-ink);
 }
 
 /* The bar is a sibling of #nonQRFormItems, so it cannot inherit that row's phone sizing. */
@@ -220,26 +169,6 @@
         --sbstory-action-size: max(44px, var(--sb-composer-action-size, var(--bottomFormBlockSize, 36px)));
         gap: 4px;
         padding-inline: 0;
-    }
-
-    /* 44px controls need earlier count fallbacks to keep book-length totals on one row. */
-    @container (width < 28em) {
-        #sbstory-bar #sbstory-continue {
-            padding-inline: 8px !important;
-        }
-        #sbstory-bar .sbstory-words-unit {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
-        }
-    }
-
-    @container (width < 22em) {
-        #sbstory-bar #sbstory-words {
-            display: none;
-        }
     }
 
     .sbstory-dialog .sbstory-dialog-btn,
@@ -1101,12 +1030,6 @@ html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar .sb-bottom-chat
     border-inline-end: 0;
 }
 
-/* Faded or ginger labels drop below AA on light paper; use the paper's muted ink. */
-html body.sbstory.sbstory-studio #form_sheld #sbstory-bar .sbstory-words {
-    opacity: 1;
-    color: var(--sbst-muted);
-}
-
 html body.sbstory.sbstory-studio #form_sheld #send_form.no-connection #neconyan_connect_button {
     color: var(--sbst-ink);
 }
@@ -1461,12 +1384,14 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
     flex: none;
 }
 
-/* Wider screens show every tool as its own chip; phones fold these into the `...` menu. */
-.sbstory-header-tools {
-    display: contents;
+/* More names itself in its tooltip; the dots alone keep the title its room. */
+.sbstory-header #sbstory-more-button {
+    justify-content: center;
+    min-width: 36px;
+    padding-inline: 8px;
 }
 
-.sbstory-header #sbstory-more-button {
+.sbstory-header #sbstory-more-button .sbstory-chip-label {
     display: none;
 }
 
@@ -1485,6 +1410,23 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
     font-family: var(--sbst-heading-font);
     font-size: 1.05em;
     font-weight: 600;
+}
+
+/* The word count rides beside the title in the paper's muted ink, which keeps AA on every stock. */
+.sbstory-words-slot {
+    display: inline-flex;
+    flex: none;
+}
+
+.sbstory-words-slot:empty {
+    display: none;
+}
+
+#sbstory-studio-header .sbstory-words {
+    color: var(--sbst-muted, var(--neco-muted));
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 #sbstory-preset-slot {
@@ -2164,17 +2106,10 @@ html body.sbstory.sbstory-studio .sbstory-resize-handle {
     display: none;
 }
 
-/* ---------------------------------------------------------------- header shortcuts and the phone Connection switch */
+/* ---------------------------------------------------------------- the phone Connection switch */
 
 #sbstory-phone-preset-slot {
     display: none;
-}
-
-/* The three shortcuts keep their labels on wide screens and become icons where space runs short. */
-@media (max-width: 1100px) {
-    .sbstory-header :is(#sbstory-prompts-button, #sbstory-wizard-button, #sbstory-export-button) .sbstory-chip-label {
-        display: none;
-    }
 }
 
 /* ---------------------------------------------------------------- Typography popover: Font Size */
@@ -2342,13 +2277,13 @@ html body.sbstory.sbstory-studio #sbstory-binder {
         justify-content: center;
     }
 
-    /* Phones fold the tool chips into the `...` menu, so the title keeps its room. */
-    .sbstory-header .sbstory-header-tools {
-        display: none;
-    }
-
-    .sbstory-header #sbstory-more-button {
-        display: inline-flex;
+    /* The count keeps its number on phones; the unit stays for screen readers. */
+    #sbstory-studio-header .sbstory-words-unit {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
     }
 
     .sbstory-header .sbstory-header-group {
@@ -3128,7 +3063,7 @@ body.neconyan-home-visible > .sbstory-float,
    the system setting, or the app's own Reduced Motion switch. */
 
 @media (prefers-reduced-motion: reduce) {
-    #sbstory-bar .sbstory-btn {
+    #send_form #sbstory-bar .sbstory-btn {
         transition: none;
     }
 
@@ -3189,7 +3124,7 @@ html body.sbstory.sbstory-studio.reduced-motion #sheld > .sbstory-resize-handle:
     transition: none;
 }
 
-body.reduced-motion #sbstory-bar .sbstory-btn,
+body.reduced-motion #send_form #sbstory-bar .sbstory-btn,
 body.reduced-motion #chat .mes .mes_buttons .sbstory-thinking-btn,
 body.reduced-motion .sbstory-dialog-btn,
 body.reduced-motion .sbstory-thought-copy,

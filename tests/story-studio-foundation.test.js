@@ -290,7 +290,7 @@ describe('Story Studio shell contract', () => {
         expect(studio).toContain('nodes.sheld.style.removeProperty(\'--sbst-header-height\')');
         expect(source('style.css')).toContain('top: calc(var(--sbst-pane-top) + var(--sbst-header-height, 44px));');
         // The header toggles show their state: an open pane or popover, and Zen, stay marked.
-        expect(studio).toContain('?.setAttribute(\'aria-pressed\', String(zen))');
+        expect(studio).toContain('nodes.menu?.querySelector(\'[data-sbstory-menu-zen]\')?.setAttribute(\'aria-checked\', String(zen))');
         expect(source('style.css')).toContain('.sbstory-chip[aria-expanded="true"]');
         expect(source('style.css')).toContain('.menu_button.sbstory-chip[aria-expanded="true"]:not(.disabled):not([disabled])');
     });
@@ -402,9 +402,12 @@ describe('Story Studio shell contract', () => {
         expect(css).toMatch(/\.sbstory-binder-views \{[^}]*grid-template-columns: repeat\(3, auto\);/);
         // Wider binders and the phone sheet keep three equal segments.
         expect(css).toMatch(/@container \(min-width: 290px\) \{\s*html body\.sbstory\.sbstory-studio #sbstory-binder \.sbstory-binder-views \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
-        // Phones fold Prompt Blocks, Story Wizard, Export and Zen into the `...` menu, and the
-        // closed pre-write tray takes no height above the Story bar.
-        expect(css).toMatch(/@media \(max-width: 768px\) \{[\s\S]*?\.sbstory-header \.sbstory-header-tools \{\s*display: none;/);
+        // Every screen folds Prompt Blocks, Story Wizard, Export, Zen and Settings into the More
+        // menu, and the closed pre-write tray takes no height above the Story bar.
+        expect(studioSource).not.toContain('sbstory-header-tools');
+        expect(studioSource).not.toMatch(/button\('sbstory-(?:prompts|wizard|export)-button'|button\('sbstory-zen-toggle'/);
+        expect(studioSource).toContain('studioMenuItem(\'Settings\', { icon: \'fa-gear\'');
+        expect(css).toMatch(/\.sbstory-header #sbstory-more-button \.sbstory-chip-label \{\s*display: none;/);
         expect(css).toMatch(/#sbstory-prewrite-tray:not\(\[data-sbstory-prewrite-open\]\) \{\s*display: none;/);
         expect(studioSource).toContain('const MORE_MENU_LABEL = \'More studio tools\';');
         expect(studioSource).toContain('button(\'sbstory-more-button\', \'fa-ellipsis\', MORE_MENU_LABEL,');

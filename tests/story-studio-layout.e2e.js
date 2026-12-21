@@ -623,39 +623,45 @@ for (const width of [393, 1280]) {
             expect(header.title.clipped, 'the character name is not cut short').toBe(false);
             const ids = header.chips.map(chip => chip.id);
             expect(ids).toEqual(expect.arrayContaining(['#sbstory-binder-toggle', '#sbstory-inspector-toggle', '#sbstory-paper-toggle'].map(id => id.slice(1))));
-            if (phone) {
-                expect(ids).toContain('sbstory-more-button');
-                expect(ids).not.toContain('sbstory-prompts-button');
-                expect(ids).not.toContain('sbstory-wizard-button');
-                expect(ids).not.toContain('sbstory-export-button');
-                expect(header.centre, 'the title keeps its room').toBeGreaterThanOrEqual(140);
-            } else {
-                expect(ids).not.toContain('sbstory-more-button');
-                expect(ids).toEqual(expect.arrayContaining(['sbstory-prompts-button', 'sbstory-wizard-button', 'sbstory-export-button', 'sbstory-zen-toggle']));
+            // Every screen shows the same four header controls; the rarer tools share the More menu.
+            expect(ids).toContain('sbstory-more-button');
+            for (const id of ['sbstory-prompts-button', 'sbstory-wizard-button', 'sbstory-export-button', 'sbstory-zen-toggle']) {
+                expect(ids).not.toContain(id);
             }
+            if (phone) expect(header.centre, 'the title keeps its room').toBeGreaterThanOrEqual(140);
 
-            // Phone tools sit in the `...` menu, which stays inside the screen with full-size rows.
+            // The word count sits beside the title, not in the Story bar, and Export left the bar.
+            const words = page.locator('#sbstory-studio-header #sbstory-words');
+            await expect(words).toBeVisible();
+            await expect(words.locator('.sbstory-words-num')).toHaveText(/^[1-9]\d*$/);
+            await expect(page.locator('#sbstory-bar #sbstory-words, #sbstory-bar #sbstory-export')).toHaveCount(0);
+
+            // The More menu stays inside the screen, with full-size rows on phones.
+            const more = page.locator('#sbstory-more-button');
+            await expect(more).toHaveAttribute('aria-expanded', 'false');
+            if (phone) await more.tap();
+            else await more.click();
+            const menu = page.locator('#sbstory-studio-menu');
+            await expect(menu).toBeVisible();
+            await expect(more).toHaveAttribute('aria-expanded', 'true');
+            const items = menu.locator('button');
+            await expect(items).toHaveText(['Prompt Blocks', 'Story Wizard', 'Export', 'Clarify & Brief', 'Directions', 'Zen Focus Mode', 'Settings']);
+            const box = await menu.boundingBox();
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.y).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+            expect(box.y + box.height).toBeLessThanOrEqual(phone ? 852 : 900);
             if (phone) {
-                const more = page.locator('#sbstory-more-button');
-                await expect(more).toHaveAttribute('aria-expanded', 'false');
-                await more.tap();
-                const menu = page.locator('#sbstory-studio-menu');
-                await expect(menu).toBeVisible();
-                await expect(more).toHaveAttribute('aria-expanded', 'true');
-                const items = menu.locator('button');
-                await expect(items).toHaveCount(6);
-                const box = await menu.boundingBox();
-                expect(box.x).toBeGreaterThanOrEqual(0);
-                expect(box.y).toBeGreaterThanOrEqual(0);
-                expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-                expect(box.y + box.height).toBeLessThanOrEqual(852);
                 for (const item of await items.all()) {
                     const itemBox = await item.boundingBox();
                     expect(itemBox.height).toBeGreaterThanOrEqual(44);
                 }
-                await page.keyboard.press('Escape');
-                await expect(menu).toBeHidden();
-                await expect(more).toHaveAttribute('aria-expanded', 'false');
+            }
+            await page.keyboard.press('Escape');
+            await expect(menu).toBeHidden();
+            await expect(more).toHaveAttribute('aria-expanded', 'false');
+
+            if (phone) {
 
                 // A closed prewrite tray takes no room above the Story bar.
                 const tray = page.locator('#sbstory-prewrite-tray');

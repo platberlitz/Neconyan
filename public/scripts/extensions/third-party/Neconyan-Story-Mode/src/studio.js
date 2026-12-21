@@ -29,6 +29,7 @@ export const STUDIO_MOUNTS = Object.freeze({
     inspector: 'sbstory-inspector',
     presetSlot: 'sbstory-preset-slot',
     phonePresetSlot: 'sbstory-phone-preset-slot',
+    words: 'sbstory-words-slot',
     codex: 'sbstory-inspector-codex',
     workshop: 'sbstory-inspector-workshop',
     librarian: 'sbstory-inspector-librarian',
@@ -54,7 +55,7 @@ const PANEL_PLACEHOLDERS = Object.freeze({
 /** Header actions other modules own; Prompt Blocks opens its own tab when nobody claims it. */
 const actions = { onWizard: null, onExport: null, onPromptBlocks: null, onPrewriteSection: null };
 
-/** The phone header's `...` menu, in order. Zen is a check box; the rest run and close the menu. */
+/** The header's More menu. Zen is a check box; the rest run and close the menu. */
 const MORE_MENU_LABEL = 'More studio tools';
 
 const media = {
@@ -210,27 +211,21 @@ function buildHeader() {
     binderToggle.addEventListener('click', () => togglePane('binder'));
     const inspectorToggle = button('sbstory-inspector-toggle', 'fa-sliders', 'Inspector', { 'aria-controls': STUDIO_MOUNTS.inspector, 'aria-expanded': 'true' });
     inspectorToggle.addEventListener('click', () => togglePane('inspector'));
-    const zenToggle = button('sbstory-zen-toggle', 'fa-moon', 'Zen', { 'aria-pressed': 'false', title: 'Zen Focus Mode: hide both side panes' });
-    zenToggle.addEventListener('click', () => setZen(!isZen()));
     const paperToggle = button('sbstory-paper-toggle', 'fa-font', 'Paper & Type', { 'aria-controls': STUDIO_MOUNTS.popover, 'aria-expanded': 'false' });
     paperToggle.addEventListener('click', () => {
         if (!view.popover && !storyOwnsKey()) paperToggle.focus({ preventScroll: true });
         setPopover(!view.popover);
     });
-    const promptsButton = button('sbstory-prompts-button', 'fa-layer-group', 'Prompt Blocks', { title: 'Prompt Blocks: the notes added to every story request' });
-    promptsButton.addEventListener('click', () => runAction('onPromptBlocks'));
-    const wizardButton = button('sbstory-wizard-button', 'fa-wand-magic-sparkles', 'Story Wizard', { title: 'Story Wizard: set up a story by answering a few questions' });
-    wizardButton.addEventListener('click', () => runAction('onWizard'));
-    const exportButton = button('sbstory-export-button', 'fa-file-export', 'Export', { title: 'Export the story as Markdown, HTML, plain text or a Story Bundle' });
-    exportButton.addEventListener('click', () => runAction('onExport'));
     const moreButton = button('sbstory-more-button', 'fa-ellipsis', MORE_MENU_LABEL, { 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'sbstory-studio-menu' });
     moreButton.addEventListener('click', () => toggleStudioMenu());
-    // Phones trade these four chips for the `...` menu, which keeps the title its room.
-    const tools = h('div', 'sbstory-header-tools');
-    tools.append(promptsButton, wizardButton, exportButton, zenToggle);
-    start.append(binderToggle, inspectorToggle, h('div', 'sbstory-phone-preset-slot', '', { id: STUDIO_MOUNTS.phonePresetSlot }));
-    end.append(tools, paperToggle, moreButton);
-    center.append(h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }), h('span', 'sbstory-title', 'Story Studio'));
+    // The rarer tools (Prompt Blocks, Story Wizard, Export, Zen, Settings) share the More menu on every screen.
+    start.append(binderToggle, h('div', 'sbstory-phone-preset-slot', '', { id: STUDIO_MOUNTS.phonePresetSlot }));
+    end.append(paperToggle, inspectorToggle, moreButton);
+    center.append(
+        h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }),
+        h('span', 'sbstory-title', 'Story Studio'),
+        h('span', 'sbstory-words-slot', '', { id: STUDIO_MOUNTS.words }),
+    );
     header.append(start, center, end);
     header.append(buildPopover());
     return header;
@@ -550,7 +545,6 @@ function syncPanes() {
     showPane(nodes.inspector, inspectorOpen, 'sbstory-inspector-toggle');
     document.getElementById('sbstory-binder-toggle')?.setAttribute('aria-expanded', String(binderOpen));
     document.getElementById('sbstory-inspector-toggle')?.setAttribute('aria-expanded', String(inspectorOpen));
-    document.getElementById('sbstory-zen-toggle')?.setAttribute('aria-pressed', String(zen));
     nodes.menu?.querySelector('[data-sbstory-menu-zen]')?.setAttribute('aria-checked', String(zen));
     // Below the three-pane width the panes are slide-overs; the scrim closes them.
     const overlay = !isDesktopLayout() && (binderOpen || inspectorOpen);
@@ -601,11 +595,11 @@ export function currentTab() {
     return view.tab;
 }
 
-// ---------------------------------------------------------------- phone `...` menu
+// ---------------------------------------------------------------- More menu
 
 let stopMenuDismiss = null;
 
-/** Closes the `...` menu. `restoreFocus` puts keyboard focus back on its button. */
+/** Closes the More menu. `restoreFocus` puts keyboard focus back on its button. */
 function closeStudioMenu({ restoreFocus = false } = {}) {
     stopMenuDismiss?.();
     stopMenuDismiss = null;
@@ -615,14 +609,21 @@ function closeStudioMenu({ restoreFocus = false } = {}) {
     document.getElementById('sbstory-more-button')?.setAttribute('aria-expanded', 'false');
 }
 
-function studioMenuItem(label, { icon, checked = null, onClick, dataset } = {}) {
+function studioMenuItem(label, { icon, checked = null, disabled = false, onClick, dataset } = {}) {
     const node = menuButton(label, {
         className: 'sbstory-studio-menu-item',
+        disabled,
         onClick,
         attrs: { role: checked === null ? 'menuitem' : 'menuitemcheckbox', ...(checked === null ? {} : { 'aria-checked': String(checked) }), ...(dataset ?? {}) },
     });
     if (icon) node.prepend(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }));
     return node;
+}
+
+/** Opens Story Mode's settings page, the same settings the Extensions drawer shows. */
+function openSettings() {
+    if (globalThis.NeconyanShell?.openIncludedTool?.('third-party/Neconyan-Story-Mode') === true) return;
+    api.toast('info', 'Story Mode settings are in Extensions, under Story Mode.');
 }
 
 /** Builds the menu's entries from the actions claimed so far, so unclaimed tools are left out. */
@@ -642,7 +643,7 @@ function studioMenuItems() {
     return [
         studioMenuItem('Prompt Blocks', { icon: 'fa-layer-group', onClick: run('onPromptBlocks') }),
         studioMenuItem('Story Wizard', { icon: 'fa-wand-magic-sparkles', onClick: run('onWizard') }),
-        studioMenuItem('Export', { icon: 'fa-file-export', onClick: run('onExport') }),
+        studioMenuItem('Export', { icon: 'fa-file-export', disabled: !(api.manuscript()?.words > 0), onClick: run('onExport') }),
         actions.onPrewriteSection
             ? studioMenuItem('Clarify & Brief', { icon: 'fa-clipboard-list', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('plan'); } })
             : null,
@@ -650,10 +651,11 @@ function studioMenuItems() {
             ? studioMenuItem('Directions', { icon: 'fa-signs-post', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('directions'); } })
             : null,
         zenItem,
+        studioMenuItem('Settings', { icon: 'fa-gear', onClick: () => { closeStudioMenu(); openSettings(); } }),
     ].filter(Boolean);
 }
 
-/** Opens or closes the phone header's `...` menu: a body-level float under its button. */
+/** Opens or closes the header's More menu: a body-level float under its button. */
 function toggleStudioMenu() {
     const anchor = document.getElementById('sbstory-more-button');
     if (!anchor || !nodes) return;
@@ -663,8 +665,9 @@ function toggleStudioMenu() {
         return;
     }
     setPopover(false);
-    const items = studioMenuItems();
-    menu.replaceChildren(...items);
+    const entries = studioMenuItems();
+    menu.replaceChildren(...entries);
+    const items = entries.filter(item => !item.disabled);
     menu.onkeydown = (event) => {
         const at = items.indexOf(document.activeElement);
         let next = null;
