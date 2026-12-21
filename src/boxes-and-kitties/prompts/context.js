@@ -16,7 +16,7 @@ import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
-import { keepsakeNote } from '../builder/notes.js';
+import { keepsakeNote, openingDirectionNote } from '../builder/notes.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -837,6 +837,7 @@ export function openingContext(loaded, template) {
     for (const ally of travellingAlliesFor(loaded.state, loaded.world, loaded.cast)) pushMember(ally);
     const names = openingCast.map(member => member.name);
     const present = names.length ? `In this opening scene, by name: ${andList(names)}.` : '';
+    const direction = openingDirectionNote(loaded.campaign);
     return {
         ...base,
         kind: 'opening',
@@ -849,6 +850,7 @@ export function openingContext(loaded, template) {
             action: '',
             line: 'The story opens. No dice have been rolled yet.',
             outcome: null,
+            ...(direction ? { note: direction } : {}),
             mustShow: [pub.pitch, pub.objective ? `The player character's purpose: ${pub.objective}` : '', present].filter(Boolean),
             sheet: sheetSummary(loaded.state),
         },

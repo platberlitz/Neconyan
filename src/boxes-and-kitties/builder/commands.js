@@ -232,6 +232,8 @@ export async function keepCampaign(root, { campaign, world, opening, ended }, { 
     const ally = (world?.sealed?.allies ?? []).find(entry => Number(entry.joinsAct) === 1)?.name ?? null;
     const owner = item => (item.mine ? 'player' : item.owner === ally ? 'ally' : `named:${item.owner}`);
     if (campaign.bible?.length) kept.parts.bible = { value: clone(campaign.bible), status: 'drafted', by: CAMPAIGN_BY, at };
+    // Its opening direction comes along beside a kept first scene.
+    if (campaign.openingDirection) kept.parts.opening = { value: { direction: campaign.openingDirection, pinned: kept.parts.opening?.value.pinned ?? null }, status: 'drafted', by: CAMPAIGN_BY, at };
     if (campaign.keepsakes?.length) kept.parts.keepsakes = { value: campaign.keepsakes.map(item => ({ owner: owner(item), name: item.name, about: item.about })), status: 'drafted', by: CAMPAIGN_BY, at };
     const init = {
         title: campaign.title ?? '',

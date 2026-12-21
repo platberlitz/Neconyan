@@ -17,7 +17,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { BUILD_COUNTS } from './model.js';
-import { campaignBible } from './notes.js';
+import { campaignBible, campaignOpeningDirection } from './notes.js';
 
 export const PREMISE_FIRST_MESSAGE = 'This build needs its premise before it can be played. Open it and write the premise first.';
 const PART_LABELS = Object.freeze({
@@ -77,6 +77,7 @@ export function playPlan(build) {
     }
     const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words, layoutCast(build));
     const opening = build.parts.opening.value.pinned?.text || null;
+    const direction = campaignOpeningDirection(build.parts.opening.value.direction);
     const sealed = build.sealed === true;
     const allies = sealed ? [] : startingAllies(compiled, input);
     return {
@@ -90,6 +91,7 @@ export function playPlan(build) {
             pinned: compiled.ok ? {} : clone(compiled.words),
             missing: compiled.missing,
             opening,
+            ...(direction ? { direction } : {}),
             // The setup's own copy, frozen into the campaign at Begin (milestone M11).
             bible: campaignBible(build.parts.bible.value),
             keepsakes: clone(build.parts.keepsakes.value),

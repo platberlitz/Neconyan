@@ -90,7 +90,7 @@ import {
 import { createJobRunner } from './jobs.js';
 import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
-import { campaignBible, campaignKeepsakes } from './builder/notes.js';
+import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -4786,12 +4786,13 @@ function campaignTerms(root, body, entry, inputs) {
 }
 
 // What a campaign record keeps beside its terms: the build it came from, the
-// input its world was laid out over, and the build's Bible and keepsakes.
+// input its world was laid out over, and the build's Bible, keepsakes and opening direction.
 function campaignNotes(build, worldInput, world, { sheet, frozenCast }) {
     return {
         builtFrom: build ? { buildId: build.id, version: build.version } : null,
         worldInput,
         bible: campaignBible(build?.bible),
+        openingDirection: campaignOpeningDirection(build?.direction),
         keepsakes: campaignKeepsakes(build?.keepsakes, {
             player: sheet.name,
             ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,

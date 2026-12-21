@@ -101,7 +101,7 @@ export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
  * leaves only the staging folder, which recovery deletes.
  */
 /** The campaign record a new campaign keeps in campaign.json; its frozen terms commit to the seed. */
-function campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldInput, bible, keepsakes }) {
+function campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldInput, bible, keepsakes, openingDirection }) {
     const fullFrozen = {
         ...clone(frozen ?? {}),
         seedCommit: seedCommitFor(seed),
@@ -123,6 +123,8 @@ function campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldIn
         // A campaign build's Bible entries and keepsakes, frozen at Begin: story notes that no rule reads.
         ...(bible?.length ? { bible: clone(bible) } : {}),
         ...(keepsakes?.length ? { keepsakes: clone(keepsakes) } : {}),
+        // A campaign build's opening direction: guidance for the first scene, outside the frozen terms.
+        ...(openingDirection ? { openingDirection: String(openingDirection) } : {}),
     };
 }
 
@@ -155,18 +157,18 @@ function nextBatch(id, state, events, at) {
  * reads it and then lets it go.
  * @returns {{id: string, dir: null, seed: string, campaign: object, state: object}}
  */
-export function campaignInMemory({ id = newId(), title, frozen, world, initialState, firstEvents = null, at = new Date().toISOString(), seed, builtFrom = null, worldInput = null, bible = null, keepsakes = null } = {}) {
+export function campaignInMemory({ id = newId(), title, frozen, world, initialState, firstEvents = null, at = new Date().toISOString(), seed, builtFrom = null, worldInput = null, bible = null, keepsakes = null, openingDirection = null } = {}) {
     if (!initialState || typeof initialState !== 'object') {
         throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
     }
-    const campaign = campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldInput, bible, keepsakes });
+    const campaign = campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldInput, bible, keepsakes, openingDirection });
     let state = reduceAll(begunBatch(id, campaign, initialState, at).records, null);
     const more = firstEvents ? firstEvents({ id, dir: null, seed, campaign, state }) : null;
     if (more?.length) state = reduceAll(nextBatch(id, state, more, at).records, state);
     return { id, dir: null, seed, campaign, state };
 }
 
-export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir, builtFrom = null, worldInput = null, bible = null, keepsakes = null } = {}) {
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir, builtFrom = null, worldInput = null, bible = null, keepsakes = null, openingDirection = null } = {}) {
     assertCampaignId(id);
     if (!initialState || typeof initialState !== 'object') {
         throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
@@ -182,7 +184,7 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
     fs.mkdirSync(staging, { recursive: true });
 
     const secret = createSecret(staging);
-    const campaign = campaignRecord({ id, title, frozen, world, at, seed: secret.seed, builtFrom, worldInput, bible, keepsakes });
+    const campaign = campaignRecord({ id, title, frozen, world, at, seed: secret.seed, builtFrom, worldInput, bible, keepsakes, openingDirection });
     writeJsonAtomic(campaignJsonPath(staging), campaign);
     writeJsonAtomic(campaignFile(staging, 'world.json'), { ...clone(world), schema: WORLD_SCHEMA });
     if (persona) {

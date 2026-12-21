@@ -1,11 +1,11 @@
-// A campaign build's Bible and keepsakes in play (plan 1.6, 3.5, milestone
-// M11). Both are frozen into the campaign at Begin as story notes and carry
+// A campaign build's Bible, keepsakes and opening direction in play (plan
+// 1.6, 3.5, milestone M11). The Bible and keepsakes are frozen into the campaign at Begin as story notes and carry
 // no rules: Bible entries (factions, history, customs) reach scene prompts
 // through the same lore retrieval as an attached lorebook, without any World
 // Info book being made or changed; keepsakes are story notes on the
 // character sheet and in every narration prompt, never inventory, so no
 // rules table reads them and every roll stays as it would be without them.
-// Pure: the caller hands in the reader for the attached lorebooks.
+// The opening direction guides the first scene the Game Master writes. Pure: the caller hands in the reader for the attached lorebooks.
 
 /** The name Bible entries travel under in lore retrieval. It is never a World Info book. */
 export const BIBLE_BOOK = 'Campaign Bible';
@@ -92,6 +92,21 @@ export async function bibleLore(bible, loreConfig, load) {
         loreConfig: { books: [...books, book], pathfinder: Boolean(loreConfig?.pathfinder) },
         preloaded: { ...loaded, entries: [...loaded.entries, ...entries] },
     };
+}
+
+/** The opening direction a campaign keeps from its build: written words only, as the build holds them. */
+export function campaignOpeningDirection(direction) {
+    return typeof direction === 'string' && direction.trim() ? direction.trim() : null;
+}
+
+/**
+ * The line the opening step's ruling carries for a campaign begun from a
+ * build with an opening direction: guidance for the Game Master, never text
+ * to copy, and never a rule. Null for every other campaign.
+ */
+export function openingDirectionNote(campaign) {
+    const direction = campaignOpeningDirection(campaign?.openingDirection);
+    return direction ? `The campaign build's direction for this opening (guidance, not text to copy): ${direction}` : null;
 }
 
 /** One Scenario Note listing the keepsakes, for every narration prompt; empty when there are none. */
