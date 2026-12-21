@@ -23,7 +23,7 @@
     #bk-root .bk-gm-list[data-bk-gm-count='3'] .bk-gm-card-portrait { top: 0; width: 135%; }
     #bk-root .bk-gm-list[data-bk-gm-count='3'] .bk-gm-card[data-bk-gm='mecha-kris'] .bk-gm-card-portrait { width: 100%; object-fit: cover; object-position: center 18%; }
 }
-#bk-root .bk-setup-cast-drawer, #bk-root .bk-setup-cast-host { display: flex; flex-direction: column; gap: 10px; }
+#bk-root .bk-setup-cast-drawer[open], #bk-root .bk-setup-cast-host { display: flex; flex-direction: column; gap: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
     #bk-root .bk-decision-chip,
