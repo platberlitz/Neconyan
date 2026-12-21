@@ -4,7 +4,7 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
 import { checkField, linesField, selectField, textField } from './fields.js';
-import { CHIP_TEXT } from './state.js';
+import { CHIP_TEXT, isEmptyValue } from './state.js';
 
 const OWN = 'open-table';
 const opts = (...pairs) => pairs.map(([id, label]) => ({ id, label }));
@@ -147,7 +147,7 @@ function premiseBody(ctx) {
         f(['a', 'premise', ['pitch'], 'Pitch', 300, { hint: 'One or two sentences on the card in Mine.' }]),
         h('div', { class: 'bk-scn-row' }, [genre.element, second.element]),
         h('div', { class: 'bk-scn-row' }, [
-            f(['s', 'premise', ['length'], 'Length', 0, { options: [UNSET, ...ordered(ctx.rules?.lengths, ['short', 'standard', 'long', 'epic']).map(id => ({ id, label: lengthLabel(id) }))] }]),
+            f(['s', 'premise', ['length'], 'Length', 0, { options: lengths(ctx) }]),
             f(['s', 'premise', ['recommendedTier'], 'Recommended difficulty', 0, { options: tiers(ctx) }]),
             mood.element,
         ]),
@@ -328,18 +328,11 @@ function questionsTab(state) {
 
 // ---------------------------------------------------------------- the tab
 
-function blankDeep(value) {
-    if (value === null || value === undefined) return true;
-    if (typeof value === 'string') return !value.trim();
-    if (typeof value === 'object') return Object.values(value).every(blankDeep);
-    return true;
-}
-
 export function chipOf(state, card, values) {
     if (!card.parts.length) return null;
     const chips = card.parts.map(part => state.chip(part));
     if (chips.includes('locked')) return 'locked';
-    if (card.slice && blankDeep(card.slice(values))) return 'empty';
+    if (card.slice && isEmptyValue('', card.slice(values))) return 'empty';
     return ['stale', 'edited', 'drafted'].find(chip => chips.includes(chip)) ?? 'empty';
 }
 
@@ -366,7 +359,7 @@ export function renderTab(id, ctx) {
     const wide = () => typeof getComputedStyle === 'function' && split.isConnected && getComputedStyle(detail).display !== 'none';
 
     function draw() {
-        const values = Object.fromEntries(['premise', 'core', 'places', 'facts', 'bible', 'cast', 'ally', 'calamities', 'encounters', 'finale', 'endings', 'loot', 'puzzles', 'opening', 'keepsakes'].map(part => [part, state.value(part)]));
+        const values = Object.fromEntries(Object.keys(state.build.parts ?? {}).map(part => [part, state.value(part)]));
         for (const item of cards) {
             const chip = chipOf(state, item.spec, values);
             item.chip.hidden = !chip;
