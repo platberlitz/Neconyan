@@ -132,6 +132,9 @@ const SPECS = {
     },
 };
 
+/** Each part's job, slot list and reply example; build-revise words its prompt from the same list. */
+export const PART_SPECS = SPECS;
+
 /** The parts written before this one, as labelled data: the model builds on them and never rewrites them. */
 function upstreamBlocks(ctx) {
     const build = ctx.build;

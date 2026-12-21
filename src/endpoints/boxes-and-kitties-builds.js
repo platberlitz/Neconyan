@@ -10,6 +10,7 @@ import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
 import { PART_IDS } from '../boxes-and-kitties/builder/model.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
+import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
@@ -24,6 +25,7 @@ const SERVER_FAULT = 'Something went wrong. Your campaign builds are safe; try a
 const VERSION = /^[1-9]\d{0,5}$/;
 const SAVE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SUBMISSION = /^[A-Za-z0-9._:-]{8,200}$/;
+const PROPOSAL_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 class RequestError extends Error {
     constructor(status, code, message) {
@@ -89,15 +91,23 @@ export const SCHEMAS = Object.freeze({
     empty: closed({}),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
     restore: closed({ revision: { required: true, check: isRevision, code: 'bad_revision' } }),
-    // 'revise', 'review' and 'sample-opening' arrive with their own milestones.
+    // 'sample-opening' arrives with its own milestone. 'instruction' and 'chip' belong to 'revise'.
     run: closed({
         revision: { required: true, check: isRevision, code: 'bad_revision' },
         action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },
         parts: { check: isPartList, code: 'bad_part' },
+        instruction: { check: isText(INSTRUCTION_MAX), code: 'bad_instruction' },
+        chip: { check: value => REVISE_CHIP_IDS.includes(value), code: 'bad_chip' },
     }),
     estimate: closed({
         action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },
         parts: { check: isPartList, code: 'bad_part' },
+        instruction: { check: isText(INSTRUCTION_MAX), code: 'bad_instruction' },
+        chip: { check: value => REVISE_CHIP_IDS.includes(value), code: 'bad_chip' },
+    }),
+    accept: closed({
+        revision: { check: isRevision, code: 'bad_revision' },
+        confirmStale: { check: value => typeof value === 'boolean', code: 'bad_confirm' },
     }),
 });
 
@@ -152,6 +162,11 @@ function sendResult(response, { status, body }) {
 router.param('id', (request, response, next, id) => {
     if (typeof id === 'string' && ID_PATTERN.test(id)) return next();
     sendError(response, new RequestError(400, 'bad_id', 'That build id is not valid.'));
+});
+
+router.param('proposalId', (request, response, next, proposalId) => {
+    if (typeof proposalId === 'string' && PROPOSAL_ID.test(proposalId)) return next();
+    sendError(response, new RequestError(400, 'bad_proposal', 'That suggestion id is not valid.'));
 });
 
 router.param('n', (request, response, next, n) => {
@@ -223,6 +238,17 @@ router.delete('/:id/versions/:n', route(async (request, response) => {
     response.json(await builds.deleteVersion(await featureRoot(request), request.params.id, Number(request.params.n)));
 }));
 
+// 'Use suggestion' and 'Discard' (plan 1.7). Using one runs the before-check:
+// a suggestion written while the player changed the part needs confirmStale.
+router.post('/:id/proposals/:proposalId/accept', route(async (request, response) => {
+    const body = SCHEMAS.accept(request.body ?? {});
+    response.json(await builds.acceptSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, body));
+}));
+
+router.delete('/:id/proposals/:proposalId', route(async (request, response) => {
+    response.json(await builds.discardSuggestion(await featureRoot(request), request.params.id, request.params.proposalId));
+}));
+
 // Writing with a model (plan 3.6, 3.7). The request returns once the job is
 // accepted; a ticket in the host job store follows it, and a repeated
 // X-BK-Submission returns that ticket instead of starting the work again.
@@ -237,7 +263,11 @@ router.post('/:id/run', route(async (request, response) => {
         ...context,
         kind: 'build',
         target: { buildId: id },
-        buildRun: { action: body.action, parts: body.parts ?? null },
+        buildRun: {
+            action: body.action,
+            parts: body.parts ?? null,
+            ...(body.action === 'revise' ? { instruction: body.instruction ?? '', chip: body.chip ?? null } : {}),
+        },
         submission,
         request: { kind: 'build', id, body },
         label: 'Boxes & Kitties: campaign build',
@@ -276,6 +306,8 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'POST /:id/versions',
     'POST /:id/versions/:n/restore',
     'DELETE /:id/versions/:n',
+    'POST /:id/proposals/:proposalId/accept',
+    'DELETE /:id/proposals/:proposalId',
     'POST /:id/run',
     'POST /:id/estimate',
     'GET /:id/job',

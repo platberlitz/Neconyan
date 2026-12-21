@@ -135,3 +135,38 @@ test('the premise names a style pack the brief allows, or the player\'s own worl
     assert.deepEqual(allowedGenres({ genres: ['cyberpunk'], mode: 'own' }, known), ['open-table']);
     assert.deepEqual(allowedGenres({ genres: [], mode: 'pack' }, known), ['high-fantasy', 'cyberpunk']);
 });
+
+test('a revision and the campaign check carry the canon rule with people in view, label their data, and can write no card', async () => {
+    const { buildReviseModule, neighboursOf } = await import('../src/boxes-and-kitties/modules/build-revise.js');
+    const { buildReviewModule } = await import('../src/boxes-and-kitties/modules/build-review.js');
+    const data = material({ cards: [CARD], persona: PERSONA });
+    const build = completeBuild();
+    for (const part of PART_IDS) {
+        const sent = text(buildReviseModule.buildMessages({ ...contextFor(part, data, build), part, instruction: INJECTION, chip: 'darker' }));
+        assert.ok(sent.includes(CANON_RULE), part);
+        assert.ok(sent.includes(`<data kind="current" part="${part}">`), `${part}: the part as it stands`);
+        assert.ok(sent.includes(`<data kind="request">\n${INJECTION}\n</data>`) || !sent.includes(INJECTION), `${part}: the player's words stay inside their block`);
+        for (const neighbour of neighboursOf(part)) {
+            if (build.parts[neighbour].status !== 'empty') assert.ok(sent.includes(`<data kind="part" part="${neighbour}">`), `${part}: ${neighbour}`);
+        }
+        const ids = buildReviseModule.buildMessages({ ...contextFor(part, data, build), part, chip: 'darker' }).layers.map(layer => layer.id);
+        assert.equal(ids.includes('L5a'), PROSE_PARTS.includes(part), `${part}: prose rules only for prose parts`);
+    }
+    const fresh = text(buildReviseModule.buildMessages({ ...contextFor('facts', data, build), part: 'facts', chip: 'write-again' }));
+    assert.ok(!fresh.includes('<data kind="current"'), 'Write again starts from a fresh draft');
+    assert.ok(!text(buildReviseModule.buildMessages({ ...contextFor('facts', material(), build), part: 'facts', chip: 'darker' })).includes(CANON_RULE));
+
+    // A revision comes back in the part's own shape and needs a line on what changed.
+    const facts = Array.from({ length: 9 }, (_, index) => `Fact ${index + 1} about the court.`);
+    const ok = buildReviseModule.validate({ value: facts, coverage: 'Darker.', card: { description: 'Changed.' } }, { ...contextFor('facts', data, build), part: 'facts' });
+    assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+    assert.deepEqual(Object.keys(ok.value).sort(), ['characterChecks', 'coverage', 'questions', 'value']);
+    assert.deepEqual(buildReviseModule.validate({ value: facts, coverage: '' }, { ...contextFor('facts', data, build), part: 'facts' }).errors, ['coverage:missing']);
+
+    const review = text(buildReviewModule.buildMessages({ build, material: data, limits: { context: 200000 } }));
+    assert.ok(review.includes(CANON_RULE));
+    for (const part of PART_IDS.filter(id => build.parts[id].status !== 'empty')) assert.ok(review.includes(`<data kind="part" part="${part}">`), part);
+    const verdict = buildReviewModule.validate({ findings: [{ part: 'cast', issue: 'A clash.', suggestion: 'Fix it.', value: ['x'] }], cast: [] }, { build });
+    assert.deepEqual(verdict.value, { findings: [{ id: 'finding-1', part: 'cast', issue: 'A clash.', suggestion: 'Fix it.' }] }, 'findings only: no part, card or persona field');
+    assert.equal(buildReviewModule.validate({ findings: 'none' }, { build }).ok, false);
+});

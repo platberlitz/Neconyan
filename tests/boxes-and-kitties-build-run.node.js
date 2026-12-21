@@ -279,8 +279,10 @@ test('one live job per build: the same request joins it, another is refused, a s
     const stale = await run(server, build, { action: 'write' });
     assert.equal(stale.status, 409);
     assert.equal(stale.data.error, 'build_changed');
-    const bad = await call(server, 'POST', `/builds/${build.id}/run`, { revision: 1, action: 'review' });
+    // The sample opening arrives with its own milestone and is still refused.
+    const bad = await call(server, 'POST', `/builds/${build.id}/run`, { revision: 1, action: 'sample-opening' });
     assert.equal(bad.status, 400);
+    assert.equal(bad.data.error, 'bad_action');
     const none = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'write', parts: ['premise'] });
     assert.equal(none.status, 409);
     assert.equal(none.data.error, 'nothing_to_write');
@@ -355,4 +357,257 @@ test('with no model connected a step fails with the real reason and nothing is w
     assert.equal(done.reason, 'no_connection');
     assert.equal(server.model.calls.length, 0);
     assert.equal((await readBuild(server, build.id)).interview.rounds.length, 0);
+});
+
+// Revising, locking and checking (plan 1.7, milestone M7).
+
+const { REVISE_CHIPS } = await import('../src/boxes-and-kitties/modules/build-revise.js');
+const { LOCKED_PART_MESSAGE } = await import('../src/boxes-and-kitties/builder/model.js');
+
+const promptText = request => request.messages.map(message => message.content).join('\n');
+const DARKER_FACTS = PART_VALUES.facts.map(fact => `${fact.replace(/\.$/, '')}, and worse.`.slice(0, 200));
+
+/** A build with the premise, the truth, the people and the facts written by the model. */
+async function writtenBuild(server, options = {}) {
+    const build = await makeBuild(server, options);
+    const started = await run(server, build, { action: 'write', parts: ['premise', 'core', 'cast', 'facts'] });
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    server.model.calls.length = 0;
+    return readBuild(server, build.id);
+}
+
+function reviseAnswer(server, value = DARKER_FACTS, coverage = 'Made every fact darker; invented nothing new.') {
+    const seen = {};
+    server.model.answers.set('build-revise', request => {
+        seen.prompt = promptText(request);
+        return { text: JSON.stringify({ value, coverage, questions: [], characterChecks: [] }), model: 'mock' };
+    });
+    return seen;
+}
+
+test('Ask for a change returns a suggestion with what changed; the part stays as it was until the suggestion is used', async t => {
+    const server = await startServer(t);
+    const build = await writtenBuild(server);
+    const seen = reviseAnswer(server);
+    const estimate = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'revise', parts: ['facts'], chip: 'darker' });
+    assert.equal(estimate.status, 200, JSON.stringify(estimate.data));
+    assert.equal(estimate.data.plan.requests, 1);
+    assert.equal(estimate.data.plan.chip, 'darker');
+    const started = await run(server, build, { action: 'revise', parts: ['facts'], chip: 'darker', instruction: 'Make the steward the one to fear.' });
+    assert.equal(started.status, 202, JSON.stringify(started.data));
+    assert.deepEqual(started.data.generation.run, { action: 'revise', parts: ['facts'], instruction: 'Make the steward the one to fear.', chip: 'darker' });
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    assert.deepEqual(server.model.calls, ['build-revise']);
+    assert.ok(seen.prompt.includes(REVISE_CHIPS.darker));
+    assert.match(seen.prompt, /<data kind="request">\nMake the steward the one to fear\.\n<\/data>/);
+    assert.ok(seen.prompt.includes(JSON.stringify(PART_VALUES.facts)), 'the part as it stands');
+    for (const part of ['premise', 'core', 'cast']) assert.ok(seen.prompt.includes(`<data kind="part" part="${part}">`), `the neighbouring ${part}`);
+    assert.deepEqual(done.result.suggested, ['facts']);
+    assert.equal(done.result.proposal.part, 'facts');
+    assert.equal(done.result.proposal.coverage, 'Made every fact darker; invented nothing new.');
+    assert.equal(done.result.proposal.stale, false);
+
+    const waiting = await readBuild(server, build.id);
+    assert.deepEqual(waiting.parts.facts.value, PART_VALUES.facts, 'a suggestion replaces nothing');
+    const proposal = waiting.proposals.find(item => item.id === done.result.proposal.id);
+    assert.deepEqual(proposal.after, DARKER_FACTS);
+    assert.equal(proposal.coverage, 'Made every fact darker; invented nothing new.');
+
+    const used = await call(server, 'POST', `/builds/${build.id}/proposals/${proposal.id}/accept`, {});
+    assert.equal(used.status, 200, JSON.stringify(used.data));
+    assert.deepEqual(used.data.build.parts.facts.value, DARKER_FACTS);
+    assert.equal(used.data.build.parts.facts.status, 'drafted');
+    assert.deepEqual(used.data.build.proposals, []);
+});
+
+test('a revision that comes back after the player edited the part is marked stale and needs confirming', async t => {
+    const server = await startServer(t);
+    const build = await writtenBuild(server);
+    reviseAnswer(server);
+    server.model.hold('build-revise');
+    const started = await run(server, build, { action: 'revise', parts: ['facts'], instruction: 'Darker, please.' });
+    await server.model.waitFor('build-revise');
+    const edited = await call(server, 'PUT', `/builds/${build.id}`, { revision: (await readBuild(server, build.id)).revision, parts: { facts: { value: ['My own fact.'] } } });
+    assert.equal(edited.status, 200, JSON.stringify(edited.data));
+    server.model.release('build-revise');
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.result.proposal.stale, true);
+    const after = await readBuild(server, build.id);
+    assert.deepEqual(after.parts.facts.value, ['My own fact.'], 'the late result never overwrites the edit');
+    const proposalId = done.result.proposal.id;
+    const refused = await call(server, 'POST', `/builds/${build.id}/proposals/${proposalId}/accept`, {});
+    assert.equal(refused.status, 409);
+    assert.equal(refused.data.error, 'suggestion_stale');
+    assert.deepEqual((await readBuild(server, build.id)).parts.facts.value, ['My own fact.']);
+    const confirmed = await call(server, 'POST', `/builds/${build.id}/proposals/${proposalId}/accept`, { confirmStale: true });
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
+    assert.deepEqual(confirmed.data.build.parts.facts.value, DARKER_FACTS);
+});
+
+test('a locked part is refused, skipped when it is locked mid-job, and never takes a suggestion', async t => {
+    const server = await startServer(t);
+    const build = await writtenBuild(server);
+    reviseAnswer(server);
+    const locked = await call(server, 'PUT', `/builds/${build.id}`, { revision: build.revision, parts: { facts: { locked: true } } });
+    assert.equal(locked.status, 200);
+    for (const route of ['run', 'estimate']) {
+        const body = { action: 'revise', parts: ['facts'], instruction: 'Darker.', ...(route === 'run' ? { revision: locked.data.build.revision } : {}) };
+        const refused = await call(server, 'POST', `/builds/${build.id}/${route}`, body);
+        assert.equal(refused.status, 409, route);
+        assert.equal(refused.data.error, 'part_locked');
+        assert.equal(refused.data.message, LOCKED_PART_MESSAGE);
+    }
+    assert.deepEqual(server.model.calls, []);
+
+    // Locked while the revision was being written: nothing is offered and nothing changes.
+    const unlocked = await call(server, 'PUT', `/builds/${build.id}`, { revision: locked.data.build.revision, parts: { facts: { locked: false } } });
+    server.model.hold('build-revise');
+    const started = await run(server, unlocked.data.build, { action: 'revise', parts: ['facts'], instruction: 'Darker.' });
+    await server.model.waitFor('build-revise');
+    await call(server, 'PUT', `/builds/${build.id}`, { revision: (await readBuild(server, build.id)).revision, parts: { facts: { locked: true } } });
+    server.model.release('build-revise');
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed');
+    assert.deepEqual(done.result.skipped, [{ part: 'facts', reason: 'locked' }]);
+    const after = await readBuild(server, build.id);
+    assert.deepEqual(after.proposals, []);
+    assert.deepEqual(after.parts.facts.value, PART_VALUES.facts);
+
+    // A suggestion already waiting cannot be used while its part is locked.
+    const open = await call(server, 'PUT', `/builds/${build.id}`, { revision: after.revision, parts: { facts: { locked: false } } });
+    const second = await run(server, open.data.build, { action: 'revise', parts: ['facts'], instruction: 'Darker.' });
+    const offered = await settled(server, second.data.generation.operationId);
+    const relocked = await call(server, 'PUT', `/builds/${build.id}`, { revision: (await readBuild(server, build.id)).revision, parts: { facts: { locked: true } } });
+    const use = await call(server, 'POST', `/builds/${build.id}/proposals/${offered.result.proposal.id}/accept`, { revision: relocked.data.build.revision });
+    assert.equal(use.status, 409);
+    assert.equal(use.data.error, 'part_locked');
+    assert.equal(use.data.message, LOCKED_PART_MESSAGE);
+    const discarded = await call(server, 'DELETE', `/builds/${build.id}/proposals/${offered.result.proposal.id}`);
+    assert.equal(discarded.status, 200);
+    assert.deepEqual(discarded.data.build.proposals, []);
+    assert.deepEqual(discarded.data.build.parts.facts.value, PART_VALUES.facts);
+});
+
+test('Needs another look appears after an upstream change and clears after Update this part', async t => {
+    const server = await startServer(t);
+    const build = await writtenBuild(server);
+    const renamed = { ...PART_VALUES.core, places: PART_VALUES.core.places.map((place, index) => (index === 0 ? 'The Bramble Arch' : place)) };
+    const edited = await call(server, 'PUT', `/builds/${build.id}`, { revision: build.revision, parts: { core: { value: renamed } } });
+    assert.equal(edited.status, 200, JSON.stringify(edited.data));
+    assert.equal(edited.data.build.parts.core.status, 'edited');
+    for (const part of ['cast', 'facts']) assert.equal(edited.data.build.parts[part].status, 'stale', `${part} needs another look`);
+    assert.equal(edited.data.build.parts.premise.status, 'drafted', 'upstream parts are left alone');
+
+    // A part that is not stale needs to be told what to change; an empty part cannot be revised.
+    const vague = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'revise', parts: ['premise'] });
+    assert.equal(vague.status, 400);
+    assert.equal(vague.data.error, 'no_instruction');
+    const empty = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'revise', parts: ['bible'], chip: 'darker' });
+    assert.equal(empty.status, 409);
+    assert.equal(empty.data.error, 'part_empty');
+    const two = await call(server, 'POST', `/builds/${build.id}/estimate`, { action: 'revise', parts: ['facts', 'cast'], chip: 'darker' });
+    assert.equal(two.status, 400);
+    assert.equal(two.data.error, 'bad_part');
+
+    const seen = reviseAnswer(server, DARKER_FACTS, 'Brought the facts in line with the renamed arch.');
+    const started = await run(server, edited.data.build, { action: 'revise', parts: ['facts'] });
+    assert.equal(started.status, 202, JSON.stringify(started.data));
+    assert.equal(started.data.plan.chip, 'update', 'Update this part on a stale part');
+    const done = await settled(server, started.data.generation.operationId);
+    assert.ok(seen.prompt.includes(REVISE_CHIPS.update));
+    assert.ok(seen.prompt.includes('The Bramble Arch'), 'the changed upstream part is in the prompt');
+    assert.equal((await readBuild(server, build.id)).parts.facts.status, 'stale', 'nothing is rewritten until the suggestion is used');
+    const used = await call(server, 'POST', `/builds/${build.id}/proposals/${done.result.proposal.id}/accept`, {});
+    assert.equal(used.status, 200, JSON.stringify(used.data));
+    assert.equal(used.data.build.parts.facts.status, 'drafted', 'the part no longer needs another look');
+    assert.equal(used.data.build.parts.cast.status, 'stale', 'other stale parts still do');
+});
+
+test('Check the campaign lists findings and changes nothing', async t => {
+    const server = await startServer(t);
+    const none = await makeBuild(server);
+    const nothing = await call(server, 'POST', `/builds/${none.id}/estimate`, { action: 'review' });
+    assert.equal(nothing.status, 409);
+    assert.equal(nothing.data.error, 'nothing_to_review');
+
+    const build = await writtenBuild(server, { withCard: true });
+    const hashBefore = server.cardHash();
+    let prompt = '';
+    server.model.answers.set('build-review', request => {
+        prompt = promptText(request);
+        return {
+            text: JSON.stringify({
+                findings: [
+                    { part: 'facts', issue: 'The third fact names a gate the places do not have.', suggestion: 'Name a gate from the places.' },
+                    { part: 'facts', issue: 'The third fact names a gate the places do not have.', suggestion: 'Twice.' },
+                    { part: 'bible', issue: 'The bible is empty.', suggestion: 'Write it.' },
+                    { part: 'weather', issue: 'No such part.', suggestion: '' },
+                    { part: 'cast', issue: 'Sir Hesketh is both loyal and the traitor.', suggestion: 'Pick one.' },
+                ],
+            }),
+            model: 'mock',
+        };
+    });
+    const started = await run(server, build, { action: 'review' });
+    assert.equal(started.status, 202, JSON.stringify(started.data));
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    assert.deepEqual(done.result.findings, [
+        { id: 'finding-1', part: 'facts', issue: 'The third fact names a gate the places do not have.', suggestion: 'Name a gate from the places.' },
+        { id: 'finding-2', part: 'cast', issue: 'Sir Hesketh is both loyal and the traitor.', suggestion: 'Pick one.' },
+    ]);
+    assert.ok(prompt.includes(MIRA_TEXT), 'the check reads the invited card whole');
+    assert.match(prompt, /Canon rule/);
+    const after = await readBuild(server, build.id);
+    assert.equal(after.revision, build.revision, 'the build is not written');
+    assert.deepEqual(after.parts, build.parts);
+    assert.deepEqual(after.proposals, []);
+    assert.equal(server.cardHash(), hashBefore);
+});
+
+test('revise and review are refused on a sealed build; a failed revision says why and Retry asks again', async t => {
+    const server = await startServer(t);
+    const sealed = await makeBuild(server, { sealed: true, parts: { premise: { value: PART_VALUES.premise, status: 'drafted' } } });
+    for (const body of [{ action: 'review' }, { action: 'revise', parts: ['premise'], chip: 'darker' }]) {
+        const refused = await call(server, 'POST', `/builds/${sealed.id}/estimate`, body);
+        assert.equal(refused.status, 409, body.action);
+        assert.equal(refused.data.error, 'sealed_scenario');
+    }
+
+    const build = await writtenBuild(server);
+    server.model.answers.set('build-revise', 'No.');
+    const started = await run(server, build, { action: 'revise', parts: ['facts'], instruction: 'Darker, please.' });
+    const failed = await settled(server, started.data.generation.operationId);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.retryable, true);
+    assert.equal(failed.result.failed[0].part, 'facts');
+    assert.ok(failed.result.failed[0].reason);
+    assert.deepEqual((await readBuild(server, build.id)).parts.facts.value, PART_VALUES.facts);
+    const seen = reviseAnswer(server);
+    const again = await call(server, 'POST', `/generations/${started.data.generation.operationId}/retry`, {});
+    assert.equal(again.status, 202, JSON.stringify(again.data));
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    assert.match(seen.prompt, /Darker, please\./, 'the retry carries the same request');
+    assert.deepEqual(done.result.suggested, ['facts']);
+});
+
+test('versions restore the words as they were before a suggestion was used', async t => {
+    const server = await startServer(t);
+    const build = await writtenBuild(server);
+    const saved = await call(server, 'POST', `/builds/${build.id}/versions`, { name: 'Before darker' });
+    assert.equal(saved.status, 201, JSON.stringify(saved.data));
+    reviseAnswer(server);
+    const started = await run(server, await readBuild(server, build.id), { action: 'revise', parts: ['facts'], chip: 'darker' });
+    const done = await settled(server, started.data.generation.operationId);
+    const used = await call(server, 'POST', `/builds/${build.id}/proposals/${done.result.proposal.id}/accept`, {});
+    assert.deepEqual(used.data.build.parts.facts.value, DARKER_FACTS);
+    const restored = await call(server, 'POST', `/builds/${build.id}/versions/${saved.data.version.n}/restore`, { revision: used.data.build.revision });
+    assert.equal(restored.status, 200, JSON.stringify(restored.data));
+    assert.deepEqual(restored.data.build.parts.facts.value, PART_VALUES.facts);
+    assert.equal(restored.data.build.parts.facts.status, 'drafted');
+    const versions = await call(server, 'GET', `/builds/${build.id}/versions`);
+    assert.ok(versions.data.versions.some(version => version.name === 'Before restoring Before darker'), 'the restore can be undone');
 });

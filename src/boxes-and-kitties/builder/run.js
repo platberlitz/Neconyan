@@ -14,6 +14,8 @@ import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
 import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
+import { buildReviseModule } from '../modules/build-revise.js';
+import { buildReviewModule } from '../modules/build-review.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
@@ -26,6 +28,7 @@ import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording }
 import { buildSkeleton, missingParts } from './compile.js';
 import {
     BUILD_COUNTS,
+    LOCKED_PART_MESSAGE,
     OPEN_TABLE_GENRE,
     PART_IDS,
     emptyPartValue,
@@ -49,10 +52,15 @@ import {
     stepTiming,
 } from './plan.js';
 
-export const BUILD_ACTIONS = Object.freeze(['questions', 'write']);
+export const BUILD_ACTIONS = Object.freeze(['questions', 'write', 'revise', 'review']);
 export const BUSY_MESSAGE = 'Something is already being written for this build.';
 export const NOTHING_TO_WRITE_MESSAGE = 'Every part you asked for is already written, edited by you or locked.';
 export const TOO_MANY_ROUNDS_MESSAGE = `This build holds ${BUILD_COUNTS.rounds} question rounds, the most it can keep. Write the campaign with the answers it has.`;
+export const ONE_PART_MESSAGE = 'Ask for a change to one part at a time.';
+export const EMPTY_PART_MESSAGE = 'This part is empty. Write it first, then ask for a change.';
+export const NO_INSTRUCTION_MESSAGE = 'Say what should change, or pick one of the suggestions.';
+export const NOTHING_TO_REVIEW_MESSAGE = 'Nothing is written yet, so there is nothing to check.';
+export const SEALED_RUN_MESSAGE = 'This build keeps its secrets sealed, so its parts cannot be changed or checked.';
 // Leads are written over the finished world's places, people and facts.
 const LAST_PARTS = Object.freeze(['puzzles']);
 
@@ -72,23 +80,46 @@ function ownWorld(build, knownGenres) {
     return allowed.length === 1 && allowed[0] === OPEN_TABLE_GENRE;
 }
 
+/** The one part a revision is for, after the checks a revision needs (plan 1.7). */
+function revisionTarget(build, parts, { instruction = '', chip = null }) {
+    if (!Array.isArray(parts) || parts.length !== 1 || !PART_IDS.includes(parts[0])) throw new StoreError(400, 'bad_part', ONE_PART_MESSAGE);
+    if (build.sealed) throw new StoreError(409, 'sealed_scenario', SEALED_RUN_MESSAGE);
+    const part = parts[0];
+    const record = build.parts[part];
+    if (record.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
+    if (record.status === 'empty') throw new StoreError(409, 'part_empty', EMPTY_PART_MESSAGE);
+    // 'Update this part' on a part that needs another look asks for nothing more.
+    const effective = chip ?? (String(instruction ?? '').trim() ? null : record.status === 'stale' ? 'update' : null);
+    if (!effective && !String(instruction ?? '').trim()) throw new StoreError(400, 'no_instruction', NO_INSTRUCTION_MESSAGE);
+    return { part, chip: effective };
+}
+
 /**
  * What a job would do, before it runs: the parts, the groups they run in,
  * how many requests that is and how many of them think, and the job's
  * deadline and stall timer (plan 3.9). A question round asked by a Game
- * Master counts the Game Master's wording as one more request; a writing job
- * that may raise questions keeps room in its deadline for that wording. Pure.
+ * Master counts the Game Master's wording as one more request; a job that may
+ * raise questions keeps room in its deadline for that wording. Pure.
  * @param {object} build
- * @param {{action: 'questions'|'write', parts?: string[]|null, thinking?: boolean, knownGenres?: string[]}} options
+ * @param {{action: 'questions'|'write'|'revise'|'review', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null}} options
  */
-export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [] }) {
+export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null }) {
     if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
     const voice = Boolean(build.setup?.gm);
     let groups;
     let writing = [];
+    let revise = null;
     if (action === 'questions') {
         if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', TOO_MANY_ROUNDS_MESSAGE);
         groups = [['build-questions'], ...(voice ? [['build-ask']] : [])];
+    } else if (action === 'revise') {
+        revise = revisionTarget(build, parts, { instruction, chip });
+        writing = [revise.part];
+        groups = [['build-revise']];
+    } else if (action === 'review') {
+        if (build.sealed) throw new StoreError(409, 'sealed_scenario', SEALED_RUN_MESSAGE);
+        if (PART_IDS.every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
+        groups = [['build-review']];
     } else {
         const asked = parts ?? PART_IDS;
         const applicable = PART_IDS.filter(part => asked.includes(part) && !(part === 'ally' && ownWorld(build, knownGenres)));
@@ -100,12 +131,13 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     }
     const modules = groups.flat();
     const settings = { thinking: thinking === true };
-    // Questions raised while writing are worded together at the end of the job.
-    const timed = voice && action === 'write' ? [...groups, ['build-ask']] : groups;
+    // Questions raised while writing or revising are worded together at the end of the job.
+    const timed = voice && (action === 'write' || action === 'revise') ? [...groups, ['build-ask']] : groups;
     return {
         action,
         parts: writing,
         groups,
+        ...(revise ? { chip: revise.chip } : {}),
         voice,
         requests: modules.length,
         thinking: modules.filter(moduleId => stepTiming(moduleId, settings).think).length,
@@ -317,7 +349,7 @@ export async function executeBuildJob(job, deps) {
         return { result, think, resolved };
     };
 
-    /** What a part's own step reads. */
+    /** What a part's own step reads, for a first draft or a revision. */
     const partCtx = (build, skeleton, data, limits) => {
         const genres = allowedGenres(build.brief, deps.knownGenres ?? []);
         return {
@@ -403,7 +435,7 @@ export async function executeBuildJob(job, deps) {
         };
     };
 
-    /** Questions and checks a writing step raised: one round, worded at the end. */
+    /** Questions and checks a writing or revising step raised: one round, worded at the end. */
     const addRaised = async (raised, step) => {
         if (!raised.questions.length && !raised.characterChecks.length) return;
         let added = null;
@@ -449,6 +481,9 @@ export async function executeBuildJob(job, deps) {
         }
         return finish(job, report);
     }
+
+    if (job.action === 'revise') return reviseJob();
+    if (job.action === 'review') return reviewJob();
 
     let plan;
     try {
@@ -582,6 +617,111 @@ export async function executeBuildJob(job, deps) {
     stopIfAbandoned();
     await addRaised(raised, 'write');
     return finish(job, report);
+
+    /**
+     * 'Ask for a change', 'Write again' and 'Update this part' (plan 1.7): one
+     * part, returned as a suggestion beside it. A locked part gets nothing; a
+     * part the player changed meanwhile gets the suggestion marked stale, and
+     * it replaces nothing until the player uses it.
+     */
+    async function reviseJob() {
+        const part = job.parts?.[0];
+        progress.total = 1;
+        progress.parts[part] = 'running';
+        progress.running = [part];
+        const build = store.requireBuild(root, id).build;
+        const record = build.parts[part];
+        if (record.locked) {
+            report.skipped.push({ part, reason: 'locked' });
+            progress.parts[part] = 'skipped';
+            progress.running = [];
+            progress.done = 1;
+            return finish(job, report);
+        }
+        const before = valueHash(record.value);
+        const skeleton = buildSkeleton(build);
+        const { result, think, resolved } = await runStep('build-revise', part, buildReviseModule, (data, limits) => ({
+            ...partCtx(build, skeleton, data, limits),
+            part,
+            instruction: job.instruction ?? '',
+            chip: job.chip ?? null,
+        }), job.signal);
+        stopIfAbandoned();
+        progress.running = [];
+        progress.done = 1;
+        if (result.source === 'fallback' || !result.value) {
+            progress.parts[part] = 'failed';
+            report.failed.push({ part, ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+            return finish(job, report);
+        }
+        const { value, coverage, questions, characterChecks } = result.value;
+        const by = { kind: 'model', label: String(result.route?.label ?? '').slice(0, 120) };
+        if (result.route?.usedFallback) report.notes.push(`fallback:${part}`);
+        const proposalId = `${part}-${job.id}-${job.attempt ?? 1}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+        let outcome = null;
+        try {
+            const saved = await checkpoint(root, id, current => {
+                if (current.parts[part].locked) {
+                    outcome = 'locked';
+                    return null;
+                }
+                if (current.proposals.length >= BUILD_COUNTS.proposals) {
+                    outcome = 'too_many_suggestions';
+                    return null;
+                }
+                outcome = 'suggested';
+                return makeProposal(current, {
+                    id: proposalId,
+                    part,
+                    after: value,
+                    coverage,
+                    questions: questions.map(question => question.plain),
+                    by,
+                    at: now(),
+                    jobId: job.id,
+                    before,
+                });
+            }, now());
+            if (saved) {
+                report.revision = saved.revision;
+                const proposal = saved.proposals.find(item => item.id === proposalId);
+                report.proposal = { id: proposalId, part, coverage: proposal?.coverage ?? coverage, stale: proposal?.stale === true };
+            }
+        } catch (error) {
+            if (error?.status === 404) throw abortError('deleted');
+            outcome = 'failed';
+            report.failed.push({ part, reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
+        }
+        progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
+        if (outcome === 'suggested') report.suggested.push(part);
+        else if (outcome === 'locked' || outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
+        await addRaised({ questions, characterChecks }, 'revise');
+        return finish(job, report);
+    }
+
+    /** 'Check the campaign' (plan 1.7): findings only. The build is not written. */
+    async function reviewJob() {
+        progress.total = 1;
+        progress.running = ['review'];
+        const build = store.requireBuild(root, id).build;
+        const { result, think, resolved } = await runStep('build-review', null, buildReviewModule, (data, limits) => ({
+            build,
+            material: data,
+            allowNames: [...data.cards.map(card => card.name), data.persona?.name].filter(Boolean),
+            prose: deps.prose ?? null,
+            limits,
+        }), job.signal);
+        stopIfAbandoned();
+        progress.running = [];
+        progress.done = 1;
+        if (result.source === 'fallback' || !result.value) {
+            report.failed.push({ part: 'review', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+            return finish(job, report);
+        }
+        report.findings = result.value.findings;
+        report.reviewedRevision = build.revision;
+        return finish(job, report);
+    }
 }
 
 function finish(job, report) {

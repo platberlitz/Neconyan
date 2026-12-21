@@ -11,7 +11,7 @@ import { proseFor } from '../prompts/context.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import * as store from '../store/builds.js';
 import { StoreError } from '../store/paths.js';
-import { BUSY_MESSAGE, executeBuildJob, planBuildRun } from './run.js';
+import { BUILD_ACTIONS, BUSY_MESSAGE, executeBuildJob, planBuildRun } from './run.js';
 
 export const KNOWN_GENRES = Object.freeze([...new Set([...Object.keys(GENRES), OPEN_TABLE_ID])]);
 const STOPPED = Object.freeze({ state: 'cancelled', reason: 'stopped', retryable: true });
@@ -55,6 +55,8 @@ export function createBuildJobs(host) {
             parts: body.parts ?? null,
             thinking: normaliseBuilderSettings(values.builder).thinking,
             knownGenres: KNOWN_GENRES,
+            instruction: body.instruction ?? '',
+            chip: body.chip ?? null,
         });
     }
 
@@ -79,13 +81,14 @@ export function createBuildJobs(host) {
 
     function joins(live, body) {
         if (live.action !== body.action) return false;
-        if (body.action === 'questions') return true;
+        if (body.action === 'questions' || body.action === 'review') return true;
+        if (body.action === 'revise' && ((live.instruction ?? '') !== (body.instruction ?? '') || (live.askedChip ?? null) !== (body.chip ?? null))) return false;
         return sameParts(live.askedParts ?? [], body.parts ?? []);
     }
 
     /**
      * Starts a job, or joins the live one when it was asked for the same thing.
-     * @param {{revision?: number, action: string, parts?: string[]}} body
+     * @param {{revision?: number, action: string, parts?: string[], instruction?: string, chip?: string}} body
      */
     async function start(accountRoot, id, body, { retry = false } = {}) {
         const root = await host.ready(accountRoot);
@@ -112,6 +115,10 @@ export function createBuildJobs(host) {
             action: plan.action,
             parts: plan.parts,
             askedParts: body.parts ?? [],
+            // A revision carries what the player asked for; the chip is the one the plan settled on.
+            instruction: body.instruction ?? '',
+            askedChip: body.chip ?? null,
+            chip: plan.chip ?? null,
             plan,
             // The settings the job runs on, read once now: a model changed mid-job affects the next job.
             snapshot: JSON.parse(JSON.stringify(values)),
@@ -149,10 +156,13 @@ export function createBuildJobs(host) {
     /** Retry: the same request again; the build on disk decides what is still missing. */
     async function retry(accountRoot, ticket) {
         const run = ticket.run ?? {};
-        if (!ticket.buildId || !['questions', 'write'].includes(run.action)) {
+        if (!ticket.buildId || !BUILD_ACTIONS.includes(run.action)) {
             throw new StoreError(409, 'not_retryable', 'There is nothing left to try again here.');
         }
-        return start(accountRoot, ticket.buildId, { action: run.action, parts: run.parts ?? null }, { retry: true });
+        const body = { action: run.action, parts: run.parts ?? null };
+        if (typeof run.instruction === 'string') body.instruction = run.instruction;
+        if (typeof run.chip === 'string') body.chip = run.chip;
+        return start(accountRoot, ticket.buildId, body, { retry: true });
     }
 
     async function execute(job) {

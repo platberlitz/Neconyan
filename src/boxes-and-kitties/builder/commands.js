@@ -16,7 +16,9 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import {
     BUILD_LIMITS,
     PART_IDS,
+    acceptProposal,
     buildProgress,
+    discardProposal,
     sanitiseBuild,
     sanitisePartValue,
     setLock,
@@ -258,6 +260,33 @@ export async function restoreVersion(root, id, n, { revision } = {}, { at = nowI
 
 export async function deleteVersion(root, id, n) {
     return store.deleteBuildVersion(root, id, n);
+}
+
+/**
+ * 'Use suggestion': the part takes the suggestion's words, recorded against
+ * the parts upstream of it as they are now, so a part that needed another look
+ * is settled; the parts written against it then need another look in turn. A
+ * locked part refuses ('Unlock this part before accepting changes'), and a
+ * suggestion written while the player changed the part needs confirmStale.
+ * @param {{revision?: number, confirmStale?: boolean}} body
+ */
+export async function acceptSuggestion(root, id, proposalId, { revision, confirmStale = false } = {}, { at = nowIso() } = {}) {
+    const saved = await store.updateBuild(root, id, { revision, at }, current => {
+        if (current.sealed) throw sealedError();
+        const proposal = current.proposals.find(item => item.id === proposalId);
+        const basis = proposal && PART_IDS.includes(proposal.part) ? basisFor(current, proposal.part) : null;
+        return markStale(acceptProposal(current, proposalId, { at, confirmStale, basis }));
+    });
+    return answerOf(saved);
+}
+
+/** 'Discard': the suggestion goes; the part is left as it is. */
+export async function discardSuggestion(root, id, proposalId, { at = nowIso() } = {}) {
+    const saved = await store.updateBuild(root, id, { at }, current => {
+        if (!current.proposals.some(item => item.id === proposalId)) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
+        return discardProposal(current, proposalId);
+    });
+    return answerOf(saved);
 }
 
 async function fingerprintOf(directories, key) {

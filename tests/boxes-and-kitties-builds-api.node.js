@@ -76,6 +76,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
     assert.deepEqual(routes, [...BUILD_ROUTE_TABLE].sort());
     assert.deepEqual([...BUILD_ROUTE_TABLE].sort(), [
         'DELETE /:id',
+        'DELETE /:id/proposals/:proposalId',
         'DELETE /:id/versions/:n',
         'GET /',
         'GET /:id',
@@ -85,6 +86,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'POST /',
         'POST /:id/copy',
         'POST /:id/estimate',
+        'POST /:id/proposals/:proposalId/accept',
         'POST /:id/run',
         'POST /:id/versions',
         'POST /:id/versions/:n/restore',
@@ -392,4 +394,24 @@ test('bad ids and path tricks are refused before any file is read', async t => {
     expectError(await call(server.url, 'GET', '/builds/bcdefghijklmnopqrsta'), 404, 'unknown_build');
     assert.equal(fs.existsSync(path.join(server.accountRoot, 'settings.json')), false);
     assert.deepEqual(fs.readdirSync(path.join(server.root, 'builds')), [made.id]);
+});
+
+test('suggestions: Use suggestion and Discard are checked like every other route', async t => {
+    const server = await startServer(t);
+    const made = await storedBuild(server);
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/proposals/Not_Valid!/accept`, {}), 400, 'bad_proposal');
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/proposals/facts-1/accept`, { confirm: true }), 400, 'unknown_field');
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/proposals/facts-1/accept`, { confirmStale: 'yes' }), 400, 'bad_confirm');
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/proposals/facts-1/accept`, { revision: 0 }), 400, 'bad_revision');
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/proposals/facts-1/accept`, {}), 404, 'unknown_proposal');
+    expectError(await call(server.url, 'DELETE', `/builds/${made.id}/proposals/facts-1`), 404, 'unknown_proposal');
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/proposals/facts-1/accept`, { revision: made.revision + 5 }), 409, 'build_changed');
+    const sealed = await storedBuild(server, { sealed: true, title: 'Sealed' });
+    expectError(await call(server.url, 'POST', `/builds/${sealed.id}/proposals/facts-1/accept`, {}), 409, 'sealed_scenario');
+    // A revision says what should change, in words or with a chip from the list.
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/estimate`, { action: 'revise', parts: ['facts'], chip: 'louder' }), 400, 'bad_chip');
+    expectError(await call(server.url, 'POST', `/builds/${made.id}/estimate`, { action: 'revise', parts: ['facts'], instruction: 'x'.repeat(2001) }), 400, 'bad_instruction');
+    const fine = await call(server.url, 'POST', `/builds/${made.id}/estimate`, { action: 'revise', parts: ['facts'], instruction: 'Darker.' });
+    assert.equal(fine.status, 200, JSON.stringify(fine.data));
+    assert.equal((await readBuild(server.root, made.id)).build.revision, made.revision, 'an estimate writes nothing');
 });
