@@ -8,8 +8,10 @@
 
 import { missingOpeningCast } from '../narration-verify.js';
 import { clone } from '../rules/canonical.js';
+import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import { worldgenInput } from '../worldgen/run.js';
-import { stockContext } from '../worldgen/stock.js';
+import { stockAllies, stockContext } from '../worldgen/stock.js';
+import { cleanLine } from '../modules/json-reply.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
@@ -44,6 +46,20 @@ function pinnedInput(input, words) {
 }
 
 /**
+ * Who travels with the player from the start, as the Begin terms list it for
+ * a bundled scenario: from the compiled world, or for a partial build the
+ * ally the world will be laid out with (the build's own words when it wrote
+ * them). The player's own world has none.
+ */
+function startingAllies(compiled, input) {
+    const show = ally => ({ id: ally.id, name: ally.name, role: ally.role || 'ally', about: ally.about || '' });
+    if (compiled.world) return (compiled.world.sealed.allies ?? []).filter(ally => Number(ally.joinsAct) === 1).map(show);
+    if (input.genreId === OPEN_TABLE_ID) return [];
+    const [stock] = stockAllies(stockContext(input));
+    return [show({ ...stock, about: cleanLine(compiled.words.ally?.about, 200) || stock.about })];
+}
+
+/**
  * What a setup started from this build holds. Pure.
  * @returns {{scenario: object, world: object|null, input: object, play: {id: string, version: number,
  *   input: object, pinned: object, missing: string[], opening: string|null}}}
@@ -59,8 +75,10 @@ export function playPlan(build) {
     }
     const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words);
     const opening = build.parts.opening.value.pinned?.text || null;
+    const sealed = build.sealed === true;
+    const allies = sealed ? [] : startingAllies(compiled, input);
     return {
-        scenario: { ...compiled.scenario, spoilerSealed: build.sealed === true },
+        scenario: { ...compiled.scenario, spoilerSealed: sealed, ...(allies.length ? { startingAllies: allies } : {}) },
         world: compiled.ok ? compiled.world : null,
         input,
         play: {

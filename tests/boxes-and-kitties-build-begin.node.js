@@ -238,6 +238,22 @@ test('the cast copy Play made goes with its setup when deleted or begun, and a p
     assert.equal(getCastSelection(server.root, own.id).items.length, 1);
 });
 
+test('the Begin terms list the starting ally for a complete and a partial build, and none for the player\'s own world', async t => {
+    const server = await startServer(t);
+    const complete = await play(server, (await makeBuild(server, { parts: fixtureParts() })).id);
+    assert.deepEqual(complete.draft.scenario.startingAllies.map(ally => ally.name), ['Sir Hesketh Marr']);
+    assert.ok(complete.draft.scenario.startingAllies[0].about);
+    const partial = await play(server, (await makeBuild(server, { parts: fixtureParts({ empty: ['loot'] }) })).id);
+    assert.deepEqual(partial.draft.scenario.startingAllies, complete.draft.scenario.startingAllies);
+    const noAlly = await play(server, (await makeBuild(server, { parts: fixtureParts({ empty: ['ally', 'loot'] }) })).id);
+    assert.equal(noAlly.draft.scenario.startingAllies.length, 1);
+    assert.ok(noAlly.draft.scenario.startingAllies[0].name);
+    const own = completeBuild({ genre: 'open-table', seed: SEED });
+    const ownParts = Object.fromEntries(Object.entries(own.parts).filter(([, record]) => record.status !== 'empty').map(([part, record]) => [part, { value: record.value, status: record.status }]));
+    const ownWorld = await play(server, (await makeBuild(server, { parts: ownParts })).id);
+    assert.equal(ownWorld.draft.scenario.startingAllies, undefined);
+});
+
 test('editing the build afterwards does not change a campaign that has begun', async t => {
     const server = await startServer(t);
     const build = await makeBuild(server, { parts: fixtureParts() });

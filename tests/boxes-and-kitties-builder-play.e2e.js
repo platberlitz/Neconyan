@@ -78,6 +78,7 @@ for (const device of ['phone', 'desktop']) {
         const begin = await toBegin(page, phone);
         await expect(page.locator(`${ROOT} .bk-terms`)).toContainText(`Scenario: ${title}`);
         await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Game Master: Bella');
+        await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Starting ally: Sir Hesketh Marr (');
         await settle(page);
         await screenshot(page, info, `after-${device}-builder-play-terms`);
         await press(page, begin, phone);
