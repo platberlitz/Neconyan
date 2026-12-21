@@ -1,0 +1,77 @@
+{
+  "schema": "bk.build/1",
+  "id": "abcdefghijklmnopqrst",
+  "revision": 7,
+  "saveId": "save-0007",
+  "createdAt": "2026-12-21T09:00:00.000Z",
+  "updatedAt": "2026-12-21T09:30:00.000Z",
+  "title": "The Salt Road",
+  "origin": { "kind": "mine" },
+  "sealed": false,
+  "seed": "fixtureseed000000001",
+  "brief": { "text": "A smugglers' coast in winter. Keep it cosy but tense.", "genres": [], "mode": "auto" },
+  "interview": {
+    "rounds": [
+      {
+        "id": "round-1",
+        "step": "questions",
+        "askedBy": null,
+        "greeting": "",
+        "voiceFailed": null,
+        "questions": [
+          { "id": "q-1", "plain": "Who is the player?", "voiced": null, "suggestions": ["A ferry pilot", "A customs clerk"], "answer": "A ferry pilot", "skipped": false }
+        ]
+      }
+    ],
+    "characterChecks": []
+  },
+  "parts": {
+    "premise": {
+      "value": {
+        "title": "The Salt Road",
+        "pitch": "Bring the last lantern ferry home before the ice closes the strait.",
+        "genre": "open-table",
+        "secondaryGenre": null,
+        "length": "short",
+        "recommendedTier": "alley-cat",
+        "intensity": "mild",
+        "setting": "A smugglers' coast in a hard winter.",
+        "playerRole": "The ferry's pilot, owed money by everyone.",
+        "objective": "Bring the ferry home before the strait freezes.",
+        "threat": "The ice is coming early, and someone wants the ferry to stay out.",
+        "notes": ""
+      },
+      "status": "edited",
+      "locked": true,
+      "by": { "kind": "player", "label": "" },
+      "at": "2026-12-21T09:10:00.000Z",
+      "basis": null
+    },
+    "facts": {
+      "value": ["The ferry carries more than lanterns.", "", "", "", "", "", "", "", ""],
+      "status": "drafted",
+      "locked": false,
+      "by": { "kind": "model", "label": "Mock model" },
+      "at": "2026-12-21T09:20:00.000Z",
+      "basis": null
+    }
+  },
+  "proposals": [],
+  "setup": {
+    "gm": "beau",
+    "gmInStory": false,
+    "persona": { "id": "pilot.png", "noteIds": ["n1", "n2"] },
+    "powers": null,
+    "castSelection": null,
+    "castFit": {},
+    "lore": { "books": [], "pathfinder": true },
+    "tier": null,
+    "length": "short",
+    "webSearch": "off",
+    "prose": null,
+    "story": null
+  },
+  "compiled": null,
+  "plays": [{ "campaignId": "zyxwvutsrqponmlkjihg", "version": null, "startedAt": "2026-12-21T09:40:00.000Z" }],
+  "legacyNote": "a field an earlier draft of the builder wrote"
+}

@@ -137,6 +137,34 @@ export function userScenarioPath(root, id) {
     return inside(root, 'scenarios', `${assertCampaignId(id)}.json`);
 }
 
+// Campaign builds: builds/<id>/build.json, versions/<n>.json and a world.json cache.
+export function buildsDir(root) {
+    return inside(root, 'builds');
+}
+
+export function buildDir(root, id) {
+    return inside(root, 'builds', assertCampaignId(id));
+}
+
+export function buildPath(root, id) {
+    return inside(root, 'builds', assertCampaignId(id), 'build.json');
+}
+
+export function buildVersionsDir(root, id) {
+    return inside(root, 'builds', assertCampaignId(id), 'versions');
+}
+
+export function buildVersionPath(root, id, n) {
+    if (!Number.isInteger(n) || n < 1 || n > 999999) {
+        throw new StoreError(400, 'bad_version', 'That version number is not valid.');
+    }
+    return inside(root, 'builds', assertCampaignId(id), 'versions', `${n}.json`);
+}
+
+export function buildWorldPath(root, id) {
+    return inside(root, 'builds', assertCampaignId(id), 'world.json');
+}
+
 export function notesDir(root) {
     return inside(root, 'notes');
 }
