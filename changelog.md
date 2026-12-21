@@ -149,6 +149,7 @@
 - In **Quick Image Gen**, **Generating...** keeps your accent colour and PixAI's **Add LoRA** has a plus icon and a coloured background so it's easier to spot.
 - The five drawers in **Agents** under **Connections & defaults** now have arrows that point down to open and up to close.
 - I fixed the missing icons in Safari, matched the **Switching Presets** arrow to the others in **Parameters** and cut the wasted space in **Lorebook settings**.
+- The **Agents** tour and Taro's **Help me choose** guide now compare **One prompt** (the most cache-friendly option), **Run together** and **Run one at a time**, and **Help me choose** lets you apply your chosen **Execution rhythm** with an **Undo** button.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -324,6 +325,7 @@
 - PR #1290 (2026-12-21) `fix(qig): use accent colours for Generating and PixAI Add LoRA`
 - PR #1291 (2026-12-21) `fix(ui): match preset arrows and trim Lorebook settings`
 - PR #1292 (2026-12-21) `fix(agents): show arrows on settings drawers`
+- PR #1293 (2026-12-21) `feat(agents): explain execution rhythm in tour and Help me choose`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
