@@ -86,11 +86,15 @@ async function showPage(page, phone, id) {
     await expect(page.locator(`${ROOT} .bk-log-page[data-bk-log-page='${id}']`)).toBeVisible();
 }
 
-// The bottom tabs sit 48px tall above the safe area on phones; desktops have none.
+// Phones show four bottom tabs, Story, Sheet, Journal and Items, each at least 44px tall above
+// the safe area; desktops have none.
 async function checkTabHeights(page, phone) {
-    const tabs = await page.locator(`${ROOT} .bk-tab`).evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => Math.round(node.getBoundingClientRect().height)));
-    expect(tabs.length).toBe(phone ? 3 : 0);
-    if (tabs.length) expect(Math.min(...tabs)).toBeGreaterThanOrEqual(44);
+    const tabs = await page.locator(`${ROOT} .bk-tab`).evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => ({
+        name: node.textContent.trim(),
+        height: Math.round(node.getBoundingClientRect().height),
+    })));
+    expect(tabs.map(tab => tab.name)).toEqual(phone ? ['Story', 'Sheet', 'Journal', 'Items'] : []);
+    expect(tabs.every(tab => tab.height >= 44)).toBe(true);
 }
 
 async function checkViews(page, phone, device, info, { id, world }) {
@@ -127,8 +131,10 @@ async function checkViews(page, phone, device, info, { id, world }) {
     await expect(sheet.locator('.bk-clock[data-bk-clock="doom"] .bk-clock-label')).toHaveText(`Doom ${view.state.clocks.doom.now} of ${view.state.clocks.doom.max}`);
     await expect(sheet.locator('.bk-world-clock')).toHaveText(`Day ${view.state.time.day} · Dawn`);
     expect(view.state.time.day).toBe(2);
-    await expect(sheet.locator('.bk-inventory li')).toHaveCount(view.state.sheet.inventory.length);
-    await expect(sheet.locator('.bk-inventory')).toContainText(view.state.sheet.inventory[0].name);
+    // What is carried shows in the Items bag: one named slot for every item in the pack, then every key item in the pockets.
+    expect(view.state.adventure.pockets.length).toBeGreaterThanOrEqual(1);
+    await expect(sheet.locator('.bk-bag .bk-bag-name')).toHaveText([...view.state.sheet.inventory, ...view.state.adventure.pockets].map(item => item.name));
+    await expect(sheet.locator('.bk-bag-pockets .bk-bag-name')).toHaveText(view.state.adventure.pockets.map(item => item.name));
     const here = people.find(person => person.present && person.alive);
     await expect(sheet.locator('.bk-people-here li')).toHaveText([`${here.name}${WORDS[here.disposition]}`]);
     await note('sheet');
