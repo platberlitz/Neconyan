@@ -164,7 +164,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1491 -> 1493.5 KiB (1,528,911 B measured) for keeping a campaign's start as a build: 'Keep as a build'
         // in views/chronicle.js and the table menu (views/table-menu.js), and 'Build out' asking 'Show me the secrets of
         // this adventure' or 'Keep the secrets sealed' in views/scenario-gallery.js.
-        expect(total).toBeLessThanOrEqual(1493.5 * KIB);
+        // Raised 1493.5 -> 1494.5 KiB (1,530,286 B measured) for Bible entries and keepsakes: the Keepsakes section
+        // of the character sheet (components/sheet.js) and the keepsake editor naming who carries each one.
+        expect(total).toBeLessThanOrEqual(1494.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -246,7 +248,9 @@ describe('Boxes & Kitties budgets', () => {
         // builder/revise.js, builder/versions.js, the padlock, suggestions and the check's findings.
         // Raised 111 -> 112 KiB (114,298 B measured) for playing a build: 'Play' in the bar once every part is
         // written and the opening the build keeps (builder/job.js, builder/parts.js). Pre-approved up to 132 KiB.
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(112 * KIB);
+        // Raised 112 -> 112.5 KiB (115,048 B measured) for keepsakes: the editor names an invited character who
+        // carries one by card name (builder/parts.js).
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(112.5 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
