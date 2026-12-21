@@ -296,10 +296,9 @@ const PART_SHAPES = {
         const lines = (raw, max, at) => list(ctx, raw, max, at).map((item, n) => line(ctx, item, CAPS.puzzleText, `${at}.${n}`));
         return list(ctx, value, BUILD_COUNTS.puzzlesMax, where).map((lead, i) => {
             const at = `${where}.${i}`;
-            known(ctx, lead, ['pattern', 'holder', 'title', 'goal', 'items', 'objects', 'reveals', 'hints', 'skill', 'costly', 'flag'], at);
+            known(ctx, lead, ['pattern', 'act', 'holder', 'title', 'goal', 'items', 'objects', 'reveals', 'hints', 'skill', 'costly', 'flag'], at);
             const v = isObject(lead) ? lead : {};
             const out = {
-                pattern: slug(v.pattern) ?? '',
                 title: line(ctx, v.title, CAPS.puzzleText, `${at}.title`),
                 goal: text(ctx, v.goal, CAPS.puzzleText, `${at}.goal`),
                 items: lines(v.items, 8, `${at}.items`),
@@ -308,6 +307,9 @@ const PART_SHAPES = {
                 skill: line(ctx, v.skill, CAPS.puzzleText, `${at}.skill`),
                 costly: line(ctx, v.costly, CAPS.puzzleText, `${at}.costly`),
             };
+            // Left out, the pattern, act and holder are drawn by the puzzle rules.
+            if (slug(v.pattern)) out.pattern = v.pattern;
+            if (Number.isInteger(v.act) && v.act >= 1 && v.act <= 3) out.act = v.act;
             if (typeof v.holder === 'string') out.holder = line(ctx, v.holder, CAPS.personName, `${at}.holder`);
             if (v.objects !== undefined) out.objects = lines(v.objects, 8, `${at}.objects`);
             if (typeof v.flag === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(v.flag)) out.flag = v.flag;
