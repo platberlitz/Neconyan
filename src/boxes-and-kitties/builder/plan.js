@@ -3,6 +3,7 @@
 // builder job writes each part, which steps may think, and the time each step
 // may take. Pure: the job runner (builder/run.js) reads these figures.
 
+import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { PART_IDS, isEmptyPartValue } from './model.js';
 
@@ -27,7 +28,7 @@ export const PART_DEPENDENCIES = Object.freeze({
 });
 
 /** The builder jobs a player can give their own model (plan 1.4). */
-export const BUILDER_JOBS = Object.freeze(['questions', 'world', 'cast', 'plot', 'opening', 'review']);
+export const BUILDER_JOBS = BUILDER_JOB_IDS;
 
 /** Which builder job writes each part. Faction entries in the Bible belong to the cast job. */
 export const PART_JOBS = Object.freeze({
@@ -82,6 +83,20 @@ export function jobForModule(moduleId, part = null) {
 /** Whether one step runs with the model's own thinking level: the switch is on and the step is listed. */
 export function stepThinks(moduleId, { thinking = false } = {}) {
     return thinking === true && THINKING_MODULES.includes(moduleId);
+}
+
+/**
+ * How one step is routed, read once from the settings snapshot a job took
+ * when it was accepted: the job's chosen model first with the scenario prep
+ * chain behind it, and whether the step thinks. A step outside the builder
+ * keeps its usual chain. Saved settings are not changed.
+ */
+export function stepRouting(values, moduleId, part = null) {
+    const job = jobForModule(moduleId, part);
+    return {
+        values: job ? withBuilderConnection(values, job) : values,
+        think: stepThinks(moduleId, { thinking: normaliseBuilderSettings(values?.builder).thinking }),
+    };
 }
 
 /** One step's attempt timeout and whole-step deadline. */

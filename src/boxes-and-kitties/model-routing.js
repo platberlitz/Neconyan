@@ -72,7 +72,7 @@ function unknownKey(obj, allowed) {
  */
 export function roleForModuleId(moduleId) {
     const id = String(moduleId ?? '').trim();
-    if (id.startsWith('worldgen-')) return 'preparation';
+    if (id.startsWith('worldgen-') || id.startsWith('build-')) return 'preparation';
     return ROLE_MODULE_MAP[id] || 'story';
 }
 
@@ -330,6 +330,109 @@ export function withRoleConnection(role, values, connection) {
     const fallbacks = usual.choices.filter(choice => choiceKey(choice) !== key).slice(0, MAX_ROLE_FALLBACKS);
     if (role === 'story') return { ...values, narrator: check.value, narratorFallbacks: fallbacks };
     return { ...values, [role]: { primary: check.value, fallbacks } };
+}
+
+/** The Campaign Builder jobs a player can give their own model (plan 1.4). */
+export const BUILDER_JOB_IDS = Object.freeze(['questions', 'world', 'cast', 'plot', 'opening', 'review']);
+export const BUILDER_MODES = Object.freeze(['one', 'several']);
+/**
+ * `values.builder` (plan 3.4): one model for every builder job or one per
+ * job, and 'Let the model think while planning'. A missing choice means 'Same
+ * as scenario prep model' for `primary` and 'Same as above' for a job.
+ */
+export const DEFAULT_BUILDER = Object.freeze({
+    mode: 'one',
+    primary: null,
+    steps: Object.freeze(Object.fromEntries(BUILDER_JOB_IDS.map(job => [job, null]))),
+    thinking: false,
+});
+const BUILDER_KEYS = new Set(Object.keys(DEFAULT_BUILDER));
+
+function builderChoice(value, label) {
+    if (value === null) return { ok: true, value: null };
+    return validateChoice(value, { allowStory: true, label });
+}
+
+/**
+ * Validates a whole or partial `builder` setting with closed keys.
+ * Returns { ok: true, value } holding only the keys given, or { ok: false, code, message }.
+ */
+export function validateBuilderSettings(value) {
+    const fail = message => ({ ok: false, code: 'bad_builder', message });
+    if (!isPlainObject(value)) return fail('Invalid Campaign Builder model setting.');
+    const extra = unknownKey(value, BUILDER_KEYS);
+    if (extra) return fail(`Unknown field on the Campaign Builder setting: ${extra}.`);
+    const out = {};
+    if (value.mode !== undefined) {
+        if (!BUILDER_MODES.includes(value.mode)) return fail('Choose one model or several models.');
+        out.mode = value.mode;
+    }
+    if (value.thinking !== undefined) {
+        if (typeof value.thinking !== 'boolean') return fail('The thinking switch is on or off.');
+        out.thinking = value.thinking;
+    }
+    if (value.primary !== undefined) {
+        const check = builderChoice(value.primary, 'Campaign Builder model');
+        if (!check.ok) return fail(check.message);
+        out.primary = check.value;
+    }
+    if (value.steps !== undefined) {
+        if (!isPlainObject(value.steps)) return fail('Invalid Campaign Builder job models.');
+        const job = unknownKey(value.steps, new Set(BUILDER_JOB_IDS));
+        if (job) return fail(`Unknown Campaign Builder job: ${job}.`);
+        out.steps = {};
+        for (const [key, choice] of Object.entries(value.steps)) {
+            const check = builderChoice(choice, `${key} model`);
+            if (!check.ok) return fail(check.message);
+            out.steps[key] = check.value;
+        }
+    }
+    return { ok: true, value: out };
+}
+
+/** The full `builder` setting from anything saved: unknown or broken values read as their defaults. */
+export function normaliseBuilderSettings(value) {
+    const saved = isPlainObject(value) ? value : {};
+    const choice = item => (item ? builderChoice(item).value ?? null : null);
+    const steps = isPlainObject(saved.steps) ? saved.steps : {};
+    return {
+        mode: BUILDER_MODES.includes(saved.mode) ? saved.mode : DEFAULT_BUILDER.mode,
+        primary: choice(saved.primary),
+        steps: Object.fromEntries(BUILDER_JOB_IDS.map(job => [job, choice(steps[job])])),
+        thinking: saved.thinking === true,
+    };
+}
+
+/** A validated partial patch laid over the saved setting; jobs not named keep their choice. */
+export function mergeBuilderSettings(saved, patch) {
+    const current = normaliseBuilderSettings(saved);
+    return normaliseBuilderSettings({ ...current, ...patch, steps: { ...current.steps, ...patch?.steps } });
+}
+
+/**
+ * The connection the Campaign Builder chose for one job, or null for 'Same as
+ * scenario prep model'. 'Same as Storyteller' reads the Storyteller model.
+ * In 'several' mode a job with no choice of its own uses the one above.
+ */
+export function builderConnection(values, job = null) {
+    const builder = normaliseBuilderSettings(values?.builder);
+    const own = builder.mode === 'several' && BUILDER_JOB_IDS.includes(job) ? builder.steps[job] : null;
+    const choice = own ?? builder.primary;
+    if (choice?.kind !== 'story') return choice;
+    const narrator = values?.narrator;
+    return narrator?.kind === 'profile' && PROFILE_ID_PATTERN.test(narrator.profileId || '')
+        ? { kind: 'profile', profileId: narrator.profileId }
+        : { kind: 'active' };
+}
+
+/**
+ * The routing values for one builder job: its chosen model pinned first for
+ * the 'preparation' role, with the saved scenario prep chain behind it. Saved
+ * settings are never changed; offline preview stays offline.
+ */
+export function withBuilderConnection(values, job = null) {
+    const connection = builderConnection(values, job);
+    return connection ? withRoleConnection('preparation', values, connection) : values;
 }
 
 /** The `Single user message` prompt post-processing mode. */

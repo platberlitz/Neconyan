@@ -45,6 +45,7 @@ import {
 import {
     PROFILE_ID_PATTERN,
     STORY_CALL_MODES,
+    validateBuilderSettings,
     validateDecisionFallbacks,
     validateEditorRole,
     validateFallbackList,
@@ -214,6 +215,7 @@ const settingsPatch = closed({
     storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
     audio: { check: value => isAudioSettingsPatch(value), code: 'bad_audio_settings' },
     surpriseProfile: { check: value => isSurpriseProfile(value), code: 'bad_surprise_profile' },
+    builder: { check: value => validateBuilderSettings(value).ok, code: 'bad_builder' },
 });
 
 function nested(validator) {

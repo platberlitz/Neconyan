@@ -337,6 +337,7 @@ import {
     resolveDecisionChain,
 } from './decision.js';
 import {
+    DEFAULT_BUILDER,
     DEFAULT_EDITOR_ROLE,
     DEFAULT_STORY_CALLS,
     PROFILE_ID_PATTERN,
@@ -345,11 +346,14 @@ import {
     STORY_CALL_MODES,
     dropPrimaryFallbacks,
     expandRoleChoices,
+    mergeBuilderSettings,
+    normaliseBuilderSettings,
     normaliseDecisionFallbacks,
     normaliseEditorRole,
     normaliseFallbackList,
     promptProcessingOf,
     resolveRoleCandidates,
+    validateBuilderSettings,
     validateDecisionFallbacks,
     validateEditorRole,
     validateFallbackList,
@@ -6018,6 +6022,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     storyCalls: DEFAULT_STORY_CALLS,
     audio: AUDIO_SETTINGS_DEFAULTS,
     surpriseProfile: null,
+    builder: DEFAULT_BUILDER,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES, WORKSHOP_PROMPT_MODES };
 
@@ -6057,6 +6062,7 @@ function settingsView(settings) {
             storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
             audio: normaliseAudioSettings(values.audio),
             surpriseProfile: normaliseSurpriseProfile(values.surpriseProfile),
+            builder: normaliseBuilderSettings(values.builder),
         },
         ui: safeUi(settings.ui),
         proseDefaults: {
@@ -6238,6 +6244,11 @@ export async function putSettings(accountRoot, body) {
     if (patch.surpriseProfile !== undefined && !isSurpriseProfile(patch.surpriseProfile)) {
         throw new StoreError(400, 'bad_surprise_profile', 'That Surprise Me connection is not valid.');
     }
+    if (patch.builder !== undefined) {
+        const check = validateBuilderSettings(patch.builder);
+        if (!check.ok) throw new StoreError(400, check.code, check.message);
+        patch.builder = check.value;
+    }
     return writeSettings(accountRoot, body.revision, (settings, root) => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
@@ -6263,6 +6274,9 @@ export async function putSettings(accountRoot, body) {
         }
         if (patch.surpriseProfile !== undefined) {
             nextValues.surpriseProfile = normaliseSurpriseProfile(patch.surpriseProfile);
+        }
+        if (patch.builder !== undefined) {
+            nextValues.builder = mergeBuilderSettings(settings.values?.builder, patch.builder);
         }
         const directories = accountDirectories.get(root);
         const activeId = directories ? activeSelectedProfileId(accountSettings(directories)) : null;
