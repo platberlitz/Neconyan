@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { seedCommitFor } from '../rules/dice.js';
+import { levelledBatch } from '../rules/levels-flow.js';
 import { crashPoint } from './crash-points.js';
 import { appendBatch, buildBatch, genesisHash } from './events.js';
 import { readJson, writeJsonAtomic, fsyncDirectory } from './files.js';
@@ -10,7 +11,7 @@ import { StoreError, assertCampaignId, campaignAsset, campaignDir, campaignFile,
 import { reduceAll } from './reducer.js';
 import { readRegister, registerRowFor, updateRow, writeRegister, emptyRegister } from './register.js';
 import { CAMPAIGN_SCHEMA, CAST_SCHEMA, PERSONA_SCHEMA, POWERS_SCHEMA, WORLD_SCHEMA } from './schemas.js';
-import { createSecret } from './secret.js';
+import { campaignSeed, createSecret } from './secret.js';
 import { eventsPath, loadState, writeState } from './state.js';
 
 export const CREATING_PREFIX = '.creating-';
@@ -247,10 +248,12 @@ export function commitEvents(root, id, state, events, { at = new Date().toISOStr
         throw new StoreError(500, 'empty_batch', 'Nothing to commit.');
     }
     const dir = campaignDir(root, id);
+    // Levelling (plan 9.2): the milestones, levels and perks a batch earns land in the same batch.
+    const levelled = levelledBatch(state, events, { campaignId: id, seed: () => campaignSeed(dir), at });
     const batch = buildBatch({
         head: { seq: state.seq, hash: state.headHash ?? genesisHash(id) },
         at,
-        events,
+        events: levelled,
     });
     const next = reduceAll(batch.records, state);
     appendBatch(eventsPath(dir), batch);

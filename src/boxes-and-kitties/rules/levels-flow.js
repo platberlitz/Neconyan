@@ -4,6 +4,7 @@
 // events decide; no model output is read. A campaign without levels.enabled
 // gets its batch back unchanged.
 
+import { rollFor } from './dice.js';
 import { OUTCOMES } from './outcome.js';
 import { PC_ID } from './battle.js';
 import { applyPreview, event } from './preview.js';
@@ -14,6 +15,9 @@ import { levelsTerms } from './version.js';
 
 const PASSED = new Set([OUTCOMES.SUCCESS, OUTCOMES.CRITICAL_SUCCESS]);
 const LEVEL_EVENTS = new Set(['levels.enabled', 'milestone.reached', 'level.gained', 'perk.earned']);
+const FOLLOW_UPS = new Set(['milestone.reached', 'level.gained', 'perk.earned']);
+// The only events a milestone or a level is read from.
+const SOURCES = new Set(['levels.enabled', 'roll.resolved', 'battle.ended', 'puzzle.advanced', 'effects.applied', 'act.completed']);
 
 /** The levels.enabled data for a new campaign or an opt-in. */
 export function levelsEnabledData({ pace = 'standard', startLevel = 1, source = 'begin' } = {}) {
@@ -128,4 +132,22 @@ function grantPerk(state, turn, { tierId, draw }, push) {
     if (!levels || levels.heldPerkSlots < 1 || typeof draw !== 'function') return;
     const data = perkGrant(state, { tierId, roll: draw(levels.level) });
     if (data) push(event('perk.earned', turn, data));
+}
+
+/** The seeded die for an earned perk at a level: one 'perk:<level>' slot per level, so a replay draws the same. */
+export function perkDraw(seed, campaignId) {
+    return level => rollFor(typeof seed === 'function' ? seed() : seed, campaignId, 0, `perk:${level}`);
+}
+
+/**
+ * A batch about to be committed, with its levelling events added. A batch
+ * that already carries them (levelled before narration), or holds no event a
+ * milestone is read from, or belongs to a campaign without levelling, comes
+ * back as it was. `seed` may be a function, read only when a perk is drawn.
+ */
+export function levelledBatch(state, events, { campaignId, seed, at = null }) {
+    if (!Array.isArray(events) || !events.some(item => SOURCES.has(item.type))) return events;
+    if (!state?.levels && !events.some(item => item.type === 'levels.enabled')) return events;
+    if (events.some(item => FOLLOW_UPS.has(item.type))) return events;
+    return withLevelEvents(state, events, { tierId: state.tierId, draw: perkDraw(seed, campaignId), at }).events;
 }

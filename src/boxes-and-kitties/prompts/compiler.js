@@ -65,6 +65,8 @@ export const LAYER_TABLE = Object.freeze({
     'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
     // The persona sheet draft (plan 8.4): the whole persona and every Scenario Note, nothing else.
     'sheet-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
+    // An earned perk's name (plan 9.5): a small call that reads only what its task carries.
+    'perk-name': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     // Campaign Builder steps (plan 3.10): the persona and invited cards whole, lore as evidence.
@@ -79,7 +81,7 @@ export const LAYER_TABLE = Object.freeze({
 const LANGUAGE_DIRECTIVE_MODULES = new Set([
     'narration', 'opening', 'epilogue', 'battle-narration',
     'choices', 'summary', 'worldgen', 'gm-voice', 'surprise',
-    'pc-card', 'pc-suggest', 'setup-field', 'power-draft', 'sheet-draft', 'build', 'build-prose', 'build-ask',
+    'pc-card', 'pc-suggest', 'setup-field', 'power-draft', 'sheet-draft', 'perk-name', 'build', 'build-prose', 'build-ask',
 ]);
 
 export const GENRE_TONES = Object.freeze({

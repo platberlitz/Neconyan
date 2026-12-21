@@ -119,6 +119,7 @@
       "adventure.enabled",
       "trade.enabled",
       "sheet.enabled",
+      "levels.enabled",
       "puzzle.authored",
       "puzzle.authored",
       "powers.frozen",
@@ -133,7 +134,7 @@
       "schema": "bk.state/1",
       "seq": 3,
       "headHash": "<hash-5>",
-      "eventCount": 14,
+      "eventCount": 15,
       "status": "active",
       "tierId": "alley-cat",
       "lengthId": "standard",
@@ -1521,6 +1522,35 @@
         "source": "begin",
         "kind": "archetype",
         "enabledTurn": 1
+      },
+      "levels": {
+        "version": "bk-levels/1",
+        "hash": "<hash-10>",
+        "source": "begin",
+        "pace": "standard",
+        "level": 1,
+        "marks": 0,
+        "cap": 5,
+        "enabledTurn": 1,
+        "sinceLevel": {},
+        "used": {},
+        "specialityUses": {},
+        "heldPerkSlots": 0,
+        "pendingPowerUpgrades": 0,
+        "seen": {
+          "acts": [],
+          "encounters": [],
+          "puzzles": [],
+          "saved": [],
+          "actLimits": []
+        },
+        "earn": {
+          "groups": {},
+          "showdown": false,
+          "mystery": false,
+          "devoted": false
+        },
+        "history": []
       }
     }
   },
@@ -1632,6 +1662,7 @@
       "adventure.enabled",
       "trade.enabled",
       "sheet.enabled",
+      "levels.enabled",
       "puzzle.authored",
       "puzzle.authored",
       "powers.frozen",
@@ -1647,7 +1678,7 @@
       "schema": "bk.state/1",
       "seq": 3,
       "headHash": "<hash-5>",
-      "eventCount": 15,
+      "eventCount": 16,
       "status": "active",
       "tierId": "alley-cat",
       "lengthId": "standard",
@@ -3224,6 +3255,35 @@
         "source": "begin",
         "kind": "archetype",
         "enabledTurn": 1
+      },
+      "levels": {
+        "version": "bk-levels/1",
+        "hash": "<hash-10>",
+        "source": "begin",
+        "pace": "standard",
+        "level": 1,
+        "marks": 0,
+        "cap": 5,
+        "enabledTurn": 1,
+        "sinceLevel": {},
+        "used": {},
+        "specialityUses": {},
+        "heldPerkSlots": 0,
+        "pendingPowerUpgrades": 0,
+        "seen": {
+          "acts": [],
+          "encounters": [],
+          "puzzles": [],
+          "saved": [],
+          "actLimits": []
+        },
+        "earn": {
+          "groups": {},
+          "showdown": false,
+          "mystery": false,
+          "devoted": false
+        },
+        "history": []
       },
       "castParticipation": {
         "c-58ed448946fa128c1774": {

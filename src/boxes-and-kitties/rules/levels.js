@@ -295,7 +295,16 @@ export function applyLevelGained(state, data) {
         if (reason?.kind === 'act-complete' && Number.isInteger(reason.ref) && !levels.seen.acts.includes(reason.ref)) levels.seen.acts.push(reason.ref);
     }
     levels.sinceLevel = {};
-    levels.history.push({ level: data.level, turn: state.turn, act: state.act, atActEnd: Boolean(data.atActEnd), reasons: clone(data.reasons ?? []) });
+    levels.history.push({
+        level: data.level,
+        turn: state.turn,
+        act: state.act,
+        atActEnd: Boolean(data.atActEnd),
+        reasons: clone(data.reasons ?? []),
+        training: (data.training ?? []).filter(entry => SKILLS[entry?.skill] && Number.isInteger(entry.amount)).map(entry => ({ skill: entry.skill, amount: entry.amount })),
+        attribute: attribute?.name ?? null,
+        speciality: speciality ? speciality.id : null,
+    });
     return state;
 }
 

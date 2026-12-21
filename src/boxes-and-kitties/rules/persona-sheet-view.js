@@ -34,7 +34,7 @@ export function publicSheetEntries(sheet) {
             sentence: text(entry.sentence),
             rule: `${ruleText(entry.edgeId, entry.edgeParam, 1, labels)}; ${ruleText(entry.flawId, entry.flawParam, -1, labels)}`,
         })),
-        perks: (sheet.perks ?? []).map(entry => ({ id: entry.id, name: text(entry.name), sentence: text(entry.sentence), rule: ruleText(entry.effectId, entry.param, 1, labels) })),
+        perks: (sheet.perks ?? []).map(entry => ({ id: entry.id, name: text(entry.name), sentence: text(entry.sentence), rule: ruleText(entry.effectId, entry.param, 1, labels), ...(Number.isInteger(entry.earnedAt) ? { earnedAt: entry.earnedAt } : {}) })),
         weaknesses: (sheet.weaknesses ?? []).map(entry => ({ id: entry.id, name: text(entry.name), sentence: text(entry.sentence), rule: ruleText(entry.effectId, entry.param, -1, labels) })),
     };
 }

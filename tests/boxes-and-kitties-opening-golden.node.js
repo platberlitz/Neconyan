@@ -15,6 +15,9 @@
 // campaign's first batch gains one sheet.enabled event (the archetype's default
 // traits, perks and weaknesses) and its state the matching sheet fields. The
 // opening requests are byte for byte as before.
+// Recorded again when Begin switched levelling on (milestone P5): the first
+// batch gains one levels.enabled event after sheet.enabled and the state a
+// levels field at level 1. Every request and every other event is unchanged.
 //
 // To record again (only when an opening is meant to change):
 // BK_OPENING_GOLDEN_WRITE=1 node --test tests/boxes-and-kitties-opening-golden.node.js

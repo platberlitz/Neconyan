@@ -17,6 +17,7 @@ import { signatureFor } from '../rules/signature.js';
 import { publicCheck } from '../rules/check-record.js';
 import { publicAdventure, publicItemActs, publicTurnTalk } from './public-adventure.js';
 import { publicTrade } from './public-trade.js';
+import { actBreakLevel, publicLevels } from './public-levels.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -585,6 +586,8 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             canEditLength,
             castPriority: state.castPriority ? clone(state.castPriority) : null,
             sheet: publicSheet(state.sheet),
+            // Levelling (plan 9.6); absent for campaigns without it.
+            ...(state.levels ? { levels: publicLevels(state, world) } : {}),
             clocks: {
                 doom: { now: state.clocks?.doom?.now ?? 0, max: state.clocks?.doom?.max ?? 0 },
                 objective: { now: state.clocks?.objective?.now ?? 0, max: state.clocks?.objective?.max ?? 0 },
@@ -615,6 +618,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 act: state.advance.act,
                 offers: clone(state.advance.offers ?? []),
                 restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
+                ...(actBreakLevel(state, world) ? { level: actBreakLevel(state, world) } : {}),
             } : null,
             journal: (state.journal ?? []).map(String),
             revealedFacts: publicFacts(state, world),

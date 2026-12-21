@@ -142,6 +142,8 @@ import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
 import { adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from './rules/version.js';
+import { levelsEnabledData, withLevelEvents } from './rules/levels-flow.js';
+import { normaliseLevelChoices } from './rules/levels.js';
 import {
     campaignInMemory,
     commitEvents,
@@ -3832,7 +3834,7 @@ async function sampleCampaign(root, build, body, at) {
         title: inputs.title, frozen, world, initialState, at,
         seed: sha256Hex(`${build.seed}:sample-opening`),
         ...campaignNotes(plan.play, plan.input, world, inputs),
-        firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: inputs.powers, companion: inputs.companion, persona, cast, sheetFields: inputs.sheetFields, at }),
+        firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: inputs.powers, companion: inputs.companion, persona, cast, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
     });
     const loaded = { campaign: created.campaign, state: created.state, seed: created.seed, persona, cast };
     return {
@@ -4599,7 +4601,7 @@ export async function campaignPortrait(accountRoot, id) {
 
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
-function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, at }) {
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
@@ -4608,6 +4610,11 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
     if (!created.state.trade) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
     enabled.push(...sheet);
+    // Levelling (plan 9.8): on unless Setup turned it off, at the chosen pace.
+    if (levels?.enabled && !created.state.levels) {
+        const levelling = { type: 'levels.enabled', turn: 0, data: levelsEnabledData({ pace: levels.pace, startLevel: levels.startLevel, source: 'begin' }) };
+        enabled.push(...withLevelEvents(tm.applyPreview(created.state, enabled, at), [levelling], { tierId: game.tierId, draw: () => 1, at }).events);
+    }
     const joined = [
         ...enabled,
         ...puzzleAuthorEvents(tm.applyPreview(created.state, enabled, at), game),
@@ -4762,7 +4769,10 @@ async function beginInputs(root, body, entry, powersDraftId = null) {
             frozenCast = await buildFrozenCast(selection, directories, { at: now() });
         }
     }
-    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
+    // Setup's levelling choices (plan 9.8): Simple Mode and Surprise Me send none and take the
+    // defaults. A campaign from Setup always starts at level 1; a build's start comes with P7.
+    const levels = { ...normaliseLevelChoices(body.levels, lengthId), startLevel: 1 };
+    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
 }
 
 // A campaign's frozen terms and first state, from Begin's inputs and the account's settings. Nothing is written.
@@ -4931,7 +4941,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             },
             // The party, powers and opening land before the folder is published,
             // so a new adventure is never visible without its first playable state.
-            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, at }),
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
         });
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);

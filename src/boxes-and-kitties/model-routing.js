@@ -51,6 +51,7 @@ const ROLE_MODULE_MAP = Object.freeze({
     'pc-card': 'preparation',
     'power-draft': 'preparation',
     'sheet-draft': 'preparation',
+    'perk-name': 'preparation',
     'trope-check': 'tropeGuardRoute',
     'trope-rewrite': 'tropeGuardRoute',
     summary: 'summary',

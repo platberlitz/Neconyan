@@ -45,6 +45,31 @@ export function characterSheetText(state) {
 }
 
 /**
+ * The growth the Game Master must show this turn (plan 9.7), with names and
+ * no numbers: 'Level four. Stealth grew. New perk: Quiet Feet.' Empty when
+ * no level was gained on this turn.
+ */
+export function levelGrowthLine(state) {
+    const gained = (state?.levels?.history ?? []).filter(entry => entry.turn === state.turn);
+    if (!gained.length) return '';
+    const sheet = state.sheet ?? {};
+    const labels = sheet.skillLabels ?? {};
+    const top = gained.at(-1);
+    const grew = [...new Set(gained.flatMap(entry => [
+        ...(entry.training ?? []).map(({ skill }) => words(labels[skill] || SKILLS[skill]?.label || skill, 24)),
+        entry.attribute ? `${entry.attribute[0].toUpperCase()}${entry.attribute.slice(1)}` : '',
+        entry.speciality ? words((sheet.specialities ?? []).find(item => item.id === entry.speciality)?.name, 32) : '',
+    ]).filter(Boolean))];
+    const levels = new Set(gained.map(entry => entry.level));
+    const perks = (sheet.perks ?? []).filter(perk => levels.has(perk.earnedAt)).map(perk => words(perk.name, 32)).filter(Boolean);
+    return [
+        `Level ${LEVEL_WORDS[top.level - 1] ?? 'ten'}.`,
+        ...grew.map(name => `${name} grew.`),
+        ...perks.map(name => `New perk: ${name}.`),
+    ].join(' ');
+}
+
+/**
  * The RULING's line naming the sheet entries that moved this check, by name
  * and without numbers, or '' when none did.
  */

@@ -17,7 +17,7 @@ import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
 import { keepsakeNote, openingDirectionNote } from '../builder/notes.js';
-import { characterSheetText, sheetAtWorkLine } from './character-sheet.js';
+import { characterSheetText, levelGrowthLine, sheetAtWorkLine } from './character-sheet.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -633,6 +633,12 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     };
 }
 
+// A level gained this turn is shown in the same reply (plan 9.7).
+function growthShown(state) {
+    const line = levelGrowthLine(state);
+    return line ? `The character grows: ${line}` : '';
+}
+
 /**
  * Compiler input for narrating a resolved turn.
  * @param {object} loaded {campaign, world, state, persona, gm}
@@ -657,7 +663,7 @@ export function turnContext(loaded, ruling, template) {
             roll: Number.isFinite(ruling?.roll) ? ruling.roll : null,
             target: Number.isFinite(ruling?.target) ? ruling.target : null,
             skillLabel: SKILLS[ruling?.skill]?.label ?? null,
-            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast)].filter(Boolean),
+            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast), death ? '' : growthShown(state)].filter(Boolean),
             sheet: sheetSummary(state),
             ...(sheetAtWorkLine(state?.current?.check?.modifiers) ? { note: sheetAtWorkLine(state.current.check.modifiers) } : {}),
         },
