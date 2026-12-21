@@ -110,7 +110,8 @@ test('a committed batch earns its level in the same batch, and the act break sho
 
 test('a short campaign levels at every act 1 and act 2 end and never passes its cap', async t => {
     const accountRoot = account(t);
-    const id = await begin(accountRoot);
+    // Housecat and the safest card each turn, so the run reaches its act ends rather than an early death.
+    const id = await begin(accountRoot, { tier: 'housecat' });
     // The log is read while the campaign is live: a run that ends early is sealed and archived.
     let live = null;
     for (let step = 0; step < 300; step += 1) {
@@ -125,8 +126,9 @@ test('a short campaign levels at every act 1 and act 2 end and never passes its 
         }
         const { state } = view;
         if (state.status !== 'active' || state.act >= 3) break;
-        if (state.phase === 'awaiting-choice') await choose(accountRoot, id, { seq: state.seq, choiceId: state.choices.offered[0].id });
-        else if (state.phase === 'awaiting-advance') await advance(accountRoot, id, { seq: state.seq, advanceId: state.advance.offers[0].id, rest: 0 });
+        const safest = [...(state.choices?.offered ?? [])].sort((a, b) => (Number(b.chance ?? b.target) || 0) - (Number(a.chance ?? a.target) || 0))[0];
+        if (state.phase === 'awaiting-choice') await choose(accountRoot, id, { seq: state.seq, choiceId: safest.id });
+        else if (state.phase === 'awaiting-advance') await advance(accountRoot, id, { seq: state.seq, advanceId: 'hardy', rest: 0 });
         else if (state.phase === 'paused-error' && view.storyteller?.notice?.reason === 'checks_failed') await skipNarration(accountRoot, id);
         else if (state.phase === 'paused-error') await resume(accountRoot, id, { seq: state.seq });
     }

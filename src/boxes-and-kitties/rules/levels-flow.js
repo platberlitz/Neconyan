@@ -108,14 +108,12 @@ export function withLevelEvents(state, events, { tierId, draw, at = null }) {
             }
             continue;
         }
-        const reasons = [];
         for (const milestone of milestonesFrom(before, item, now)) {
             if (now.levels.level >= levelCap(now) || milestoneCounted(now, milestone.kind, milestone.ref)) continue;
             push(event('milestone.reached', turn, { kind: milestone.kind, marks: MILESTONES[milestone.kind].marks, ref: milestone.ref, turn }));
-            reasons.push({ kind: milestone.kind, ref: milestone.ref });
         }
         while (now.levels.level < levelCap(now) && now.levels.marks >= marksNeeded(now.levels.pace)) {
-            push(event('level.gained', turn, levelGrant(now, { tierId, reasons: reasons.splice(0) })));
+            push(event('level.gained', turn, levelGrant(now, { tierId, reasons: now.levels.reasons ?? [] })));
             grantPerk(now, turn, { tierId, draw }, push);
         }
         if (item.type === 'act.completed' && LEVEL_ACTS.includes(item.data?.act) && now.levels.level < levelCap(now)

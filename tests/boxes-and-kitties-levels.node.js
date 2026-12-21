@@ -255,6 +255,21 @@ test('pace sets the marks a level needs and a level spends them', () => {
     }
 });
 
+test('a level gives as its reasons every milestone since the last level, then starts the list again', () => {
+    let state = enabled();
+    state.npcs.ada.disposition = 1;
+    state.clocks.extra.skillsUsed = { stealth: 5 };
+    state = run(state, [{ type: 'effects.applied', turn: 9, data: { effects: [{ type: 'npc.disposition', npc: 'ada', value: 1 }] } }]).state;
+    assert.equal(state.levels.marks, 1);
+    state.adventure = { puzzles: { p1: { status: 'open', steps: {}, hints: {} } } };
+    const out = run(state, [{ type: 'puzzle.advanced', turn: 9, data: { id: 'p1', step: 's', solved: true } }]);
+    const level = out.events.find(item => item.type === 'level.gained');
+    assert.deepEqual(level.data.reasons, [{ kind: 'someone-saved', ref: 'ada' }, { kind: 'mystery-solved', ref: 'p1' }]);
+    assert.deepEqual(out.state.levels.reasons, []);
+    const act = run(out.state, [{ type: 'act.completed', turn: 9, data: { act: 1, offers: [] } }]);
+    assert.deepEqual(act.events.at(-1).data.reasons, [{ kind: 'act-complete', ref: 1 }]);
+});
+
 test('a mid-act level trains the two skills used most since the last level and heals by tier', () => {
     for (const tierId of ['housecat', 'alley-cat', 'feral', 'ironcat']) {
         const state = marks(enabled({ tierId }), 2);

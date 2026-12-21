@@ -88,6 +88,7 @@ export function applyLevelsEnabled(state, data) {
         specialityUses: {},
         heldPerkSlots: 0,
         pendingPowerUpgrades: 0,
+        reasons: [],
         seen: { acts: [], encounters: [], puzzles: [], saved: [], actLimits: [] },
         earn: emptyEarn(),
         history: [],
@@ -148,6 +149,8 @@ export function applyMilestone(state, data) {
     if (entry.limit === 'act') levels.seen.actLimits.push(key);
     else levels.seen[LIMIT_KEYS[entry.limit]].push(key);
     levels.marks += Number.isInteger(data.marks) && data.marks > 0 ? data.marks : 0;
+    // The milestones since the last level are the reasons the next one gives.
+    (levels.reasons ??= []).push({ kind: data.kind, ref: data.ref ?? null });
     if (data.kind === 'foe-defeated') levels.earn.showdown = true;
     if (data.kind === 'mystery-solved') levels.earn.mystery = true;
     if (data.kind === 'someone-saved') levels.earn.devoted = true;
@@ -262,6 +265,7 @@ export function applyLevelGained(state, data) {
     levels.level = data.level;
     sheet.level = data.level;
     levels.marks = Math.max(0, levels.marks - (Number.isInteger(data.marksSpent) ? data.marksSpent : 0));
+    if (data.marksSpent > 0) levels.reasons = [];
     for (const entry of data.training ?? []) {
         if (Number.isInteger(entry?.amount) && entry.amount > 0 && Number.isInteger(sheet.skills?.[entry.skill])) {
             sheet.skills[entry.skill] = Math.min(TRAINING_CAP, sheet.skills[entry.skill] + entry.amount);
