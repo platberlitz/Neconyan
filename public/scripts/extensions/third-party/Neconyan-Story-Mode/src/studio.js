@@ -1054,6 +1054,10 @@ export function typographyChanged(patch) {
     const next = api.updateSettings(patch);
     applyTypography();
     refreshPaper();
+    if (document.body.classList.contains(BODY_CLASS)) {
+        document.body.classList.toggle('sbstory-serif', next.serif === true);
+        document.body.classList.toggle('sbstory-shade', next.shading === true);
+    }
     return next;
 }
 
