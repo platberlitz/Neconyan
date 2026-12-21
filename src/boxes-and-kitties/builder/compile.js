@@ -100,8 +100,23 @@ const WORD_OF = Object.freeze({
     ally: value => ({ name: value.name, about: value.about }),
     encounters: value => value.map(encounter => ({ title: encounter.title, prompt: encounter.prompt, foes: encounter.foes })),
     bestiary: value => value.map(entry => ({ look: entry.look, weak: entry.weak, resist: entry.resist })),
-    puzzles: value => value,
+    puzzles: value => value.map(leadWords),
 });
+
+/**
+ * A lead's words without the fields left blank. A blank field keeps the
+ * stock words of its puzzle shape, as a field the lead never named does.
+ */
+function leadWords(lead) {
+    const blank = item => (typeof item === 'string' ? (item.trim() ? item : null) : Array.isArray(item) ? item.map(blank) : item);
+    const words = {};
+    for (const [key, item] of Object.entries(lead)) {
+        const kept = blank(item);
+        if (kept === null || (Array.isArray(kept) && kept.flat().every(entry => entry === null))) continue;
+        words[key] = kept;
+    }
+    return words;
+}
 
 /** The words of every written world part, in the shape authoredWorld reads. */
 export function compileWords(build) {

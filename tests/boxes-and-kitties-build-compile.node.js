@@ -363,3 +363,14 @@ test('the plan: stale parts after an upstream change, and what Write the campaig
     for (const part of ['premise', 'core', 'cast', 'bible', 'facts']) assert.equal(toWrite.includes(part), false, part);
     assert.ok(toWrite.includes('places') && toWrite.includes('opening'));
 });
+
+test('a lead with blank fields keeps the stock words for them instead of failing', () => {
+    const build = setPart(completeBuild(), 'puzzles', [{ title: 'The Missing Seal', items: ['', 'Wax seal'], hints: [['', 'Ask the steward']] }], { by: MODEL });
+    const result = compileBuild(build);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.ok, true);
+    const lead = result.world.sealed.puzzles[0];
+    assert.equal(lead.title, 'The Missing Seal');
+    assert.ok(lead.goal.length > 0, 'the stock goal stands in for the blank one');
+    assert.ok(lead.routes.skill.text.length >= 12);
+});
