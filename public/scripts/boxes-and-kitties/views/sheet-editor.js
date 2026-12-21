@@ -117,6 +117,10 @@ export function createSheetEditor({ api, context }) {
     }
 
     const change = fn => { fn(); render(); save(); };
+    const named = key => work.skillLabels?.[key] || skillLabel(key);
+    const row = children => h('div', { class: 'bk-powers-actions' }, children);
+    const redraft = (section, label) => button('Redraft', { iconName: 'fa-rotate', ...(label ? { 'aria-label': `Redraft ${label}` } : {}), disabled: view?.status === 'drafting', onclick: () => void draft(section) });
+    const draftButton = () => button('Draft from my persona', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', disabled: view?.status === 'drafting', onclick: () => void draft() });
     const step = (word, icon, label, ok, fn) => button(word, { iconName: icon, className: 'bk-icon-btn', disabled: !ok, 'aria-label': `One ${word.toLowerCase()}: ${label}`, onclick: () => change(fn) });
     const stepper = (label, value, less, more, onLess, onMore) => h('li', {}, [
         h('span', { text: label }),
@@ -162,25 +166,24 @@ export function createSheetEditor({ api, context }) {
         ]);
     }
 
+    // One stepper list over a budget: attributes or training.
+    const budgetList = (values, keys, shape, min, pointsLeft, label) => h('ul', { class: 'bk-inventory' }, keys.map(key => stepper(label(key), values[key],
+        values[key] > min,
+        pointsLeft > 0 && fits({ ...values, [key]: values[key] + 1 }, keys, shape),
+        () => { values[key] -= 1; },
+        () => { values[key] += 1; })));
+
     function sectionBody(id) {
         const b = view.budget;
         const now = left();
         switch (id) {
             case 'attributes': return [
                 h('p', { class: 'bk-quiet', text: `${now.attributes} points left` }),
-                h('ul', { class: 'bk-inventory' }, ATTRS.map(key => stepper(title(key), work.attributes[key],
-                    work.attributes[key] > b.attributeMin,
-                    now.attributes > 0 && fits({ ...work.attributes, [key]: work.attributes[key] + 1 }, ATTRS, b.attributeShape),
-                    () => { work.attributes[key] -= 1; },
-                    () => { work.attributes[key] += 1; }))),
+                budgetList(work.attributes, ATTRS, b.attributeShape, b.attributeMin, now.attributes, title),
             ];
             case 'skills': return [
                 h('p', { class: 'bk-quiet', text: `${now.training} training points left` }),
-                h('ul', { class: 'bk-inventory' }, SKILLS.map(key => stepper(work.skillLabels?.[key] || skillLabel(key), work.training[key],
-                    work.training[key] > 0,
-                    now.training > 0 && fits({ ...work.training, [key]: work.training[key] + 1 }, SKILLS, b.trainingShape),
-                    () => { work.training[key] -= 1; },
-                    () => { work.training[key] += 1; }))),
+                budgetList(work.training, SKILLS, b.trainingShape, 0, now.training, named),
                 h('details', { class: 'bk-setup-extra' }, [
                     h('summary', { class: 'bk-setup-extra-summary', text: 'Rename skills for this setting' }),
                     h('div', { class: 'bk-setup-extra-body' }, SKILLS.map(key => textInput(skillLabel(key), work.skillLabels?.[key], b.text.skillLabel, value => {
@@ -191,7 +194,7 @@ export function createSheetEditor({ api, context }) {
             case 'specialities': return [
                 h('p', { class: 'bk-quiet', text: `Each rank costs ${b.rankCost} training points; ${b.ranksTotal - now.ranks} of ${b.ranksTotal} ranks left` }),
                 ...(work.specialities || []).map(entry => h('div', { class: 'bk-setup-extra bk-setup-extra-body' }, [
-                    textInput(`Speciality of ${work.skillLabels?.[entry.parent] || skillLabel(entry.parent)}`, entry.name, b.text.name, value => { entry.name = value; }),
+                    textInput(`Speciality of ${named(entry.parent)}`, entry.name, b.text.name, value => { entry.name = value; }),
                     h('ul', { class: 'bk-inventory' }, [stepper('Rank', entry.rank,
                         entry.rank > 1,
                         entry.rank < b.rankMax && now.ranks < b.ranksTotal && now.training >= b.rankCost,
@@ -208,7 +211,7 @@ export function createSheetEditor({ api, context }) {
         return h('div', { class: 'bk-field', dataset: { bkSheetSection: id } }, [
             h('div', { class: 'bk-powers-head' }, [
                 sectionTitle(label),
-                button('Redraft', { iconName: 'fa-rotate', 'aria-label': `Redraft ${label.toLowerCase()}`, disabled: view.status === 'drafting', onclick: () => void draft(id) }),
+                redraft(id, label.toLowerCase()),
             ]),
             ...sectionBody(id),
             notes.length ? h('ul', { class: 'bk-quiet', 'aria-label': 'What the rules changed' }, notes.map(note => h('li', { text: note }))) : null,
@@ -217,7 +220,7 @@ export function createSheetEditor({ api, context }) {
 
     function strongest() {
         const ratings = view.sheet?.ratings || {};
-        return SKILLS.slice().sort((a, b) => (ratings[b] || 0) - (ratings[a] || 0)).slice(0, 3).map(key => work.skillLabels?.[key] || skillLabel(key));
+        return SKILLS.slice().sort((a, b) => (ratings[b] || 0) - (ratings[a] || 0)).slice(0, 3).map(named);
     }
 
     // Simple Mode (plan 8.4): a summary with 'Looks good' and 'Redraft', no steppers.
@@ -227,9 +230,9 @@ export function createSheetEditor({ api, context }) {
             h('strong', { text: context().persona?.name || 'Your character', 'data-i18n-ignore': 'true' }),
             ...[['Strongest skills', strongest().join(', ')], ['Specialities', names(work.specialities)], ['Traits', names(work.traits)], ['Perks', names(work.perks)], ['Weaknesses', names(work.weaknesses)]]
                 .map(([label, text]) => h('p', {}, [h('span', { class: 'bk-quiet', text: `${label}: ` }), h('span', { text, 'data-i18n-ignore': 'true' })])),
-            h('div', { class: 'bk-powers-actions' }, [
+            row([
                 button(accepted ? 'Looks good: kept' : 'Looks good', { variant: 'primary', iconName: 'fa-check', 'aria-pressed': String(accepted), onclick: () => { accepted = true; render(); } }),
-                button('Redraft', { iconName: 'fa-rotate', onclick: () => void draft() }),
+                redraft(null),
             ]),
         ]);
     }
@@ -246,16 +249,16 @@ export function createSheetEditor({ api, context }) {
                 h('p', { text: ctx.persona?.id
                     ? `You will play the ${archetype} archetype with its own traits, perks and weaknesses. Change it on the Character step.`
                     : `Pick a persona on the Character step to draft a sheet from it. Without one, you play the ${archetype} archetype with its own traits, perks and weaknesses.` }),
-                ctx.persona?.id ? h('div', { class: 'bk-powers-actions' }, [
-                    button(mine() ? 'Use my drafted sheet' : 'Draft from my persona', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', onclick: () => { mode = 'persona'; if (mine()) render(); else void draft(); } }),
-                ]) : null,
+                ctx.persona?.id ? row([mine()
+                    ? button('Use my drafted sheet', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', onclick: () => { mode = 'persona'; render(); } })
+                    : draftButton()]) : null,
             );
             return;
         }
         const failed = view?.status === 'failed';
         if (failed) status.textContent = `Your sheet could not be drafted, because ${reasonClause(view.reason, view.reasonDetail)}. Begin uses the ${archetype} archetype instead.`;
         const actions = h('div', { class: 'bk-powers-actions', dataset: { bkPair: 'true' } }, [
-            mine() ? null : button('Draft from my persona', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', disabled: view?.status === 'drafting', onclick: () => void draft() }),
+            mine() ? null : draftButton(),
             button('Use an archetype instead', { iconName: 'fa-shuffle', onclick: () => { mode = 'archetype'; render(); } }),
         ]);
         if (!mine()) {
