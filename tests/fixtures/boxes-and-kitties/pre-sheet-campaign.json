@@ -1,0 +1,2322 @@
+{
+  "events": [
+    {
+      "schema": "bk.event/1",
+      "seq": 1,
+      "turn": 0,
+      "type": "campaign.begun",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "campaignId": "sheetreplayfixtureab",
+        "frozenHash": "4090124764a9e31d8469cabb7dc5cc881d26200c59b86a48509f70e02d0642bb",
+        "seedCommit": "b6f89230a1fecf36d436b5059349d50f4493a9cac497fc6f4a25db0c34f1f4dd",
+        "state": {
+          "schema": "bk.state/1",
+          "seq": 0,
+          "headHash": null,
+          "eventCount": 0,
+          "status": "active",
+          "tierId": "feral",
+          "lengthId": "standard",
+          "turn": 1,
+          "act": 1,
+          "phase": "awaiting-choice",
+          "sheet": {
+            "name": "Pip",
+            "look": "",
+            "archetype": "scout",
+            "attributes": {
+              "strength": 4,
+              "perception": 8,
+              "endurance": 5,
+              "presence": 3,
+              "intelligence": 4,
+              "agility": 7,
+              "luck": 4
+            },
+            "skills": {
+              "melee": 0,
+              "ranged": 20,
+              "defence": 0,
+              "athletics": 0,
+              "stealth": 15,
+              "survival": 10,
+              "tinker": 0,
+              "lore": 0,
+              "notice": 15,
+              "persuade": 0,
+              "deceive": 0,
+              "intimidate": 0
+            },
+            "health": {
+              "now": 40,
+              "max": 40
+            },
+            "resolve": {
+              "now": 13,
+              "max": 13
+            },
+            "supplies": 5,
+            "statuses": [],
+            "scars": [],
+            "inventory": [],
+            "secondWinds": 0
+          },
+          "clocks": {
+            "doom": {
+              "now": 1,
+              "max": 8
+            },
+            "objective": {
+              "now": 0,
+              "max": 5
+            },
+            "extra": {
+              "actTurns": 0,
+              "calamitiesUsed": [],
+              "skillsUsed": {},
+              "timeCritAct": null
+            }
+          },
+          "scene": {
+            "title": "The Quay",
+            "location": "quay",
+            "npcsPresent": [
+              "ada"
+            ],
+            "npcExpressions": {},
+            "artCue": null
+          },
+          "npcs": {
+            "ada": {
+              "alive": true,
+              "disposition": -1,
+              "health": null
+            }
+          },
+          "flags": {},
+          "revealedFacts": [],
+          "journal": [],
+          "choices": {
+            "set": 0,
+            "source": null,
+            "finale": false,
+            "turnRerollsUsed": 0,
+            "campaignRerollsUsed": 0,
+            "offered": [],
+            "burned": []
+          },
+          "pending": null,
+          "current": null,
+          "advance": null,
+          "ending": null,
+          "epilogue": null,
+          "opening": null,
+          "summary": {
+            "text": "",
+            "throughTurn": 0
+          },
+          "table": {
+            "voice": null,
+            "art": null,
+            "useArtPacks": true,
+            "matchGmOutfitToGenre": true,
+            "gmOutfitChoice": null,
+            "autoArt": {
+              "backgrounds": false,
+              "sprites": false,
+              "limit": 4
+            },
+            "customPrompt": "",
+            "writeForPlayer": false,
+            "personaMode": "off",
+            "prose": {
+              "directorStyle": "standard",
+              "styleBudget": "auto",
+              "groundedRules": "auto",
+              "groundedInline": false,
+              "groundedInlineText": "",
+              "banDefaultNames": true,
+              "banExtendedNames": true,
+              "extraBannedNames": [],
+              "allowNames": [],
+              "extraBannedPhrases": [],
+              "polishMode": "auto"
+            },
+            "tropeGuard": {
+              "enabled": false,
+              "tropes": [],
+              "mode": "prevent-and-check",
+              "autoRewrite": false,
+              "showCard": true
+            },
+            "story": {
+              "nsfwMode": false,
+              "goonerMode": false,
+              "focus": "none",
+              "switches": {
+                "friction": false,
+                "warningSigns": false,
+                "callbacks": false
+              },
+              "tones": [],
+              "toneInstructions": {},
+              "note": "",
+              "targetWords": null,
+              "minExchanges": 0,
+              "styledObjects": true,
+              "dialogueReplies": "written"
+            }
+          },
+          "promptCache": {},
+          "meta": {
+            "usage": {}
+          },
+          "counters": {
+            "criticalFailures": 0,
+            "criticalSuccesses": 0,
+            "rerollsUsed": 0,
+            "secondWindsUsed": 0,
+            "fallbackTurns": 0
+          },
+          "turns": [],
+          "turnSets": [],
+          "mode": "exploration",
+          "battle": null,
+          "battles": [],
+          "party": {
+            "active": [],
+            "reserve": [],
+            "members": {},
+            "fallen": [],
+            "parted": []
+          },
+          "powers": null
+        }
+      },
+      "prev": "6f22f37fa0e5f61d420dba4ac977655207a67b9b0f19e7505bdfeb11e132c8f3",
+      "hash": "7c3b71a86b33549fcf8f85487537149fd41eb776390ef6751ae97f6295d3b733"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 1,
+      "turn": 0,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "7c3b71a86b33549fcf8f85487537149fd41eb776390ef6751ae97f6295d3b733",
+      "hash": "573ef35985c87dafd1a55e7f7c3e2032be30f25494c3edc8338c8cde9c8c60a9"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 2,
+      "turn": 1,
+      "type": "choices.offered",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 1,
+        "set": 0,
+        "source": "template",
+        "finale": false,
+        "choices": [
+          {
+            "id": "t1s0c0",
+            "text": "Stop and study the quay before moving",
+            "skill": "notice",
+            "band": "easy",
+            "risk": "low",
+            "stakes": [
+              "time"
+            ],
+            "reward": [
+              "info"
+            ],
+            "kind": "act",
+            "target": 60,
+            "chance": 70,
+            "modifiers": [
+              {
+                "source": "band:easy",
+                "value": 15
+              },
+              {
+                "source": "tier:feral",
+                "value": -2
+              }
+            ],
+            "sealed": {
+              "criticalSuccess": [
+                {
+                  "type": "fact.reveal",
+                  "id": "f1"
+                },
+                {
+                  "type": "fact.reveal",
+                  "id": "f2"
+                },
+                {
+                  "type": "momentum"
+                },
+                {
+                  "type": "doom",
+                  "value": -1,
+                  "rule": "time-crit"
+                }
+              ],
+              "success": [
+                {
+                  "type": "fact.reveal",
+                  "id": "f1"
+                }
+              ],
+              "partial": [
+                {
+                  "type": "fact.reveal",
+                  "id": "f1"
+                },
+                {
+                  "type": "doom",
+                  "value": 1,
+                  "source": "time"
+                }
+              ],
+              "failure": [
+                {
+                  "type": "doom",
+                  "value": 1,
+                  "source": "time"
+                }
+              ],
+              "criticalFailure": [
+                {
+                  "type": "doom",
+                  "value": 2,
+                  "source": "time"
+                },
+                {
+                  "type": "doom",
+                  "value": 1,
+                  "source": "critical"
+                },
+                {
+                  "type": "calamity",
+                  "slot": "calamity:10",
+                  "stakes": [
+                    "time"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "t1s0c1",
+            "text": "Slip along the sea wall towards the lamp",
+            "skill": "stealth",
+            "band": "standard",
+            "risk": "medium",
+            "stakes": [
+              "harm"
+            ],
+            "reward": [
+              "progress"
+            ],
+            "kind": "act",
+            "target": 41,
+            "chance": 51,
+            "modifiers": [
+              {
+                "source": "tier:feral",
+                "value": -2
+              }
+            ],
+            "sealed": {
+              "criticalSuccess": [
+                {
+                  "type": "objective",
+                  "value": 2
+                },
+                {
+                  "type": "momentum"
+                }
+              ],
+              "success": [
+                {
+                  "type": "objective",
+                  "value": 1
+                }
+              ],
+              "partial": [
+                {
+                  "type": "objective",
+                  "value": 1
+                },
+                {
+                  "type": "health",
+                  "value": -3,
+                  "source": "physical"
+                }
+              ],
+              "failure": [
+                {
+                  "type": "health",
+                  "value": -6,
+                  "source": "physical"
+                }
+              ],
+              "criticalFailure": [
+                {
+                  "type": "health",
+                  "value": -13,
+                  "source": "physical"
+                },
+                {
+                  "type": "doom",
+                  "value": 1,
+                  "source": "critical"
+                },
+                {
+                  "type": "calamity",
+                  "slot": "calamity:10",
+                  "stakes": [
+                    "harm"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "t1s0c2",
+            "text": "Ask Ada what she saw last night",
+            "skill": "persuade",
+            "band": "standard",
+            "risk": "low",
+            "stakes": [
+              "relationship"
+            ],
+            "reward": [
+              "ally"
+            ],
+            "kind": "act",
+            "target": 10,
+            "chance": 20,
+            "modifiers": [
+              {
+                "source": "tier:feral",
+                "value": -2
+              }
+            ],
+            "sealed": {
+              "criticalSuccess": [
+                {
+                  "type": "npc.disposition",
+                  "npc": "ada",
+                  "value": 2
+                },
+                {
+                  "type": "momentum"
+                }
+              ],
+              "success": [
+                {
+                  "type": "npc.disposition",
+                  "npc": "ada",
+                  "value": 1
+                }
+              ],
+              "partial": [
+                {
+                  "type": "npc.disposition",
+                  "npc": "ada",
+                  "value": 1
+                },
+                {
+                  "type": "resolve",
+                  "value": -1,
+                  "source": "nerve"
+                }
+              ],
+              "failure": [
+                {
+                  "type": "npc.disposition",
+                  "npc": "ada",
+                  "value": -1
+                }
+              ],
+              "criticalFailure": [
+                {
+                  "type": "npc.disposition",
+                  "npc": "ada",
+                  "value": -2
+                },
+                {
+                  "type": "doom",
+                  "value": 1,
+                  "source": "critical"
+                },
+                {
+                  "type": "calamity",
+                  "slot": "calamity:10",
+                  "stakes": [
+                    "relationship"
+                  ]
+                }
+              ]
+            },
+            "npc": "ada"
+          }
+        ]
+      },
+      "prev": "573ef35985c87dafd1a55e7f7c3e2032be30f25494c3edc8338c8cde9c8c60a9",
+      "hash": "744ab3dc4fedb7d32dd7c84be219df336c202e2d0248216fb9a1c10d3d04588b"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 2,
+      "turn": 1,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "744ab3dc4fedb7d32dd7c84be219df336c202e2d0248216fb9a1c10d3d04588b",
+      "hash": "de56ae9e220016b4cdbc6d80b209b1d7c974335cfff13901ade5c4f91a66d598"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 3,
+      "turn": 1,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 1,
+        "set": 0,
+        "choiceId": "t1s0c1",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "de56ae9e220016b4cdbc6d80b209b1d7c974335cfff13901ade5c4f91a66d598",
+      "hash": "ae58748e1cec88fbffb90c40753a35d1936b403209afe0ceecf1e772dc0b7727"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 3,
+      "turn": 1,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 1,
+        "choiceId": "t1s0c1",
+        "slot": "check",
+        "roll": 96,
+        "target": 41,
+        "outcome": "FAILURE",
+        "skill": "stealth",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -55,
+          "dice": [
+            96
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "ae58748e1cec88fbffb90c40753a35d1936b403209afe0ceecf1e772dc0b7727",
+      "hash": "7c823962adb54deeee8c8091672346b018d58294269c897a9f81efb54ff1fa08"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 3,
+      "turn": 1,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "health",
+            "value": -6,
+            "source": "physical"
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "7c823962adb54deeee8c8091672346b018d58294269c897a9f81efb54ff1fa08",
+      "hash": "69db1500d0bf5dcb8e919822dddb044cd83bc39e5cec23517fa2e8ecbdcfd16d"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 3,
+      "turn": 1,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "69db1500d0bf5dcb8e919822dddb044cd83bc39e5cec23517fa2e8ecbdcfd16d",
+      "hash": "2b91de7a5228e32e9e8c88e85b4195b0a4f376cc00d748fa0ebd4011d2b7a609"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 4,
+      "turn": 1,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 1,
+        "narration": "Turn 1: Slip along the sea wall towards the lamp.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "2b91de7a5228e32e9e8c88e85b4195b0a4f376cc00d748fa0ebd4011d2b7a609",
+      "hash": "0e168088d07aae7a9865ed5619e0d96c1f89ae584bb84ca2ae6797e8a650ddfe"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 4,
+      "turn": 1,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "0e168088d07aae7a9865ed5619e0d96c1f89ae584bb84ca2ae6797e8a650ddfe",
+      "hash": "337d13c77ecafa1e97c3da2db96b290b22f35bd648291eff798daf957a39b48a"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 5,
+      "turn": 2,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 2,
+        "set": 0,
+        "choiceId": "t1s0c0",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "337d13c77ecafa1e97c3da2db96b290b22f35bd648291eff798daf957a39b48a",
+      "hash": "68a99c913739db4d851db52bc73e97b945671d615f82c588dfe8cee3722e4416"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 5,
+      "turn": 2,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 2,
+        "choiceId": "t1s0c0",
+        "slot": "check",
+        "roll": 41,
+        "target": 60,
+        "outcome": "SUCCESS",
+        "skill": "notice",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 47,
+          "modifiers": [
+            {
+              "source": "band:easy",
+              "value": 15
+            },
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 60,
+          "chance": 70,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 19,
+          "dice": [
+            41
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "68a99c913739db4d851db52bc73e97b945671d615f82c588dfe8cee3722e4416",
+      "hash": "acdaf65eaf371d3a36a51cb3718c478873d60cbfc0d1054e4e78dc01702ad3f9"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 5,
+      "turn": 2,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "fact.reveal",
+            "id": "f1"
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "acdaf65eaf371d3a36a51cb3718c478873d60cbfc0d1054e4e78dc01702ad3f9",
+      "hash": "ae28df19501ca51868e9b8e4bdfdbce7f2fc27edb2d61eb774e54cd9483888eb"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 5,
+      "turn": 2,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "ae28df19501ca51868e9b8e4bdfdbce7f2fc27edb2d61eb774e54cd9483888eb",
+      "hash": "f821087b405e16d829cdb57184107daa769f76cbf8d70f9c01046e20764bc4dc"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 6,
+      "turn": 2,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 2,
+        "narration": "Turn 2: Stop and study the quay before moving.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "f821087b405e16d829cdb57184107daa769f76cbf8d70f9c01046e20764bc4dc",
+      "hash": "e47938896c6468aed062aadc7c5caef9211c695beedfe5c048abd57a11a96479"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 6,
+      "turn": 2,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "e47938896c6468aed062aadc7c5caef9211c695beedfe5c048abd57a11a96479",
+      "hash": "d6831a6342d03672a486347a8943453dc04ad684db7db07f3dab3c006e7cc463"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 7,
+      "turn": 3,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 3,
+        "set": 0,
+        "choiceId": "t1s0c2",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "d6831a6342d03672a486347a8943453dc04ad684db7db07f3dab3c006e7cc463",
+      "hash": "8c0406822155fde76521000f88bd5e36a44c4c781015c66fab364565c7d90b0c"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 7,
+      "turn": 3,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 3,
+        "choiceId": "t1s0c2",
+        "slot": "check",
+        "roll": 100,
+        "target": 10,
+        "outcome": "CRITICAL FAILURE",
+        "skill": "persuade",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 12,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 10,
+          "chance": 20,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -90,
+          "dice": [
+            100
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "8c0406822155fde76521000f88bd5e36a44c4c781015c66fab364565c7d90b0c",
+      "hash": "6702515009f309479dfebdfe435d410f5d487facbafefa5e73a7dbe73c2f5246"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 7,
+      "turn": 3,
+      "type": "calamity.drawn",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "cardId": "cal-03",
+        "slot": "calamity:10",
+        "stake": "time",
+        "title": "The tide turns",
+        "mustDepict": "Water rises."
+      },
+      "prev": "6702515009f309479dfebdfe435d410f5d487facbafefa5e73a7dbe73c2f5246",
+      "hash": "ec1548f99ecd4f152084cbe4c5da4d54333b31e657249ad0a1b17d8de32c17f7"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 7,
+      "turn": 3,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "npc.disposition",
+            "npc": "ada",
+            "value": -2
+          },
+          {
+            "type": "doom",
+            "value": 1,
+            "source": "critical"
+          },
+          {
+            "type": "doom",
+            "value": 1
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "ec1548f99ecd4f152084cbe4c5da4d54333b31e657249ad0a1b17d8de32c17f7",
+      "hash": "a6972cb320b6647a063c6546ef1a5f5b31a943e678a68bf515b2e06b5e80c910"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 7,
+      "turn": 3,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 4
+      },
+      "prev": "a6972cb320b6647a063c6546ef1a5f5b31a943e678a68bf515b2e06b5e80c910",
+      "hash": "55f8569b8cfc5deee52bd0f86060731fefceec44a726531dd9d8e358438ba842"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 8,
+      "turn": 3,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 3,
+        "narration": "Turn 3: Ask Ada what she saw last night.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "55f8569b8cfc5deee52bd0f86060731fefceec44a726531dd9d8e358438ba842",
+      "hash": "1ec4c5855b970d45d4c54849a753403c8fd8602b91c6189c97f642e1f0beb51b"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 8,
+      "turn": 3,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "1ec4c5855b970d45d4c54849a753403c8fd8602b91c6189c97f642e1f0beb51b",
+      "hash": "3a0f0bef30818a735b8b16697c60e8178af89617a1b3c8484575c501bd512be9"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 9,
+      "turn": 4,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 4,
+        "set": 0,
+        "choiceId": "t1s0c1",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "3a0f0bef30818a735b8b16697c60e8178af89617a1b3c8484575c501bd512be9",
+      "hash": "8f0ec3ce674fe870598699c3189f6573e3db183f0d2e1396b22c31740b11ad19"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 9,
+      "turn": 4,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 4,
+        "choiceId": "t1s0c1",
+        "slot": "check",
+        "roll": 22,
+        "target": 41,
+        "outcome": "SUCCESS",
+        "skill": "stealth",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 19,
+          "dice": [
+            22
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "8f0ec3ce674fe870598699c3189f6573e3db183f0d2e1396b22c31740b11ad19",
+      "hash": "fc0ee72ad2ca6f750fa866f85bdd06b0d75da0445ae0446005fddf9d8f7436d7"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 9,
+      "turn": 4,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "objective",
+            "value": 1
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "fc0ee72ad2ca6f750fa866f85bdd06b0d75da0445ae0446005fddf9d8f7436d7",
+      "hash": "786cd74bdae8e1f9e66f1fb409d6814b3a54666b9be2cdf38a322d14c0190e4e"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 9,
+      "turn": 4,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "786cd74bdae8e1f9e66f1fb409d6814b3a54666b9be2cdf38a322d14c0190e4e",
+      "hash": "aa8f161b601f9d9730af57140667d469c648c63dcb1894a39fe6774a19280b75"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 10,
+      "turn": 4,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 4,
+        "narration": "Turn 4: Slip along the sea wall towards the lamp.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "aa8f161b601f9d9730af57140667d469c648c63dcb1894a39fe6774a19280b75",
+      "hash": "b3a87e55cb037d388e0903a089f88d0c8cdeb3806ed4405a243bd7cce3e0fc4c"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 10,
+      "turn": 4,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "b3a87e55cb037d388e0903a089f88d0c8cdeb3806ed4405a243bd7cce3e0fc4c",
+      "hash": "95cf87e8dae9132e6e3a38ca8000399141e20ff58317a22ee27546773f60e4ed"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 11,
+      "turn": 5,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 5,
+        "set": 0,
+        "choiceId": "t1s0c1",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "95cf87e8dae9132e6e3a38ca8000399141e20ff58317a22ee27546773f60e4ed",
+      "hash": "e12b28ac04c7d19dc5ef94b534e3b68d56b7b1df00e56f3b4fbb5edd5f859f68"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 11,
+      "turn": 5,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 5,
+        "choiceId": "t1s0c1",
+        "slot": "check",
+        "roll": 48,
+        "target": 41,
+        "outcome": "PARTIAL SUCCESS",
+        "skill": "stealth",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -7,
+          "dice": [
+            48
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "e12b28ac04c7d19dc5ef94b534e3b68d56b7b1df00e56f3b4fbb5edd5f859f68",
+      "hash": "b27109b4ca23bbe50bfad2334d9d816b866b1fb7ca0a46d54e2b23607eff0ca6"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 11,
+      "turn": 5,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "objective",
+            "value": 1
+          },
+          {
+            "type": "health",
+            "value": -3,
+            "source": "physical"
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "b27109b4ca23bbe50bfad2334d9d816b866b1fb7ca0a46d54e2b23607eff0ca6",
+      "hash": "58e6229c4adbc3671e59b9acec2ded6a39f553bb7caf3ab05891611ec333d894"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 11,
+      "turn": 5,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "58e6229c4adbc3671e59b9acec2ded6a39f553bb7caf3ab05891611ec333d894",
+      "hash": "6649a469089f04c0226fa9f344669d4102244b1279c916721774b37cb95d6c23"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 12,
+      "turn": 5,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 5,
+        "narration": "Turn 5: Slip along the sea wall towards the lamp.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "6649a469089f04c0226fa9f344669d4102244b1279c916721774b37cb95d6c23",
+      "hash": "77fc946ed9e9eda5f0567c4e602af9c0517571b02086b015f5e66b0281ae77c8"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 12,
+      "turn": 5,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "77fc946ed9e9eda5f0567c4e602af9c0517571b02086b015f5e66b0281ae77c8",
+      "hash": "9906140bd69eddc7612540b3e8d70a603215e0d6296ccb73feabcf86a2c16b94"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 13,
+      "turn": 6,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 6,
+        "set": 0,
+        "choiceId": "t1s0c0",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "9906140bd69eddc7612540b3e8d70a603215e0d6296ccb73feabcf86a2c16b94",
+      "hash": "4c9d7412dde83e6fe8937ef57d60db64bf2bd5065af91b2677d659b8a613c163"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 13,
+      "turn": 6,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 6,
+        "choiceId": "t1s0c0",
+        "slot": "check",
+        "roll": 1,
+        "target": 60,
+        "outcome": "CRITICAL SUCCESS",
+        "skill": "notice",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 47,
+          "modifiers": [
+            {
+              "source": "band:easy",
+              "value": 15
+            },
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 60,
+          "chance": 70,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 59,
+          "dice": [
+            1
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "4c9d7412dde83e6fe8937ef57d60db64bf2bd5065af91b2677d659b8a613c163",
+      "hash": "fcdf6127cfead1cd733244edcf63d4c720d6960640145896361d6531c3cc5cd3"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 13,
+      "turn": 6,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "fact.reveal",
+            "id": "f2"
+          },
+          {
+            "type": "momentum"
+          },
+          {
+            "type": "doom",
+            "value": -1,
+            "rule": "time-crit"
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "fcdf6127cfead1cd733244edcf63d4c720d6960640145896361d6531c3cc5cd3",
+      "hash": "f0aea9770dfa642a2ab95a4456d23072d80d45ba1fb07a91e60d3c1f68db17f0"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 13,
+      "turn": 6,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "f0aea9770dfa642a2ab95a4456d23072d80d45ba1fb07a91e60d3c1f68db17f0",
+      "hash": "b99746acbfd4a3ecc0ef8e3b36bab1ace0a20a2919cae0d288205349ddebb394"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 14,
+      "turn": 6,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 6,
+        "narration": "Turn 6: Stop and study the quay before moving.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "b99746acbfd4a3ecc0ef8e3b36bab1ace0a20a2919cae0d288205349ddebb394",
+      "hash": "63129d3a194b5bc45a4a3c2488f55863b62dd391c1227e0aa628db2f462cac64"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 14,
+      "turn": 6,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "63129d3a194b5bc45a4a3c2488f55863b62dd391c1227e0aa628db2f462cac64",
+      "hash": "322ff8adc584039881b3a53c93c8788a79224e26d304548086ac59cd8e392e17"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 15,
+      "turn": 7,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 7,
+        "set": 0,
+        "choiceId": "t1s0c2",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "322ff8adc584039881b3a53c93c8788a79224e26d304548086ac59cd8e392e17",
+      "hash": "2a66203f64ca8db5a6fd3bcb2d7f31eabfc7628d471b18a1614d172e7b3ac26c"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 15,
+      "turn": 7,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 7,
+        "choiceId": "t1s0c2",
+        "slot": "check",
+        "roll": 35,
+        "target": 10,
+        "outcome": "FAILURE",
+        "skill": "persuade",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 12,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 10,
+          "chance": 20,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -25,
+          "dice": [
+            35
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "2a66203f64ca8db5a6fd3bcb2d7f31eabfc7628d471b18a1614d172e7b3ac26c",
+      "hash": "a40070a331a46ad6dd3025f200f4e0e439056f5865c3b8c289df4f60302732a1"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 15,
+      "turn": 7,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "npc.disposition",
+            "npc": "ada",
+            "value": -1
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "a40070a331a46ad6dd3025f200f4e0e439056f5865c3b8c289df4f60302732a1",
+      "hash": "93f2d2b5a34ea70c47151bed1852b63ea47770cdda202e13327a2f6b8d6584ea"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 15,
+      "turn": 7,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "93f2d2b5a34ea70c47151bed1852b63ea47770cdda202e13327a2f6b8d6584ea",
+      "hash": "07e943ac0a43595ebc04f2c25d0140e8af7b3319b72cc4f39381fefd234bbaa4"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 16,
+      "turn": 7,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 7,
+        "narration": "Turn 7: Ask Ada what she saw last night.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "07e943ac0a43595ebc04f2c25d0140e8af7b3319b72cc4f39381fefd234bbaa4",
+      "hash": "7e893b952be6ecf812d1996ef5ac0a7a23ca5f3c195c015abcf2c824f9e269a2"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 16,
+      "turn": 7,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "7e893b952be6ecf812d1996ef5ac0a7a23ca5f3c195c015abcf2c824f9e269a2",
+      "hash": "0c1b9154bd597fd5d52f97fbc2e35ee8c42b712b5ff39beae5d899e792964422"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 17,
+      "turn": 8,
+      "type": "choice.locked",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 8,
+        "set": 0,
+        "choiceId": "t1s0c1",
+        "spokenDialogue": null,
+        "speechGuard": null
+      },
+      "prev": "0c1b9154bd597fd5d52f97fbc2e35ee8c42b712b5ff39beae5d899e792964422",
+      "hash": "08aac9fe955c7630780be1cf7181a164811f9f221413a7a8e81aa039e213ff26"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 17,
+      "turn": 8,
+      "type": "roll.resolved",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 8,
+        "choiceId": "t1s0c1",
+        "slot": "check",
+        "roll": 39,
+        "target": 41,
+        "outcome": "PARTIAL SUCCESS",
+        "skill": "stealth",
+        "fallback": false,
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 2,
+          "dice": [
+            39
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      "prev": "08aac9fe955c7630780be1cf7181a164811f9f221413a7a8e81aa039e213ff26",
+      "hash": "0bc708254a2400195f4884e7e7ddc194daba74e271e7889f72c285f2df33378b"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 17,
+      "turn": 8,
+      "type": "effects.applied",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "effects": [
+          {
+            "type": "objective",
+            "value": 1
+          },
+          {
+            "type": "health",
+            "value": -3,
+            "source": "physical"
+          }
+        ],
+        "stage": "outcome"
+      },
+      "prev": "0bc708254a2400195f4884e7e7ddc194daba74e271e7889f72c285f2df33378b",
+      "hash": "1d3b1cc37a3b6b49e1720bf281de1772d083aa8f823047e2a22074a5e88dcd9b"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 17,
+      "turn": 8,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 3
+      },
+      "prev": "1d3b1cc37a3b6b49e1720bf281de1772d083aa8f823047e2a22074a5e88dcd9b",
+      "hash": "52e1c788e324588bc13139759e0af13a8045604eb23a77b9e46b51f22c44d406"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 18,
+      "turn": 8,
+      "type": "turn.narrated",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "turn": 8,
+        "narration": "Turn 8: Slip along the sea wall towards the lamp.",
+        "source": "template",
+        "journal": []
+      },
+      "prev": "52e1c788e324588bc13139759e0af13a8045604eb23a77b9e46b51f22c44d406",
+      "hash": "70ff1c975a92def607b8e8b77174be34cb1b7c24abd17e10f5abb30fd976c17f"
+    },
+    {
+      "schema": "bk.event/1",
+      "seq": 18,
+      "turn": 8,
+      "type": "batch.end",
+      "at": "2026-12-09T10:00:00.000Z",
+      "data": {
+        "count": 1
+      },
+      "prev": "70ff1c975a92def607b8e8b77174be34cb1b7c24abd17e10f5abb30fd976c17f",
+      "hash": "1fc6ecde486bcb6e834ce4a90d0f348017205cd3f10079a6b505547d783d1270"
+    }
+  ],
+  "state": {
+    "schema": "bk.state/1",
+    "seq": 18,
+    "headHash": "1fc6ecde486bcb6e834ce4a90d0f348017205cd3f10079a6b505547d783d1270",
+    "eventCount": 53,
+    "status": "active",
+    "tierId": "feral",
+    "lengthId": "standard",
+    "turn": 9,
+    "act": 1,
+    "phase": "awaiting-choice",
+    "sheet": {
+      "name": "Pip",
+      "look": "",
+      "archetype": "scout",
+      "attributes": {
+        "strength": 4,
+        "perception": 8,
+        "endurance": 5,
+        "presence": 3,
+        "intelligence": 4,
+        "agility": 7,
+        "luck": 4
+      },
+      "skills": {
+        "melee": 0,
+        "ranged": 20,
+        "defence": 0,
+        "athletics": 0,
+        "stealth": 15,
+        "survival": 10,
+        "tinker": 0,
+        "lore": 0,
+        "notice": 15,
+        "persuade": 0,
+        "deceive": 0,
+        "intimidate": 0
+      },
+      "health": {
+        "now": 28,
+        "max": 40
+      },
+      "resolve": {
+        "now": 13,
+        "max": 13
+      },
+      "supplies": 5,
+      "statuses": [
+        {
+          "id": "inspired",
+          "since": 6
+        }
+      ],
+      "scars": [],
+      "inventory": [],
+      "secondWinds": 0
+    },
+    "clocks": {
+      "doom": {
+        "now": 2,
+        "max": 8
+      },
+      "objective": {
+        "now": 3,
+        "max": 5
+      },
+      "extra": {
+        "actTurns": 8,
+        "calamitiesUsed": [
+          "cal-03"
+        ],
+        "skillsUsed": {
+          "stealth": 4,
+          "notice": 2,
+          "persuade": 2
+        },
+        "timeCritAct": 1,
+        "calloutHeat": 0,
+        "calloutCleanTurns": 0,
+        "calloutPenalty": 0
+      }
+    },
+    "scene": {
+      "title": "The Quay",
+      "location": "quay",
+      "npcsPresent": [
+        "ada"
+      ],
+      "npcExpressions": {},
+      "artCue": null
+    },
+    "npcs": {
+      "ada": {
+        "alive": true,
+        "disposition": -2,
+        "health": null
+      }
+    },
+    "flags": {},
+    "revealedFacts": [
+      "f1",
+      "f2"
+    ],
+    "journal": [],
+    "choices": {
+      "set": 0,
+      "source": "template",
+      "finale": false,
+      "turnRerollsUsed": 0,
+      "campaignRerollsUsed": 0,
+      "offered": [
+        {
+          "id": "t1s0c0",
+          "text": "Stop and study the quay before moving",
+          "skill": "notice",
+          "band": "easy",
+          "risk": "low",
+          "stakes": [
+            "time"
+          ],
+          "reward": [
+            "info"
+          ],
+          "kind": "act",
+          "target": 60,
+          "chance": 70,
+          "modifiers": [
+            {
+              "source": "band:easy",
+              "value": 15
+            },
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "sealed": {
+            "criticalSuccess": [
+              {
+                "type": "fact.reveal",
+                "id": "f1"
+              },
+              {
+                "type": "fact.reveal",
+                "id": "f2"
+              },
+              {
+                "type": "momentum"
+              },
+              {
+                "type": "doom",
+                "value": -1,
+                "rule": "time-crit"
+              }
+            ],
+            "success": [
+              {
+                "type": "fact.reveal",
+                "id": "f1"
+              }
+            ],
+            "partial": [
+              {
+                "type": "fact.reveal",
+                "id": "f1"
+              },
+              {
+                "type": "doom",
+                "value": 1,
+                "source": "time"
+              }
+            ],
+            "failure": [
+              {
+                "type": "doom",
+                "value": 1,
+                "source": "time"
+              }
+            ],
+            "criticalFailure": [
+              {
+                "type": "doom",
+                "value": 2,
+                "source": "time"
+              },
+              {
+                "type": "doom",
+                "value": 1,
+                "source": "critical"
+              },
+              {
+                "type": "calamity",
+                "slot": "calamity:10",
+                "stakes": [
+                  "time"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "t1s0c1",
+          "text": "Slip along the sea wall towards the lamp",
+          "skill": "stealth",
+          "band": "standard",
+          "risk": "medium",
+          "stakes": [
+            "harm"
+          ],
+          "reward": [
+            "progress"
+          ],
+          "kind": "act",
+          "target": 41,
+          "chance": 51,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "sealed": {
+            "criticalSuccess": [
+              {
+                "type": "objective",
+                "value": 2
+              },
+              {
+                "type": "momentum"
+              }
+            ],
+            "success": [
+              {
+                "type": "objective",
+                "value": 1
+              }
+            ],
+            "partial": [
+              {
+                "type": "objective",
+                "value": 1
+              },
+              {
+                "type": "health",
+                "value": -3,
+                "source": "physical"
+              }
+            ],
+            "failure": [
+              {
+                "type": "health",
+                "value": -6,
+                "source": "physical"
+              }
+            ],
+            "criticalFailure": [
+              {
+                "type": "health",
+                "value": -13,
+                "source": "physical"
+              },
+              {
+                "type": "doom",
+                "value": 1,
+                "source": "critical"
+              },
+              {
+                "type": "calamity",
+                "slot": "calamity:10",
+                "stakes": [
+                  "harm"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "t1s0c2",
+          "text": "Ask Ada what she saw last night",
+          "skill": "persuade",
+          "band": "standard",
+          "risk": "low",
+          "stakes": [
+            "relationship"
+          ],
+          "reward": [
+            "ally"
+          ],
+          "kind": "act",
+          "target": 10,
+          "chance": 20,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "sealed": {
+            "criticalSuccess": [
+              {
+                "type": "npc.disposition",
+                "npc": "ada",
+                "value": 2
+              },
+              {
+                "type": "momentum"
+              }
+            ],
+            "success": [
+              {
+                "type": "npc.disposition",
+                "npc": "ada",
+                "value": 1
+              }
+            ],
+            "partial": [
+              {
+                "type": "npc.disposition",
+                "npc": "ada",
+                "value": 1
+              },
+              {
+                "type": "resolve",
+                "value": -1,
+                "source": "nerve"
+              }
+            ],
+            "failure": [
+              {
+                "type": "npc.disposition",
+                "npc": "ada",
+                "value": -1
+              }
+            ],
+            "criticalFailure": [
+              {
+                "type": "npc.disposition",
+                "npc": "ada",
+                "value": -2
+              },
+              {
+                "type": "doom",
+                "value": 1,
+                "source": "critical"
+              },
+              {
+                "type": "calamity",
+                "slot": "calamity:10",
+                "stakes": [
+                  "relationship"
+                ]
+              }
+            ]
+          },
+          "npc": "ada"
+        }
+      ],
+      "burned": []
+    },
+    "pending": null,
+    "current": null,
+    "advance": null,
+    "ending": null,
+    "epilogue": null,
+    "opening": null,
+    "summary": {
+      "text": "",
+      "throughTurn": 0
+    },
+    "table": {
+      "voice": null,
+      "art": null,
+      "useArtPacks": true,
+      "matchGmOutfitToGenre": true,
+      "gmOutfitChoice": null,
+      "autoArt": {
+        "backgrounds": false,
+        "sprites": false,
+        "limit": 4
+      },
+      "customPrompt": "",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "prose": {
+        "directorStyle": "standard",
+        "styleBudget": "auto",
+        "groundedRules": "auto",
+        "groundedInline": false,
+        "groundedInlineText": "",
+        "banDefaultNames": true,
+        "banExtendedNames": true,
+        "extraBannedNames": [],
+        "allowNames": [],
+        "extraBannedPhrases": [],
+        "polishMode": "auto"
+      },
+      "tropeGuard": {
+        "enabled": false,
+        "tropes": [],
+        "mode": "prevent-and-check",
+        "autoRewrite": false,
+        "showCard": true
+      },
+      "story": {
+        "nsfwMode": false,
+        "goonerMode": false,
+        "focus": "none",
+        "switches": {
+          "friction": false,
+          "warningSigns": false,
+          "callbacks": false
+        },
+        "tones": [],
+        "toneInstructions": {},
+        "note": "",
+        "targetWords": null,
+        "minExchanges": 0,
+        "styledObjects": true,
+        "dialogueReplies": "written"
+      }
+    },
+    "promptCache": {},
+    "meta": {
+      "usage": {}
+    },
+    "counters": {
+      "criticalFailures": 1,
+      "criticalSuccesses": 1,
+      "rerollsUsed": 0,
+      "secondWindsUsed": 0,
+      "fallbackTurns": 0,
+      "calloutsTotal": 0
+    },
+    "turns": [
+      {
+        "n": 1,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [
+          {
+            "set": 0,
+            "source": "template",
+            "burned": false,
+            "choices": [
+              {
+                "id": "t1s0c0",
+                "text": "Stop and study the quay before moving",
+                "skill": "notice",
+                "band": "easy",
+                "risk": "low",
+                "kind": "act",
+                "target": 60
+              },
+              {
+                "id": "t1s0c1",
+                "text": "Slip along the sea wall towards the lamp",
+                "skill": "stealth",
+                "band": "standard",
+                "risk": "medium",
+                "kind": "act",
+                "target": 41
+              },
+              {
+                "id": "t1s0c2",
+                "text": "Ask Ada what she saw last night",
+                "skill": "persuade",
+                "band": "standard",
+                "risk": "low",
+                "kind": "act",
+                "target": 10
+              }
+            ]
+          }
+        ],
+        "chosen": "t1s0c1",
+        "spoken": null,
+        "roll": 96,
+        "target": 41,
+        "outcome": "FAILURE",
+        "effects": [
+          {
+            "type": "health",
+            "value": -6,
+            "source": "physical"
+          }
+        ],
+        "narration": "Turn 1: Slip along the sea wall towards the lamp.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -55,
+          "dice": [
+            96
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 2,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c0",
+        "spoken": null,
+        "roll": 41,
+        "target": 60,
+        "outcome": "SUCCESS",
+        "effects": [
+          {
+            "type": "fact.reveal",
+            "id": "f1"
+          }
+        ],
+        "narration": "Turn 2: Stop and study the quay before moving.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 47,
+          "modifiers": [
+            {
+              "source": "band:easy",
+              "value": 15
+            },
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 60,
+          "chance": 70,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 19,
+          "dice": [
+            41
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 3,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c2",
+        "spoken": null,
+        "roll": 100,
+        "target": 10,
+        "outcome": "CRITICAL FAILURE",
+        "effects": [
+          {
+            "type": "npc.disposition",
+            "npc": "ada",
+            "value": -2
+          },
+          {
+            "type": "doom",
+            "value": 1,
+            "source": "critical"
+          },
+          {
+            "type": "doom",
+            "value": 1
+          }
+        ],
+        "narration": "Turn 3: Ask Ada what she saw last night.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 12,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 10,
+          "chance": 20,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -90,
+          "dice": [
+            100
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 4,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c1",
+        "spoken": null,
+        "roll": 22,
+        "target": 41,
+        "outcome": "SUCCESS",
+        "effects": [
+          {
+            "type": "objective",
+            "value": 1
+          }
+        ],
+        "narration": "Turn 4: Slip along the sea wall towards the lamp.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 19,
+          "dice": [
+            22
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 5,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c1",
+        "spoken": null,
+        "roll": 48,
+        "target": 41,
+        "outcome": "PARTIAL SUCCESS",
+        "effects": [
+          {
+            "type": "objective",
+            "value": 1
+          },
+          {
+            "type": "health",
+            "value": -3,
+            "source": "physical"
+          }
+        ],
+        "narration": "Turn 5: Slip along the sea wall towards the lamp.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -7,
+          "dice": [
+            48
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 6,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c0",
+        "spoken": null,
+        "roll": 1,
+        "target": 60,
+        "outcome": "CRITICAL SUCCESS",
+        "effects": [
+          {
+            "type": "fact.reveal",
+            "id": "f2"
+          },
+          {
+            "type": "momentum"
+          },
+          {
+            "type": "doom",
+            "value": -1,
+            "rule": "time-crit"
+          }
+        ],
+        "narration": "Turn 6: Stop and study the quay before moving.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 47,
+          "modifiers": [
+            {
+              "source": "band:easy",
+              "value": 15
+            },
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 60,
+          "chance": 70,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 59,
+          "dice": [
+            1
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 7,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c2",
+        "spoken": null,
+        "roll": 35,
+        "target": 10,
+        "outcome": "FAILURE",
+        "effects": [
+          {
+            "type": "npc.disposition",
+            "npc": "ada",
+            "value": -1
+          }
+        ],
+        "narration": "Turn 7: Ask Ada what she saw last night.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 12,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 10,
+          "chance": 20,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": -25,
+          "dice": [
+            35
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      },
+      {
+        "n": 8,
+        "act": 1,
+        "sceneTitle": "The Quay",
+        "location": "quay",
+        "choiceSets": [],
+        "chosen": "t1s0c1",
+        "spoken": null,
+        "roll": 39,
+        "target": 41,
+        "outcome": "PARTIAL SUCCESS",
+        "effects": [
+          {
+            "type": "objective",
+            "value": 1
+          },
+          {
+            "type": "health",
+            "value": -3,
+            "source": "physical"
+          }
+        ],
+        "narration": "Turn 8: Slip along the sea wall towards the lamp.",
+        "narrationSource": "template",
+        "writeForPlayer": false,
+        "personaMode": "off",
+        "check": {
+          "die": "d100",
+          "rating": 43,
+          "modifiers": [
+            {
+              "source": "tier:feral",
+              "value": -2
+            }
+          ],
+          "target": 41,
+          "chance": 51,
+          "clamped": false,
+          "critTo": 1,
+          "failFrom": 98,
+          "margin": 2,
+          "dice": [
+            39
+          ],
+          "kept": 0,
+          "edge": null
+        }
+      }
+    ],
+    "turnSets": [],
+    "mode": "exploration",
+    "battle": null,
+    "battles": [],
+    "party": {
+      "active": [],
+      "reserve": [],
+      "members": {},
+      "fallen": [],
+      "parted": []
+    },
+    "powers": null,
+    "avatar": null,
+    "visited": [
+      "quay"
+    ],
+    "met": [
+      "ada"
+    ],
+    "day": 1,
+    "parked": false,
+    "castPriority": null,
+    "castSeen": {},
+    "adventure": null
+  }
+}

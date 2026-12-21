@@ -53,9 +53,10 @@ function attributesFromArray(values) {
 
 /**
  * Checks a point-buy: attributes start at 3, 14 points to spend, none above 8;
- * 60 training points, none above 25 per skill.
+ * 60 training points, none above 25 per skill. A persona sheet's specialities
+ * spend some of the 60 (plan 8.2), so its checker passes what is left.
  */
-export function validatePointBuy(attributes, training) {
+export function validatePointBuy(attributes, training, trainingPoints = POINT_BUY_TRAINING_POINTS) {
     if (!attributes || typeof attributes !== 'object') throw new CharacterError('bad_character', 'Attributes are missing.');
     let spent = 0;
     for (const name of ATTRIBUTES) {
@@ -79,8 +80,8 @@ export function validatePointBuy(attributes, training) {
         }
         trainingSpent += value;
     }
-    if (trainingSpent !== POINT_BUY_TRAINING_POINTS) {
-        throw new CharacterError('bad_character', `Spend exactly ${POINT_BUY_TRAINING_POINTS} training points.`);
+    if (trainingSpent !== trainingPoints) {
+        throw new CharacterError('bad_character', `Spend exactly ${trainingPoints} training points.`);
     }
 }
 
@@ -88,8 +89,9 @@ export function validatePointBuy(attributes, training) {
  * Builds a fresh sheet. Never random: an archetype or a checked point-buy.
  * @param {{name: string, look?: string, archetype?: string, attributes?: object, training?: object}} input
  * @param {string} tierId
+ * @param {{trainingPoints?: number}} [options] what a checked persona sheet leaves after its specialities
  */
-export function buildCharacter(input, tierId) {
+export function buildCharacter(input, tierId, { trainingPoints = POINT_BUY_TRAINING_POINTS } = {}) {
     const tier = TIERS[tierId];
     if (!tier) throw new CharacterError('bad_character', 'Unknown difficulty.');
     const name = cleanText(input?.name, NAME_MAX_CHARS, 'name', { required: true });
@@ -104,7 +106,7 @@ export function buildCharacter(input, tierId) {
         attributes = attributesFromArray(preset.attributes);
         training = { ...preset.training };
     } else {
-        validatePointBuy(input?.attributes, input?.training);
+        validatePointBuy(input?.attributes, input?.training, trainingPoints);
         attributes = { ...input.attributes };
         training = { ...input.training };
     }

@@ -10,6 +10,7 @@ import { nextParticipation } from '../scene-cast.js';
 import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
 import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed, talkRolled } from './adventure-reducer.js';
 import { TRADE_HANDLERS } from './trade-reducer.js';
+import { SHEET_HANDLERS } from './sheet-reducer.js';
 import { packHeld, payActPurse } from '../rules/trade.js';
 import { isEventType } from './event-types.js';
 import { foldTurns, storyNames } from './story-so-far.js';
@@ -730,6 +731,7 @@ const HANDLERS = {
     }])),
     ...ADVENTURE_HANDLERS,
     ...TRADE_HANDLERS,
+    ...SHEET_HANDLERS,
 };
 
 /**

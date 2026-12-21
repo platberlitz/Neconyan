@@ -10,11 +10,12 @@ import { fileURLToPath } from 'node:url';
 
 import { canonicalJson, sha256Hex } from '../src/boxes-and-kitties/rules/canonical.js';
 import { MAX_REROLLS_PER_TURN, RULES_VERSION } from '../src/boxes-and-kitties/rules/constants.js';
-import { ADVENTURE_RULES_HASH, RULES_HASH, TRADE_RULES_HASH, adventureTerms, battleTerms, rulesTerms, tradeTerms } from '../src/boxes-and-kitties/rules/version.js';
+import { ADVENTURE_RULES_HASH, RULES_HASH, SHEET_RULES_HASH, TRADE_RULES_HASH, adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from '../src/boxes-and-kitties/rules/version.js';
 import * as v1 from '../src/boxes-and-kitties/rules/tables/v1.js';
 import * as adventure from '../src/boxes-and-kitties/rules/tables/adventure-v1.js';
 import * as battle from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import * as trade from '../src/boxes-and-kitties/rules/tables/trade-v1.js';
+import * as sheet from '../src/boxes-and-kitties/rules/tables/sheet-v1.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tablesDir = path.join(here, '..', 'src', 'boxes-and-kitties', 'rules', 'tables');
@@ -25,10 +26,12 @@ const PINNED_TABLE_FILES = {
     'battle-v1.js': '1cb6a902be48f2f1cadc23251d30f070bf52cdfe23a7bc8b8860a951c33dd733',
     'adventure-v1.js': '1be6bbb19fd165c147be8cf9bdf844c5ba668de67c9ce55dccff50aee3d5d87c',
     'trade-v1.js': 'e0c814160bdfd2f6558bb4b2cb523644f46ec07592d5de8517393f0fbb7c91d7',
+    'sheet-v1.js': '4f54b1bd15e3b81f66f74a65ae49c68fa6ed7cdad357b18de05cae2fdc7bd25e',
 };
 const PINNED_BATTLE_HASH = '11ef60de2efb336ce3316a6229cc0e747ce4dcf793c4d51aec181a99d88aafdf';
 const PINNED_ADVENTURE_HASH = 'a35b4a919969451d75525be4ae49fd32ace2b3785b4402099ae27ea797aedf91';
 const PINNED_TRADE_HASH = 'e96744c879603e381d37a3c753b4701c056068852e6927c40bb72c434388089e';
+const PINNED_SHEET_HASH = '23cba8ef48df831d83c50369c22d03774dddd14f7e6c7b6e27a60899dc79d478';
 
 function fileHash(file) {
     const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -85,6 +88,18 @@ describe('Boxes & Kitties rules golden tables', () => {
         for (const kind of Object.values(trade.SHOP_KINDS)) {
             for (const id of kind.stock) expect(trade.CATALOGUE[id]).toBeDefined();
         }
+    });
+
+    it('pins the persona sheet tables under their own version and hash, leaving every other hash as it was', () => {
+        expect(sheet.SHEET_RULES_VERSION).toBe('bk-sheet/1');
+        expect(SHEET_RULES_HASH).toBe(PINNED_SHEET_HASH);
+        expect(sha256Hex(canonicalJson(sheet.SHEET_TABLES))).toBe(PINNED_SHEET_HASH);
+        expect(sheetTerms()).toEqual({ version: 'bk-sheet/1', hash: PINNED_SHEET_HASH });
+        expect(Object.isFrozen(sheet.SHEET_TABLES)).toBe(true);
+        expect(RULES_HASH).toBe(PINNED_RULES_HASH);
+        expect(battleTerms().hash).toBe(PINNED_BATTLE_HASH);
+        expect(ADVENTURE_RULES_HASH).toBe(PINNED_ADVENTURE_HASH);
+        expect(TRADE_RULES_HASH).toBe(PINNED_TRADE_HASH);
     });
 
     it('pins every shipped table file byte for byte', () => {
