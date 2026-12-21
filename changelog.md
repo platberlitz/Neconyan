@@ -140,6 +140,7 @@
 - With **Termeownal UI** on, headings in **Manage extensions** and **Planning canvases** in **Notebooks** now use your chosen heading font and bold Vietnamese letters.
 - **Text to Speech** now shows one error notice when a character's chosen voice cannot be found, instead of stacking a second technical **Unable to attain voiceId** pop-up on top of it or repeating the notice for every part of the same message.
 - **Companions** now try once with a shorter reply when your provider says the requested reply would exceed its context window.
+- Added **Boxes & Kitties**, a new tabletop adventure mode where you play through interactive stories led by **Beau**, **Bella**, **Mecha-Kris** or your own character card.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -216,6 +217,7 @@
 - PR #1187 (2026-12-09) `feat(quick-image-gen): let the AI generate images with a function tool`
 - PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
 - PR #1189 (2026-12-10) `fix(mewmory): keep cited NPC details and close fulfilled promises`
+- PR #1190 (2026-12-21) `feat(boxes-and-kitties): add Boxes & Kitties tabletop adventure mode`
 - PR #1191 (2026-12-10) `test(story): fix the Story Mode checks failing in the nightly`
 - PR #1192 (2026-12-10) `fix(scratchpad): check reasoning effort against the selected model`
 - PR #1193 (2026-12-10) `fix(mewmory): count cued promises on reply badges`
