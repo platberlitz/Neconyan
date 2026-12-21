@@ -615,7 +615,9 @@ export function createTableSide({
             onSetTab('story');
             return;
         }
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+        if (event.target instanceof Element && event.target.closest('[contenteditable="true"]')) return;
         if (document.querySelector('dialog.bk-relog[open]')) return;
         const inWidget = event.target instanceof Element && Boolean(event.target.closest('[role="tablist"], [role="menu"], [role="radiogroup"], dialog[open]'));
         const flow = getFlow?.() || 'pages';

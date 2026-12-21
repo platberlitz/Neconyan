@@ -305,44 +305,38 @@ describe('components/pager', () => {
         pager.destroy();
     });
 
-    it('on tape keeps every page read so far open, picks an earlier one on focus and follows new lines', () => {
-        let tapeOn = true;
+    it('shows one active page at a time and never auto-advances when new lines arrive', () => {
         const changed = [];
         const lines = (count, choices = false) => [
             ...Array.from({ length: count }, (_, i) => ({ key: `l-${i}`, kind: 'beat', node: new FakeElement('p') })),
             ...(choices ? [{ key: 'choices', kind: 'choices', node: new FakeElement('div') }] : []),
         ];
-        const pager = createPager({ label: 'Tape', items: lines(4), tape: () => tapeOn, onChange: idx => changed.push(idx) });
+        const pager = createPager({ label: 'Casebook', items: lines(3), onChange: idx => changed.push(idx) });
         const slides = () => pager.track.childNodes;
-        const open = () => slides().map(slide => !slide.hidden && !slide.inert && slide.getAttribute('aria-hidden') === 'false');
-        expect(pager.element.dataset.bkTape).toBe('true');
-        expect(open()).toEqual([true, false, false, false]);
-
-        pager.next();
-        pager.next();
-        expect(open()).toEqual([true, true, true, false]);
-        expect(slides().map(slide => slide.dataset.bkActive)).toEqual(['false', 'false', 'true', 'false']);
-        expect(slides()[0].getAttribute('tabindex')).toBe('0');
-
-        const first = slides()[0];
-        for (const fn of pager.track.listeners.get('focusin')) fn({ target: { closest: () => first } });
-        expect(pager.index()).toBe(0);
-        expect(changed).toEqual([1, 2, 0]);
-        expect(open()).toEqual([true, true, true, false]);
-
-        pager.go(3);
-        pager.setPages(lines(6, true), { jumpTo: 3, silent: true, keep: true });
-        expect(pager.index()).toBe(5);
-        expect(open()).toEqual([true, true, true, true, true, true, false]);
-
-        pager.setPages(lines(3), { jumpTo: 0, silent: true });
+        const open = () => slides().map(slide => !slide.inert && slide.getAttribute('aria-hidden') === 'false');
+        expect(pager.element.dataset.bkTape).toBeUndefined();
         expect(open()).toEqual([true, false, false]);
 
-        tapeOn = false;
-        pager.setPages(lines(3), { jumpTo: 1, silent: true });
-        expect(pager.element.dataset.bkTape).toBe('false');
-        expect(open()).toEqual([false, true, false]);
+        // Arriving streamed lines or choices must not jump ahead or expose future pages.
+        pager.setPages(lines(5, true), { jumpTo: pager.index(), silent: true });
+        expect(pager.index()).toBe(0);
+        expect(open()).toEqual([true, false, false, false, false, false]);
+
+        // Deliberate manual stepping opens exactly one page at a time.
+        pager.next();
+        expect(pager.index()).toBe(1);
+        expect(open()).toEqual([false, true, false, false, false, false]);
         expect(slides().some(slide => slide.hidden || slide.hasAttribute('tabindex'))).toBe(false);
+
+        // Even while reading an earlier passage, finalisation with more beats stays on the active page.
+        pager.setPages(lines(6, true), { jumpTo: pager.index(), silent: true });
+        expect(pager.index()).toBe(1);
+        expect(open()).toEqual([false, true, false, false, false, false, false]);
+
+        pager.prev();
+        expect(pager.index()).toBe(0);
+        expect(open()).toEqual([true, false, false, false, false, false, false]);
+        expect(changed).toEqual([1, 0]);
         pager.destroy();
     });
 });

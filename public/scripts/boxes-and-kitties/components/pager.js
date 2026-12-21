@@ -26,11 +26,9 @@ export function createPager({
     onChange,
     className = '',
     bindKeys = false,
-    tape = () => false,
 } = {}) {
     let entries = Array.isArray(items) ? items : [];
     let active = 0;
-    let reach = 0;
     let slides = [];
     let dots = [];
     let rafId = 0;
@@ -95,26 +93,23 @@ export function createPager({
         const total = slides.length;
         const safe = total ? Math.max(0, Math.min(active, total - 1)) : 0;
         active = safe;
-        // Tape: one column of every page read so far, earlier ones still clickable.
-        const t = tape();
-        const open = i => (t ? i <= reach : i === active);
-        const lost = slides.some((slide, i) => !open(i) && slide.contains?.(document.activeElement));
-        if (element.dataset) element.dataset.bkTape = String(t);
+        const lost = slides.some((slide, i) => i !== active && slide.contains?.(document.activeElement));
 
         for (let i = 0; i < slides.length; i += 1) {
-            slides[i].dataset.bkActive = String(i === active);
-            slides[i].setAttribute('aria-hidden', String(!open(i)));
-            slides[i].inert = !open(i);
-            slides[i].hidden = t && i > reach;
-            if (t && open(i)) slides[i].setAttribute('tabindex', '0');
-            else slides[i].removeAttribute('tabindex');
+            const open = i === active;
+            slides[i].dataset.bkActive = String(open);
+            slides[i].setAttribute('aria-hidden', String(!open));
+            slides[i].inert = !open;
         }
-        if (lost) track.focus({ preventScroll: true });
         hydrateWindow(active);
 
         counter.textContent = total ? `${active + 1} / ${total}` : '0 / 0';
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
         prevBtn.disabled = active <= 0;
         nextBtn.disabled = total <= 1 || active >= total - 1;
+        if (lost || (prevBtn.disabled && activeEl === prevBtn) || (nextBtn.disabled && activeEl === nextBtn)) {
+            track.focus({ preventScroll: true });
+        }
         nav.hidden = total <= 1 && !extrasBox.childElementCount;
         if (element.dataset) element.dataset.bkPages = String(total);
 
@@ -133,13 +128,11 @@ export function createPager({
         const clamped = Math.max(0, Math.min(Number(target) || 0, total - 1));
         const changed = clamped !== active;
         active = clamped;
-        reach = Math.max(reach, clamped);
         syncUi(changed);
 
         const width = track.clientWidth;
         const behavior = instant || isReducedMotion() ? 'auto' : 'smooth';
-        if (tape()) reveal(behavior);
-        else if (width > 0) {
+        if (width > 0) {
             programmatic = true;
             if (settleTimer) clearTimeout(settleTimer);
             if (typeof track.scrollTo === 'function') {
@@ -156,16 +149,6 @@ export function createPager({
         return active;
     }
 
-    function reveal(behavior) {
-        const s = slides[active];
-        if (s) track.scrollTo({ top: Math.min(s.offsetTop, Math.max(track.scrollTop, s.offsetTop + s.offsetHeight - track.clientHeight)), behavior });
-    }
-
-    function pick(event) {
-        const i = slides.indexOf(event.target.closest?.('.bk-page'));
-        if (i >= 0 && i !== active && tape()) go(i);
-    }
-
     function next() {
         return go(active + 1);
     }
@@ -175,7 +158,7 @@ export function createPager({
     }
 
     function readScrollIndex() {
-        if (programmatic || !slides.length || tape()) return;
+        if (programmatic || !slides.length) return;
         const width = track.clientWidth;
         if (!width) return;
         const nextIndex = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / width)));
@@ -221,11 +204,7 @@ export function createPager({
         }
     }
 
-    function setPages(nextItems, { jumpTo = 0, instant = true, silent = false, keep = false } = {}) {
-        const t = tape();
-        const tail = list => list.length - 1 - (list.at(-1)?.kind === 'choices');
-        const follow = keep && active >= tail(entries);
-        const top = track.scrollTop;
+    function setPages(nextItems, { jumpTo = 0, instant = true, silent = false } = {}) {
         entries = Array.isArray(nextItems) ? nextItems : [];
         clear(track);
         clear(dotsBox);
@@ -263,18 +242,12 @@ export function createPager({
             dotsBox.hidden = true;
         }
 
-        let clamped = entries.length ? Math.max(0, Math.min(Number(jumpTo) || 0, entries.length - 1)) : 0;
-        // A reader at the latest line follows new lines as they stream in.
-        if (t && follow) clamped = Math.max(clamped, tail(entries));
+        const clamped = entries.length ? Math.max(0, Math.min(Number(jumpTo) || 0, entries.length - 1)) : 0;
         active = clamped;
-        reach = keep ? Math.max(reach, clamped) : clamped;
         syncUi(false);
 
         const width = track.clientWidth;
-        if (t) {
-            track.scrollTop = keep ? top : 0;
-            reveal('auto');
-        } else if (width > 0) {
+        if (width > 0) {
             if (typeof track.scrollTo === 'function') {
                 track.scrollTo({ left: clamped * width, behavior: instant ? 'auto' : 'smooth' });
             } else {
@@ -288,7 +261,6 @@ export function createPager({
     track.addEventListener('scrollend', onScrollEnd, { passive: true });
     for (const type of inputs) track.addEventListener(type, touch, { passive: true });
     if (bindKeys) track.addEventListener('keydown', onKeyDown);
-    track.addEventListener('focusin', pick);
 
     setPages(entries, { jumpTo: startIndex, instant: true, silent: true });
 
@@ -297,7 +269,6 @@ export function createPager({
         track.removeEventListener('scrollend', onScrollEnd);
         for (const type of inputs) track.removeEventListener(type, touch);
         if (bindKeys) track.removeEventListener('keydown', onKeyDown);
-        track.removeEventListener('focusin', pick);
         if (settleTimer) clearTimeout(settleTimer);
         if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     }
