@@ -16,11 +16,17 @@ function entryList(title, entries) {
     ]);
 }
 
-export function sheetRows(sheet) {
+export function sheetRows(sheet, levels) {
     const labels = sheet.skillLabels || {};
     const name = id => labels[id] || skillLabel(id);
     return h('div', { class: 'bk-sheet-skills bk-vt-section', dataset: { bkWidget: 'persona-sheet' } }, [
         sectionTitle(`Level ${Number(sheet.level) || 1}`),
+        // Levelling (plan 9.6): the marks towards the next level, and anything waiting.
+        levels ? h('p', { class: 'bk-quiet', dataset: { bkWidget: 'level' } }, [
+            levels.atCap ? 'The highest level for this campaign' : `${levels.marks} of ${levels.needed} marks to level ${levels.level + 1}`,
+            levels.heldPerkSlots > 0 && h('span', { class: 'bk-badge', text: 'Perk slot open' }),
+            levels.pendingPowerUpgrades > 0 && h('span', { class: 'bk-badge', text: 'Power upgrade waiting' }),
+        ]) : null,
         // Seven 'X/10' cells; the full name is the label.
         h('ul', { class: 'bk-vt-stats bk-vt-attrs', 'aria-label': 'Attributes' }, ATTRS.map(id => {
             const full = id[0].toUpperCase() + id.slice(1);

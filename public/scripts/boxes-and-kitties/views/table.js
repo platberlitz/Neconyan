@@ -1305,6 +1305,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     let renderedStateKey = '';
+    let seenLevel = view.state.levels?.latest?.key;
     // A special-moment picture fills the stage; its code loads only when one exists.
     function syncMoment() {
         if (moments || !view.moment) {
@@ -1358,6 +1359,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStory();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
+        // A level gained mid-act shows its card once the reply is told (plan 9.6); an act end shows it on the act break.
+        const up = view.state.levels?.latest;
+        if (up && up.key !== seenLevel && !isStoryWaiting()) {
+            seenLevel = up.key;
+            cue('level-up');
+            if (!up.atActEnd) import('../components/level-up-card.js').then(m => destroyed || m.showLevelUp(element, up, say), () => {});
+        }
     }
 
     function setLayout({ layout, device } = {}) {

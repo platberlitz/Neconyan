@@ -77,6 +77,10 @@ function progressText(progress, rest = false) {
     return total ? `${lead}: ${done} of ${total} parts done` : waiting;
 }
 
+// Levelling (plan 9.8): off or a pace. Simple Mode hides it and Begin takes the default.
+const LEVELLING = [{ id: 'off', label: 'Off', note: 'No levels' }, { id: 'slow', label: 'Slow', note: 'Fewer level-ups' }, { id: 'standard', label: 'Standard', note: 'The usual pace' }, { id: 'fast', label: 'Fast', note: 'More level-ups' }];
+const simple = () => Boolean(document.documentElement?.classList?.contains('neconyan-simple-mode'));
+
 const WEB_SEARCH_MODES = Object.freeze([
     { id: 'off', label: 'Off', note: 'No outbound web lookups' },
     { id: 'auto', label: 'Auto', note: 'Only when a scene calls for real-world detail' },
@@ -107,6 +111,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         name: '',
         accepted: false,
         gmInStory: false,
+        levels: 'standard',
         personaMode: personaModeOf(settings),
         useArtPacks: initialArtPacks,
         matchGmOutfitToGenre: initialMatchOutfit,
@@ -579,6 +584,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         }, webControl, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
     ]);
 
+    const levelField = h('div', { class: 'bk-field' }, [
+        choiceGroup('levelling', 'Levelling', LEVELLING, draft.levels, id => { draft.levels = id; }),
+        h('p', { class: 'bk-quiet', text: 'You grow from milestones: each act you finish, a hard fight won, a mystery solved. The rules decide; the story shows it.' }),
+    ]);
+
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
         sectionTitle('What the table shows'),
         h('p', { class: 'bk-quiet', text: 'Switch off any view you would rather not see. The rules stay the same.' }),
@@ -637,6 +647,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
+            ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels } }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
             useArtPacks: Boolean(draft.useArtPacks),
@@ -942,6 +953,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
                     loreDrawer,
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
+                    simple() ? null : extraDrawer('Levelling', 'levels', levelField),
                     extraDrawer('What the table shows', 'views', viewsField),
                     extraDrawer('Rules & narrator notes', 'prompt', promptField),
                     extraDrawer('Image generation instructions', 'art-instructions', artInstructionsField),

@@ -1,0 +1,131 @@
+/* global document, getComputedStyle, window */
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, beginCampaign, chooseBest, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle, tableState, takeAdvance, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { commitEvents, listLiveCampaignIds, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+
+// Level-ups in play (plan 9.6 and 9.8) at 393x852 with touch and at 1280x900, with no model
+// connected so every turn takes the template narration: Setup's Levelling choice, the card
+// after a mid-act level, the sheet's level and marks row, and the act break's level header.
+// The marks for the first level are seeded straight into the log (one 'mystery solved'
+// milestone, two marks at Fast pace); the level, its grants, the card and everything after
+// come from ordinary play.
+
+async function showTab(page, phone, id) {
+    if (!phone) return;
+    await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='${id}']`), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-tab', id);
+}
+
+function campaignRoot(app) {
+    return featureRoot(path.join(app.dataRoot, 'default-user'));
+}
+
+for (const device of ['phone', 'desktop']) {
+    const phone = device === 'phone';
+    test(`a level gained mid-act shows its card after the reply, then the sheet and the act break show the level on ${device}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { page } = await openAccount(app, { phone });
+        await openMode(page);
+        await beginCampaign(page, {
+            phone,
+            tier: 'housecat',
+            beforeBegin: async () => {
+                await goToSetupStep(page, 'rules', phone);
+                await openSetupExtra(page, 'levels', phone);
+                const group = page.locator(`${ROOT} [data-bk-group='levelling'].bk-options`);
+                await expect(group.locator('[aria-checked=\'true\']')).toHaveAttribute('data-bk-option', 'standard');
+                await page.locator(`${ROOT} [data-bk-setup-extra='levels']`).evaluate((node, block) => node.scrollIntoView({ block }), phone ? 'start' : 'center');
+                await settle(page);
+                expect(await layoutProblems(page)).toEqual([]);
+                await screenshot(page, info, `after-${device}-setup-levelling`);
+                await press(page, group.locator('[data-bk-option=\'fast\']'), phone);
+                await expect(group.locator('[data-bk-option=\'fast\']')).toHaveAttribute('aria-checked', 'true');
+            },
+        });
+        const title = await page.locator(`${ROOT} .bk-topbar-title`).textContent();
+        const root = campaignRoot(app);
+        const [id] = listLiveCampaignIds(root);
+        const begun = loadCampaign(root, id).state;
+        expect(begun.levels).toMatchObject({ pace: 'fast', level: 1, marks: 0 });
+
+        // Seed the marks for level 2, then come back to the campaign so the table holds the fresh state.
+        commitEvents(root, id, begun, [{ type: 'milestone.reached', turn: begun.turn, data: { kind: 'mystery-solved', marks: 2, ref: 'e2e-seed', turn: begun.turn } }]);
+        await press(page, page.locator(`${ROOT} .bk-table-view .bk-back`), phone);
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-hall .bk-card`, { hasText: title.trim() }).first(), phone);
+        await expect(page.locator(`${ROOT} .bk-topbar-title`)).toHaveText(title, { timeout: 30000 });
+        await waitForChoices(page);
+        await expect(page.locator(`${ROOT} .bk-levelup`)).toHaveCount(0);
+
+        // The next choice completes the level; the card waits for the told turn.
+        await chooseBest(page, phone);
+        const card = page.locator(`${ROOT} .bk-levelup`);
+        await expect(card).toBeVisible({ timeout: 30000 });
+        expect((await tableState(page)).phase).not.toBe('narrating');
+        await expect(card.locator('#bk-levelup-title')).toHaveText('Level 2');
+        await expect(card).toContainText('You solved a mystery');
+        await expect(card).toContainText(/\+\d+, now \d+/);
+        await expect(card.locator('button')).toBeFocused();
+        const box = await card.evaluate(node => {
+            const rect = node.getBoundingClientRect();
+            const button = node.querySelector('button').getBoundingClientRect();
+            return {
+                left: Math.round(rect.left), right: Math.round(rect.right), bottom: Math.round(rect.bottom), width: Math.round(rect.width),
+                centre: Math.round(rect.left + rect.width / 2), viewport: window.innerWidth, height: window.innerHeight,
+                button: Math.round(button.height), overflow: document.documentElement.scrollWidth > window.innerWidth,
+                motion: getComputedStyle(node).transitionDuration,
+            };
+        });
+        if (phone) {
+            expect(box.left).toBe(0);
+            expect(box.right).toBe(box.viewport);
+            expect(box.bottom).toBe(box.height);
+        } else {
+            expect(box.width).toBe(520);
+            expect(Math.abs(box.centre - box.viewport / 2)).toBeLessThanOrEqual(1);
+        }
+        expect(box.button).toBeGreaterThanOrEqual(44);
+        // The card appears without motion, so there is nothing for reduced motion to turn off.
+        expect(box.motion).toBe('0s');
+        expect(box.overflow).toBe(false);
+        await settle(page);
+        await screenshot(page, info, `after-${device}-level-up-card`);
+        await page.keyboard.press('Escape');
+        await expect(card).toHaveCount(0);
+
+        // The sheet shows the new level and the marks towards the next.
+        await showTab(page, phone, 'sheet');
+        const level = page.locator(`${ROOT} [data-bk-widget='persona-sheet'] [data-bk-widget='level']`);
+        await expect(level).toHaveText(/^\d of 2 marks to level 3/);
+        await expect(page.locator(`${ROOT} [data-bk-widget='persona-sheet'] .bk-section-title`).first()).toHaveText('Level 2');
+        await page.locator(`${ROOT} [data-bk-widget='persona-sheet']`).evaluate(node => node.scrollIntoView({ block: 'start' }));
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-sheet-level`);
+        await showTab(page, phone, 'story');
+
+        // Play on to the end of act 1: the act break carries the act-end level in its banner, on one screen.
+        for (let step = 0; step < 20; step++) {
+            const now = await waitForChoices(page);
+            // Another level on the way (a milestone in play) shows its own card first.
+            if (await card.count()) await press(page, card.locator('button'), phone);
+            if (now.offers) break;
+            await chooseBest(page, phone);
+        }
+        await goToChoicesPage(page, phone);
+        const header = page.locator(`${ROOT} .bk-act-break .bk-act-banner .bk-act-level`);
+        await expect(header).toHaveText(/^Level \d/);
+        await expect(card).toHaveCount(0);
+        const state = loadCampaign(root, id).state;
+        expect(await header.textContent()).toContain(`Level ${state.levels.level}`);
+        expect(state.levels.history.at(-1)).toMatchObject({ atActEnd: true, act: 1 });
+        await page.locator(`${ROOT} .bk-act-break`).evaluate(node => node.scrollIntoView({ block: 'start' }));
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-act-break-level`);
+        await takeAdvance(page, phone);
+    });
+}

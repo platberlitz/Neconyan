@@ -142,6 +142,9 @@ for (const device of ['phone', 'desktop']) {
         await expect(card.getByRole('button', { name: 'Looks good' })).toBeVisible();
         await expect(card.getByRole('button', { name: 'Redraft' })).toBeVisible();
         await expect(page.locator(`${ROOT} [data-bk-sheet-section]`)).toHaveCount(0);
+        // Simple Mode hides the Levelling choice too; Begin takes the default (plan 9.8).
+        await expect(page.locator(`${ROOT} [data-bk-setup-extra='levels']`)).toHaveCount(0);
+        await expect(page.locator(`${ROOT} [data-bk-setup-extra='views']`)).toHaveCount(1);
         await card.scrollIntoViewIfNeeded();
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-sheet-simple`);

@@ -37,6 +37,7 @@ export const SFX_CUES = Object.freeze([
     { id: 'battle-down', group: 'battle', label: 'Fighter down' },
     { id: 'stinger-victory', group: 'battle', label: 'Victory' },
     { id: 'stinger-defeat', group: 'battle', label: 'Defeat' },
+    { id: 'stinger-level-up', group: 'story', label: 'Level up', fallback: 'stinger-victory' },
 ].map(Object.freeze));
 
 export const SFX_CUE_MAP = Object.freeze(Object.fromEntries(SFX_CUES.map(cue => [cue.id, cue])));
@@ -79,6 +80,7 @@ const EVENT_CUES = Object.freeze({
     aside: 'aside-chime',
     callout: 'callout',
     'act-break': 'act-break',
+    'level-up': 'stinger-level-up',
     save: 'save-done',
     error: 'error-soft',
     'battle-start': 'battle-start',
@@ -194,7 +196,10 @@ export function viewEvents(prev, next) {
         const kind = battleKind(was, now);
         if (kind) out.push({ type: 'battle', data: { kind } });
     }
-    if (prev.state.phase !== 'awaiting-advance' && next.state.phase === 'awaiting-advance') out.push({ type: 'act-break', data: {} });
+    // An act end that gives a level plays the table's level-up stinger instead of its own cue.
+    const up = next.state.levels?.latest;
+    const levelled = up?.atActEnd && up.key !== prev.state.levels?.latest?.key;
+    if (!levelled && prev.state.phase !== 'awaiting-advance' && next.state.phase === 'awaiting-advance') out.push({ type: 'act-break', data: {} });
     if (prev.state.status !== 'ending' && next.state.status === 'ending') out.push({ type: 'ending', data: { class: next.state.ending?.class || '' } });
     return out;
 }
