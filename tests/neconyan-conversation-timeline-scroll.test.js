@@ -11,7 +11,8 @@ await jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentU
 
 let lowMemoryActive = false;
 let threadMessages = [];
-await jest.unstable_mockModule('../public/scripts/ui-motion.js', () => ({ revealUi: jest.fn() }));
+const prefersReducedUiMotion = jest.fn(() => false);
+await jest.unstable_mockModule('../public/scripts/ui-motion.js', () => ({ revealUi: jest.fn(), prefersReducedUiMotion }));
 await jest.unstable_mockModule('../public/scripts/low-memory-mode.js', () => ({
     isLowMemoryModeActive: () => lowMemoryActive,
     subscribeLowMemoryState: () => () => {},
@@ -83,7 +84,8 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/render-u
     hashConversationRenderFingerprint: value => value,
 }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/schedule.js', () => ({ getConversationReplyMaxTokens: () => 100 }));
-await jest.unstable_mockModule('../public/scripts/neconyan-conversation/settings-store.js', () => ({ getSettings: () => ({}) }));
+let replyDelay = 100;
+await jest.unstable_mockModule('../public/scripts/neconyan-conversation/settings-store.js', () => ({ getSettings: () => ({ reply_delay_multiplier: replyDelay }) }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/store-sync.js', () => ({
     assertConversationAccount: () => {},
     captureConversationStore: jest.fn(),
@@ -348,8 +350,11 @@ describe('Conversation timeline redraws keep the reader in place', () => {
         const elements = new Map([['sb_conversation_timeline', timeline]]);
         globalThis.document = { createElement: tag => new FakeDomNode(tag), getElementById: id => elements.get(id) };
         lowMemoryActive = false;
+        replyDelay = 100;
         threadMessages = Array.from({ length: 210 }, (_, index) => makeMessage(index));
         Object.assign(conversationState, {
+            conversationTimelineChannel: 'main',
+            conversationTimelineSearchQuery: '',
             lastRenderedThreadKey: '',
             lastRenderedMessageCount: 0,
             lastTimelineFingerprint: '',
@@ -380,6 +385,48 @@ describe('Conversation timeline redraws keep the reader in place', () => {
         renderConversationTimeline();
         flush();
     }
+
+    test('batched replies arrive once per line across redraws and follow the bottom', () => {
+        threadMessages.push(makeMessage(211), makeMessage(213), makeMessage(215));
+        renderConversationTimeline();
+        const first = rowById(timeline, 'm-211');
+        flush(200);
+        renderConversationTimeline();
+        expect(messageRows(timeline).at(-1).dataset.messageId).toBe('m-211');
+        flush(250);
+        expect(messageRows(timeline).at(-1).dataset.messageId).toBe('m-213');
+        flush();
+        expect(messageRows(timeline).at(-1).dataset.messageId).toBe('m-215');
+        expect(rowById(timeline, 'm-211')).toBe(first);
+        expect(gapOf(timeline)).toBe(0);
+    });
+
+    test('reduced motion shows every line immediately', () => {
+        prefersReducedUiMotion.mockReturnValueOnce(true);
+        threadMessages.push(makeMessage(211), makeMessage(213));
+        renderConversationTimeline();
+        expect(rowById(timeline, 'm-213')).toBeDefined();
+    });
+
+    test('setting Reply delay to zero releases pending lines on the next redraw', () => {
+        threadMessages.push(makeMessage(211), makeMessage(213));
+        renderConversationTimeline();
+        expect(rowById(timeline, 'm-213')).toBeUndefined();
+        replyDelay = 0;
+        renderConversationTimeline();
+        expect(rowById(timeline, 'm-213')).toBeDefined();
+    });
+
+    test('sending a message during a pause shows it immediately and cancels the timer', () => {
+        threadMessages.push(makeMessage(211), makeMessage(213));
+        renderConversationTimeline();
+        threadMessages.push(makeMessage(214));
+        renderConversationTimeline();
+        expect(rowById(timeline, 'm-214')).toBeDefined();
+        const sent = rowById(timeline, 'm-214');
+        flush(800);
+        expect(messageRows(timeline).at(-1)).toBe(sent);
+    });
 
     test('a message arriving past the window keeps the reader\'s row where it was', () => {
         timeline.scrollTop = rowById(timeline, 'm-150').offsetTop - 120;
