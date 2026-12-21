@@ -300,4 +300,7 @@ test('describeChecksFailure uses plain sentences across single, all-tried, skipp
     const tableSrc = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/views/table.js', import.meta.url), 'utf8');
     assert.match(tableSrc, /describeChecksFailure\(notice\)/);
     assert.doesNotMatch(tableSrc, /describeChecksFailure\(notice\)\}\./);
+    assert.match(storytellerSrc, /talk: 'so the prepared reply was used'/);
+    assert.match(storytellerSrc, /lead: 'so the stock lead was used'/);
+    assert.match(storytellerSrc, /STEP_FALLBACKS\[notice\.step\]\.replace\(\/\^so t\/, 'T'\)/);
 });

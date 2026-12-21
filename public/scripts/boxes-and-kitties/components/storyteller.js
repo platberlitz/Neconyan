@@ -105,8 +105,8 @@ export function describeChecksFailure(notice) {
 }
 
 const STEP_FALLBACKS = Object.freeze({
-    talk: 'The prepared reply was used.',
-    lead: 'The stock lead was used.',
+    talk: 'so the prepared reply was used',
+    lead: 'so the stock lead was used',
 });
 
 const SPECIALIST_ROLES = Object.freeze([
@@ -446,7 +446,7 @@ export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = fal
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
     const checksText = notice.reason === 'checks_failed'
-        ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands.' : (STEP_FALLBACKS[notice.step] || 'The house template told this part.')}`
+        ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands.' : (STEP_FALLBACKS[notice.step] ? `${STEP_FALLBACKS[notice.step].replace(/^so t/, 'T')}.` : 'The house template told this part.')}`
         : '';
     const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy
