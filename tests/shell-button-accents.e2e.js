@@ -316,6 +316,7 @@ for (const phone of [false, true]) {
             const secondary = page.locator('#accent-secondary-reference');
             const connect = page.locator('#api_button_openai');
             const generating = page.locator('#qig-generate-btn');
+            const addLora = page.locator('#qig-pixai-lora-add');
             await generating.evaluate(async button => {
                 const { resolveMainGenerationControlState } = await import('/scripts/extensions/quick-image-gen/lib/action-controls.js');
                 const state = resolveMainGenerationControlState({ active: true, paletteAvailable: true, manageBusyState: true });
@@ -343,6 +344,8 @@ for (const phone of [false, true]) {
                         const label = `${theme}/${profile || 'default'}/${shell}`;
                         await page.mouse.move(0, 0);
                         const normal = await check(primary, `${label}/primary`);
+                        const add = await check(addLora, `${label}/PixAI Add LoRA`);
+                        expect.soft([add.background, add.image, add.ink], `${label}/PixAI Add LoRA`).toEqual([normal.background, normal.image, normal.ink]);
                         await check(generating, `${label}/Quick Image Gen busy`);
                         const busyPair = await generating.evaluate(button => {
                             const style = getComputedStyle(button);

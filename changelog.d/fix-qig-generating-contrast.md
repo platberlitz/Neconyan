@@ -1,1 +1,1 @@
-Fixed the **Generating...** button in **Quick Image Gen** losing your accent colour and getting nearly impossible to read in some **Shell Styles**.
+In **Quick Image Gen**, **Generating...** keeps your accent colour and PixAI's **Add LoRA** has a plus icon and a coloured background so it's easier to spot.
