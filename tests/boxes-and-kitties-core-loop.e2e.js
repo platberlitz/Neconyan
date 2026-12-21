@@ -106,7 +106,9 @@ for (const device of ['phone', 'desktop']) {
         await expect(ending).toBeVisible({ timeout: 30000 });
         await expect(ending.locator('.bk-finished')).toHaveText('This story is finished. You can read it, and you can start a new one.');
         await expect(ending.locator('.bk-verification')).toHaveText('Verified');
-        await expect(ending.locator('.bk-ending-actions button')).toHaveText(['Open the Chronicle']);
+        // A sealed story offers Play again beside the Chronicle (c7dabcac1), each a full-size target.
+        await expect(ending.locator('.bk-ending-actions button')).toHaveText(['Open the Chronicle', 'Play again']);
+        expect(Math.min(...await ending.locator('.bk-ending-actions button').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-core-ending`);
 
