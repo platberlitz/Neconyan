@@ -304,7 +304,10 @@ const TABS = {
     ],
     opening: ({ state }) => [{
         id: 'opening', label: 'Opening direction', parts: ['opening'], sum: v => v.opening?.direction,
-        body: () => [field(state, ['a', 'opening', ['direction'], 'How the campaign opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the first hook, the mood.' }])],
+        body: () => [
+            field(state, ['a', 'opening', ['direction'], 'How the campaign opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the first hook, the mood.' }]),
+            field(state, ['a', 'opening', ['pinned', 'text'], 'Keep this opening (optional)', 8000, { rows: 6, hint: 'Left empty, every campaign gets a newly written first scene. Written here, every campaign starts on it word for word, as long as it names the main characters.' }]),
+        ],
     }],
     party: ctx => [
         {

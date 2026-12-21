@@ -99,7 +99,8 @@ for (const device of ['phone', 'desktop']) {
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-builder-progress`);
         hold.release();
-        await expect(primary).toHaveText('Check the campaign', { timeout: 90000 });
+        // Every part written: the bar plays the build (milestone M8).
+        await expect(primary).toHaveText('Play', { timeout: 90000 });
         await expect(page.locator(`${BUILDER} .bk-bld-bar-note`).first()).toHaveText(/^Wrote 1[45] parts\.$/);
         const written = await build(page, made.id);
         expect(Object.values(written.parts).filter(record => record.status === 'empty').map(record => record.status)).toEqual([]);

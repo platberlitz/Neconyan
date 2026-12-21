@@ -66,12 +66,15 @@ function choiceGroup(name, label, options, selected, onPick, control = null, not
     return h('div', { class: 'bk-field' }, [sectionTitle(label), noteNode, group]);
 }
 
-function progressText(progress) {
-    if (!progress || progress.stage === 'queued') return 'Writing the world for this scenario...';
-    if (progress.stage === 'done') return 'The world is ready. Setting the table...';
+// A build writes only what it is missing: 'Writing the rest of the world'.
+function progressText(progress, rest = false) {
+    const lead = rest ? 'Writing the rest of the world' : 'Writing the world';
+    const waiting = rest ? `${lead}...` : 'Writing the world for this scenario...';
+    if (!progress || progress.stage === 'queued') return waiting;
+    if (progress.stage === 'done') return rest ? 'Setting the table...' : 'The world is ready. Setting the table...';
     const total = Number(progress.total) || 0;
     const done = Math.min(total, Number(progress.completed) || 0);
-    return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
+    return total ? `${lead}: ${done} of ${total} parts done` : waiting;
 }
 
 const WEB_SEARCH_MODES = Object.freeze([
@@ -193,6 +196,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onPick: (picked, meta) => pickScenario(picked, meta),
         onEdit: scenario => void openEditor(scenario),
         onBuild: api ? target => openBuilder(target) : null,
+        onPlay: api ? id => playBuild(id) : null,
         srp: {
             slot: srpSlot,
             signal,
@@ -560,6 +564,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         : null;
     if (loreField) refreshLoreStatus();
 
+    const webControl = {};
     const webSearchNote = webStatus?.ready
         ? `Neconyan Web Search is ready (${webStatus.provider}). Persona details and private notes are never searched.`
         : 'Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.';
@@ -570,7 +575,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         choiceGroup('webSearch', 'Web Search (optional)', WEB_SEARCH_MODES, draft.webSearch, id => {
             draft.webSearch = id;
             refreshTerms();
-        }, null, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
+        }, webControl, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
     ]);
 
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
@@ -678,6 +683,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 progressCard.setActive(true);
                 progressCard.setLabel('Setting the table...');
                 await actions.begin({ scenarioId: draft.scenarioId, ...body });
+            } else if (card.source === 'build') {
+                // A complete build's world is ready: no model writes it.
+                progressCard.setActive(true);
+                progressCard.setLabel(card.build?.missing ? progressText(null, true) : 'Setting the table...');
+                await actions.beginSurprise(card.draftId, body, step => { progressCard.setLabel(progressText(step, true)); });
             } else if (card.source === 'surprise') {
                 progressCard.setActive(true);
                 progressCard.setLabel(progressText(null));
@@ -821,6 +831,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     api,
                     signal,
                     hasAuthoredCompanion: draft.gmInStory,
+                    initialSelection: draft.castSelection?.id ?? null,
                     onChange: next => {
                         draft.castSelection = next;
                         castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';
@@ -1020,7 +1031,12 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 editorHost.hidden = true;
                 editorHost.replaceChildren();
                 setupBody.hidden = false;
-                void gallery.showBuild(id);
+                if (!playing) void gallery.showBuild(id);
+            },
+            // The bar's 'Play': the builder closes once the setup is ready.
+            onPlay: id => {
+                playing = true;
+                return playBuild(id, () => view.bkBuilder.close()).finally(() => { playing = false; });
             },
         });
         editorHost.replaceChildren(view);
@@ -1028,6 +1044,33 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         editorHost.hidden = false;
         editorHost.scrollIntoView?.({ block: 'start' });
         view.querySelector('.bk-bld-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+
+    // 'Play' on a campaign build (plan 1.9): the build becomes the scenario and
+    // step 2 opens with its Party and Table choices, all still editable.
+    let playing = false;
+    async function playBuild(id, done = null) {
+        const [view, read] = await Promise.all([api.createDraft({ buildId: id }), api.call('GET', `/builds/${id}`)]);
+        done?.();
+        const made = view.draft;
+        const setup = read?.build?.setup || {};
+        const scenario = made.scenario || {};
+        draft.tier = setup.tier || scenario.recommendedTier || draft.tier;
+        draft.length = setup.length || scenario.length || draft.length;
+        if (setup.gm) picker.select(setup.gm);
+        inStory.checked = draft.gmInStory = setup.gmInStory === true;
+        castPicker?.setAuthoredCompanion(draft.gmInStory);
+        if (setup.persona?.id) personaPicker.select(setup.persona.id, setup.persona.noteIds);
+        const books = setup.lore?.books || [];
+        draft.loreBooks = availableBooks.map(book => book.name).filter(name => books.includes(name)).slice(0, maxLorebooks);
+        draft.lorePathfinder = lorePathfinderBox.checked = setup.lore?.pathfinder !== false;
+        for (const box of loreInputs) box.checked = draft.loreBooks.includes(box.dataset.bkLoreBook);
+        if (loreField) refreshLoreStatus();
+        webControl.select?.(setup.webSearch || 'off');
+        draft.castSelection = made.build?.cast || null;
+        castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
+        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {} });
+        wizardPager.go(1);
     }
 
     pickScenario(gallery.current());

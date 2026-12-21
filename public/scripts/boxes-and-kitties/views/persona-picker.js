@@ -445,5 +445,16 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         detail,
     ]);
 
-    return Object.freeze({ element, current });
+    return Object.freeze({
+        element,
+        current,
+        // A build's persona and its chosen Scenario Notes.
+        select(id, ids = []) {
+            if (!list.some(item => item.id === id)) return;
+            pick(id);
+            noteIds = (persona()?.notes || []).map(note => note.id).filter(note => ids.includes(note));
+            renderDetail();
+            onChange?.(current());
+        },
+    });
 }

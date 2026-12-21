@@ -32,8 +32,8 @@ function slug(text) {
 const simpleMode = () => Boolean(globalThis.document?.documentElement?.classList?.contains('neconyan-simple-mode'));
 
 // Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
-// onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new).
-export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, onBuild = null, useArtPacks = true, srp = {} }) {
+// onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new). onPlay plays a build.
+export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, onBuild = null, onPlay = null, useArtPacks = true, srp = {} }) {
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
     let artPacksEnabled = useArtPacks !== false;
@@ -312,6 +312,15 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const meta = entry.genre || entry.length ? genreText(entry) : '';
         const open = () => void buildWork(() => onBuild({ id: entry.id }), 'That campaign build could not be opened. Try again.');
         const actions = [
+            onPlay ? button('Play', {
+                variant: 'primary',
+                iconName: 'fa-dice-d20',
+                className: 'bk-scn-action',
+                'data-bk-build-play': entry.id,
+                disabled: !entry.playable,
+                title: entry.playable ? null : 'Write the premise first',
+                onclick: () => void buildWork(() => onPlay(entry.id), 'That campaign build could not be played. Try again.'),
+            }) : null,
             button('Edit', { iconName: 'fa-pen', className: 'bk-scn-action', 'data-bk-build-edit': entry.id, disabled: entry.readOnly, onclick: open }),
             button('Duplicate', { iconName: 'fa-clone', className: 'bk-scn-action', 'data-bk-build-copy': entry.id, disabled: entry.readOnly, onclick: () => duplicateBuild(entry) }),
             simpleMode() || entry.readOnly ? null : h('a', {
@@ -347,7 +356,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                         entry.sealed ? h('span', { class: 'bk-badge', text: 'Sealed' }) : null,
                     ]),
                     entry.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': 'true', text: entry.pitch }) : null,
-                    h('span', { class: 'bk-scn-note', dataset: { bkBuildProgress: entry.id }, text: entry.readOnly ? entry.notice || '' : entry.progress?.label || 'Brief only' }),
+                    h('span', { class: 'bk-scn-note', dataset: { bkBuildProgress: entry.id }, text: entry.readOnly ? entry.notice || '' : [entry.progress?.label || 'Brief only', entry.plays ? `Played ${entry.plays === 1 ? 'once' : `${entry.plays} times`}` : ''].filter(Boolean).join('. ') }),
                 ]),
             ]),
             actionRow(actions),

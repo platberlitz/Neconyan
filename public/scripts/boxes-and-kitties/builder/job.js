@@ -14,7 +14,7 @@ export const PART_NAMES = Object.freeze({
     bestiary: 'the creatures', puzzles: 'the leads', bible: 'the Bible', opening: 'the opening', keepsakes: 'the keepsakes',
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
-const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'] };
+const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
 const CLAUSES = { needs_premise: 'the premise has to be written first', waiting: 'a part it builds on was not written' };
 const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.' };
 const why = item => CLAUSES[item.reason] || reasonClause(item.reason, item.detail);
@@ -93,6 +93,8 @@ export function attachJobs(ctx, { root, bar }) {
 
     function mode() {
         if (job) return 'stop';
+        // Every part written: 'Play' needs no model ('Check the campaign' is in Fine-tuning).
+        if (!carry && ctx.onPlay && !emptyParts().length) return 'play';
         if (!connected(ctx.settings?.())) return 'connect';
         if (carry) return 'carry';
         if (ctx.askFirst && !state.interview()?.rounds?.length) return 'questions';
@@ -218,6 +220,7 @@ export function attachJobs(ctx, { root, bar }) {
         const [now, stopped] = [mode(), carry];
         if (now === 'stop') return ticket && ticketCall(ticket, 'stop').catch(error => shout(error, 'Stop did not reach the server. Try again.'));
         if (now === 'connect') return connect();
+        if (now === 'play') return play();
         if (now !== 'carry') return run(now);
         carry = null;
         return start(() => ticketCall(stopped, 'retry').then(answer => {
@@ -227,6 +230,15 @@ export function attachJobs(ctx, { root, bar }) {
             carry = stopped;
             throw error;
         }));
+    }
+
+    async function play() {
+        busy = true;
+        draw();
+        await state.flush();
+        if (!state.conflict) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => shout(error, 'This build could not be played. Try again.'));
+        busy = false;
+        draw();
     }
 
     function connect() {

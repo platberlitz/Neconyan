@@ -160,7 +160,8 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     async function draftId() {
         const { card } = current();
         if (!card) return '';
-        if (card.source === 'surprise' && card.draftId) return card.draftId;
+        // A surprise and a played build bring their own setup.
+        if (card.draftId) return card.draftId;
         const known = drafts.get(card.id);
         if (known) return known;
         const made = await api.createDraft({ scenarioId: card.id });
@@ -340,7 +341,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
 
     async function restore(mine) {
         const { card } = current();
-        const id = card?.source === 'surprise' ? card.draftId : drafts.get(card?.id);
+        const id = card?.draftId || drafts.get(card?.id);
         let known = id && await api.powers(id).catch(() => null);
         if (known?.status === 'compiling') known = await waitForSheet(id, mine).catch(() => null);
         if (mine !== token || !known?.draftId || known.status === 'none') return;

@@ -256,6 +256,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
     return Object.freeze({
         element,
         current,
+        select: id => all().some(gm => gm.id === id) && pick(id),
         setUseArtPacks(enabled) {
             const next = enabled !== false;
             if (next === artPacksEnabled) return;

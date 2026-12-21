@@ -420,6 +420,7 @@ describe('Campaign builds in Mine', () => {
             onPick() {},
             onEdit() {},
             onBuild: async target => { opened.push(target); },
+            onPlay: options.onPlay ?? null,
             srp: { slot: globalThis.document.createElement('div'), settings: () => null, context: () => ({}) },
         });
         dom.mount(view.element);
@@ -469,6 +470,30 @@ describe('Campaign builds in Mine', () => {
         await settle();
         expect(opened).toEqual([{}, { scenarioId: 'cccccccccccccccccccc' }, { id: ID }, { id: ID }]);
         expect(root.querySelector('[data-bk-scn-build]').textContent).toBe('Build out');
+    });
+
+    test('\'Play\' leads a build card, needs the premise, and the card says how often it was played', async () => {
+        const played = [];
+        const { root } = await mount({
+            builds: [{ ...SALT, playable: true, plays: 3 }, { ...SALT, id: OTHER, title: 'Brief only', playable: false, plays: 1, progress: { label: 'Brief only' } }],
+            onPlay: async id => { played.push(id); },
+        });
+        const card = root.querySelector(`[data-build-id='${ID}']`);
+        expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Play', 'Edit', 'Duplicate', 'Export', 'Delete']);
+        expect(card.querySelector('[data-bk-build-progress]').textContent).toBe('In progress: 4 of 12 parts. Played 3 times');
+        const other = root.querySelector(`[data-build-id='${OTHER}']`);
+        expect(other.querySelector('[data-bk-build-progress]').textContent).toBe('Brief only. Played once');
+        expect(other.querySelector('[data-bk-build-play]').disabled).toBe(true);
+        card.querySelector(`[data-bk-build-play='${ID}']`).click();
+        await settle();
+        expect(played).toEqual([ID]);
+    });
+
+    test('a build that cannot be played says why on the gallery', async () => {
+        const { root } = await mount({ builds: [{ ...SALT, playable: true }], onPlay: async () => { throw new Error('Some of this build needs another look before it can be played: the finale.'); } });
+        root.querySelector(`[data-bk-build-play='${ID}']`).click();
+        await settle();
+        expect(root.querySelector('.bk-scn-status').textContent).toBe('Some of this build needs another look before it can be played: the finale.');
     });
 
     test('at 40 builds a new one is refused with a message', async () => {
@@ -529,11 +554,11 @@ describe('Campaign Builder jobs on the cards', () => {
         return server;
     }
 
-    async function openJobs(server) {
+    async function openJobs(server, extra = {}) {
         installPage();
         const view = await builder.openBuilder({
             api: server.api, builderApi: server.builderApi, target: { id: ID }, storage: memoryStorage(), loadStyles: () => null,
-            gms: { house: [], custom: [] }, genres: [], rules: {}, lorebooks: { books: [] }, settings: () => null, onClose() {},
+            gms: { house: [], custom: [] }, genres: [], rules: {}, lorebooks: { books: [] }, settings: () => null, onClose() {}, ...extra,
         });
         dom.mount(view);
         await settle();
@@ -705,6 +730,43 @@ describe('Campaign Builder jobs on the cards', () => {
         await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Stop');
         close(view);
     }, 20000);
+
+    test('with every part written the bar reads \'Play\', needs no model, and plays after saving', async () => {
+        const full = Object.fromEntries(Object.entries(build().parts).map(([name, record]) => [name, part(name === 'opening' ? { direction: 'At the quay.', pinned: null } : name === 'core' ? { digest: 'Truth.', places: ['A'], acts: [] } : ['premise', 'ally'].includes(name) ? record.value : ['Written.'], 'drafted')]));
+        const played = [];
+        const view = await openJobs(jobServer(build({ parts: full })), { onPlay: async id => { played.push(id); } });
+        const primary = view.querySelector('.bk-bld-primary');
+        expect(primary.textContent).toBe('Play');
+        expect(primary.dataset.bkMode).toBe('play');
+        primary.click();
+        await waitFor(() => played.length === 1);
+        expect(played).toEqual([ID]);
+        close(view);
+    });
+
+    test('a refused Play keeps the builder open and says why', async () => {
+        const full = Object.fromEntries(Object.entries(build().parts).map(([name, record]) => [name, part(name === 'opening' ? { direction: 'At the quay.', pinned: null } : name === 'core' ? { digest: 'Truth.', places: ['A'], acts: [] } : ['premise', 'ally'].includes(name) ? record.value : ['Written.'], 'drafted')]));
+        const view = await openJobs(jobServer(build({ parts: full })), { onPlay: async () => { throw new Error('This build needs its premise before it can be played.'); } });
+        view.querySelector('.bk-bld-primary').click();
+        await waitFor(() => view.querySelector('.bk-bld-job-alert').textContent);
+        expect(view.querySelector('.bk-bld-job-alert').textContent).toBe('This build needs its premise before it can be played.');
+        expect(view.querySelector('.bk-bld-primary').disabled).toBe(false);
+        close(view);
+    });
+
+    test('the opening tab keeps a first scene to start every campaign on', async () => {
+        const view = await openJobs(jobServer(build()));
+        await openTab(view, 'opening');
+        const card = view.querySelector('[data-bk-bld-card=\'opening\']');
+        card.querySelector('.bk-bld-open').click();
+        await settle();
+        const fields = card.querySelectorAll('textarea');
+        expect(fields.length).toBe(2);
+        type(fields[1], 'The quay is quiet at dawn.');
+        await settle();
+        expect(view.bkBuilder.state.value('opening')).toEqual({ direction: '', pinned: { text: 'The quay is quiet at dawn.' } });
+        close(view);
+    });
 
     test('\'Check the campaign\' lists findings that change nothing, each with \'Ask for this change\'', async () => {
         const written = build({ parts: { ...build().parts, facts: part(['Fact one.'], 'drafted') } });

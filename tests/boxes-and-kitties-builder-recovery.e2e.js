@@ -126,7 +126,7 @@ test('after a server restart the build says so and carries on', async ({ app }) 
     expect((await build(page, made.id)).parts.core.status).toBe('drafted');
     await press(page, primary, false);
     await expect(primary).toHaveText('Stop', { timeout: 30000 });
-    await expect(primary).toHaveText('Check the campaign', { timeout: 120000 });
+    await expect(primary).toHaveText('Play', { timeout: 120000 });
     const done = await build(page, made.id);
     expect(Object.values(done.parts).filter(record => record.status === 'empty')).toEqual([]);
 });

@@ -23,9 +23,17 @@ async function openMine(page, phone) {
     await press(page, page.locator(`${GALLERY} [data-bk-scn-tab='mine']`), phone);
 }
 
-// Four card actions sit in two rows of two equal halves, each a 44 px target.
-async function actionGrid(card) {
-    const boxes = await card.locator('.bk-scn-actions > *').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => ({ x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) })));
+// Four card actions sit in two rows of two equal halves, each a 44 px target. A build card leads with
+// 'Play' across the whole row (milestone M8), above the same four.
+async function actionGrid(card, { play = false } = {}) {
+    const all = await card.locator('.bk-scn-actions > *').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => ({ x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) })));
+    expect(all).toHaveLength(play ? 5 : 4);
+    const boxes = play ? all.slice(1) : all;
+    if (play) {
+        expect(all[0].y).toBeLessThan(Math.min(...boxes.map(box => box.y)));
+        expect(all[0].w).toBeGreaterThan(boxes[0].w * 2 - 1);
+        expect(all[0].h).toBeGreaterThanOrEqual(44);
+    }
     expect(boxes).toHaveLength(4);
     expect(new Set(boxes.map(box => box.y)).size).toBe(2);
     expect(Math.max(...boxes.map(box => box.w)) - Math.min(...boxes.map(box => box.w))).toBeLessThanOrEqual(1);
@@ -144,7 +152,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(card.locator('.bk-badge')).toHaveText(['Campaign build']);
         await expect(card.locator('[data-bk-build-progress]')).toHaveText(/^In progress: \d+ of 12 parts$/);
         await expect(page.locator(`${GALLERY} [data-bk-scn-tab='mine']`)).toHaveText('Mine (1)');
-        await actionGrid(card);
+        await actionGrid(card, { play: true });
         expect(await layoutProblems(page)).toEqual([]);
         await card.scrollIntoViewIfNeeded();
         await screenshot(page, info, `after-${device}-mine-build-card`);

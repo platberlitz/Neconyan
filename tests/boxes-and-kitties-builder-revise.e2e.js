@@ -32,7 +32,8 @@ for (const device of ['phone', 'desktop']) {
         const primary = page.locator(`${BUILDER} .bk-bld-primary`);
         const note = page.locator(`${BUILDER} .bk-bld-bar-note`).first();
         await page.locator(`${BUILDER} [data-bk-bld-field='askFirst']`).uncheck();
-        await expect(primary).toHaveText('Check the campaign');
+        // A complete build plays from the bar; 'Check the campaign' is in Fine-tuning (plan 1.2, 1.7).
+        await expect(primary).toHaveText('Play');
 
         // A version of the build as imported.
         await press(page, page.locator(`${BUILDER} .bk-bld-version`), phone);
@@ -85,7 +86,9 @@ for (const device of ['phone', 'desktop']) {
 
         // 'Check the campaign': findings only; each opens the change box on its part.
         const before = await build(page, made.id);
-        await press(page, primary, phone);
+        await openTab(page, 'brief', phone);
+        await press(page, page.locator(`${BUILDER} [data-bk-bld-fine] summary`), phone);
+        await press(page, page.locator(`${BUILDER} .bk-bld-review`), phone);
         const findings = page.locator(`${BUILDER} .bk-bld-findings`);
         await expect(findings).toBeVisible({ timeout: 60000 });
         await expect(note).toHaveText('The check found 1 thing to look at.');
