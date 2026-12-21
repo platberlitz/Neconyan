@@ -1,0 +1,302 @@
+import { button, h, sectionTitle } from '../ui.js';
+import { skillLabel } from '../shared/labels.js';
+import { reasonClause } from '../components/storyteller.js';
+import { createWorkingCard } from '../components/working.js';
+
+/* Setup's 'Character sheet' step (plan 8.4); the server drafts, checks and saves. */
+const ATTRS = ['strength', 'perception', 'endurance', 'presence', 'intelligence', 'agility', 'luck'];
+const SKILLS = ['melee', 'ranged', 'defence', 'athletics', 'stealth', 'survival', 'tinker', 'lore', 'notice', 'persuade', 'deceive', 'intimidate'];
+const SECTIONS = [['attributes', 'Attributes'], ['skills', 'Skills'], ['specialities', 'Specialities'], ['traits', 'Traits'], ['perks', 'Perks'], ['weaknesses', 'Weaknesses']];
+const NOTES = { attributes: /^(Strength|Perception|Endurance|Presence|Intelligence|Agility|Luck|Attributes)\b/, skills: /training|^The name/i, specialities: /speciality|rank/i, traits: /trait/i, perks: /perk/i, weaknesses: /weakness/i };
+const title = id => id[0].toUpperCase() + id.slice(1);
+const total = (values, keys) => keys.reduce((sum, key) => sum + (Number(values?.[key]) || 0), 0);
+
+// Steppers stop at the n-th highest value's limit rather than show an error.
+function fits(values, keys, shape) {
+    return keys.map(key => Number(values[key]) || 0).sort((a, b) => b - a).every((value, index) => value <= shape[index]);
+}
+
+const isSimpleMode = () => Boolean(globalThis.document?.documentElement?.classList?.contains('neconyan-simple-mode'));
+
+export function createSheetEditor({ api, context }) {
+    let view = null;
+    let work = null;
+    let mode = 'persona';
+    let accepted = false;
+    let saving = null;
+    let timer = 0;
+    let token = 0;
+    const body = h('div', { class: 'bk-powers' });
+    const status = h('p', { class: 'bk-quiet', role: 'status', 'aria-live': 'polite' });
+    const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
+    const working = createWorkingCard({ label: 'Drafting your sheet...', compact: true });
+    working.setActive(false);
+    const element = h('section', { class: 'bk-powers bk-sheet-step', 'aria-labelledby': 'bk-sheet-step-title' }, [
+        h('div', { id: 'bk-sheet-step-title' }, [sectionTitle('Character sheet')]),
+        h('p', { class: 'bk-quiet', text: 'Drafted from your persona and every Scenario Note you picked. The rules check every number and keep it to the same budget as an archetype.' }),
+        working.element, status, error, body,
+    ]);
+    const path = (id, tail = '') => `/drafts/${encodeURIComponent(id)}/sheet${tail}`;
+    const show = message => { error.textContent = message || ''; error.hidden = !message; };
+
+    // The catalogue for swaps comes once, with the first read.
+    const adopt = next => { view = { catalogue: view?.catalogue, ...next }; };
+
+    async function load(catalogue = false) {
+        const id = await context().ensureDraft?.();
+        if (!id) return;
+        adopt(await api.call('GET', path(id, catalogue ? '?catalogue=1' : '')));
+        work = view.sheet ? structuredClone(view.sheet) : null;
+    }
+
+    async function follow(mine) {
+        while (mine === token && view?.status === 'drafting') {
+            await new Promise(done => setTimeout(done, 600));
+            if (mine !== token) return;
+            await load();
+            render();
+        }
+        working.setActive(false);
+    }
+
+    async function draft(section = null) {
+        const ctx = context();
+        if (!ctx.persona?.id) return;
+        const mine = ++token;
+        show('');
+        mode = 'persona';
+        accepted = false;
+        try {
+            if (!view) await load(true);
+            const made = await api.call('POST', path(view.draftId, '/draft'), { revision: view.revision, persona: ctx.persona, tier: ctx.tier, section, powers: ctx.powers || [] });
+            adopt(made.sheet);
+            working.setLabel(section ? `Drafting your ${section} again...` : 'Drafting your sheet...');
+            working.setActive(true);
+            render();
+            await follow(mine);
+        } catch (failure) {
+            working.setActive(false);
+            show(failure?.message || 'The sheet could not be drafted. Try again.');
+        }
+    }
+
+    // Sends the edited copy; the server checks it again. A field being typed in keeps its focus.
+    function send() {
+        timer = 0;
+        const mine = token;
+        saving = api.call('PUT', path(view.draftId), { revision: view.revision, tier: context().tier, sheet: work })
+            .then(next => {
+                if (mine !== token) return;
+                adopt(next);
+                const typing = body.contains(globalThis.document?.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(globalThis.document.activeElement.tagName);
+                if (typing) return;
+                work = structuredClone(view.sheet);
+                render();
+            })
+            .catch(failure => show(failure?.message || 'Your change was not saved. Try again.'))
+            .finally(() => { saving = null; });
+        return saving;
+    }
+
+    // Saves once every point is spent.
+    function save() {
+        clearTimeout(timer);
+        timer = complete() ? setTimeout(send, 400) : 0;
+    }
+
+    function left() {
+        const b = view.budget;
+        const ranks = (work.specialities || []).reduce((sum, entry) => sum + entry.rank, 0);
+        return { attributes: b.attributeTotal - total(work.attributes, ATTRS), training: b.trainingTotal - ranks * b.rankCost - total(work.training, SKILLS), ranks };
+    }
+
+    function complete() {
+        if (!work) return false;
+        const now = left();
+        return now.attributes === 0 && now.training === 0;
+    }
+
+    const change = fn => { fn(); render(); save(); };
+    const step = (word, icon, label, ok, fn) => button(word, { iconName: icon, className: 'bk-icon-btn', disabled: !ok, 'aria-label': `One ${word.toLowerCase()}: ${label}`, onclick: () => change(fn) });
+    const stepper = (label, value, less, more, onLess, onMore) => h('li', {}, [
+        h('span', { text: label }),
+        h('span', { class: 'bk-rest-row' }, [step('Less', 'fa-minus', label, less, onLess), h('strong', { class: 'bk-rest-value', text: String(value) }), step('More', 'fa-plus', label, more, onMore)]),
+    ]);
+
+    function textInput(label, value, max, onInput, multi = false) {
+        return h('label', { class: 'bk-field' }, [
+            h('span', { class: 'bk-field-label', text: label }),
+            h(multi ? 'textarea' : 'input', { class: 'text_pole bk-input', ...(multi ? { text: value || '', rows: '2' } : { value: value || '' }), maxlength: String(max), 'data-i18n-ignore': 'true', oninput: event => { onInput(event.target.value); save(); } }),
+        ]);
+    }
+
+    function swap(entry, side, points) {
+        const options = [];
+        for (const item of view.catalogue || []) {
+            if (item.points !== points || (side === 'strength' && !item.strengthAllowed)) continue;
+            if (!item.params.length) options.push([`${item.id}|`, item[side]]);
+            for (const param of item.params) options.push([`${item.id}|${param.id}`, param[side]]);
+        }
+        const current = `${entry.effectId}|${entry.param ?? ''}`;
+        return h('label', { class: 'bk-field' }, [
+            h('span', { class: 'bk-field-label', text: 'Swap for' }),
+            h('select', {
+                class: 'text_pole bk-input',
+                onchange: event => change(() => {
+                    const [effectId, param] = event.target.value.split('|');
+                    Object.assign(entry, { effectId, param: param || null });
+                }),
+            }, options.map(([value, text]) => h('option', { value, text, selected: value === current }))),
+        ]);
+    }
+
+    function entryBlock(entry, kind) {
+        const rules = kind === 'traits'
+            ? [`Strength: ${entry.edgeRule}`, `Cost: ${entry.flawRule}`]
+            : [entry.rule];
+        return h('div', { class: 'bk-setup-extra bk-setup-extra-body', dataset: { bkSheetEntry: kind } }, [
+            textInput('Name', entry.name, view.budget.text.name, value => { entry.name = value; }),
+            textInput('In a sentence', entry.sentence, view.budget.text.sentence, value => { entry.sentence = value; }, true),
+            ...rules.map(line => h('p', { class: 'bk-quiet', text: line })),
+            kind === 'traits' ? null : swap(entry, kind === 'perks' ? 'strength' : 'cost', entry.points),
+        ]);
+    }
+
+    function sectionBody(id) {
+        const b = view.budget;
+        const now = left();
+        switch (id) {
+            case 'attributes': return [
+                h('p', { class: 'bk-quiet', text: `${now.attributes} points left` }),
+                h('ul', { class: 'bk-inventory' }, ATTRS.map(key => stepper(title(key), work.attributes[key],
+                    work.attributes[key] > b.attributeMin,
+                    now.attributes > 0 && fits({ ...work.attributes, [key]: work.attributes[key] + 1 }, ATTRS, b.attributeShape),
+                    () => { work.attributes[key] -= 1; },
+                    () => { work.attributes[key] += 1; }))),
+            ];
+            case 'skills': return [
+                h('p', { class: 'bk-quiet', text: `${now.training} training points left` }),
+                h('ul', { class: 'bk-inventory' }, SKILLS.map(key => stepper(work.skillLabels?.[key] || skillLabel(key), work.training[key],
+                    work.training[key] > 0,
+                    now.training > 0 && fits({ ...work.training, [key]: work.training[key] + 1 }, SKILLS, b.trainingShape),
+                    () => { work.training[key] -= 1; },
+                    () => { work.training[key] += 1; }))),
+                h('details', { class: 'bk-setup-extra' }, [
+                    h('summary', { class: 'bk-setup-extra-summary', text: 'Rename skills for this setting' }),
+                    h('div', { class: 'bk-setup-extra-body' }, SKILLS.map(key => textInput(skillLabel(key), work.skillLabels?.[key], b.text.skillLabel, value => {
+                        work.skillLabels = { ...work.skillLabels, [key]: value };
+                    }))),
+                ]),
+            ];
+            case 'specialities': return [
+                h('p', { class: 'bk-quiet', text: `Each rank costs ${b.rankCost} training points; ${b.ranksTotal - now.ranks} of ${b.ranksTotal} ranks left` }),
+                ...(work.specialities || []).map(entry => h('div', { class: 'bk-setup-extra bk-setup-extra-body' }, [
+                    textInput(`Speciality of ${work.skillLabels?.[entry.parent] || skillLabel(entry.parent)}`, entry.name, b.text.name, value => { entry.name = value; }),
+                    h('ul', { class: 'bk-inventory' }, [stepper('Rank', entry.rank,
+                        entry.rank > 1,
+                        entry.rank < b.rankMax && now.ranks < b.ranksTotal && now.training >= b.rankCost,
+                        () => { entry.rank -= 1; work.training[entry.parent] = (work.training[entry.parent] || 0) + b.rankCost; },
+                        () => { entry.rank += 1; work.training[entry.parent] = Math.max(0, (work.training[entry.parent] || 0) - b.rankCost); })]),
+                ])),
+            ];
+            default: return (work[id] || []).map(entry => entryBlock(entry, id));
+        }
+    }
+
+    function section([id, label]) {
+        const notes = (view.sheet?.clampNotes || []).filter(note => NOTES[id].test(note));
+        return h('div', { class: 'bk-field', dataset: { bkSheetSection: id } }, [
+            h('div', { class: 'bk-powers-head' }, [
+                sectionTitle(label),
+                button('Redraft', { iconName: 'fa-rotate', 'aria-label': `Redraft ${label.toLowerCase()}`, disabled: view.status === 'drafting', onclick: () => void draft(id) }),
+            ]),
+            ...sectionBody(id),
+            notes.length ? h('ul', { class: 'bk-quiet', 'aria-label': 'What the rules changed' }, notes.map(note => h('li', { text: note }))) : null,
+        ]);
+    }
+
+    function strongest() {
+        const ratings = view.sheet?.ratings || {};
+        return SKILLS.slice().sort((a, b) => (ratings[b] || 0) - (ratings[a] || 0)).slice(0, 3).map(key => work.skillLabels?.[key] || skillLabel(key));
+    }
+
+    // Simple Mode (plan 8.4): a summary with 'Looks good' and 'Redraft', no steppers.
+    function summary() {
+        const names = list => (list || []).map(entry => entry.name).join(', ') || 'None';
+        return h('div', { class: 'bk-setup-extra bk-setup-extra-body', dataset: { bkSheetSummary: 'true' } }, [
+            h('strong', { text: context().persona?.name || 'Your character', 'data-i18n-ignore': 'true' }),
+            ...[['Strongest skills', strongest().join(', ')], ['Specialities', names(work.specialities)], ['Traits', names(work.traits)], ['Perks', names(work.perks)], ['Weaknesses', names(work.weaknesses)]]
+                .map(([label, text]) => h('p', {}, [h('span', { class: 'bk-quiet', text: `${label}: ` }), h('span', { text, 'data-i18n-ignore': 'true' })])),
+            h('div', { class: 'bk-powers-actions' }, [
+                button(accepted ? 'Looks good: kept' : 'Looks good', { variant: 'primary', iconName: 'fa-check', 'aria-pressed': String(accepted), onclick: () => { accepted = true; render(); } }),
+                button('Redraft', { iconName: 'fa-rotate', onclick: () => void draft() }),
+            ]),
+        ]);
+    }
+
+    // A sheet drafted for another persona is not used: Begin takes the archetype route.
+    const mine = () => Boolean(work && view?.personaId === context().persona?.id);
+
+    function render() {
+        const ctx = context();
+        const archetype = ctx.archetypeLabel || 'chosen';
+        status.textContent = '';
+        if (!ctx.persona?.id || mode === 'archetype') {
+            body.replaceChildren(
+                h('p', { text: ctx.persona?.id
+                    ? `You will play the ${archetype} archetype with its own traits, perks and weaknesses. Change it on the Character step.`
+                    : `Pick a persona on the Character step to draft a sheet from it. Without one, you play the ${archetype} archetype with its own traits, perks and weaknesses.` }),
+                ctx.persona?.id ? h('div', { class: 'bk-powers-actions' }, [
+                    button(mine() ? 'Use my drafted sheet' : 'Draft from my persona', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', onclick: () => { mode = 'persona'; if (mine()) render(); else void draft(); } }),
+                ]) : null,
+            );
+            return;
+        }
+        const failed = view?.status === 'failed';
+        if (failed) status.textContent = `Your sheet could not be drafted, because ${reasonClause(view.reason, view.reasonDetail)}. Begin uses the ${archetype} archetype instead.`;
+        const actions = h('div', { class: 'bk-powers-actions', dataset: { bkPair: 'true' } }, [
+            mine() ? null : button('Draft from my persona', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', disabled: view?.status === 'drafting', onclick: () => void draft() }),
+            button('Use an archetype instead', { iconName: 'fa-shuffle', onclick: () => { mode = 'archetype'; render(); } }),
+        ]);
+        if (!mine()) {
+            body.replaceChildren(actions);
+            return;
+        }
+        const pending = complete() ? null : h('p', { class: 'bk-quiet', text: 'Spend every point left to keep your changes.' });
+        body.replaceChildren(...(isSimpleMode() ? [summary(), actions] : [pending, ...SECTIONS.map(section), actions]).filter(Boolean));
+    }
+
+    return {
+        element,
+        async open() {
+            try {
+                if (!view) await load(true);
+                // Simple Mode drafts at once; the full editor waits for 'Draft from my persona'.
+                if (isSimpleMode() && context().persona?.id && view?.status === 'none') await draft();
+                else if (view?.status === 'drafting') {
+                    working.setActive(true);
+                    void follow(token);
+                }
+            } catch (failure) {
+                show(failure?.message || 'The sheet could not be loaded.');
+            }
+            render();
+        },
+        // What Begin sends: a ready persona sheet, or nothing for the archetype route.
+        async forBegin() {
+            if (timer) {
+                clearTimeout(timer);
+                await send();
+            }
+            await saving;
+            return mode === 'persona' && view?.status === 'ready' && mine() ? { sheetDraftId: view.draftId, sheetRevision: view.revision } : {};
+        },
+        reset() {
+            token += 1;
+            view = null;
+            work = null;
+            mode = 'persona';
+            body.replaceChildren();
+        },
+    };
+}

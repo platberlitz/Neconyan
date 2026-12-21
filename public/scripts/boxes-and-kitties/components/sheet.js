@@ -65,6 +65,19 @@ function skillList(skills) {
     ]);
 }
 
+// A persona sheet's rows load on first use, so campaigns without one fetch nothing more.
+let rowsModule = null;
+function sheetSkills(sheet) {
+    if (!sheet.traits) return skillList(sheet.skills);
+    if (rowsModule) return rowsModule.sheetRows(sheet);
+    const host = h('div', { class: 'bk-vt-section', dataset: { bkWidget: 'persona-sheet' } });
+    import('./sheet-rows.js').then(mod => {
+        rowsModule = mod;
+        host.replaceWith(mod.sheetRows(sheet));
+    }).catch(() => host.replaceWith(skillList(sheet.skills) || ''));
+    return host;
+}
+
 function attachedLore(view) {
     const lore = view?.frozen?.lore;
     const books = Array.isArray(lore?.books) ? lore.books.filter(Boolean) : [];
@@ -134,7 +147,7 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         ]),
         h('div', { class: 'bk-sheet-statuses bk-vt-section', dataset: { bkWidget: 'statuses' } }, [sectionTitle('Conditions'), statuses]),
         scars,
-        skillList(sheet.skills),
+        sheetSkills(sheet),
         h('div', { class: 'bk-sheet-carried bk-vt-section' }, [sectionTitle('Carried'), bag || inventory]),
         keepsakeList(view),
         attachedLore(view),

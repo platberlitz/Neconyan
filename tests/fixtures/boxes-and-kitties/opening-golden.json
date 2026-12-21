@@ -118,6 +118,7 @@
       "batch.end",
       "adventure.enabled",
       "trade.enabled",
+      "sheet.enabled",
       "puzzle.authored",
       "puzzle.authored",
       "powers.frozen",
@@ -132,7 +133,7 @@
       "schema": "bk.state/1",
       "seq": 3,
       "headHash": "<hash-5>",
-      "eventCount": 13,
+      "eventCount": 14,
       "status": "active",
       "tierId": "alley-cat",
       "lengthId": "standard",
@@ -202,7 +203,92 @@
             "damaged": false
           }
         ],
-        "secondWinds": 1
+        "secondWinds": 1,
+        "kind": "archetype",
+        "level": 1,
+        "skillLabels": {},
+        "specialities": [],
+        "traits": [
+          {
+            "id": "t1",
+            "name": "Keen Eyes",
+            "sentence": "Spots the glint in the grass, but stares a beat too long.",
+            "edgeId": "skill-alone",
+            "edgeParam": "notice",
+            "flawId": "skill-party",
+            "flawParam": "persuade",
+            "groundedIn": ""
+          },
+          {
+            "id": "t2",
+            "name": "Light Feet",
+            "sentence": "Moves without a sound, and hits without much weight.",
+            "edgeId": "skill-alone",
+            "edgeParam": "stealth",
+            "flawId": "skill-battle",
+            "flawParam": "melee",
+            "groundedIn": ""
+          }
+        ],
+        "perks": [
+          {
+            "id": "p1",
+            "name": "Lone Tracker",
+            "sentence": "Reads a trail best with no one else about.",
+            "effectId": "group-alone",
+            "param": "utility",
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "p2",
+            "name": "Steady Aim",
+            "sentence": "Keeps a calm aim when it matters.",
+            "effectId": "skill-risky",
+            "param": "ranged",
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "p3",
+            "name": "Wild Sense",
+            "sentence": "Knows the land when the going gets hard.",
+            "effectId": "skill-hurt",
+            "param": "survival",
+            "groundedIn": "",
+            "earnedAt": null
+          }
+        ],
+        "weaknesses": [
+          {
+            "id": "w1",
+            "name": "Awkward in Company",
+            "sentence": "Crowds and small talk wear them thin.",
+            "effectId": "group-party",
+            "param": "social",
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "w2",
+            "name": "Lightly Built",
+            "sentence": "A heavy hit lands hard.",
+            "effectId": "harm-risky",
+            "param": null,
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "w3",
+            "name": "No Patience for Books",
+            "sentence": "Old records blur together.",
+            "effectId": "skill-alone",
+            "param": "lore",
+            "groundedIn": "",
+            "earnedAt": null
+          }
+        ],
+        "clampNotes": []
       },
       "clocks": {
         "doom": {
@@ -1428,6 +1514,13 @@
         "asked": {},
         "requests": [],
         "deals": []
+      },
+      "sheetPack": {
+        "version": "bk-sheet/1",
+        "hash": "<hash-9>",
+        "source": "begin",
+        "kind": "archetype",
+        "enabledTurn": 1
       }
     }
   },
@@ -1538,6 +1631,7 @@
       "batch.end",
       "adventure.enabled",
       "trade.enabled",
+      "sheet.enabled",
       "puzzle.authored",
       "puzzle.authored",
       "powers.frozen",
@@ -1553,7 +1647,7 @@
       "schema": "bk.state/1",
       "seq": 3,
       "headHash": "<hash-5>",
-      "eventCount": 14,
+      "eventCount": 15,
       "status": "active",
       "tierId": "alley-cat",
       "lengthId": "standard",
@@ -1623,7 +1717,92 @@
             "damaged": false
           }
         ],
-        "secondWinds": 1
+        "secondWinds": 1,
+        "kind": "archetype",
+        "level": 1,
+        "skillLabels": {},
+        "specialities": [],
+        "traits": [
+          {
+            "id": "t1",
+            "name": "Keen Eyes",
+            "sentence": "Spots the glint in the grass, but stares a beat too long.",
+            "edgeId": "skill-alone",
+            "edgeParam": "notice",
+            "flawId": "skill-party",
+            "flawParam": "persuade",
+            "groundedIn": ""
+          },
+          {
+            "id": "t2",
+            "name": "Light Feet",
+            "sentence": "Moves without a sound, and hits without much weight.",
+            "edgeId": "skill-alone",
+            "edgeParam": "stealth",
+            "flawId": "skill-battle",
+            "flawParam": "melee",
+            "groundedIn": ""
+          }
+        ],
+        "perks": [
+          {
+            "id": "p1",
+            "name": "Lone Tracker",
+            "sentence": "Reads a trail best with no one else about.",
+            "effectId": "group-alone",
+            "param": "utility",
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "p2",
+            "name": "Steady Aim",
+            "sentence": "Keeps a calm aim when it matters.",
+            "effectId": "skill-risky",
+            "param": "ranged",
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "p3",
+            "name": "Wild Sense",
+            "sentence": "Knows the land when the going gets hard.",
+            "effectId": "skill-hurt",
+            "param": "survival",
+            "groundedIn": "",
+            "earnedAt": null
+          }
+        ],
+        "weaknesses": [
+          {
+            "id": "w1",
+            "name": "Awkward in Company",
+            "sentence": "Crowds and small talk wear them thin.",
+            "effectId": "group-party",
+            "param": "social",
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "w2",
+            "name": "Lightly Built",
+            "sentence": "A heavy hit lands hard.",
+            "effectId": "harm-risky",
+            "param": null,
+            "groundedIn": "",
+            "earnedAt": null
+          },
+          {
+            "id": "w3",
+            "name": "No Patience for Books",
+            "sentence": "Old records blur together.",
+            "effectId": "skill-alone",
+            "param": "lore",
+            "groundedIn": "",
+            "earnedAt": null
+          }
+        ],
+        "clampNotes": []
       },
       "clocks": {
         "doom": {
@@ -3038,6 +3217,13 @@
         "asked": {},
         "requests": [],
         "deals": []
+      },
+      "sheetPack": {
+        "version": "bk-sheet/1",
+        "hash": "<hash-9>",
+        "source": "begin",
+        "kind": "archetype",
+        "enabledTurn": 1
       },
       "castParticipation": {
         "c-58ed448946fa128c1774": {

@@ -9,6 +9,7 @@ import { deleteCastSelection } from './cast.js';
 import { listDirectories, readJson, writeJsonAtomic } from './files.js';
 import { StoreError, draftDir, isCampaignId } from './paths.js';
 import { POWERS_SCHEMA } from './schemas.js';
+import { readDraftSheet } from './sheet-drafts.js';
 
 export const DRAFT_SCHEMA = 'bk.draft/1';
 // Setups open at once (was 5). Only untouched quick-start shells left idle for
@@ -27,7 +28,7 @@ export function isDisposableDraft(root, draft) {
     if (!draft || draft.disposable !== true) return false;
     if ((draft.revision ?? 1) !== 1) return false;
     if (draft.surprise || draft.worldJobId || draft.worldInputHash) return false;
-    if (readDraftPowers(root, draft.id) || readDraftWorld(root, draft.id)) return false;
+    if (readDraftPowers(root, draft.id) || readDraftWorld(root, draft.id) || readDraftSheet(root, draft.id)) return false;
     return true;
 }
 

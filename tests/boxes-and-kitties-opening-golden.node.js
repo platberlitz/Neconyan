@@ -11,6 +11,10 @@
 // prompt version 3, whose rules block gains one line (13, the character sheet
 // rule). That line is the only difference from the d87c7c7ad recording; the
 // events, the state and every other byte of the requests are unchanged.
+// Recorded again when Begin switched persona sheets on (milestone P3): every new
+// campaign's first batch gains one sheet.enabled event (the archetype's default
+// traits, perks and weaknesses) and its state the matching sheet fields. The
+// opening requests are byte for byte as before.
 //
 // To record again (only when an opening is meant to change):
 // BK_OPENING_GOLDEN_WRITE=1 node --test tests/boxes-and-kitties-opening-golden.node.js

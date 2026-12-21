@@ -1302,3 +1302,5 @@ body.reduced-motion #bk-root .bk-tg-preset-chip {
     animation: none;
     transition: none;
 }
+#bk-root .bk-sheet-step .bk-inventory li { align-items: center; }
+#bk-root .bk-sheet-step div.bk-setup-extra { display: grid; gap: 0.5rem; padding: 0.75rem; }

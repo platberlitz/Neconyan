@@ -334,6 +334,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
         draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
         powersPanel.reset();
+        sheetEditor?.reset();
         picker.setOutfitPreview({ genre: card?.genre || '', matchGmOutfitToGenre: draft.matchGmOutfitToGenre });
         renderArtPrompt();
         renderGmOutfitHint();
@@ -643,6 +644,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.openingArt ? { openingArt: { background: true, gm: !/^(house|bundled)$/.test(picker.current()?.kind) } } : {}),
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
+            ...(sheetEditor ? await sheetEditor.forBegin() : {}),
             ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {
                 castSelection: {
                     id: draft.castSelection.id,
@@ -867,6 +869,30 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         advance.reveal([powersPanel.element, pagerNextButton], { origin: meta?.origin, key: 'character:archetype' });
     }, archetypeControl);
 
+    // The 'Character sheet' step (plan 8.4) loads its editor the first time it opens.
+    const sheetHost = h('div');
+    let sheetEditor = null;
+    async function openSheet() {
+        if (!sheetEditor) {
+            const { createSheetEditor } = await import('./sheet-editor.js');
+            sheetEditor ??= createSheetEditor({
+                api,
+                context: () => {
+                    const chosen = personaPicker.current();
+                    return {
+                        ensureDraft: () => powersPanel.ensureDraft(),
+                        persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
+                        tier: draft.tier,
+                        archetypeLabel: archetypes.find(item => item.id === draft.archetype)?.label,
+                        powers: powersPanel.names(),
+                    };
+                },
+            });
+            sheetHost.replaceChildren(sheetEditor.element);
+        }
+        await sheetEditor.open();
+    }
+
     const stepDefs = [
         {
             id: 'story',
@@ -899,6 +925,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 powersPanel.element,
                 castPickerDrawer,
             ],
+        },
+        {
+            id: 'sheet',
+            label: 'Character sheet',
+            nodes: [sheetHost],
         },
         {
             id: 'rules',
@@ -964,6 +995,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onChange: index => {
             onStory = index === 0;
             dock();
+            if (stepDefs[index]?.id === 'sheet') void openSheet();
             stepButtons.forEach((btn, idx) => btn.setAttribute('aria-current', idx === index ? 'step' : 'false'));
             advance.scrollStepTop(wizardSteps);
         },

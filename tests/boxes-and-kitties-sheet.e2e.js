@@ -121,7 +121,8 @@ async function checkViews(page, phone, device, info, { id, world }) {
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('.bk-name')).toContainText('Wren Ashdown');
     await expect(sheet.locator('.bk-vital')).toHaveCount(2);
-    await expect(sheet.locator('.bk-skills li')).toHaveCount(12);
+    // Every skill shows, in today's list or, for a campaign begun with a persona sheet, its grouped rows.
+    await expect(sheet.locator('[data-bk-skill]')).toHaveCount(12);
     await expect(sheet.locator('.bk-clock')).toHaveCount(2);
     await expect(sheet.locator('.bk-clock[data-bk-clock="doom"] .bk-clock-label')).toHaveText(`Doom ${view.state.clocks.doom.now} of ${view.state.clocks.doom.max}`);
     await expect(sheet.locator('.bk-world-clock')).toHaveText(`Day ${view.state.time.day} · Dawn`);

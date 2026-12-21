@@ -1,0 +1,127 @@
+/* global document */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+
+// Setup's 'Character sheet' step (plan 8.4, 8.7, 8.11) at 393x852 with touch and at 1280x900,
+// against the mock provider: drafting from a persona, an edit inside the budget, Begin with the
+// exact sheet, the new rows in the table's sheet panel, and the Simple Mode summary card.
+
+const PERSONA_ID = 'bk-sheet-wren.png';
+const NAME = 'Wren Hollow';
+// A 1x1 PNG is enough for the picker.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+const SHEET = {
+    attributes: { strength: 3, perception: 8, endurance: 5, presence: 4, intelligence: 7, agility: 4, luck: 4 },
+    training: { lore: 25, notice: 10, survival: 10, tinker: 5 },
+    skillLabels: { lore: 'Old Maps', survival: 'Fen Craft' },
+    specialities: [{ name: 'Channel Pilot', parent: 'survival', rank: 1 }, { name: 'Star Sighting', parent: 'notice', rank: 1 }],
+    traits: [
+        { name: 'Candle Reader', sentence: 'Sharp over a map, slow to trust a crowd.', edgeId: 'skill-alone', edgeParam: 'lore', flawId: 'skill-party', flawParam: 'notice' },
+        { name: 'Tide Sense', sentence: 'Feels the water turn before anyone else.', edgeId: 'skill-risky', edgeParam: 'survival', flawId: 'skill-battle', flawParam: 'lore' },
+    ],
+    perks: [{ name: 'Fen Sense', sentence: 'Knows the water by its smell.', effectId: 'skill-ten-alone', param: 'survival' }, { name: 'Steady Hum', sentence: 'Humming keeps her calm.', effectId: 'nerve-risky' }, { name: 'Sextant', sentence: 'Always finds north.', effectId: 'skill-risky', param: 'notice' }],
+    weaknesses: [{ name: 'Bookish', sentence: 'Happier with paper than people.', effectId: 'group-hurt', param: 'utility' }, { name: 'Soft Hands', sentence: 'Bruises easily.', effectId: 'harm-alone' }, { name: 'Shy', sentence: 'Hates being watched.', effectId: 'skill-party', param: 'lore' }],
+};
+
+function configureSettings(saved) {
+    saved.power_user.personas = { ...saved.power_user.personas, [PERSONA_ID]: NAME };
+    saved.power_user.persona_descriptions = {
+        ...saved.power_user.persona_descriptions,
+        [PERSONA_ID]: {
+            description: 'Wren is a quiet archivist who reads old maps by candlelight and guides barges through the fen.',
+            title: 'Keeper of Maps',
+            position: 0,
+            appendices: [{ id: 'fen', name: 'Fen guide', description: 'In the rain season Wren knows every sandbar of the fen channels.' }],
+            activeAppendices: [],
+        },
+    };
+}
+
+async function setup(app, phone, { simple = false } = {}) {
+    const avatars = path.join(app.dataRoot, 'default-user', 'User Avatars');
+    await fs.mkdir(avatars, { recursive: true });
+    await fs.writeFile(path.join(avatars, PERSONA_ID), PNG);
+    const { page } = await openAccount(app, { phone, activeConnection: true, configureSettings });
+    // The sheet step's draft gets a sheet; every other call gets the fixture's reply and falls back to templates.
+    app.provider.mode.reply = body => ({ choices: [{ message: { role: 'assistant', content: JSON.stringify(body.messages ?? '').includes('Propose a character sheet') ? JSON.stringify(SHEET) : 'Not a story reply.' } }] });
+    await openMode(page);
+    if (simple) await page.evaluate(() => document.documentElement.classList.add('neconyan-simple-mode'));
+    await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+    await goToSetupStep(page, 'character', phone);
+    await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${PERSONA_ID}']`), phone);
+    await goToSetupStep(page, 'sheet', phone);
+    await expect(page.locator(`${ROOT} .bk-sheet-step`)).toBeVisible();
+    return page;
+}
+
+for (const device of ['phone', 'desktop']) {
+    const phone = device === 'phone';
+
+    test(`drafts, edits and begins with a persona sheet on ${device}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const page = await setup(app, phone);
+        const step = page.locator(`${ROOT} .bk-sheet-step`);
+        await expect(step.getByRole('button', { name: 'Draft from my persona' })).toBeVisible();
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-sheet-step`);
+
+        await press(page, step.getByRole('button', { name: 'Draft from my persona' }), phone);
+        const attributes = step.locator('[data-bk-sheet-section=\'attributes\']');
+        await expect(attributes).toBeVisible({ timeout: 60000 });
+        await expect(attributes).toContainText('0 points left');
+        await expect(step.locator('[data-bk-sheet-section=\'perks\'] input').first()).toHaveValue('Fen Sense');
+        await expect(step.locator('[data-bk-sheet-section=\'perks\']')).toContainText('+10 to Fen Craft when acting alone');
+        await expect(step.locator('[data-bk-sheet-section=\'skills\']')).toContainText('Old Maps');
+        // The steppers cannot leave the budget: with no points left nothing can rise.
+        await expect(attributes.getByRole('button', { name: 'One more: Strength' })).toBeDisabled();
+        await press(page, attributes.getByRole('button', { name: 'One less: Luck' }), phone);
+        await expect(attributes).toContainText('1 points left');
+        await press(page, attributes.getByRole('button', { name: 'One more: Strength' }), phone);
+        await expect(attributes).toContainText('0 points left');
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await attributes.scrollIntoViewIfNeeded();
+        await screenshot(page, info, `after-${device}-sheet-editor`);
+
+        await goToSetupStep(page, 'terms', phone);
+        await press(page, page.locator('#bk-setup-accept'), phone);
+        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
+        await waitForChoices(page);
+        if (phone) {
+            await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), phone);
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-tab', 'sheet');
+        }
+        const rows = page.locator(`${ROOT} [data-bk-widget='persona-sheet']`).first();
+        await expect(rows).toBeVisible();
+        await expect(rows).toContainText('Level 1');
+        await expect(rows).toContainText('Strength4/10');
+        await expect(rows).toContainText('Old Maps');
+        const perks = rows.locator('details[data-bk-sheet-group=\'perks\']');
+        await perks.locator('summary').click();
+        await expect(perks).toContainText('Fen Sense');
+        await expect(perks).toContainText('+10 to Fen Craft when acting alone');
+        await perks.scrollIntoViewIfNeeded();
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-table-sheet-rows`);
+    });
+
+    test(`Simple Mode drafts at once and shows the summary card on ${device}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const page = await setup(app, phone, { simple: true });
+        const card = page.locator(`${ROOT} [data-bk-sheet-summary]`);
+        await expect(card).toBeVisible({ timeout: 60000 });
+        await expect(card).toContainText('Specialities: Channel Pilot, Star Sighting');
+        await expect(card).toContainText('Perks: Fen Sense, Steady Hum, Sextant');
+        await expect(card.getByRole('button', { name: 'Looks good' })).toBeVisible();
+        await expect(card.getByRole('button', { name: 'Redraft' })).toBeVisible();
+        await expect(page.locator(`${ROOT} [data-bk-sheet-section]`)).toHaveCount(0);
+        await card.scrollIntoViewIfNeeded();
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-sheet-simple`);
+    });
+}

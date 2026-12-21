@@ -7,6 +7,7 @@ import { normaliseAutoArtSettings } from '../art/qig.js';
 import { isArtPlaceholder } from '../art/match.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
+import { publicSheetEntries } from '../rules/persona-sheet-view.js';
 import { canChangeCampaignLength, effectiveLengthId, effectiveLimits, isPastTurnCap } from '../rules/arc.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
@@ -60,6 +61,8 @@ function publicSheet(sheet) {
         scars: (sheet.scars ?? []).map(scar => ({ group: scar.group, source: scar.source ?? null, turn: scar.turn ?? null })),
         inventory: (sheet.inventory ?? []).map(publicItem),
         secondWinds: sheet.secondWinds ?? 0,
+        // A persona sheet's words and ratings (plan 8.7); absent for campaigns without one.
+        ...publicSheetEntries(sheet),
     };
 }
 
@@ -676,7 +679,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             ...(adventure ? { adventure } : {}),
             ...(trade ? { trade } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
-            party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
+            party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits, traits: Boolean(state.sheetPack) }),
             powers: publicPowers(state.powers),
             avatar: publicAvatar(state.avatar),
         },

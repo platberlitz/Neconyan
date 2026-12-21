@@ -123,6 +123,7 @@ describe('compilePrompt layers', () => {
             'pc-suggest': ['L0', 'L5d', 'L5l', 'L3b', 'L1', 'L6'],
             'setup-field': ['L0', 'L5d', 'L5l', 'L1', 'L6'],
             'power-draft': ['L0', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
+            'sheet-draft': ['L0', 'L5d', 'L5l', 'L3b', 'L1', 'L6'],
             'battle-narration': ['L0', 'L5a', 'L5b', 'L5d', 'L5l', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             build: ['L0', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
             'build-prose': ['L0', 'L5a', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],

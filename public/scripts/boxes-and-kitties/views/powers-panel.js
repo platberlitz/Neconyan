@@ -369,5 +369,8 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         // The draft that holds an accepted sheet, for Begin to freeze.
         draftId: () => (view?.status === 'ready' && (view.cards || []).length ? view.draftId : ''),
         revision: () => view?.revision,
+        // The setup this sheet and the character sheet step share, made on first need.
+        ensureDraft: () => draftId(),
+        names: () => (view?.cards || []).map(card => card.name).filter(Boolean),
     };
 }

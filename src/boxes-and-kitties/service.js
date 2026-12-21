@@ -93,6 +93,8 @@ import { writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
+import { createSheetJobs } from './sheet-jobs.js';
+import { trainingPointsFor } from './rules/persona-sheet.js';
 import {
     configureGenerationJobs,
     fenceAccount,
@@ -139,7 +141,7 @@ import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
-import { adventureTerms, battleTerms, rulesTerms, tradeTerms } from './rules/version.js';
+import { adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from './rules/version.js';
 import {
     campaignInMemory,
     commitEvents,
@@ -1643,6 +1645,7 @@ async function executeJob(job) {
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
     if (job.kind === 'power-compile') return executePowerCompile(job);
+    if (job.kind === 'sheet-draft') return sheetJobs.execute(job);
     if (job.kind === 'build') return buildJobs.execute(job);
     const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
@@ -2550,6 +2553,8 @@ async function handleJobFailure(job, error) {
     // The code-made card stays when its optional refinement fails.
     // A build keeps every part it finished; its ticket names the step that failed.
     if (job.kind === 'pc-card' || job.kind === 'aux' || job.kind === 'build') return;
+    // A failed sheet draft leaves the archetype route for Begin and says why.
+    if (job.kind === 'sheet-draft') return sheetJobs.fail(job, error);
     if (job.kind === 'opening') {
         // The opening is saved; only the optional card refinement failed.
         if (job.openingCommitted) return;
@@ -3777,6 +3782,34 @@ const buildJobs = createBuildJobs({
     sampleOpening: (root, build, options) => writeSampleOpening(build, { ...options, begin: (body, at) => sampleCampaign(root, build, body, at), notice: templateNotice }),
 });
 
+// Setup's 'Character sheet' step (sheet-jobs.js): drafted beside the powers, checked again at Begin.
+const sheetJobs = createSheetJobs({
+    runner,
+    ready,
+    withLock,
+    draftLockKey,
+    requireDraft,
+    readDraft,
+    draftJobKey,
+    personaSnapshotFor: (root, choice) => personaSnapshotFor(root, choice),
+    resolveNarrator,
+    stepContext,
+    genreLabel: id => (id && hasGenre(id) ? genreFor(id).label : ''),
+    now,
+});
+
+export function draftSheet(accountRoot, id, body) {
+    return sheetJobs.start(accountRoot, id, body);
+}
+
+export function getSheet(accountRoot, id, query = {}) {
+    return sheetJobs.get(accountRoot, id, { catalogue: query.catalogue === '1' });
+}
+
+export function putSheet(accountRoot, id, body) {
+    return sheetJobs.put(accountRoot, id, body);
+}
+
 // 'Write a sample opening' (builder/sample.js): the build begun in memory with
 // Begin's own steps, and what the opening step reads of it. No campaign
 // folder, Campaign Register row or cast list is written or used up.
@@ -3799,7 +3832,7 @@ async function sampleCampaign(root, build, body, at) {
         title: inputs.title, frozen, world, initialState, at,
         seed: sha256Hex(`${build.seed}:sample-opening`),
         ...campaignNotes(plan.play, plan.input, world, inputs),
-        firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: inputs.powers, companion: inputs.companion, persona, cast, at }),
+        firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: inputs.powers, companion: inputs.companion, persona, cast, sheetFields: inputs.sheetFields, at }),
     });
     const loaded = { campaign: created.campaign, state: created.state, seed: created.seed, persona, cast };
     return {
@@ -4566,12 +4599,15 @@ export async function campaignPortrait(accountRoot, id) {
 
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
-function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, at }) {
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
+    // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
+    const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
     if (!created.state.trade) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
+    enabled.push(...sheet);
     const joined = [
         ...enabled,
         ...puzzleAuthorEvents(tm.applyPreview(created.state, enabled, at), game),
@@ -4604,8 +4640,10 @@ export async function beginCampaign(accountRoot, body) {
     if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
     if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
     const powersDraftId = body.powersDraftId ?? null;
-    const claim = powersDraftId
-        ? await withLock(draftLockKey(root), () => claimBeginDrafts(root, [requireDraft(root, powersDraftId)]))
+    // The setup that holds the powers or the character sheet is used up by Begin.
+    const claimed = [...new Set([powersDraftId, body.sheetDraftId].filter(Boolean))];
+    const claim = claimed.length
+        ? await withLock(draftLockKey(root), () => claimBeginDrafts(root, claimed.map(id => requireDraft(root, id))))
         : null;
     try {
         const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), {
@@ -4658,8 +4696,10 @@ function assertBeginClaim(root, claim, powersDraftId, { scenarioId = null, power
 function consumeBeginClaim(root, claim) {
     return withLock(draftLockKey(root), () => {
         for (const [draftId, revision] of Object.entries(claim.revisions)) {
-            const job = runner.liveFor(powersJobKey(root, draftId));
-            if (job) job.abandoned = true;
+            for (const key of [powersJobKey(root, draftId), sheetJobs.jobKey(root, draftId)]) {
+                const job = runner.liveFor(key);
+                if (job) job.abandoned = true;
+            }
             if (readDraft(root, draftId)?.revision === revision) removeDraft(root, draftId);
         }
     });
@@ -4676,9 +4716,15 @@ async function beginInputs(root, body, entry, powersDraftId = null) {
     if (!length) throw new StoreError(400, 'bad_length', 'Choose a length from the list.');
     const snapshot = body.persona ? await personaSnapshotFor(root, body.persona) : null;
     let sheet;
+    // A ready persona sheet, checked again here, or the archetype route (plan 8.4).
+    const { checked, fields: sheetFields } = sheetJobs.forBegin(root, body, tierId);
     try {
-        const character = snapshot ? { ...body.character, name: snapshot.persona.name.slice(0, 200) } : body.character;
-        sheet = buildCharacter(character, tierId);
+        const named = snapshot ? { ...body.character, name: snapshot.persona.name.slice(0, 200) } : body.character;
+        if (checked.kind === 'persona') {
+            sheet = buildCharacter({ name: named?.name, look: named?.look, attributes: checked.attributes, training: checked.training }, tierId, { trainingPoints: trainingPointsFor(checked) });
+        } else {
+            sheet = buildCharacter(named, tierId);
+        }
     } catch (error) {
         if (error instanceof CharacterError) throw new StoreError(400, error.code, error.message);
         throw error;
@@ -4716,7 +4762,7 @@ async function beginInputs(root, body, entry, powersDraftId = null) {
             frozenCast = await buildFrozenCast(selection, directories, { at: now() });
         }
     }
-    return { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
+    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
 }
 
 // A campaign's frozen terms and first state, from Begin's inputs and the account's settings. Nothing is written.
@@ -4885,7 +4931,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             },
             // The party, powers and opening land before the folder is published,
             // so a new adventure is never visible without its first playable state.
-            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, at }),
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, at }),
         });
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
@@ -5024,7 +5070,7 @@ function makeRoomForDraft(root, at = Date.now()) {
     if (drafts.length < MAX_DRAFTS) return;
     const idle = drafts
         .filter(draft => isDisposableDraft(root, draft))
-        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)))
+        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)) && !runner.liveFor(sheetJobs.jobKey(root, draft.id)))
         .filter(draft => at - (Date.parse(draft.updatedAt) || 0) >= DRAFT_IDLE_MS)
         .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
     const surplus = drafts.length - MAX_DRAFTS + 1;
@@ -5227,7 +5273,7 @@ export async function deleteDraft(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), () => {
         requireDraft(root, id);
-        for (const key of [draftJobKey(root, id), powersJobKey(root, id)]) {
+        for (const key of [draftJobKey(root, id), powersJobKey(root, id), sheetJobs.jobKey(root, id)]) {
             const job = runner.liveFor(key);
             if (job) job.abandoned = true;
         }
@@ -5498,7 +5544,8 @@ export async function beginDraft(accountRoot, id, body) {
         const built = draftWorld(root, found);
         if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
         const powersDraft = powersDraftId !== id ? readDraft(root, powersDraftId) : null;
-        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : [])]) };
+        const sheetDraft = body.sheetDraftId && body.sheetDraftId !== id && body.sheetDraftId !== powersDraftId ? readDraft(root, body.sheetDraftId) : null;
+        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : []), ...(sheetDraft ? [sheetDraft] : [])]) };
     });
     try {
         // Picks the player handed to the surprise stand, whatever the form says.
@@ -6152,6 +6199,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     builder: DEFAULT_BUILDER,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES, WORKSHOP_PROMPT_MODES };
+export { SHEET_SECTIONS } from './sheet-jobs.js';
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });

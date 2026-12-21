@@ -576,6 +576,12 @@ export function normaliseSheet(proposal, { tierId = 'alley-cat' } = {}) {
     };
 }
 
+/** The training points a checked sheet leaves after its specialities, for buildCharacter. */
+export function trainingPointsFor(sheet) {
+    const ranks = (sheet?.specialities ?? []).reduce((sum, entry) => sum + (entry.rank ?? 0), 0);
+    return SHEET_BUDGET.trainingTotal - ranks * SPECIALITY_RULES.rankCost;
+}
+
 /** Points a checked sheet spends, for the budget checks and the editor's counters. */
 export function sheetBudgetUse(sheet) {
     const attributes = ATTRIBUTES.reduce((sum, name) => sum + (sheet?.attributes?.[name] ?? 0), 0);

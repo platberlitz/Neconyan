@@ -334,6 +334,8 @@ const BEGIN_FIELDS = {
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
     powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
     powersRevision: { check: isSeq, code: 'bad_revision' },
+    sheetDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
+    sheetRevision: { check: isSeq, code: 'bad_revision' },
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
@@ -450,6 +452,19 @@ export const SCHEMAS = Object.freeze({
         revision: SETTINGS_REVISION,
         swap: { check: value => nested(powerSwapShape)(value), code: 'unknown_power' },
         tier: POWERS_TIER,
+    }),
+    // The character sheet step (plan 8.4); the sheet itself is checked again by its rules module.
+    sheetDraft: closed({
+        revision: SETTINGS_REVISION,
+        persona: { required: true, check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+        tier: POWERS_TIER,
+        section: { check: value => value === null || bk.SHEET_SECTIONS.includes(value), code: 'bad_section' },
+        powers: { check: value => Array.isArray(value) && value.length <= 8 && value.every(isString(80)), code: 'bad_powers' },
+    }),
+    sheetPut: closed({
+        revision: SETTINGS_REVISION,
+        tier: POWERS_TIER,
+        sheet: { check: value => isPlainObject(value) && JSON.stringify(value).length <= 32768, code: 'bad_sheet' },
     }),
     scenario: closed({ scenario: scenarioBody }),
     putScenario: closed({ revision: REVISION, scenario: scenarioBody }),
@@ -851,6 +866,7 @@ const QUERIES = Object.freeze({
     export: ['format'],
     thumbnail: ['preset'],
     portrait: ['v'],
+    sheet: ['catalogue'],
     artAsset: ['variant', 'v'],
     stream: ['after'],
     castLibrary: ['q', 'tag', 'cursor', 'limit'],
@@ -1630,6 +1646,11 @@ router.get('/drafts/:id/powers', route(QUERIES.none, async (request, response) =
     response.json(await bk.getPowers(accountRoot(request), request.params.id));
 }));
 router.put('/drafts/:id/powers', playRoute(SCHEMAS.powersPut, bk.putPowers));
+router.post('/drafts/:id/sheet/draft', playRoute(SCHEMAS.sheetDraft, bk.draftSheet));
+router.get('/drafts/:id/sheet', route(QUERIES.sheet, async (request, response) => {
+    response.json(await bk.getSheet(accountRoot(request), request.params.id, request.query));
+}));
+router.put('/drafts/:id/sheet', playRoute(SCHEMAS.sheetPut, bk.putSheet));
 
 router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaign(accountRoot(request), request.params.id));
@@ -2164,6 +2185,9 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /drafts/:id/powers/compile',
     'GET /drafts/:id/powers',
     'PUT /drafts/:id/powers',
+    'POST /drafts/:id/sheet/draft',
+    'GET /drafts/:id/sheet',
+    'PUT /drafts/:id/sheet',
     'GET /campaigns/:id',
     'GET /campaigns/:id/portrait',
     'GET /campaigns/:id/turns',
