@@ -221,7 +221,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 94.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 97 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -229,7 +229,9 @@ describe('Boxes & Kitties budgets', () => {
         // and the thinking switch. Approved by the owner; later raises only as measured, up to 104 KiB.
         // Raised 72 -> 94.5 KiB (96,611 B measured) for writing builds from the builder screen: builder/job.js (the bar's
         // primary button, progress, Stop, 'Carry on', failed parts), builder/questions.js and 'Write this part' on cards.
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(94.5 * KIB);
+        // Raised 94.5 -> 97 KiB (99,017 B measured) for the Game Master asking the questions: who asked, the greeting,
+        // the Game Master's wording with 'In plain words', the plain fallback with its reason and the picker offer.
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(97 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
