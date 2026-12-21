@@ -7,8 +7,9 @@ import path from 'node:path';
 const STABLE_SEMVER = /^\d+\.\d+\.\d+$/;
 const DEV_VERSION_HINT = /(?:dev|alpha|beta|rc|local|test|nightly|canary|snapshot|preview)/i;
 
-// Tags already published in platberlitz/neconyan-bk-art must never be moved or overwritten.
-export const RESERVED_RELEASE_TAGS = Object.freeze([
+// Older tags previously published in platberlitz/neconyan-bk-art.
+// Kept solely to recognise and protect legacy on-disk installations after the clean art-v1.0.0 / audio-v1.0.0 releases.
+export const LEGACY_RELEASE_TAGS = Object.freeze([
     'v1.0.0',
     'v1.0.1',
     'v1.0.2',

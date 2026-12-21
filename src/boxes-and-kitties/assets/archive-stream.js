@@ -17,7 +17,7 @@ export const ALLOWED_DOWNLOAD_HOSTS = Object.freeze([
     'objects.githubusercontent.com',
     'release-assets.githubusercontent.com',
 ]);
-export const ARCHIVE_MAX_BYTES = 16 * 1024 * 1024;
+export const ARCHIVE_MAX_BYTES = 48 * 1024 * 1024;
 export const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
 
 export function sha256Hex(buffer) {

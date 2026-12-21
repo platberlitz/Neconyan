@@ -339,16 +339,26 @@ export function getArtSearchIndex(manifest = ART_MANIFEST) {
     const byKind = new Map();
     const byId = new Map();
     const coreBgByGenre = new Map();
+    const scenarioExpressionsByBase = new Map();
     for (const entry of entries) {
         byId.set(entry.id, entry);
         if (entry.asset?.subkind === 'genre-outfit') continue;
+        if (entry.kind === 'scenario-sprite-expression') {
+            const baseId = entry.asset?.baseId || '';
+            const expr = entry.asset?.expression || '';
+            if (baseId && expr) {
+                if (!scenarioExpressionsByBase.has(baseId)) scenarioExpressionsByBase.set(baseId, new Map());
+                scenarioExpressionsByBase.get(baseId).set(expr, entry);
+            }
+            continue;
+        }
         if (!byKind.has(entry.kind)) byKind.set(entry.kind, []);
         byKind.get(entry.kind).push(entry);
         if (entry.kind === 'background' && entry.genre && entry.coreFile) {
             coreBgByGenre.set(entry.genre, entry);
         }
     }
-    const built = Object.freeze({ version, entries, byKind, byId, coreBgByGenre });
+    const built = Object.freeze({ version, entries, byKind, byId, coreBgByGenre, scenarioExpressionsByBase });
     if (manifest === ART_MANIFEST) {
         cachedIndex = built;
         cachedIndexVersion = version;
@@ -861,7 +871,23 @@ export function matchScenarioSprite({ actor, scenarioId, installedChapters, useA
     const entry = list.find(item => item.scenario === scenarioId && item.names.includes(name) && chapterReady(item, installedChapters))
         || (alias ? list.find(item => item.scenario === scenarioId && item.names.includes(alias) && chapterReady(item, installedChapters)) : null);
     if (!entry) return null;
-    return { asset: entry.asset, assetId: entry.id, url: `api/boxes-and-kitties/art/asset/${entry.id}`, source: 'pack', focus: entry.focus };
+    const exprMap = index.scenarioExpressionsByBase?.get(entry.id);
+    const expressions = {};
+    if (exprMap) {
+        for (const [expr, exprEntry] of exprMap.entries()) {
+            if (chapterReady(exprEntry, installedChapters)) {
+                expressions[expr] = `api/boxes-and-kitties/art/asset/${exprEntry.id}`;
+            }
+        }
+    }
+    return {
+        asset: entry.asset,
+        assetId: entry.id,
+        url: `api/boxes-and-kitties/art/asset/${entry.id}`,
+        source: 'pack',
+        focus: entry.focus,
+        ...(Object.keys(expressions).length ? { expressions } : {}),
+    };
 }
 
 /**
@@ -949,6 +975,11 @@ export function matchCampaignArt({
                     const slot = `${kind}:${actor.id}`;
                     actorSprites[slot] = match.url;
                     actorFocus[slot] = actorFocusEntry(match.focus);
+                    if (match.expressions) {
+                        for (const [expr, exprUrl] of Object.entries(match.expressions)) {
+                            actorSprites[`${slot}:${expr}`] = exprUrl;
+                        }
+                    }
                 }
             }
         }

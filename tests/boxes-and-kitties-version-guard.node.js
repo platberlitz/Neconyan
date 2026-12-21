@@ -22,7 +22,7 @@ import { CATALOGUE_VERSION, optionalAssetsCatalogue } from '../src/boxes-and-kit
 import {
     isDevelopmentVersionName,
     isPackReceiptMatch,
-    RESERVED_RELEASE_TAGS,
+    LEGACY_RELEASE_TAGS,
     scanOtherInstalledVersions,
 } from '../src/boxes-and-kitties/assets/version-guard.js';
 
@@ -47,19 +47,19 @@ describe('Boxes & Kitties 1.0.0 pack alignment and version-collision protection'
         fs.rmSync(tempDataRoot, { recursive: true, force: true });
     });
 
-    it('aligns both art and audio pack versions to 1.0.0 while keeping published release tags untouched', () => {
+    it('aligns both art and audio pack versions to 1.0.0 and tracks legacy release tags for old on-disk installs', () => {
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
         assert.equal(AUDIO_MANIFEST.audioVersion, '1.0.0');
         assert.equal(CATALOGUE_VERSION, 'art-1.0.0+audio-1.0.0');
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
         assert.equal(AUDIO_MANIFEST_ACTUAL_SHA256, AUDIO_MANIFEST_SHA256);
 
-        // Existing published GitHub release tags remain intact and resolvable.
+        // Current manifest still points at published GitHub releases until clean art-v1.0.0 / audio-v1.0.0 publication.
         assert.equal(ART_MANIFEST.releaseTag, 'v1.3.0');
         assert.equal(AUDIO_MANIFEST.releaseTag, 'v1.2.0');
-        assert.equal(RESERVED_RELEASE_TAGS.includes('v1.0.0'), true);
-        assert.equal(RESERVED_RELEASE_TAGS.includes('v1.2.0'), true);
-        assert.equal(RESERVED_RELEASE_TAGS.includes('v1.3.0'), true);
+        assert.equal(LEGACY_RELEASE_TAGS.includes('v1.0.0'), true);
+        assert.equal(LEGACY_RELEASE_TAGS.includes('v1.2.0'), true);
+        assert.equal(LEGACY_RELEASE_TAGS.includes('v1.3.0'), true);
         assert.equal(artPacksRoot(tempDataRoot).endsWith(path.join('art-packs', '1.0.0')), true);
         assert.equal(audioPacksRoot(tempDataRoot).endsWith(path.join('audio-packs', '1.0.0')), true);
     });
