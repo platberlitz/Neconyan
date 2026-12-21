@@ -107,9 +107,9 @@ describe('Tide deferred control contract', () => {
         expect(deferredControls).not.toContain('nn-tide-reserves-footer');
         expect(deferredControls).not.toContain('--nn-tide-footer');
         // R7 round-3 C: every Tide row keeps 12px under its members.
-        expect(deferredControls).toContain('body.neconyan.tidestyle[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm):not(.sbstory) #chat .mes.nn-tide-layout {\n        padding-bottom: 12px !important;\n    }');
+        expect(deferredControls).toContain('body.neconyan.tidestyle[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm):not(.neco-own-surface) #chat .mes.nn-tide-layout {\n        padding-bottom: 12px !important;\n    }');
         // The relief rule that used to cancel that padding no longer names Tide.
-        expect(deferredControls).toContain('body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm):not(.sbstory) #chat .mes:not(.smallSysMes, [is_system=\'true\']):has(> .nn-response-controls, > .mes_block > .nn-response-controls) {');
+        expect(deferredControls).toContain('body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm):not(.neco-own-surface) #chat .mes:not(.smallSysMes, [is_system=\'true\']):has(> .nn-response-controls, > .mes_block > .nn-response-controls) {');
         // In flow, hugging the cluster, aligned to the row's outer side, no pill. A user row's wrapper
         // carries the .mes_text end padding, so its box and its cluster land on the bubbles' right.
         expect(deferredControls).toContain('body.neconyan.tidestyle #chat .mes.nn-tide-layout > .mes_block > .nn-response-controls {\n        width: max-content;\n        margin-inline-end: auto;\n        justify-content: flex-start;\n    }');
@@ -131,12 +131,12 @@ describe('Tide deferred control contract', () => {
     });
 
     it('keeps the desktop below bar and the narrow cluster on one size', () => {
-        expect(deferredControls).toContain('body.neconyan:is(.hushstyle, .ripplestyle, .tidestyle)[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm, .sbstory) #chat .mes.nn-response-controls-below > .nn-response-controls {');
+        expect(deferredControls).toContain('body.neconyan:is(.hushstyle, .ripplestyle, .tidestyle)[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm, .neco-own-surface) #chat .mes.nn-response-controls-below > .nn-response-controls {');
         expect(deferredControls).toContain('body.neconyan.tidestyle.swipeAllMessages #chat .mes:not(.last_mes) .swipes-counter {\n        margin: 0 !important;\n    }');
-        expect(deferredControls).toMatch(/body\.neconyan\.tidestyle\[data-neconyan-chat-mode='roleplay'\]:not\(\.sbterm, \.sbstory\) #chat \.mes:not\(\.smallSysMes, \[is_system='true'\]\) \{\n {8}\.swipes-counter \{/);
+        expect(deferredControls).toMatch(/body\.neconyan\.tidestyle\[data-neconyan-chat-mode='roleplay'\]:not\(\.sbterm, \.neco-own-surface\) #chat \.mes:not\(\.smallSysMes, \[is_system='true'\]\) \{\n {8}\.swipes-counter \{/);
         // Tide's paint block sits at the sheet's top level, so it applies at every width.
         const topLevel = deferredControls.slice(deferredControls.indexOf('/* Tide changes only control paint'), deferredControls.indexOf('/* Ripple changes only control paint'));
-        expect(topLevel).toContain('body.neconyan.tidestyle[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system=\'true\']) {');
+        expect(topLevel).toContain('body.neconyan.tidestyle[data-neconyan-chat-mode=\'roleplay\']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system=\'true\']) {');
         expect(topLevel).toContain('.deep-swipe-left-outer[style*=\'pointer-events: none\']:not(.disabled, [hidden]) { opacity: 0.3 !important; pointer-events: none !important; }');
         expect(topLevel).toContain('.swipes-counter:not([hidden]) { opacity: 1 !important; }');
         expect(topLevel).toContain('line-height: 1 !important;');

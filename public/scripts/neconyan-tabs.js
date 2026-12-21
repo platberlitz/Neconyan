@@ -676,7 +676,10 @@ export function getActualNeconyanMode() {
         return 'boxes-and-kitties';
     }
     const sheld = document.getElementById('sheld');
-    if (document.body?.classList.contains('sbstory') || document.getElementById('sbstory-bar')?.hidden === false) {
+    const storyPresented = globalThis.NeconyanModeLifecycle?.story?.isPresented?.();
+    if (typeof storyPresented === 'boolean'
+        ? storyPresented
+        : document.body?.classList.contains('sbstory') || document.getElementById('sbstory-bar')?.hidden === false) {
         return 'story';
     }
     if (sheld?.dataset.sbtwMode === 'on') {
@@ -736,6 +739,18 @@ eventSource.on(event_types.CHAT_CHANGED, () => {
         void globalThis.NeconyanModeLifecycle['boxes-and-kitties'].close().finally(() => queueNeconyanModeSync());
     }
 });
+
+// A mode that draws its own chat surface (Story Mode's manuscript) sets ownsSurface on its lifecycle;
+// host layouts key off this class instead of naming the mode.
+const NECONYAN_OWN_SURFACE_CLASS = 'neco-own-surface';
+function syncNeconyanOwnedSurface() {
+    const owned = Object.values(globalThis.NeconyanModeLifecycle || {})
+        .some(lifecycle => lifecycle?.ownsSurface === true && lifecycle.isPresented?.() === true);
+    if (document.body && document.body.classList.contains(NECONYAN_OWN_SURFACE_CLASS) !== owned) {
+        document.body.classList.toggle(NECONYAN_OWN_SURFACE_CLASS, owned);
+    }
+}
+window.addEventListener('neconyan:story-state-changed', syncNeconyanOwnedSurface);
 
 function getNeconyanModeLifecycle(mode) {
     const normalizedMode = normalizeNeconyanMode(mode);
@@ -808,6 +823,7 @@ function isNeconyanModeExtensionEnabled(definition) {
 }
 
 function syncNeconyanModeControls() {
+    syncNeconyanOwnedSurface();
     const activeMode = getActualNeconyanMode();
     try { globalThis.NeconyanCrashDiagnostics?.updateActivity?.({ mode: activeMode, ...(!['roleplay'].includes(activeMode) ? { chat: { messageCount: null } } : {}) }); } catch { /* Optional diagnostics. */ }
     const definition = getNeconyanModeDefinition(activeMode);

@@ -48,6 +48,8 @@ function registerModeLifecycle() {
     modeLifecycle = {
         setEnabled: (enabled, options = {}) => setEnabled(enabled, { renderDrawer: true, ...options }),
         isBusy: () => api.isBusy(),
+        ownsSurface: true,
+        isPresented,
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;
@@ -199,6 +201,11 @@ export function isEnabled() {
 
 export function isBusy() {
     return api.isBusy();
+}
+
+/** Whether the manuscript is on screen in place of the host chat layout. */
+export function isPresented() {
+    return active && presented;
 }
 
 function observeChat() {

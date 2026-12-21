@@ -33,7 +33,7 @@ function queuePlacement(message) {
         const measured = [...pending].filter(message => message.isConnected).map(message => {
             const bubble = message.querySelector(':scope > .mes_block');
             if (!bubble) return null;
-            const placement = document.body.matches('.flatchat.nnchat:not(.sbterm):not(.sbstory)')
+            const placement = document.body.matches('.flatchat.nnchat:not(.sbterm):not(.neco-own-surface)')
                 ? sleeperPlacement(message.getBoundingClientRect(), bubble.getBoundingClientRect(), message.getAttribute('is_user') === 'true') : null;
             return { message, placement };
         });

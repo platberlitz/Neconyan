@@ -1,7 +1,7 @@
 /** Echo decoration measures native boxes; it never moves a message control. */
 export function isEchoMessage(message, windowRef = window, documentRef = document) {
     const body = documentRef.body, shell = documentRef.getElementById('sheld');
-    return windowRef.innerWidth > 768 && body.matches('.neconyan.echostyle:not(.sbterm):not(.sbstory)')
+    return windowRef.innerWidth > 768 && body.matches('.neconyan.echostyle:not(.sbterm):not(.neco-own-surface)')
         && body.dataset.neconyanChatMode === 'roleplay' && shell?.dataset.sbtwMode !== 'on'
         && shell?.dataset.sbConversationMode !== 'on' && message?.matches('.mes:not(.smallSysMes):not([is_system="true"])');
 }
@@ -207,7 +207,7 @@ export function resolveEchoSurface(row, y, windowRef = window) {
 /** Tide decoration measures the same native boxes as Echo, from the header plate to the last bubble. */
 export function isTideMessage(message, windowRef = window, documentRef = document) {
     const body = documentRef.body, shell = documentRef.getElementById('sheld');
-    return windowRef.innerWidth > 768 && body.matches('.neconyan.tidestyle:not(.sbterm):not(.sbstory)')
+    return windowRef.innerWidth > 768 && body.matches('.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)')
         && body.dataset.neconyanChatMode === 'roleplay' && shell?.dataset.sbtwMode !== 'on'
         && shell?.dataset.sbConversationMode !== 'on' && message?.matches('.mes:not(.smallSysMes):not([is_system="true"])');
 }
@@ -216,7 +216,7 @@ const tideProperties = ['cat-top', 'cat-left', 'plate-top', 'plate-left', 'plate
 
 function tideRoleplayActive(documentRef) {
     const body = documentRef.body;
-    return body?.matches('.neconyan.tidestyle:not(.sbterm):not(.sbstory)') === true && body.dataset.neconyanChatMode === 'roleplay';
+    return body?.matches('.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)') === true && body.dataset.neconyanChatMode === 'roleplay';
 }
 
 /** CSS :has() cannot see text nodes, so the marker names empty paragraphs that only contain breaks. */

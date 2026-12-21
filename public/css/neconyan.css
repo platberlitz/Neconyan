@@ -633,13 +633,13 @@ body.neconyan #sheld .sb-conversation-message:has(> .sb-conversation-message-bub
             --sb-composer-tools-max-width: 100%;
         }
     }
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes .mes_block { padding: 8px var(--neco-bubble-pad); }
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes .mes_text { margin-left: 0; }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes .mes_block { padding: 8px var(--neco-bubble-pad); }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes .mes_text { margin-left: 0; }
     body.neconyan:is(.sbterm, :not(.flatchat)) #chat { padding-inline: max(var(--neco-gutter), calc(50% * (1 - var(--neconyanPageWidthScale, 1)))); }
     body.neconyan.echostyle:not(.sbterm) #chat .mes .mes_text { margin-top: var(--neconyan-sleeper-space, 44px); }
     body.neconyan.echostyle:not(.sbterm) #chat .mes > .neconyan-message-sleeper { top: calc(var(--neconyan-sleeper-text-top, 0px) - 41px); }
-    body.neconyan.flatchat:not(.sbterm):not(.sbstory) #chat .mes > .neconyan-message-sleeper { top: -29px; }
-    body.neconyan.flatchat:not(.sbterm):not(.sbstory) #chat .mes[is_user='false'] > .neconyan-message-sleeper { left: calc(var(--avatar-width, 50px) + 13px); }
+    body.neconyan.flatchat:not(.sbterm):not(.neco-own-surface) #chat .mes > .neconyan-message-sleeper { top: -29px; }
+    body.neconyan.flatchat:not(.sbterm):not(.neco-own-surface) #chat .mes[is_user='false'] > .neconyan-message-sleeper { left: calc(var(--avatar-width, 50px) + 13px); }
 }
 body.neconyan.flatchat:not(.sbterm) #chat .mes { width: 100%; max-width: 100%; margin: 0 auto 24px; padding: 12px 0; gap: 18px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 body.neconyan.flatchat:not(.sbterm) #chat .mes::before { display: none; }
@@ -3557,18 +3557,18 @@ body.neconyan #sb-restore-tour-invitations {
 #neconyan-bubbles-bottom-boundary { position: fixed; pointer-events: none; box-sizing: border-box; z-index: 29; isolation: isolate; }
 #neconyan-bubbles-bottom-boundary > div { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 /* Centre native and extension arrow glyphs. */
-body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) {
+body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) {
     --deep-swipe-arrow-opacity: 1;
     .swipes-counter:not([hidden]) { opacity: 1 !important; }
     .deep-swipe-left-outer,
     .deep-swipe-right { color: var(--neco-ink); }
 }
-body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) :is(.swipe_left, .swipe_right, .deep-swipe-left-outer, .deep-swipe-right) {
+body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) :is(.swipe_left, .swipe_right, .deep-swipe-left-outer, .deep-swipe-right) {
     align-items: center; justify-content: center; line-height: 1 !important; font-size: 20px;
 }
 /* Shared narrow reading grid. */
 @media (max-width: 1000px) {
-    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) {
+    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) {
         --moonlit-sb-swipe-edge-offset: 12px;
         > .mes_block {
             display: grid; grid-column: 1 / -1; grid-row: 1 / span 7;

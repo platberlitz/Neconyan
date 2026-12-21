@@ -3200,7 +3200,7 @@ function bindExpressionMovement() {
         frame = 0;
         if (editing) return;
         const eligible = canUseMovingUI() && this_chid !== undefined && !selected_group
-            && document.body.matches('.neconyan[data-neconyan-chat-mode="roleplay"]:not(.waifuMode, .ripplestyle, .neconyan-home-visible, .sbterm, .sbstory)');
+            && document.body.matches('.neconyan[data-neconyan-chat-mode="roleplay"]:not(.waifuMode, .ripplestyle, .neconyan-home-visible, .sbterm, .neco-own-surface)');
         const ready = eligible && !!image.getAttribute('src') && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
         holder.classList.toggle('expression-empty', canUseMovingUI() && !power_user.waifuMode && !image.getAttribute('src'));
         holder.classList.toggle('expression-movable', ready);

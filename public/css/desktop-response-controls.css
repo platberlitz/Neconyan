@@ -6,22 +6,22 @@
 
 @media screen and (min-width: 1001px) {
     /* Whisper and Hush lift their blocks without shortening the enclosing card. */
-    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) > .mes_block {
+    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) > .mes_block {
         margin-bottom: calc(var(--custom-ChatAvatar) * (-1 + 0.325));
     }
-    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes.lastInContext:not(.smallSysMes, [is_system='true']) > .mes_block {
+    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes.lastInContext:not(.smallSysMes, [is_system='true']) > .mes_block {
         margin-bottom: calc(var(--custom-ChatAvatar) * (-1 + 0.17));
     }
-    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes:not(.smallSysMes, [is_system='true']):has(> .nn-response-controls, > .mes_block > .nn-response-controls) {
+    body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']):has(> .nn-response-controls, > .mes_block > .nn-response-controls) {
         padding-bottom: 0 !important;
     }
     /* Notes retain their reading cap, centred, with deliberate space below the final section. */
-    body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes:not(.smallSysMes, [is_system='true']):has(> .mes_block > .ica--companion-ledger) {
+    body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']):has(> .mes_block > .ica--companion-ledger) {
         padding-bottom: 12px !important;
         > .mes_block > .ica--companion-ledger { margin-inline: auto; }
     }
     /* Equal slots remove native/extension width drift; translate preserves reserved space. */
-    body.neconyan:is(.whisperstyle, .hushstyle, .ripplestyle, .tidestyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) .nn-response-controls {
+    body.neconyan:is(.whisperstyle, .hushstyle, .ripplestyle, .tidestyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) .nn-response-controls {
         translate: 0 -4px;
         .swipeRightBlock {
             gap: 4px !important;
@@ -34,17 +34,17 @@
         }
     }
     /* The absent or hidden left arrow still has one slot in each detached track. */
-    body.neconyan:is(.hushstyle, .ripplestyle, .tidestyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes.nn-response-controls-below > .nn-response-controls {
+    body.neconyan:is(.hushstyle, .ripplestyle, .tidestyle)[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes.nn-response-controls-below > .nn-response-controls {
         box-sizing: border-box; width: 138px; height: 44px;
     }
     /* Ripple retains its existing inside flow while placing the same controls at the card edge. */
-    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes.nn-ripple-response-controls-inside > .mes_block > .nn-response-controls-spacer {
+    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes.nn-ripple-response-controls-inside > .mes_block > .nn-response-controls-spacer {
         display: flex; clear: both; height: 36px; min-height: 36px; margin-top: 8px; pointer-events: none;
     }
-    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes.nn-ripple-response-controls-inside > .nn-response-controls {
+    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes.nn-ripple-response-controls-inside > .nn-response-controls {
         position: absolute; bottom: 16px; right: 18px; width: max-content; margin: 0; translate: 0;
     }
-    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes.nn-response-controls-below > .nn-response-controls { translate: 0; }
+    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes.nn-response-controls-below > .nn-response-controls { translate: 0; }
     /* Echo paints the manager-owned inside footer; it remains after media, files and bias. */
     body.neconyan.echostyle #chat .mes.nn-echo-layout > .mes_block > .nn-echo-reading-footer {
         box-sizing: border-box; width: 100%; padding: 6px 14px;
@@ -93,8 +93,8 @@
     }
 
     /* Document's 8px row padding + 24px block margin (toggle-dependent.css); final padding is scaled in style.css. */
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes.nn-response-controls-below > .nn-response-controls { right: 32px; }
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes.last_mes.nn-response-controls-below > .nn-response-controls { right: calc(24px + 10px * var(--messageMarginScale, 1)); }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes.nn-response-controls-below > .nn-response-controls { right: 32px; }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes.last_mes.nn-response-controls-below > .nn-response-controls { right: calc(24px + 10px * var(--messageMarginScale, 1)); }
 
     body.neconyan #chat .mes .nn-response-controls .swipeRightBlock {
         position: static !important;
@@ -173,7 +173,7 @@
     }
 
     /* The last-message counter carries a 1.5px letter-spacing on the wallpaper; the bars want none. */
-    body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes .nn-response-controls .swipes-counter {
+    body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes .nn-response-controls .swipes-counter {
         letter-spacing: 0;
     }
 
@@ -275,13 +275,13 @@
 
 /* Every Tide row keeps 12px under its members for the container, in flow and 'below' alike. */
 @media screen and (min-width: 769px) {
-    body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes.nn-tide-layout {
+    body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes.nn-tide-layout {
         padding-bottom: 12px !important;
     }
 }
 
 /* Details with flexible headings need a definite reading width, even when alone. */
-body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #sheld:not([data-sbtw-mode='on']):not([data-sb-conversation-mode='on']) #chat .mes:not(.smallSysMes, [is_system='true']) > .mes_block > .mes_text:has(> details) {
+body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #sheld:not([data-sbtw-mode='on']):not([data-sb-conversation-mode='on']) #chat .mes:not(.smallSysMes, [is_system='true']) > .mes_block > .mes_text:has(> details) {
     width: 100%;
 
     > details {
@@ -290,7 +290,7 @@ body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstor
 }
 
 /* Tide changes only control paint and alignment; its reading bubbles stay native. */
-body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) {
+body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) {
     --deep-swipe-arrow-opacity: 1;
     /* Restored extension styles and native idle states need the same available paint.
        Inline important opacity still owns genuinely disabled controls. */
@@ -310,7 +310,7 @@ body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstor
 }
 
 /* Ripple changes only control paint and alignment; its reading grid stays native. */
-body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) {
+body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) {
     --deep-swipe-arrow-opacity: 1;
     /* Restored extension styles and native idle states need the same available paint.
        Inline important opacity still owns genuinely disabled controls. */
@@ -329,7 +329,7 @@ body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbst
     }
 }
 @media (max-width: 1000px) {
-    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) {
+    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) {
         .swipes-counter {
             box-sizing: border-box; flex: 0 0 var(--moonlit-sb-swipe-counter-width);
             width: var(--moonlit-sb-swipe-counter-width) !important;
@@ -351,7 +351,7 @@ body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbst
         }
     }
     /* Tide mirrors Ripple's narrow slots: the all-width cluster rules supply paint, these the sizes. */
-    body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) {
+    body.neconyan.tidestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) {
         .swipes-counter {
             box-sizing: border-box; flex: 0 0 var(--moonlit-sb-swipe-counter-width);
             width: var(--moonlit-sb-swipe-counter-width) !important;
@@ -380,14 +380,14 @@ body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbst
 
 /* Tablet name rows retain their 10px inset; phone names use the native 8px edge. */
 @media (min-width: 769px) and (max-width: 1000px) {
-    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) > :is(.swipeRightBlock, .swipe_left, .deep-swipe-left-outer, .assistant-swipe-arrow) {
+    body.neconyan.ripplestyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) > :is(.swipeRightBlock, .swipe_left, .deep-swipe-left-outer, .assistant-swipe-arrow) {
         bottom: calc(var(--moonlit-sb-swipe-edge-offset) + 2px) !important;
     }
 }
 
 /* Hush: portrait and name, a quiet metadata line, then full-width actions and reading.
    Both native wrappers share the card's rows without moving renderer-owned nodes. */
-body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #sheld #chat .mes:not(.smallSysMes, [is_system='true']) {
+body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #sheld #chat .mes:not(.smallSysMes, [is_system='true']) {
     display: grid !important;
     grid-template-columns: var(--avatar-base-width) minmax(0, 1fr) !important;
     column-gap: 12px;
@@ -444,7 +444,7 @@ body.neconyan.hushstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstor
     .mes_reasoning_header { margin: 0; }
     > .nn-response-controls { grid-column: 1 / -1; }
 }
-body.neconyan.hushstyle.hideChatAvatars[data-neconyan-chat-mode='roleplay']:not(.sbterm, .sbstory) #sheld #chat .mes:not(.smallSysMes, [is_system='true']) {
+body.neconyan.hushstyle.hideChatAvatars[data-neconyan-chat-mode='roleplay']:not(.sbterm, .neco-own-surface) #sheld #chat .mes:not(.smallSysMes, [is_system='true']) {
     grid-template-columns: 0 minmax(0, 1fr) !important;
     column-gap: 0;
 }

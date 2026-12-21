@@ -42,6 +42,9 @@ function registerModeLifecycle() {
         // Resolves once the writing tools have started, so anything they show on start (the first-use
         // hint) is already in the page. Nothing waiting means it resolves at once.
         settled: () => mainLoading ?? Promise.resolve(),
+        // The manuscript replaces the host's chat layout while it is shown.
+        ownsSurface: true,
+        isPresented: () => Boolean(main?.isPresented()),
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;
