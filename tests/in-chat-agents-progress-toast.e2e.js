@@ -23,7 +23,7 @@ function profile(app, id, model) {
     return { id, name: `${id} fixture`, api: 'custom', mode: 'cc', model, 'api-url': app.provider.url };
 }
 
-async function writeAgents(app) {
+async function writeAgents(app, single = false) {
     const directory = path.join(app.dataRoot, 'default-user', 'InChatAgents');
     await fs.mkdir(directory, { recursive: true });
     const postGen = [['polish', 'Prose Polish'], ['tone', 'Tone Match'], ['grammar', 'Grammar'], ['broken', 'Fact Check']].map(([id, name], order) => ({
@@ -34,11 +34,20 @@ async function writeAgents(app) {
         id, name, enabled: true, category: 'companion', execution: 'companion', prompt: `${name}: write a short note.`,
         connectionProfile: id, companion: { trigger: 'auto', displayMode: 'card', includeWorldInfo: false },
     }));
-    for (const agent of [...postGen, ...companions]) await fs.writeFile(path.join(directory, `${agent.id}.json`), JSON.stringify(agent));
+    for (const agent of [...postGen, ...companions]) {
+        if (single) agent.connectionProfile = agent.companion ? 'scout' : 'polish';
+        await fs.writeFile(path.join(directory, `${agent.id}.json`), JSON.stringify(agent));
+    }
 }
 
-async function openProgressFixture(app, { phone, contextOptions } = {}) {
+async function openProgressFixture(app, { phone, contextOptions, single = false } = {}) {
+    const mode = single ? 'single' : 'parallel';
     app.provider.mode.reply = body => {
+        if (single && body.model === 'polish-model') return { choices: [{ message: { role: 'assistant', content: `<<<reply>>>${MERGED_REPLY}<<<end:reply>>>` }, finish_reason: 'stop' }] };
+        if (single && body.model === 'scout-model') {
+            const content = ['scout', 'mood'].map(id => `<<<companion:${id}>>>\n${REPLIES[`${id}-model`]}\n<<<end:${id}>>>`).join('\n');
+            return { choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] };
+        }
         const merged = JSON.stringify(body.messages ?? '').includes('Combine parallel edits');
         return { choices: [{ message: { role: 'assistant', content: merged ? MERGED_REPLY : REPLIES[body.model] ?? MAIN_REPLY }, finish_reason: 'stop' }] };
     };
@@ -47,10 +56,10 @@ async function openProgressFixture(app, { phone, contextOptions } = {}) {
             profile(app, 'polish', 'polish-model'), profile(app, 'tone', 'tone-model'), profile(app, 'grammar', 'grammar-model'),
             profile(app, 'broken', 'broken-model'), profile(app, 'scout', 'scout-model'), profile(app, 'mood', 'mood-model'));
         saved.extension_settings.inChatAgents = { globalSettings: { enabled: true, separateRecentChats: false,
-            trackerCompanionAutoLoopVersion: 4, connectionProfile: 'polish', appendAgentsExecutionMode: 'parallel',
-            companionExecutionMode: 'parallel', companionConcurrentWithPostGen: true, promptTransformShowNotifications: true } };
+            trackerCompanionAutoLoopVersion: 4, connectionProfile: 'polish', appendAgentsExecutionMode: mode,
+            companionExecutionMode: mode, companionConcurrentWithPostGen: true, promptTransformShowNotifications: true } };
     } });
-    await writeAgents(app);
+    await writeAgents(app, single);
     const page = await account.open({ workspace: false });
     const gates = new Map();
     const gate = key => {
@@ -97,6 +106,34 @@ async function measureFit(page) {
 
 for (const phone of [false, true]) {
     const viewport = phone ? 'phone' : 'desktop';
+
+    test(`${viewport} One prompt shows every name while each group shares a request`, async ({ app }) => {
+        // eslint-disable-next-line playwright/no-skipped-test -- Uses an owned server and a deterministic model provider.
+        test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires an owned disposable server.');
+        const { page, release } = await openProgressFixture(app, { phone, single: true });
+        const requests = [];
+        page.on('request', request => {
+            if (request.url().endsWith('/api/backends/chat-completions/generate')) requests.push(request.postDataJSON().model);
+        });
+        await page.locator('#send_textarea').fill('Put the kettle on, please.');
+        await page.locator('#send_textarea').press('Enter');
+        const post = page.locator('.ica--progress-toast[data-agent-progress-key^="post-gen:"]');
+        const companions = page.locator('.ica--progress-toast[data-agent-progress-key^="companion:"]');
+        await expect.poll(() => chipStatuses(post)).toEqual({ 'Prose Polish': 'running', 'Tone Match': 'running', Grammar: 'running', 'Fact Check': 'running' });
+        await expect.poll(() => chipStatuses(companions)).toEqual({ 'Scene Scout': 'running', 'Mood Notes': 'running' });
+        release('polish-model');
+        await expect(post).toHaveAttribute('data-phase', 'done');
+        await expect(post.locator('.ica--progress-count')).toHaveText('4/4');
+        await expect(companions.locator('.ica--progress-count')).toHaveText('0/2');
+        release('scout-model');
+        await expect(companions).toHaveAttribute('data-phase', 'done');
+        await expect.poll(() => page.evaluate(async () => {
+            const message = (await import('/script.js')).chat.at(-1);
+            const notes = message.extra?.inChatAgentCompanionResults;
+            return [message.mes, notes?.scout?.status, notes?.mood?.status];
+        })).toEqual([MERGED_REPLY, 'done', 'done']);
+        expect(requests.filter(model => model !== MODEL).sort()).toEqual(['polish-model', 'scout-model']);
+    });
 
     test(`${viewport} Agent changes and Companion agents progress toasts follow a reply`, async ({ app }) => {
         // eslint-disable-next-line playwright/no-skipped-test -- Uses an owned server and a deterministic model provider.

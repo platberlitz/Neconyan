@@ -9,6 +9,7 @@ import { applyRegexScriptList } from '../../public/scripts/extensions/in-chat-ag
 import { buildRegexScriptRefsForAgent } from '../../public/scripts/extensions/in-chat-agents/regex-snapshot-store.js';
 import { inspectTrackerRepairState, mergeTrackerRepairPayload, repairTrackerFieldOrder, TRACKER_REPAIR_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
 import { buildPromptTransformSynthesisMessages, composePromptTransformDraft, planPromptTransformStages, runOrderedPromptTransformStages, runPromptTransformStages } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-synthesis.js';
+import { postPromptBatches } from '../../public/scripts/extensions/in-chat-agents/single-prompt.js';
 import { isLikelyPromptTransformRefusal } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-refusal.js';
 import { buildThinkingRecoveryMessages, cleanThinkingRecoveryOutput, isThinkingRecoveryAgent } from '../../public/scripts/extensions/in-chat-agents/thinking-recovery.js';
 import { createMacroEnvironment } from '../macros/index.js';
@@ -17,7 +18,7 @@ import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-st
 import { readRoleplayAgents, readRoleplayHistoryAgents } from './roleplay-agents-source.js';
 import { captureAgentHistoryScripts, captureCompanionHistoryPolicies } from './agent-history.js';
 import { prepareCompanionFeedback } from './companion-feedback.js';
-import { isNativeCompanion } from './agent-definition.js';
+import { agentTokenLimit, isNativeCompanion } from './agent-definition.js';
 import { effectiveCompanionGroupCadence, GROUP_CADENCE_TURN, groupMembersAllow } from '../../public/scripts/extensions/in-chat-agents/group-agent-policy.js';
 import { runAgentModelStep } from './agent-model-step.js';
 import { stripSavedAuxiliaryTrackerEchoes } from '../../public/scripts/extensions/in-chat-agents/companion/companion-tracker-context.js';
@@ -268,46 +269,56 @@ async function modelRun(context, options, agent, text, name, intercept = false, 
     const isNote = options.companionAgent || request?.agent?.mode === 'companion-output';
     const endIndex = !isNote && ['continue', 'agent'].includes(effect) && Number.isInteger(source?.message?.index)
         ? source.message.index + 1 : records.length;
-    const recentChat = intercept ? '' : buildPromptTransformRecentChat(records.slice(1, endIndex), agent.postProcess.promptTransformContextMessages, unwrap,
-        { skipUserMessages: agent.postProcess.promptTransformSkipUserMessages });
+    const recentChatFor = item => intercept ? '' : buildPromptTransformRecentChat(records.slice(1, endIndex), item.postProcess.promptTransformContextMessages, unwrap,
+        { skipUserMessages: item.postProcess.promptTransformSkipUserMessages });
     const postTransform = !intercept && !options.thinkingRecovery;
-    const characterContext = characterContextFor(agent, snapshot, generationType, intercept, isNote || options.thinkingRecovery || options.synthesisMessages);
+    const batch = options.postBatch;
     const isRefusal = output => snapshot.agents.refusalGuard !== false && isLikelyPromptTransformRefusal(unwrap(output), text);
-    const result = await runAgentModelStep(context, { base, account: snapshot.account, name,
+    const send = () => runAgentModelStep(context, { base, account: snapshot.account, name,
         // A refused attempt moves to the next fallback connection in every Agent phase; the last refusal keeps the original text.
-        fallbackOnRefusal: true, acceptOutput: output => !isRefusal(output),
+        fallbackOnRefusal: true, acceptOutput: output => batch ? batch.accepts(unwrap(output), isRefusal) : !isRefusal(output),
         ...(postTransform ? { isEmptyOutput: output => !unwrap(output) } : {}),
         diagnostic: { id: agent.id, sourceTemplateId: agent.sourceTemplateId, synthesis: Boolean(options.synthesisMessages),
             phase: options.synthesisMessages ? 'synthesis' : name.includes(':repair:') ? 'repair' : intercept && agent.preProcess.interceptTiming !== 'post-main-generation' ? 'pre' : 'post' },
         identity: roleplayHash({ intent: context.job.intent, agent: snapshot.agents.agents.find(item => item.id === agent.id), text, intercept, format, generationType,
+            ...(batch ? { batch: batch.agents.map(member => snapshot.agents.agents.find(item => item.id === member.id)) } : {}),
             ...(options.synthesisMessages ? { synthesisMessages: options.synthesisMessages } : {}), ...(options.thinkingRecovery ? { thinkingRecovery: true } : {}) }),
         binding: agent.binding || options.binding, modelOverride: agent.binding ? agent.modelOverride : '', fallbacks: agent.fallbacks,
         partialPrefill: snapshot.agents.kimiPartialPrefill,
-        maxTokens: intercept ? agent.preProcess.maxTokens : agent.postProcess.promptTransformMaxTokens,
+        maxTokens: batch ? agentTokenLimit(batch.agents.reduce((sum, item) => sum + item.postProcess.promptTransformMaxTokens, 0))
+            : intercept ? agent.preProcess.maxTokens : agent.postProcess.promptTransformMaxTokens,
         macros, tokenizer: snapshot.tokenizer, fallbackContext: snapshot.maxContext, assertCurrent, generate,
         buildMessages: environment => {
             if (options.synthesisMessages) return appendHelperPrefillMessages(options.synthesisMessages, snapshot.agents.helperPrefill);
-            aliases(environment, agent, text, generationType, options.assistantName, agentContextMacros(snapshot, options.mewmory, options.agentReference));
-            const prompt = evaluate(environment, agent.prompt, snapshot);
+            const contextMacros = agentContextMacros(snapshot, options.mewmory, options.agentReference);
+            const taskFor = item => {
+                aliases(environment, item, text, generationType, options.assistantName, contextMacros);
+                return { prompt: evaluate(environment, item.prompt, snapshot), recentChat: recentChatFor(item),
+                    characterContext: characterContextFor(item, snapshot, generationType, intercept, isNote || options.thinkingRecovery) };
+            };
+            if (batch) return appendHelperPrefillMessages(batch.messages(taskFor, text, options.assistantName, generationType), snapshot.agents.helperPrefill);
+            const { prompt, recentChat, characterContext } = taskFor(agent);
             if (options.thinkingRecovery) return appendHelperPrefillMessages(buildThinkingRecoveryMessages(prompt,
                 { reasoning: text, assistantName: options.assistantName, generationType, recentChat, continuation: options.thinkingRecovery === 'continue', prefix: options.continuationPrefix ?? '', toolResults: options.toolResults ?? '' }), snapshot.agents.helperPrefill);
             return appendHelperPrefillMessages(messagesFor(agent, text, prompt, generationType, options.assistantName, format, intercept, recentChat, characterContext), snapshot.agents.helperPrefill);
         } }).catch(error => {
         // An exhausted parallel peer contributes no edit; its successful siblings still apply.
         // Synthesis is one combined edit and must retain its existing failure contract.
-        if (postTransform && !options.synthesisMessages && snapshot.agents.appendMode === 'parallel'
+        if (postTransform && !options.synthesisMessages && ['parallel', 'single'].includes(snapshot.agents.appendMode)
             && error?.code === 'GENERATION_BLOCKED' && error.generationOutcome?.status === 'blocked') {
             return { refused: true, text: '', model: '', completedAt: Date.now(), hash: null };
         }
         if (!isRoleplayAgentStop(error)) throw error;
         return { stopped: true, text: '', model: '', completedAt: Date.now(), hash: null };
     });
+    const result = batch ? await batch.run(agent, send, 'text', unwrap) : await send();
     const outputText = result.lengthLimited ? '' : unwrap(result.text);
     // A refusal never replaces the text it was asked to work on.
     const refused = result.refused || isRefusal(outputText);
     return { agentId: agent.id, agentName: agent.name, order: agent.injection.order,
         outputText: refused ? '' : outputText, rawText: refused ? '' : result.lengthLimited ? '' : String(result.text ?? ''),
         status: result.stopped ? 'stopped' : result.lengthLimited ? 'length-limited' : refused ? 'refused' : result.text.trim() ? 'done' : 'empty',
+        ...(result.batchError ? { status: 'error', error: result.batchError } : {}),
         profileLabel: result.fallbackLabel || result.profileId || 'Main model', modelLabel: result.model, timestamp: result.completedAt, modelHash: result.hash };
 }
 
@@ -598,10 +609,19 @@ export async function runRoleplayAgentPostprocessing(context, options) {
         presetPrompts: usesPresetPrompts ? options.presetPrompts ?? await roleplayPresetPrompts(context.directories, options.binding, generationType, options.resolvePresetProfile) : null } };
     let postFailed = false;
     const runs = [];
-    const parallel = snapshot.agents.appendMode === 'parallel';
+    const single = snapshot.agents.appendMode === 'single';
+    const parallel = single || snapshot.agents.appendMode === 'parallel';
     const failedPostRun = run => run.status !== 'done' && !(parallel && run.status === 'refused');
     // Run together shares one provider scope, so rewrite and append steps can be in flight at once.
     const scope = parallel ? { ...context, providerScope: context.providerScope ?? createProviderScope(context) } : context;
+    const batches = single && version === 3 && !options.repairTrackers ? postPromptBatches(selected.filter(agent => !isTranslatorAgent(agent)),
+        agent => roleplayHash([agent.binding ?? options.binding, agent.binding ? agent.modelOverride : '', agent.fallbacks]),
+        agent => agent.postProcess.promptTransformMode === 'append') : null;
+    const runPost = (agent, body) => {
+        const postBatch = batches?.get(agent);
+        const id = postBatch ? `batch:${roleplayHash(postBatch.agents.map(item => item.id))}` : agent.id;
+        return modelRun(scope, { ...options, postBatch }, agent, body, modelName(id));
+    };
     const runStages = version === 1 ? runLegacyPromptTransformStages : version === 2 ? runOrderedPromptTransformStages : runPromptTransformStages;
     // Only the normal reply pass shows the Agent changes toast; Companion notes and manual runs have their own UI.
     const progress = !companionOutput && !manual && !options.repairTrackers ? createPostProgressTracker(
@@ -619,7 +639,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
         isAppend: agent => agent.postProcess.promptTransformMode === 'append',
         isFinalPass: isTranslatorAgent,
         runRewrite: async (agent, body) => {
-            const run = await trackedPostRun(progress, agent, body, false, () => modelRun(scope, options, agent, body, modelName(agent.id)));
+            const run = await trackedPostRun(progress, agent, body, false, () => runPost(agent, body));
             // The Continuity Companion is told what the Corrector fixed, so it does not report those slips again.
             const corrections = !companionOutput && isContinuityCorrector(agent) && run.outputText ? { corrections: describeTextCorrections(body, run.outputText) } : {};
             runs.push({ ...run, ...corrections, mode: 'rewrite' });
@@ -630,7 +650,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
             let results;
             const completed = new Map();
             const runAppend = async item => {
-                const run = await trackedPostRun(progress, item, body, true, () => modelRun(scope, options, item, body, modelName(item.id)));
+                const run = await trackedPostRun(progress, item, body, true, () => runPost(item, body));
                 completed.set(item.id, run);
                 onProgress(batch.filter(agent => completed.has(agent.id)).map(agent => ({ agent, text: completed.get(agent.id).outputText })));
                 return run;
@@ -664,7 +684,8 @@ export async function runRoleplayAgentPostprocessing(context, options) {
             return { text: run.outputText };
         },
     });
-    progress?.finish(roleplayAgentsStopped(context) ? 'stopped' : 'done');
+    const batchFailed = single && runs.some(run => run.status === 'error') && !runs.some(run => run.status === 'done');
+    progress?.finish(roleplayAgentsStopped(context) ? 'stopped' : batchFailed ? 'failed' : 'done');
     const agentOrder = new Map(selected.map((agent, index) => [agent.id, index]));
     runs.sort((left, right) => agentOrder.get(left.agentId) - agentOrder.get(right.agentId));
     let text = composePromptTransformDraft(draft, join);
@@ -709,7 +730,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
     }
     const allRefused = runs.length > 0 && runs.every(run => run.status === 'refused');
     if (companionOutput && (postFailed || allRefused) || manual && !options.repairTrackers
-        && (allRefused || runs.some(run => run.status === 'length-limited' || !parallel && run.status === 'refused'))) {
+        && (allRefused || runs.some(run => run.status === 'length-limited' || single && run.status === 'error' || !parallel && run.status === 'refused'))) {
         return savePhase(context, snapshot.account, phaseName, { identity, text: value, extra: {}, metadata: {}, runs, failed: true });
     }
     const environment = createMacroEnvironment(macros, {}, { readOnly: true });

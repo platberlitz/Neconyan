@@ -233,12 +233,13 @@
                 <details id="ica--execution-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="execution">
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></span>
-                        <div class="ica--settings-fold-heading"><h4 id="ica--execution-group-title">Execution rhythm</h4><p>Run agents together for speed, or one at a time for strict rate limits.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--execution-group-title">Execution rhythm</h4><p>Run agents together, one at a time or in one prompt.</p></div>
                     </summary>
                     <div class="ica--settings-fold-body">
-                        <label class="ica--profile-label"><span>After-reply agents</span><select id="ica--appendAgentsExecutionMode" class="text_pole" title="Choose how automatic after-reply agents and the Rerun agents button run. Running a single agent by hand still runs one at a time."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
-                        <label class="ica--profile-label"><span>Companion agents</span><select id="ica--companionExecutionMode" class="text_pole" title="Run companion agents in parallel or sequentially."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
+                        <label class="ica--profile-label"><span>After-reply agents</span><select id="ica--appendAgentsExecutionMode" class="text_pole" title="Choose how automatic after-reply agents and the Rerun agents button run. Running a single agent by hand still runs one at a time."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option><option value="single">One prompt</option></select></label>
+                        <label class="ica--profile-label"><span>Companion agents</span><select id="ica--companionExecutionMode" class="text_pole"><option value="parallel">Run together</option><option value="sequential">Run one at a time</option><option value="single">One prompt</option></select></label>
                         <small class="ica--profile-help">Run together gives every agent the same reply and combines separate rewrites. Run one at a time follows each agent's order.</small>
+                        <small class="ica--profile-help">One prompt sends compatible agents in each group together. Instructions come first so your provider can reuse cached text.</small>
                         <label class="checkbox_label" title="Run companion agents at the same time as after-reply agents instead of after them."><input type="checkbox" id="ica--companionConcurrent" /><span>Run companions at the same time as after-reply agents</span></label>
                     </div>
                 </details>

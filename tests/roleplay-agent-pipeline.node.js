@@ -1105,6 +1105,40 @@ for (const legacy of [false, true]) {
     });
 }
 
+test('one prompt sends rewrites and additions once with individual macros and saved results', async t => {
+    const f = prepared(t, ['one', 'two', 'menu'].map((id, order) => ({ id, name: id, phase: 'post', prompt: 'Task for {{agentName}}', injection: { order },
+        postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMode: id === 'menu' ? 'append' : 'rewrite', promptTransformMaxTokens: 128 } })),
+    { globalSettings: { appendAgentsExecutionMode: 'single' } });
+    const calls = [];
+    await f.run({ generate: paid('main', () => 'Original reply'), generateAgent: paid('agents', ({ messages }) => {
+        calls.push(messages);
+        return '<<<reply>>>Both edits<<<end:reply>>>\n<<<append-3>>>Choices<<<end:append-3>>>';
+    }) });
+    assert.equal(calls.length, 1);
+    assert.match(calls[0][0].content, /Task for one[\s\S]+Task for two[\s\S]+Task for menu/);
+    assert.equal(calls[0][1].content.split('Original reply').length, 2);
+    assert.equal(f.saved().at(-1).mes, 'Both edits\n\nChoices');
+    assert.deepEqual(f.saved().at(-1).extra.inChatAgentPromptRuns.map(run => run.agentId), ['one', 'two', 'menu']);
+    await f.run({ generate: () => assert.fail('main repeated'), generateAgent: () => assert.fail('Agent repeated') });
+});
+
+test('one prompt rejects missing sections and reports a failed server toast without another paid request', async t => {
+    const parent = 'post-batch-incomplete';
+    const f = prepared(t, ['one', 'two'].map(id => ({ id, name: id, phase: 'post', prompt: id,
+        postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMode: 'append', promptTransformMaxTokens: 128 } })),
+    { previewParent: parent, globalSettings: { appendAgentsExecutionMode: 'single' } });
+    const frames = postProgressFrames(t, f, parent);
+    let calls = 0;
+    await f.run({ generate: paid('main', () => 'Original reply'), generateAgent: paid('agents', () => {
+        calls++;
+        return '<<<append-1>>>Partial result<<<end:append-1>>>';
+    }) });
+    assert.equal(calls, 1);
+    assert.equal(f.saved().at(-1).mes, 'Original reply');
+    assert.equal(frames.at(-1).phase, 'failed');
+    assert.deepEqual(frames.at(-1).agents, { one: 'error', two: 'error' });
+});
+
 test('a synthesis that fails twice keeps the original reply and never repeats a paid rewrite', async t => {
     const f = prepared(t, ['one', 'two'].map(id => ({ id, phase: 'post', prompt: id,
         postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMaxTokens: 128 } })));
