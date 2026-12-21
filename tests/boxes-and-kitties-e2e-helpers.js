@@ -299,6 +299,13 @@ export async function findEncounter(page, phone) {
     return false;
 }
 
+// The table's 'Act 3 · Turn 9' line as it is now, without waiting: the last turn swaps the
+// table for the ending screen, which has no top bar, and a waiting read would then sit out
+// its own 30 second timeout inside the caller's poll.
+function topbarMeta(page) {
+    return page.evaluate(() => document.querySelector('#bk-root .bk-topbar-meta')?.textContent ?? '');
+}
+
 // Plays the campaign to its ending; returns what happened on the way.
 export async function playToEnd(page, { phone = false, maxSteps = 80, onActBreak } = {}) {
     const seen = { turns: 0, actBreaks: 0 };
@@ -318,14 +325,14 @@ export async function playToEnd(page, { phone = false, maxSteps = 80, onActBreak
             continue;
         }
         const before = await currentTurnNumber(page);
-        const beforeMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
+        const beforeMeta = await topbarMeta(page);
         await chooseBest(page, phone);
         seen.turns++;
         await expect.poll(async () => {
             const now = await tableState(page);
             if (now.view !== 'table') return true;
             if (await currentTurnNumber(page) > before) return true;
-            const nowMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
+            const nowMeta = await topbarMeta(page);
             return Boolean(beforeMeta && nowMeta && nowMeta !== beforeMeta);
         }, { timeout: 30000 }).toBe(true);
     }
