@@ -11,6 +11,8 @@ import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from 
 import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed, talkRolled } from './adventure-reducer.js';
 import { TRADE_HANDLERS } from './trade-reducer.js';
 import { SHEET_HANDLERS } from './sheet-reducer.js';
+import { LEVEL_HANDLERS } from './levels-reducer.js';
+import { noteLevelUse, refreshLevelCap } from '../rules/levels.js';
 import { packHeld, payActPurse } from '../rules/trade.js';
 import { isEventType } from './event-types.js';
 import { foldTurns, storyNames } from './story-so-far.js';
@@ -257,6 +259,7 @@ const HANDLERS = {
         if (data.skill) {
             state.clocks.extra.skillsUsed[data.skill] = (state.clocks.extra.skillsUsed[data.skill] ?? 0) + 1;
         }
+        if (state.levels) noteLevelUse(state, data);
         if (data.outcome === 'CRITICAL SUCCESS') {
             state.counters.criticalSuccesses += 1;
         }
@@ -620,6 +623,7 @@ const HANDLERS = {
             state.lengthOverride = data.to;
             state.lengthId = data.to;
         }
+        if (state.levels) refreshLevelCap(state);
         if (Number.isInteger(data.doomMax) && data.doomMax > 0 && state.clocks?.doom) {
             state.clocks.doom.max = data.doomMax;
         }
@@ -732,6 +736,7 @@ const HANDLERS = {
     ...ADVENTURE_HANDLERS,
     ...TRADE_HANDLERS,
     ...SHEET_HANDLERS,
+    ...LEVEL_HANDLERS,
 };
 
 /**

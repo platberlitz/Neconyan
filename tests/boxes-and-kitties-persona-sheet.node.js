@@ -360,11 +360,12 @@ test('an older app refuses a save with an event type it does not know, loudly', 
     // Recorded against HEAD a2c0b6b74 (before sheets): reduceAll threw
     // StoreError 500 unknown_event 'Unknown event type sheet.enabled.', so an
     // older app never opens a newer save silently. Today's reducer does the same
-    // for a type it does not know yet.
+    // for a type it does not know yet (levels.enabled was that example until
+    // levelling arrived).
     const golden = JSON.parse(fs.readFileSync(new URL('./fixtures/boxes-and-kitties/pre-sheet-campaign.json', import.meta.url), 'utf8'));
     const last = golden.events.at(-1);
-    const records = [...golden.events, { ...last, seq: last.seq + 1, type: 'levels.enabled', data: {} }];
-    assert.throws(() => reduceAll(records), error => error.code === 'unknown_event' && /levels\.enabled/.test(error.message));
+    const records = [...golden.events, { ...last, seq: last.seq + 1, type: 'chatroom.enabled', data: {} }];
+    assert.throws(() => reduceAll(records), error => error.code === 'unknown_event' && /chatroom\.enabled/.test(error.message));
 });
 
 test('scale words follow the Agent and stop at High', () => {
