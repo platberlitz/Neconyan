@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
+import { narrativePolicy, policyInstruction } from '../src/boxes-and-kitties/narrative-policy.js';
 import { proseCraftBlock } from '../src/boxes-and-kitties/prompts/prose-craft.js';
 import { PERSONA_FULL_LINE, PERSONA_VOICE_LINE } from '../src/boxes-and-kitties/prompts/rules-core.js';
 
@@ -29,6 +30,26 @@ test('Write-for-me persona rules keep quirks contextual and sparingly matched to
     assert.match(PERSONA_VOICE_LINE, /quirks, tics, catchphrases and puns contextually and sparingly/);
     assert.match(PERSONA_FULL_LINE, /quirks, tics, catchphrases and puns contextually and sparingly/);
     assert.match(PERSONA_FULL_LINE, /never joking beside a corpse unless the character deliberately deflects/);
+    assert.match(PERSONA_FULL_LINE, /excludes the Game Master's own house voice/);
+});
+
+test('Full Write-for-me inner feelings are brief and grounded across rules-core, narrative-policy and prose-craft', () => {
+    const fullPolicy = policyInstruction(narrativePolicy({ kind: 'turn', personaMode: 'full' }));
+    const briefPolicy = policyInstruction(narrativePolicy({ kind: 'turn', personaMode: 'brief' }));
+    const offPolicy = policyInstruction(narrativePolicy({ kind: 'turn', personaMode: 'off' }));
+    const fullCraft = proseCraftBlock({ tier: 'full', writeForPlayer: true, personaMode: 'full' });
+    const compactCraft = proseCraftBlock({ tier: 'compact', writeForPlayer: true, personaMode: 'full' });
+
+    for (const text of [PERSONA_FULL_LINE, fullPolicy, fullCraft, compactCraft]) {
+        assert.match(text, /brief, grounded inner reactions tied to what just happened/i);
+        assert.match(text, /shame, self-loathing, longing, desire, fear/i);
+    }
+    assert.doesNotMatch(briefPolicy, /shame, self-loathing/);
+    assert.doesNotMatch(offPolicy, /shame, self-loathing/);
+
+    // House voice kaomoji rule remains completely untouched.
+    const hv = fs.readFileSync(new URL('../src/boxes-and-kitties/prompts/house-voice.js', import.meta.url), 'utf8');
+    assert.match(hv, /requireKaomoji/);
 });
 
 test('narration, opening and story-pieces require natural turn-taking and shared MUST SHOW', () => {

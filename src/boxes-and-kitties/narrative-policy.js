@@ -103,8 +103,9 @@ export function lengthPhrase(policy) {
 }
 
 const FULL_PERSONA = [
-    'Write the Persona as a co-protagonist. Give them sustained replies, initiative, banter, emotional reactions, movement and inner thought.',
-    'Use @say pc (expression): for their spoken lines and @narrate: for their actions and thoughts. Let other people answer. Leave the next consequential choice to the player and the choice cards.',
+    'Write the Persona as a co-protagonist. Give them sustained replies, initiative, banter, movement and brief, grounded inner reactions tied to what just happened.',
+    'Do not invent strong feelings (shame, self-loathing, longing, desire, fear, etc.) unless the persona text or the player\'s own action or line suggests them for this moment, and keep them brief.',
+    'Use @say pc (expression): for their spoken lines and @narrate: for their actions and brief reactions. Let other people answer. Leave the next consequential choice to the player and the choice cards.',
     'Their lines never invent a roll, a success, an attack result, a cost, an item changing hands, a party change or a move to a new place, never decide their next consequential action and never contradict the chosen action.',
 ].join('\n');
 

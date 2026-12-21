@@ -60,7 +60,7 @@ function personLine(voice) {
 
 function agencyLine(writeForPlayer, personaMode) {
     if (personaMode === 'full') {
-        return 'Write the player character as a co-protagonist: their speech MUST use @say pc (expression):, their actions and inner thought go in @narrate:; NEVER quote the player character speaking inside @narrate:, and never invent a roll, a success, a cost or a new attempt for them, decide their next consequential action, or contradict what they chose or spoke.';
+        return 'Write the player character as a co-protagonist: their speech MUST use @say pc (expression):, and their actions and brief, grounded inner reactions tied to what just happened go in @narrate:. Do not invent strong feelings (shame, self-loathing, longing, desire, fear, etc.) unless the persona text or the player\'s own action or line suggests them for this moment, and keep them brief. NEVER quote the player character speaking inside @narrate:, and never invent a roll, a success, a cost or a new attempt for them, decide their next consequential action, or contradict what they chose or spoke.';
     }
     return writeForPlayer
         ? 'Player character speech MUST use @say pc (expression): (brief lines, colour only); NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and never decide their actions, invent new attempts, or contradict what they chose or spoke.'
@@ -82,7 +82,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
             `- ${agencyLine(writeForPlayer, personaMode)}`,
             '- Start at the exact endpoint of the previous beat. Carry prior events forward through consequences rather than recapping.',
             '- Apply prose guidance to narration by default, preserving character-specific dialogue.',
-            '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Answer what just happened through natural spoken exchanges (about 1 to 3 speakers in an ordinary turn): unequal lengths, contractions, fragments, indirect answers, interruptions, brief silence, or action where it fits each speaker. Use tics, catchphrases and puns contextually and sparingly, matched to the scene tone, never in every line.',
+            '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Answer what just happened through natural spoken exchanges (about 1 to 3 speakers in an ordinary turn): unequal lengths, contractions, fragments, indirect answers, interruptions, brief silence, or action where it fits each speaker. Use persona and card tics, catchphrases and puns contextually and sparingly, matched to the scene tone, never in every line (excluding the Game Master\'s own house voice).',
             '- Respond to the meaning and social effect of each line. Characters live inside their world and speak to each other and to the situation, never to an audience or a game. Avoid sitcom-style dialogue and dialogue beats.',
             '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising; brief in-character banter and sharp exchanges are welcome when they fit the voices and moment.',
             `- ${TURN_END_LINE}`,
@@ -104,7 +104,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
         '- Derive behaviour from established characterisation, present circumstances, and what each character can actually perceive, know, and infer.',
         '- Give NPCs independent goals, priorities, rough edges, and limits: they initiate, cooperate, refuse, bargain, withdraw, and press their own interests.',
         '- Apply prose guidance to narration by default, preserving character-specific dialogue.',
-        '- Treat traits, tics, catchphrases and puns as contextual tendencies matched to the scene tone rather than repeated in every line; never crack jokes beside a corpse unless the character deliberately deflects. Ground each character\'s vocabulary in their work, background, and habits.',
+        '- Treat persona and card traits, tics, catchphrases and puns as contextual tendencies matched to the scene tone rather than repeated in every line; never crack jokes beside a corpse unless the character deliberately deflects (excluding the Game Master\'s own house voice). Ground each character\'s vocabulary in their work, background, and habits.',
         '- Let dialogue arise naturally from the moment: pursue goals, test boundaries, lie, negotiate, hesitate, or shift trust when it fits. Give each speaker a distinct rhythm and diction, keeping formal voices formal and blunt voices blunt without forced slang or stock tics.',
         '- Let lines sound spoken rather than scripted: aim for about 1 to 3 speakers in an ordinary turn, answering the last relevant line or what just happened. Mix unequal lengths, contractions, fragments, indirect replies, interruptions, brief pauses, or physical action where natural instead of mechanical Q&A, recap, exposition, or forced quips. Brief in-character banter works when it fits the speakers and moment.',
         '- Let dialogue carry its own meaning; add explanation only when it reveals something the spoken exchange does not establish.',
