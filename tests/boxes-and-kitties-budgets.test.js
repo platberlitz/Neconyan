@@ -128,7 +128,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,521 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,523.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -182,7 +182,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1517 -> 1521 KiB (1,557,135 B measured) for showing level-ups (P5): the lazy level-up card
         // (components/level-up-card.js), the level and marks row in the lazy sheet rows, Setup's Levelling
         // choice, the stinger-level-up cue and the act break's level line. Stats and levelling now use 25.5 KiB.
-        expect(total).toBeLessThanOrEqual(1521 * KIB);
+        // Raised 1521 -> 1523.5 KiB (1,559,788 B measured) for power upgrades (P6): the lazy two-step pick
+        // (components/power-upgrade.js) and the sheet's 'Upgrade a power' button. Stats and levelling now use 28 KiB.
+        expect(total).toBeLessThanOrEqual(1523.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
