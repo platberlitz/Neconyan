@@ -286,7 +286,7 @@ for (const phone of [false, true]) {
                 const settings = JSON.parse(data.settings || await readFile(new URL('../default/content/settings.json', import.meta.url), 'utf8'));
                 settings.firstRun = false;
                 settings.extension_settings ||= {};
-                settings.extension_settings['quick-image-gen'] = { setupWizardSeen: true };
+                settings.extension_settings['quick-image-gen'] = { provider: 'pixai', setupWizardSeen: true };
                 const disabled = new Set(settings.extension_settings.disabledExtensions || []);
                 disabled.delete('quick-image-gen');
                 disabled.add('third-party/Neconyan-Time-Machine');
@@ -317,6 +317,7 @@ for (const phone of [false, true]) {
             const connect = page.locator('#api_button_openai');
             const generating = page.locator('#qig-generate-btn');
             const addLora = page.locator('#qig-pixai-lora-add');
+            await expect(addLora).toBeAttached();
             await generating.evaluate(async button => {
                 const { resolveMainGenerationControlState } = await import('/scripts/extensions/quick-image-gen/lib/action-controls.js');
                 const state = resolveMainGenerationControlState({ active: true, paletteAvailable: true, manageBusyState: true });
