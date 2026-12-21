@@ -9,6 +9,7 @@ import express from 'express';
 import { observeResponseDisconnect } from '../resumable-generations.js';
 
 import * as bk from '../boxes-and-kitties/service.js';
+import { BUILD_BODY_LIMIT, router as buildsRouter } from './boxes-and-kitties-builds.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
@@ -63,6 +64,7 @@ export function useBodyParsers(app) {
     app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', upload);
     app.use('/api/boxes-and-kitties/workshop/upload', upload);
     app.use('/api/boxes-and-kitties/scenarios/import', express.json({ limit: '512kb' }));
+    app.use('/api/boxes-and-kitties/builds', express.json({ limit: BUILD_BODY_LIMIT }));
     // Audio uploads arrive as raw bytes; the route checks size, type and magic bytes again.
     app.use('/api/boxes-and-kitties/audio/library', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '21mb' }));
     app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
@@ -1577,6 +1579,9 @@ router.get('/scenarios/:id/export', route(QUERIES.none, async (request, response
     response.setHeader('Content-Disposition', `attachment; filename="${name}.bk-scenario.json"`);
     response.json(file);
 }));
+
+// Campaign builds live in their own router (plan 3.6).
+router.use('/builds', buildsRouter);
 
 router.get('/genres', route(QUERIES.none, async (request, response) => {
     accountRoot(request);

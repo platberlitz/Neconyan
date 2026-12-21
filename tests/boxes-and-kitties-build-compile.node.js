@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { setConfigFilePath } from '../src/util.js';
 import { PART_IDS, newBuild, setLock, setPart } from '../src/boxes-and-kitties/builder/model.js';
-import { buildSkeleton, compileBuild, compiledRecord, partForError, partsFromWords } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildSkeleton, compileBuild, compiledRecord, partForError } from '../src/boxes-and-kitties/builder/compile.js';
 import {
     BUILDER_JOBS,
     DEFAULT_STALL_MS,
@@ -35,51 +35,12 @@ import { listUserScenarios } from '../src/boxes-and-kitties/store/user-scenarios
 import { worldCoreModule } from '../src/boxes-and-kitties/modules/worldgen.js';
 import { authoredWorld } from '../src/boxes-and-kitties/worldgen/authored.js';
 import { checkWorld } from '../src/boxes-and-kitties/worldgen/checks.js';
+import { AT, CROWN, ID, MODEL, completeBuild } from './boxes-and-kitties-build-fixture.js';
 import { makeAccount } from './boxes-and-kitties-store-fixture.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
-const AT = '2026-12-21T10:00:00.000Z';
-const ID = 'abcdefghijklmnopqrst';
-const CROWN = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/scenarios/crown-of-thistles.json', import.meta.url), 'utf8'));
 const HASHES = JSON.parse(fs.readFileSync(new URL('./fixtures/boxes-and-kitties/bundled-world-hashes.json', import.meta.url), 'utf8'));
-const MODEL = { kind: 'model', label: 'Mock model' };
-
-/** Exactly n entries: the list's own, then made-up ones. */
-function fit(list, n, make) {
-    return Array.from({ length: n }, (_, i) => list[i] ?? make(i));
-}
-
-/**
- * A complete build, written as a model would write it: the Crown of Thistles
- * words for a style pack world, or the same story told as the player's own world.
- */
-function completeBuild({ genre = 'high-fantasy', seed = 'fixture-seed', words = CROWN.words } = {}) {
-    const scenario = CROWN.scenario;
-    const parts = partsFromWords(words);
-    delete parts.puzzles;
-    parts.premise = {
-        status: 'edited',
-        value: {
-            title: scenario.title, pitch: scenario.pitch, genre, length: scenario.length, recommendedTier: scenario.recommendedTier,
-            intensity: scenario.content.intensity, ...scenario.premise, notes: '',
-        },
-    };
-    if (genre === 'open-table') delete parts.ally;
-    let { build } = newBuild({ id: ID, seed, at: AT, parts });
-    const slots = buildSkeleton(build);
-    build = setPart(build, 'places', slots.places.map((place, i) => ({ about: '', actions: fit(build.parts.places.value[i]?.actions ?? [], place.actions.length, n => `Look around the place, try ${n + 1}`) })), { by: MODEL });
-    build = setPart(build, 'loot', fit(build.parts.loot.value, slots.loot.length, n => `Useful find ${n + 1}`), { by: MODEL });
-    build = setPart(build, 'calamities', fit(build.parts.calamities.value, slots.calamities.length, n => ({ title: `Bad luck ${n + 1}`, mustDepict: 'Something goes wrong on the road.' })), { by: MODEL });
-    build = setPart(build, 'endings', fit(build.parts.endings.value, slots.endings.length, n => ({ title: `Ending ${n + 1}`, epilogue: 'The road goes quiet.' })), { by: MODEL });
-    build = setPart(build, 'encounters', slots.encounters.map((encounter, i) => ({
-        title: words.encounters[i]?.title ?? `Battle ${i + 1}`,
-        prompt: words.encounters[i]?.prompt ?? 'Riders block the road.',
-        foes: encounter.foes.map((template, at) => `${['Thornguard', 'Wolf Rider', 'Hill Troll'][i]} ${template === 'minion' ? 'Squire' : at ? 'Second' : 'Captain'}`),
-    })), { by: MODEL });
-    build = setPart(build, 'bestiary', slots.bestiary.map((template, i) => ({ look: `Thorn-cloaked ${template} number ${i + 1}, armoured in grey.`, weak: ['ranged'], resist: ['intimidate'] })), { by: MODEL });
-    return build;
-}
 
 function mechanics(world) {
     const sealed = world.sealed;

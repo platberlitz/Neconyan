@@ -83,6 +83,7 @@ test('a new build reserves the sheet, levelling and chatroom keys exactly', t =>
     assert.equal(build.setup.sheet, null);
     assert.deepEqual(build.setup.levels, { enabled: true, startLevel: 1, pace: 'standard' });
     assert.deepEqual(build.setup.chatroom, { enabled: false, style: 'in-world', extraCards: [] });
+    assert.deepEqual(build.setup.invited, [], 'no imported names wait for a card');
     assert.deepEqual(LEVELS_DEFAULT, { enabled: true, startLevel: 1, pace: 'standard' });
     assert.deepEqual({ ...CHATROOM_DEFAULT, extraCards: [...CHATROOM_DEFAULT.extraCards] }, { enabled: false, style: 'in-world', extraCards: [] });
     assert.deepEqual(Object.keys(build.parts), PART_IDS);

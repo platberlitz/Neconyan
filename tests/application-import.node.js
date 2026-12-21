@@ -292,6 +292,43 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Boxe
     for (const [relative, content] of entries.slice(1)) assert.equal(fs.readFileSync(path.join(p.base.directories.root, relative), 'utf8'), content, relative);
 });
 
+test('an account backup and a complete import carry Boxes & Kitties campaign builds and their versions', async t => {
+    const { createBuild, listBuilds, readBuild, saveBuildVersion } = await import('../src/boxes-and-kitties/store/builds.js');
+    const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
+    const source = fixture(t, false, 'builds-source');
+    const sourceBase = { owner: 'builds-source', directories: source.scope.directories };
+    fs.unlinkSync(source.filename);
+    fs.unlinkSync(path.join(sourceBase.directories.characters, 'Nova.png'));
+    fs.unlinkSync(path.join(sourceBase.directories.groups, 'group.json'));
+    fs.writeFileSync(path.join(sourceBase.directories.root, 'settings.json'), '{}');
+    const sourceRoot = featureRoot(sourceBase.directories.root);
+    const made = await createBuild(sourceRoot, { title: 'The Salt Road', brief: { text: 'Smugglers on a frozen coast.' } });
+    await saveBuildVersion(sourceRoot, made.id, { name: 'First draft' });
+    const relatives = ['build.json', 'versions/1.json'].map(name => `boxes-and-kitties/builds/${made.id}/${name}`);
+
+    const backupPlan = captureAccountBackup(sourceBase, source.scope, { handle: sourceBase.owner }, { includeSecrets: false });
+    const backup = admitOperation(sourceBase, source.scope, { key: 'builds-backup', kind: 'account-backup', input: {}, plan: backupPlan, label: 'Test backup' });
+    await runOperation({ ...sourceBase, job: backup.job, signal: new AbortController().signal, progress: async () => {} });
+    const output = openSavedBinary(sourceBase, 'builds-backup');
+    let backupBytes;
+    try { backupBytes = fs.readFileSync(output.fd); } finally { fs.closeSync(output.fd); }
+
+    const p = setup(t, 'builds-import');
+    const upload = path.join(p.sourceRoot, 'native.zip');
+    fs.writeFileSync(upload, backupBytes);
+    const retained = await retainUploadedArchive(p.base, p.f.scope, 'builds-upload', upload);
+    const accepted = await accept(p, 'builds-import', { mode: 'zip', inputId: retained.id, content: 'all' });
+    for (const relative of relatives) assert.equal(accepted.record.plan.files.some(file => file.relative === relative), true, relative);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'builds-import').state, 'completed');
+    for (const relative of relatives) {
+        assert.deepEqual(fs.readFileSync(path.join(p.base.directories.root, relative)), fs.readFileSync(path.join(sourceBase.directories.root, relative)), relative);
+    }
+    const root = featureRoot(p.base.directories.root);
+    assert.equal(readBuild(root, made.id).build.title, 'The Salt Road');
+    assert.deepEqual(listBuilds(root).map(card => card.id), [made.id]);
+});
+
 function filesUnder(root, dir) {
     return fs.readdirSync(path.join(root, dir), { withFileTypes: true, recursive: true })
         .filter(entry => entry.isFile())

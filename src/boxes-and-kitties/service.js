@@ -940,6 +940,11 @@ function jobEvents(state, game) {
     return null;
 }
 
+/** The feature root once recovery has run, for routes kept in their own modules (campaign builds). */
+export async function readyRoot(accountRoot) {
+    return ready(accountRoot);
+}
+
 /** Remembers an account's folders so background jobs can reach its saved connection profiles. */
 export function rememberDirectories(accountRoot, directories) {
     if (typeof accountRoot !== 'string' || !directories || typeof directories !== 'object') return;

@@ -169,6 +169,7 @@ describe('Boxes & Kitties boundaries', () => {
         const serverFiles = [
             ...walk(path.join(repoRoot, 'src', 'boxes-and-kitties')),
             path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties.js'),
+            path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties-builds.js'),
         ].filter(file => file.endsWith('.js') && fs.existsSync(file));
         const problems = [];
         for (const file of [...browserFiles, ...serverFiles]) {
@@ -196,6 +197,7 @@ describe('Boxes & Kitties boundaries', () => {
             ...browserFiles,
             ...walk(path.join(repoRoot, 'src', 'boxes-and-kitties')),
             path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties.js'),
+            path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties-builds.js'),
             ...sheets,
             ...content,
             ...fs.readdirSync(path.join(repoRoot, 'tests'))

@@ -79,7 +79,11 @@ export const BUILD_COUNTS = Object.freeze({
     chatroomExtraCards: 12,
     noteIds: 64,
     loreBooks: 16,
+    invited: 120,
 });
+
+// Characters a build file named that this library has not matched to a card yet.
+export const INVITED_ROLES = Object.freeze(['main', 'guest', 'chatroom']);
 
 // Caps follow the scenario editor and the worldgen validators the words go through.
 const CAPS = Object.freeze({
@@ -528,7 +532,34 @@ function cardRef(ctx, raw, where) {
     return { key: raw.key, name: line(ctx, raw.name, 100, `${where}.name`), cardHash: hash(raw.cardHash) };
 }
 
-const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'castFit', 'lore', 'tier', 'length', 'webSearch', 'prose', 'story', 'sheet', 'levels', 'chatroom'];
+const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'castFit', 'lore', 'tier', 'length', 'webSearch', 'prose', 'story', 'sheet', 'levels', 'chatroom', 'invited'];
+
+/**
+ * Reads setup.invited: characters an imported file named, as a name, a role
+ * and a card fingerprint only, waiting for the player to pick a card of their
+ * own or to play without them (plan 2.6). Never a card's text.
+ */
+export function invitedOf(raw, ctx = context()) {
+    const seen = new Set();
+    return list(ctx, raw, BUILD_COUNTS.invited, 'setup.invited').flatMap((item, i) => {
+        const where = `setup.invited.${i}`;
+        if (!isObject(item)) {
+            ctx.advisories.push(`${where}:dropped`);
+            return [];
+        }
+        known(ctx, item, ['name', 'role', 'fingerprint', 'fit'], where);
+        const name = line(ctx, item.name, 100, `${where}.name`).trim();
+        const role = oneOf(item.role, INVITED_ROLES, 'guest');
+        const fingerprint = hash(item.fingerprint);
+        const key = `${role}|${name.toLowerCase()}|${fingerprint ?? ''}`;
+        if (!name || seen.has(key)) {
+            ctx.advisories.push(`${where}:dropped`);
+            return [];
+        }
+        seen.add(key);
+        return [{ name, role, fingerprint, fit: text(ctx, item.fit, CAPS.castFit, `${where}.fit`) }];
+    });
+}
 
 /** Reads setup.levels; a missing or broken value reads as the defaults. */
 export function levelsOf(raw) {
@@ -616,6 +647,7 @@ function sanitiseSetup(ctx, raw) {
         // Reserved for levelling (plan 9.8) and the Chatroom page (plan 10.9).
         levels: levelsOf(r.levels),
         chatroom: chatroomOf(r.chatroom, ctx),
+        invited: invitedOf(r.invited, ctx),
     };
 }
 
@@ -700,9 +732,9 @@ export function validateBuild(build) {
 
 /**
  * A new, empty build. The store supplies the id, seed and time.
- * @param {{id: string, seed: string, at: string, title?: string, origin?: object, sealed?: boolean, brief?: object, setup?: object, parts?: object}} init
+ * @param {{id: string, seed: string, at: string, title?: string, origin?: object, sealed?: boolean, brief?: object, interview?: object, setup?: object, parts?: object}} init
  */
-export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, sealed = false, brief = {}, setup = {}, parts = {} } = {}) {
+export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, sealed = false, brief = {}, interview = {}, setup = {}, parts = {} } = {}) {
     const { build, errors } = sanitiseBuild({
         schema: BUILD_SCHEMA,
         id,
@@ -714,7 +746,7 @@ export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, 
         sealed,
         seed,
         brief,
-        interview: {},
+        interview,
         parts,
         proposals: [],
         setup,
