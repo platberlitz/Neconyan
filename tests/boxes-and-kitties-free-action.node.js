@@ -1047,7 +1047,12 @@ describe('Free actions through the service and the selected Adjudicator', () => 
         assert.equal(chosen.body.judgement.reason, 'timeout');
         assert.match(chosen.body.judgement.detail, /no reply/);
         const shown = await bk.getCampaign(accountRoot, id);
-        assert.deepEqual(shown.storyteller.notice, { step: 'turn', reason: 'timeout', detail: chosen.body.judgement.detail }, 'the table says why the house rules judged it');
+        assert.deepEqual(shown.storyteller.notice, {
+            step: 'turn',
+            reason: 'timeout',
+            detail: chosen.body.judgement.detail,
+            route: { attempts: [{ attempt: 1, label: 'Judge', profileId: 'judge', ok: false, reason: 'timeout' }] },
+        }, 'the table says why the house rules judged it');
         const asked = judgeCalls(generation.calls);
         assert.equal(asked.length, 1);
         assert.equal(asked[0].request.signal.aborted, true, 'the stalled request was cancelled');

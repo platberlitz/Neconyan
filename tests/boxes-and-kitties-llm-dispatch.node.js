@@ -470,7 +470,11 @@ test('a provider error reaches the Surprise card, the stock world notice and a f
     await testing.idle();
     const draftId = made.body.draft.id;
     const { draft } = await getDraft(accountRoot, draftId);
-    const expected = { reason: 'model_error', detail: 'HTTP 429: Rate limit reached for [redacted]' };
+    const expected = {
+        reason: 'model_error',
+        detail: 'HTTP 429: Rate limit reached for [redacted]',
+        route: { attempts: [{ attempt: 1, label: 'Current chat connection', ok: false, reason: 'provider' }] },
+    };
     assert.deepEqual(draft.surprise.notice, expected);
     assert.deepEqual(draft.notice, expected);
 
