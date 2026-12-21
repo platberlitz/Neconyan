@@ -1930,6 +1930,23 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     cursor: pointer;
 }
 
+#group_scene_fine_tuning > summary::-webkit-details-marker {
+    display: none;
+}
+
+#group_scene_fine_tuning > summary::after {
+    content: '';
+    margin-inline-start: auto;
+    flex: 0 0 20px;
+    height: 20px;
+    background: currentColor;
+    mask: var(--neco-svg-chevron-down) center / contain no-repeat;
+}
+
+#group_scene_fine_tuning[open] > summary::after {
+    mask-image: var(--neco-svg-chevron-up);
+}
+
 #group_scene_fine_tuning > summary:focus-visible {
     outline: 2px solid var(--neco-ginger, var(--SmartThemeQuoteColor));
     outline-offset: 2px;
