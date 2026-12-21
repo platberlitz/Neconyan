@@ -139,6 +139,7 @@
 - **Scratchpad** preset checks and read-only preset summaries now list only the Chat Completion samplers supported by the selected connection and model, instead of falling back to every sampler, and omit samplers when a model supports none.
 - With **Termeownal UI** on, headings in **Manage extensions** and **Planning canvases** in **Notebooks** now use your chosen heading font and bold Vietnamese letters.
 - **Text to Speech** now shows one error notice when a character's chosen voice cannot be found, instead of stacking a second technical **Unable to attain voiceId** pop-up on top of it or repeating the notice for every part of the same message.
+- **Companions** now try once with a shorter reply when your provider says the requested reply would exceed its context window.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -304,6 +305,7 @@
 - PR #1281 (2026-12-20) `fix(tts): show one error notice when a character's voice is missing`
 - PR #1282 (2026-12-20) `fix(build): preserve spaces inside CSS quoted strings when minifying`
 - PR #1283 (2026-12-20) `fix(css): use --sb-font-display on Extensions and Notes canvas headings`
+- PR #1284 (2026-12-21) `fix(agents): retry companion requests with a smaller output limit`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
