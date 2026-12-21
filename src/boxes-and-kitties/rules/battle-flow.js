@@ -47,7 +47,7 @@ export function beginEvents(state, game, { powers = null, frozenPowers = null, c
     }
     // The player's chosen main characters travel from turn one, ahead of the world's own starters.
     // All main characters join on turn one: the first three enter the active battle line and the rest wait at camp.
-    leads.forEach((lead, index) => members.push(allyMember({ id: lead.id, name: lead.name, role: LEAD_ROLES[index % LEAD_ROLES.length] }, { tierId: game.tierId, genreId })));
+    leads.forEach((lead, index) => members.push(allyMember({ id: lead.id, castId: lead.castId ?? lead.id, name: lead.name, role: LEAD_ROLES[index % LEAD_ROLES.length] }, { tierId: game.tierId, genreId })));
     members.push(...starterMembers(game.world, { tierId: game.tierId, genreId }));
     const seenIds = new Set();
     for (const member of members) {

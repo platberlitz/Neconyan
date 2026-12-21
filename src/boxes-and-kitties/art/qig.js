@@ -19,6 +19,7 @@ import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup
 import { HOME_CHAR_IMG_DIR, installedChaptersSet, isSlotCoveredByArtPacks, resolveArtAsset, resolveArtDataRoot } from './packs.js';
 import { matchScenarioSprite } from './match.js';
 import { slotKey, writtenSince } from './revisions.js';
+import { resolvePartyCastLink } from '../party-cast-link.js';
 import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
 import { assertQuickImageGenConfigured } from '../../generation/quick-image-gen-config.js';
 import { pixaiEditFromSettings } from '../../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
@@ -714,13 +715,11 @@ function selectedPersonaNotes(persona, explicitNoteId = '', max = MAX_APPEARANCE
         .filter(Boolean);
 }
 
-function resolveCampaignCastCard(castData, { castId = '', id = '', avatar = '' } = {}) {
+function resolveCampaignCastCard(castData, { castId = '', npcId = '', id = '', avatar = '' } = {}) {
     const members = Array.isArray(castData?.members) ? castData.members : [];
-    return members.find(entry => (
-        (castId && entry?.id === castId)
-        || (id && entry?.id === id)
-        || (avatar && entry?.avatar === avatar)
-    )) || null;
+    const linked = resolvePartyCastLink({ id, castId, npcId }, members, { memberId: id });
+    if (linked) return linked;
+    return avatar ? (members.find(entry => entry?.avatar === avatar) || null) : null;
 }
 
 function resolveRegisterPerson(state, id, name = '') {
@@ -912,8 +911,8 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
         if (slot.startsWith('party:')) {
             const id = slot.split(':')[1];
             const member = state?.party?.members?.[id] || null;
-            const castCard = resolveCampaignCastCard(castData, { castId: member?.castId, id, avatar: member?.avatar });
-            const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === id || entry.id === member?.castId) || null;
+            const castCard = resolveCampaignCastCard(castData, { castId: member?.castId, npcId: member?.npcId, id, avatar: member?.avatar });
+            const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === id || entry.id === member?.castId || entry.id === castCard?.id) || null;
             const regPerson = resolveRegisterPerson(state, id, member?.name || castCard?.name || '');
             resolvedFromServer = Boolean(member || castCard || worldNpc || regPerson);
             actorName = cleanSnippet(member?.name || castCard?.name || worldNpc?.name || regPerson?.name || actorName, 80) || id;
@@ -1169,8 +1168,13 @@ export function prepareCampaignQigRequest({
             }
         } else if (effectiveSource === 'cast' || effectiveSource === 'pack') {
             const actorId = String(targetSlot || '').split(':')[1] || '';
-            const castId = loaded.state?.party?.members?.[actorId]?.castId || actorId;
-            const member = effectiveSource === 'cast' ? readCampaignCast(loaded.dir)?.members?.find(entry => entry.id === castId) : null;
+            const partyMemberForRef = targetSlot?.startsWith('party:') ? loaded.state?.party?.members?.[actorId] : null;
+            const castList = readCampaignCast(loaded.dir)?.members ?? [];
+            const linkedCast = partyMemberForRef
+                ? resolvePartyCastLink(partyMemberForRef, castList, { memberId: actorId })
+                : (castList.find(entry => entry?.id === actorId) || null);
+            const castId = linkedCast?.id || partyMemberForRef?.castId || partyMemberForRef?.npcId || actorId;
+            const member = effectiveSource === 'cast' ? linkedCast : null;
             let refBytes = member?.portraitFile ? readCampaignAsset(loaded.dir, member.portraitFile) : null;
             let refSource = 'cast';
             if ((!refBytes || !refBytes.length) && status.supportsEditing && loaded.state?.table?.useArtPacks !== false) {

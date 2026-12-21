@@ -3,6 +3,7 @@ import { campaignArt, isSlotCoveredByArtPacks, resolveArtDataRoot } from './pack
 import { hasRealActorArt } from './match.js';
 import { ownLook } from '../genres.js';
 import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
+import { resolvePartyCastLink } from '../party-cast-link.js';
 import { normaliseExpression } from '../prompts/narration-format.js';
 import {
     BK_AUTO_ART_MAX,
@@ -213,13 +214,13 @@ function buildActorDescriptor({ root, loaded, world, persona, cast, speaker, dir
 
     const bareId = cleanSpeaker.replace(/^(?:party|cast|enemy):/, '');
     const members = state?.party?.members && typeof state.party.members === 'object' ? state.party.members : {};
-    const partyMember = members[bareId] || Object.values(members).find(m => m?.id === bareId || m?.castId === bareId);
+    const partyMember = members[bareId] || Object.values(members).find(m => m?.id === bareId || m?.castId === bareId || m?.npcId === bareId);
     if (partyMember) {
         if (partyMember.gm) {
             return buildActorDescriptor({ root, loaded, world, persona, cast, speaker: 'gm', directories });
         }
         if (partyMember.id === 'beau' || partyMember.id === 'bella' || partyMember.id === 'mecha-kris') return null;
-        const castMember = partyMember.castId ? castById.get(partyMember.castId) : null;
+        const castMember = resolvePartyCastLink(partyMember, cast, { memberId: partyMember.id });
         return {
             base: `party:${partyMember.id}`,
             altBase: castMember ? `cast:${castMember.id}` : null,
@@ -336,13 +337,12 @@ function findExistingCampaignFaceId(state, persona, descriptor, expr) {
     const assets = state?.assets && typeof state.assets === 'object' ? state.assets : {};
     const primarySlot = packFaceSlot(descriptor.base, expr);
     const primaryRef = assets[primarySlot];
-    if (primaryRef?.assetId && !(descriptor.isPersona && isInheritedDefaultPersonaSlot(persona, primaryRef, expr))) {
-        return primaryRef.assetId;
-    }
-    if (descriptor.altBase) {
-        const altSlot = packFaceSlot(descriptor.altBase, expr);
-        if (assets[altSlot]?.assetId) return assets[altSlot].assetId;
-    }
+    const primaryValid = Boolean(primaryRef?.assetId && !(descriptor.isPersona && isInheritedDefaultPersonaSlot(persona, primaryRef, expr)));
+    const altRef = descriptor.altBase ? assets[packFaceSlot(descriptor.altBase, expr)] : null;
+    if (primaryValid && !primaryRef.auto) return primaryRef.assetId;
+    if (altRef?.assetId && !altRef.auto) return altRef.assetId;
+    if (primaryValid) return primaryRef.assetId;
+    if (altRef?.assetId) return altRef.assetId;
     return null;
 }
 
@@ -401,12 +401,21 @@ export function hasMatchedBackdrop(root, campaignId, world, state, campaign, { d
  * Finds the first active character/companion in the current scene that has no
  * assigned campaign sprite and no matching installed pack portrait.
  */
-export function findMissingSpriteTarget(root, campaignId, world, state, campaign, { dataRoot = null } = {}) {
+export function findMissingSpriteTarget(root, campaignId, world, state, campaign, { dataRoot = null, castMembers = null } = {}) {
     const slots = state?.assets && typeof state.assets === 'object' ? state.assets : {};
     const useArtPacks = state?.table?.useArtPacks !== false;
     const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
     const resolved = useArtPacks ? campaignArt(campaign, state, { dataRoot: effectiveDataRoot, useArtPacks, world }) : null;
     const actorSprites = resolved?.actorSprites || {};
+    let campaignCast = Array.isArray(castMembers) ? castMembers : null;
+    if (!campaignCast) {
+        try {
+            const { dir } = resolveCampaignOrArchiveDir(root, campaignId);
+            campaignCast = readCampaignCast(dir)?.members ?? [];
+        } catch {
+            campaignCast = [];
+        }
+    }
 
     // Check active NPCs in the scene first, then party members.
     const cast = world?.sealed?.cast ?? [];
@@ -437,6 +446,13 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         if (slots[slot]?.assetId) continue;
         if (actorSprites[member.id] || actorSprites[slot]) continue;
         if (hasRealActorArt(member)) continue;
+        const linkedCast = resolvePartyCastLink(member, campaignCast, { memberId: member.id });
+        if (linkedCast) {
+            const castSlot = `cast:${linkedCast.id}`;
+            if (slots[castSlot]?.assetId) continue;
+            if (actorSprites[linkedCast.id] || actorSprites[castSlot]) continue;
+            if (hasRealActorArt(linkedCast)) continue;
+        }
         if (member.id === 'beau' || member.id === 'bella' || member.id === 'mecha-kris') continue;
         return {
             kind: 'sprite',

@@ -636,6 +636,9 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
                 delete nextArt.assignedSlots[slotKey];
                 continue;
             }
+            if (isAutoRef(ref) && nextArt.assignedSlots[slotKey]) {
+                nextArt.assignedSlots[slotKey].auto = true;
+            }
             nextArt.actorSprites[slotKey] = ref.url;
             if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
                 nextArt.actorFocus[slotKey] = focusFromSlot(ref);

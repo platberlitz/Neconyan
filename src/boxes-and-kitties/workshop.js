@@ -23,6 +23,7 @@ import {
 } from './art/library.js';
 import { MAX_DRAFT_APPEARANCE_CHARS, getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { installedChaptersSet, resolveArtDataRoot } from './art/packs.js';
+import { resolvePartyCastLink } from './party-cast-link.js';
 import { matchScenarioSprite } from './art/match.js';
 import { applyPromptOverride, combineSpriteArtCues, promptLimitsFor } from './art/prompt-fit.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
@@ -185,7 +186,6 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const world = readWorld(loaded.dir);
         const persona = readPersona(loaded.dir);
         const cast = readCampaignCast(loaded.dir)?.members ?? [];
-        const castById = new Map(cast.map(member => [member.id, member]));
         const assets = loaded.state?.assets ?? {};
         const library = readLibrary(root).sets;
         const castThumb = member => (member?.portraitFile ? `/api/boxes-and-kitties/campaigns/${campaignId}/cast/${member.id}/portrait` : '');
@@ -207,14 +207,21 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         } : null);
 
         const person = (base, extra) => {
+            const { altBase = '', ...rest } = extra;
             const faces = {};
             for (const face of WORKSHOP_FACES) {
-                const ref = assets[faceSlot(base, face)];
+                const primaryRef = assets[faceSlot(base, face)];
+                const altRef = altBase ? assets[faceSlot(altBase, face)] : null;
+                const primaryAuto = Boolean(primaryRef?.auto);
+                const altPrepared = Boolean(altRef?.assetId && !altRef?.auto);
+                const ref = (altPrepared && (!primaryRef?.assetId || primaryAuto))
+                    ? altRef
+                    : (primaryRef?.assetId ? primaryRef : (altRef?.assetId ? altRef : null));
                 if (ref?.assetId) faces[face] = { url: campaignAssetUrl(campaignId, ref.assetId), source: ref.source || 'qig', assetId: ref.assetId, x: ref.focalX ?? 50, y: ref.focalY ?? 20, headTop: ref.headTop, headH: ref.headH };
             }
-            const lib = extra.lib ?? null;
+            const lib = rest.lib ?? null;
             const set = lib ? library[targetLibraryKey(lib)] : null;
-            return { key: base, base, faces, have: Object.keys(faces).length, libraryCount: Object.keys(libraryFaces(set)).length, ...extra };
+            return { key: base, base, faces, have: Object.keys(faces).length, libraryCount: Object.keys(libraryFaces(set)).length, ...rest };
         };
 
         const party = loaded.state?.party ?? {};
@@ -253,11 +260,12 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         for (const id of ids) {
             const member = members[id];
             if (member.gm) continue;
-            const castMember = castById.get(member.castId);
+            const castMember = resolvePartyCastLink(member, cast, { memberId: id });
             if (castMember) shownCast.add(castMember.id);
             const packHit = packFor({ id, name: member.name || id, role: member.role || '' })
                 || (castMember ? packFor({ id: castMember.id, name: castMember.name || member.name || id, role: castMember.role || member.role || '' }) : null);
             partyPeople.push(person(`party:${id}`, {
+                altBase: castMember ? `cast:${castMember.id}` : '',
                 tag: 'party', name: member.name || id, role: member.role || '', thumb: castThumb(castMember),
                 pack: packObj(packHit),
                 lib: castMember?.avatar ? { kind: 'character', owner: castMember.avatar } : { kind: 'foe', owner: foeOwner(member.name || id) },
@@ -636,8 +644,8 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             const actorId = base.slice(6);
             const member = loaded.state?.party?.members?.[actorId];
             if (!member) return null;
-            const cast = readWorld(loaded.dir)?.cast ?? [];
-            const castMember = member.castId ? cast.find(entry => entry.id === member.castId) : null;
+            const cast = [...(readCampaignCast(loaded.dir)?.members ?? []), ...(readWorld(loaded.dir)?.cast ?? [])];
+            const castMember = resolvePartyCastLink(member, cast, { memberId: actorId });
             return matchFor({ id: actorId, name: member.name || actorId, role: member.role || '' })
                 || (castMember ? matchFor({ id: castMember.id, name: castMember.name || member.name || actorId, role: castMember.role || member.role || '' }) : null);
         }

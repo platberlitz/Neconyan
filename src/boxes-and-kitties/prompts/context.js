@@ -15,6 +15,7 @@ import { storyNames, storyTurnText } from '../store/story-so-far.js';
 import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
+import { resolvePartyCastLink } from '../party-cast-link.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -249,7 +250,8 @@ export function travellingAlliesFor(state, world, cast = null) {
     const avatarName = String(state?.avatar?.name ?? '').trim().toLowerCase();
     const worldAllies = new Map((world?.sealed?.allies ?? []).map(a => [a.id, a]));
     const worldCast = new Map((world?.sealed?.cast ?? []).map(c => [c.id, c]));
-    const castMemberIds = new Set((cast?.members ?? []).map(m => m.id));
+    const castList = Array.isArray(cast?.members) ? cast.members : [];
+    const castMemberIds = new Set(castList.map(m => m.id));
     const seenIds = new Set();
     const seenNames = new Set();
     const out = [];
@@ -259,7 +261,9 @@ export function travellingAlliesFor(state, world, cast = null) {
         if (avatarId && (member.id === avatarId || member.npcId === avatarId)) continue;
         const nameLower = String(member.name).trim().toLowerCase();
         if (!nameLower || (avatarName && nameLower === avatarName)) continue;
-        const speakerId = member.npcId || member.castId || member.id;
+        const linkedCast = resolvePartyCastLink(member, castList, { memberId: id });
+        const resolvedCastId = linkedCast?.id || member.castId || null;
+        const speakerId = member.npcId || resolvedCastId || member.id;
         if (seenIds.has(speakerId) || seenNames.has(nameLower)) continue;
         seenIds.add(speakerId);
         seenNames.add(nameLower);
@@ -268,8 +272,8 @@ export function travellingAlliesFor(state, world, cast = null) {
         out.push({
             id: speakerId,
             memberId: member.id,
-            castId: member.castId || null,
-            fromLibraryCast: Boolean(member.castId && castMemberIds.has(member.castId)),
+            castId: resolvedCastId,
+            fromLibraryCast: Boolean(resolvedCastId && castMemberIds.has(resolvedCastId)),
             name: member.name,
             role: allyDef?.role || npcDef?.role || member.role || 'ally',
             about: allyDef?.about || npcDef?.disposition || houseCompanionVoice(member.gm) || '',

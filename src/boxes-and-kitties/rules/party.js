@@ -60,16 +60,18 @@ export function startMorale(member) {
  * A member sheet. hpMax is the act-one value before injuries; battleStats()
  * scales it for the act and takes injuries off.
  */
-export function buildMember({ id, npcId = null, name, role, powers = [], loyalty = 5, stance = 'balanced', gm = null, genreId = 'cosmic-horror' }) {
+export function buildMember({ id, npcId = null, castId = null, name, role, powers = [], loyalty = 5, stance = 'balanced', gm = null, genreId = 'cosmic-horror' }) {
     if (!isMemberId(id)) throw new TypeError(`Bad member id: ${id}`);
     const base = ROLES[role];
     if (!base) throw new TypeError(`Unknown role: ${role}`);
     const resource = resourceFor(genreId);
     const trust = clamp(Math.trunc(loyalty), 0, LOYALTY_MAX);
+    const cleanCastId = typeof castId === 'string' && castId.trim() ? castId.trim() : null;
     return {
         schema: MEMBER_SCHEMA,
         id,
         npcId,
+        ...(cleanCastId ? { castId: cleanCastId } : {}),
         name: String(name).slice(0, 40),
         role,
         gm,
@@ -140,6 +142,7 @@ export function allyMember(entry, { tierId = 'alley-cat', genreId = 'cosmic-horr
     return buildMember({
         id: isMemberId(entry.id) ? entry.id : memberIdFor(entry.id ?? entry.name, 'ally'),
         npcId: entry.npcId ?? null,
+        castId: entry.castId ?? null,
         name: entry.name,
         role: entry.role,
         powers: sheet.cards.slice(0, 2),

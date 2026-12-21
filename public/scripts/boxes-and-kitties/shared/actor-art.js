@@ -53,12 +53,16 @@ const slotArt = (v, s, m, src) => {
 function assigned(v, slots, m) {
     const map = v?.art?.assignedSlots;
     if (!map || typeof map !== 'object') return null;
-    for (const s of slots) {
-        const e = s ? map[s] : null;
-        if (!e) continue;
-        const hit = slotArt(v, s, m, 'override');
-        if (hit) return hit;
-        if (typeof e === 'object' && e.url) return pack(e.url, 'override', m, focusFor(v, s, { x: clamp(e.focalX, 50), y: clamp(e.focalY, 20), framing: 'custom' }));
+    for (const allowAuto of [false, true]) {
+        for (const s of slots) {
+            const e = s ? map[s] : null;
+            if (!e) continue;
+            const isAuto = Boolean(typeof e === 'object' && e.auto);
+            if (!allowAuto && isAuto) continue;
+            const hit = slotArt(v, s, m, 'override');
+            if (hit) return hit;
+            if (typeof e === 'object' && e.url) return pack(e.url, 'override', m, focusFor(v, s, { x: clamp(e.focalX, 50), y: clamp(e.focalY, 20), framing: 'custom' }));
+        }
     }
     return null;
 }
@@ -141,12 +145,15 @@ export function resolveActorArt(view, actor, opts = {}) {
 
     if (kind === 'foe') {
         const s = id ? `enemy:${id}` : '';
+        const es = ex(s);
         const dir = w.portraitUrl || w.spriteUrl || w.portrait;
-        return assigned(view, [ex(s), s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || (s ? slotArt(view, s, m, 'foe-matched') : null) || mono(m);
+        const foeExpr = es ? slotArt(view, es, m, 'foe-matched') : null;
+        const foeHit = foeExpr ? { ...foeExpr, focal: focusFor(view, s, foeExpr.focal) } : (s ? slotArt(view, s, m, 'foe-matched') : null);
+        return assigned(view, [es, s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || foeHit || mono(m);
     }
 
-    const slots = [id ? `party:${id}` : '', id ? `cast:${id}` : '', cid && cid !== id ? `cast:${cid}` : ''];
-    const ov = assigned(view, [ex(id && `party:${id}`), ex(`cast:${cid}`), ...slots], m);
+    const slots = [id ? `party:${id}` : '', id ? `cast:${id}` : '', cid && cid !== id ? `cast:${cid}` : ''].filter(Boolean);
+    const ov = assigned(view, [...(expr ? slots.map(ex) : []), ...slots.map(s => `${s}:neutral`), ...slots], m);
     if (ov) return ov;
 
     const inv = invitedOf(view, cid) || (id && id !== cid ? invitedOf(view, id) : null);
@@ -167,7 +174,11 @@ export function resolveActorArt(view, actor, opts = {}) {
     }
 
     for (const s of slots) {
-        const hit = s ? slotArt(view, s, m, 'matched') : null;
+        if (!s) continue;
+        const es = ex(s);
+        const exprHit = es ? slotArt(view, es, m, 'matched') : null;
+        if (exprHit) return { ...exprHit, focal: focusFor(view, s, exprHit.focal) };
+        const hit = slotArt(view, s, m, 'matched');
         if (hit) return hit;
     }
     return mono(m);
