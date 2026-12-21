@@ -482,7 +482,7 @@ test('a provider error reaches the Surprise card, the stock world notice and a f
     assert.equal(begun.status, 201, JSON.stringify(begun.body));
     await testing.idle();
     const table = await getCampaign(accountRoot, begun.body.campaignId);
-    assert.deepEqual(table.storyteller.notice, { step: 'world', ...expected });
+    assert.deepEqual(table.storyteller.notice, { step: 'world', ...baseExpected });
     assert.doesNotMatch(JSON.stringify(table), new RegExp(SECRET));
 
     const broken = connection({ captureFail: id => id === 'second' });
