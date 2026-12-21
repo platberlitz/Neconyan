@@ -90,6 +90,18 @@ test('manual Nanobanana model names are normalized, validated and path-encoded f
     );
 });
 
+test('Nanobanana replaces a proxy base version and preserves the model prefix', () => {
+    const model = 'smol-google/gemini-nano-banana-3';
+    for (const suffix of ['/v1', '/v1/', '/v1beta', '']) {
+        assert.equal(
+            getNanobananaApiUrl(`https://proxy.example.com/cli${suffix}?key=old&region=eu`, model),
+            `https://proxy.example.com/cli/v1beta/models/${model}:generateContent?region=eu`,
+        );
+    }
+    const chat = 'https://proxy.example.com/cli/v1/chat/completions';
+    assert.equal(getNanobananaApiUrl(chat, model), chat);
+});
+
 test('Quick Image Gen offers a custom Nanobanana model field beside the presets', () => {
     assert.ok(quickImageGenSource.includes('value="${NANOBANANA_CUSTOM_MODEL_VALUE}"'));
     assert.ok(quickImageGenSource.includes('id="qig-nanobanana-custom-model-wrap"'));
