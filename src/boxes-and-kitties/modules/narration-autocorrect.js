@@ -15,6 +15,7 @@ const TAG_TYPO_MAP = Object.freeze({
 const KNOWN_TAGS = new Set(['narrate', 'say', 'aside', 'epitaph', 'choice', 'prop']);
 const TAGGED_LINE = /^(?:[-*•]\s+|\d+[.)]\s+|\*{1,2}|`)?@([a-zA-Z]+)(\s+[^:(\n]+?)?(\s*\([^)\n]*\))?\s*:(?:\*{1,2}|`)?(\s*)(.*)$/;
 const KNOWN_TAG_START = /^\s*@(?:narrate|say|aside|epitaph)\b/i;
+const META_PREAMBLE = /^(?:sure|certainly|of course|okay|alright|got it|here(?:'s| is)(?:\s+(?:the|your|a))?(?:\s+(?:scene|turn|narration|reply|draft|rewrite|revised\s+reply|story))?)[^.\n]{0,60}:\s*$/i;
 
 /** Removes duplicate error codes while preserving first-seen order. */
 export function dedupeErrors(errors) {
@@ -60,7 +61,8 @@ export function autoCorrectNarrationText(raw) {
                 const speaker = m[2] ? m[2].replace(/\s+/g, ' ') : '';
                 const expr = m[3] ? m[3].replace(/\s+/g, ' ') : '';
                 const body = m[5] ?? '';
-                const rebuilt = `@${mapped}${speaker}${expr}:${body ? ` ${body.trimStart()}` : ''}`;
+                // Preserve leading emphasis (*word*, **word**) inside the prose body untouched.
+                const rebuilt = `@${mapped}${speaker}${expr}:${body ? ` ${body}` : ''}`;
                 if (rebuilt !== line) {
                     fixes.push(mapped !== rawTag ? `fix_tag_${rawTag}_to_${mapped}` : 'clean_tag_prefix');
                 }
@@ -72,13 +74,13 @@ export function autoCorrectNarrationText(raw) {
     }
 
     if (tagCount > 0) {
-        // Drop purely conversational preamble before the first known @tag line.
+        // Drop ONLY unambiguous conversational meta-openers before the first known @tag line.
         const firstTagIdx = fixedLines.findIndex(line => KNOWN_TAG_START.test(line));
         if (firstTagIdx > 0) {
-            const prefix = fixedLines.slice(0, firstTagIdx).join('\n').trim();
-            if (prefix && !KNOWN_TAG_START.test(prefix) && prefix.length <= 240) {
+            const leading = fixedLines.slice(0, firstTagIdx).map(line => line.trim()).filter(Boolean);
+            if (leading.length > 0 && leading.every(line => META_PREAMBLE.test(line))) {
                 fixedLines.splice(0, firstTagIdx);
-                fixes.push('strip_preamble');
+                fixes.push('strip_meta_preamble');
             }
         }
     }

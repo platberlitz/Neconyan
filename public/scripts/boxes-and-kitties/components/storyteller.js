@@ -55,6 +55,40 @@ const STEPS = Object.freeze({
     lead: 'This play lead',
 });
 
+const FORMAT_RULE_LABELS = Object.freeze({
+    'j3:outcome_shown': 'missing the settled ruling outcome',
+    'j3:rescue': 'softening a loss that must land',
+    'j3:death_softened': 'softening a required character death',
+    'j3:speech_obeyed': 'changing the player\'s chosen action',
+    'j3:dead_acting': 'letting a dead character act',
+    'j3:persona_action': 'acting beyond the chosen card',
+    'j3:persona_full': 'making a forbidden player choice',
+    'j3:callout_obeyed': 'granting a blocked impossible attempt',
+    'j3:no_invented_progress': 'inventing lead progress or items',
+    'j3:contradiction': 'contradicting established story facts',
+});
+
+function describeChecksFailure(notice) {
+    const attempts = Array.isArray(notice?.route?.attempts) ? notice.route.attempts : [];
+    const seenNames = [];
+    for (const entry of attempts) {
+        const name = String(entry?.label || entry?.profileId || '').trim();
+        if (name && !seenNames.includes(name)) seenNames.push(name);
+    }
+    const rawDetail = String(notice?.detail || '');
+    const uniqueReasons = [];
+    for (const [code, label] of Object.entries(FORMAT_RULE_LABELS)) {
+        if (rawDetail.includes(code) && !uniqueReasons.includes(label)) uniqueReasons.push(label);
+    }
+    const hasDecision = rawDetail.includes('j3:') || attempts.some(a => a?.stage === 'decision');
+    const checker = hasDecision ? 'The Decision check rejected the reply' : 'The reply did not follow the table rules';
+    const tried = seenNames.length
+        ? ` after trying ${seenNames.join(', ')}`
+        : (attempts.length > 1 ? ` across ${attempts.length} tries` : '');
+    const why = uniqueReasons.length ? ` (${uniqueReasons.join('; ')})` : '';
+    return `${checker}${tried}${why}`;
+}
+
 const STEP_FALLBACKS = Object.freeze({
     talk: 'so the prepared reply was used',
     lead: 'so the stock lead was used',
@@ -396,7 +430,10 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
-    const text = wording || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
+    const checksText = notice.reason === 'checks_failed'
+        ? `${describeChecksFailure(notice)}${notice.retry ? '. Your roll stands.' : (STEP_FALLBACKS[notice.step] ? `, ${STEP_FALLBACKS[notice.step]}.` : TOLD)}`
+        : '';
+    const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy
         ? 'Retrying...'
         : (notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening');

@@ -23,12 +23,14 @@ const FORMAT = [
 
 function task(ctx, policy) {
     const lines = [
-        'Narrate this turn: what the player character did as chosen, then the result the RULING states.',
+        'Narrate this turn: what the player character did as chosen, then the concrete result the RULING states.',
+        'Show every MUST SHOW item and ruling consequence plainly as events happening on the page; do not copy rule labels verbatim.',
         'Make it vivid and concrete: ground it in this act and its beats, the scene, the people present and the player character, in the Game Master voice.',
         policy?.custom
             ? `Short paragraphs, ${lengthPhrase(policy)} in total. ${NATURAL_STOP}`
             : `Two to four short paragraphs, about 120 to 200 words. ${NATURAL_STOP}`,
         FORMAT,
+        'Return only those tagged lines with no markdown code fences or introductory preamble.',
         ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (sparingly, colour only, never choosing or attempting an action)' : '',
         STAGE_PROP_INSTRUCTION,
         ctx?.story?.styledObjects === false ? '' : PROP_DESIGN_INSTRUCTION,

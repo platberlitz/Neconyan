@@ -392,6 +392,25 @@ async function callModel(jobContext, { generate, binding, limits, messages: draf
     return { text, failed: false, failureReason: null, model: result?.model ?? result?.response?.model ?? null };
 }
 
+const TAGGED_NARRATION_MODULES = new Set([
+    'narration',
+    'opening',
+    'battle-narration',
+    'epilogue',
+    'opening-arrival',
+    'opening-scene',
+    'narration-reaction',
+    'narration-continuation',
+    'battle-impact',
+    'battle-aftermath',
+]);
+const TERMINAL_STEP_ERRORS = new Set(['provider_outcome_unknown', 'deadline_expired', 'timeout', 'aborted']);
+
+/** True when a step failure must halt further model/fallback attempts immediately. */
+export function isTerminalStepError(errors) {
+    return Array.isArray(errors) && errors.some(code => TERMINAL_STEP_ERRORS.has(code));
+}
+
 function check(module, text, ctx) {
     if (REFUSAL.test(text)) return { ok: false, errors: ['refusal'] };
     const runOnce = (candidateText) => {
@@ -407,8 +426,8 @@ function check(module, text, ctx) {
         return { ok: false, errors: verdict.errors ?? ['invalid'] };
     };
     const first = runOnce(text);
-    if (first.ok) return first;
-    // Bounded deterministic local repair of recoverable wrapper/tag syntax before any LLM retry.
+    if (first.ok || !TAGGED_NARRATION_MODULES.has(module?.id)) return first;
+    // Bounded deterministic local repair of unambiguous wrapper/tag syntax on narration modules only.
     const corrected = autoCorrectNarrationText(text);
     if (!corrected.changed) return first;
     const second = runOnce(corrected.text);
@@ -498,6 +517,7 @@ export async function runBkRewrite(jobContext, {
     startIndex = 0,
     skipIndices = null,
     priorAttempts = [],
+    deferNotice = false,
 }) {
     const key = `bk-step:${namespace}:${module.id}:${tag}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
@@ -617,7 +637,7 @@ export async function runBkRewrite(jobContext, {
                 profileId: candidate.profileId,
                 attempts: [...attempts, { attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: true }],
             };
-            if (usedFallback) {
+            if (usedFallback && !deferNotice) {
                 emitRouteNotice(jobContext, {
                     role: resolved.role,
                     step: `${module.id}:${tag}`,
@@ -637,6 +657,19 @@ export async function runBkRewrite(jobContext, {
                 errors: [],
                 advisories: verdict.advisories,
                 route: routeMeta,
+                ...(usedFallback && deferNotice ? {
+                    pendingNotice: {
+                        role: resolved.role,
+                        step: `${module.id}:${tag}`,
+                        attempt: attemptNum,
+                        totalAttempts,
+                        reason: lastSkipReason || 'fallback',
+                        usedFallback: true,
+                        elapsedMs: Date.now() - startedAt,
+                        label: candidate.label,
+                        profileId: candidate.profileId,
+                    },
+                } : {}),
             });
         }
         allErrors.push(...verdict.errors);

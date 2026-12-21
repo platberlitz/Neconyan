@@ -40,7 +40,7 @@ import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { housePackFor } from './content/gm-packs.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
-import { createStepContext, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
+import { createStepContext, isTerminalStepError, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
@@ -261,16 +261,46 @@ async function checkedNarration(jobContext, options, ctx, namespace, artifact, {
     const draftIdx = Number.isInteger(artifact.route?.attempt) && artifact.route.attempt >= 1
         ? artifact.route.attempt - 1
         : 0;
-    const spent = new Set();
+    const candidateLabelAt = idx => String(candidates[idx]?.label || candidates[idx]?.profileId || (idx === 0 ? 'Primary' : `Fallback ${idx}`));
+    const spent = new Set([draftIdx]);
     const priorAttempts = Array.isArray(artifact.route?.attempts) ? [...artifact.route.attempts] : [];
     for (const a of priorAttempts) {
         if (Number.isInteger(a?.attempt) && a.attempt >= 1) spent.add(a.attempt - 1);
     }
-    let lastRoute = artifact.route ?? null;
+    const semanticAttempts = [...priorAttempts];
+    // Record the initial semantic J3 rejection against the draft candidate.
+    semanticAttempts.push({
+        attempt: draftIdx + 1,
+        label: candidateLabelAt(draftIdx),
+        profileId: candidates[draftIdx]?.profileId ?? null,
+        ok: false,
+        stage: 'decision',
+        reason: first.failed.map(key => `j3:${key}`).join(', '),
+    });
+    const onlyIndex = target => new Set(Array.from({ length: totalCandidates }, (_, idx) => idx).filter(idx => idx !== target));
+    const emitAccepted = (accepted) => {
+        if (accepted?.pendingNotice) {
+            if (Array.isArray(jobContext?.routeHistory)) jobContext.routeHistory.push(accepted.pendingNotice);
+            jobContext?.onRouteNotice?.(accepted.pendingNotice);
+        }
+        const clean = { ...accepted };
+        delete clean.pendingNotice;
+        return clean;
+    };
+    const buildFinalRoute = () => ({
+        role: 'story',
+        attempt: semanticAttempts.length,
+        totalAttempts: Math.max(totalCandidates, 1),
+        usedFallback: semanticAttempts.some(a => Number.isInteger(a?.attempt) && a.attempt > 1),
+        label: '',
+        profileId: null,
+        attempts: semanticAttempts,
+    });
+
     let lastPrevious = taggedText(artifact.value.lines);
     let lastHint = hint;
 
-    // 1) At most one targeted repair on the draft candidate (when Layer A didn't already spend it).
+    // 1) At most one targeted repair strictly on the draft candidate (never traversing other candidates).
     if (artifact.source !== 'repair') {
         const rewrite = await runBkRewrite(jobContext, {
             module,
@@ -282,37 +312,50 @@ async function checkedNarration(jobContext, options, ctx, namespace, artifact, {
             hint: lastHint,
             tag: 'j3',
             startIndex: draftIdx,
-            priorAttempts,
+            skipIndices: totalCandidates > 1 ? onlyIndex(draftIdx) : null,
+            priorAttempts: semanticAttempts,
+            deferNotice: true,
         });
-        lastRoute = rewrite.route ?? lastRoute;
-        const usedIdx = Number.isInteger(rewrite.route?.attempt) && rewrite.route.attempt >= 1
-            ? rewrite.route.attempt - 1
-            : draftIdx;
-        spent.add(draftIdx);
-        spent.add(usedIdx);
+        if (isTerminalStepError(rewrite.errors)) {
+            return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...allErrors, ...(rewrite.errors ?? [])], buildFinalRoute()));
+        }
         if (rewrite.source !== 'fallback') {
             const second = await checkNarration(decision, ctx, plain(rewrite.value), { signal });
             if (!second.ok || !second.failed.length) {
-                return save({
+                return save(emitAccepted({
                     ...rewrite,
                     errors: dedupeErrors(allErrors),
                     advisories: [...(rewrite.advisories ?? []), ...(second.ok ? second.advisories : [])],
-                });
+                }));
             }
-            allErrors.push(...second.failed.map(key => `j3:${key}`));
+            const codes = second.failed.map(key => `j3:${key}`);
+            allErrors.push(...codes);
+            semanticAttempts.push({
+                attempt: draftIdx + 1,
+                label: candidateLabelAt(draftIdx),
+                profileId: candidates[draftIdx]?.profileId ?? null,
+                ok: false,
+                stage: 'decision',
+                reason: codes.join(', '),
+            });
             lastPrevious = taggedText(rewrite.value.lines);
             lastHint = narrationHint(second.failed, ctx);
         } else {
             allErrors.push(...(rewrite.errors ?? []));
+            semanticAttempts.push({
+                attempt: draftIdx + 1,
+                label: candidateLabelAt(draftIdx),
+                profileId: candidates[draftIdx]?.profileId ?? null,
+                ok: false,
+                stage: 'storyteller',
+                reason: dedupeErrors(rewrite.errors ?? ['invalid'])[0] || 'invalid',
+            });
         }
-    } else {
-        spent.add(draftIdx);
     }
 
     // 2) Irrecoverable rejection: advance strictly through remaining unspent fallback candidates in order.
     if (totalCandidates > 1 && !routeObj?.offline) {
-        let currentAttempts = Array.isArray(lastRoute?.attempts) ? [...lastRoute.attempts] : [...priorAttempts];
-        for (let fbIdx = draftIdx + 1; fbIdx < totalCandidates; fbIdx += 1) {
+        for (let fbIdx = 0; fbIdx < totalCandidates; fbIdx += 1) {
             if (spent.has(fbIdx)) continue;
             spent.add(fbIdx);
             const fbAttempt = await runBkRewrite(jobContext, {
@@ -325,30 +368,58 @@ async function checkedNarration(jobContext, options, ctx, namespace, artifact, {
                 hint: lastHint,
                 tag: `j3-fb${fbIdx}`,
                 startIndex: fbIdx,
-                skipIndices: new Set(Array.from({ length: totalCandidates }, (_, idx) => idx).filter(idx => idx !== fbIdx)),
-                priorAttempts: currentAttempts,
+                skipIndices: onlyIndex(fbIdx),
+                priorAttempts: semanticAttempts,
+                deferNotice: true,
             });
-            lastRoute = fbAttempt.route ?? lastRoute;
-            currentAttempts = Array.isArray(lastRoute?.attempts) ? [...lastRoute.attempts] : currentAttempts;
+            if (isTerminalStepError(fbAttempt.errors)) {
+                allErrors.push(...(fbAttempt.errors ?? []));
+                semanticAttempts.push({
+                    attempt: fbIdx + 1,
+                    label: candidateLabelAt(fbIdx),
+                    profileId: candidates[fbIdx]?.profileId ?? null,
+                    ok: false,
+                    stage: 'storyteller',
+                    reason: dedupeErrors(fbAttempt.errors ?? ['timeout'])[0] || 'timeout',
+                });
+                break;
+            }
             if (fbAttempt.source === 'fallback') {
                 allErrors.push(...(fbAttempt.errors ?? []));
+                semanticAttempts.push({
+                    attempt: fbIdx + 1,
+                    label: candidateLabelAt(fbIdx),
+                    profileId: candidates[fbIdx]?.profileId ?? null,
+                    ok: false,
+                    stage: 'storyteller',
+                    reason: dedupeErrors(fbAttempt.errors ?? ['invalid'])[0] || 'invalid',
+                });
                 continue;
             }
             const fbCheck = await checkNarration(decision, ctx, plain(fbAttempt.value), { signal });
             if (!fbCheck.ok || !fbCheck.failed.length) {
-                return save({
+                return save(emitAccepted({
                     ...fbAttempt,
                     errors: dedupeErrors(allErrors),
                     advisories: [...(fbAttempt.advisories ?? []), ...(fbCheck.ok ? fbCheck.advisories : [])],
-                });
+                }));
             }
-            allErrors.push(...fbCheck.failed.map(key => `j3:${key}`));
+            const fbCodes = fbCheck.failed.map(key => `j3:${key}`);
+            allErrors.push(...fbCodes);
+            semanticAttempts.push({
+                attempt: fbIdx + 1,
+                label: candidateLabelAt(fbIdx),
+                profileId: candidates[fbIdx]?.profileId ?? null,
+                ok: false,
+                stage: 'decision',
+                reason: fbCodes.join(', '),
+            });
             lastPrevious = taggedText(fbAttempt.value.lines);
             lastHint = narrationHint(fbCheck.failed, ctx);
         }
     }
 
-    return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...allErrors], lastRoute));
+    return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...allErrors], buildFinalRoute()));
 }
 
 /**
