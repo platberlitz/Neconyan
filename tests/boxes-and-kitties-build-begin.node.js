@@ -13,7 +13,8 @@ import { newBuild, setPart } from '../src/boxes-and-kitties/builder/model.js';
 import { readCampaignMeta, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
-import { getCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { createCastSelection, getCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { listDraftIds, readDraft, removeDraft, writeDraft } from '../src/boxes-and-kitties/store/drafts.js';
 import { readBuild as storedBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { AT, completeBuild } from './boxes-and-kitties-build-fixture.js';
 import { SEED, call, makeBuild, readBuild, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -165,6 +166,76 @@ test('each play takes its own copy of the invited characters, so the build keeps
         assert.equal(readCampaignMeta(campaignDir(server.root, id)).frozen.cast.count, 1);
     }
     assert.equal(getCastSelection(server.root, build.setup.castSelection.id).items[0].name, 'Mira');
+});
+
+const gone = (root, id) => assert.throws(() => getCastSelection(root, id), error => error.status === 404 || /not/i.test(error.message));
+
+test('Play again reuses the setup an earlier Play left unbegun, refreshed from the build', async t => {
+    const server = await startServer(t);
+    const build = await makeBuild(server, { parts: fixtureParts({ empty: ['loot'] }), withCard: true });
+    const first = await play(server, build.id);
+    const second = await play(server, build.id);
+    const third = await play(server, build.id);
+    assert.equal(second.draft.id, first.draft.id);
+    assert.equal(third.draft.id, first.draft.id);
+    assert.equal(third.draft.revision, 3);
+    assert.equal(listDraftIds(server.root).length, 1);
+    // Each refresh takes a fresh copy of the cast and lets the old copy go; the build keeps its own.
+    gone(server.root, first.draft.build.cast.id);
+    gone(server.root, second.draft.build.cast.id);
+    assert.equal(getCastSelection(server.root, third.draft.build.cast.id).items.length, 1);
+    assert.equal(getCastSelection(server.root, build.setup.castSelection.id).items.length, 1);
+    // The refreshed setup holds the build's words as they are now.
+    const current = await readBuild(server, build.id);
+    const finale = ['Face it at the hedge.', 'Talk it down.', 'Outrun it.', 'Burn the thistles.', 'Crown the heir.'];
+    const saved = await call(server, 'PUT', `/builds/${build.id}`, { revision: current.revision, parts: { finale: { value: finale } } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    const fresh = await play(server, build.id);
+    assert.equal(fresh.draft.id, first.draft.id);
+    assert.deepEqual(readDraft(server.root, fresh.draft.id).build.pinned.finale.actions, finale);
+});
+
+test('a world still being written for a refreshed setup never lands in it', async t => {
+    const server = await startServer(t);
+    const build = await makeBuild(server, { parts: fixtureParts({ empty: ['loot'] }) });
+    answerWorldgen(server, build);
+    const held = server.model.hold(null);
+    const first = await play(server, build.id);
+    await call(server, 'POST', `/drafts/${first.draft.id}/world`, { revision: first.draft.revision });
+    await server.model.waitFor(null);
+    const again = await play(server, build.id);
+    assert.equal(again.draft.id, first.draft.id);
+    held.resolve();
+    server.model.holds.delete(null);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const draft = readDraft(server.root, again.draft.id);
+    assert.equal(draft.worldReady, false);
+    assert.equal(draft.worldFailed, undefined);
+    // Asked again, the refreshed setup gets its own world.
+    const ready = await waitForWorld(server, (await call(server, 'GET', `/drafts/${again.draft.id}`)).data);
+    assert.equal(ready.draft.worldReady, true);
+});
+
+test('the cast copy Play made goes with its setup when deleted or begun, and a player\'s own selection never does', async t => {
+    const server = await startServer(t);
+    const build = await makeBuild(server, { parts: fixtureParts(), withCard: true });
+    const deleted = await play(server, build.id);
+    assert.equal((await call(server, 'DELETE', `/drafts/${deleted.draft.id}`)).status, 200);
+    gone(server.root, deleted.draft.build.cast.id);
+    // Begun without the copy (the player chose nobody in Setup): the copy still goes.
+    const begun = await play(server, build.id);
+    await begin(server, begun);
+    gone(server.root, begun.draft.build.cast.id);
+    assert.equal(getCastSelection(server.root, build.setup.castSelection.id).items.length, 1);
+    // Pruning removes drafts the same way: the copy goes, the player's own selection stays.
+    const own = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'guest' }] });
+    const copy = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+    writeDraft(server.root, { id: 'zzzzzzzzzzzzzzzzzzzz', revision: 1, scenario: { genre: 'high-fantasy' }, build: { id: build.id, cast: { id: copy.id } }, updatedAt: AT });
+    writeDraft(server.root, { id: 'yyyyyyyyyyyyyyyyyyyy', revision: 1, scenario: { genre: 'high-fantasy' }, castSelection: { id: own.id }, updatedAt: AT });
+    removeDraft(server.root, 'zzzzzzzzzzzzzzzzzzzz');
+    removeDraft(server.root, 'yyyyyyyyyyyyyyyyyyyy');
+    gone(server.root, copy.id);
+    assert.equal(getCastSelection(server.root, own.id).items.length, 1);
 });
 
 test('editing the build afterwards does not change a campaign that has begun', async t => {

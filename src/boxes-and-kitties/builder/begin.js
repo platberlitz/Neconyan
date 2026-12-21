@@ -79,7 +79,7 @@ export function playPlan(build) {
  * selection it is given, and the build keeps its own. A selection that is gone
  * is played without.
  */
-function copiedCast(root, ref) {
+export function copiedCast(root, ref) {
     if (!ref) return null;
     let selection;
     try {
@@ -97,9 +97,7 @@ function copiedCast(root, ref) {
 export function playPlanFor(root, id) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
-    const plan = playPlan(found.build);
-    plan.play.cast = copiedCast(root, found.build.setup.castSelection);
-    return plan;
+    return { ...playPlan(found.build), castRef: found.build.setup.castSelection };
 }
 
 /**

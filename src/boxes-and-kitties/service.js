@@ -92,7 +92,7 @@ import {
     searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
-import { openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
+import { copiedCast, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -155,6 +155,7 @@ import {
     DRAFT_IDLE_MS,
     MAX_DRAFTS,
     dropDraftWorld,
+    dropPlayCast,
     isDisposableDraft,
     listDraftIds,
     readDraft,
@@ -2322,6 +2323,8 @@ function settleWorld(job, input, world, stockUsed, notice = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft || draftWorldInput(draft).hash !== input.hash) return;
+        // A setup Play refreshed since this job began holds other words under the same input.
+        if (draft.build && draft.worldJobId !== job.id) return;
         if (!world) {
             const failed = { ...draft, worldReady: false, worldInputHash: null, stockUsed: [], worldFailed: notice ?? { reason: 'model_error' }, updatedAt: now() };
             delete failed.worldNotice;
@@ -5091,17 +5094,35 @@ export async function createDraft(accountRoot, body) {
 }
 
 // 'Play' on a campaign build (builder/begin.js): a setup holding its own copy
-// of the build's words. A complete build's world is ready at once.
+// of the build's words. A complete build's world is ready at once. Pressing
+// Play again refreshes the setup an earlier Play left unbegun, so Play and
+// Back never fill the setup limit; any other setup for the build goes.
 function createBuildDraft(root, buildId) {
     const plan = playPlanFor(root, buildId);
     return withLock(draftLockKey(root), () => {
-        makeRoomForDraft(root);
+        const earlier = listDraftIds(root).map(id => readDraft(root, id)).filter(draft => draft?.build?.id === buildId)
+            .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+        const [kept, ...extra] = earlier;
+        for (const draft of earlier) {
+            const job = runner.liveFor(draftJobKey(root, draft.id));
+            if (!job) continue;
+            job.abandoned = true;
+            runner.abort(job.key, 'replaced');
+        }
+        for (const draft of extra) removeDraft(root, draft.id);
+        if (kept) {
+            dropPlayCast(root, kept);
+            dropDraftWorld(root, kept.id);
+        } else {
+            makeRoomForDraft(root);
+        }
         const at = now();
-        const id = newId();
+        const id = kept?.id ?? newId();
         if (plan.world) writeDraftWorld(root, id, plan.world);
+        const cast = copiedCast(root, plan.castRef);
         const draft = writeDraft(root, {
             id,
-            revision: 1,
+            revision: (kept?.revision ?? 0) + 1,
             scenarioId: null,
             scenario: plan.scenario,
             seed: plan.input.seed,
@@ -5110,8 +5131,9 @@ function createBuildDraft(root, buildId) {
             worldInputHash: plan.world ? plan.input.hash : null,
             worldJobId: null,
             stockUsed: [],
-            build: plan.play,
-            createdAt: at,
+            build: { ...plan.play, cast },
+            disposable: true,
+            createdAt: kept?.createdAt ?? at,
             updatedAt: at,
         });
         return { status: 201, body: draftView(root, draft) };
@@ -5205,7 +5227,7 @@ export async function requestWorld(accountRoot, id, body) {
             return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
         }
         const input = draftWorldInput(draft);
-        const job = live && live.input?.hash === input.hash ? live : runner.accept({
+        const job = live && live.input?.hash === input.hash && !live.abandoned ? live : runner.accept({
             key: draftJobKey(root, id),
             kind: 'worldgen',
             root,
