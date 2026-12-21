@@ -249,7 +249,8 @@ export function getNanobananaApiUrl(proxyUrl = '', model = 'gemini-3-pro-image',
     if (isOpenAIChatCompletionsEndpoint(trimmedProxy)) return trimmedProxy;
     if (getUrlPath(trimmedProxy).includes(':generateContent')) return removeUrlQueryParameter(trimmedProxy, 'key');
     const endpoint = editUrlPath(trimmedProxy, path => {
-        const base = path.replace(/\/+$/, '');
+        // A shared proxy's OpenAI /v1 and Gemini /v1beta routes are siblings.
+        const base = path.replace(/\/+$/, '').replace(/\/v1$/i, '');
         const versioned = /\/v1beta$/i.test(base) ? base : `${base}/v1beta`;
         return `${versioned}/models/${modelPath}:generateContent`;
     });
