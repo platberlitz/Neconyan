@@ -224,6 +224,7 @@ import {
     updateCastSelection,
     withWholeCards,
 } from './store/cast.js';
+import { tidyCastSelections } from './store/cast-sweep.js';
 import {
     UI_GROUPS,
     UI_PROFILE_IMPORT_MAX_BYTES,
@@ -5044,6 +5045,7 @@ function checkRevision(draft, revision) {
 // DRAFT_IDLE_MS make room; user-authored, edited and legacy setups are never
 // deleted silently.
 function makeRoomForDraft(root, at = Date.now()) {
+    tidyCastSelections(root, { now: at });
     const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
     if (drafts.length < MAX_DRAFTS) return;
     const idle = drafts
@@ -5256,6 +5258,7 @@ export async function deleteDraft(accountRoot, id) {
             if (job) job.abandoned = true;
         }
         removeDraft(root, id);
+        tidyCastSelections(root);
         return { removed: true, id };
     });
 }
@@ -7679,8 +7682,11 @@ export async function browseCastLibrary(accountRoot, { q = '', tag = '', cursor 
 export async function createDraftCastSelection(accountRoot, body = {}) {
     const root = await ready(accountRoot);
     const initialItems = Array.isArray(body?.items) ? body.items : [];
-    const created = createCastSelection(root, { items: initialItems, at: now() });
-    return { status: 201, body: created };
+    return withLock(draftLockKey(root), () => {
+        tidyCastSelections(root);
+        const created = createCastSelection(root, { items: initialItems, at: now() });
+        return { status: 201, body: created };
+    });
 }
 
 export async function readDraftCastSelection(accountRoot, selectionId) {
