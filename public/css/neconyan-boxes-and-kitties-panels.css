@@ -285,23 +285,6 @@
     gap: 0.65rem;
 }
 
-#bk-root .bk-vt-banner {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: 12px;
-    border: 1px solid var(--neco-border);
-    background: color-mix(in oklab, var(--neco-ginger) 7%, var(--neco-raised));
-}
-
-#bk-root .bk-vt-identity {
-    display: flex;
-    flex-direction: column;
-    gap: 0.12rem;
-    min-width: 0;
-}
-
 #bk-root .bk-vt-bars {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -322,14 +305,6 @@
 :root[data-sb-surface-tone='dark'] #bk-root .bk-vital.bk-vt-bar[data-bk-vital='resolve'] { --bk-vt-tone: oklch(68% 0.14 252); }
 #bk-root .bk-vital.bk-vt-bar[data-bk-state='critical'] {
     border-color: color-mix(in oklab, oklch(58% 0.19 25) 60%, var(--neco-border));
-}
-
-#bk-root .bk-vt-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.4rem;
-    margin-bottom: 0.3rem;
 }
 
 #bk-root .bk-vt-track {
@@ -505,14 +480,6 @@
     background: var(--neco-raised);
     font-size: 0.8rem;
     font-weight: 600;
-}
-
-#bk-root .bk-vt-scars {
-    margin: 0;
-    padding: 0.4rem 0.65rem;
-    border-radius: 9px;
-    border: 1px dashed color-mix(in oklab, oklch(58% 0.16 26) 50%, var(--neco-border));
-    font-size: 0.82rem;
 }
 
 #bk-root .bk-world-clock {
