@@ -1,4 +1,5 @@
 import { computeTarget } from './character.js';
+import { hasSheetEntries, memberModifiers, sheetModifiers } from './persona-sheet.js';
 import { rollFor } from './dice.js';
 import { bkOutcome, outcomeKey, successChance } from './outcome.js';
 import { BAND_ORDER, BANDS, TIERS } from './tables/v1.js';
@@ -172,15 +173,35 @@ export function partyTier(tierId) {
 
 export const ENEMY_TIER = Object.freeze({ critFailFrom: ENEMY_CRIT_FAIL_FROM, critSuccessTo: ENEMY_CRIT_SUCCESS_TO });
 
+/**
+ * What a persona sheet reads about one battle check: the frame, the round, the
+ * player's range, whether the target is below half and whether the party stands
+ * beside them. Sheets without entries never read it.
+ */
+export function battleSituation(battle, actor, targetActor = null) {
+    const friends = Object.values(battle?.actors ?? {}).filter(other => other.side === 'party' && other.id !== actor?.id && standing(other));
+    return {
+        frame: battle?.frame ?? null,
+        round: battle?.round ?? null,
+        range: actor?.position ?? null,
+        targetHurt: Boolean(targetActor && targetActor.side === 'foe' && targetActor.hpMax > 0 && targetActor.hp * 2 < targetActor.hpMax),
+        alone: friends.length === 0,
+        hurt: Boolean(actor && actor.hpMax > 0 && actor.hp * 2 <= actor.hpMax),
+    };
+}
+
 /** The player's target: the exploration rule plus the battle modifiers. */
-export function pcTarget({ sheet, actor, skill, band, tierId, extra = [] }) {
+export function pcTarget({ sheet, actor, skill, band, tierId, extra = [], situation = null }) {
     const mods = [...ownModifiers(actor), ...extra];
+    if (situation && hasSheetEntries(sheet)) mods.push(...sheetModifiers(sheet, { ...situation, skill, battle: true }));
     return computeTarget({ sheet, skill, band, tierId, extra: mods });
 }
 
 /** A member's target: role rating, band, tier, situational capped at 20. */
-export function memberTarget({ actor, band, tierId, extra = [] }) {
-    const mods = [...ownModifiers(actor), ...extra].filter(entry => entry && entry.value);
+export function memberTarget({ actor, band, tierId, extra = [], frame = null }) {
+    // A light sheet's trait (plan 8.6) joins the same capped list.
+    const trait = actor?.trait ? memberModifiers(actor.trait, { battle: true, frame, hurt: actor.hpMax > 0 && actor.hp * 2 <= actor.hpMax }) : [];
+    const mods = [...ownModifiers(actor), ...extra, ...trait].filter(entry => entry && entry.value);
     const situational = clamp(sumModifiers(mods), -SITUATIONAL_CAP, SITUATIONAL_CAP);
     const target = clamp(actor.rating + BANDS[band] + TIERS[tierId].targetMod + situational, 5, 95);
     return { target, rating: actor.rating, modifiers: mods };

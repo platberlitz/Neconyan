@@ -77,6 +77,7 @@ function userText(ctx) {
     const heroName = ctx?.persona?.name || 'the hero';
     return [
         ctx.persona ? personaBlocks(ctx.persona) : '',
+        ctx.characterSheet || '',
         `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. Mood towards the hero: ${mood(ctx.disposition)}.`,
         ctx.place ? `Where: ${ctx.place}.` : '',
         writeLine

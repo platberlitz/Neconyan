@@ -17,6 +17,7 @@ import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
 import { keepsakeNote, openingDirectionNote } from '../builder/notes.js';
+import { characterSheetText, sheetAtWorkLine } from './character-sheet.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -611,6 +612,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         story: normaliseStorySettings(state?.table?.story),
         tropeGuard,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
+        characterSheet: characterSheetText(state),
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),
         writeForPlayer: personaModeOf(state?.table) !== 'off',
         personaMode: personaModeOf(state?.table),
@@ -657,6 +659,7 @@ export function turnContext(loaded, ruling, template) {
             skillLabel: SKILLS[ruling?.skill]?.label ?? null,
             mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast)].filter(Boolean),
             sheet: sheetSummary(state),
+            ...(sheetAtWorkLine(state?.current?.check?.modifiers) ? { note: sheetAtWorkLine(state.current.check.modifiers) } : {}),
         },
         spoken: state?.current?.spoken ?? '',
         speechGuard: state?.current?.speechGuard ?? null,

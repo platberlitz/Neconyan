@@ -404,6 +404,7 @@ export function compilePrompt(input) {
         story = null,
         dead = false,
         storyPiece = null,
+        characterSheet = '',
         allowNames = [],
         tropeGuardText = '',
         limits = null,
@@ -528,6 +529,8 @@ export function compilePrompt(input) {
             { id: 'L3', text: worldText },
             { id: 'L3b', text: playerText },
             { id: 'L3n', text: notesText },
+            // The persona sheet's words (plan 8.8), only in campaigns that have one.
+            { id: 'L3s', text: typeof characterSheet === 'string' ? characterSheet.trim() : '' },
             ...(sharedL5 ? l5Blocks : []),
         ].filter(part => part.text);
         const userBlocks = [

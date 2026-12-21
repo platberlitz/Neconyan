@@ -130,6 +130,7 @@ import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialog
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
 import { openingContext, personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
+import { characterSheetText } from './prompts/character-sheet.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -2994,6 +2995,7 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
         groundedInline: effectiveProse.groundedInline === true,
         groundedInlineText: effectiveProse.groundedInlineText || '',
         storyLanguage: effectiveProse.storyLanguage ?? null,
+        ...(characterSheetText(after) ? { characterSheet: characterSheetText(after) } : {}),
     };
     const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.

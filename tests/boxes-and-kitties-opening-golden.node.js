@@ -7,6 +7,11 @@
 // Ids, times, seeds and hashes are made the same on every run; nothing else is
 // changed before comparing.
 //
+// Recorded again for persona sheets (plan 8.8): new campaigns freeze rules
+// prompt version 3, whose rules block gains one line (13, the character sheet
+// rule). That line is the only difference from the d87c7c7ad recording; the
+// events, the state and every other byte of the requests are unchanged.
+//
 // To record again (only when an opening is meant to change):
 // BK_OPENING_GOLDEN_WRITE=1 node --test tests/boxes-and-kitties-opening-golden.node.js
 

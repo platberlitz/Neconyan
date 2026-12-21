@@ -75,7 +75,11 @@ function publicChoice(choice) {
         reward: [...(choice.reward ?? [])],
         target: choice.target,
         chance: choice.chance,
-        modifiers: (choice.modifiers ?? []).map(modifier => ({ source: String(modifier.source), value: Number(modifier.value) || 0 })),
+        modifiers: (choice.modifiers ?? []).map(modifier => ({
+            source: String(modifier.source),
+            value: Number(modifier.value) || 0,
+            ...(typeof modifier.label === 'string' && /^(speciality|perk|weakness|trait):/.test(String(modifier.source)) ? { label: modifier.label.slice(0, 40) } : {}),
+        })),
         npc: choice.npc ?? null,
         item: choice.item ?? null,
         source: choice.source ?? null,

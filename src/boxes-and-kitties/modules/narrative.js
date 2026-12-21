@@ -79,6 +79,9 @@ function planNote(plan) {
     return ['Follow this scene plan for order and focus:', ...beats.map((beat, index) => `${index + 1}. ${beat}`)].join('\n');
 }
 
+// Steps that read the <character_sheet> block (plan 8.8); the opening and the epilogue do not.
+const SHEET_PROMPTS = new Set(['narration', 'battle-narration']);
+
 /**
  * @param {{id: string, promptModuleId?: string, maxTokens: number, task: string|((ctx: object) => string), epilogue?: boolean}} options
  */
@@ -116,6 +119,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 story: ctx.story ?? null,
                 dead: Boolean(ctx.death || ctx.dead || ctx.ruling?.dead),
                 storyPiece: ctx.storyPiece ?? null,
+                characterSheet: SHEET_PROMPTS.has(promptModuleId) ? ctx.characterSheet ?? '' : '',
                 allowNames: ctx.allowNames ?? [],
                 tropeGuardText: ctx.tropeGuardText ?? '',
                 limits: ctx.limits ?? null,

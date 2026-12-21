@@ -4,6 +4,7 @@
 
 import { ACT_COUNT, TRAINING_CAP } from './constants.js';
 import { skillRating } from './character.js';
+import { sheetRestDelta } from './persona-sheet.js';
 import { ADVANCE_AMOUNTS, BAND_ORDER, LENGTHS, REST, SKILLS, TIERS } from './tables/v1.js';
 
 const SKILL_ORDER = Object.keys(SKILLS);
@@ -190,7 +191,9 @@ export function boundaryEffects(state, { tierId, offer, rest = 0, restExtraSuppl
     if (spend > 0) {
         effects.push({ type: 'supplies', value: -spend, source: 'rest' });
         if (extra > 0) effects.push({ type: 'supplies', value: -extra, source: 'scarcity' });
-        effects.push({ type: 'health', value: spend * tier.restHealthPerSupply, source: 'rest' });
+        // A persona sheet's rest entry moves one rest's Health by a fixed amount.
+        const restHealth = spend * tier.restHealthPerSupply + sheetRestDelta(state.sheet);
+        effects.push({ type: 'health', value: Math.max(0, restHealth), source: 'rest' });
         effects.push({ type: 'resolve', value: spend * REST.resolvePerSupply, source: 'rest' });
         if (statuses.some(status => status.id === 'wounded')) effects.push({ type: 'status.remove', id: 'wounded' });
     }
