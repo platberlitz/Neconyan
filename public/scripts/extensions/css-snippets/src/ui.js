@@ -774,7 +774,7 @@ function buildShell() {
                     state.pinnedId = snippet.id;
                     renderAll();
                     restoreFocus(`${snippet.id}:name`);
-                }, { class: 'csss-primary', dataset: { csssFocus: 'new' } }),
+                }, { class: 'menu_button_primary', dataset: { csssFocus: 'new' } }),
                 button(tr('Import'), 'fa-file-import', () => fileInput.click(), {
                     title: tr('Import a snippet file or a .css file. You can also paste one anywhere in this window.'),
                     dataset: { csssFocus: 'import' },
