@@ -53,7 +53,7 @@ describe('Presets Parameters nesting', () => {
 
         expect(linking).toContain('title: \'Switching Presets\'');
         expect(openAiSource).toContain('fa-circle-chevron-down inline-drawer-icon down');
-        expect(neconyanCss).not.toMatch(/#sb-openai-preset-linking [^{]*\.inline-drawer-icon[^{]*\{[^}]*--neco-icon:/);
+        expect(neconyanCss).not.toMatch(/#sb-openai-preset-linking [^{]*\.inline-drawer-icon/);
         expect(linking).toContain('#openai_settings > div > #openai_preset_linking');
         expect(openAiSource.indexOf('id: \'sb-openai-advanced\'')).toBeLessThan(openAiSource.indexOf('id: \'sb-openai-preset-linking\''));
         expect(presetHeader).not.toContain('bind_preset_to_connection');

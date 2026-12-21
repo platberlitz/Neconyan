@@ -3289,7 +3289,6 @@ body.neconyan #openai-tab-content-parameters .sb-openai-settings-section-body > 
 body.neconyan #openai-tab-content-parameters .sb-openai-settings-section-body > .range-block + .range-block { margin-top: 14px; }
 body.neconyan #openai-tab-content-parameters .range-block-title.openai_restorable > span { flex: 1 1 auto; min-width: 0; }
 body.neconyan #openai-tab-content-parameters #sb-openai-prompt-templates textarea.text_pole { max-height: min(16rem, 45vh); overflow-y: auto; resize: vertical; }
-body.neconyan #sb-openai-preset-linking .inline-drawer-icon { color: var(--neco-ink); font-size: 20px; }
 body.neconyan #openai-tab-content-parameters #openai_preset_linking { gap: 0; }
 #openai_preset_linking .sb-setting-inline-copy > label.checkbox_label {
     display: flex; justify-content: space-between; width: 100%; gap: 12px; margin: 0; font-size: 14px; font-weight: 700;
