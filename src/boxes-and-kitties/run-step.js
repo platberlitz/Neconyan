@@ -16,6 +16,7 @@ import path from 'node:path';
 
 import { BK_OUTPUT_FLOOR, PROMPT_ESTIMATE_MARGIN, PROMPT_OVERHEAD_TOKENS } from './budget.js';
 import { buildRouteNotice, promptProcessingOf, promptProcessingOverride, roleForModuleId } from './model-routing.js';
+import { autoCorrectNarrationText, dedupeErrors } from './modules/narration-autocorrect.js';
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -393,16 +394,26 @@ async function callModel(jobContext, { generate, binding, limits, messages: draf
 
 function check(module, text, ctx) {
     if (REFUSAL.test(text)) return { ok: false, errors: ['refusal'] };
-    let parsed;
-    try {
-        parsed = module.parse(text, ctx);
-    } catch (error) {
-        return { ok: false, errors: Array.isArray(error?.errors) ? error.errors : ['malformed'] };
-    }
-    const verdict = module.validate(parsed, ctx);
-    if (verdict.ok) return { ok: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [] };
-    if (verdict.soft) return { ok: false, soft: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [], errors: verdict.errors ?? [], shortfall: verdict.shortfall ?? null, missing: verdict.missing ?? [] };
-    return { ok: false, errors: verdict.errors ?? ['invalid'] };
+    const runOnce = (candidateText) => {
+        let parsed;
+        try {
+            parsed = module.parse(candidateText, ctx);
+        } catch (error) {
+            return { ok: false, errors: Array.isArray(error?.errors) ? error.errors : ['malformed'] };
+        }
+        const verdict = module.validate(parsed, ctx);
+        if (verdict.ok) return { ok: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [] };
+        if (verdict.soft) return { ok: false, soft: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [], errors: verdict.errors ?? [], shortfall: verdict.shortfall ?? null, missing: verdict.missing ?? [] };
+        return { ok: false, errors: verdict.errors ?? ['invalid'] };
+    };
+    const first = runOnce(text);
+    if (first.ok) return first;
+    // Bounded deterministic local repair of recoverable wrapper/tag syntax before any LLM retry.
+    const corrected = autoCorrectNarrationText(text);
+    if (!corrected.changed) return first;
+    const second = runOnce(corrected.text);
+    if (second.ok) return { ...second, autoCorrected: corrected.fixes };
+    return first;
 }
 
 // A soft verdict is valid prose that only misses the chosen length, the
@@ -474,7 +485,20 @@ function stepNamespaceFor(namespace, moduleId, attemptIndex, suffix = '') {
  * and the rewrite is checked by the module again. Bounded fallback candidates
  * are tried in order when the primary candidate fails cleanly.
  */
-export async function runBkRewrite(jobContext, { module, ctx, binding = null, route = null, namespace, generate = null, previous, hint, tag = 'rewrite' }) {
+export async function runBkRewrite(jobContext, {
+    module,
+    ctx,
+    binding = null,
+    route = null,
+    namespace,
+    generate = null,
+    previous,
+    hint,
+    tag = 'rewrite',
+    startIndex = 0,
+    skipIndices = null,
+    priorAttempts = [],
+}) {
     const key = `bk-step:${namespace}:${module.id}:${tag}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
     const save = artifact => {
@@ -488,7 +512,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
             value: module.fallback(ctx),
             source: 'fallback',
             model: null,
-            errors,
+            errors: dedupeErrors(errors),
             advisories: [],
             ...(lastDetail ? { detail: lastDetail } : {}),
             ...(routeMeta ? { route: routeMeta } : {}),
@@ -520,10 +544,12 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
     const startedAt = Date.now();
     const totalAttempts = resolved.candidates.length;
     const allErrors = [];
-    const attempts = [];
+    const attempts = Array.isArray(priorAttempts) ? [...priorAttempts] : [];
+    const skip = skipIndices instanceof Set ? skipIndices : new Set(Array.isArray(skipIndices) ? skipIndices : []);
     let lastSkipReason = '';
 
-    for (let i = 0; i < totalAttempts; i += 1) {
+    for (let i = Math.max(0, startIndex); i < totalAttempts; i += 1) {
+        if (skip.has(i)) continue;
         if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
         if (remainingDeadlineMs(jobContext) !== null && remainingDeadlineMs(jobContext) <= 0) {
             allErrors.push('timeout');
@@ -619,7 +645,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
         lastSkipReason = verdict.errors[0] || 'invalid';
     }
 
-    const dedupErrors = [...new Set(allErrors)];
+    const dedupErrors = dedupeErrors(allErrors);
     return fallback(dedupErrors.length ? dedupErrors : ['provider'], {
         role: resolved.role,
         attempt: totalAttempts,

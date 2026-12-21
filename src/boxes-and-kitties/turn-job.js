@@ -28,6 +28,7 @@ import {
     openingSceneModule,
 } from './modules/story-pieces.js';
 import { applyTropeGuard } from './modules/trope-guard.js';
+import { dedupeErrors } from './modules/narration-autocorrect.js';
 import { createStoryStreamParser } from './story-stream.js';
 import { linkPropToLead } from './stage-prop-html.js';
 import sceneExtractModule from './modules/scene-extract.js';
@@ -214,18 +215,28 @@ function taggedText(lines) {
     return renderLines(lines);
 }
 
-function templateArtifact(jobContext, module, ctx, errors) {
+function templateArtifact(jobContext, module, ctx, errors, route = null) {
     jobContext.usage.fallbacks += 1;
-    return { value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [], detail: failureDetail({ kind: 'unreadable', errors }) };
+    const uniqueErrors = dedupeErrors(errors);
+    return {
+        value: module.fallback(ctx),
+        source: 'fallback',
+        model: null,
+        errors: uniqueErrors,
+        advisories: [],
+        detail: failureDetail({ kind: 'unreadable', errors: uniqueErrors }),
+        ...(route ? { route } : {}),
+    };
 }
 
 /**
  * J3 (plan 6.8.2 and 6.9 Layer B): the decision model checks narration that
  * passed the code checks across opening, turn, battle and epilogue steps.
- * A failed hard question earns at most one targeted repair across Layer A + B;
- * if Layer A already spent the repair or the J3 rewrite fails again, the step
- * falls back cleanly to the deterministic template. A model that is off, slow
- * or unsure leaves the Layer A verified narration in place.
+ * A failed hard question earns at most one targeted repair on the candidate
+ * that wrote the draft. If that rewrite also fails J3 (or Layer A already
+ * spent the single repair), remaining unspent Storyteller fallback candidates
+ * are tried in order without restarting primary or repeating spent profiles.
+ * A decision model that is off, slow or unsure leaves the verified narration.
  */
 async function checkedNarration(jobContext, options, ctx, namespace, artifact, { module = narrationModule } = {}) {
     const { decision, binding, generate } = options;
@@ -241,27 +252,103 @@ async function checkedNarration(jobContext, options, ctx, namespace, artifact, {
     const first = await checkNarration(decision, ctx, plain(artifact.value), { signal });
     if (!first.ok) return save(artifact);
     if (!first.failed.length) return save({ ...artifact, advisories: [...(artifact.advisories ?? []), ...first.advisories] });
-    const errors = first.failed.map(key => `j3:${key}`);
-    // Enforce at most 1 targeted repair call across Layer A + Layer B.
-    if (artifact.source === 'repair') {
-        return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...errors]));
+
+    const allErrors = [...first.failed.map(key => `j3:${key}`)];
+    const hint = narrationHint(first.failed, ctx);
+    const routeObj = jobContext?.routes?.story ?? null;
+    const candidates = Array.isArray(routeObj?.candidates) ? routeObj.candidates : [];
+    const totalCandidates = candidates.length;
+    const draftIdx = Number.isInteger(artifact.route?.attempt) && artifact.route.attempt >= 1
+        ? artifact.route.attempt - 1
+        : 0;
+    const spent = new Set();
+    const priorAttempts = Array.isArray(artifact.route?.attempts) ? [...artifact.route.attempts] : [];
+    for (const a of priorAttempts) {
+        if (Number.isInteger(a?.attempt) && a.attempt >= 1) spent.add(a.attempt - 1);
     }
-    const rewrite = await runBkRewrite(jobContext, {
-        module,
-        ctx,
-        binding,
-        generate,
-        namespace,
-        previous: taggedText(artifact.value.lines),
-        hint: narrationHint(first.failed, ctx),
-        tag: 'j3',
-    });
-    if (rewrite.source === 'fallback') return save({ ...rewrite, errors: [...errors, ...rewrite.errors] });
-    const second = await checkNarration(decision, ctx, plain(rewrite.value), { signal });
-    if (second.ok && second.failed.length) {
-        return save(templateArtifact(jobContext, module, ctx, [...errors, ...second.failed.map(key => `j3:${key}`)]));
+    let lastRoute = artifact.route ?? null;
+    let lastPrevious = taggedText(artifact.value.lines);
+    let lastHint = hint;
+
+    // 1) At most one targeted repair on the draft candidate (when Layer A didn't already spend it).
+    if (artifact.source !== 'repair') {
+        const rewrite = await runBkRewrite(jobContext, {
+            module,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            previous: lastPrevious,
+            hint: lastHint,
+            tag: 'j3',
+            startIndex: draftIdx,
+            priorAttempts,
+        });
+        lastRoute = rewrite.route ?? lastRoute;
+        const usedIdx = Number.isInteger(rewrite.route?.attempt) && rewrite.route.attempt >= 1
+            ? rewrite.route.attempt - 1
+            : draftIdx;
+        spent.add(draftIdx);
+        spent.add(usedIdx);
+        if (rewrite.source !== 'fallback') {
+            const second = await checkNarration(decision, ctx, plain(rewrite.value), { signal });
+            if (!second.ok || !second.failed.length) {
+                return save({
+                    ...rewrite,
+                    errors: dedupeErrors(allErrors),
+                    advisories: [...(rewrite.advisories ?? []), ...(second.ok ? second.advisories : [])],
+                });
+            }
+            allErrors.push(...second.failed.map(key => `j3:${key}`));
+            lastPrevious = taggedText(rewrite.value.lines);
+            lastHint = narrationHint(second.failed, ctx);
+        } else {
+            allErrors.push(...(rewrite.errors ?? []));
+        }
+    } else {
+        spent.add(draftIdx);
     }
-    return save({ ...rewrite, errors, advisories: [...(rewrite.advisories ?? []), ...(second.ok ? second.advisories : [])] });
+
+    // 2) Irrecoverable rejection: advance strictly through remaining unspent fallback candidates in order.
+    if (totalCandidates > 1 && !routeObj?.offline) {
+        let currentAttempts = Array.isArray(lastRoute?.attempts) ? [...lastRoute.attempts] : [...priorAttempts];
+        for (let fbIdx = draftIdx + 1; fbIdx < totalCandidates; fbIdx += 1) {
+            if (spent.has(fbIdx)) continue;
+            spent.add(fbIdx);
+            const fbAttempt = await runBkRewrite(jobContext, {
+                module,
+                ctx,
+                binding,
+                generate,
+                namespace,
+                previous: lastPrevious,
+                hint: lastHint,
+                tag: `j3-fb${fbIdx}`,
+                startIndex: fbIdx,
+                skipIndices: new Set(Array.from({ length: totalCandidates }, (_, idx) => idx).filter(idx => idx !== fbIdx)),
+                priorAttempts: currentAttempts,
+            });
+            lastRoute = fbAttempt.route ?? lastRoute;
+            currentAttempts = Array.isArray(lastRoute?.attempts) ? [...lastRoute.attempts] : currentAttempts;
+            if (fbAttempt.source === 'fallback') {
+                allErrors.push(...(fbAttempt.errors ?? []));
+                continue;
+            }
+            const fbCheck = await checkNarration(decision, ctx, plain(fbAttempt.value), { signal });
+            if (!fbCheck.ok || !fbCheck.failed.length) {
+                return save({
+                    ...fbAttempt,
+                    errors: dedupeErrors(allErrors),
+                    advisories: [...(fbAttempt.advisories ?? []), ...(fbCheck.ok ? fbCheck.advisories : [])],
+                });
+            }
+            allErrors.push(...fbCheck.failed.map(key => `j3:${key}`));
+            lastPrevious = taggedText(fbAttempt.value.lines);
+            lastHint = narrationHint(fbCheck.failed, ctx);
+        }
+    }
+
+    return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...allErrors], lastRoute));
 }
 
 /**

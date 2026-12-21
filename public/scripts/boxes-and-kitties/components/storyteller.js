@@ -12,7 +12,7 @@ const REASONS = Object.freeze({
     timeout: `The model took too long${TOLD}`,
     context_too_small: `The model context window was too small for this step${TOLD}`,
     context_trimmed: 'To fit the model context window, this part left some story out. Raise the context size or pick a larger model to send everything.',
-    checks_failed: `The reply did not follow the table rules twice${TOLD}`,
+    checks_failed: `The reply did not follow the table rules${TOLD}`,
     skipped: 'You switched to the house template for this part.',
     offline_mode: 'Offline preview is on. Sample table: built-in text, no model.',
     opening_fallback: 'The opening fell back to the house template.',
@@ -28,7 +28,7 @@ const CLAUSES = Object.freeze({
     timeout: 'the model took too long',
     context_too_small: 'the context window was too small',
     context_trimmed: 'some story was left out to fit the context window',
-    checks_failed: 'the reply did not follow the table rules twice',
+    checks_failed: 'the reply did not follow the table rules',
     skipped: 'you switched to the house template',
     offline_mode: 'offline preview is on',
     opening_fallback: 'the opening fell back to the house template',
@@ -42,7 +42,7 @@ const LEADS = Object.freeze({
     empty_reply: 'The model sent back an empty reply',
     timeout: 'The model took too long',
     context_too_small: 'The model context window was too small',
-    checks_failed: 'The reply did not follow the table rules twice',
+    checks_failed: 'The reply did not follow the table rules',
     stopped: 'You stopped the storyteller',
 });
 

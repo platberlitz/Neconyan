@@ -180,13 +180,17 @@ export function narrationQuestions(ctx) {
     return keys.map(key => ({ key, ...J3_QUESTIONS[key] }));
 }
 
+function mustShowItems(ctx) {
+    return [
+        ...(ctx?.ruling?.mustShow ?? []),
+        ...(ctx?.block?.mustShow ?? []),
+    ].filter(Boolean);
+}
+
 export function narrationState(ctx, text) {
     const ruling = ctx?.ruling ?? {};
     const skill = ruling.skillLabel ? ` on ${ruling.skillLabel}` : '';
-    const mustShow = [
-        ...(ruling.mustShow ?? []),
-        ...(ctx?.block?.mustShow ?? []),
-    ].filter(Boolean);
+    const mustShow = mustShowItems(ctx);
     const dead = Array.isArray(ctx?.deadNames) ? ctx.deadNames.filter(Boolean) : [];
     const callout = ctx?.callout ?? null;
     const freeRaw = typeof ctx?.freeAction === 'string'
@@ -210,7 +214,7 @@ export function narrationState(ctx, text) {
         ctx?.history?.summary ? untrusted('ESTABLISHED', String(ctx.history.summary).slice(-ESTABLISHED_TAIL_CHARS), ESTABLISHED_TAIL_CHARS) : '',
         ctx?.spoken ? untrusted('SPOKEN LINE', ctx.spoken, 300) : '',
         freeRaw ? untrusted('PLAYER FREE ACTION', freeRaw, FREE_ACTION_MAX_CHARS) : '',
-        untrusted('NARRATION', text, 2400),
+        untrusted('NARRATION', text, 24000),
     ]);
 }
 
@@ -235,11 +239,11 @@ export async function checkNarration(decision, ctx, text, { signal = null, inclu
 }
 
 export function narrationHint(failed, ctx) {
-    const must = ctx?.ruling?.mustShow ?? [];
+    const must = mustShowItems(ctx);
     return [
         'Your last reply does not match the ruling. Write the whole reply again and fix these points:',
         ...failed.filter(key => J3_HINTS[key]).map(key => `- ${J3_HINTS[key]}`),
-        must.length ? `- The ruling says: ${must.join(' ')}` : '',
+        must.length ? `- The ruling says every one of these must happen concretely on the page: ${must.join(' ')}` : '',
         'Use only @narrate:, @say speakerId (expression):, @aside: (Game Master) and @aside speakerId (expression): lines.',
     ].filter(Boolean).join('\n');
 }

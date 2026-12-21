@@ -375,7 +375,7 @@ test('J3: a rewrite that fails again takes the template; the ruling never moves'
     const narrated = out.events[0].data;
     assert.equal(narrated.source, 'template');
     assert.equal(narrated.narration, template[0].data.narration);
-    assert.deepEqual(narrated.verify.errors, ['j3:outcome_shown', 'j3:outcome_shown']);
+    assert.deepEqual(narrated.verify.errors, ['j3:outcome_shown']);
     const plain = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at });
     for (const key of Object.keys(template[0].data).filter(name => !['narration', 'lines', 'source', 'verify', 'journal'].includes(name))) {
         assert.deepEqual(narrated[key], plain.events[0].data[key], key);
