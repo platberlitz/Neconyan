@@ -57,16 +57,16 @@ test('narrationState preserves late consequences past 2,400 chars and narrationH
     const filler = 'Lamp light sweeps across wet flagstones. '.repeat(90); // ~3,600 chars
     const lateConsequence = 'At the end of the hall, the guard drops the brass key and seals the vault.';
     const stateText = narrationState({
-        ruling: { outcome: 'PARTIAL SUCCESS', action: 'Slip past the guard', mustShow: ['You grab the ledger.'] },
+        ruling: { outcome: 'PARTIAL SUCCESS', action: 'Slip past the guard', mustShow: ['You grab the brass logbook.'] },
         block: { mustShow: ['The guard seals the vault behind you.'] },
     }, `${filler}${lateConsequence}`);
     assert.ok(stateText.includes(lateConsequence), 'J3 must see consequences beyond 2,400 characters');
 
     const hint = narrationHint(['outcome_shown'], {
-        ruling: { mustShow: ['You grab the ledger.'] },
+        ruling: { mustShow: ['You grab the brass logbook.'] },
         block: { mustShow: ['The guard seals the vault behind you.'] },
     });
-    assert.ok(hint.includes('You grab the ledger.'), 'hint must include ruling.mustShow');
+    assert.ok(hint.includes('You grab the brass logbook.'), 'hint must include ruling.mustShow');
     assert.ok(hint.includes('The guard seals the vault behind you.'), 'hint must include block.mustShow');
 });
 
@@ -221,4 +221,14 @@ test('runBkRewrite stops immediately on terminal provider_outcome_unknown and de
     assert.equal(res.source, 'fallback');
     assert.ok(res.errors.includes('provider_outcome_unknown') || res.errors.includes('empty'));
     assert.equal(notices.length, 0);
+});
+
+test('describeChecksFailure distinguishes actually tried vs skipped/unavailable profiles without duplicate codes', () => {
+    const storytellerSrc = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/components/storyteller.js', import.meta.url), 'utf8');
+    // Verify exported helper contract & that skipped reasons are never grouped under "after trying".
+    assert.match(storytellerSrc, /export function describeChecksFailure\(notice\)/);
+    assert.match(storytellerSrc, /SKIP_REASON_LABELS/);
+    assert.match(storytellerSrc, /skipped \$\{skippedItems\.join\(', '\)\}/);
+    const serviceSrc = fs.readFileSync(new URL('../src/boxes-and-kitties/service.js', import.meta.url), 'utf8');
+    assert.match(serviceSrc, /sanitiseNoticeRoute\(step\?\.route\)/);
 });

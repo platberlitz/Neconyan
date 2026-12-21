@@ -147,7 +147,12 @@ function partialPiece(firstPart, secondPart, pieceModules) {
     const failed = firstPart.source === 'fallback' ? [firstPart, pieceModules.first] : secondPart.source === 'fallback' ? [secondPart, pieceModules.second] : null;
     if (!failed) return null;
     const [part, module] = failed;
-    return { stage: module.id, errors: part.errors ?? [], ...(part.detail ? { detail: part.detail } : {}) };
+    return {
+        stage: module.id,
+        errors: part.errors ?? [],
+        ...(part.detail ? { detail: part.detail } : {}),
+        ...(part.route ? { route: part.route } : {}),
+    };
 }
 
 /**

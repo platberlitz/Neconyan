@@ -1495,10 +1495,30 @@ function directStepContext(root, narrator, { signal = null, checkFence = null } 
  * provider's own sanitised words when they exist. Deliberate offline play
  * keeps its own reason.
  */
+function sanitiseNoticeRoute(route) {
+    if (!route || typeof route !== 'object') return null;
+    const attempts = Array.isArray(route.attempts)
+        ? route.attempts.slice(0, 12).map(entry => ({
+            ...(Number.isInteger(entry?.attempt) ? { attempt: entry.attempt } : {}),
+            ...(entry?.label ? { label: String(entry.label).slice(0, 80) } : {}),
+            ...(entry?.profileId ? { profileId: String(entry.profileId).slice(0, 80) } : {}),
+            ...(typeof entry?.ok === 'boolean' ? { ok: entry.ok } : {}),
+            ...(entry?.stage ? { stage: String(entry.stage).slice(0, 24) } : {}),
+            ...(entry?.reason ? { reason: String(entry.reason).slice(0, 80) } : {}),
+        }))
+        : [];
+    return attempts.length ? { attempts } : null;
+}
+
 function stepFailure(step, narratorReason = null, narratorDetail = '') {
     const reason = narratorReason || fallbackReason(step?.errors);
     const detail = failureDetail(narratorDetail || step?.detail);
-    return { reason, ...(detail && reason !== 'offline_mode' ? { detail } : {}) };
+    const route = reason !== 'offline_mode' ? sanitiseNoticeRoute(step?.route) : null;
+    return {
+        reason,
+        ...(detail && reason !== 'offline_mode' ? { detail } : {}),
+        ...(route ? { route } : {}),
+    };
 }
 
 function finishJob(root, id, loaded, world, events, at) {

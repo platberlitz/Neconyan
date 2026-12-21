@@ -68,12 +68,32 @@ const FORMAT_RULE_LABELS = Object.freeze({
     'j3:contradiction': 'contradicting established story facts',
 });
 
-function describeChecksFailure(notice) {
+const SKIP_REASON_LABELS = Object.freeze({
+    no_connection: 'no connection',
+    unavailable: 'unavailable',
+    missing_key: 'missing key',
+    offline_mode: 'offline',
+    offline: 'offline',
+    no_model: 'no model configured',
+});
+
+export function describeChecksFailure(notice) {
     const attempts = Array.isArray(notice?.route?.attempts) ? notice.route.attempts : [];
-    const seenNames = [];
+    const triedNames = [];
+    const skippedItems = [];
+    const seenSkipped = new Set();
     for (const entry of attempts) {
         const name = String(entry?.label || entry?.profileId || '').trim();
-        if (name && !seenNames.includes(name)) seenNames.push(name);
+        const reason = String(entry?.reason || '').trim();
+        if (reason && SKIP_REASON_LABELS[reason]) {
+            const label = name ? `${name} (${SKIP_REASON_LABELS[reason]})` : SKIP_REASON_LABELS[reason];
+            if (!seenSkipped.has(label)) {
+                seenSkipped.add(label);
+                skippedItems.push(label);
+            }
+            continue;
+        }
+        if (name && !triedNames.includes(name)) triedNames.push(name);
     }
     const rawDetail = String(notice?.detail || '');
     const uniqueReasons = [];
@@ -82,11 +102,14 @@ function describeChecksFailure(notice) {
     }
     const hasDecision = rawDetail.includes('j3:') || attempts.some(a => a?.stage === 'decision');
     const checker = hasDecision ? 'The Decision check rejected the reply' : 'The reply did not follow the table rules';
-    const tried = seenNames.length
-        ? ` after trying ${seenNames.join(', ')}`
-        : (attempts.length > 1 ? ` across ${attempts.length} tries` : '');
+    const tried = triedNames.length
+        ? ` after trying ${triedNames.join(', ')}`
+        : '';
+    const skipped = skippedItems.length
+        ? `${tried ? ';' : ''} skipped ${skippedItems.join(', ')}`
+        : '';
     const why = uniqueReasons.length ? ` (${uniqueReasons.join('; ')})` : '';
-    return `${checker}${tried}${why}`;
+    return `${checker}${tried}${skipped}${why}`;
 }
 
 const STEP_FALLBACKS = Object.freeze({
