@@ -12,6 +12,7 @@ import { repairHintFor, verifyNarration } from '../verify.js';
 
 const TURN_FORMAT = [
     'Write every line with a tag:',
+    'Let speakers answer the last relevant line or what just happened. MUST SHOW facts may be carried by narration and one or two characters together, never one clue per head.',
     '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
     '@aside: or @aside (expression): one short remark in your own Game Master voice, used sparingly',

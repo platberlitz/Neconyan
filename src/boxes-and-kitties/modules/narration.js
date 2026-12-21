@@ -25,6 +25,7 @@ function task(ctx, policy) {
     const lines = [
         'Narrate this turn: what the player character did as chosen, then the concrete result the RULING states.',
         'Show every MUST SHOW item and ruling consequence plainly as events happening on the page; do not copy rule labels verbatim.',
+        'Let speakers answer the last relevant line or what just happened. MUST SHOW facts may be carried by narration and one or two characters together, never one clue per head.',
         'Make it vivid and concrete: ground it in this act and its beats, the scene, the people present and the player character, in the Game Master voice.',
         policy?.custom
             ? `Short paragraphs, ${lengthPhrase(policy)} in total. ${NATURAL_STOP}`

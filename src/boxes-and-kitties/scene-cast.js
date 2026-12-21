@@ -3,10 +3,9 @@
  * have. Pure: reads campaign state and the frozen cast, returns plain data.
  *
  * A main is a cast member the player chose as a starter. Every eligible main
- * appears in the opening and contributes to each ordinary turn. One missed
- * turn is allowed; a second miss in a row earns one targeted repair. A main
- * who fell, parted from the party or was never in it is recorded as absent
- * with a reason, never forced into the scene.
+ * appears in the opening; on ordinary turns they stay present and only those
+ * with a reason speak (no roll-call quota). A main who fell, parted from the
+ * party or was never in it is recorded as absent with a reason.
  */
 import { isMemberId, memberIdFor } from './rules/party.js';
 

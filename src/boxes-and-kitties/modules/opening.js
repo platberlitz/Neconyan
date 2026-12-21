@@ -11,6 +11,7 @@ function task(ctx, policy) {
     const full = policy?.personaMode === 'full';
     return [
         'Open the story. Set the scene, show where the player character stands and why they are here.',
+        'Let speakers answer the last relevant line or what just happened. Required facts may be carried by narration and one or two characters together, never one clue per head.',
         'Make it vivid and concrete: ground it in the premise, this act and its goal, the setting, the people present and the player character, in the Game Master voice.',
         policy?.custom
             ? `Short paragraphs, ${lengthPhrase(policy)} in total. ${NATURAL_STOP}`

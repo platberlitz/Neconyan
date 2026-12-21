@@ -784,14 +784,14 @@ function andList(names) {
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
-/** The MUST SHOW line that keeps every chosen main in an ordinary turn. */
+/** The MUST SHOW line keeping chosen mains present with natural relevance, never a roll-call quota. */
 function mainsLine(sceneCast) {
     const required = sceneCast?.required ?? [];
     if (!required.length) return '';
     const due = required.filter(main => sceneCast.due.includes(main.id)).map(main => main.name);
     return [
-        `Every main character takes part this turn with a spoken line or a clear action of their own: ${andList(required.map(main => main.name))}.`,
-        due.length ? `${andList(due)} sat out the last turn, so give them a real moment now.` : '',
+        `Main characters present in the scene: ${andList(required.map(main => main.name))}. Let only those with a reason speak (aim for about 1 to 3 speakers in an ordinary turn); others can react briefly in narration or stay quiet.`,
+        due.length ? `${andList(due)} sat out the last turn, so give them a natural moment when it fits, not as a roll-call quota.` : '',
     ].filter(Boolean).join(' ');
 }
 

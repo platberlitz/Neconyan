@@ -503,7 +503,7 @@ const HINTS = Object.freeze({
     'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
     'invented-item': 'Items change hands only by the rules. The player character gains no lead item this turn unless the RULING lists it.',
     'invented-solve': 'A lead is finished only when the Leads list says solved. Show the lead still open, its lock still shut.',
-    'missing-main-character': 'Bring every main character named in MUST SHOW into the scene by name, each with a spoken line or a clear action of their own.',
+    'missing-main-character': 'Keep the main characters named in MUST SHOW naturally present in the scene; let only those with a reason speak, and let others react in narration or stay quiet.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 });
 
