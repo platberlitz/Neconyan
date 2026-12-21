@@ -95,7 +95,7 @@ describe('Boxes & Kitties audio packs and bundled sounds', () => {
     it('pins a structured audio manifest with core sounds, seven chapters and per-track credits', () => {
         assert.equal(AUDIO_MANIFEST.schema, 'bk.audio-manifest/1');
         assert.equal(AUDIO_MANIFEST.audioVersion, '1.0.0');
-        assert.equal(AUDIO_MANIFEST.releaseTag, 'v1.2.0');
+        assert.equal(AUDIO_MANIFEST.releaseTag, 'audio-v1.0.0');
         assert.equal(AUDIO_MANIFEST_ACTUAL_SHA256, AUDIO_MANIFEST_SHA256);
         const music = CORE_AUDIO_ASSETS.filter(asset => asset.kind === 'music').map(asset => asset.file).sort();
         const sfx = CORE_AUDIO_ASSETS.filter(asset => asset.kind === 'sfx');

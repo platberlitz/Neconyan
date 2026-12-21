@@ -49,12 +49,12 @@ import { gmVoiceFor } from '../src/boxes-and-kitties/turn-job.js';
 const GENRE_IDS = Object.keys(GENRES);
 
 describe('Boxes & Kitties GM genre outfits', () => {
-    it('pins Art Pack v1.0.0 manifest (fetching published v1.3.0 release assets) with 644 approved genre outfit sprites across all 16 genres and 14 expressions', () => {
+    it('pins Art Pack art-v1.0.0 manifest with 644 approved genre outfit sprites across all 16 genres and 14 expressions', () => {
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
-        assert.equal(ART_MANIFEST.releaseTag, 'v1.3.0');
-        assert.equal(ART_MANIFEST.catalogue?.revision, 4);
+        assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
+        assert.equal(ART_MANIFEST.catalogue?.revision, 5);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, '5e0acf89d6e5dcbaa02f209eb55a53d37fc230e4e737afa1c26685607b17e3da');
+        assert.equal(ART_MANIFEST_SHA256, '85315092eda8c9b37f41199cf076d2e860170108bd24bd1dd716689164efe3bc');
 
         let outfitCount = 0;
         for (const genreId of GENRE_IDS) {

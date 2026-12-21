@@ -54,9 +54,8 @@ describe('Boxes & Kitties 1.0.0 pack alignment and version-collision protection'
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
         assert.equal(AUDIO_MANIFEST_ACTUAL_SHA256, AUDIO_MANIFEST_SHA256);
 
-        // Current manifest still points at published GitHub releases until clean art-v1.0.0 / audio-v1.0.0 publication.
-        assert.equal(ART_MANIFEST.releaseTag, 'v1.3.0');
-        assert.equal(AUDIO_MANIFEST.releaseTag, 'v1.2.0');
+        assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
+        assert.equal(AUDIO_MANIFEST.releaseTag, 'audio-v1.0.0');
         assert.equal(LEGACY_RELEASE_TAGS.includes('v1.0.0'), true);
         assert.equal(LEGACY_RELEASE_TAGS.includes('v1.2.0'), true);
         assert.equal(LEGACY_RELEASE_TAGS.includes('v1.3.0'), true);
@@ -206,8 +205,8 @@ describe('Boxes & Kitties 1.0.0 pack alignment and version-collision protection'
         const optional = await optionalAssetsCatalogue({ dataRoot: tempDataRoot });
         assert.equal(optional.artVersion, '1.0.0');
         assert.equal(optional.audioVersion, '1.0.0');
-        assert.equal(optional.artReleaseTag, 'v1.3.0');
-        assert.equal(optional.audioReleaseTag, 'v1.2.0');
+        assert.equal(optional.artReleaseTag, 'art-v1.0.0');
+        assert.equal(optional.audioReleaseTag, 'audio-v1.0.0');
         assert.equal(optional.otherInstalledVersions.art.length, 2);
         assert.equal(optional.otherInstalledVersions.audio.length, 1);
 
