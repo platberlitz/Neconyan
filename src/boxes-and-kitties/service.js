@@ -92,7 +92,7 @@ import {
     searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
-import { copiedCast, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
+import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -4883,8 +4883,10 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             let state = created.state;
             if (workshop.copyOnBegin(root, created.id) > 0) state = loadCampaign(root, created.id).state;
             const kept = build?.opening ? keptOpening(root, created, world, build.opening, at) : null;
-            if (kept) state = kept;
+            if (kept?.state) state = kept.state;
             else ensureOpeningJob(root, created.id);
+            // The player is told why their kept opening was not used.
+            if (kept?.missing) sideNotices.set(streamKey(root, created.id), { step: 'opening', reason: 'opening_unkept', detail: kept.missing });
             scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
@@ -4894,14 +4896,16 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
 
 // A build's kept opening, word for word, in place of the template one, when
 // it shows every main character the opening must (the written opening's own
-// check). Otherwise null, and the opening is written as for any campaign.
+// check): { state }. Otherwise { missing } names who it left out, and the
+// opening is written as for any campaign.
 function keptOpening(root, created, world, text, at) {
     const loaded = loadCampaign(root, created.id);
     const cast = readCampaignCast(loaded.dir);
     const { openingCast } = openingContext({ ...loaded, world, persona: readPersona(loaded.dir), cast, accountSettings: readSettings(root).values ?? {} }, { text });
-    if (openingLeavesOut(text, openingCast).length) return null;
+    const missing = openingLeavesOut(text, openingCast);
+    if (missing.length) return { missing: namesList(missing) };
     const event = { type: 'opening.narrated', turn: loaded.state.turn, data: { narration: text, source: 'build' } };
-    return commitEvents(root, created.id, loaded.state, [event], { at, campaign: loaded.campaign });
+    return { state: commitEvents(root, created.id, loaded.state, [event], { at, campaign: loaded.campaign }) };
 }
 
 const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });

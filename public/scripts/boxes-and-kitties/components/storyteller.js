@@ -135,6 +135,8 @@ export function openConnections() {
 
 export function reasonText(reason, detail = '', retry = false, step = '') {
     const why = String(detail || '').slice(0, 200);
+    // A build's kept opening that left out a main character: the names come exactly as written.
+    if (reason === 'opening_unkept') return `Your kept opening left out ${why || 'a main character'}, so the Game Master wrote a new one.`;
     if (reason === 'context_trimmed') {
         return why ? `To fit the model context window, this part left out ${why}. Raise the context size or pick a larger model to send everything.` : REASONS.context_trimmed;
     }
@@ -444,7 +446,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 // `notice` is { step, reason } or null.
 export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
-    const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
+    const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
     const checksText = notice.reason === 'checks_failed'
         ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands.' : (STEP_FALLBACKS[notice.step] ? `${STEP_FALLBACKS[notice.step].replace(/^so t/, 'T')}.` : 'The house template told this part.')}`
         : '';

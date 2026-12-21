@@ -25,7 +25,8 @@ const PART_LABELS = Object.freeze({
     ally: 'the starting ally', encounters: 'the encounters', bestiary: 'the creatures', puzzles: 'the leads', world: 'the world',
 });
 
-function listed(names) {
+/** 'Mira', 'Mira and Hesketh', 'Mira, Hesketh and Ines': names exactly as written. */
+export function namesList(names) {
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 }
 
@@ -69,7 +70,7 @@ export function playPlan(build) {
     if (compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     if (!compiled.scenario || compiled.errors.length) {
         const parts = [...new Set(compiled.errors.map(error => PART_LABELS[error.part] ?? error.part))];
-        throw new StoreError(409, 'build_invalid', `Some of this build needs another look before it can be played: ${listed(parts)}. Open it, fix those parts, then press Play again.`, {
+        throw new StoreError(409, 'build_invalid', `Some of this build needs another look before it can be played: ${namesList(parts)}. Open it, fix those parts, then press Play again.`, {
             errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
         });
     }

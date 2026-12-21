@@ -285,10 +285,23 @@ test('a kept opening that leaves out the starting ally is not used; the opening 
     const server = await startServer(t);
     const without = 'The hedge gate creaks at dusk. A crown of thistles waits on the step.';
     const build = await makeBuild(server, { parts: fixtureParts({ opening: without }) });
+    // The Game Master writes the new opening; the player card after it is a JSON reply.
+    server.model.answers.set(null, request => (/card/i.test(String(request.stepNamespace ?? ''))
+        ? { text: JSON.stringify({ card: 'Pip is a quick scout who keeps her promises and reads footprints in the dew.' }), model: 'mock' }
+        : { text: ' Thistle crowns rattle along the hedge-wall as Sir Hesketh Marr steadies his lantern beside you. Every eye in the garden settles on what you do next.', model: 'mock' }));
     const id = await begin(server, await play(server, build.id));
     const view = await call(server, 'GET', `/campaigns/${id}`);
     assert.notEqual(view.data.state.opening.text, without);
     assert.notEqual(view.data.state.opening.source, 'build');
+    // Once the new opening is written, the table says why the kept one was not used, naming who it left out.
+    let notice = null;
+    for (let i = 0; i < 300; i += 1) {
+        const current = await call(server, 'GET', `/campaigns/${id}`);
+        notice = current.data.storyteller?.notice ?? null;
+        if (notice) break;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.deepEqual(notice, { step: 'opening', reason: 'opening_unkept', detail: 'Sir Hesketh Marr' });
 });
 
 test('a kept opening that leaves out a main character is not used', () => {
