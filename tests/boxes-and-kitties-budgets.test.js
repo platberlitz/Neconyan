@@ -148,7 +148,10 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1361 -> 1433.5 KiB (1,467,736 B measured) for the lazy Campaign Builder: builder/ (64,629 B, under its own 64 KiB cap)
         // plus 9,707 B in existing files for its entries in Mine (build cards, 'Build a campaign', 'Build out', build file import)
         // and the builder's options on the Game Master, cast and persona pickers. Startup and table budgets are unchanged.
-        expect(total).toBeLessThanOrEqual(1433.5 * KIB);
+        // Raised 1433.5 -> 1443.5 KiB (1,477,657 B measured) for choosing one model or several for campaign builds:
+        // builder/models.js (lazy, inside builder/) and the Campaign Builder section that Models & global settings
+        // loads on open. Approved by the owner; Builder work may raise this only as measured, up to 1,476 KiB.
+        expect(total).toBeLessThanOrEqual(1443.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
