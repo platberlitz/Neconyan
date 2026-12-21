@@ -13,6 +13,7 @@ import { newBuild, setPart } from '../src/boxes-and-kitties/builder/model.js';
 import { readCampaignMeta, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
+import { getCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { readBuild as storedBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { AT, completeBuild } from './boxes-and-kitties-build-fixture.js';
 import { SEED, call, makeBuild, readBuild, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -77,7 +78,7 @@ test('a complete build begins with no world-writing call, and the build is not u
     const build = await makeBuild(server, { parts: fixtureParts() });
     const draft = await play(server, build.id);
     assert.equal(draft.draft.worldReady, true);
-    assert.deepEqual(draft.draft.build, { id: build.id, missing: 0, opening: false });
+    assert.deepEqual(draft.draft.build, { id: build.id, missing: 0, opening: false, cast: null });
     assert.equal(draft.draft.scenario.source, 'build');
     const first = await begin(server, draft);
     const second = await begin(server, await play(server, build.id));
@@ -149,6 +150,21 @@ test('a partial build whose missing parts cannot be written fails honestly, with
     }
     assert.ok(view.draft.worldFailed?.reason, JSON.stringify(view.draft));
     assert.equal(view.draft.worldReady, false);
+});
+
+test('each play takes its own copy of the invited characters, so the build keeps its own', async t => {
+    const server = await startServer(t);
+    const build = await makeBuild(server, { parts: fixtureParts(), withCard: true });
+    for (let round = 0; round < 2; round += 1) {
+        const draft = await play(server, build.id);
+        const cast = draft.draft.build.cast;
+        assert.equal(cast.count, 1);
+        assert.equal(cast.starters, 1);
+        assert.notEqual(cast.id, build.setup.castSelection.id);
+        const id = await begin(server, draft, { castSelection: { id: cast.id, revision: cast.revision, manifestHash: cast.manifestHash } });
+        assert.equal(readCampaignMeta(campaignDir(server.root, id)).frozen.cast.count, 1);
+    }
+    assert.equal(getCastSelection(server.root, build.setup.castSelection.id).items[0].name, 'Mira');
 });
 
 test('editing the build afterwards does not change a campaign that has begun', async t => {

@@ -11,6 +11,7 @@ import { clone } from '../rules/canonical.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { stockContext } from '../worldgen/stock.js';
 import * as store from '../store/builds.js';
+import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild } from './compile.js';
 import { BUILD_COUNTS } from './model.js';
@@ -73,11 +74,32 @@ export function playPlan(build) {
     };
 }
 
+/**
+ * The setup's own copy of the build's invited characters: Begin uses up the
+ * selection it is given, and the build keeps its own. A selection that is gone
+ * is played without.
+ */
+function copiedCast(root, ref) {
+    if (!ref) return null;
+    let selection;
+    try {
+        selection = getCastSelection(root, ref.id);
+    } catch {
+        return null;
+    }
+    if (!selection.items.length) return null;
+    const copy = createCastSelection(root, { items: selection.items });
+    const starters = selection.items.filter(item => item.role === 'starter').length;
+    return { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: selection.items.length, starters, guests: selection.items.length - starters };
+}
+
 /** Reads a build for 'Play'. A build made by a newer version is refused. */
 export function playPlanFor(root, id) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
-    return playPlan(found.build);
+    const plan = playPlan(found.build);
+    plan.play.cast = copiedCast(root, found.build.setup.castSelection);
+    return plan;
 }
 
 /**
