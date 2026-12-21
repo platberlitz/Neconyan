@@ -434,7 +434,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const wrong = itemAnswer(page);
             await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
             if (phone) await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-tab', 'items');
-            await expect(page.locator(`${ROOT} .bk-bag-prompt`)).toHaveText('Show it to Ada Marsh');
+            await expect(page.locator(`${ROOT} .bk-bag-ask .bk-bag-prompt`)).toHaveText('Show it to Ada Marsh');
             await screenshot(page, info, `dialogue-${device}-show-an-item`);
             await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='tin-1']`), phone);
             if (phone) await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-tab', 'story');
