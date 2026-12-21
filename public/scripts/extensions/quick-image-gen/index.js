@@ -19589,7 +19589,9 @@ function createUI() {
                             <span></span>
                         </div>
                         <div id="qig-pixai-loras" class="qig-lora-list" role="group" aria-labelledby="qig-pixai-loras-label"></div>
-                        <button id="qig-pixai-lora-add" class="menu_button qig-lora-add" type="button">Add LoRA</button>
+                        <button id="qig-pixai-lora-add" class="menu_button menu_button_primary menu_button_icon qig-lora-add" type="button">
+                            <span class="fa-solid fa-plus" aria-hidden="true"></span><span>Add LoRA</span>
+                        </button>
                         <small id="qig-pixai-loras-hint">Add one row per LoRA. Weights run from 0 to 1 and default to 1. Choose LoRAs for the same base model, or leave blank.</small>
                     </div>
                     <label for="qig-pixai-prompt-helper">Prompt helper</label>
