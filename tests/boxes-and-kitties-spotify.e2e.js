@@ -302,8 +302,10 @@ for (const phone of [true, false]) {
         });
         await press(page, panel.locator('.bk-srp-draw'), phone);
         await expect(panel.locator('.bk-srp-card')).toBeVisible({ timeout: 60000 });
-        const drafts = await Promise.all(answers);
-        expect(drafts.findLast(item => item?.draft?.surprise)?.draft.surprise.options.profileId).toBe('flat');
+        await Promise.all(answers);
+        // The choice is saved to the account, and the job reads it from there.
+        const account = await page.evaluate(async () => (await fetch('/api/boxes-and-kitties/settings')).json());
+        expect(account.values.surpriseProfile).toEqual({ kind: 'profile', profileId: 'flat' });
 
         const calls = await (await fetch(`${app.provider.url.replace(/\/v1$/, '')}/fixture/calls`)).json();
         const flat = calls.filter(call => call.model === 'flat-writer');

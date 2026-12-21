@@ -1,9 +1,10 @@
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
 import { h } from '../ui.js';
-import { storytellerField } from './storyteller.js';
+import { fillProfileSelect, storytellerField } from './storyteller.js';
 import { decisionPickerField } from './decision-picker.js';
 import { createStoryControls, campaignLengthState } from './story-controls.js';
 import { putSettingsPatch } from './settings-patch.js';
+import { surpriseChoice, surpriseValue } from '../shared/surprise-adopt.js';
 
 const bkRoot = () => document.getElementById('bk-root');
 
@@ -134,11 +135,39 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
 
     const modelsSection = sec('Models', null, [stField.element, decField.element], 'models');
 
+    const surpriseSelect = h('select', { id: 'bk-mp-surprise-profile', class: 'text_pole bk-input', 'data-bk-mp-surprise': '' });
+    const surpriseMsg = h('span', { class: 'bk-models-popup-status', role: 'status', 'aria-live': 'polite' });
+    const drawSurprise = () => fillProfileSelect(surpriseSelect, surpriseValue(read()?.values?.surpriseProfile), read()?.storyteller || null, {
+        allowEmpty: true, emptyText: 'Same as scenario prep model', exclude: new Set(['active']),
+    });
+    surpriseSelect.addEventListener('change', async () => {
+        surpriseSelect.disabled = true;
+        surpriseMsg.textContent = '';
+        try {
+            await patchGlobal({ surpriseProfile: surpriseChoice(surpriseSelect.value) });
+            surpriseMsg.textContent = 'Saved the Surprise Me connection to your account.';
+        } catch (err) {
+            if (err?.data?.settings) adopt(err.data.settings);
+            surpriseMsg.textContent = err?.message || 'That setting could not be saved.';
+        } finally {
+            drawSurprise();
+            say?.(surpriseMsg.textContent);
+            surpriseSelect.disabled = false;
+        }
+    });
+    drawSurprise();
+    const surpriseSection = sec('Surprise Me', 'The connection Surprise Me uses to draw a scenario. Saved to your account, so every device uses it.', [
+        h('label', { class: 'sr-only', for: 'bk-mp-surprise-profile' }, ['Surprise Me connection']),
+        surpriseSelect,
+        surpriseMsg,
+    ], 'surprise');
+
     const body = h('div', { id: 'bk-models-popup', class: 'bk-models-popup' }, [
         h('h2', { class: 'bk-models-popup-title' }, ['Models & global settings']),
         h('p', { class: 'bk-models-popup-hint' }, ['Changes take effect on the next turn or image across active campaigns. Archived Chronicles stay untouched.']),
         storyLengthSection,
         modelsSection,
+        surpriseSection,
         sec('Fallbacks', 'Backup connections tried in order when a primary model fails or times out.', [stField.fallbacksElement], 'fallbacks'),
         sec('Proofreader & Dialogue Humaniser (global)', null, [
             h('label', { class: 'sr-only', for: 'bk-mp-polish-mode' }, ['Proofreader & Dialogue Humaniser (global)']),

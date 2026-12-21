@@ -18,6 +18,7 @@ import { MAX_ATTACHED_BOOKS } from '../boxes-and-kitties/budget.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
 import { isAudioSettingsPatch } from '../boxes-and-kitties/audio/settings.js';
+import { isSurpriseProfile } from '../boxes-and-kitties/surprise.js';
 import * as spotify from '../boxes-and-kitties/audio/spotify.js';
 import { AUDIO_NAME_MAX } from '../boxes-and-kitties/audio/validate.js';
 import { DESCRIPTION_MAX } from '../boxes-and-kitties/audio/providers.js';
@@ -210,6 +211,7 @@ const settingsPatch = closed({
     streamStory: { check: value => typeof value === 'boolean', code: 'bad_stream_story' },
     storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
     audio: { check: value => isAudioSettingsPatch(value), code: 'bad_audio_settings' },
+    surpriseProfile: { check: value => isSurpriseProfile(value), code: 'bad_surprise_profile' },
 });
 
 function nested(validator) {

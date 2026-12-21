@@ -367,7 +367,7 @@ import {
     scenarioCard,
     worldShape,
 } from './scenarios.js';
-import { drawSurprise, surpriseOptions, surpriseScenario, templateSurprise } from './surprise.js';
+import { drawSurprise, isSurpriseProfile, normaliseSurpriseProfile, surpriseOptions, surpriseScenario, templateSurprise } from './surprise.js';
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { createCampaignStreamHub } from './story-stream.js';
@@ -2343,7 +2343,7 @@ function startSurpriseJob(root, draft) {
 
 // Writes the words for one draw, unless the player has drawn again since.
 // Returns the world input for the settled premise, or null when stale.
-function settleSurprise(job, words, source, notice = null, draws = null) {
+function settleSurprise(job, words, source, notice = null, draws = null, connection = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft?.surprise || draft.surprise.roll !== job.roll) return null;
@@ -2351,6 +2351,8 @@ function settleSurprise(job, words, source, notice = null, draws = null) {
         delete surprise.failed;
         if (notice) surprise.notice = notice;
         else delete surprise.notice;
+        if (connection) surprise.connection = connection;
+        else delete surprise.connection;
         const next = writeDraft(job.root, {
             ...draft,
             scenario: surpriseScenario(surprise.draws, words),
@@ -2417,6 +2419,21 @@ async function surpriseBrief(job, directories) {
     return brief;
 }
 
+// The connection a surprise runs on. An id sent by an older tab still leads;
+// otherwise the account's saved choice, read once here and never written. A
+// saved profile that has since been deleted runs the usual chain and says so.
+function surpriseConnection(job) {
+    const asked = job.options?.profileId;
+    if (typeof asked === 'string') return { profileId: asked, connection: null };
+    const saved = normaliseSurpriseProfile(readSettings(job.root).values?.surpriseProfile);
+    if (saved?.kind !== 'profile') return { profileId: null, connection: null };
+    const directories = accountDirectories.get(job.root);
+    if (directories && !savedProfiles(accountSettings(directories)).some(profile => profile.id === saved.profileId)) {
+        return { profileId: null, connection: 'missing' };
+    }
+    return { profileId: saved.profileId, connection: null };
+}
+
 // One Architect call names the surprise; the world is then written in the
 // same job, so the sealed premise never has to wait on a second request.
 async function executeSurprise(job) {
@@ -2435,7 +2452,8 @@ async function executeSurprise(job) {
         await settleWorld(job, input, stockWorld(input), ['all']);
         return;
     }
-    const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation', { profileId: job.options?.profileId });
+    const { profileId, connection } = surpriseConnection(job);
+    const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation', { profileId });
     const prose = proseFor(null, readSettings(job.root).values ?? {});
     const jobContext = await stepContext(job.root, narrator, {
         signal: job.signal,
@@ -2456,7 +2474,7 @@ async function executeSurprise(job) {
     }
     const failed = step.source === 'fallback' && reason !== 'offline_mode' ? stepFailure(step, reason, detail) : null;
     const draws = step.value?.genre ? { ...job.draws, genre: step.value.genre, secondaryGenre: null } : null;
-    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model', failed, draws);
+    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model', failed, draws, connection);
     if (!input || job.abandoned) return;
     job.input = input;
     job.progress = { stage: 'core', completed: 0, total: WORLDGEN_TOTAL };
@@ -5956,6 +5974,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     streamStory: true,
     storyCalls: DEFAULT_STORY_CALLS,
     audio: AUDIO_SETTINGS_DEFAULTS,
+    surpriseProfile: null,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES, WORKSHOP_PROMPT_MODES };
 
@@ -5994,6 +6013,7 @@ function settingsView(settings) {
             streamStory: values.streamStory !== false,
             storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
             audio: normaliseAudioSettings(values.audio),
+            surpriseProfile: normaliseSurpriseProfile(values.surpriseProfile),
         },
         ui: safeUi(settings.ui),
         proseDefaults: {
@@ -6172,6 +6192,9 @@ export async function putSettings(accountRoot, body) {
     if (patch.audio !== undefined && !isAudioSettingsPatch(patch.audio)) {
         throw new StoreError(400, 'bad_audio_settings', 'Those sound settings are not valid.');
     }
+    if (patch.surpriseProfile !== undefined && !isSurpriseProfile(patch.surpriseProfile)) {
+        throw new StoreError(400, 'bad_surprise_profile', 'That Surprise Me connection is not valid.');
+    }
     return writeSettings(accountRoot, body.revision, (settings, root) => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
@@ -6194,6 +6217,9 @@ export async function putSettings(accountRoot, body) {
         }
         if (patch.audio !== undefined) {
             nextValues.audio = normaliseAudioSettings(patch.audio, settings.values?.audio);
+        }
+        if (patch.surpriseProfile !== undefined) {
+            nextValues.surpriseProfile = normaliseSurpriseProfile(patch.surpriseProfile);
         }
         const directories = accountDirectories.get(root);
         const activeId = directories ? activeSelectedProfileId(accountSettings(directories)) : null;

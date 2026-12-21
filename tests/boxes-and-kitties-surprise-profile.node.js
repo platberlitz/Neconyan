@@ -186,6 +186,99 @@ describe('Boxes & Kitties: Surprise Me connection profile', () => {
     });
 });
 
+const bkSettingsFile = accountRoot => path.join(accountRoot, 'boxes-and-kitties', 'settings.json');
+
+async function saveSurprise(accountRoot, value) {
+    const settings = await getSettings(accountRoot);
+    return putSettings(accountRoot, { revision: settings.revision, patch: { surpriseProfile: value } });
+}
+
+async function surpriseRun(accountRoot, generation, profileId = null) {
+    generation.calls.length = 0;
+    const made = await createDraft(accountRoot, { surprise: { genres: [], gm: false, tier: false, ironcat: false, profileId } });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    await testing.idle();
+    const calls = generation.calls.filter(prepSteps);
+    assert.ok(calls.some(call => call.step === 'surprise'), JSON.stringify(generation.calls));
+    return { calls, draft: (await getDraft(accountRoot, made.body.draft.id)).draft };
+}
+
+describe('Boxes & Kitties: Surprise Me connection on the account', () => {
+    const chain = {
+        narrator: { kind: 'profile', profileId: 'main' },
+        preparation: { primary: { kind: 'profile', profileId: 'flat' }, fallbacks: [] },
+    };
+
+    it('saves all three states and refuses anything else', async t => {
+        const { accountRoot } = await routed(t, recorder());
+        assert.equal((await getSettings(accountRoot)).values.surpriseProfile, null, 'never chosen to start with');
+        for (const value of [{ kind: 'prep' }, { kind: 'profile', profileId: 'alt' }, null]) {
+            const saved = await saveSurprise(accountRoot, value);
+            assert.deepEqual(saved.values.surpriseProfile, value);
+            assert.deepEqual((await getSettings(accountRoot)).values.surpriseProfile, value);
+        }
+        for (const bad of ['alt', { kind: 'profile' }, { kind: 'profile', profileId: '../etc' }, { kind: 'chat' }, { kind: 'prep', profileId: 'alt' }]) {
+            await assert.rejects(saveSurprise(accountRoot, bad), error => error.status === 400 && error.code === 'bad_surprise_profile', JSON.stringify(bad));
+        }
+    });
+
+    it('reads an older settings file without the key as never chosen', async t => {
+        const { accountRoot } = await routed(t, recorder());
+        await saveSurprise(accountRoot, { kind: 'profile', profileId: 'alt' });
+        const file = JSON.parse(fs.readFileSync(bkSettingsFile(accountRoot), 'utf8'));
+        delete file.values.surpriseProfile;
+        fs.writeFileSync(bkSettingsFile(accountRoot), JSON.stringify(file));
+        assert.equal((await getSettings(accountRoot)).values.surpriseProfile, null);
+    });
+
+    it('runs on the account choice when the request names none, and still honours a request id', async t => {
+        const generation = recorder();
+        const { accountRoot } = await routed(t, generation, { patch: chain });
+
+        await saveSurprise(accountRoot, { kind: 'profile', profileId: 'alt' });
+        const before = fs.readFileSync(bkSettingsFile(accountRoot));
+        const fromAccount = await surpriseRun(accountRoot, generation);
+        assertFirstTry(fromAccount.calls, 'alt');
+        assert.equal(fromAccount.draft.surprise.connection, undefined);
+        assert.ok(fs.readFileSync(bkSettingsFile(accountRoot)).equals(before), 'the job never writes settings');
+
+        const fromTab = await surpriseRun(accountRoot, generation, 'prep');
+        assertFirstTry(fromTab.calls, 'prep');
+        assert.deepEqual((await getSettings(accountRoot)).values.surpriseProfile, { kind: 'profile', profileId: 'alt' }, 'an older tab does not change the account');
+
+        await saveSurprise(accountRoot, { kind: 'prep' });
+        const prep = await surpriseRun(accountRoot, generation);
+        assertFirstTry(prep.calls, 'flat');
+    });
+
+    it('falls back to the scenario prep chain and says so when the saved profile is gone', async t => {
+        const generation = recorder();
+        const { accountRoot } = await routed(t, generation, { patch: chain });
+        await saveSurprise(accountRoot, { kind: 'profile', profileId: 'gone' });
+        const before = fs.readFileSync(bkSettingsFile(accountRoot));
+        const run = await surpriseRun(accountRoot, generation);
+        assertFirstTry(run.calls, 'flat');
+        assert.equal(run.draft.surprise.connection, 'missing');
+        assert.ok(fs.readFileSync(bkSettingsFile(accountRoot)).equals(before), 'the saved choice is kept as it was');
+    });
+
+    it('travels with the account folder on export and import', async t => {
+        const { accountRoot } = await routed(t, recorder());
+        await saveSurprise(accountRoot, { kind: 'profile', profileId: 'alt' });
+        const target = path.join(makeTempDir('neconyan-bk-surprise-import-'), 'default-user');
+        fs.mkdirSync(target, { recursive: true });
+        const { captureFolderImport } = await import('../src/operations/account-import-sources.js');
+        const captured = captureFolderImport({ owner: 'default-user', directories: { root: target } }, accountRoot);
+        const file = captured.files.find(entry => entry.relative === 'boxes-and-kitties/settings.json');
+        assert.ok(file, JSON.stringify(captured.files.map(entry => entry.relative)));
+        for (const entry of captured.files) {
+            fs.mkdirSync(path.dirname(path.join(target, entry.relative)), { recursive: true });
+            fs.copyFileSync(entry.filename, path.join(target, entry.relative));
+        }
+        assert.deepEqual((await getSettings(target)).values.surpriseProfile, { kind: 'profile', profileId: 'alt' });
+    });
+});
+
 describe('Boxes & Kitties: Single user message runs with Merge', () => {
     it('reads the post-processing mode from the bound profile or the active connection', () => {
         const settings = {

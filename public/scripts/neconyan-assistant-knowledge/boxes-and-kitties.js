@@ -340,14 +340,15 @@ export default [
     {
         id: 'bk.surprise-profile',
         title: 'Boxes & Kitties: Surprise Me connection profile and Single user message',
-        keys: ['Surprise Me connection profile', 'connection profile for Surprise Me', 'Surprise Me model', 'Same as scenario prep model', 'Single user message', 'prompt post-processing', 'Merge', 'Boxes & Kitties JSON broken', 'Surprise Me fails with my profile'],
+        keys: ['Surprise Me connection profile', 'connection profile for Surprise Me', 'Surprise Me model', 'Same as scenario prep model', 'Single user message', 'prompt post-processing', 'Merge', 'Boxes & Kitties JSON broken', 'Surprise Me fails with my profile', 'Surprise Me on every device', 'Surprise Me different on my phone', 'This device used'],
         sources: [
             bk + 'views/surprise-panel.js',
+            bk + 'components/models-profiles.js',
             bk + 'components/storyteller.js',
             bkServer + 'model-routing.js',
         ],
-        anchors: ['Connection profile', 'Same as scenario prep model', 'Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is.', 'Boxes & Kitties runs this profile with Merge so story instructions stay intact.'],
-        content: 'The Surprise Me card has a Connection profile picker. Same as scenario prep model uses your usual Storyteller setup; picking a saved connection profile makes Surprise Me and Surprise me again use that profile first, with your usual models as backups. Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is. Profiles whose Prompt Post-Processing is Single user message squash the rules into one message, which breaks story building. Boxes & Kitties runs this profile with Merge so story instructions stay intact: only its own calls change, and the saved profile keeps Single user message for your chats. The same note shows in the Storyteller model settings. Boxes & Kitties sends no tool calls, so a profile does not need tool support.',
+        anchors: ['Connection profile', 'Same as scenario prep model', 'Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is.', 'Saved to your account, so every device uses it.', 'This device used', 'Boxes & Kitties runs this profile with Merge so story instructions stay intact.'],
+        content: 'The Surprise Me card has a Connection profile picker. Same as scenario prep model uses your usual Storyteller setup; picking a saved connection profile makes Surprise Me and Surprise me again use that profile first, with your usual models as backups. Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is. Saved to your account, so every device uses it; change it on the card or in the Surprise Me row of Models & global settings. A device that used another profile before shows a notice ending This device used, with a Use ... on every device button; nothing changes until you press it. If the saved profile is deleted, Surprise Me uses the scenario prep model and says so. Profiles whose Prompt Post-Processing is Single user message squash the rules into one message, which breaks story building. Boxes & Kitties runs this profile with Merge so story instructions stay intact: only its own calls change, and the saved profile keeps Single user message for your chats. The same note shows in the Storyteller model settings. Boxes & Kitties sends no tool calls, so a profile does not need tool support.',
     },
     {
         id: 'bk.note-sprite-sets',

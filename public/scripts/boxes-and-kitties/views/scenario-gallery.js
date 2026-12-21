@@ -112,6 +112,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         describe: { hue: hueStyle, art: artImage, meta: genreText },
         context: srp.context,
         settings: srp.settings,
+        adopt: srp.adopt ?? null,
         slot: srp.slot,
         signal: srp.signal ?? null,
         onCard: drawn => {

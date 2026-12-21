@@ -109,6 +109,23 @@ function allowedGenres(genres) {
 }
 
 /**
+ * The account's Surprise Me connection: null (never chosen), { kind: 'prep' }
+ * (the scenario prep model) or { kind: 'profile', profileId }.
+ */
+export function isSurpriseProfile(value) {
+    if (value === null) return true;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const keys = Object.keys(value);
+    if (value.kind === 'prep') return keys.length === 1;
+    return value.kind === 'profile' && keys.length === 2 && typeof value.profileId === 'string' && PROFILE_ID_PATTERN.test(value.profileId);
+}
+
+export function normaliseSurpriseProfile(value) {
+    if (!isSurpriseProfile(value) || value === null) return null;
+    return value.kind === 'prep' ? { kind: 'prep' } : { kind: 'profile', profileId: value.profileId };
+}
+
+/**
  * Cleans the Surprise Me options a request may carry.
  * @param {object} [options]
  * @param {string[]} [gmIds] Game Master ids the account can use

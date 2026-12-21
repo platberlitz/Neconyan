@@ -1072,6 +1072,7 @@ export const refreshedKnowledgeCases = [
     ['Why does Spotify say localhost is not allowed as a redirect address?', 'bk.spotify', 'Spotify refuses localhost, so use http://127.0.0.1:8000'],
     ['How do I pick a Surprise Me connection profile in Boxes & Kitties?', 'bk.surprise-profile', 'The Surprise Me card has a Connection profile picker'],
     ['My profile uses Single user message and Boxes & Kitties story building breaks', 'bk.surprise-profile', 'Boxes & Kitties runs this profile with Merge so story instructions stay intact'],
+    ['Why does Surprise Me say This device used another profile on my phone in Boxes & Kitties?', 'bk.surprise-profile', 'Saved to your account, so every device uses it'],
     ['Can my Catboy Scenario Note use its own Persona sprites in Boxes & Kitties?', 'bk.note-sprite-sets', 'Each Scenario Note on a Persona can have its own sprite set'],
     ['Why does a face say Using Default in my Scenario Note sprite set?', 'bk.note-sprite-sets', 'borrow the Persona\'s Default set'],
     ['How do I pick which Scenario Note sprite set a Boxes & Kitties game uses?', 'bk.note-sprite-sets', 'pick Default or another ticked note to override'],

@@ -1,26 +1,11 @@
 import { MERGE_NOTE, fillProfileSelect, reasonClause, usesSingleMessage } from '../components/storyteller.js';
 import { createWorkingCard } from '../components/working.js';
+import { putSettingsPatch } from '../components/settings-patch.js';
+import { forgetDeviceSurprise, planSurpriseAdoption, readDeviceSurprise, surpriseChoice, surpriseValue } from '../shared/surprise-adopt.js';
 import { button, h } from '../ui.js';
 
 const POLL_MS = 700;
-const PROFILE_KEY = 'neconyan:boxes-and-kitties:surprise-profile:v1';
-const PROFILE_ID = /^[\w-]{1,128}$/;
-
-function storedProfile() {
-    try {
-        const id = localStorage.getItem(PROFILE_KEY) || '';
-        return PROFILE_ID.test(id) ? id : '';
-    } catch {
-        return '';
-    }
-}
-
-function storeProfile(id) {
-    try {
-        if (id) localStorage.setItem(PROFILE_KEY, id);
-        else localStorage.removeItem(PROFILE_KEY);
-    } catch { /* private mode keeps it for this visit only */ }
-}
+const PREP_TEXT = 'Same as scenario prep model';
 
 const OPTIONS = Object.freeze([
     { id: 'gm', label: 'Also surprise me with the Game Master' },
@@ -28,36 +13,104 @@ const OPTIONS = Object.freeze([
     { id: 'ironcat', label: 'Ironcat may be picked' },
 ]);
 
+function deviceStore() {
+    try {
+        return globalThis.localStorage;
+    } catch {
+        return null;
+    }
+}
+
 function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 // Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
 // A brief asks the model for that world; it never falls back silently.
-export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, slot = null, signal = null }) {
+export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, adopt = null, slot = null, signal = null }) {
     const ticked = new Set();
     const options = { gm: false, tier: false, ironcat: false };
-    let profileId = storedProfile();
+    let offer = null;
+    let adopting = false;
 
-    // Surprise Me's own connection profile, kept on this device; the account's
+    // Surprise Me's own connection profile, saved to the account; the account's
     // Storyteller and roleplay chat profiles stay as they are.
     const profile = h('select', {
         id: 'bk-srp-profile',
         class: 'text_pole bk-input',
         'data-bk-surprise-profile': '',
-        onchange: () => {
-            profileId = profile.value.startsWith('profile:') ? profile.value.slice('profile:'.length) : '';
-            storeProfile(profileId);
-            drawProfile();
-        },
+        onchange: () => saveChoice(surpriseChoice(profile.value)),
     });
     const mergeNote = h('p', { class: 'bk-quiet', 'data-bk-merge-note': '', text: MERGE_NOTE, hidden: true });
+    const adoptNote = h('div', { role: 'status', 'data-bk-surprise-adopt': '', hidden: true });
+
+    const nameOf = id => settings?.()?.storyteller?.profiles?.find(item => item.id === id)?.name || id;
+
+    let saving = null;
+    function saveChoice(choice) {
+        saving = storeChoice(choice).finally(() => { saving = null; });
+        return saving;
+    }
+
+    async function storeChoice(choice) {
+        const saved = settings?.();
+        if (!saved) return;
+        profile.disabled = true;
+        try {
+            adopt?.(await putSettingsPatch(api, saved, { surpriseProfile: choice }));
+            offer = null;
+        } catch (error) {
+            if (error?.data?.settings) adopt?.({ ...saved, ...error.data.settings });
+            setStatus?.(error?.message || 'That setting could not be saved.');
+        } finally {
+            profile.disabled = false;
+            drawProfile();
+        }
+    }
+
+    // Once per device: an old choice kept here moves to an empty account, or is
+    // offered on a notice when the account already holds a different one.
+    async function adoptDevice() {
+        const saved = settings?.();
+        if (adopting || !saved?.storyteller) return;
+        adopting = true;
+        const device = readDeviceSurprise(deviceStore());
+        if (device === null) return;
+        const profileIds = (saved.storyteller.profiles || []).map(item => item.id);
+        let plan = planSurpriseAdoption({ account: saved.values?.surpriseProfile ?? null, device, profileIds });
+        if (plan.save) {
+            try {
+                adopt?.(await putSettingsPatch(api, saved, { surpriseProfile: plan.save }));
+            } catch (error) {
+                const fresh = error?.data?.settings;
+                if (!fresh) return;
+                adopt?.({ ...saved, ...fresh });
+                plan = planSurpriseAdoption({ account: fresh.values?.surpriseProfile ?? null, device, profileIds });
+            }
+        }
+        offer = plan.offer;
+        forgetDeviceSurprise(deviceStore());
+        drawProfile();
+    }
 
     function drawProfile() {
-        const storyteller = settings?.()?.storyteller || null;
-        const current = profileId ? `profile:${profileId}` : '';
-        fillProfileSelect(profile, current, storyteller, { allowEmpty: true, emptyText: 'Same as scenario prep model', exclude: new Set(['active']) });
+        const saved = settings?.();
+        const storyteller = saved?.storyteller || null;
+        const account = saved?.values?.surpriseProfile ?? null;
+        const current = surpriseValue(account);
+        fillProfileSelect(profile, current, storyteller, { allowEmpty: true, emptyText: PREP_TEXT, exclude: new Set(['active']) });
         mergeNote.hidden = !usesSingleMessage(current, storyteller);
+        adoptNote.hidden = !offer;
+        adoptNote.replaceChildren();
+        if (offer) {
+            const used = account?.kind === 'profile' ? nameOf(account.profileId) : PREP_TEXT;
+            const mine = nameOf(offer);
+            adoptNote.append(
+                h('p', { class: 'bk-quiet', text: `Surprise Me now uses the connection saved to your account: ${used}. This device used ${mine}.` }),
+                button(`Use ${mine} on every device`, { variant: 'menu', className: 'bk-srp-adopt-use', onclick: () => saveChoice({ kind: 'profile', profileId: offer }) }),
+            );
+        }
+        if (!adopting) void adoptDevice();
     }
     let draftId = '';
     let revision = 0;
@@ -124,7 +177,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     });
 
     function picked(stock) {
-        const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat, profileId: profileId || null };
+        const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat, profileId: null };
         const instructions = brief.value.trim();
         if (!instructions) return base;
         return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup: context?.() || {} };
@@ -190,6 +243,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
                     h('span', { class: 'bk-scn-meta', text: describe?.meta(ready) || '' }),
                     ready.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': 'true', text: ready.pitch }) : null,
                     h('span', { class: 'bk-scn-note', text: 'The rest stays sealed until you begin.' }),
+                    view?.draft?.surprise?.connection === 'missing' ? h('span', { class: 'bk-scn-note', text: 'The saved Surprise Me connection is no longer available, so the scenario prep model was used.' }) : null,
                     notice ? h('span', { class: 'bk-scn-note', text: `Named by the house template: ${reasonClause(notice.reason, notice.detail)}.` }) : null,
                 ]),
             ]),
@@ -197,6 +251,8 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     }
 
     async function start(stock) {
+        // The job reads the account's connection, so a choice still saving lands first.
+        await saving;
         const body = { surprise: picked(stock) };
         if (draftId) {
             try {
@@ -265,6 +321,8 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             h('label', { class: 'bk-field-label', for: 'bk-srp-profile', text: 'Connection profile' }),
             profile,
             h('span', { class: 'bk-quiet', text: 'Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is.' }),
+            h('span', { class: 'bk-quiet', text: 'Saved to your account, so every device uses it.' }),
+            adoptNote,
             mergeNote,
         ]),
         slot,

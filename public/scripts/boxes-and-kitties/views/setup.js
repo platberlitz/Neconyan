@@ -203,6 +203,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 persona: personaPicker.current() ? { id: personaPicker.current().id, noteIds: personaPicker.current().noteIds } : undefined,
             }),
             settings: () => savedSettings,
+            adopt: next => {
+                savedSettings = next;
+                narratorField?.draw?.();
+                decisionField?.draw?.();
+            },
         },
     });
 
