@@ -144,6 +144,7 @@
 - When a reply in **Conversation** spans several lines, each bubble slides into view with a short pause between lines.
 - In **Persona → More → Settings**, you can now reopen each chat with the persona you last sent a message as, without locking it to the chat.
 - I slimmed down the buttons on **Compact Home** for desktop, added clearer arrows to **Fine-tuning** and **Switching Presets**, fixed the **New snippet** accent and brought back the reasoning picker beside your persona for **OpenAI (Responses)**.
+- Choose **One prompt** for **After-reply agents** or **Companion agents** to send compatible tasks in one request and still see each agent in the progress toast.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -313,6 +314,7 @@
 - PR #1284 (2026-12-21) `fix(agents): retry companion requests with a smaller output limit`
 - PR #1285 (2026-12-21) `fix(ui): slim desktop Home buttons and restore drawer and chat controls`
 - PR #1286 (2026-12-21) `feat(conversation): stagger incoming reply bubbles`
+- PR #1287 (2026-12-21) `feat(agents): add one prompt for Companions and after-reply agents`
 - PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
 
 ### Local Commits
