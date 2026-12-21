@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const AUDIO_MANIFEST_SHA256 = '78247e9249c600dffea21422d69ed5a44a130c9cdb75df1b2a0db081769cb680';
+export const AUDIO_MANIFEST_SHA256 = 'bb94ee3f6c8e1f48378fad24f2d4ff043047ff5c9f6cb4ff39b89399fa48dd04';
 export const AUDIO_MANIFEST_PATH = fileURLToPath(new URL('./manifest-v1.json', import.meta.url));
 export const AUDIO_CORE_DIR = fileURLToPath(new URL('../../../public/audio/boxes-and-kitties/core/', import.meta.url));
 
