@@ -6,6 +6,52 @@ import { isDiceRollerAgent } from './companion/companion-shared.js';
 export const TARO_GUIDE_ANSWERS_VERSION = 1;
 export const TARO_GUIDE_MAX_NEW_PICKS = 6;
 
+export const TARO_GUIDE_EXECUTION_MODE_ORDER = Object.freeze(['single', 'parallel', 'sequential']);
+
+export const TARO_GUIDE_EXECUTION_MODES = Object.freeze({
+    single: Object.freeze({
+        value: 'single',
+        label: 'One prompt',
+        hint: 'Most cache-friendly. Sends compatible agents in each group in one request with instructions first so providers can reuse cached text.',
+    }),
+    parallel: Object.freeze({
+        value: 'parallel',
+        label: 'Run together',
+        hint: 'Starts up to four agents at once for speed. Pick this if you want separate requests, keeping in mind differing rewrites add a combining request.',
+    }),
+    sequential: Object.freeze({
+        value: 'sequential',
+        label: 'Run one at a time',
+        hint: 'Follows each agent\'s order. Pick this when one rewrite needs the last result, or when your provider hits strict request limits.',
+    }),
+});
+
+export function normalizeExecutionMode(value) {
+    const normalized = String(value ?? '').trim();
+    return normalized === 'single' || normalized === 'sequential' ? normalized : 'parallel';
+}
+
+export function recommendExecutionRhythm({ budget = 'light', picks = [], alreadyOn = [] } = {}) {
+    const recommendedMode = 'single';
+    const afterCount = [...picks, ...alreadyOn].filter(entry => entry?.cost === 'after').length;
+    let summary;
+    if (budget === 'free') {
+        summary = 'If you switch on after-reply or companion agents later, pick One prompt: it is the most cache-friendly choice. Pick Run together for separate requests at once, or Run one at a time for strict order and rate limits.';
+    } else if (afterCount >= 2 || budget === 'any') {
+        summary = 'Pick One prompt: it is the most cache-friendly choice and sends compatible agents together with instructions first. Pick Run together for separate parallel requests, or Run one at a time if order or strict rate limits matter.';
+    } else {
+        summary = 'One prompt is the most cache-friendly choice for after-reply and companion agents. Pick Run together for separate requests at once (up to four), or Run one at a time for strict order and rate limits.';
+    }
+    return {
+        recommendedMode,
+        summary,
+        options: TARO_GUIDE_EXECUTION_MODE_ORDER.map(value => ({
+            ...TARO_GUIDE_EXECUTION_MODES[value],
+            recommended: value === recommendedMode,
+        })),
+    };
+}
+
 export const TARO_GUIDE_BUDGETS = Object.freeze({
     free: Object.freeze({
         label: 'No extra requests',
@@ -818,6 +864,11 @@ export function recommendAgents(answers, context = {}) {
             alreadyOn: alreadyOn.length,
             skipped: skipped.length,
         },
+        executionRhythm: recommendExecutionRhythm({
+            budget: normalized.budget,
+            picks,
+            alreadyOn,
+        }),
         // Kept for callers that only need the answer to "can this be applied?".
         canApply: picks.length > 0,
     };

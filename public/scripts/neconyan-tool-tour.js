@@ -909,7 +909,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'taro-guide', tab: '.ica--workspace-tab[data-workspace-view="library"]', optional: true,
                 targets: ['#ica--askTaro'],
                 title: 'Let Taro ask first',
-                body: '**Help me choose** sits in the **Library** tab and asks four short questions: what you are playing, what the reply should do better, what to keep track of, and how many extra requests you allow.\nTaro then lists agents with a reason for each one and says whether it adds prompt text or makes an extra request. Nothing is switched on until you tick the ones you want and press **Switch on**. You can change the answers, close the guide, or undo the switches it made.',
+                body: '**Help me choose** sits in the **Library** tab and asks four short questions: what you are playing, what the reply should do better, what to keep track of, and how many extra requests you allow.\nTaro then lists agents with a reason for each one and says whether it adds prompt text or makes an extra request. He also recommends an **Execution rhythm** (**One prompt**, **Run together**, or **Run one at a time**), noting that **One prompt** is the most cache-friendly, with a button to apply it. Nothing is switched on until you tick the ones you want and press **Switch on**. You can change the answers, close the guide, or undo the switches it made.',
                 hint: 'I ask. You decide. Then I take the blame if the prose is still bad.',
             },
             {
@@ -1015,9 +1015,9 @@ const TOOL_PAGES = Object.freeze({
                 id: 'rhythm', tab: '.ica--workspace-tab[data-workspace-view="connections"]',
                 open: '#ica--execution-group > summary',
                 targets: ['#ica--execution-group'],
-                title: 'Together or one at a time',
-                body: '**Run together** starts several agents at once, which is faster. **Run one at a time** is gentler on services that limit how many requests you send.\nThe last switch lets companions start while reply changes are still running, instead of waiting for them to finish.',
-                hint: 'If your provider starts refusing requests, slow down here first.',
+                title: 'Together, one at a time, or one prompt',
+                body: '**One prompt** sends compatible agents in each group in a single request with instructions first, which is the most cache-friendly choice. **Run together** starts up to four agents at once for speed, though differing rewrites can add a merging request. **Run one at a time** follows each agent\'s order and is gentler on services that limit how many requests you send.\nThe last switch lets companions start while reply changes are still running, instead of waiting for them to finish.',
+                hint: 'Pick One prompt first for cache reuse and fewer requests. Switch to Run one at a time if your provider pushes back.',
             },
             {
                 id: 'context', tab: '.ica--workspace-tab[data-workspace-view="connections"]',

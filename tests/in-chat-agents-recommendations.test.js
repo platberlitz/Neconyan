@@ -3,6 +3,8 @@ import { describe, expect, test } from '@jest/globals';
 import {
     AGENT_TEMPLATE_CONFLICT_GROUPS,
     TARO_GUIDE_BUDGETS,
+    TARO_GUIDE_EXECUTION_MODES,
+    TARO_GUIDE_EXECUTION_MODE_ORDER,
     TARO_GUIDE_MAX_NEW_PICKS,
     TARO_GUIDE_QUESTIONS,
     chooseInstalledCopy,
@@ -14,8 +16,10 @@ import {
     isAutomaticRequestCost,
     isTerminalTaroUndoError,
     mergePickSelection,
+    normalizeExecutionMode,
     normalizeTaroGuideAnswers,
     recommendAgents,
+    recommendExecutionRhythm,
 } from '../public/scripts/extensions/in-chat-agents/agent-recommendations.js';
 
 const templates = JSON.parse(readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/index.json', import.meta.url), 'utf8'));
@@ -322,5 +326,32 @@ describe('Taro agent recommendations', () => {
         expect(names(result)).toEqual(['Scene Tracker', 'Time Tracker']);
         expect(result.picks.every(pick => pick.cost === 'free')).toBe(true);
         expect(result.budget.activeExtraCount).toBe(2);
+    });
+
+    test('recommends One prompt as the most cache-friendly execution rhythm with all three choices', () => {
+        expect(TARO_GUIDE_EXECUTION_MODE_ORDER).toEqual(['single', 'parallel', 'sequential']);
+        expect(TARO_GUIDE_EXECUTION_MODES.single.label).toBe('One prompt');
+        expect(TARO_GUIDE_EXECUTION_MODES.parallel.label).toBe('Run together');
+        expect(TARO_GUIDE_EXECUTION_MODES.sequential.label).toBe('Run one at a time');
+        expect(normalizeExecutionMode('single')).toBe('single');
+        expect(normalizeExecutionMode('sequential')).toBe('sequential');
+        expect(normalizeExecutionMode('unknown')).toBe('parallel');
+
+        const result = recommend({ styles: ['roleplay'], fixes: ['repeat'], extras: ['map'], budget: 'light' });
+        expect(result.executionRhythm.recommendedMode).toBe('single');
+        expect(result.executionRhythm.summary).toContain('most cache-friendly');
+        expect(result.executionRhythm.options.map(option => option.value)).toEqual(['single', 'parallel', 'sequential']);
+        expect(result.executionRhythm.options.find(option => option.value === 'single')).toMatchObject({
+            label: 'One prompt',
+            recommended: true,
+        });
+        expect(result.executionRhythm.options.find(option => option.value === 'single').hint).toContain('Most cache-friendly.');
+        expect(result.executionRhythm.options.find(option => option.value === 'parallel').hint).toContain('four agents at once');
+        expect(result.executionRhythm.options.find(option => option.value === 'sequential').hint).toContain('order');
+
+        const freeOnly = recommendExecutionRhythm({ budget: 'free', picks: [], alreadyOn: [] });
+        expect(freeOnly.recommendedMode).toBe('single');
+        expect(freeOnly.summary).toContain('most cache-friendly');
+        expect(freeOnly.summary).toContain('If you switch on after-reply or companion agents later');
     });
 });

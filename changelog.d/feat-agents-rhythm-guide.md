@@ -1,0 +1,1 @@
+The **Agents** tour and Taro's **Help me choose** guide now compare **One prompt** (the most cache-friendly option), **Run together** and **Run one at a time**, and **Help me choose** lets you apply your chosen **Execution rhythm** with an **Undo** button.

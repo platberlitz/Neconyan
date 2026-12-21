@@ -6624,6 +6624,55 @@ body.reduced-motion .ica--card-toggle::after {
     color: var(--ica-muted, var(--SmartThemeEmColor));
 }
 
+.ica--taro-guide-rhythm {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ica-border, var(--SmartThemeBorderColor));
+}
+
+.ica--taro-guide-rhythm-title {
+    margin: 0;
+    font-size: 0.96em;
+    font-weight: 700;
+}
+
+.ica--taro-guide-rhythm-summary,
+.ica--taro-guide-rhythm-scope,
+.ica--taro-guide-rhythm-current {
+    margin: 6px 0 0;
+    line-height: 1.4;
+}
+
+.ica--taro-guide-rhythm-scope,
+.ica--taro-guide-rhythm-current {
+    color: var(--ica-muted, var(--SmartThemeEmColor));
+    font-size: 0.92em;
+}
+
+.ica--taro-guide-rhythm-options {
+    margin-top: 10px;
+}
+
+.ica--taro-guide-rhythm-legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.ica--taro-guide-rhythm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.ica--taro-guide-rhythm-actions .menu_button {
+    min-height: 44px;
+}
+
 .ica--taro-guide-applied {
     display: flex;
     flex-wrap: wrap;
@@ -6688,7 +6737,8 @@ body.reduced-motion .ica--card-toggle::after {
     }
 
     .ica--taro-guide-actions .menu_button,
-    .ica--taro-guide-primary {
+    .ica--taro-guide-primary,
+    .ica--taro-guide-rhythm-actions .menu_button {
         width: 100%;
         min-width: 0;
         margin: 0;

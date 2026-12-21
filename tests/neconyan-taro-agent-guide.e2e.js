@@ -24,6 +24,8 @@ const openOnManage = settings => {
             separateRecentChats: false,
             scopedEnabledAgentIdsInitialized: false,
             enabledAgentIdsByChatType: {},
+            appendAgentsExecutionMode: 'parallel',
+            companionExecutionMode: 'parallel',
         },
     };
 };
@@ -168,6 +170,19 @@ for (const width of [1280, 393]) {
 
                 await expect(guide.locator('.ica--taro-guide-results-title')).toHaveText('Your agents');
                 await expect(guide.locator('.ica--taro-guide-scope')).toContainText('Switches apply to');
+                const rhythmSection = guide.locator('.ica--taro-guide-rhythm');
+                await expect(rhythmSection).toBeVisible();
+                await expect(rhythmSection).toContainText('Execution rhythm');
+                await expect(rhythmSection).toContainText('most cache-friendly');
+                await expect(rhythmSection.locator('#ica--taro-guide-rhythm-single')).toBeChecked();
+                await expect(rhythmSection.locator('label').filter({ hasText: 'One prompt' })).toContainText('Recommended');
+                await expect(rhythmSection).toContainText('Run together');
+                await expect(rhythmSection).toContainText('Run one at a time');
+                await expect(rhythmSection.locator('#ica--taro-guide-rhythm-apply')).toHaveText('Use One prompt');
+                if (width === 393) {
+                    const applyBox = await rhythmSection.locator('#ica--taro-guide-rhythm-apply').boundingBox();
+                    expect(applyBox.height).toBeGreaterThanOrEqual(44);
+                }
                 const repeatRow = guide.locator('.ica--taro-guide-row').filter({ hasText: 'Repeat Spotter' });
                 const positionRow = guide.locator('.ica--taro-guide-row').filter({ hasText: 'Position Tracker' });
                 await expect(repeatRow).toContainText('You asked for less repetition.');
@@ -200,8 +215,19 @@ for (const width of [1280, 393]) {
                 await libraryTab.click();
                 await expect(guide.locator('.ica--taro-guide-paused')).toHaveCount(0);
 
+                await rhythmSection.locator('#ica--taro-guide-rhythm-apply').click();
+                await expect(guide.locator('.ica--taro-guide-rhythm-applied')).toContainText('Execution rhythm set to One prompt.');
+                await expect(guide.locator('.ica--taro-guide-status')).toContainText('Execution rhythm set to One prompt.');
+                await expect(rhythmSection.locator('#ica--taro-guide-rhythm-apply')).toBeDisabled();
+                await expect(rhythmSection.locator('#ica--taro-guide-rhythm-apply')).toHaveText('Using One prompt');
+                await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="connections"]').click();
+                await page.locator('#ica--execution-group > summary').click();
+                await expect(page.locator('#ica--appendAgentsExecutionMode')).toHaveValue('single');
+                await expect(page.locator('#ica--companionExecutionMode')).toHaveValue('single');
+                await libraryTab.click();
+
                 await guide.locator('.ica--taro-guide-primary').click();
-                await expect(page.locator('.ica--taro-guide-applied')).toContainText('Switched on 2 agents.');
+                await expect(page.locator('.ica--taro-guide-applied:not(.ica--taro-guide-rhythm-applied)')).toContainText('Switched on 2 agents.');
                 await expect(page.locator('.ica--taro-guide-status')).toContainText('Switched on 2 agents.');
                 await capture(page, info, `taro-guide-applied-${width}`);
                 await manageTab.click();
@@ -219,9 +245,17 @@ for (const width of [1280, 393]) {
                 await expect(guide).toBeHidden();
                 await help.click();
                 await expect(guide).toBeVisible();
-                await expect(guide.locator('.ica--taro-guide-applied')).toContainText('Switched on 2 agents.');
+                await expect(guide.locator('.ica--taro-guide-applied:not(.ica--taro-guide-rhythm-applied)')).toContainText('Switched on 2 agents.');
                 await expect(guide.locator('#ica--taro-guide-undo')).toBeEnabled();
+                await expect(guide.locator('.ica--taro-guide-rhythm-applied')).toContainText('Execution rhythm set to One prompt.');
+                await expect(guide.locator('#ica--taro-guide-rhythm-undo')).toBeEnabled();
                 await capture(page, info, `taro-guide-reopened-${width}`);
+                await guide.locator('#ica--taro-guide-rhythm-undo').click();
+                await expect(page.locator('.ica--taro-guide-status')).toContainText('Restored previous execution rhythm.');
+                await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="connections"]').click();
+                await expect(page.locator('#ica--appendAgentsExecutionMode')).toHaveValue('parallel');
+                await expect(page.locator('#ica--companionExecutionMode')).toHaveValue('parallel');
+                await libraryTab.click();
                 await guide.locator('#ica--taro-guide-undo').click();
                 await expect(page.locator('.ica--taro-guide-status')).toContainText('Switched off 2 agents.');
                 await manageTab.click();

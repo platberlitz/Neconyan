@@ -414,6 +414,24 @@ describe('Agents page tour led by Taro', () => {
         expect(getToolPage('agents').assistant).toBe('taro');
     });
 
+    test('explains Run together, Run one at a time, and One prompt with cache guidance', () => {
+        const steps = getToolTourSteps('agents', { isShown: () => true });
+        const guideStep = steps.find(step => step.id === 'taro-guide');
+        const rhythmStep = steps.find(step => step.id === 'rhythm');
+
+        expect(guideStep.body).toContain('One prompt');
+        expect(guideStep.body).toContain('Run together');
+        expect(guideStep.body).toContain('Run one at a time');
+        expect(guideStep.body).toContain('most cache-friendly');
+
+        expect(rhythmStep.title).toBe('Together, one at a time, or one prompt');
+        expect(rhythmStep.body).toContain('One prompt');
+        expect(rhythmStep.body).toContain('Run together');
+        expect(rhythmStep.body).toContain('Run one at a time');
+        expect(rhythmStep.body).toContain('most cache-friendly');
+        expect(rhythmStep.hint).toContain('One prompt');
+    });
+
     test('editor steps run inside the agent editor dialog, opened from a card or the create button', () => {
         const page = getToolPage('agents');
         expect(page.dialogs.editor).toMatchObject({ root: '#ica--editor', close: '.popup-button-cancel', sectionSelect: '#ica--editor-section-select' });
