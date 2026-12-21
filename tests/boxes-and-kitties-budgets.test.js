@@ -158,7 +158,10 @@ describe('Boxes & Kitties budgets', () => {
         // (builder/).
         // Raised 1482.5 -> 1487 KiB (1,522,318 B measured) for playing a build: 'Play' on build cards and in the
         // builder's bar, Setup filled in from the build, and the Game Master and persona pickers taking that choice.
-        expect(total).toBeLessThanOrEqual(1487 * KIB);
+        // Raised 1487 -> 1491 KiB (1,526,456 B measured) for building from Surprise Me: 'Build it with me' with its
+        // 'See everything' or 'Keep the secrets sealed' choice, 'Keep this surprise', 'Kept surprises' in
+        // views/surprise-panel.js and views/scenario-gallery.js, and the builder's 'Sealed' badge.
+        expect(total).toBeLessThanOrEqual(1491 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
