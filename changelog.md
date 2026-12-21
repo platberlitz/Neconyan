@@ -147,6 +147,7 @@
 - Choose **One prompt** for **After-reply agents** or **Companion agents** to send compatible tasks in one request and still see each agent in the progress toast.
 - **Quick Image Gen** now accepts proxy URLs ending in `/v1` for **Nanobanana** without adding a second version to the URL and getting a 404.
 - In **Quick Image Gen**, **Generating...** keeps your accent colour and PixAI's **Add LoRA** has a plus icon and a coloured background so it's easier to spot.
+- The five drawers in **Agents** under **Connections & defaults** now have arrows that point down to open and up to close.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -320,6 +321,7 @@
 - PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
 - PR #1289 (2026-12-21) `fix(qig): replace the proxy v1 suffix for Nanobanana requests`
 - PR #1290 (2026-12-21) `fix(qig): use accent colours for Generating and PixAI Add LoRA`
+- PR #1292 (2026-12-21) `fix(agents): show arrows on settings drawers`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
