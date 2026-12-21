@@ -37,8 +37,8 @@ import { readBattleBlock } from './prompts/battle-block.js';
 import { baseContext, battleContext, epilogueContext, loreScanText, openingContext, sheetSummary, turnContext } from './prompts/context.js';
 import { renderLines } from './prompts/narration-format.js';
 import { battleTemplate } from './templates/battle-narration.js';
-import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
-import { housePackFor } from './content/gm-packs.js';
+import { PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
+import { gmVoiceSheet } from './gm-voice-source.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
 import { createStepContext, isTerminalStepError, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
@@ -76,11 +76,11 @@ export function resolveProfile(setting) {
 
 const SOURCE_NAMES = Object.freeze({ model: 'model', repair: 'repaired', fallback: 'template' });
 
-// Mecha-Kris's voice follows his Home card as Kris writes it, so campaigns
-// begun before a correction read his current sheet. Nothing on disk changes.
-const LIVE_HOUSE_VOICES = new Set(['mecha-kris']);
-
-/** The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM. */
+/**
+ * The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM.
+ * Mecha-Kris's voice follows his Home card as Kris writes it, so campaigns
+ * begun before a correction read his current sheet (gm-voice-source.js).
+ */
 export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
     const frozen = campaign?.frozen?.gm;
     const gmId = frozen?.id;
@@ -88,13 +88,12 @@ export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
     const packHash = frozen?.hash ?? null;
     const attachedWardrobe = wardrobe ?? frozen?.wardrobe ?? null;
     if (frozen?.voiceSheet?.schema === VOICE_SCHEMA) {
-        const live = (kind === 'bundled' || kind === 'house') && LIVE_HOUSE_VOICES.has(gmId) ? housePackFor(gmId)?.voiceSheet : null;
         return {
             id: gmId,
             kind,
             packHash,
             displayName: frozen.displayName ?? null,
-            voiceSheet: clampVoiceSheet(live ?? frozen.voiceSheet),
+            voiceSheet: gmVoiceSheet({ id: gmId, kind, voiceSheet: frozen.voiceSheet }),
             ...(attachedWardrobe ? { wardrobe: attachedWardrobe } : {}),
         };
     }
