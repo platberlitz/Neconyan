@@ -228,6 +228,11 @@ export async function keepCampaign(root, { campaign, world, opening, ended }, { 
     const kept = input
         ? compiledOrPremise(keptBuild({ world, input, premise, opening, by: CAMPAIGN_BY, at }), { kind: 'campaign' })
         : { ...keptBuild({ input: null, premise, by: CAMPAIGN_BY, at }), notices: [WORLD_UNKEPT_NOTICE] };
+    // Its Bible and keepsakes as frozen at Begin; an invited character's keepsake travels by name.
+    const ally = (world?.sealed?.allies ?? []).find(entry => Number(entry.joinsAct) === 1)?.name ?? null;
+    const owner = item => (item.mine ? 'player' : item.owner === ally ? 'ally' : `named:${item.owner}`);
+    if (campaign.bible?.length) kept.parts.bible = { value: clone(campaign.bible), status: 'drafted', by: CAMPAIGN_BY, at };
+    if (campaign.keepsakes?.length) kept.parts.keepsakes = { value: campaign.keepsakes.map(item => ({ owner: owner(item), name: item.name, about: item.about })), status: 'drafted', by: CAMPAIGN_BY, at };
     const init = {
         title: campaign.title ?? '',
         origin: { kind: 'campaign', campaignId: campaign.id, ...(kept.layout ? { layout: kept.layout } : {}) },
@@ -441,9 +446,13 @@ async function fingerprintOf(directories, key) {
     }
 }
 
-/** The build's invited characters as names, roles and fingerprints, the only card data a file carries. */
+/**
+ * The build's invited characters as names, roles and fingerprints, the only card data a file carries,
+ * and each card's key and name for the keepsakes they carry.
+ */
 async function fileCards(root, build, directories) {
     const cards = [];
+    const names = new Map();
     if (build.setup.castSelection) {
         let selection = null;
         try {
@@ -452,6 +461,7 @@ async function fileCards(root, build, directories) {
             selection = null;
         }
         for (const item of selection?.items ?? []) {
+            names.set(item.key, item.name);
             cards.push({
                 name: item.name,
                 role: item.role === 'starter' ? 'main' : 'guest',
@@ -463,13 +473,13 @@ async function fileCards(root, build, directories) {
     for (const card of build.setup.chatroom.extraCards) cards.push({ name: card.name || card.key.replace(/\.png$/i, ''), role: 'chatroom', fingerprint: card.cardHash });
     // Names an earlier import brought in that are still waiting for a card.
     cards.push(...build.setup.invited);
-    return cards;
+    return { cards, names };
 }
 
 /** The export file. A sealed build's file can be read in a text editor; the export dialog says so. */
 export async function exportBuild(root, id, { directories = null } = {}) {
     const build = requireWritableBuild(root, id);
-    return { file: exportBuildFile(build, { cards: await fileCards(root, build, directories) }), fileName: buildFileName(build) };
+    return { file: exportBuildFile(build, await fileCards(root, build, directories)), fileName: buildFileName(build) };
 }
 
 /**

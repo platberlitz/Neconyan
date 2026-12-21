@@ -13,12 +13,14 @@ import { promptLikeScore, sanitiseText } from '../prompts/sanitise.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild } from './compile.js';
 import {
+    BUILD_COUNTS,
     BUILD_LIMITS,
     BUILD_SCHEMA,
     PART_IDS,
     isEmptyPartValue,
     sanitiseBuild,
 } from './model.js';
+import { ownerByName } from './notes.js';
 
 export const BUILD_FILE_SCHEMA = 'bk.build-file/1';
 export const BUILD_FILE_SCHEMA_NAME = 'bk.build-file';
@@ -62,8 +64,10 @@ export function buildFileName(build) {
  * @param {object} build a bk.build/1 record
  * @param {{cards?: {name: string, role: 'main'|'guest'|'chatroom', fingerprint: string|null, fit?: string}[]}} [options]
  *   the build's invited characters, already reduced to names, roles and fingerprints by the caller
+ * @param {Map<string, string>} [options.names] each invited card's key and name: a keepsake an invited character
+ *   carries names them by card name, never by the file name in this account
  */
-export function exportBuildFile(build, { cards = [] } = {}) {
+export function exportBuildFile(build, { cards = [], names = new Map() } = {}) {
     const setup = clone(build.setup);
     for (const key of LOCAL_SETUP_KEYS) delete setup[key];
     for (const key of ['powers', 'prose', 'story', 'sheet']) {
@@ -88,7 +92,8 @@ export function exportBuildFile(build, { cards = [] } = {}) {
         // Who wrote each part (a model's name) stays out; the words, status and lock travel.
         parts: Object.fromEntries(PART_IDS.map(part => {
             const record = build.parts[part];
-            return [part, { value: clone(record.value), status: record.status, locked: record.locked, at: record.at, basis: record.basis }];
+            const value = part === 'keepsakes' ? record.value.map(item => ({ ...item, owner: ownerByName(item.owner, names) })) : clone(record.value);
+            return [part, { value, status: record.status, locked: record.locked, at: record.at, basis: record.basis }];
         })),
         setup,
         cards: cards.map(card => ({
@@ -147,7 +152,7 @@ function keepsakesOnly(value, advisories) {
         const owner = typeof next.owner === 'string' ? next.owner : 'player';
         const count = (counts.get(owner) ?? 0) + 1;
         counts.set(owner, count);
-        if (count > 4) {
+        if (count > BUILD_COUNTS.keepsakesPerOwner) {
             advisories.push(`parts.keepsakes.value.${i}:dropped`);
             flagged = true;
             continue;

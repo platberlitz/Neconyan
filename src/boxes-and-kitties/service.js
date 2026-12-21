@@ -94,6 +94,7 @@ import {
 import { createJobRunner } from './jobs.js';
 import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
+import { bibleLore, campaignBible, campaignKeepsakes } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -809,6 +810,8 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
         cast,
     );
+    // A campaign build's keepsakes, shown on the character sheet as story notes (builder/notes.js).
+    if (loaded.campaign?.keepsakes?.length) view.keepsakes = clone(loaded.campaign.keepsakes);
     const liveJob = runner.liveFor(streamKey(root, id));
     const job = liveJob && needsJob(loaded.state) ? liveJob : null;
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
@@ -1595,11 +1598,13 @@ async function narrationInput(root, loaded, world) {
 }
 
 function resolveEvidenceFor(root, loaded, world) {
-    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore);
+    // A campaign build's Bible joins lore retrieval as entries of its own (builder/notes.js).
+    const bible = loaded.campaign.bible?.length ? loaded.campaign.bible : null;
+    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore) ?? (bible ? { books: [], pathfinder: false } : null);
     const webSearchMode = normalizeWebSearchMode(loaded.campaign.frozen?.webSearch);
     if (!loreConfig && webSearchMode === 'off') return null;
     const directories = accountDirectories.get(root) ?? null;
-    if (!directories) return null;
+    if (!directories && !bible) return null;
     const persona = readPersona(loaded.dir);
     const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
     return async ({ step, state, ctx, scanText, limits, decision, signal }) => {
@@ -1608,9 +1613,11 @@ function resolveEvidenceFor(root, loaded, world) {
         let webSources = [];
 
         if (loreConfig) {
+            const withBible = bible ? await bibleLore(bible, loreConfig, books => loadLorebookEntries(directories, books)) : null;
             const loreResult = await retrieveLoreForScene({
                 directories,
-                loreConfig,
+                loreConfig: withBible?.loreConfig ?? loreConfig,
+                preloaded: withBible?.preloaded ?? null,
                 scanText,
                 personaDescription: [persona?.description || persona?.card?.text, persona?.campaignNotes, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
                 limits: limits ?? ctx?.limits ?? null,
@@ -1621,7 +1628,7 @@ function resolveEvidenceFor(root, loaded, world) {
             loreHits = loreResult.hits;
         }
 
-        if (webSearchMode !== 'off') {
+        if (webSearchMode !== 'off' && directories) {
             const currentTurn = state?.turns?.at(-1) ?? null;
             const privateTexts = [
                 persona?.card?.text,
@@ -1629,6 +1636,7 @@ function resolveEvidenceFor(root, loaded, world) {
                 ...(persona?.notes ?? []).map(note => note?.description),
                 ...(persona?.notes ?? []).map(note => note?.name),
                 persona?.campaignNotes,
+                ...(loaded.campaign.keepsakes ?? []).flatMap(item => [item?.name, item?.about]),
             ].filter(Boolean);
             const webResult = await searchForScene({
                 mode: webSearchMode,
@@ -2784,7 +2792,7 @@ function speechContext(root, id, choiceId) {
             choiceText: choice?.text ?? '',
             sceneTitle: state.scene?.title ?? '',
             campaign: loaded.campaign,
-            persona: personaFor(state, world, readPersona(loaded.dir)),
+            persona: personaFor(state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes),
         };
     } catch {
         return null;
@@ -2835,7 +2843,7 @@ function freeActionSnapshot(root, id, body) {
     return {
         campaign: loaded.campaign,
         world,
-        persona: personaFor(state, world, readPersona(loaded.dir)),
+        persona: personaFor(state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes),
         state,
     };
 }
@@ -3029,7 +3037,7 @@ async function talkAdjudication(root, id, snap, rawText) {
             ctx: {
                 campaign: snap.loaded.campaign,
                 world: snap.world,
-                persona: personaFor(snap.state, snap.world, readPersona(snap.loaded.dir)),
+                persona: personaFor(snap.state, snap.world, readPersona(snap.loaded.dir), snap.loaded.campaign?.keepsakes),
                 state: snap.state,
                 rawText,
                 topics,
@@ -3189,7 +3197,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
         job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay) }) : null;
         // The person answers the hero the player made: the whole persona and its notes go along.
-        if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir));
+        if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir), loaded.campaign?.keepsakes);
         if (job) talkReplies.set(key, job);
         return result;
     };
@@ -3473,7 +3481,7 @@ function draftPlayPuzzle(root, id) {
     const promise = talkModelStep(root, id, 'turnChecks', async (jobContext, narrator) => {
         const step = await runBkModelStep(jobContext, {
             module: puzzleDraftModule,
-            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir)), storyLanguage: readSettings(root).values?.storyLanguage ?? null },
+            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes), storyLanguage: readSettings(root).values?.storyLanguage ?? null },
             binding: narrator.binding,
             generate: narrator.generate,
             namespace: `bk-puzzle-draft:${id}:${plan.id}`,
@@ -4110,7 +4118,7 @@ export async function sayCheck(accountRoot, id, body) {
             choiceText: choice?.text ?? '',
             sceneTitle: state.scene?.title ?? '',
             campaign: loaded.campaign,
-            persona: personaFor(state, readWorld(loaded.dir), readPersona(loaded.dir)),
+            persona: personaFor(state, readWorld(loaded.dir), readPersona(loaded.dir), loaded.campaign?.keepsakes),
         };
     });
     const { spoken } = checked;
@@ -4450,7 +4458,7 @@ export async function draftStorySummary(accountRoot, id, { signal = null } = {})
     }
     const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
     try {
-        const persona = personaFor(loaded.state, world, readPersona(loaded.dir));
+        const persona = personaFor(loaded.state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes);
         const ctx = {
             campaign: loaded.campaign,
             persona,
@@ -4878,6 +4886,12 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             title, frozen, world, initialState, at,
             builtFrom: build ? { buildId: build.id, version: build.version } : null,
             worldInput,
+            bible: campaignBible(build?.bible),
+            keepsakes: campaignKeepsakes(build?.keepsakes, {
+                player: sheet.name,
+                ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
+                members: frozenCast.manifest?.members,
+            }),
             persona: snapshot?.persona ?? null,
             cast: frozenCast.manifest,
             assets: [...(snapshot?.assets ?? []), ...(frozenCast.assets ?? [])],

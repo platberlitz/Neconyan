@@ -16,6 +16,7 @@ import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
+import { keepsakeNote } from '../builder/notes.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -129,14 +130,22 @@ export function sheetSummary(state) {
     ].filter(Boolean).join('\n');
 }
 
-export function personaFor(state, world, persona = null) {
+/**
+ * The player character for prompts. A campaign build's keepsakes, frozen at
+ * Begin, ride along as one more Scenario Note: story only, read by no rule.
+ */
+export function personaFor(state, world, persona = null, keepsakes = null) {
     const sheet = state?.sheet ?? {};
+    const kept = keepsakeNote(keepsakes);
     return {
         name: persona?.name ?? sheet.name ?? 'The hero',
         role: ARCHETYPES[sheet.archetype]?.label ?? world?.public?.playerRole ?? '',
         pronouns: persona?.pronouns ?? '',
         description: personaText(persona) || sheet.look || '',
-        notes: (persona?.notes ?? []).map(note => ({ name: note?.name ?? '', text: note?.description ?? note?.text ?? '' })).filter(note => note.text),
+        notes: [
+            ...(persona?.notes ?? []).map(note => ({ name: note?.name ?? '', text: note?.description ?? note?.text ?? '' })),
+            ...(kept ? [kept] : []),
+        ].filter(note => note.text),
     };
 }
 
@@ -558,7 +567,7 @@ function personaAliasesFor(pcName, speakers, names, existingAliases = {}) {
  */
 export function baseContext({ campaign, world, state, persona = null, gm = null, cast = null, accountSettings = null }) {
     const { speakers, names } = speakersFor(state, world);
-    const resolvedPersona = personaFor(state, world, persona);
+    const resolvedPersona = personaFor(state, world, persona, campaign?.keepsakes);
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
     const sceneCast = resolveSceneCast({ state, cast });

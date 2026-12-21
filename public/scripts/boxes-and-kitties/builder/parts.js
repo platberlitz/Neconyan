@@ -17,6 +17,10 @@ const MOODS = opts(['mild', 'Mild'], ['dark', 'Dark'], ['grim', 'Grim']);
 const ATTITUDES = opts(['hostile', 'Hostile'], ['wary', 'Wary'], ['neutral', 'Neutral'], ['friendly', 'Friendly'], ['devoted', 'Devoted']);
 const KINDS = opts(['faction', 'Faction'], ['history', 'History'], ['custom', 'Custom'], ['other', 'Other']);
 const OWNERS = opts(['player', 'Your character'], ['ally', 'Starting ally']);
+// An invited character keeps the keepsake their card names: by card key, or by name from an imported file.
+const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?? []).map(item => item?.owner))]
+    .filter(id => id && !OWNERS.some(option => option.id === id))
+    .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/\.png$/i, '') }))];
 const WEB = opts(['off', 'Off'], ['auto', 'Auto'], ['always', 'Always']);
 export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
 export const EMPTY_SUMMARY = 'Nothing written yet.';
@@ -173,7 +177,7 @@ function invitedCard(ctx) {
     const load = () => {
         const id = state.setup().castSelection?.id;
         loading ||= (id ? ctx.builderApi.castSelection(id) : Promise.resolve(null))
-            .then(selection => { invited = (selection?.items ?? []).filter(item => item?.key); })
+            .then(selection => { invited = ctx.invited = (selection?.items ?? []).filter(item => item?.key); })
             .catch(() => { invited = []; });
         return loading;
     };
@@ -312,9 +316,9 @@ const TABS = {
     party: ctx => [
         {
             id: 'keepsakes', label: 'Keepsakes', parts: ['keepsakes'], sum: v => titles('name')(v.keepsakes),
-            body: () => [note('Named things to start with, up to four each. Story only: a keepsake gives no dice bonus.'), listEditor(ctx.state, {
+            body: () => [note('Named things to start with, up to four each. Story only: a keepsake gives no dice bonus. Invited characters carry only what their card says.'), listEditor(ctx.state, {
                 part: 'keepsakes', label: 'Keepsake', add: 'Add a keepsake', max: 8, blank: () => ({ owner: 'player', name: '', about: '' }),
-                fields: [['s', 'keepsakes', ['#', 'owner'], 'Carried by', 0, { options: OWNERS }], ['t', 'keepsakes', ['#', 'name'], 'Name', 60], ['a', 'keepsakes', ['#', 'about'], 'About it', 200]],
+                fields: [['s', 'keepsakes', ['#', 'owner'], 'Carried by', 0, { options: owners(ctx) }], ['t', 'keepsakes', ['#', 'name'], 'Name', 60], ['a', 'keepsakes', ['#', 'about'], 'About it', 200]],
             })],
         },
         tableCard(ctx),

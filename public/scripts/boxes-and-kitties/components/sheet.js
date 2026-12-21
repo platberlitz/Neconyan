@@ -76,6 +76,20 @@ function attachedLore(view) {
     ]);
 }
 
+/** A campaign build's keepsakes: story notes about the character, never inventory, so no rule reads them. */
+function keepsakeList(view) {
+    const items = Array.isArray(view?.keepsakes) ? view.keepsakes.filter(item => item?.name) : [];
+    if (!items.length) return null;
+    return h('div', { class: 'bk-vt-section', dataset: { bkWidget: 'keepsakes' } }, [
+        sectionTitle('Keepsakes'),
+        h('ul', { class: 'bk-inventory bk-vt-inv' }, items.map(item => h('li', { 'data-i18n-ignore': 'true' }, [
+            h('span', { class: 'bk-vt-item-name', text: item.mine ? item.name : `${item.name}, carried by ${item.owner}` }),
+            item.about ? h('span', { class: 'bk-quiet', text: ` ${item.about}` }) : null,
+        ]))),
+        h('p', { class: 'bk-quiet bk-lore-note', text: 'Story only: no dice bonus' }),
+    ]);
+}
+
 function webSearchNote(view) {
     const mode = view?.frozen?.webSearch;
     if (mode !== 'auto' && mode !== 'always') return null;
@@ -122,6 +136,7 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         scars,
         skillList(sheet.skills),
         h('div', { class: 'bk-sheet-carried bk-vt-section' }, [sectionTitle('Carried'), bag || inventory]),
+        keepsakeList(view),
         attachedLore(view),
         webSearchNote(view),
         people ? peopleHere(view) : null,

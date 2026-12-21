@@ -7,6 +7,7 @@
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError } from '../store/paths.js';
+import { NAMED_OWNER } from './notes.js';
 
 export const BUILD_SCHEMA = 'bk.build/1';
 export const BUILD_SCHEMA_NAME = 'bk.build';
@@ -354,7 +355,8 @@ const PART_SHAPES = {
                     else if (!['owner', 'name', 'about'].includes(key)) ctx.advisories.push(`${at}.${key}:dropped`);
                 }
             }
-            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && CARD_KEY.test(item.owner)) ? item.owner : 'player';
+            // An invited character is held by card key, or by name in a build imported from a file (plan 2.6).
+            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
             const count = (perOwner.get(owner) ?? 0) + 1;
             perOwner.set(owner, count);
             if (count > BUILD_COUNTS.keepsakesPerOwner) {
