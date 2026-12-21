@@ -81,7 +81,7 @@ test('every rules hash is byte-identical and levelling has a pack of its own', (
     assert.equal(LEVELS_RULES_HASH, sha256Hex(canonicalJson(LEVELS_TABLES)));
     assert.ok(!Object.values(PINNED).includes(LEVELS_RULES_HASH));
     assert.ok(Object.isFrozen(LEVELS_TABLES.MID_ACT_GRANTS.feral));
-    for (const type of ['levels.enabled', 'milestone.reached', 'level.gained', 'perk.earned']) {
+    for (const type of ['levels.enabled', 'milestone.reached', 'level.gained', 'perk.earned', 'perk.named']) {
         assert.ok(EVENT_TYPES.includes(type), type);
         assert.ok(HANDLED_EVENT_TYPES.includes(type), type);
     }

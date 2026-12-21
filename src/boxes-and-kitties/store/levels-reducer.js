@@ -1,8 +1,8 @@
-import { applyLevelGained, applyLevelsEnabled, applyMilestone, applyPerkEarned } from '../rules/levels.js';
+import { applyLevelGained, applyLevelsEnabled, applyMilestone, applyPerkEarned, applyPerkNamed } from '../rules/levels.js';
 
 // Reducer handlers for levelling (plan 9.2). A campaign begun before
 // levelling never holds levels.enabled, so it replays exactly as it did; the
-// other three do nothing without it.
+// others do nothing without it.
 
 export const LEVEL_HANDLERS = {
     'levels.enabled'(state, data) {
@@ -16,5 +16,8 @@ export const LEVEL_HANDLERS = {
     },
     'perk.earned'(state, data) {
         return applyPerkEarned(state, data);
+    },
+    'perk.named'(state, data) {
+        return applyPerkNamed(state, data);
     },
 };

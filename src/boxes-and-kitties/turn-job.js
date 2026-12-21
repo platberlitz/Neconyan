@@ -1136,39 +1136,48 @@ async function narrateOpening(jobContext, options, state, data) {
     };
 }
 
+/** One small call for an earned perk's words (plan 9.5), or null when it fails or does not pass. */
+async function perkWords(jobContext, settings, perk) {
+    const optional = optionalStepContext(jobContext);
+    if (!optional) return null;
+    const { loaded, binding, generate } = settings;
+    const sheet = loaded.state.sheet ?? {};
+    const ctx = {
+        perk,
+        name: loaded.persona?.name ?? sheet.name ?? '',
+        genreLabel: GENRES[loaded.campaign?.frozen?.genre]?.label ?? '',
+        skillLabels: sheet.skillLabels ?? {},
+        limits: jobContext.limits ?? null,
+    };
+    try {
+        const named = await runBkModelStep(optional, { module: perkNameModule, ctx, binding, generate, namespace: `bk:${loaded.campaign.id}:perk-${perk.level ?? perk.earnedAt}`, countFallback: false });
+        return named.source === 'fallback' || !named.value ? null : named.value;
+    } catch (error) {
+        if (isTerminalStepError(error)) throw error;
+        return null;
+    }
+}
+
 /**
- * Words each perk earned in this batch with one small call (plan 9.5). A
- * failed or refused call keeps the stock words, and the perk stays earned.
+ * Words each perk earned this turn with one small call (plan 9.5): a perk in
+ * this batch is named in place, and one the turn's choice already earned gets
+ * a perk.named event ahead of the narration. A failed or refused call keeps
+ * the stock words, and the perk stays earned.
  */
 async function namePerks(jobContext, settings, events) {
-    if (!events.some(item => item.type === 'perk.earned' && item.data?.stock)) return events;
-    const { loaded, binding, generate } = settings;
+    const state = settings.loaded.state;
+    const named = [];
+    for (const perk of state.sheet?.perks ?? []) {
+        if (!perk.stock || perk.earnedTurn !== state.turn) continue;
+        const words = await perkWords(jobContext, settings, perk);
+        if (words) named.push(event('perk.named', state.turn, { id: perk.id, ...words }));
+    }
     const out = [];
     for (const item of events) {
-        const optional = item.type === 'perk.earned' && item.data?.stock ? optionalStepContext(jobContext) : null;
-        if (!optional) {
-            out.push(item);
-            continue;
-        }
-        const sheet = loaded.state.sheet ?? {};
-        const ctx = {
-            perk: item.data,
-            name: loaded.persona?.name ?? sheet.name ?? '',
-            genreLabel: GENRES[loaded.campaign?.frozen?.genre]?.label ?? '',
-            skillLabels: sheet.skillLabels ?? {},
-            limits: jobContext.limits ?? null,
-        };
-        let named = null;
-        try {
-            named = await runBkModelStep(optional, { module: perkNameModule, ctx, binding, generate, namespace: `bk:${loaded.campaign.id}:perk-${item.data.level}`, countFallback: false });
-        } catch (error) {
-            if (isTerminalStepError(error)) throw error;
-        }
-        out.push(!named || named.source === 'fallback' || !named.value
-            ? item
-            : { ...item, data: { ...item.data, name: named.value.name, sentence: named.value.sentence, stock: false } });
+        const words = item.type === 'perk.earned' && item.data?.stock ? await perkWords(jobContext, settings, item.data) : null;
+        out.push(words ? { ...item, data: { ...item.data, ...words, stock: false } } : item);
     }
-    return out;
+    return [...named, ...out];
 }
 
 /**

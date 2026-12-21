@@ -198,6 +198,45 @@ test('an earned perk is named by one small call, and a failed call keeps the sto
     assert.deepEqual({ ...kept.data, name: null, sentence: null, stock: null }, { ...named.events.at(-1).data, name: null, sentence: null, stock: null }, 'the same effect either way');
 });
 
+test('a perk the choice already earned is named before the narration by a perk.named event', async () => {
+    const earned = applyPreview(nearPerk(), [
+        ROLL,
+        { type: 'milestone.reached', turn: 9, data: { kind: 'way-of-playing', marks: 1, ref: 'stealth', turn: 9 } },
+        { type: 'level.gained', turn: 9, data: { level: 3, reasons: [], training: [], attribute: null, speciality: null, heal: 0, atActEnd: false, marksSpent: 3 } },
+        { type: 'perk.earned', turn: 9, data: { level: 3, effectId: 'all-showdown', param: null, ...PERK_STOCK_TEXT['showdown-won'], earnedBy: 'showdown-won', stock: true } },
+    ]);
+    earned.turn = 9;
+    const calls = [];
+    const out = await narrateJobEvents({
+        loaded: { campaign: { id: 'levelsplayfixtureab', frozen: { genre: 'cosmic-horror' } }, state: earned, seed: 'b'.repeat(64), persona: { name: 'Pip' }, world: {} },
+        events: [],
+        gm: {},
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async request => {
+            calls.push(request);
+            return { text: '{"name": "Iron Nerve", "sentence": "Once you have faced the worst, the rest feels smaller."}', model: 'mock' };
+        },
+        jobContext: createStepContext({}),
+    });
+    assert.deepEqual(out.events, [{ type: 'perk.named', turn: 9, data: { id: 'e1', name: 'Iron Nerve', sentence: 'Once you have faced the worst, the rest feels smaller.' } }]);
+    assert.equal(calls.length, 1);
+    const named = applyPreview(earned, out.events);
+    assert.equal(named.sheet.perks.at(-1).name, 'Iron Nerve');
+    assert.equal(named.sheet.perks.at(-1).stock, false);
+    assert.deepEqual(applyPreview(named, out.events).sheet.perks, named.sheet.perks, 'a named perk is never renamed');
+    const later = structuredClone(earned);
+    later.turn = 10;
+    const none = await narrateJobEvents({
+        loaded: { campaign: { id: 'levelsplayfixtureab', frozen: { genre: 'cosmic-horror' } }, state: later, seed: 'b'.repeat(64), persona: { name: 'Pip' }, world: {} },
+        events: [],
+        gm: {},
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async () => { throw new Error('no call expected'); },
+        jobContext: createStepContext({}),
+    });
+    assert.deepEqual(none.events, [], 'one call per earned perk: a later turn never tries again');
+});
+
 test('the RULING has the Game Master show the growth with names and no numbers', () => {
     const state = applyPreview(nearPerk(), [ROLL]);
     const after = applyPreview(state, [

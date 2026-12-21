@@ -74,6 +74,7 @@ export const EVENT_TYPES = Object.freeze([
     'milestone.reached',
     'level.gained',
     'perk.earned',
+    'perk.named',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

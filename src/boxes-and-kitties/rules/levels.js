@@ -395,8 +395,20 @@ export function applyPerkEarned(state, data) {
         groundedIn: '',
         earnedAt: Number.isInteger(data.level) ? data.level : levels.level,
         earnedBy: String(data.earnedBy ?? ''),
+        earnedTurn: state.turn,
+        stock: data.stock === true,
     });
     levels.heldPerkSlots -= 1;
     levels.earn = emptyEarn();
+    return state;
+}
+
+/** Applies perk.named: a model's words for an earned perk that still has its stock words. */
+export function applyPerkNamed(state, data) {
+    const perk = (state.sheet?.perks ?? []).find(entry => entry.id === data.id && entry.stock === true);
+    if (!perk || typeof data.name !== 'string' || !data.name || typeof data.sentence !== 'string') return state;
+    perk.name = data.name;
+    perk.sentence = data.sentence;
+    perk.stock = false;
     return state;
 }
