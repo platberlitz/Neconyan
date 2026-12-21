@@ -105,7 +105,10 @@ export function resolveActorArt(view, actor, opts = {}) {
     const w = actor && typeof actor === 'object' ? actor : {};
     const id = String(w.id || '').trim();
     const mem = id ? partyLookup(view, id) : null;
-    const cid = String(w.npcId || w.castId || mem?.npcId || mem?.castId || id).trim();
+    const declaredCast = String(w.castId || mem?.castId || '').trim();
+    const declaredNpc = String(w.npcId || mem?.npcId || '').trim();
+    const hasExplicitLink = Boolean(declaredCast || declaredNpc);
+    const cid = String(declaredCast || declaredNpc || id).trim();
     const m = monogramOf(w.name || mem?.name || castLookup(view, cid)?.name || invitedOf(view, cid)?.name || id);
     const kind = inferKind(w, view);
     const expr = String(opts.expression || w.expression || '').trim();
@@ -152,24 +155,32 @@ export function resolveActorArt(view, actor, opts = {}) {
         return assigned(view, [es, s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || foeHit || mono(m);
     }
 
-    const slots = [id ? `party:${id}` : '', id ? `cast:${id}` : '', cid && cid !== id ? `cast:${cid}` : ''].filter(Boolean);
-    const ov = assigned(view, [...(expr ? slots.map(ex) : []), ...slots.map(s => `${s}:neutral`), ...slots], m);
+    // Never fall back to cast:<party id> when the actor explicitly declares a different castId/npcId.
+    const slots = [
+        id ? `party:${id}` : '',
+        hasExplicitLink ? (cid ? `cast:${cid}` : '') : (id ? `cast:${id}` : ''),
+    ].filter(Boolean);
+    const exprSlots = expr ? slots.map(ex) : [];
+    const baseSlots = [...slots.map(s => `${s}:neutral`), ...slots];
+    const ov = (exprSlots.length ? assigned(view, exprSlots, m) : null) || assigned(view, baseSlots, m);
     if (ov) return ov;
 
-    const inv = invitedOf(view, cid) || (id && id !== cid ? invitedOf(view, id) : null);
-    const cst = castLookup(view, cid) || (id && id !== cid ? castLookup(view, id) : null);
+    const inv = invitedOf(view, cid) || (!hasExplicitLink && id && id !== cid ? invitedOf(view, id) : null);
+    const cst = castLookup(view, cid) || (!hasExplicitLink && id && id !== cid ? castLookup(view, id) : null);
     const dir = safePortraitUrl(w.portraitUrl || w.spriteUrl || w.portrait || mem?.portraitUrl || mem?.spriteUrl || mem?.portrait || inv?.portraitUrl || inv?.portrait || cst?.portraitUrl || cst?.spriteUrl || cst?.portrait);
     const fSlot = id ? `party:${id}` : `cast:${cid}`;
     if (dir) return pack(dir, (inv?.portraitUrl === dir || (w.portraitUrl === dir && w.npcId)) ? 'invited-cast' : 'member-portrait', m, focusFor(view, fSlot, isCatArtUrl(dir) ? F_STAND : F_PORT));
 
     const assets = view?.assets;
     if (assets && typeof assets === 'object') {
-        for (const aid of [id, cid]) {
-            if (!aid) continue;
-            for (const k of [`party:${aid}`, `cast:${aid}`]) {
-                const u = safePortraitUrl(assets[k]?.url || assets[k]);
-                if (u) return pack(u, 'asset', m, focusFor(view, fSlot));
-            }
+        const assetKeys = [
+            ...(id ? [`party:${id}`] : []),
+            ...(cid ? [`cast:${cid}`] : []),
+            ...(!hasExplicitLink && id && id !== cid ? [`cast:${id}`] : []),
+        ];
+        for (const k of assetKeys) {
+            const u = safePortraitUrl(assets[k]?.url || assets[k]);
+            if (u) return pack(u, 'asset', m, focusFor(view, fSlot));
         }
     }
 

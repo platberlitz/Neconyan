@@ -238,3 +238,28 @@ test('distinct same-name cast members keep completely isolated sprites', () => {
     assert.equal(resolveActorArt(view, { id: 'aria-1', name: 'Aria', kind: 'party' }).url, assets['cast:aria-1'].url);
     assert.equal(resolveActorArt(view, { id: 'aria-2', name: 'Aria', kind: 'party' }).url, assets['cast:aria-2'].url);
 });
+
+test('explicit conflicting castId never borrows cast:<party id>, and prepared neutral never masks an existing auto expression', () => {
+    const campaignId = 'cdefghijklmnopqrstuv';
+    const assets = {
+        'cast:cyno': { assetId: AID(1), url: `/api/boxes-and-kitties/campaigns/${campaignId}/assets/${AID(1)}`, source: 'qig', auto: false },
+        'party:cyno:pleased': { assetId: AID(2), url: `/api/boxes-and-kitties/campaigns/${campaignId}/assets/${AID(2)}`, source: 'qig', auto: true },
+    };
+    const conflictState = {
+        party: { members: { cyno: { id: 'cyno', castId: 'other-missing-card', name: 'Cyno' } } },
+        assets,
+    };
+    const { art: conflictArt } = applyCampaignAssetOverrides({ state: conflictState, art: { actorSprites: {}, actorFocus: {}, useArtPacks: false } });
+    const conflictResolved = resolveActorArt({ state: conflictState, cast: { members: [{ id: 'cyno', name: 'Cyno' }] }, art: conflictArt }, { id: 'cyno', kind: 'party' });
+    assert.equal(conflictResolved.url, '', 'conflicting castId must never fall back to cast:cyno');
+
+    // Same member without conflicting castId: prepared neutral does NOT mask auto party:cyno:pleased.
+    const linkedState = {
+        party: { members: { cyno: { id: 'cyno', name: 'Cyno' } } },
+        assets,
+    };
+    const { art: linkedArt } = applyCampaignAssetOverrides({ state: linkedState, art: { actorSprites: {}, actorFocus: {}, useArtPacks: false } });
+    const linkedView = { state: linkedState, cast: { members: [{ id: 'cyno', name: 'Cyno' }] }, art: linkedArt };
+    assert.equal(resolveActorArt(linkedView, { id: 'cyno', kind: 'party' }).url, assets['cast:cyno'].url);
+    assert.equal(resolveActorArt(linkedView, { id: 'cyno', kind: 'party' }, { expression: 'pleased' }).url, assets['party:cyno:pleased'].url);
+});
