@@ -1,4 +1,5 @@
 /* global document */
+import fs from 'node:fs';
 import { beforeAll, describe, expect, test } from '@jest/globals';
 import { installMiniDom, settle } from './boxes-and-kitties-mini-dom.js';
 
@@ -355,6 +356,19 @@ describe('Boxes & Kitties conversation', () => {
         expect(early.said).toEqual(['Ada waves you off. You say goodbye to Ada Marsh.']);
         early.draw();
         expect(early.said).toHaveLength(1);
+    });
+
+    test('styles the Talk heading as a legible themed card with border, accent rule, padding and wrapping', () => {
+        const css = fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties-play.css', import.meta.url), 'utf8');
+        const headRule = css.match(/#bk-root \.bk-talk-head\s*\{([^}]*)\}/)?.[1] || '';
+        expect(headRule).toMatch(/background:\s*var\(--bk-page\)/);
+        expect(headRule).toMatch(/color:\s*var\(--bk-ink\)/);
+        expect(headRule).toMatch(/border:\s*1px solid var\(--bk-rule\)/);
+        expect(headRule).toMatch(/border-left:\s*3px solid var\(--bk-accent-line\)/);
+        expect(headRule).toMatch(/padding:/);
+        expect(headRule).toMatch(/border-radius:/);
+        const whoRule = css.match(/#bk-root \.bk-talk-who\s*\{([^}]*)\}/)?.[1] || '';
+        expect(whoRule).toMatch(/overflow-wrap:\s*anywhere/);
     });
 });
 
