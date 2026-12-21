@@ -148,6 +148,7 @@
 - **Quick Image Gen** now accepts proxy URLs ending in `/v1` for **Nanobanana** without adding a second version to the URL and getting a 404.
 - In **Quick Image Gen**, **Generating...** keeps your accent colour and PixAI's **Add LoRA** has a plus icon and a coloured background so it's easier to spot.
 - The five drawers in **Agents** under **Connections & defaults** now have arrows that point down to open and up to close.
+- I fixed the missing icons in Safari, matched the **Switching Presets** arrow to the others in **Parameters** and cut the wasted space in **Lorebook settings**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -321,6 +322,7 @@
 - PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
 - PR #1289 (2026-12-21) `fix(qig): replace the proxy v1 suffix for Nanobanana requests`
 - PR #1290 (2026-12-21) `fix(qig): use accent colours for Generating and PixAI Add LoRA`
+- PR #1291 (2026-12-21) `fix(ui): match preset arrows and trim Lorebook settings`
 - PR #1292 (2026-12-21) `fix(agents): show arrows on settings drawers`
 
 ### Local Commits
