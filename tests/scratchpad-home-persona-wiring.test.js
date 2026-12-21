@@ -16,8 +16,8 @@ describe('persona switches say whether the user made them', () => {
     });
 
     test.each([
-        ['the chat-load persona search', 'await setUserAvatar(userAvatars[0], { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true });'],
-        ['the chat-load persona selection', 'await setUserAvatar(chatPersona, { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true });'],
+        ['the chat-load persona search', 'await setUserAvatar(userAvatars[0], { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true, readOnlyRoute: power_user.persona_restore_last });'],
+        ['the chat-load persona selection', 'await setUserAvatar(chatPersona, { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true, readOnlyRoute: fromHistory });'],
         ['autoSelectPersona', 'await setUserAvatar(persona.avatar, { automatic: true });'],
         ['the /persona command by avatar', 'await setUserAvatar(avatarMatch[0], { automatic: true });'],
     ])('%s passes automatic: true', (_label, line) => {

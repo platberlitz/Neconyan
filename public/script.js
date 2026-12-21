@@ -12947,6 +12947,8 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
     const scenarioAvatar = getPersonaScenarioAvatar(avatar);
     if (scenarioAvatar) {
         message.force_avatar = scenarioAvatar;
+        // The portrait alone no longer identifies the persona once the note changes.
+        message.extra.persona_avatar = avatar;
     } else if (avatar in power_user.personas) {
         message.force_avatar = getThumbnailUrl('persona', avatar);
     }

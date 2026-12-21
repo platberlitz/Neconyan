@@ -1763,6 +1763,8 @@
   "Allow multiple persona connections per character": "Allow multiple persona connections per character",
   "Whenever a persona is selected, it will be locked to the current chat and automatically selected when the chat is opened.": "Whenever a persona is selected, it will be locked to the current chat and automatically selected when the chat is opened.",
   "Auto-lock a chosen persona to the chat": "Auto-lock a chosen persona to the chat",
+  "Reopen chats with the persona from my last message": "Reopen chats with the persona from my last message",
+  "Switched to ${0}, the persona you last used in this chat.": "Switched to ${0}, the persona you last used in this chat.",
   "Connected Personas": "Connected Personas",
   "Character Settings Overrides": "Character Settings Overrides",
   "Set / Unset as Welcome Page Assistant": "Set / Unset as Welcome Page Assistant",

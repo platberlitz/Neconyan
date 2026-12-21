@@ -403,6 +403,7 @@ export function initUserAvatar(avatar) {
  * @param {object} [options] Optional settings
  * @param {boolean} [options.toastPersonaNameChange=true] Whether to show a toast when the persona name is changed
  * @param {boolean} [options.navigateToCurrent=false] Whether to navigate to the current persona after setting the avatar
+ * @param {boolean} [options.readOnlyRoute=false] Switch without regenerating the greeting or locking the chat.
  */
 export async function setUserAvatar(imgfile, { toastPersonaNameChange = true, navigateToCurrent = false, readOnlyRoute = false, navigationGuard = () => true, automatic = false } = {}) {
     if (!navigationGuard()) return;
@@ -413,7 +414,7 @@ export async function setUserAvatar(imgfile, { toastPersonaNameChange = true, na
     }
     reloadUserAvatar();
     updatePersonaUIStates({ navigateToCurrent: navigateToCurrent });
-    selectCurrentPersona({ toastPersonaNameChange: toastPersonaNameChange });
+    selectCurrentPersona({ toastPersonaNameChange, skipAutoLock: readOnlyRoute });
     if (!readOnlyRoute) {
         await retriggerFirstMessageOnEmptyChat();
         if (!navigationGuard()) return;
@@ -1874,12 +1875,13 @@ async function renamePersona(avatarId) {
  * Selects the persona with the currently set avatar ID by updating the user name and persona description, and updating the locked persona if the setting is enabled.
  * @param {object} [options={}] - Optional settings
  * @param {boolean} [options.toastPersonaNameChange=true] - Whether to show a toast when the persona name is changed
+ * @param {boolean} [options.skipAutoLock=false] - Leave the current chat lock unchanged.
  * @returns {Promise<void>}
  */
-async function selectCurrentPersona({ toastPersonaNameChange = true } = {}) {
+async function selectCurrentPersona({ toastPersonaNameChange = true, skipAutoLock = false } = {}) {
     const personaName = power_user.personas[user_avatar];
     if (personaName) {
-        const shouldAutoLock = power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;
+        const shouldAutoLock = !skipAutoLock && power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;
 
         if (personaName !== name1) {
             console.log(`Auto-updating user name to ${personaName}`);
@@ -2560,18 +2562,32 @@ function updatePersonaUIStates({ navigateToCurrent = false } = {}) {
  * @property {string} info - Detailed information about the current, chat, and default personas.
  */
 
+/** Only the last user message counts, even if its persona has since been deleted. */
+function lastMessagePersona() {
+    if (!power_user.persona_restore_last || !getCurrentChatId()) return '';
+    const message = chat.findLast(entry => entry?.is_user && !entry.is_system);
+    if (!message) return '';
+
+    const source = parseAvatarSource(message.force_avatar);
+    if (source?.type === 'persona') return source.file;
+    if (message.extra?.persona_avatar) return message.extra.persona_avatar;
+
+    // Older chats may have only a name or a Scenario Note portrait. Never guess between matches.
+    const matches = Object.keys(power_user.personas).filter(avatar => {
+        if (!message.force_avatar) return power_user.personas[avatar] === message.name;
+        const notes = power_user.persona_descriptions[avatar]?.appendices;
+        return Array.isArray(notes) && notes.some(note => note?.avatar === message.force_avatar);
+    });
+    return matches.length === 1 ? matches[0] : '';
+}
+
 /**
  * Computes temporary lock information for the current persona.
- *
- * This function checks whether the currently selected persona is temporary by comparing
- * the chat persona and the default persona to the user avatar. If either is different,
- * the currently selected persona is considered temporary and a detailed message is generated.
- *
  * @returns {PersonaLockInfo} An object containing flags and a message describing the persona lock status.
  */
 function getPersonaTemporaryLockInfo() {
     const hasDifferentChatLock = !!chat_metadata.persona && chat_metadata.persona !== user_avatar;
-    const hasDifferentDefaultLock = power_user.default_persona && power_user.default_persona !== user_avatar;
+    const hasDifferentDefaultLock = power_user.default_persona && power_user.default_persona !== user_avatar && lastMessagePersona() !== user_avatar;
     const isTemporary = hasDifferentChatLock || (!chat_metadata.persona && hasDifferentDefaultLock);
     const info = isTemporary ? t`A different persona is locked to this chat, or you have a different default persona set. The currently selected persona will only be temporary, and resets on reload. Consider locking this persona to the chat if you want to permanently use it.`
         + '\n\n'
@@ -2587,31 +2603,37 @@ function getPersonaTemporaryLockInfo() {
     };
 }
 
+function personaChatKey() {
+    // Different characters can have chats with the same filename.
+    return JSON.stringify([getCurrentConnectionObj(), getCurrentChatId()]);
+}
+
 /**
- * Loads the appropriate persona for the current chat session based on locks (chat lock, char lock, default persona)
+ * Selects a persona from chat and character locks, message history, then the default.
  *
  * @param {Object} [options={}] - Optional arguments
  * @param {boolean} [options.doRender=false] - Whether to render the persona immediately
  * @returns {Promise<boolean>} - A promise that resolves to a boolean indicating whether a persona was selected
  */
 async function loadPersonaForCurrentChat({ doRender = false } = {}) {
-    const currentChatId = getCurrentChatId();
+    const currentChatId = personaChatKey();
     if (currentChatId === personaLastLoadedChatId) return;
     personaLastLoadedChatId = currentChatId;
 
     // Cache persona list to check if they exist
     const userAvatars = await getUserAvatars(doRender);
+    if (currentChatId !== personaChatKey()) return false;
 
     // Check if the user avatar is set and exists in the list of user avatars
     if (userAvatars.length && !userAvatars.includes(user_avatar)) {
         console.log(`User avatar ${user_avatar} not found in user avatars list, pick the first available one`);
-        await setUserAvatar(userAvatars[0], { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true });
+        await setUserAvatar(userAvatars[0], { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true, readOnlyRoute: power_user.persona_restore_last });
     }
 
     // Define a persona for this chat
     let chatPersona = '';
 
-    /** @type {'chat' | 'character' | 'default' | null} */
+    /** @type {'chat' | 'character' | 'history' | 'default' | null} */
     let connectType = null;
 
     // If persona is locked in chat metadata, select it
@@ -2676,6 +2698,14 @@ async function loadPersonaForCurrentChat({ doRender = false } = {}) {
         if (chatPersona) connectType = 'character';
     }
 
+    if (!chatPersona) {
+        const previous = lastMessagePersona();
+        if (previous && power_user.personas[previous] && userAvatars.includes(previous)) {
+            chatPersona = previous;
+            connectType = 'history';
+        }
+    }
+
     // Last check if default persona is set, select it
     if (!chatPersona && power_user.default_persona) {
         console.log(`Using default persona ${power_user.default_persona}`);
@@ -2698,18 +2728,21 @@ async function loadPersonaForCurrentChat({ doRender = false } = {}) {
     }
 
     // Persona avatar found, select it
+    const fromHistory = connectType === 'history';
     if (chatPersona && user_avatar !== chatPersona) {
-        const willAutoLock = power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;
-        await setUserAvatar(chatPersona, { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true });
+        const willAutoLock = !fromHistory && power_user.persona_auto_lock && chatPersona !== chat_metadata.persona;
+        await setUserAvatar(chatPersona, { toastPersonaNameChange: false, navigateToCurrent: true, automatic: true, readOnlyRoute: fromHistory });
 
         if (power_user.persona_show_notifications) {
-            let message = t`Auto-selected persona based on ${escapeHtml(connectType)} connection.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`;
+            let message = fromHistory
+                ? t`Switched to ${escapeHtml(power_user.personas[chatPersona])}, the persona you last used in this chat.`
+                : t`Auto-selected persona based on ${escapeHtml(connectType)} connection.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`;
             if (willAutoLock) {
                 message += '<br /><br />' + t`Auto-locked this persona to current chat.`;
             }
             toastr.success(message, t`Persona Auto Selected`, { escapeHtml: false });
         }
-    } else if (chatPersona && power_user.persona_auto_lock && !chat_metadata.persona) {
+    } else if (chatPersona && !fromHistory && power_user.persona_auto_lock && !chat_metadata.persona) {
         // Even if it's the same persona, we still might need to auto-lock to chat if that's enabled
         await lockPersona('chat');
     }
