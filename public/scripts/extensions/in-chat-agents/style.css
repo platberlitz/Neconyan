@@ -7945,23 +7945,15 @@ body.reduced-motion .ica--ms-editor-card-chevron {
     display: none;
 }
 
-#ica--settings .ica--settings-fold-summary::after {
-    content: '';
-    display: inline-block;
-    width: 1em;
-    height: 1em;
+#ica--settings .ica--settings-fold-summary > .fa-chevron-down {
     flex: 0 0 1em;
-    font-size: 0.78em;
-    color: var(--ica-muted);
-    background-color: currentColor;
-    -webkit-mask: var(--neco-svg-chevron-down) center / contain no-repeat;
-    mask: var(--neco-svg-chevron-down) center / contain no-repeat;
-    margin-left: auto;
-    margin-top: 4px;
+    font-size: 1rem;
+    color: var(--ica-text);
+    margin-top: 7px;
     transition: transform 0.16s ease;
 }
 
-#ica--settings .ica--settings-fold[open] > .ica--settings-fold-summary::after {
+#ica--settings .ica--settings-fold[open] > .ica--settings-fold-summary > .fa-chevron-down {
     transform: rotate(180deg);
 }
 
@@ -8150,14 +8142,14 @@ body.reduced-motion .ica--ms-editor-card-chevron {
     }
 }
 
-body.reduced-motion #ica--settings .ica--settings-fold-summary::after,
+body.reduced-motion #ica--settings .ica--settings-fold-summary > .fa-chevron-down,
 body.reduced-motion .ica--tpanel-tab,
 body.reduced-motion .ica--tpanel-agent-toggle {
     transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    #ica--settings .ica--settings-fold-summary::after,
+    #ica--settings .ica--settings-fold-summary > .fa-chevron-down,
     .ica--tpanel-tab,
     .ica--tpanel-agent-toggle {
         transition: none;

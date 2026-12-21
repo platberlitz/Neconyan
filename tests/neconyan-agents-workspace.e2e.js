@@ -491,6 +491,27 @@ for (const width of [1280, 393]) {
 for (const width of [1280, 393]) {
     test.describe(`Agent prefills at ${width}px`, () => {
         test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, isMobile: width === 393, hasTouch: width === 393 });
+        test('settings drawer arrows load and point up only while open', async ({ page }) => {
+            await openAgents(page);
+            await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            const summaries = page.locator('.ica--settings-fold > summary');
+            await expect(summaries).toHaveCount(5);
+            for (const summary of await summaries.all()) {
+                const arrow = summary.locator('.fa-chevron-down');
+                await expect(arrow).toBeVisible();
+                // A missing mask still occupies space, so check the resolved artwork too.
+                const mask = await arrow.evaluate(icon => getComputedStyle(icon, '::before').maskImage);
+                const artwork = mask.match(/^url\("([^"]+)#chevron-down"\)$/);
+                expect(artwork).toBeTruthy();
+                await expect(await page.request.get(artwork[1])).toBeOK();
+                await expect(arrow).toHaveCSS('transform', 'none');
+                await summary.click();
+                await expect(arrow).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)');
+                await summary.click();
+                await expect(arrow).toHaveCSS('transform', 'none');
+            }
+        });
+
         test('One prompt can be selected independently for after-reply and Companion agents', async ({ page }) => {
             await openAgents(page);
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
