@@ -14,6 +14,7 @@ const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-box
 const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css');
 const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
 const playStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css');
+const builderStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-builder.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
 const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
 const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
@@ -22,6 +23,7 @@ const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
 const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
 const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
 const playStylesheet = fs.readFileSync(playStylesheetPath, 'utf8');
+const builderStylesheet = fs.readFileSync(builderStylesheetPath, 'utf8');
 const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
     { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
@@ -31,6 +33,7 @@ const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties-battle.css', source: battleStylesheet, ast: parse(battleStylesheet, { source: 'neconyan-boxes-and-kitties-battle.css' }) },
     { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
     { name: 'neconyan-boxes-and-kitties-play.css', source: playStylesheet, ast: parse(playStylesheet, { source: 'neconyan-boxes-and-kitties-play.css' }) },
+    { name: 'neconyan-boxes-and-kitties-builder.css', source: builderStylesheet, ast: parse(builderStylesheet, { source: 'neconyan-boxes-and-kitties-builder.css' }) },
 ];
 const audioCoreRoot = path.join(repoRoot, 'public', 'audio', 'boxes-and-kitties', 'core');
 const KIB = 1024;
@@ -211,6 +214,28 @@ describe('Boxes & Kitties budgets', () => {
         expect(added).toBeLessThanOrEqual(4.5 * KIB);
         expect(loaded.has(follower)).toBe(false);
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
+    });
+
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 64 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB) and out of every eager graph', () => {
+        const builderRoot = path.join(modeRoot, 'builder');
+        const files = walk(builderRoot);
+        expect(files.length).toBeGreaterThan(0);
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(64 * KIB);
+        expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
+        expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
+        const eager = [...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))];
+        expect(eager.filter(file => file.startsWith(builderRoot + path.sep))).toEqual([]);
+        // Setup loads the builder on first press; nothing imports its entry statically.
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'setup.js'), 'utf8')).toMatch(/import\('\.\.\/builder\/index\.js'\)/);
+        for (const file of walk(modeRoot).filter(name => name.endsWith('.js'))) {
+            expect(staticImports(file)).not.toContain(path.join(builderRoot, 'index.js'));
+        }
+        // Each tab's editors load when the tab first opens, and the builder brings its own sheet.
+        expect(staticImports(path.join(builderRoot, 'index.js')).map(file => path.relative(builderRoot, file)).sort()).toEqual(['../ui.js', 'api-builder.js', 'state.js']);
+        const index = fs.readFileSync(path.join(builderRoot, 'index.js'), 'utf8');
+        expect(index).toMatch(/import\('\.\/brief\.js'\)/);
+        expect(index).toMatch(/import\('\.\/parts\.js'\)/);
+        expect(index).toMatch(/'css\/neconyan-boxes-and-kitties-builder\.css\?v=[^']+'/);
     });
 
     test('keeps the lazy sound runtime and its imports under 26 KiB', () => {

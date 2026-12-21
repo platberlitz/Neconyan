@@ -1,0 +1,434 @@
+// Part cards for the tabs after the Brief (plan 1.6): a status chip and a
+// summary line per part, and the part's fields once opened. A wide builder
+// (container query) shows the open part in a second column; a phone opens it
+// inside its card. Every field saves as you type.
+
+import { button, h, sectionTitle } from '../ui.js';
+import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
+import { checkField, linesField, selectField, textField } from './fields.js';
+import { CHIP_TEXT } from './state.js';
+
+const OWN = 'open-table';
+const opts = (...pairs) => pairs.map(([id, label]) => ({ id, label }));
+const UNSET = { id: '', label: 'Not chosen yet' };
+const MOODS = opts(['mild', 'Mild'], ['dark', 'Dark'], ['grim', 'Grim']);
+const ATTITUDES = opts(['hostile', 'Hostile'], ['wary', 'Wary'], ['neutral', 'Neutral'], ['friendly', 'Friendly'], ['devoted', 'Devoted']);
+const KINDS = opts(['faction', 'Faction'], ['history', 'History'], ['custom', 'Custom'], ['other', 'Other']);
+const OWNERS = opts(['player', 'Your character'], ['ally', 'Starting ally']);
+const WEB = opts(['off', 'Off'], ['auto', 'Auto'], ['always', 'Always']);
+export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
+export const EMPTY_SUMMARY = 'Nothing written yet.';
+
+const clone = value => (value === undefined || value === null ? value : JSON.parse(JSON.stringify(value)));
+const getAt = (value, path) => path.reduce((node, key) => node?.[key], value);
+const joined = items => (items ?? []).map(item => String(item ?? '').trim()).filter(Boolean).join(', ');
+const titles = key => value => joined((value ?? []).map(item => item?.[key]));
+const BLANK = { premise: {}, core: { digest: '', places: [], acts: [] }, ally: {}, opening: { direction: '', pinned: null } };
+
+function setAt(target, path, value) {
+    let node = target;
+    path.slice(0, -1).forEach((key, at) => {
+        node[key] ??= typeof path[at + 1] === 'number' ? [] : {};
+        node = node[key];
+    });
+    node[path.at(-1)] = value;
+    return target;
+}
+
+function partIo(state, part) {
+    const read = () => clone(state.value(part)) ?? clone(BLANK[part] ?? []);
+    return {
+        read,
+        get: path => getAt(read(), path),
+        set: (path, value) => state.editPart(part, path.length ? setAt(read(), path, value) : value),
+        change(fn) {
+            const next = read();
+            fn(next);
+            state.editPart(part, next);
+        },
+    };
+}
+
+/** One field: [kind, part, path, label, max, extra]. '#' in a path is the row number. */
+function field(state, [kind, part, rawPath, label, max, extra = {}], row) {
+    const io = partIo(state, part);
+    const path = rawPath.map(key => (key === '#' ? row : key));
+    const name = [part, ...path].join('.');
+    const value = io.get(path);
+    const { hint = '', rows = 2 } = extra;
+    if (kind === 's') return selectField({ name, label, value: value ?? '', options: extra.options, hint, onChange: next => io.set(path, next || null) }).element;
+    if (kind === 'l') return linesField({ name, label, value: value ?? [], max, each: extra.each, rows, hint, onInput: next => io.set(path, next) }).element;
+    if (kind === 'k') {
+        return textField({ name, label, value: (value ?? []).join(', '), max: 600, hint, onInput: next => io.set(path, next.split(',').map(item => item.trim().slice(0, extra.each)).filter(Boolean).slice(0, extra.count)) }).element;
+    }
+    return textField({ name, label, value: value ?? '', max, area: kind === 'a', rows, hint, onInput: next => io.set(path, next) }).element;
+}
+
+function group(label, nodes, extra = null) {
+    return h('div', { class: 'bk-bld-item', role: 'group', 'aria-label': label }, [
+        h('div', { class: 'bk-bld-item-head' }, [h('span', { class: 'bk-bld-item-title', text: label }), extra]),
+        ...nodes,
+    ]);
+}
+
+/** Rows of one shape, with Remove on each and Add at the end. */
+function listEditor(state, { part, label, add, max, blank, fields }) {
+    const io = partIo(state, part);
+    const host = h('div', { class: 'bk-bld-list', dataset: { bkBldList: part } });
+    function draw(focus = -1) {
+        const items = Array.isArray(io.read()) ? io.read() : [];
+        const rows = items.map((_, row) => group(`${label} ${row + 1}`, fields.map(spec => field(state, spec, row)), button('Remove', {
+            iconName: 'fa-trash-can',
+            className: 'bk-bld-remove',
+            'aria-label': ['Remove', label.toLowerCase(), row + 1].join(' '),
+            onclick: () => {
+                io.change(list => list.splice(row, 1));
+                draw(Math.min(row, items.length - 2));
+            },
+        })));
+        const more = button(add, {
+            iconName: 'fa-plus',
+            className: 'bk-bld-add',
+            disabled: items.length >= max,
+            onclick: () => {
+                io.change(list => list.push(blank()));
+                draw(items.length);
+            },
+        });
+        host.replaceChildren(...rows, h('div', { class: 'bk-bld-list-foot' }, [more, h('span', { class: 'bk-quiet bk-bld-count', text: `${items.length} of ${max}` })]));
+        if (focus >= 0) (rows[focus]?.querySelector('input, textarea, select') ?? more).focus();
+    }
+    draw();
+    return host;
+}
+
+function fixed(state, n, label, fields) {
+    return Array.from({ length: n }, (_, row) => group(`${label} ${row + 1}`, fields.map(spec => field(state, spec, row))));
+}
+
+const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
+
+// ---------------------------------------------------------------- cards
+
+function premiseBody(ctx) {
+    const { state } = ctx;
+    const io = partIo(state, 'premise');
+    const genres = (ctx.genres ?? []).filter(item => item?.id && item.id !== OWN);
+    const choices = (list, none, skip = '') => [{ id: '', label: none }, ...list.filter(item => item.id !== skip).map(item => ({ id: item.id, label: item.label || item.id }))];
+    const second = selectField({ name: 'premise.secondaryGenre', label: 'Second genre', options: [], onChange: value => io.set(['secondaryGenre'], value || null) });
+    const mood = selectField({ name: 'premise.intensity', label: 'Content level', options: [], onChange: value => io.set(['intensity'], value || null) });
+    const fill = (select, list, value) => {
+        select.control.replaceChildren(...list.map(item => h('option', { value: item.id, text: item.label })));
+        select.control.value = list.some(item => item.id === value) ? value : '';
+    };
+    const refresh = () => {
+        const genre = io.get(['genre']) ?? '';
+        fill(second, genre === OWN ? [{ id: '', label: 'None' }] : choices(genres, 'None', genre), io.get(['secondaryGenre']));
+        const allowed = genres.find(item => item.id === genre)?.content?.allowed;
+        fill(mood, [UNSET, ...MOODS.filter(item => !allowed?.length || allowed.includes(item.id))], io.get(['intensity']));
+    };
+    const genre = selectField({
+        name: 'premise.genre',
+        label: 'Style pack',
+        value: io.get(['genre']) ?? '',
+        options: [UNSET, { id: OWN, label: 'None (use my world)' }, ...choices(genres, '').slice(1)],
+        hint: 'Optional. Pick one by name to borrow its rules, names and art.',
+        onChange: value => {
+            io.set(['genre'], value || null);
+            refresh();
+        },
+    });
+    refresh();
+    const title = textField({ name: 'premise.title', label: 'Title', value: io.get(['title']) ?? '', max: 80, onInput: value => {
+        io.set(['title'], value);
+        state.editTitle(value);
+    } });
+    const f = spec => field(state, spec);
+    return [
+        title.element,
+        f(['a', 'premise', ['pitch'], 'Pitch', 300, { hint: 'One or two sentences on the card in Mine.' }]),
+        h('div', { class: 'bk-scn-row' }, [genre.element, second.element]),
+        h('div', { class: 'bk-scn-row' }, [
+            f(['s', 'premise', ['length'], 'Length', 0, { options: [UNSET, ...ordered(ctx.rules?.lengths, ['short', 'standard', 'long', 'epic']).map(id => ({ id, label: lengthLabel(id) }))] }]),
+            f(['s', 'premise', ['recommendedTier'], 'Recommended difficulty', 0, { options: tiers(ctx) }]),
+            mood.element,
+        ]),
+        f(['a', 'premise', ['setting'], 'Setting', 300, { hint: 'Where and when the story takes place.' }]),
+        f(['a', 'premise', ['playerRole'], 'Who you are', 200, { hint: 'The part your character plays.' }]),
+        f(['a', 'premise', ['objective'], 'Objective', 200, { hint: 'What winning means.' }]),
+        f(['a', 'premise', ['threat'], 'Threat', 200, { hint: 'What stands in the way.' }]),
+        f(['a', 'premise', ['notes'], 'Author notes', 2000, { rows: 4, hint: 'Guidance for the Game Master. Players never see it.' }]),
+    ];
+}
+
+const tiers = ctx => [UNSET, ...ordered(ctx.rules?.tiers, ['housecat', 'alley-cat', 'feral', 'ironcat']).map(id => ({ id, label: tierLabel(id) }))];
+const lengths = ctx => [UNSET, ...ordered(ctx.rules?.lengths, ['short', 'standard', 'long', 'epic']).map(id => ({ id, label: lengthLabel(id) }))];
+
+function invitedCard(ctx) {
+    const { state } = ctx;
+    let invited = null;
+    let loading = null;
+    const load = () => {
+        const id = state.setup().castSelection?.id;
+        loading ||= (id ? ctx.builderApi.castSelection(id) : Promise.resolve(null))
+            .then(selection => { invited = (selection?.items ?? []).filter(item => item?.key); })
+            .catch(() => { invited = []; });
+        return loading;
+    };
+    return {
+        id: 'invited',
+        label: 'Main characters and guests',
+        parts: [],
+        none: 'Nobody invited yet.',
+        sum: () => joined((invited ?? []).map(item => item.name)),
+        prepare: load,
+        body: () => [
+            ...(invited ?? []).map(item => group(item.name || item.key, [
+                note(item.role === 'starter' ? 'Main character. The card stays exactly as written.' : 'Guest. The card stays exactly as written.'),
+                textField({
+                    name: 'castFit',
+                    label: 'How they fit this campaign',
+                    value: state.setup().castFit?.[item.key] ?? '',
+                    max: 1200,
+                    area: true,
+                    onInput: value => state.editSetup({ castFit: { ...state.setup().castFit, [item.key]: value } }),
+                }).element,
+            ])),
+            invited?.length ? null : note('Invite characters on the Brief tab, under Bring along.'),
+            state.setup().invited?.length ? note(`Named in an imported file and not matched to a card yet: ${joined(state.setup().invited.map(item => item.name))}`) : null,
+        ].filter(Boolean),
+    };
+}
+
+function tableCard(ctx) {
+    const { state } = ctx;
+    const gms = [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])];
+    const gmName = () => gms.find(gm => gm.id === state.setup().gm)?.displayName || '';
+    const pick = (key, label, options) => selectField({ name: `setup.${key}`, label, value: state.setup()[key] ?? '', options, onChange: value => state.editSetup({ [key]: value || null }) }).element;
+    return {
+        id: 'table',
+        label: 'Table',
+        parts: [],
+        none: 'Nothing chosen yet.',
+        sum: () => [gmName(), state.setup().tier && tierLabel(state.setup().tier), state.setup().length && lengthLabel(state.setup().length)].filter(Boolean).join(' · '),
+        body: () => [
+            gmName() ? h('p', { class: 'bk-bld-note' }, ['Game Master: ', h('strong', { 'data-i18n-ignore': 'true', text: gmName() })]) : note('Pick a Game Master on the Brief tab.'),
+            checkField({ name: 'setup.gmInStory', label: 'Put your Game Master in the story', checked: state.setup().gmInStory === true, onChange: on => state.editSetup({ gmInStory: on }) }).element,
+            h('div', { class: 'bk-scn-row' }, [pick('tier', 'Difficulty', tiers(ctx)), pick('length', 'Length', lengths(ctx)), pick('webSearch', 'Web Search', WEB)]),
+            note('These are filled in when you play, and you can still change them then.'),
+        ],
+    };
+}
+
+const TABS = {
+    premise: ctx => [{ id: 'premise', label: 'Premise', parts: ['premise'], sum: v => v.premise?.pitch || v.premise?.title, body: () => premiseBody(ctx) }],
+    world: ({ state }) => [
+        { id: 'truth', label: 'The truth', parts: ['core'], slice: v => v.core?.digest, sum: v => v.core?.digest, body: () => [field(state, ['a', 'core', ['digest'], 'What is really going on', 1200, { rows: 5, hint: 'What lies behind the threat. Only the Game Master reads it.' }])] },
+        {
+            id: 'places', label: 'Places', parts: ['places', 'core'], slice: v => [v.core?.places, v.places], sum: v => joined(v.core?.places),
+            body: () => fixed(state, 6, 'Place', [['t', 'core', ['places', '#'], 'Name', 48], ['a', 'places', ['#', 'about'], 'Description', 600], ['l', 'places', ['#', 'actions'], 'Things to do there (one per line)', 8, { each: 120, rows: 3 }]]),
+        },
+        { id: 'facts', label: 'Facts', parts: ['facts'], sum: v => joined(v.facts), body: () => [field(state, ['l', 'facts', [], 'Things the party can learn (one per line)', 12, { each: 200, rows: 9, hint: 'Nine is the usual number.' }])] },
+        {
+            id: 'bible', label: 'Bible', parts: ['bible'], sum: v => titles('title')(v.bible),
+            body: () => [note('Factions, history, customs and anything else the Game Master should know. Entries add no rules.'), listEditor(state, {
+                part: 'bible', label: 'Entry', add: 'Add an entry', max: 24,
+                blank: () => ({ id: `entry-${Date.now().toString(36)}`, title: '', kind: 'other', keys: [], text: '' }),
+                fields: [['t', 'bible', ['#', 'title'], 'Title', 80], ['s', 'bible', ['#', 'kind'], 'Kind', 0, { options: KINDS }], ['k', 'bible', ['#', 'keys'], 'Keywords (comma separated)', 0, { each: 48, count: 12 }], ['a', 'bible', ['#', 'text'], 'Entry', 4000, { rows: 5 }]],
+            })],
+        },
+    ],
+    cast: ctx => [
+        {
+            id: 'people', label: 'People', parts: ['cast'], sum: v => titles('name')(v.cast),
+            body: () => [note('Six to eight people the party can meet.'), listEditor(ctx.state, {
+                part: 'cast', label: 'Person', add: 'Add a person', max: 8, blank: () => ({ name: '', role: '', secret: '', disposition: 'neutral' }),
+                fields: [['t', 'cast', ['#', 'name'], 'Name', 48], ['t', 'cast', ['#', 'role'], 'Role', 60], ['a', 'cast', ['#', 'secret'], 'Secret', 200], ['s', 'cast', ['#', 'disposition'], 'Attitude', 0, { options: ATTITUDES }]],
+            })],
+        },
+        invitedCard(ctx),
+        {
+            id: 'ally', label: 'Starting ally', parts: ['ally'], sum: v => v.ally?.name,
+            body: () => [
+                ctx.state.value('premise')?.genre === OWN ? note('Your own world starts without an ally.') : null,
+                field(ctx.state, ['t', 'ally', ['name'], 'Name', 48]),
+                field(ctx.state, ['a', 'ally', ['about'], 'About them', 200]),
+            ].filter(Boolean),
+        },
+    ],
+    story: ({ state }) => [
+        {
+            id: 'chapters', label: 'Chapters', parts: ['core'], slice: v => v.core?.acts, sum: v => titles('title')(v.core?.acts),
+            body: () => fixed(state, 3, 'Chapter', [['t', 'core', ['acts', '#', 'title'], 'Title', 60], ['a', 'core', ['acts', '#', 'goal'], 'Goal', 200], ...[0, 1, 2].map(beat => ['t', 'core', ['acts', '#', 'beats', beat], `Beat ${beat + 1}`, 160])]),
+        },
+        {
+            id: 'calamities', label: 'Complications', parts: ['calamities'], sum: v => titles('title')(v.calamities),
+            body: () => [note('Four or more things that go wrong.'), listEditor(state, {
+                part: 'calamities', label: 'Complication', add: 'Add a complication', max: 20, blank: () => ({ title: '', mustDepict: '' }),
+                fields: [['t', 'calamities', ['#', 'title'], 'Title', 60], ['a', 'calamities', ['#', 'mustDepict'], 'What must be shown', 200]],
+            })],
+        },
+        {
+            id: 'encounters', label: 'Encounters and creatures', parts: ['encounters', 'bestiary'], sum: v => titles('title')(v.encounters),
+            body: () => [
+                sectionTitle('Encounters'),
+                listEditor(state, {
+                    part: 'encounters', label: 'Encounter', add: 'Add an encounter', max: 6, blank: () => ({ title: '', prompt: '', foes: [] }),
+                    fields: [['t', 'encounters', ['#', 'title'], 'Title', 60], ['a', 'encounters', ['#', 'prompt'], 'Set-up', 200], ['l', 'encounters', ['#', 'foes'], 'Foes (one per line)', 4, { each: 48 }]],
+                }),
+                sectionTitle('Creatures'),
+                listEditor(state, {
+                    part: 'bestiary', label: 'Creature', add: 'Add a creature', max: 12, blank: () => ({ look: '', weak: [], resist: [] }),
+                    fields: [['a', 'bestiary', ['#', 'look'], 'Look', 160], ['k', 'bestiary', ['#', 'weak'], 'Weakness (up to two)', 0, { each: 24, count: 2 }], ['k', 'bestiary', ['#', 'resist'], 'Resistance (up to two)', 0, { each: 24, count: 2 }]],
+                }),
+            ],
+        },
+        { id: 'finale', label: 'Finale', parts: ['finale'], sum: v => joined(v.finale), body: () => [field(state, ['l', 'finale', [], 'The five final actions (one per line)', 5, { each: 140, rows: 5 }])] },
+        {
+            id: 'endings', label: 'Endings', parts: ['endings'], sum: v => titles('title')(v.endings),
+            body: () => [note('At least one win and one loss.'), listEditor(state, {
+                part: 'endings', label: 'Ending', add: 'Add an ending', max: 8, blank: () => ({ title: '', epilogue: '' }),
+                fields: [['t', 'endings', ['#', 'title'], 'Title', 60], ['a', 'endings', ['#', 'epilogue'], 'Epilogue', 200]],
+            })],
+        },
+        { id: 'loot', label: 'Loot', parts: ['loot'], sum: v => joined(v.loot), body: () => [field(state, ['l', 'loot', [], 'Item names (one per line)', 24, { each: 40, rows: 6, hint: 'Three or more for each chapter.' }])] },
+        {
+            id: 'puzzles', label: 'Puzzles', parts: ['puzzles'], sum: v => titles('title')(v.puzzles),
+            body: () => [note('Optional leads the party can follow.'), listEditor(state, {
+                part: 'puzzles', label: 'Lead', add: 'Add a lead', max: 8, blank: () => ({ title: '', goal: '', items: [], reveals: [], hints: [], skill: '', costly: '' }),
+                fields: [['t', 'puzzles', ['#', 'title'], 'Title', 400], ['a', 'puzzles', ['#', 'goal'], 'Goal', 400], ['l', 'puzzles', ['#', 'items'], 'Clues (one per line)', 8, { each: 400, rows: 3 }], ['l', 'puzzles', ['#', 'reveals'], 'What it reveals (one per line)', 8, { each: 400, rows: 3 }]],
+            })],
+        },
+    ],
+    opening: ({ state }) => [{
+        id: 'opening', label: 'Opening direction', parts: ['opening'], sum: v => v.opening?.direction,
+        body: () => [field(state, ['a', 'opening', ['direction'], 'How the campaign opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the first hook, the mood.' }])],
+    }],
+    party: ctx => [
+        {
+            id: 'keepsakes', label: 'Keepsakes', parts: ['keepsakes'], sum: v => titles('name')(v.keepsakes),
+            body: () => [note('Named things to start with, up to four each. Story only: a keepsake gives no dice bonus.'), listEditor(ctx.state, {
+                part: 'keepsakes', label: 'Keepsake', add: 'Add a keepsake', max: 8, blank: () => ({ owner: 'player', name: '', about: '' }),
+                fields: [['s', 'keepsakes', ['#', 'owner'], 'Carried by', 0, { options: OWNERS }], ['t', 'keepsakes', ['#', 'name'], 'Name', 60], ['a', 'keepsakes', ['#', 'about'], 'About it', 200]],
+            })],
+        },
+        tableCard(ctx),
+    ],
+};
+
+// Questions arrive with model writing; until then a build only shows what an imported file holds.
+function questionsTab(state) {
+    const rounds = state.interview()?.rounds ?? [];
+    const items = rounds.flatMap(round => round.questions ?? []);
+    return {
+        element: h('div', { class: 'bk-bld-questions' }, items.length ? items.map(item => h('div', { class: 'bk-bld-question' }, [
+            h('p', { class: 'bk-bld-q', 'data-i18n-ignore': 'true', text: item.plain }),
+            h('p', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: item.skipped ? 'Skipped' : item.answer || 'Not answered yet.' }),
+        ])) : [h('p', { class: 'bk-quiet bk-bld-empty', text: 'No questions yet.' })]),
+    };
+}
+
+// ---------------------------------------------------------------- the tab
+
+function blankDeep(value) {
+    if (value === null || value === undefined) return true;
+    if (typeof value === 'string') return !value.trim();
+    if (typeof value === 'object') return Object.values(value).every(blankDeep);
+    return true;
+}
+
+export function chipOf(state, card, values) {
+    if (!card.parts.length) return null;
+    const chips = card.parts.map(part => state.chip(part));
+    if (chips.includes('locked')) return 'locked';
+    if (card.slice && blankDeep(card.slice(values))) return 'empty';
+    return ['stale', 'edited', 'drafted'].find(chip => chips.includes(chip)) ?? 'empty';
+}
+
+export function renderTab(id, ctx) {
+    const { state } = ctx;
+    if (id === 'questions') return questionsTab(state);
+    const sealed = state.build.sealed === true;
+    const specs = (TABS[id] ?? (() => []))(ctx);
+    const detail = h('div', { class: 'bk-bld-detail' });
+    const split = h('div', { class: 'bk-bld-split', dataset: { bkBldTab: id } }, [h('div', { class: 'bk-bld-cards' }), detail]);
+    let openId = '';
+    let editor = null;
+    const cards = specs.map(spec => {
+        const item = { spec, chip: h('span', { class: 'bk-badge bk-bld-chip' }), summary: h('p', { class: 'bk-bld-summary', 'data-i18n-ignore': 'true' }) };
+        item.open = sealed ? null : button('Open', { className: 'bk-bld-open', 'aria-expanded': 'false', 'aria-controls': `bk-bld-edit-${spec.id}`, dataset: { bkBldOpen: spec.id }, onclick: () => void toggle(spec.id) });
+        item.node = h('article', { class: 'bk-bld-card', dataset: { bkBldCard: spec.id } }, [
+            h('div', { class: 'bk-bld-card-head' }, [h('h3', { class: 'bk-bld-card-title', text: spec.label }), item.chip]),
+            item.summary,
+            item.open,
+        ]);
+        return item;
+    });
+    split.firstChild.append(...cards.map(item => item.node));
+    const wide = () => typeof getComputedStyle === 'function' && split.isConnected && getComputedStyle(detail).display !== 'none';
+
+    function draw() {
+        const values = Object.fromEntries(['premise', 'core', 'places', 'facts', 'bible', 'cast', 'ally', 'calamities', 'encounters', 'finale', 'endings', 'loot', 'puzzles', 'opening', 'keepsakes'].map(part => [part, state.value(part)]));
+        for (const item of cards) {
+            const chip = chipOf(state, item.spec, values);
+            item.chip.hidden = !chip;
+            item.chip.textContent = chip ? CHIP_TEXT[chip] : '';
+            if (chip) item.chip.dataset.bkChip = chip;
+            const text = String(item.spec.sum(values) ?? '').replace(/\s+/g, ' ').trim();
+            item.summary.textContent = sealed ? 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
+        }
+    }
+
+    function label(item, on) {
+        item.node.dataset.bkOpen = String(on);
+        if (!item.open) return;
+        const verb = on && !wide() ? 'Close' : 'Open';
+        item.open.setAttribute('aria-expanded', String(on));
+        item.open.setAttribute('aria-label', `${verb} ${item.spec.label}`);
+        item.open.lastChild.textContent = verb;
+    }
+
+    function place() {
+        const item = cards.find(card => card.spec.id === openId);
+        if (!editor || !item) return;
+        if (wide()) {
+            if (editor.parentNode !== detail) detail.replaceChildren(editor);
+        } else if (editor.parentNode !== item.node) {
+            item.node.append(editor);
+        }
+        label(item, true);
+    }
+
+    async function toggle(cardId, focus = true) {
+        const closing = openId === cardId && !wide();
+        for (const item of cards) label(item, false);
+        editor?.remove();
+        editor = null;
+        openId = '';
+        if (closing) return;
+        const item = cards.find(card => card.spec.id === cardId);
+        await item.spec.prepare?.();
+        openId = cardId;
+        editor = h('div', { class: 'bk-bld-editor', id: `bk-bld-edit-${cardId}`, role: 'group', 'aria-label': item.spec.label }, item.spec.body());
+        place();
+        draw();
+        if (focus) editor.querySelector('input, textarea, select')?.focus({ preventScroll: wide() });
+    }
+
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        if (!sealed && wide() && !openId && cards.length) void toggle(cards[0].spec.id, false);
+        else place();
+    }) : null;
+    observer?.observe(split);
+    const unsubscribe = state.subscribe(draw);
+    draw();
+    for (const item of cards) void item.spec.prepare?.().then(draw);
+    return {
+        element: h('div', { class: 'bk-bld-tab-body' }, [sealed ? note(SEALED_NOTE) : null, split]),
+        open: toggle,
+        dispose() {
+            observer?.disconnect();
+            unsubscribe();
+        },
+    };
+}

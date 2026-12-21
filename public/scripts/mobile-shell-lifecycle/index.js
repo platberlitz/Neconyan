@@ -1023,6 +1023,7 @@ const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
     '#bk-root .bk-rail',
     '#bk-root .bk-party-strip',
     '#bk-root .bk-pages',
+    '#bk-root .bk-bld-tabs',
     '.mes_reasoning pre code',
     '.img_enlarged_holder',
     '.img_enlarged_container pre code',

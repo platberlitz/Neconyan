@@ -46,6 +46,7 @@ export function createCastPicker({
     signal = null,
     hasAuthoredCompanion = false,
     onChange = null,
+    initialSelection = null,
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });
     const backingSelect = el('select', {
@@ -525,6 +526,14 @@ export function createCastPicker({
         }, { once: true });
     }
 
+    // A campaign build reopens with the selection it saved.
+    if (initialSelection) {
+        api.castSelection(initialSelection).then(doc => {
+            applyServerSelection(doc);
+            renderHeader();
+            renderRows();
+        }).catch(() => {});
+    }
     loadLibrary({ append: false });
 
     return {

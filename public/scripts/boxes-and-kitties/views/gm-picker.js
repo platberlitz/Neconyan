@@ -54,7 +54,7 @@ function characterRow(character, onAdapt) {
     ]);
 }
 
-export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPacks = true, matchGmOutfitToGenre = true, genre = '' }) {
+export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPacks = true, matchGmOutfitToGenre = true, genre = '', compact = false, selected: initial }) {
     const house = Array.isArray(gms?.house) ? gms.house : [];
     let custom = Array.isArray(gms?.custom) ? gms.custom : [];
     let artPacksEnabled = useArtPacks !== false;
@@ -65,7 +65,10 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
         ...(api ? [{ id: 'mine', label: 'My GMs' }, { id: 'characters', label: 'Choose a character' }] : []),
     ];
     const all = () => [...house, ...custom];
-    let selected = all().some(gm => gm.id === gms?.defaultId) ? gms.defaultId : (all()[0]?.id || '');
+    // The Campaign Builder starts from the build's own pick, which may be none.
+    let selected = initial !== undefined
+        ? (all().some(gm => gm.id === initial) ? initial : '')
+        : all().some(gm => gm.id === gms?.defaultId) ? gms.defaultId : (all()[0]?.id || '');
     let tab = tabs[0].id;
     let cards = [];
     let characters = null;
@@ -238,8 +241,8 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
     render();
 
     const element = h('div', { class: 'bk-field bk-gm-picker' }, [
-        sectionTitle('Game Master'),
-        h('p', { class: 'bk-quiet bk-gm-note', text: 'Your Game Master tells the story in their own voice. The rules stay the same for every GM.' }),
+        compact ? null : sectionTitle('Game Master'),
+        compact ? null : h('p', { class: 'bk-quiet bk-gm-note', text: 'Your Game Master tells the story in their own voice. The rules stay the same for every GM.' }),
         h('div', { class: 'bk-gm-tabs', role: 'tablist', 'aria-label': 'Game Masters' }, tabButtons),
         list,
         workingCard.element,

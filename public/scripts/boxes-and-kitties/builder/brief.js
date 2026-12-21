@@ -1,0 +1,188 @@
+// The Brief tab (plan 1.3): what to play, who runs the table, what comes
+// along and which model will write. The Game Master, cast and persona pickers
+// are the ones Setup uses, loaded when first needed.
+
+import { h, icon, sectionTitle } from '../ui.js';
+import { textField } from './fields.js';
+import { BRIEF_MAX } from './state.js';
+
+export const BRIEF_HINT = 'A setting, a fandom, a mood, a single scene. A few words is enough.';
+export const BRIEF_LIMIT = 'The brief holds up to 8,000 characters. Shorten it to add more.';
+
+/** The model that would write this build: the scenario prep model, as Setup resolves it. */
+export function writerLabel(settings) {
+    const values = settings?.values || {};
+    const storyteller = settings?.storyteller || {};
+    let choice = values.preparation?.primary || { kind: 'story' };
+    if (choice.kind === 'story') choice = values.narrator || { kind: 'active' };
+    if (choice.kind === 'profile') {
+        const profile = (storyteller.profiles || []).find(item => item.id === choice.profileId);
+        if (!profile) return 'Unavailable saved profile';
+        return profile.model ? `${profile.name} (${profile.model})` : profile.name;
+    }
+    if (choice.kind === 'none') return 'Offline preview (no model)';
+    return `Current Neconyan connection (${storyteller.active?.label || 'none connected yet'})`;
+}
+
+function drawer(title, key, open) {
+    const body = h('div', { class: 'bk-setup-extra-body' });
+    const badge = h('span', { class: 'bk-setup-cast-badge' });
+    let opened = false;
+    const node = h('details', {
+        class: 'bk-setup-extra',
+        dataset: { bkBldBring: key },
+        ontoggle: () => {
+            if (!node.open || opened) return;
+            opened = true;
+            open(body, badge);
+        },
+    }, [h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: title }), badge, icon('fa-chevron-down')]), body]);
+    return node;
+}
+
+function failed(host) {
+    host.replaceChildren(h('p', { class: 'bk-error', role: 'alert', text: 'This did not load. Close it and open it again.' }));
+}
+
+const sameRef = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function loreDrawer(state, lorebooks) {
+    const books = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
+    if (!books.length) return null;
+    const max = Number(lorebooks?.maxAttached) || 6;
+    return drawer('Lorebooks (optional)', 'lore', (body, badge) => {
+        const status = h('p', { class: 'bk-quiet bk-lore-status' });
+        const boxes = [];
+        const chosen = () => state.setup().lore?.books ?? [];
+        const refresh = () => {
+            const count = chosen().length;
+            for (const box of boxes) box.disabled = !box.checked && count >= max;
+            status.textContent = count
+                ? `${count} of ${max} lorebooks attached. Read-only: Roleplay World Info stays untouched.`
+                : 'Read-only attachment. Never changes your Roleplay World Info settings.';
+            badge.textContent = count ? `${count} attached` : '';
+        };
+        const rows = books.map((book, index) => {
+            const id = `bk-bld-lore-${index}`;
+            const box = h('input', {
+                type: 'checkbox',
+                id,
+                class: 'bk-accept-box',
+                checked: chosen().includes(book.name),
+                dataset: { bkLoreBook: book.name },
+                onchange: () => {
+                    const next = chosen().filter(name => name !== book.name);
+                    if (box.checked) {
+                        if (next.length >= max) {
+                            box.checked = false;
+                            return;
+                        }
+                        next.push(book.name);
+                    }
+                    state.editSetup({ lore: { ...state.setup().lore, books: next } });
+                    refresh();
+                },
+            });
+            boxes.push(box);
+            return h('label', { class: 'bk-accept bk-lore-item', for: id }, [
+                box,
+                h('span', { class: 'bk-lore-name', text: book.name, 'data-i18n-ignore': 'true' }),
+                h('span', { class: 'bk-quiet bk-lore-count', text: book.entryCount === 1 ? '1 entry' : `${book.entryCount} entries` }),
+            ]);
+        });
+        body.append(h('div', { class: 'bk-field bk-lore-picker' }, [status, h('div', { class: 'bk-lore-list', role: 'group', 'aria-label': 'Attach lorebooks' }, rows)]));
+        refresh();
+    });
+}
+
+export function renderBrief(ctx) {
+    const { state, api, signal } = ctx;
+    const setup = state.setup();
+    const brief = textField({
+        name: 'brief',
+        label: 'What do you want to play?',
+        value: state.brief()?.text ?? '',
+        max: BRIEF_MAX,
+        hint: BRIEF_HINT,
+        area: true,
+        rows: 6,
+        onInput: text => {
+            limit.hidden = text.length < BRIEF_MAX;
+            state.editBrief({ text });
+        },
+    });
+    const limit = h('p', { class: 'bk-quiet bk-bld-limit', role: 'status', text: BRIEF_LIMIT, hidden: brief.control.value.length < BRIEF_MAX });
+
+    const gmHost = h('div', { class: 'bk-bld-gm' }, [h('p', { class: 'bk-quiet', text: 'Opening the Game Masters.' })]);
+    import('../views/gm-picker.js').then(({ createGmPicker }) => {
+        if (signal?.aborted) return;
+        const picker = createGmPicker({
+            gms: ctx.gms,
+            api,
+            compact: true,
+            selected: setup.gm || '',
+            onPick: gm => {
+                if ((gm?.id ?? null) !== (state.setup().gm ?? null)) state.editSetup({ gm: gm?.id ?? null });
+            },
+        });
+        gmHost.replaceChildren(picker.element);
+    }).catch(() => failed(gmHost));
+
+    const cast = drawer('Invite characters from your library (optional)', 'cast', (body, badge) => {
+        body.append(h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
+        import('../components/cast-picker.js').then(({ createCastPicker }) => {
+            if (signal?.aborted) return;
+            const picker = createCastPicker({
+                api,
+                signal,
+                hasAuthoredCompanion: state.setup().gmInStory === true,
+                initialSelection: state.setup().castSelection?.id ?? null,
+                onChange: next => {
+                    badge.textContent = next?.count ? `${next.count} selected` : '';
+                    const ref = next?.selection ?? null;
+                    if (!sameRef(ref, state.setup().castSelection)) state.editSetup({ castSelection: ref });
+                },
+            });
+            body.replaceChildren(picker.element);
+        }).catch(() => failed(body));
+    });
+
+    const persona = drawer('Who are you playing?', 'persona', body => {
+        import('../views/persona-picker.js').then(({ createPersonaPicker }) => {
+            if (signal?.aborted) return;
+            const picker = createPersonaPicker({
+                personas: ctx.personas,
+                notes: ctx.notes,
+                api,
+                lite: true,
+                initial: state.setup().persona ?? null,
+                onChange: chosen => {
+                    const next = { id: chosen?.id ?? null, noteIds: chosen?.noteIds ?? [] };
+                    if (!sameRef(next, state.setup().persona)) state.editSetup({ persona: next });
+                },
+            });
+            body.replaceChildren(picker.element);
+        }).catch(() => failed(body));
+    });
+
+    const element = h('div', { class: 'bk-bld-brief' }, [
+        h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
+        h('div', { class: 'bk-bld-section' }, [
+            sectionTitle('Who runs the table?'),
+            h('p', { class: 'bk-quiet bk-bld-note', text: 'Optional. Your pick is filled in when you play, and you can still change it then.' }),
+            gmHost,
+        ]),
+        h('div', { class: 'bk-bld-section' }, [
+            sectionTitle('Bring along'),
+            loreDrawer(state, ctx.lorebooks),
+            cast,
+            persona,
+        ]),
+        h('div', { class: 'bk-bld-section bk-bld-writer' }, [
+            sectionTitle('Written by'),
+            h('p', { class: 'bk-bld-writer-name', 'data-i18n-ignore': 'true', text: writerLabel(ctx.settings?.()) }),
+            h('p', { class: 'bk-quiet bk-bld-note', text: 'Same as scenario prep model.' }),
+        ]),
+    ]);
+    return { element };
+}

@@ -345,7 +345,7 @@ export function layoutProblems(page) {
             if (value && value !== 'none') problems.push(`backdrop-filter on ${node.className}`);
         }
         const phone = matchMedia('(max-width: 768px)').matches;
-        const rail = node => node.closest('.bk-rail, .bk-wizard-steps, .bk-studio-tabs');
+        const rail = node => node.closest('.bk-rail, .bk-wizard-steps, .bk-studio-tabs, .bk-bld-tabs');
         const offPage = node => {
             const pageEl = node.closest('.bk-page');
             return Boolean(pageEl && pageEl.dataset.bkActive !== 'true');

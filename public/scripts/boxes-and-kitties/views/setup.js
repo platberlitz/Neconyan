@@ -192,6 +192,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         useArtPacks: draft.useArtPacks,
         onPick: (picked, meta) => pickScenario(picked, meta),
         onEdit: scenario => void openEditor(scenario),
+        onBuild: api ? target => openBuilder(target) : null,
         srp: {
             slot: srpSlot,
             signal,
@@ -994,6 +995,34 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         editorHost.hidden = false;
         editorHost.scrollIntoView?.({ block: 'start' });
         editor.querySelector('[data-bk-scn-field="title"]')?.focus({ preventScroll: true });
+    }
+
+    // The Campaign Builder loads on first press and takes the wizard's place, like the editor.
+    async function openBuilder(target) {
+        const { openBuilder: open } = await import('../builder/index.js');
+        const view = await open({
+            api,
+            target,
+            gms: overview?.gms,
+            genres,
+            rules,
+            personas,
+            notes,
+            lorebooks,
+            settings: () => savedSettings,
+            signal,
+            onClose: id => {
+                editorHost.hidden = true;
+                editorHost.replaceChildren();
+                setupBody.hidden = false;
+                void gallery.showBuild(id);
+            },
+        });
+        editorHost.replaceChildren(view);
+        setupBody.hidden = true;
+        editorHost.hidden = false;
+        editorHost.scrollIntoView?.({ block: 'start' });
+        view.querySelector('.bk-bld-tab[aria-selected="true"]')?.focus({ preventScroll: true });
     }
 
     pickScenario(gallery.current());

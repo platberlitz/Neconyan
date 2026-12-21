@@ -439,6 +439,7 @@ describe('mobile shell lifecycle wiring', () => {
             ['#bk-root', '#bk-root .bk-rail'],
             ['#bk-root', '#bk-root .bk-party-strip'],
             ['#bk-root', '#bk-root .bk-pages'],
+            ['#bk-root', '#bk-root .bk-bld-tabs'],
             ['#chat', '.mes_reasoning pre code'],
             ['.notes-table-pane', '.notes-property-table-scroll'],
             ['#right-nav-panel', '#rm_group_editor_tabs'],
