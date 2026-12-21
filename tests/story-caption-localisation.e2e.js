@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -27,7 +28,7 @@ for (const [locale, prose, unit, tooltip] of [
                 { name: 'Hidden', is_system: true, send_date: Date.now(), mes: 'Never export this.', extra: {} });
             await context.printMessages();
         }, prose);
-        await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+        await openStoryManuscript(page);
         const badge = page.locator('#sbstory-words');
         const button = page.locator('#sbstory-export');
         await expect(badge).toBeVisible();

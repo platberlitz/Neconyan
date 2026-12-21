@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { withStoryProviders } from './story-studio-providers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 const MODULES = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 const WAIT_BUSY_TEXT = 'Wait for the current reply to finish.';
@@ -103,7 +104,7 @@ async function openStoryTryAgainTest(page, { active }) {
             core.setOnlineStatus('Story fixture connection');
         }, { avatar, chatName });
 
-        await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+        await openStoryManuscript(page);
         await expect.poll(() => page.evaluate(async () => (await import('/script.js')).storyRewriteSavePending())).toBe(false);
 
         const cleanup = async () => {

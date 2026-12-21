@@ -215,6 +215,6 @@ describe('Story Mode entry stays light', () => {
     it('the writing tools keep the startup chrome through the shell', () => {
         expect(source('src/ui.js')).toContain('from \'./shell.js\'');
         expect(source('src/api.js')).toContain('from \'./shell.js\'');
-        expect(source('src/main.js')).toContain('import { assertCapabilities, observeHostBusy } from \'./shell.js\'');
+        expect(source('src/main.js')).toContain('import { assertCapabilities, observeHostBusy, openStoryMode } from \'./shell.js\'');
     });
 });

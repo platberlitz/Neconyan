@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -66,7 +67,7 @@ async function withCodexCards(page, scenario, { sharedBook = false } = {}) {
             };
         });
         await select(amber);
-        await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+        await openStoryManuscript(page, { timeout: 30000 });
         await page.evaluate(async () => {
             const api = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js');
             await api.updateSettings({ defaultOn: true });
@@ -208,7 +209,7 @@ for (const width of [393, 1280]) {
                 }
                 await context.printMessages();
             });
-            await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+            await openStoryManuscript(page, { timeout: 30000 });
             await expect(page.locator('body')).toHaveClass(/sbstory/);
             const rows = page.locator('#chat > .mes');
             await expect(rows).toHaveCount(5);
@@ -356,7 +357,7 @@ for (const width of [393, 1280]) {
                 context.extensionSettings.connectionManager.profiles.push({ id: 'studio-test-profile', name: 'Studio Test', api: 'openai', preset: '' });
                 await context.printMessages();
             }, book);
-            await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+            await openStoryManuscript(page, { timeout: 30000 });
             await expect(page.locator('body')).toHaveClass(/sbstory/);
 
             // Names from the book are marked on the page only; the stored passage stays plain.
@@ -473,7 +474,7 @@ for (const width of [393, 1280]) {
             await expect.poll(() => passage.textContent()).toBe(original);
             expect(await stored()).toBe(originalStored);
 
-            expect(await page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+            await openStoryManuscript(page);
             await expect(mark).toHaveText('Mara', { timeout: 20000 });
             if (width === 393) await mark.tap(); else await mark.click();
             await expect(card).toBeVisible();

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { withStoryProviders } from './story-studio-providers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 const modules = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 const instruction = 'Use the GullCopperNeedle image.';
@@ -117,7 +118,7 @@ async function openStory(page, { active, bound }, { fullContext = true } = {}) {
 
     const pending = () => page.evaluate(async () => (await import('/script.js')).storyRewriteSavePending());
     const settled = () => expect.poll(pending).toBe(false);
-    const enterStory = () => expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+    const enterStory = () => openStoryManuscript(page);
     await enterStory();
     await settled();
     // Every test but the first-use ones starts with the prompt checker loaded.

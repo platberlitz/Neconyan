@@ -18,7 +18,8 @@ import { cancelDeferredStep, SUMMARIES_PROMPT_KEY } from './compaction.js';
 import * as studio from './studio.js';
 import { createWorkshopDeps } from './workshop-host.js';
 import * as wiring from './studio-wiring.js';
-import { assertCapabilities, observeHostBusy } from './shell.js';
+import { assertCapabilities, observeHostBusy, openStoryMode } from './shell.js';
+import { hideStartPanel, showStartPanel } from './start-panel.js';
 
 const subscriptions = [];
 let workshop = null;
@@ -31,6 +32,9 @@ let busyObserver = null;
 let stampFrame = 0;
 let modeLifecycle = null;
 let presented = false;
+let starting = false;
+let startNeedsCharacter = false;
+let holdStart = 0;
 
 function leaveSource() {
     invalidateSource();
@@ -46,10 +50,12 @@ function leaveSource() {
 function registerModeLifecycle() {
     const lifecycles = globalThis.NeconyanModeLifecycle || {};
     modeLifecycle = {
+        open,
         setEnabled: (enabled, options = {}) => setEnabled(enabled, { renderDrawer: true, ...options }),
         isBusy: () => api.isBusy(),
         ownsSurface: true,
         isPresented,
+        isStarting,
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;
@@ -118,6 +124,7 @@ function apply({ renderDrawer = true } = {}) {
         api.clearDirection();
     }
     api.applyAgentGate();
+    if (enabled) closeStart({ notify: false });
     ui.applyState(enabled);
     if (enabled) codex.syncCodexPanel();
     else codex.renderEntityMarks();
@@ -135,6 +142,10 @@ function apply({ renderDrawer = true } = {}) {
 export async function setEnabled(enabled, { renderDrawer = false, presentationOnly = false, navigationGuard = () => true } = {}) {
     if (!navigationGuard()) return false;
     if (!active || changingMode) return false;
+    if (!enabled && starting && !presented) {
+        closeStart();
+        return true;
+    }
     if (api.isBusy()) {
         api.toast('info', 'Let the current reply finish before changing Story Mode.');
         return false;
@@ -174,9 +185,122 @@ export async function setEnabled(enabled, { renderDrawer = false, presentationOn
     return true;
 }
 
-/** The mode button's click: turn Story Mode over, or only on while the chat is hidden. */
-export function toggleEntry(forced) {
-    return setEnabled(typeof forced === 'boolean' ? forced : !api.isEnabled(), { renderDrawer: true });
+function storyState(enabled, extra = {}) {
+    window.dispatchEvent(new CustomEvent('neconyan:story-state-changed', { detail: { enabled, ...extra } }));
+}
+
+function describeStart() {
+    const context = ctx();
+    const group = context.groupId == null ? null : context.groups?.find(item => String(item.id) === String(context.groupId));
+    const character = context.characterId == null ? null : context.characters?.[context.characterId];
+    const hasCharacter = Boolean(group || character);
+    return {
+        hasCharacter,
+        name: group?.name || character?.name || context.name2 || 'this character',
+        hasChat: api.hasChat(),
+        canStartNew: hasCharacter && typeof context.doNewChat === 'function',
+    };
+}
+
+const startHandlers = {
+    describe: describeStart,
+    startNew: startNewStory,
+    turnIntoStory: () => setEnabled(true, { renderDrawer: true }),
+    chooseCharacter,
+    listStories: async () => (await import('./timelines.js')).listStoryChats(),
+    openStory,
+};
+
+function showStart() {
+    const first = !starting;
+    starting = true;
+    startNeedsCharacter = !describeStart().hasCharacter;
+    if (!showStartPanel(startHandlers)) {
+        starting = false;
+        return false;
+    }
+    if (first) {
+        if (document.body.classList.contains('neconyan')) {
+            window.dispatchEvent(new CustomEvent('sb:close-conversation-workspace'));
+            window.dispatchEvent(new CustomEvent('neconyan:open-story'));
+        }
+        storyState(false, { starting: true });
+    }
+    return true;
+}
+
+function closeStart({ notify = true } = {}) {
+    if (!starting) return;
+    starting = false;
+    startNeedsCharacter = false;
+    hideStartPanel();
+    if (notify) storyState(presented, { starting: false });
+}
+
+async function startNewStory() {
+    if (!active || !starting) return false;
+    if (api.isBusy()) {
+        api.toast('info', 'Let the current reply finish before starting a new story.');
+        return false;
+    }
+    const context = ctx();
+    const before = context.getCurrentChatId?.() ?? context.chatId;
+    holdStart += 1;
+    try {
+        await context.doNewChat();
+    } catch (error) {
+        console.error('[Story Mode] a new chat could not be started', error);
+    } finally {
+        holdStart -= 1;
+    }
+    if (!active || (!starting && !presented)) return false;
+    const after = ctx().getCurrentChatId?.() ?? ctx().chatId;
+    if (!after || after === before) {
+        api.toast('error', 'A new story could not be started. Try again.');
+        if (starting) showStart();
+        return false;
+    }
+    if (await setEnabled(true, { renderDrawer: true })) return true;
+    if (!presented) showStart();
+    return false;
+}
+
+function chooseCharacter() {
+    const shell = globalThis.NeconyanShell;
+    if (typeof shell?.openTab === 'function') {
+        shell.openTab('characters', 'characters');
+        return true;
+    }
+    api.toast('info', 'Open the Characters panel and choose a character first.');
+    return false;
+}
+
+async function openStory(item) {
+    const context = ctx();
+    if (!item?.id || api.isBusy()) return false;
+    try {
+        if (context.groupId != null) await context.openGroupChat(context.groupId, item.id);
+        else await context.openCharacterChat(item.id);
+        return true;
+    } catch (error) {
+        console.error('[Story Mode] the story could not be opened', error);
+        api.toast('error', 'That story could not be opened. Try again.');
+        return false;
+    }
+}
+
+/**
+ * Opening Story Mode never changes a chat by itself: a chat that is already a
+ * story shows its manuscript, any other chat gets the start page.
+ */
+export async function open({ navigationGuard = () => true } = {}) {
+    if (!navigationGuard()) return false;
+    if (!active || changingMode) return false;
+    if (api.hasChat() && api.isStoryChat()) {
+        return setEnabled(true, { renderDrawer: true, presentationOnly: true, navigationGuard });
+    }
+    if (presented) return true;
+    return showStart();
 }
 
 export async function onStoryCommand(arg) {
@@ -203,9 +327,14 @@ export function isBusy() {
     return api.isBusy();
 }
 
-/** Whether the manuscript is on screen in place of the host chat layout. */
+/** Whether the manuscript or the start page is on screen in place of the host chat layout. */
 export function isPresented() {
-    return active && presented;
+    return active && (presented || starting);
+}
+
+/** Whether the start page is on screen, so the open chat is not shown as a story. */
+export function isStarting() {
+    return active && starting;
 }
 
 function observeChat() {
@@ -272,7 +401,7 @@ function mountAll() {
     mountWorkshop();
     wiring.installStudioWiring({ getWorkshop });
     // Both adopt the button, the wand entry and the drawer that index.js keeps on the page.
-    ui.ensureMenuItem({ onToggle: toggleEntry });
+    ui.ensureMenuItem({ onOpen: () => openStoryMode(() => open()) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
     observeChat();
     observeBusy();
@@ -317,6 +446,10 @@ export function start() {
             ui.cleanupStamps();
             ui.setBusy(api.isBusy());
             apply();
+            if (starting && !holdStart) {
+                if (startNeedsCharacter) showStart();
+                else closeStart();
+            }
             void workshop?.refresh();
             wiring.studioChatChanged();
         });
@@ -365,6 +498,7 @@ export function start() {
             mountAll();
         }
     } catch (error) {
+        closeStart({ notify: false });
         leaveSource();
         presented = false;
         active = false;
@@ -388,6 +522,7 @@ export function start() {
 }
 
 export async function stop() {
+    closeStart();
     leaveSource();
     presented = false;
     active = false;

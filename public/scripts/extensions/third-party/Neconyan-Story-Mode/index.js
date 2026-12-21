@@ -8,9 +8,9 @@ import {
     ENTRY_KEYS,
     assertCapabilities,
     ensureEntryChrome,
-    hasChat,
     hostBusy,
     observeHostBusy,
+    openStoryMode,
     refreshEntryChrome,
     registerStoryCommand,
     releaseEntryChrome,
@@ -36,6 +36,7 @@ function ctx() {
 function registerModeLifecycle() {
     const lifecycles = globalThis.NeconyanModeLifecycle || {};
     modeLifecycle = {
+        open: async (options) => (await loadMain())?.open(options) ?? false,
         setEnabled,
         // Before the writing tools have run, only the host's own markers can be busy.
         isBusy: () => (main ? main.isBusy() : hostBusy(ctx())),
@@ -45,6 +46,7 @@ function registerModeLifecycle() {
         // The manuscript replaces the host's chat layout while it is shown.
         ownsSurface: true,
         isPresented: () => Boolean(main?.isPresented()),
+        isStarting: () => Boolean(main?.isStarting()),
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;
@@ -80,12 +82,7 @@ function stopListening() {
 }
 
 function refreshEntry() {
-    const context = ctx();
-    refreshEntryChrome({
-        enabled: Boolean(main?.isEnabled()),
-        hasChat: hasChat(context),
-        busy: Boolean(main ? main.isBusy() : hostBusy(context)),
-    });
+    refreshEntryChrome({ busy: Boolean(main ? main.isBusy() : hostBusy(ctx())) });
 }
 
 /** The controls that open Story Mode; once the writing tools are in, they own these. */
@@ -94,7 +91,7 @@ function mountShell() {
         return;
     }
     ensureEntryChrome({
-        onToggle: async (forced) => (await loadMain())?.toggleEntry(forced),
+        onOpen: () => openStoryMode(async () => (await loadMain())?.open() ?? false),
         // The drawer's options live with the writing tools, so showing the drawer loads them.
         onDrawerOpen: () => {
             rememberToolsUse();
@@ -184,7 +181,7 @@ function rememberToolsUse() {
 }
 
 function onStoryStateChanged(event) {
-    if (event.detail?.enabled === true) {
+    if (event.detail?.enabled === true || event.detail?.starting === true) {
         rememberToolsUse();
     }
 }

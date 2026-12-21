@@ -52,6 +52,18 @@ describe('host chat layouts and modes that own the chat surface', () => {
         expect(entry).toContain('ownsSurface: true,');
         expect(entry).toContain('isPresented: () => Boolean(main?.isPresented()),');
         expect(main).toMatch(/ownsSurface: true,\n {8}isPresented,/);
-        expect(main).toContain('export function isPresented() {\n    return active && presented;\n}');
+        expect(main).toContain('export function isPresented() {\n    return active && (presented || starting);\n}');
+    });
+
+    test('the start panel owns the surface too, and the shell opens Story Mode through the lifecycle', () => {
+        const entry = read('scripts/extensions/third-party/Neconyan-Story-Mode/index.js');
+        const main = read('scripts/extensions/third-party/Neconyan-Story-Mode/src/main.js');
+        const tabs = read('scripts/neconyan-tabs.js');
+        expect(entry).toContain('open: async (options) => (await loadMain())?.open(options) ?? false,');
+        expect(entry).toContain('isStarting: () => Boolean(main?.isStarting()),');
+        expect(main).toMatch(/modeLifecycle = \{\n {8}open,/);
+        expect(main).toContain('export function isStarting() {\n    return active && starting;\n}');
+        expect(tabs).toContain('closeActiveNeconyanMode(targetMode, expectedContext, { presentationOnly: true })');
+        expect(tabs).not.toContain('Open or start a chat before using Story Mode.');
     });
 });

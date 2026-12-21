@@ -40,7 +40,7 @@ import { createSearchMatcher, foldSearchText } from './util/fuzzy-search.js';
 import { searchSavedContent, openSavedSearchResult } from './account-search.js';
 import { hasChangedAttributeValue } from './util/attribute-mutations.js';
 import { copyText, flashHighlight, showFontAwesomePicker } from './utils.js';
-import { characters, chat, flushCharacterSaveDebounced, flushPendingChatSavesForNavigation, getChatGeneration, getCurrentChatId, getGeneratingModel, getOneCharacter, getShortModelName, getThumbnailUrl, getThumbnailUrlForViewport, is_send_press, parseAvatarSource, refreshCsrfToken, saveSettingsDebounced, scrollReopenedChatToBottom, selectCharacterById, selectRightMenuWithAnimation, settingsReady, this_chid } from '../script.js';
+import { characters, flushCharacterSaveDebounced, flushPendingChatSavesForNavigation, getChatGeneration, getCurrentChatId, getGeneratingModel, getOneCharacter, getShortModelName, getThumbnailUrl, getThumbnailUrlForViewport, is_send_press, parseAvatarSource, refreshCsrfToken, saveSettingsDebounced, scrollReopenedChatToBottom, selectCharacterById, selectRightMenuWithAnimation, settingsReady, this_chid } from '../script.js';
 import { is_group_generating, selected_group } from './group-chats.js';
 import { eventSource, event_types } from './events.js';
 import { extension_settings, extensionNames, findExtension, getExtensionManifest, getExtensionType } from './extensions.js';
@@ -865,7 +865,6 @@ function syncNeconyanModeControls() {
         button.setAttribute('aria-checked', String(isActive));
     });
     document.getElementById('sbtw-launch-button')?.setAttribute('aria-pressed', String(activeMode === 'meower'));
-    document.getElementById('sbstory-mode-button')?.setAttribute('aria-pressed', String(activeMode === 'story'));
     syncModeFavicon(activeMode);
     syncTopbarEditCardButton();
 }
@@ -995,7 +994,10 @@ async function activateNeconyanMode(mode, options = {}) {
         const definition = getNeconyanModeDefinition(targetMode);
         const expectedContext = getNeconyanModeContext();
         if (targetMode === 'roleplay' && !hasActiveCharacterChat() && !getActiveNeconyanAvatar()) {
-            if (getActualNeconyanMode() === 'boxes-and-kitties' && !await closeActiveNeconyanMode(targetMode, expectedContext)) {
+            // Boxes & Kitties and Story Mode's start panel cover the page without a character chat.
+            const coveringMode = getActualNeconyanMode();
+            if ((coveringMode === 'boxes-and-kitties' || coveringMode === 'story')
+                && !await closeActiveNeconyanMode(targetMode, expectedContext, { presentationOnly: true })) {
                 return false;
             }
             return promptForNeconyanCharacter(targetMode);
@@ -1015,11 +1017,6 @@ async function activateNeconyanMode(mode, options = {}) {
         }
 
         const avatar = targetMode === 'roleplay' ? '' : getActiveNeconyanAvatar();
-        if (targetMode === 'story' && !getCurrentChatId() && !chat.length) {
-            globalThis.toastr?.info?.('Open or start a chat before using Story Mode.', 'Story Mode');
-            return false;
-        }
-
         if (isNeconyanModeBusy()) {
             globalThis.toastr?.info?.(`Let the current reply finish before switching to ${definition.label}.`, definition.label);
             return false;
@@ -1050,7 +1047,8 @@ async function activateNeconyanMode(mode, options = {}) {
             return true;
         }
 
-        if (!await closeActiveNeconyanMode(targetMode, expectedContext)) {
+        // Leaving a mode only changes what is shown; a chat stays a story until its settings say otherwise.
+        if (!await closeActiveNeconyanMode(targetMode, expectedContext, { presentationOnly: true })) {
             return false;
         }
 
@@ -1091,8 +1089,12 @@ async function activateNeconyanMode(mode, options = {}) {
             }
         } else if (targetMode === 'story') {
             const lifecycle = getNeconyanModeLifecycle('story');
-            if (typeof lifecycle?.setEnabled === 'function' && isNeconyanModeContextCurrent(expectedContext)) {
-                activated = (await lifecycle.setEnabled(true)) !== false && isNeconyanModeContextCurrent(expectedContext);
+            // open() shows a story chat as the manuscript and any other chat with the start panel.
+            const openStory = typeof lifecycle?.open === 'function'
+                ? () => lifecycle.open()
+                : typeof lifecycle?.setEnabled === 'function' ? () => lifecycle.setEnabled(true) : null;
+            if (openStory && isNeconyanModeContextCurrent(expectedContext)) {
+                activated = (await openStory()) !== false && isNeconyanModeContextCurrent(expectedContext);
             }
             if (!activated) {
                 globalThis.toastr?.warning?.('Story Mode could not be opened. Check its extension settings and try again.', 'Story Mode');
@@ -3439,10 +3441,7 @@ async function clickNeconyanNativeLauncher(selector) {
 }
 
 function explainNeconyanNativeCharacterContext(tool) {
-    const message = tool.open === 'story-mode'
-        ? 'Choose or create a character before opening Story Mode.'
-        : 'Choose or create a character before opening Meower.';
-    globalThis.toastr?.info?.(message, tool.label);
+    globalThis.toastr?.info?.('Choose or create a character before opening Meower.', tool.label);
 }
 
 async function focusNeconyanCharacterAction() {
@@ -3483,8 +3482,10 @@ async function openNeconyanNativeTool(tool) {
                 if (await clickNeconyanNativeLauncher('#sbctm-menu-item')) return true;
                 return openNeconyanNativeExtensionSettings(tool);
             case 'story-mode':
+                // Story Mode's start panel handles a missing chat or character itself.
+                return activateNeconyanMode('story');
             case 'meower': {
-                const selector = tool.open === 'story-mode' ? '#sbstory-mode-button' : '#sbtw-launch-button';
+                const selector = '#sbtw-launch-button';
                 if (await clickNeconyanNativeLauncher(selector)) return true;
                 openCharacterPanelTab('characters');
                 if (await clickNeconyanNativeLauncher(selector)) return true;

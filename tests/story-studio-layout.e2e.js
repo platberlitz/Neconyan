@@ -2,6 +2,7 @@
 // Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, isScopedSettingsRead, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -66,6 +67,17 @@ async function navigateRail(page, destination) {
         await rail.locator('[data-neconyan-chat-mode="' + destination + '"]').click();
         await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', destination);
         await expect(page.locator(home)).toBeHidden();
+        if (destination === 'story') {
+            // A chat that is not a story yet opens on the start panel, which covers the chat.
+            const convert = page.locator('#sbstory-start-panel #sbstory-start-convert');
+            await expect(convert.or(page.locator('#sbstory-bar'))).toBeVisible();
+            if (await convert.isVisible()) {
+                await expect(page.locator('#chat')).toBeHidden();
+                await convert.click();
+            }
+            await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
+            await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
+        }
     }
     await settleNavigation(page);
 }
@@ -582,7 +594,7 @@ for (const width of [393, 1280]) {
                 }
                 await context.printMessages();
             });
-            await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+            await openStoryManuscript(page, { timeout: 30000 });
             await expect(page.locator('body')).toHaveClass(/sbstory/);
             const rows = page.locator('#chat > .mes');
             await expect(rows).toHaveCount(4);
@@ -790,7 +802,7 @@ for (const width of [393, 1280]) {
                             swipe_id: 1, swipes: ['An earlier take.', last], swipe_info: [{}, {}] });
                         await context.printMessages();
                     }, last);
-                    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+                    await openStoryManuscript(page, { timeout: 30000 });
                     const message = page.locator('#chat .last_mes');
                     const add = message.locator(':scope > .sbstory-beat-add');
                     await expect(add).toBeVisible();

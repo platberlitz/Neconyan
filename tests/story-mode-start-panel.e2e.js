@@ -1,0 +1,168 @@
+/* global document, getComputedStyle, window */
+import { expect, test } from '@playwright/test';
+import { acknowledgeSettingsSave, openQuietChatForSmoke, settleCssTransitions } from './chat-scroll-regression-helpers.js';
+
+test.setTimeout(120000);
+
+const SIZES = {
+    phone: { viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true },
+    desktop: { viewport: { width: 1280, height: 900 } },
+};
+
+async function openChat(page, options = {}) {
+    await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
+    await openQuietChatForSmoke(page, options);
+    await page.addStyleTag({ content: '#toast-container, #nn-update-toast { display: none !important; }' });
+    await page.evaluate(async (withCharacter) => {
+        const getContext = window.SillyTavern.getContext;
+        window.storyOpened = [];
+        window.SillyTavern.getContext = () => ({
+            ...getContext(),
+            saveMetadata: async () => true,
+            openCharacterChat: async (id) => { window.storyOpened.push(id); },
+        });
+        if (withCharacter) await window.NeconyanShell.activateMode('roleplay');
+    }, options.selectCharacter !== false);
+}
+
+async function openRailMode(page, phone, mode) {
+    const rail = page.locator('#neconyan-workspace-rail');
+    if (phone && await rail.getAttribute('aria-hidden') !== 'false') {
+        await page.locator('#sb-hamburger').tap();
+        await expect(rail).toHaveAttribute('aria-hidden', 'false');
+    }
+    await rail.locator(`[data-neconyan-chat-mode="${mode}"]`).click();
+    await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', mode);
+}
+
+function surface(page) {
+    return page.evaluate(() => ({
+        panel: Boolean(document.getElementById('sbstory-start-panel')),
+        manuscript: document.body.classList.contains('sbstory'),
+        ownSurface: document.body.classList.contains('neco-own-surface'),
+        chatVisible: Boolean(document.getElementById('chat')?.getClientRects().length),
+        flag: window.SillyTavern.getContext().chatMetadata?.story_mode?.enabled,
+    }));
+}
+
+function measureButtons(page) {
+    return page.evaluate(() => {
+        const channels = value => (value.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+        const luminance = rgb => {
+            const [r, g, b] = rgb.map(part => {
+                const c = part / 255;
+                return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (a, b) => {
+            const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+            return (hi + 0.05) / (lo + 0.05);
+        };
+        return [...document.querySelectorAll('#sbstory-start-panel .sbstory-start-btn')].map(button => {
+            const style = getComputedStyle(button);
+            const box = button.getBoundingClientRect();
+            return {
+                id: button.id,
+                height: box.height,
+                contrast: contrast(channels(style.color), channels(style.backgroundColor)),
+                filled: style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.borderStyle !== 'none',
+            };
+        });
+    });
+}
+
+for (const [size, options] of Object.entries(SIZES)) {
+    test.describe(`Story Mode start panel on ${size}`, () => {
+        test.use(options);
+
+        test('a chat that is not a story opens the start panel, and leaving the mode keeps the chat a story', async ({ page }) => {
+            const phone = size === 'phone';
+            await openChat(page);
+            expect(await surface(page)).toMatchObject({ panel: false, manuscript: false, ownSurface: false, chatVisible: true });
+
+            await openRailMode(page, phone, 'story');
+            const panel = page.locator('#sbstory-start-panel');
+            await expect(panel).toBeVisible();
+            await expect(panel.locator('#sbstory-start-new')).toHaveText('Start a new story');
+            await expect(panel.locator('#sbstory-start-convert')).toHaveText('Turn this chat into a story');
+            await expect(panel.locator('.sbstory-start-note')).toHaveText(/^No saved stories with .+ yet\.$/);
+            expect(await surface(page)).toMatchObject({ panel: true, manuscript: false, ownSurface: true, chatVisible: false });
+            expect((await surface(page)).flag).toBeUndefined();
+            await settleCssTransitions(page);
+            for (const button of await measureButtons(page)) {
+                expect(button.contrast, button.id).toBeGreaterThanOrEqual(4.5);
+                expect(button.filled, button.id).toBe(true);
+                if (phone) expect(button.height, button.id).toBeGreaterThanOrEqual(44);
+            }
+
+            await openRailMode(page, phone, 'roleplay');
+            expect(await surface(page)).toMatchObject({ panel: false, manuscript: false, ownSurface: false, chatVisible: true });
+            expect((await surface(page)).flag).toBeUndefined();
+
+            await openRailMode(page, phone, 'story');
+            await page.locator('#sbstory-start-convert').click();
+            await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
+            expect(await surface(page)).toMatchObject({ panel: false, manuscript: true, ownSurface: true, flag: true });
+
+            await openRailMode(page, phone, 'roleplay');
+            expect(await surface(page)).toMatchObject({ panel: false, manuscript: false, ownSurface: false, flag: true });
+
+            await openRailMode(page, phone, 'story');
+            await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
+            expect(await surface(page)).toMatchObject({ panel: false, manuscript: true, flag: true });
+
+            const settingsButton = page.locator('#sbstory-opt-chat');
+            await expect(settingsButton).toHaveText('Stop treating this chat as a story');
+            await settingsButton.evaluate(button => button.click());
+            await expect.poll(() => surface(page)).toMatchObject({ manuscript: false, flag: false });
+            await expect(settingsButton).toHaveText('Turn this chat into a story');
+        });
+
+        test('Continue a story lists only saved stories and opens the chosen one', async ({ page }) => {
+            const phone = size === 'phone';
+            await page.route('**/api/characters/chats', async (route) => {
+                const body = route.request().postDataJSON();
+                if (!body?.metadata) return route.continue();
+                await route.fulfill({ json: [
+                    { file_name: 'Plain chat.jsonl', last_mes: 3000, chat_items: 4, chat_metadata: {} },
+                    { file_name: 'Harbour story.jsonl', last_mes: 1000, chat_metadata: { story_mode: { enabled: true, counts: { words: 1200, passages: 9 } } } },
+                    { file_name: 'Lantern story.jsonl', last_mes: 2000, chat_metadata: { story_mode: { enabled: true, timeline: { title: 'The lantern boat' }, counts: { words: 340, passages: 3 } } } },
+                ] });
+            });
+            await openChat(page);
+            await openRailMode(page, phone, 'story');
+            const stories = page.locator('#sbstory-start-panel .sbstory-start-story');
+            await expect(stories).toHaveCount(2);
+            await expect(stories.locator('.sbstory-start-story-title')).toHaveText(['The lantern boat', 'Harbour story']);
+            await expect(stories.first().locator('.sbstory-start-story-meta')).toHaveText('340 words');
+            await stories.first().click();
+            await expect.poll(() => page.evaluate(() => window.storyOpened)).toEqual(['Lantern story']);
+        });
+
+        test('Start a new story opens a fresh chat as a story', async ({ page }) => {
+            const phone = size === 'phone';
+            await openChat(page);
+            const before = await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+            await openRailMode(page, phone, 'story');
+            await page.locator('#sbstory-start-new').click();
+            await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
+            await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
+            const after = await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId());
+            expect(after).toBeTruthy();
+            expect(after).not.toBe(before);
+            expect((await surface(page)).flag).toBe(true);
+        });
+
+        test('without a character the panel points to the Characters panel', async ({ page }) => {
+            const phone = size === 'phone';
+            await openChat(page, { selectCharacter: false });
+            await openRailMode(page, phone, 'story');
+            const panel = page.locator('#sbstory-start-panel');
+            await expect(panel.locator('.sbstory-start-lead')).toHaveText('A story is written with a character. Choose one, then come back here to start writing.');
+            await expect(panel.locator('#sbstory-start-new, #sbstory-start-convert')).toHaveCount(0);
+            await panel.locator('#sbstory-start-choose').click();
+            await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
+        });
+    });
+}

@@ -19,7 +19,7 @@ let menuItem = null;
 let drawer = null;
 let drawerWatch = null;
 let drawerSight = null;
-let entryToggle = null;
+let entryOpen = null;
 let entryDrawerOpen = null;
 let entryRefresh = null;
 let storyToggle = null;
@@ -140,7 +140,7 @@ function ensureModeButton() {
     }
     modeButton = el('button', {
         className: 'sb-character-shell-mode-button',
-        attrs: { id: MODE_BUTTON_ID, type: 'button', 'aria-pressed': 'false' },
+        attrs: { id: MODE_BUTTON_ID, type: 'button' },
     });
     modeButton.append(
         el('i', { className: 'fa-solid fa-book-open', attrs: { 'aria-hidden': 'true' } }),
@@ -149,9 +149,7 @@ function ensureModeButton() {
     modeButton.addEventListener('click', async () => {
         modeButton.disabled = true;
         try {
-            const chatVisible = Boolean(document.getElementById('chat')?.getClientRects().length);
-            const changed = await entryToggle?.(chatVisible ? undefined : true);
-            if (changed) document.getElementById('sb_character_shell_close')?.click();
+            if (await entryOpen?.()) document.getElementById('sb_character_shell_close')?.click();
         } finally {
             entryRefresh?.();
         }
@@ -173,12 +171,11 @@ function ensureWandItem() {
         menuItem = el('div', { className: 'list-group-item flex-container flexGap5 interactable', attrs: { id: MENU_ITEM_ID, role: 'button', tabindex: '0' } });
         menuItem.append(
             el('div', { className: 'fa-solid fa-feather-pointed extensionsMenuExtensionButton', attrs: { 'aria-hidden': 'true' } }),
-            el('span', { className: 'sbstory-menu-label', text: 'Story Mode' }),
-            el('span', { className: 'sbstory-menu-state' }),
+            el('span', { className: 'sbstory-menu-label', text: 'Write in Story Mode' }),
         );
         const activate = (event) => {
             event.preventDefault();
-            void entryToggle?.();
+            void entryOpen?.();
         };
         menuItem.addEventListener('click', activate);
         menuItem.addEventListener('keydown', (event) => {
@@ -260,9 +257,9 @@ function ensureDrawerShell() {
  * keeps the ones already on the page. A caller hands each control its own
  * handler; the newest handler that is not null is the one that runs.
  */
-export function ensureEntryChrome({ onToggle = null, onDrawerOpen = null, refresh = null } = {}) {
-    if (onToggle) {
-        entryToggle = onToggle;
+export function ensureEntryChrome({ onOpen = null, onDrawerOpen = null, refresh = null } = {}) {
+    if (onOpen) {
+        entryOpen = onOpen;
     }
     if (onDrawerOpen) {
         entryDrawerOpen = onDrawerOpen;
@@ -276,25 +273,28 @@ export function ensureEntryChrome({ onToggle = null, onDrawerOpen = null, refres
     entryRefresh?.();
 }
 
-/** Keeps the mode button and the wand entry in step with the open chat. */
-export function refreshEntryChrome({ enabled, hasChat: chatOpen, busy }) {
+/**
+ * Opens Story Mode the way the mode switcher does, so every entry leaves the
+ * other modes the same way. `fallback` runs on a host without the switcher.
+ */
+export async function openStoryMode(fallback) {
+    const shell = globalThis.NeconyanShell;
+    if (typeof shell?.activateMode === 'function') {
+        return (await shell.activateMode('story')) !== false;
+    }
+    return Boolean(await fallback?.());
+}
+
+/** Keeps the mode button and the wand entry in step with the host: both only open Story Mode. */
+export function refreshEntryChrome({ busy }) {
     if (modeButton) {
-        modeButton.disabled = !chatOpen || busy;
-        const visible = enabled && Boolean(document.getElementById('chat')?.getClientRects().length);
-        modeButton.setAttribute('aria-pressed', String(Boolean(visible)));
-        modeButton.title = !chatOpen ? 'Open a chat to use Story Mode'
-            : visible ? 'Turn Story Mode off for this chat' : 'Write this chat as a continuous story';
+        modeButton.disabled = Boolean(busy);
+        modeButton.title = 'Write with this character in Story Mode';
     }
     if (!menuItem) {
         return;
     }
-    const state = menuItem.querySelector('.sbstory-menu-state');
-    if (state) {
-        state.textContent = enabled ? 'On' : 'Off';
-        state.toggleAttribute('data-on', Boolean(enabled));
-    }
-    menuItem.title = enabled ? 'Turn Story Mode off for this chat' : 'Turn Story Mode on for this chat';
-    menuItem.setAttribute('aria-pressed', String(Boolean(enabled)));
+    menuItem.title = 'Open Story Mode';
     menuItem.setAttribute('role', 'button');
 }
 
@@ -317,7 +317,7 @@ export function releaseEntryChrome() {
     drawer = null;
     drawerWatch = null;
     drawerSight = null;
-    entryToggle = null;
+    entryOpen = null;
     entryDrawerOpen = null;
     entryRefresh = null;
 }

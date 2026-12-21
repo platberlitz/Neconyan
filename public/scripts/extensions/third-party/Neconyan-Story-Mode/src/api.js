@@ -315,6 +315,14 @@ export function isEnabled() {
     }
     const context = ctx();
     if (presentation?.metadata === context.chatMetadata && presentation.chatId === context.chatId) return presentation.enabled;
+    return isStoryChat();
+}
+
+/** Whether the open chat is a story by its saved choices, whichever mode it is shown in right now. */
+export function isStoryChat() {
+    if (!hasChat()) {
+        return false;
+    }
     return resolveEnabled({
         chatFlag: getChatFlag(),
         cardDefault: getCardConfig()?.default,

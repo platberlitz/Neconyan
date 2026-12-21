@@ -215,6 +215,34 @@ export async function listTimelines() {
     return buildTimelineTree(sources, id);
 }
 
+function lastActivity(info) {
+    const value = info?.last_mes;
+    const time = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
+    return Number.isFinite(time) ? time : 0;
+}
+
+/** Saved chats of the open character or group that are stories, newest first, without the open chat. */
+export async function listStoryChats({ limit = 6 } = {}) {
+    const context = api.ctx();
+    if (context.groupId == null && context.characters?.[context.characterId]?.avatar == null) return [];
+    const source = captureSource(context);
+    let infos = [];
+    try {
+        infos = await fetchChatInfos(context, source);
+    } catch (error) {
+        console.warn('[Story Mode] stories not listed', error);
+        return [];
+    }
+    if (!sourceIsCurrent(source, api.ctx())) return [];
+    const open = currentChatId(context);
+    return infos
+        .filter(info => info?.chat_metadata?.[CHAT_KEY]?.enabled === true)
+        .map(info => ({ ...timelineSource(info), lastActivity: lastActivity(info) }))
+        .filter(item => item.id && item.id !== open)
+        .sort((a, b) => b.lastActivity - a.lastActivity || a.title.localeCompare(b.title))
+        .slice(0, limit);
+}
+
 /**
  * Branches the story at passage `mesId` and opens the new timeline. Returns the
  * new chat id, or null when nothing was created.

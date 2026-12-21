@@ -1,13 +1,14 @@
 /* global window, localStorage */
 import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 
 async function pickerFixture(page) {
     await openQuietChatForSmoke(page);
     await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
-    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+    await openStoryManuscript(page);
     await page.evaluate(async () => {
         const root = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
         const api = await import(root + 'api.js');

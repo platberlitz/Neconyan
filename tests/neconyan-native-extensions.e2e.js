@@ -831,7 +831,15 @@ for (const width of [1280, 390, 320]) {
                 // Story Mode stays on from the previous width and sets its own Paper & Type font, so check the chat font outside it.
                 await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Nunito/);
                 await (await modeButton(page, width, 'story')).click();
-                await expect(page.locator('body')).toHaveClass(/sbstory/);
+                // The first visit offers the start panel; later widths reopen the chat as a story.
+                const convert = page.locator('#sbstory-start-panel #sbstory-start-convert');
+                await expect(convert.or(page.locator('#sbstory-bar'))).toBeVisible();
+                if (await convert.isVisible()) {
+                    await expect(page.locator('#chat')).toBeHidden();
+                    await convert.click();
+                }
+                await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
+                await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
                 await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Inter/);
                 await expect(page.locator('#sbstory-bar')).toBeVisible();
                 await dismissStoryHint(page);

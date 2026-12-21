@@ -284,7 +284,7 @@ export function clearDirectionInput(submitted) {
 }
 
 export function setBusy(busy) {
-    refreshMenuItem(api.isEnabled());
+    refreshMenuItem();
     if (!bar) {
         return;
     }
@@ -938,12 +938,12 @@ export function bindEscapeSave() {
 // ---------------------------------------------------------------- wand entry
 
 /** Hands the mode button and the wand entry, already on the page, this module's handlers. */
-export function ensureMenuItem({ onToggle }) {
-    ensureEntryChrome({ onToggle, refresh: () => refreshMenuItem(api.isEnabled()) });
+export function ensureMenuItem({ onOpen }) {
+    ensureEntryChrome({ onOpen, refresh: refreshMenuItem });
 }
 
-export function refreshMenuItem(enabled) {
-    refreshEntryChrome({ enabled, hasChat: api.hasChat(), busy: api.isBusy() });
+export function refreshMenuItem() {
+    refreshEntryChrome({ busy: api.isBusy() });
 }
 
 // ---------------------------------------------------------------- settings drawer
@@ -993,6 +993,54 @@ function checkboxRow({ id, label, checked, onChange }) {
     });
     wrap.append(input, el('span', { text: label }));
     return wrap;
+}
+
+/** Words for the chat row: whether this chat is a story and the one button that changes it. */
+function chatStoryCopy(hasChat, isStory) {
+    if (!hasChat) {
+        return { status: 'Open a chat to make it a story.', action: 'Turn this chat into a story' };
+    }
+    return isStory
+        ? { status: 'This chat is a story, so it opens as a manuscript.', action: 'Stop treating this chat as a story' }
+        : { status: 'This chat is not a story yet.', action: 'Turn this chat into a story' };
+}
+
+function syncChatStoryRow(row) {
+    const hasChat = api.hasChat();
+    const isStory = hasChat && api.isStoryChat();
+    const copy = chatStoryCopy(hasChat, isStory);
+    const button = row.querySelector('#sbstory-opt-chat');
+    row.querySelector('.sbstory-chat-story-status').textContent = copy.status;
+    if (button.hasAttribute('data-sbstory-saving')) {
+        return;
+    }
+    button.querySelector('span').textContent = copy.action;
+    button.dataset.sbstoryNext = String(!isStory);
+    button.disabled = !hasChat;
+}
+
+/** Only this button changes whether the chat is a story; leaving through the mode switcher keeps it one. */
+function chatStoryRow() {
+    const row = el('div', { className: 'sbstory-chat-story' });
+    const button = el('button', { className: 'menu_button sbstory-chat-story-button', attrs: { id: 'sbstory-opt-chat', type: 'button' } });
+    button.append(el('span'));
+    button.addEventListener('click', async () => {
+        const next = button.dataset.sbstoryNext === 'true';
+        button.disabled = true;
+        button.setAttribute('data-sbstory-saving', '');
+        try {
+            await drawerHandlers.onChatToggle?.(next, { renderDrawer: true });
+        } catch (error) {
+            console.error('[Story Mode] setting could not be saved', error);
+            api.toast('error', 'That Story Mode setting could not be saved.');
+        } finally {
+            button.removeAttribute('data-sbstory-saving');
+            if (button.isConnected) renderDrawer();
+        }
+    });
+    row.append(el('p', { className: 'sbstory-chat-story-status', attrs: { role: 'status' } }), button);
+    syncChatStoryRow(row);
+    return row;
 }
 
 function field(labelText, control, hint = '') {
@@ -1051,21 +1099,15 @@ export function renderDrawer() {
     const settings = api.getSettings();
     const character = api.currentCharacter();
     const card = api.getCardConfig();
-    const hasChat = api.hasChat();
     const cardRulesActive = Boolean(character && (card?.instruction ?? '').trim());
     const rulesLabel = cardRulesActive ? 'General rules (not used while this card has its own)' : 'Rules sent before the block being continued';
-    const chatLabel = hasChat ? 'Story Mode in this chat' : 'Story Mode in this chat (open a chat first)';
     // Keep the actual focused node and caret. Labels can refresh without rebuilding the form.
     const focused = document.activeElement;
     const editing = focused instanceof HTMLElement && content.contains(focused) && focused.matches('textarea, input:not([type="checkbox"]), select');
     if (character === drawerCharacter && (editing || content.querySelector('[data-sbstory-saving]'))) {
         drawerRerenderPending = true;
-        const chatToggle = content.querySelector('#sbstory-opt-chat');
-        if (chatToggle && !chatToggle.hasAttribute('data-sbstory-saving')) {
-            chatToggle.checked = hasChat && api.isEnabled();
-            chatToggle.disabled = !hasChat;
-            chatToggle.closest('label').querySelector('span').textContent = chatLabel;
-        }
+        const chatRow = content.querySelector('.sbstory-chat-story');
+        if (chatRow) syncChatStoryRow(chatRow);
         const label = content.querySelector('label[for="sbstory-opt-rules"]');
         if (label) label.textContent = rulesLabel;
         content.querySelector('#sbstory-opt-rules')?.classList.toggle('sbstory-muted', cardRulesActive);
@@ -1080,14 +1122,7 @@ export function renderDrawer() {
     drawerCharacter = character;
     content.replaceChildren();
 
-    const chatToggle = checkboxRow({
-        id: 'sbstory-opt-chat',
-        label: chatLabel,
-        checked: hasChat && api.isEnabled(),
-        onChange: (value) => drawerHandlers.onChatToggle?.(value, { renderDrawer: true }),
-    });
-    chatToggle.querySelector('input').disabled = !hasChat;
-    content.append(chatToggle);
+    content.append(chatStoryRow());
 
     content.append(checkboxRow({
         id: 'sbstory-opt-default',
@@ -1350,7 +1385,7 @@ export function applyState(enabled) {
         if (prewriteTray) prewriteTray.hidden = !enabled;
         refreshBar();
     }
-    refreshMenuItem(enabled);
+    refreshMenuItem();
     if (enabled) {
         mountVariations();
         showEditHintOnce();
