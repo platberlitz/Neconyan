@@ -703,10 +703,7 @@ function ensureLorebookSecondarySettings(worldInfo) {
     summary.textContent = 'Lorebook settings';
     const parent = topBlock.parentElement;
     parent?.insertBefore(details, topBlock);
-    details.append(summary);
-    const originalHeading = worldInfo.querySelector(':scope > .flex-container:has(#WI_panel_pin)');
-    if (originalHeading) details.append(originalHeading);
-    details.append(topBlock);
+    details.append(summary, topBlock);
 }
 
 function syncLorebookSelectedWorkspace(worldInfo) {

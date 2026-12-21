@@ -82,10 +82,12 @@ for (const browserType of [chromium, firefox, webkit]) {
             const page = await browser.newPage({ baseURL: info.project.use.baseURL, viewport: { width: 768, height: 1800 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
             const catalogue = JSON.parse(readFileSync(new URL('../public/img/icons/catline/catalogue.json', import.meta.url), 'utf8'));
             const names = catalogue.flatMap(aliases => [aliases[0].slice(3), `${aliases[0].slice(3)}-plain`]);
-            const pending = new Set([...names.map(id => `/img/icons/catline/${id}.svg`), '/img/icons/catline/sprite.svg']);
+            const map = readFileSync(new URL('../public/css/neconyan-icons-map.css', import.meta.url), 'utf8');
+            const sprite = map.match(/catline\/(sprite[^#]+)#/)[1];
+            const pending = new Set([...names.map(id => `/img/icons/catline/${id}.svg`), `/img/icons/catline/${sprite}`]);
             page.on('requestfinished', request => pending.delete(new URL(request.url()).pathname));
             const icons = names.map((id, index) => [
-                `${id}.svg`, `sprite.svg#${id}`,
+                `${id}.svg`, `${sprite}#${id}`,
             ].map((url, column) => `<i style="top:${Math.floor(index / 12) * 32}px;left:${index % 12 * 64 + column * 32}px;mask-image:url('/img/icons/catline/${url}');-webkit-mask-image:url('/img/icons/catline/${url}')"></i>`).join('')).join('');
             await page.route('**/catline-mask-test', route => route.fulfill({ contentType: 'text/html', body: `<style>body{margin:0;background:white}i{position:absolute;width:24px;height:24px;background:black;mask:center/contain no-repeat;-webkit-mask:center/contain no-repeat}</style>${icons}` }));
             await page.goto('/catline-mask-test');
