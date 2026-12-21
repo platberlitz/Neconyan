@@ -327,7 +327,8 @@ export function chipOf(state, card, values) {
     if (!card.parts.length) return null;
     const chips = card.parts.map(part => state.chip(part));
     if (chips.includes('locked')) return 'locked';
-    if (card.slice && isEmptyValue('', card.slice(values))) return 'empty';
+    // A sealed build sends no words, so its part's own status stands.
+    if (card.slice && !state.build.sealed && isEmptyValue('', card.slice(values))) return 'empty';
     return ['stale', 'edited', 'drafted'].find(chip => chips.includes(chip)) ?? 'empty';
 }
 

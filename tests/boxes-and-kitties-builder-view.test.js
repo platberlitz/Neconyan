@@ -302,6 +302,16 @@ describe('Campaign Builder screen', () => {
         expect(view.textContent).toContain('This build keeps its secrets sealed.');
     });
 
+    test('a sealed build sends no words, and its written parts still read as written', async () => {
+        const sealed = build({ sealed: true });
+        // What the server sends for a sealed build: each part's status, never its words.
+        sealed.parts = Object.fromEntries(Object.keys(sealed.parts).map(name => [name, { status: ['premise', 'core', 'facts'].includes(name) ? 'drafted' : 'empty', locked: false }]));
+        const { view } = await open({ answer: { build: sealed } });
+        await openTab(view, 'world');
+        const chips = Object.fromEntries(view.querySelectorAll('[data-bk-bld-card]').map(card => [card.getAttribute('data-bk-bld-card'), card.querySelector('.bk-bld-chip').textContent]));
+        expect(chips).toEqual({ truth: 'Drafted', places: 'Drafted', facts: 'Drafted', bible: 'Empty' });
+    });
+
     test('the bottom bar saves a version after sending what is waiting', async () => {
         const { view, builderApi } = await open();
         const bar = view.querySelector('.bk-bld-bar');
