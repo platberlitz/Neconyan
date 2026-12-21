@@ -77,44 +77,36 @@ const SKIP_REASON_LABELS = Object.freeze({
     no_model: 'no model configured',
 });
 
+const joinPlain = a => (a.length > 2 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a.join(' and '));
+
 export function describeChecksFailure(notice) {
     const attempts = Array.isArray(notice?.route?.attempts) ? notice.route.attempts : [];
-    const triedNames = [];
-    const skippedItems = [];
-    const seenSkipped = new Set();
-    for (const entry of attempts) {
-        const name = String(entry?.label || entry?.profileId || '').trim();
-        const reason = String(entry?.reason || '').trim();
-        if (reason && SKIP_REASON_LABELS[reason]) {
-            const label = name ? `${name} (${SKIP_REASON_LABELS[reason]})` : SKIP_REASON_LABELS[reason];
-            if (!seenSkipped.has(label)) {
-                seenSkipped.add(label);
-                skippedItems.push(label);
-            }
-            continue;
-        }
-        if (name && !triedNames.includes(name)) triedNames.push(name);
+    const tried = [], skipped = [];
+    for (const e of attempts) {
+        const n = String(e?.label || e?.profileId || '').trim();
+        const r = String(e?.reason || '').trim();
+        if (r && SKIP_REASON_LABELS[r]) {
+            const s = n ? `${n} (${SKIP_REASON_LABELS[r]})` : SKIP_REASON_LABELS[r];
+            if (!skipped.includes(s)) skipped.push(s);
+        } else if (n && !tried.includes(n)) tried.push(n);
     }
-    const rawDetail = String(notice?.detail || '');
-    const uniqueReasons = [];
-    for (const [code, label] of Object.entries(FORMAT_RULE_LABELS)) {
-        if (rawDetail.includes(code) && !uniqueReasons.includes(label)) uniqueReasons.push(label);
+    const raw = String(notice?.detail || '');
+    const why = [];
+    for (const [k, v] of Object.entries(FORMAT_RULE_LABELS)) {
+        if (raw.includes(k) && !why.includes(v)) why.push(v);
     }
-    const hasDecision = rawDetail.includes('j3:') || attempts.some(a => a?.stage === 'decision');
-    const checker = hasDecision ? 'The Decision check rejected the reply' : 'The reply did not follow the table rules';
-    const tried = triedNames.length
-        ? ` after trying ${triedNames.join(', ')}`
-        : '';
-    const skipped = skippedItems.length
-        ? `${tried ? ';' : ''} skipped ${skippedItems.join(', ')}`
-        : '';
-    const why = uniqueReasons.length ? ` (${uniqueReasons.join('; ')})` : '';
-    return `${checker}${tried}${skipped}${why}`;
+    const head = (raw.includes('j3:') || attempts.some(a => a?.stage === 'decision'))
+        ? 'The Decision check turned down the reply'
+        : 'The Storyteller reply did not follow the table rules';
+    const out = [why.length ? `${head}: it was ${joinPlain(why)}.` : `${head}.`];
+    if (tried.length) out.push(`Tried: ${tried.join(', ')}.`);
+    if (skipped.length) out.push(`Skipped: ${skipped.join(', ')}.`);
+    return out.join(' ');
 }
 
 const STEP_FALLBACKS = Object.freeze({
-    talk: 'so the prepared reply was used',
-    lead: 'so the stock lead was used',
+    talk: 'The prepared reply was used.',
+    lead: 'The stock lead was used.',
 });
 
 const SPECIALIST_ROLES = Object.freeze([
@@ -454,7 +446,7 @@ export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = fal
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
     const checksText = notice.reason === 'checks_failed'
-        ? `${describeChecksFailure(notice)}${notice.retry ? '. Your roll stands.' : (STEP_FALLBACKS[notice.step] ? `, ${STEP_FALLBACKS[notice.step]}.` : TOLD)}`
+        ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands.' : (STEP_FALLBACKS[notice.step] || 'The house template told this part.')}`
         : '';
     const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy

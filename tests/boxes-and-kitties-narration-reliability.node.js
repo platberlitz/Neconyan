@@ -126,7 +126,8 @@ test('UI storyteller notices no longer hardcode twice on rule rejections', () =>
     const tableSrc = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/views/table.js', import.meta.url), 'utf8');
     assert.doesNotMatch(storytellerSrc, /did not follow the table rules twice/i);
     assert.doesNotMatch(tableSrc, /did not follow the table rules twice/i);
-    assert.match(storytellerSrc, /The Decision check rejected the reply/);
+    assert.match(storytellerSrc, /The Decision check turned down the reply/);
+    assert.match(storytellerSrc, /The Storyteller reply did not follow the table rules/);
 });
 
 test('runBkModelStep repairs wrapped narration locally in a single call and never repairs non-narration modules', async () => {
@@ -223,14 +224,80 @@ test('runBkRewrite stops immediately on terminal provider_outcome_unknown and de
     assert.equal(notices.length, 0);
 });
 
-test('describeChecksFailure distinguishes actually tried vs skipped/unavailable profiles without duplicate codes', () => {
+test('describeChecksFailure uses plain sentences across single, all-tried, skipped and Decision vs Storyteller cases', async () => {
+    const vm = await import('node:vm');
     const storytellerSrc = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/components/storyteller.js', import.meta.url), 'utf8');
-    // Verify exported helper contract & that skipped reasons are never grouped under "after trying".
-    assert.match(storytellerSrc, /export function describeChecksFailure\(notice\)/);
-    assert.match(storytellerSrc, /SKIP_REASON_LABELS/);
-    assert.match(storytellerSrc, /skipped \$\{skippedItems\.join\(', '\)\}/);
+    const slice = storytellerSrc.slice(
+        storytellerSrc.indexOf('const FORMAT_RULE_LABELS ='),
+        storytellerSrc.indexOf('const SPECIALIST_ROLES ='),
+    );
+    const fnSrc = slice.replace('export function describeChecksFailure', 'function describeChecksFailure');
+    const describeChecksFailure = vm.runInNewContext(`${fnSrc}\ndescribeChecksFailure;`);
+
+    // Mixed: Decision check with tried + skipped (no stacked parentheses).
+    assert.equal(
+        describeChecksFailure({
+            step: 'turn',
+            reason: 'checks_failed',
+            detail: 'j3:outcome_shown j3:outcome_shown',
+            retry: true,
+            route: {
+                attempts: [
+                    { label: 'Gemini Helium', ok: false, stage: 'decision', reason: 'j3:outcome_shown' },
+                    { label: 'Fallback 1', ok: false, stage: 'decision', reason: 'j3:outcome_shown' },
+                    { label: 'Fallback 2', ok: false, reason: 'no_connection' },
+                ],
+            },
+        }),
+        'The Decision check turned down the reply: it was missing the settled ruling outcome. Tried: Gemini Helium, Fallback 1. Skipped: Fallback 2 (no connection).',
+    );
+
+    // Single model, none skipped.
+    assert.equal(
+        describeChecksFailure({
+            step: 'turn',
+            reason: 'checks_failed',
+            detail: 'j3:rescue',
+            route: { attempts: [{ label: 'Gemini Helium', ok: false, stage: 'decision', reason: 'j3:rescue' }] },
+        }),
+        'The Decision check turned down the reply: it was softening a loss that must land. Tried: Gemini Helium.',
+    );
+
+    // All tried, none skipped, Storyteller (non-Decision) check, multiple rules -> Storyteller naming.
+    assert.equal(
+        describeChecksFailure({
+            step: 'turn',
+            reason: 'checks_failed',
+            detail: 'bad_format',
+            route: {
+                attempts: [
+                    { label: 'Primary', ok: false, reason: 'bad_format' },
+                    { label: 'Backup', ok: false, reason: 'bad_format' },
+                ],
+            },
+        }),
+        'The Storyteller reply did not follow the table rules. Tried: Primary, Backup.',
+    );
+
+    // None tried, all skipped, multiple Decision reasons.
+    assert.equal(
+        describeChecksFailure({
+            step: 'turn',
+            reason: 'checks_failed',
+            detail: 'j3:outcome_shown j3:dead_acting',
+            route: {
+                attempts: [
+                    { label: 'Primary', ok: false, reason: 'no_connection' },
+                    { label: 'Backup', ok: false, reason: 'unavailable' },
+                ],
+            },
+        }),
+        'The Decision check turned down the reply: it was missing the settled ruling outcome and letting a dead character act. Skipped: Primary (no connection), Backup (unavailable).',
+    );
+
     const serviceSrc = fs.readFileSync(new URL('../src/boxes-and-kitties/service.js', import.meta.url), 'utf8');
     assert.match(serviceSrc, /sanitiseNoticeRoute\(step\?\.route\)/);
     const tableSrc = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/views/table.js', import.meta.url), 'utf8');
     assert.match(tableSrc, /describeChecksFailure\(notice\)/);
+    assert.doesNotMatch(tableSrc, /describeChecksFailure\(notice\)\}\./);
 });
