@@ -177,6 +177,18 @@ export async function updateBuild(root, id, { revision, at = nowIso(), saveId = 
     });
 }
 
+/**
+ * Notes a campaign begun from a build. Playing changes nothing the player
+ * wrote, so the revision and the time it was last changed stay as they are
+ * and a builder screen open elsewhere can keep saving.
+ */
+export async function notePlay(root, id, play, max) {
+    return withLock(buildLockKey(root, id), async () => {
+        const current = requireWritable(root, id);
+        return writeChecked(root, id, { ...current, plays: [...current.plays, play].slice(-max) });
+    });
+}
+
 /** Saves a whole record sent by the builder screen. */
 export async function writeBuild(root, id, next, { revision, at, saveId } = {}) {
     if (!Number.isInteger(revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');

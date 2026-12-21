@@ -98,5 +98,7 @@ export function publicDraftView(draft, world, job, art = null) {
         job: job ? { id: job.id, status: job.status, progress: job.progress ?? null } : null,
     };
     if (draft.surprise) view.draft.surprise = surpriseView(draft.surprise);
+    // A setup from a campaign build says which build and how many parts are still to write, never the words.
+    if (draft.build) view.draft.build = { id: draft.build.id, missing: draft.build.missing.length, opening: Boolean(draft.build.opening) };
     return view;
 }

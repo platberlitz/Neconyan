@@ -50,6 +50,7 @@ import {
     validateEditorRole,
     validateFallbackList,
 } from '../boxes-and-kitties/model-routing.js';
+import { ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
 
 export const router = express.Router();
 
@@ -418,6 +419,8 @@ const gmOutfitChoiceShape = closed({
 export const SCHEMAS = Object.freeze({
     draft: closed({
         scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
+        // 'Play' on a campaign build: the setup starts from that build alone.
+        buildId: { check: value => typeof value === 'string' && ID_PATTERN.test(value), code: 'unknown_build' },
         genre: { check: GENRE_ID, code: 'unknown_genre' },
         secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
         intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
@@ -1594,12 +1597,12 @@ router.get('/genres', route(QUERIES.none, async (request, response) => {
 // Setup drafts: the choices before Begin and the world built for them.
 router.post('/drafts', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.draft(request.body);
-    const starts = ['scenarioId', 'genre', 'surprise'].filter(key => body[key] !== undefined);
+    const starts = ['scenarioId', 'genre', 'surprise', 'buildId'].filter(key => body[key] !== undefined);
     if (starts.length !== 1) {
-        throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre or a surprise, and only one of them.');
+        throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre, a surprise or a campaign build, and only one of them.');
     }
-    if ((body.scenarioId !== undefined || body.surprise !== undefined) && Object.keys(body).length > 1) {
-        throw new RequestError(400, 'bad_request', 'A scenario or surprise draft starts from that alone.');
+    if ((body.scenarioId !== undefined || body.surprise !== undefined || body.buildId !== undefined) && Object.keys(body).length > 1) {
+        throw new RequestError(400, 'bad_request', 'A scenario, surprise or build draft starts from that alone.');
     }
     await sendGeneration(request, response, { kind: 'world', body }, root => bk.createDraft(root, body));
 }));

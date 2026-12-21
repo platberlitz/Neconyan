@@ -18,10 +18,10 @@ import {
 } from '../modules/worldgen.js';
 import { TEXT_CAPS, checkWorld } from './checks.js';
 import { applyCast, applyCore, applyParts, skeletonOf, worldgenInput } from './run.js';
+import { authoredAllies, authoredFacts, checked, checkedRows, foeLine, tagLine } from './pinned.js';
 import { buildPuzzles } from './puzzles.js';
 import {
     assembleWorld,
-    stockAllies,
     stockBestiary,
     stockCast,
     stockContext,
@@ -29,56 +29,8 @@ import {
     stockFacts,
 } from './stock.js';
 
-export const AUTHORED_FACTS = 9;
+export { AUTHORED_FACTS } from './pinned.js';
 export const AUTHORED_ENCOUNTERS = 3;
-
-function checked(module, value, skeleton, errors, extra = {}) {
-    const verdict = module.validate(value ?? {}, { skeleton, ...extra });
-    if (!verdict.ok) {
-        errors.push(...verdict.errors.map(error => `${module.part}.${error}`));
-        return null;
-    }
-    return verdict.value;
-}
-
-/** Battle words as the numbered rows the worldgen line modules check. */
-function checkedRows(module, list, count, row, skeleton, errors) {
-    if (!Array.isArray(list) || list.length !== count) {
-        errors.push(`${module.part}:count`);
-        return null;
-    }
-    return checked(module, new Map(list.map((entry, index) => [index + 1, row(entry, index)])), skeleton, errors);
-}
-
-function foeLine(entry, index, errors) {
-    const foes = Array.isArray(entry?.foes) ? entry.foes : [];
-    if (foes.some(name => typeof name !== 'string' || name.includes(','))) errors.push(`encounters.${index}:foes`);
-    return { title: entry?.title, prompt: entry?.prompt, foes: foes.join(', ') };
-}
-
-function tagLine(tags) {
-    return Array.isArray(tags) ? tags.filter(tag => typeof tag === 'string').join(', ') : '';
-}
-
-function authoredFacts(ctx, cast, lines, errors) {
-    const stock = stockFacts(ctx, cast);
-    if (!Array.isArray(lines) || lines.length !== AUTHORED_FACTS) {
-        errors.push('facts:count');
-        return stock;
-    }
-    return stock.map((fact, index) => {
-        const text = cleanLine(lines[index], 200);
-        if (!text) errors.push(`facts.${index}:text`);
-        return { ...fact, text: text || fact.text };
-    });
-}
-
-function authoredAllies(ctx, ally, errors) {
-    const [stock] = stockAllies(ctx);
-    const about = cleanLine(ally?.about, 200);
-    if (!about) errors.push('ally:about');
-    return [{ ...stock, about: about || stock.about }];
-}
 
 function authoredEncounters(ctx, locations, list, errors) {
     const stock = stockEncounters(ctx, locations);

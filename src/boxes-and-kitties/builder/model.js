@@ -962,6 +962,8 @@ export function buildCard(build) {
         sealed: build.sealed,
         updatedAt: build.updatedAt,
         plays: build.plays.length,
+        // 'Play' needs the premise; the rest can be written at Begin.
+        playable: build.parts.premise.status !== 'empty',
         readOnly: false,
     };
 }

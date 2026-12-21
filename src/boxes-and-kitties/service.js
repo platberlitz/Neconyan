@@ -92,6 +92,7 @@ import {
     searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
+import { openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -129,7 +130,7 @@ import freeActionAdjudicateModule, { freeActionScene } from './modules/free-acti
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
-import { personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
+import { openingContext, personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -2254,6 +2255,8 @@ function powersJobKey(root, draftId) {
 }
 
 function draftWorldInput(draft) {
+    // A setup from a campaign build keeps the input its words were compiled over.
+    if (draft.build) return draft.build.input;
     const scenario = draft.scenario;
     return worldgenInput({
         genreId: scenario.genre,
@@ -2292,6 +2295,7 @@ async function executeWorldgen(job) {
         generate: narrator?.generate ?? null,
         namespace: `bk-world:${job.draftId}`,
         prose,
+        pinned: job.pinned ?? null,
         progress: progress => {
             job.progress = progress;
         },
@@ -2637,7 +2641,8 @@ async function handleJobFailure(job, error) {
     if (job.kind === 'worldgen') {
         // A crashed pipeline still leaves a playable world: the genre's stock
         // one. The player's own world says what failed instead.
-        const own = job.input?.genreId === OPEN_TABLE_ID;
+        // A campaign build never stands stock in for its own words either.
+        const own = job.input?.genreId === OPEN_TABLE_ID || Boolean(job.pinned);
         await settleWorld(job, job.input, own ? null : stockWorld(job.input), own ? [] : ['all'], crashNotice(error));
         return;
     }
@@ -4677,7 +4682,7 @@ function consumeBeginClaim(root, claim) {
     });
 }
 
-async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null } = {}) {
+async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -4847,6 +4852,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
         }
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
+            builtFrom: build ? { buildId: build.id, version: build.version } : null,
             persona: snapshot?.persona ?? null,
             cast: frozenCast.manifest,
             assets: [...(snapshot?.assets ?? []), ...(frozenCast.assets ?? [])],
@@ -4873,12 +4879,26 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             let state = created.state;
             if (workshop.copyOnBegin(root, created.id) > 0) state = loadCampaign(root, created.id).state;
-            ensureOpeningJob(root, created.id);
+            const kept = build?.opening ? keptOpening(root, created, world, build.opening, at) : null;
+            if (kept) state = kept;
+            else ensureOpeningJob(root, created.id);
             scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
     });
+}
+
+// A build's kept opening, word for word, in place of the template one, when
+// it shows every main character the opening must (the written opening's own
+// check). Otherwise null, and the opening is written as for any campaign.
+function keptOpening(root, created, world, text, at) {
+    const loaded = loadCampaign(root, created.id);
+    const cast = readCampaignCast(loaded.dir);
+    const { openingCast } = openingContext({ ...loaded, world, persona: readPersona(loaded.dir), cast, accountSettings: readSettings(root).values ?? {} }, { text });
+    if (openingLeavesOut(text, openingCast).length) return null;
+    const event = { type: 'opening.narrated', turn: loaded.state.turn, data: { narration: text, source: 'build' } };
+    return commitEvents(root, created.id, loaded.state, [event], { at, campaign: loaded.campaign });
 }
 
 const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
@@ -5037,6 +5057,7 @@ export async function rerollSurprise(accountRoot, id, body) {
 export async function createDraft(accountRoot, body) {
     const root = await ready(accountRoot);
     if (body.surprise !== undefined) return createSurpriseDraft(root, body);
+    if (body.buildId !== undefined) return createBuildDraft(root, body.buildId);
     let scenario;
     let prebuilt = false;
     if (body.scenarioId !== undefined) {
@@ -5062,6 +5083,34 @@ export async function createDraft(accountRoot, body) {
             worldJobId: null,
             stockUsed: [],
             ...(body.scenarioId !== undefined ? { disposable: true } : {}),
+            createdAt: at,
+            updatedAt: at,
+        });
+        return { status: 201, body: draftView(root, draft) };
+    });
+}
+
+// 'Play' on a campaign build (builder/begin.js): a setup holding its own copy
+// of the build's words. A complete build's world is ready at once.
+function createBuildDraft(root, buildId) {
+    const plan = playPlanFor(root, buildId);
+    return withLock(draftLockKey(root), () => {
+        makeRoomForDraft(root);
+        const at = now();
+        const id = newId();
+        if (plan.world) writeDraftWorld(root, id, plan.world);
+        const draft = writeDraft(root, {
+            id,
+            revision: 1,
+            scenarioId: null,
+            scenario: plan.scenario,
+            seed: plan.input.seed,
+            prebuilt: false,
+            worldReady: Boolean(plan.world),
+            worldInputHash: plan.world ? plan.input.hash : null,
+            worldJobId: null,
+            stockUsed: [],
+            build: plan.play,
             createdAt: at,
             updatedAt: at,
         });
@@ -5162,6 +5211,7 @@ export async function requestWorld(accountRoot, id, body) {
             root,
             draftId: id,
             input,
+            pinned: draft.build?.pinned ?? null,
             progress: { stage: 'queued', completed: 0, total: WORLDGEN_TOTAL },
         });
         if (live && live !== job) live.abandoned = true;
@@ -5409,6 +5459,7 @@ export async function beginDraft(accountRoot, id, body) {
         const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
         const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
             powersDraftId,
+            build: draft.build ?? null,
             assertSetup: () => assertBeginClaim(root, claim, powersDraftId, {
                 scenarioId: powersDraftId !== id ? draft.scenarioId : null,
                 powersRevision: body.powersRevision,
@@ -5416,6 +5467,7 @@ export async function beginDraft(accountRoot, id, body) {
         });
         await consumeBeginClaim(root, claim);
         const campaignId = result?.body?.campaignId;
+        if (draft.build) await recordPlay(root, draft.build, campaignId, { at: now() });
         if (campaignId && draft.worldNotice?.reason) sideNotices.set(streamKey(root, campaignId), { step: 'world', ...draft.worldNotice });
         return result;
     } finally {

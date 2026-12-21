@@ -2,8 +2,8 @@
 // duplicate, delete, versions, export and import. Every write goes through
 // store/builds.js, so it runs under the build's lock and carries the revision
 // it was made against. `root` is the feature root. Writing parts with a model
-// (runBuild), Begin (beginBuild), 'Keep this surprise' and 'Keep as a build'
-// arrive with their own milestones.
+// is in run.js and jobs.js, playing a build in begin.js; 'Keep this surprise'
+// and 'Keep as a build' arrive with their own milestones.
 
 import { readCard } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
