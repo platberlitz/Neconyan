@@ -142,6 +142,7 @@
 - **Companions** now try once with a shorter reply when your provider says the requested reply would exceed its context window.
 - Added **Boxes & Kitties**, a new tabletop adventure mode where you play through interactive stories led by **Beau**, **Bella**, **Mecha-Kris** or your own character card.
 - When a reply in **Conversation** spans several lines, each bubble slides into view with a short pause between lines.
+- In **Persona → More → Settings**, you can now reopen each chat with the persona you last sent a message as, without locking it to the chat.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -310,6 +311,7 @@
 - PR #1283 (2026-12-20) `fix(css): use --sb-font-display on Extensions and Notes canvas headings`
 - PR #1284 (2026-12-21) `fix(agents): retry companion requests with a smaller output limit`
 - PR #1286 (2026-12-21) `feat(conversation): stagger incoming reply bubbles`
+- PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
