@@ -26,7 +26,6 @@ body.neconyan .welcomePanel--compact .neconyan-home-actions > button { min-heigh
     .welcomePanel--compact .neconyan-home-intro .neconyan-whiskers .neconyan-cat-head { width: 28px; height: 26px; top: -2px; }
     .welcomePanel--compact .neconyan-home-intro .neconyan-whiskers .neconyan-cat-tail { width: 18px; height: 24px; }
     .welcomePanel--compact .neconyan-home-intro :is(.neconyan-whisker-left, .neconyan-whisker-right) { scale: 0.5; }
-    body.neconyan .welcomePanel--compact .neconyan-home-modes .neconyan-home-mode { min-height: 34px; padding-block: 4px; }
 }
 .welcomePanel--compact .neconyan-home-layout-bar { padding: 8px 14px; }
 .welcomePanel--compact .neconyan-assistant-picker-heading,
