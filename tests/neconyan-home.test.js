@@ -11,6 +11,13 @@ const artwork = JSON.parse(readFileSync(new URL('../public/img/neconyan/artwork-
 const artworkOutput = path => artwork.outputs.find(output => output.path === `public/${path}`);
 
 describe('Neconyan Home', () => {
+    test.each(['clean-minimal', 'slate-flat', 'hypr-glow'])('%s pairs the primary Home fill with its accent text colour', shell => {
+        const css = read(`css/shell-styles/${shell}.css`);
+        const rule = css.match(/\.neconyan-home-primary:is\(:hover, :focus-visible\) \{([^}]+)\}/)?.[1];
+        expect(rule).toContain('var(--neco-ginger)');
+        expect(rule).toContain('color: var(--neco-on-accent)');
+    });
+
     test('adds one decorative whisker trace without replacing the action label', () => {
         const action = {
             html: '<span>Continue your chat</span>',
