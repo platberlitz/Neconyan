@@ -1,9 +1,10 @@
 // The Brief tab (plan 1.3): what to play, who runs the table, what comes
-// along and which model will write. The Game Master, cast and persona pickers
-// are the ones Setup uses, loaded when first needed.
+// along and which model will write, then 'Ask me questions first'. The Game
+// Master, cast and persona pickers are the ones Setup uses, loaded when first
+// needed.
 
 import { h, icon, sectionTitle } from '../ui.js';
-import { textField } from './fields.js';
+import { checkField, textField } from './fields.js';
 import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
 import { BRIEF_MAX } from './state.js';
 
@@ -173,6 +174,7 @@ export function renderBrief(ctx) {
         tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link) });
         body.append(tuning.element);
     }, { bkBldFine: '' });
+    const askFirst = checkField({ name: 'askFirst', label: 'Ask me questions first', checked: ctx.askFirst !== false, onChange: on => ctx.jobs?.setAskFirst(on) });
 
     const element = h('div', { class: 'bk-bld-brief' }, [
         h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
@@ -188,8 +190,11 @@ export function renderBrief(ctx) {
             persona,
         ]),
         writer,
+        h('div', { class: 'bk-bld-section' }, [askFirst.element]),
         h('div', { class: 'bk-bld-section' }, [fine]),
     ]);
     drawWriter();
     return { element };
 }
+
+export const renderTab = (_id, ctx) => renderBrief(ctx);

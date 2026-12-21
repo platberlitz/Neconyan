@@ -1,5 +1,6 @@
-// Part cards after the Brief (plan 1.6): chip, summary, and fields once opened,
-// in a second column when wide (container query), inside the card on a phone.
+// Part cards after the Brief (plan 1.6): chip, summary, and fields once
+// opened, in a second column when wide (container query), inside the card on
+// a phone; 'Write this part' and a failed part's reason sit on the card itself.
 
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
@@ -315,18 +316,6 @@ const TABS = {
     ],
 };
 
-// Questions arrive with model writing; until then a build only shows what an imported file holds.
-function questionsTab(state) {
-    const rounds = state.interview()?.rounds ?? [];
-    const items = rounds.flatMap(round => round.questions ?? []);
-    return {
-        element: h('div', { class: 'bk-bld-questions' }, items.length ? items.map(item => h('div', { class: 'bk-bld-question' }, [
-            h('p', { class: 'bk-bld-q', 'data-i18n-ignore': 'true', text: item.plain }),
-            h('p', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: item.skipped ? 'Skipped' : item.answer || 'Not answered yet.' }),
-        ])) : [h('p', { class: 'bk-quiet bk-bld-empty', text: 'No questions yet.' })]),
-    };
-}
-
 // ---------------------------------------------------------------- the tab
 
 export function chipOf(state, card, values) {
@@ -337,30 +326,53 @@ export function chipOf(state, card, values) {
     return ['stale', 'edited', 'drafted'].find(chip => chips.includes(chip)) ?? 'empty';
 }
 
+// Changed by a job's draft; the player's own typing leaves it as it is.
+const writtenKey = (state, parts) => JSON.stringify(parts.map(part => state.build.parts?.[part]).map(record => record?.by?.kind === 'player' || record?.at));
+
 export function renderTab(id, ctx) {
     const { state } = ctx;
-    if (id === 'questions') return questionsTab(state);
     const sealed = state.build.sealed === true;
     const specs = (TABS[id] ?? (() => []))(ctx);
     const detail = h('div', { class: 'bk-bld-detail' });
     const split = h('div', { class: 'bk-bld-split', dataset: { bkBldTab: id } }, [h('div', { class: 'bk-bld-cards' }), detail]);
-    let openId = '';
-    let editor = null;
+    let openId = '', editor = null, editorKey = '';
     const link = settingsLink(ctx);
+    const run = (action, extra) => void ctx.jobs?.run(action, extra);
+    const tool = (label, iconName, className, onclick, extra) => button(label, { iconName, className, onclick, ...extra });
     const cards = specs.map(spec => {
         const item = { spec, chip: h('span', { class: 'bk-badge bk-bld-chip' }), summary: h('p', { class: 'bk-bld-summary', 'data-i18n-ignore': 'true' }), byText: h('span', { 'data-i18n-ignore': 'true' }) };
         item.by = h('p', { class: 'bk-quiet bk-bld-by', hidden: true }, [item.byText, changeButton(ctx, link)]);
         item.open = sealed ? null : button('Open', { className: 'bk-bld-open', 'aria-expanded': 'false', 'aria-controls': `bk-bld-edit-${spec.id}`, dataset: { bkBldOpen: spec.id }, onclick: () => void toggle(spec.id) });
+        if (!sealed && spec.parts.length) {
+            const write = () => run('write', { parts: spec.parts });
+            item.write = tool('Write this part', 'fa-feather', 'bk-bld-write', write);
+            item.state = h('p', { hidden: true });
+            item.retry = tool('Try again', 'fa-rotate-right', 'bk-bld-retry', write, { hidden: true });
+        }
         item.node = h('article', { class: 'bk-bld-card', dataset: { bkBldCard: spec.id } }, [
             h('div', { class: 'bk-bld-card-head' }, [h('h3', { class: 'bk-bld-card-title', text: spec.label }), item.chip]),
             item.summary,
             item.by,
-            item.open,
+            item.state ? h('div', { class: 'bk-bld-card-status' }, [item.state, item.retry]) : null,
+            h('div', { class: 'bk-bld-card-tools' }, [item.open, item.write]),
         ]);
         return item;
     });
     split.firstChild.append(...cards.map(item => item.node));
     const wide = () => typeof getComputedStyle === 'function' && split.isConnected && getComputedStyle(detail).display !== 'none';
+
+    function drawTools(item, chip) {
+        const { jobs } = ctx;
+        const locked = chip === 'locked';
+        const running = item.spec.parts.some(part => jobs?.partState(part) === 'running');
+        const failure = item.spec.parts.map(part => jobs?.failure(part)).find(Boolean);
+        item.write.hidden = locked || chip !== 'empty';
+        for (const node of [item.write, item.retry]) node.disabled = Boolean(jobs?.busy);
+        item.state.hidden = !running && !failure;
+        item.state.textContent = running ? 'Being written now...' : failure ? jobs.failText(failure) : '';
+        item.state.className = `bk-bld-note bk-bld-card-state ${running || !failure ? 'bk-quiet' : 'bk-error'}`;
+        item.retry.hidden = running || !failure;
+    }
 
     function draw() {
         const values = Object.fromEntries(Object.keys(state.build.parts ?? {}).map(part => [part, state.value(part)]));
@@ -376,7 +388,11 @@ export function renderTab(id, ctx) {
             item.by.hidden = !record || sealed;
             if (record) item.byText.textContent = `Written by ${[record.by.label || 'a model', record.at && new Date(record.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })].filter(Boolean).join(', ')}`;
             item.summary.textContent = sealed ? 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
+            if (item.write) drawTools(item, chip);
         }
+        // A job's draft reaches an open editor once the player is not typing in it.
+        const open = cards.find(card => card.spec.id === openId);
+        if (open && editor && editorKey !== writtenKey(state, open.spec.parts) && !editor.contains(globalThis.document?.activeElement)) void toggle(openId, false, true);
     }
 
     function label(item, on) {
@@ -399,8 +415,8 @@ export function renderTab(id, ctx) {
         label(item, true);
     }
 
-    async function toggle(cardId, focus = true) {
-        const closing = openId === cardId && !wide();
+    async function toggle(cardId, focus = true, again = false) {
+        const closing = !again && openId === cardId && !wide();
         for (const item of cards) label(item, false);
         editor?.remove();
         editor = null;
@@ -409,6 +425,7 @@ export function renderTab(id, ctx) {
         const item = cards.find(card => card.spec.id === cardId);
         await item.spec.prepare?.();
         openId = cardId;
+        editorKey = writtenKey(state, item.spec.parts);
         editor = h('div', { class: 'bk-bld-editor', id: `bk-bld-edit-${cardId}`, role: 'group', 'aria-label': item.spec.label }, item.spec.body());
         place();
         draw();
@@ -421,6 +438,7 @@ export function renderTab(id, ctx) {
     }) : null;
     observer?.observe(split);
     const unsubscribe = state.subscribe(draw);
+    const unwatch = ctx.jobs?.watch(draw);
     draw();
     for (const item of cards) void item.spec.prepare?.().then(draw);
     return {
@@ -429,6 +447,7 @@ export function renderTab(id, ctx) {
         dispose() {
             observer?.disconnect();
             unsubscribe();
+            unwatch?.();
         },
     };
 }

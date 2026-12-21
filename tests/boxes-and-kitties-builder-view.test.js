@@ -149,7 +149,9 @@ describe('Campaign Builder screen', () => {
         expect(tab.querySelector('.bk-bld-dot').hidden).toBe(false);
         expect(view.querySelector('[data-bk-bld-tab=\'world\'][role=\'tab\'] .bk-bld-dot').hidden).toBe(true);
         await openTab(view, 'questions');
-        expect(view.querySelectorAll('.bk-bld-question .bk-bld-q').map(node => node.textContent)).toEqual(['Who runs the smuggling?', 'How cold is it?', 'Any rivals?']);
+        // Waiting questions first; the answered one sits in the 'Answered' list below them.
+        expect(view.querySelectorAll('.bk-bld-round .bk-bld-q').map(node => node.textContent)).toEqual(['Who runs the smuggling?', 'Any rivals?']);
+        expect(view.querySelectorAll('.bk-bld-answered .bk-bld-q').map(node => node.textContent)).toEqual(['How cold is it?']);
         expect(view.querySelector('.bk-bld-q').getAttribute('data-i18n-ignore')).toBe('true');
     });
 
@@ -503,4 +505,102 @@ describe('Campaign builds in Mine', () => {
         expect(api.calls.find(call => call[1] === '/builds/import')[2].schema).toBe('bk.build-file/1');
         expect(root.querySelector('.bk-scn-status').textContent).toBe('Imported Road was imported. Parts the game does not use were left out. Lorebooks you do not have: Saltmarsh.');
     });
+});
+
+// Writing from the part cards and the bar (plan 1.6, 3.7, 4.3).
+describe('Campaign Builder jobs on the cards', () => {
+    function jobServer(start, routes = {}) {
+        const server = { build: start, calls: [], acts: [] };
+        server.api = {
+            castSelection: async () => ({ items: [] }),
+            characters: async () => [],
+            call: async (method, path, body, _stop, extra) => {
+                server.calls.push({ method, path: path.replace(`/builds/${ID}`, ''), body, extra });
+                const key = `${method} ${path.replace(`/builds/${ID}`, '')}`;
+                const answer = routes[key] ?? routes[`${method} *`];
+                if (typeof answer === 'function') return answer(body, server);
+                if (answer !== undefined) return answer;
+                if (key === 'GET /job') return { job: null, generations: [] };
+                if (key === 'POST /estimate') return { plan: { requests: 15, thinking: 0 } };
+                throw Object.assign(new Error('not found'), { status: 404 });
+            },
+        };
+        server.builderApi = { ...fakeBuilderApi({ build: start }), read: async () => ({ build: server.build }) };
+        return server;
+    }
+
+    async function openJobs(server) {
+        installPage();
+        const view = await builder.openBuilder({
+            api: server.api, builderApi: server.builderApi, target: { id: ID }, storage: memoryStorage(), loadStyles: () => null,
+            gms: { house: [], custom: [] }, genres: [], rules: {}, lorebooks: { books: [] }, settings: () => null, onClose() {},
+        });
+        dom.mount(view);
+        await settle();
+        return view;
+    }
+
+    const done = (action, result, status = 'completed') => ({ job: null, generations: [{ operationId: 'op1', status, retryable: status !== 'completed', run: { action }, result }] });
+    const close = view => view.bkBuilder.close();
+
+    test('an empty part offers \'Write this part\' and runs a write for that part only', async () => {
+        const server = jobServer(build(), { 'POST /run': { job: { jobId: 'j1', action: 'write', progress: null }, generation: { operationId: 'op1', run: { action: 'write' } } } });
+        let finished = false;
+        server.api.call = (call => async (method, path, body, stop, extra) => (path.endsWith('/job') && finished ? done('write', { written: ['facts'], failed: [] }) : call(method, path, body, stop, extra)))(server.api.call);
+        const view = await openJobs(server);
+        expect(view.querySelector('.bk-bld-primary').textContent).toBe('Ask me questions');
+        await openTab(view, 'world');
+        const card = view.querySelector('[data-bk-bld-card=\'facts\']');
+        expect(card.querySelector('.bk-bld-write').hidden).toBe(false);
+        card.querySelector('.bk-bld-write').click();
+        await waitFor(() => server.calls.some(call => call.path === '/run'));
+        expect(server.calls.find(call => call.path === '/run').body).toEqual({ revision: 2, action: 'write', parts: ['facts'] });
+        finished = true;
+        server.build = build({ revision: 3, parts: { ...build().parts, facts: part(['The ice talks at night.'], 'drafted') } });
+        await waitFor(() => view.querySelector('.bk-bld-bar-note').textContent === 'Wrote 1 part.', 4000);
+        expect(card.querySelector('.bk-bld-chip').textContent).toBe('Drafted');
+        expect(card.querySelector('.bk-bld-summary').textContent).toBe('The ice talks at night.');
+        close(view);
+    }, 20000);
+
+    test('a failed part keeps its words, names the reason and offers \'Try again\'', async () => {
+        const failed = done('write', { written: [], failed: [{ part: 'facts', reason: 'timeout' }], waiting: ['puzzles'] }, 'failed');
+        const view = await openJobs(jobServer(build(), { 'GET /job': failed }));
+        await openTab(view, 'world');
+        const card = view.querySelector('[data-bk-bld-card=\'facts\']');
+        await waitFor(() => !card.querySelector('.bk-bld-card-state').hidden);
+        expect(card.querySelector('.bk-bld-card-state').textContent).toBe('Not written: the model took too long.');
+        expect(card.querySelector('.bk-bld-card-state').classList.contains('bk-error')).toBe(true);
+        expect(card.querySelector('.bk-bld-retry').hidden).toBe(false);
+        expect(card.querySelector('.bk-bld-chip').textContent).toBe('Empty');
+        await openTab(view, 'story');
+        expect(view.querySelector('[data-bk-bld-card=\'puzzles\'] .bk-bld-card-state').textContent).toBe('Not written: a part it builds on was not written.');
+        close(view);
+    });
+
+    test('a job found on open is followed with Stop, and a stopped one offers \'Carry on\'', async () => {
+        let stage = 'running';
+        const live = { jobId: 'j1', status: 'running', action: 'write', parts: ['facts', 'cast'], progress: { total: 2, done: 1, running: ['cast'], parts: { facts: 'done', cast: 'running' }, thinking: false } };
+        const server = jobServer(build(), {
+            'GET /job': () => (stage === 'running'
+                ? { job: live, generations: [{ operationId: 'op1', jobId: 'j1', status: 'running', run: { action: 'write' } }] }
+                : { job: null, generations: [{ operationId: 'op1', jobId: 'j1', status: 'cancelled', reason: 'stopped', retryable: true, run: { action: 'write' } }] }),
+            'POST /generations/op1/stop': () => { stage = 'stopped'; return { generation: { operationId: 'op1', status: 'cancelled' } }; },
+            'POST /generations/op1/retry': { job: { ...live, progress: null }, generation: { operationId: 'op1', status: 'running', attempt: 2, run: { action: 'write' } } },
+        });
+        const view = await openJobs(server);
+        await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Stop');
+        await waitFor(() => view.querySelector('.bk-bld-progress').textContent === 'Writing the cast: 1 of 2 parts done');
+        await openTab(view, 'cast');
+        expect(view.querySelector('[data-bk-bld-card=\'people\'] .bk-bld-card-state').textContent).toBe('Being written now...');
+        view.querySelector('.bk-bld-primary').click();
+        await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Carry on', 4000);
+        expect(view.querySelector('.bk-bld-bar-note').textContent).toBe('Stopped. Everything already written stays.');
+        stage = 'running';
+        view.querySelector('.bk-bld-primary').click();
+        await waitFor(() => server.calls.some(call => call.path === '/generations/op1/retry'));
+        await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Stop');
+        close(view);
+    }, 20000);
+
 });

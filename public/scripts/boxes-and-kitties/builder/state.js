@@ -1,6 +1,7 @@
 // A build on the builder screen and its autosave (plan 1.8, 3.7): device copy
 // in 150 ms, account 500 ms after the last key or 5 s after the first, changed
-// parts only. A refused save keeps the device copy.
+// parts only. A refused save keeps the device copy. While a job writes, a save
+// refused as stale reads the build again once and goes again (state.recover).
 
 export const DEVICE_COPY_MS = 150;
 export const SAVE_DELAY_MS = 500;
@@ -89,8 +90,12 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
     let conflict = false;
     let status = server.id ? 'saved' : 'idle';
     let message = '';
+    let again = false;
     const listeners = new Set();
     const view = () => merge(sending, pending);
+    const newer = answer => (answer?.build?.revision >= server.revision ? answer.build : server);
+    // Answers ride over the newest rounds (questions.js sets rebase), so a round a job added survives.
+    const answers = change => (change?.interview && state.rebase ? { ...change, interview: state.rebase(server.interview, change.interview) } : change);
     const own = (change, key) => Boolean(change) && Object.hasOwn(change, key);
     const notify = () => [...listeners].forEach(listener => listener(state));
     const store = (fn) => {
@@ -128,7 +133,10 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
         const retryId = hasAny(pending) ? null : sent.saveId;
         pending = merge(sent, pending);
         if (retryId) pending.saveId = retryId;
-        if (error?.code === 'build_changed') {
+        if (error?.code === 'build_changed' && state.recover && !again) {
+            again = true;
+            void state.recover().then(state.adopt, () => {}).finally(() => schedule(0));
+        } else if (error?.code === 'build_changed') {
             conflict = true;
             status = 'conflict';
             message = BUILD_CHANGED;
@@ -161,14 +169,15 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
             try {
                 if (server.id) {
                     const { saveId, ...body } = sent;
-                    server = (await api.save(server.id, { revision: server.revision, saveId, ...wire(body) }))?.build ?? server;
+                    server = newer(await api.save(server.id, { revision: server.revision, saveId, ...wire(answers(body)) }));
                 } else {
-                    server = (await api.create(createBody(sent)))?.build ?? server;
+                    server = newer(await api.create(createBody(sent)));
                     store(() => storage?.removeItem(copyKey(null)));
                     // A new build takes its parts and answers in the save that follows.
                     pending = merge({ ...(sent.parts && { parts: sent.parts }), ...(sent.interview && { interview: sent.interview }) }, pending);
                 }
                 sending = null;
+                again = false;
                 if (hasAny(pending)) {
                     writeCopy();
                     schedule(0);
@@ -218,7 +227,7 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
         title: () => (own(view(), 'title') ? view().title : server.title || ''),
         brief: () => view().brief ?? server.brief,
         setup: () => view().setup ?? server.setup,
-        interview: () => view().interview ?? server.interview,
+        interview: () => answers(view()).interview ?? server.interview,
         chip(part) {
             const record = server.parts?.[part];
             const current = view();
@@ -244,7 +253,12 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
             void saveId;
             if (conflict || readOnly || !hasAny(all)) return false;
             if (!server.id) return api.keepalive('POST', '/builds', createBody(all));
-            return api.keepalive('PUT', `/builds/${server.id}`, { revision: server.revision, saveId: newSaveId(), ...wire(all) });
+            return api.keepalive('PUT', `/builds/${server.id}`, { revision: server.revision, saveId: newSaveId(), ...wire(answers(all)) });
+        },
+        /** A newer copy from the account (a job's checkpoint, a suggestion used); typing still waiting stays on top. */
+        adopt(fresh) {
+            server = newer({ build: fresh });
+            notify();
         },
         restore: copy => copy?.pending && edit(copy.pending),
         discardCopy: () => store(() => storage?.removeItem(copyKey(server.id))),

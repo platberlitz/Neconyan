@@ -31,6 +31,9 @@ export function modelLabel(choice, settings) {
 /** The model that would write this build. */
 export const writerLabel = settings => modelLabel(settings?.values?.builder?.primary, settings);
 
+/** False only when the settings say nothing can write ('Connect a model first'). */
+export const connected = settings => !settings || !/^Offline preview|\(none connected yet\)$/.test(writerLabel(settings));
+
 /** 'Several models': each job with a model of its own, named. Shown in Simple Mode too, so the line stays true. */
 export function jobLines(settings) {
     const builder = settings?.values?.builder;

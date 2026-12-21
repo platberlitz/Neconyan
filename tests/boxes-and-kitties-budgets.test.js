@@ -245,6 +245,9 @@ describe('Boxes & Kitties budgets', () => {
         const index = fs.readFileSync(path.join(builderRoot, 'index.js'), 'utf8');
         expect(index).toMatch(/import\('\.\/brief\.js'\)/);
         expect(index).toMatch(/import\('\.\/parts\.js'\)/);
+        // The bar's model work and the Questions tab load the same way.
+        expect(index).toMatch(/import\('\.\/job\.js'\)/);
+        expect(index).toMatch(/import\('\.\/questions\.js'\)/);
         expect(index).toMatch(/'css\/neconyan-boxes-and-kitties-builder\.css\?v=[^']+'/);
     });
 

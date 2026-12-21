@@ -363,3 +363,63 @@ describe('Campaign Builder chips, locks and sealed builds', () => {
         expect(model.sendOnExit()).toBe(false);
     });
 });
+
+// While a job writes the build (plan 3.7), the screen reads the build after every step and its next
+// save carries that revision; a save that still lands stale reads once more and goes again.
+describe('Campaign Builder saves while a job writes', () => {
+    test('adopting a newer build keeps typing that is still waiting, and an older answer never replaces it', async () => {
+        const { time, api, model } = harness({ api: { save: (_id, body) => ({ build: { ...build(), revision: body.revision + 1 } }) } });
+        model.editBrief({ text: 'Typed meanwhile' });
+        model.adopt(build({ revision: 7, parts: { ...build().parts, core: part({ digest: 'The tide hides a road.', places: [], acts: [] }, 'drafted') } }));
+        expect(model.build.revision).toBe(7);
+        expect(model.brief().text).toBe('Typed meanwhile');
+        expect(model.chip('core')).toBe('drafted');
+        model.adopt(build({ revision: 5 }));
+        expect(model.build.revision).toBe(7);
+        await time.advance(500);
+        expect(api.calls[0].body.revision).toBe(7);
+        expect(model.build.revision).toBe(8);
+    });
+
+    test('a stale save while a job writes reads the build again once and goes again', async () => {
+        const conflict = Object.assign(new Error(state.BUILD_CHANGED), { status: 409, code: 'build_changed' });
+        let refused = 0;
+        let newest = 9;
+        const save = (_id, body) => {
+            if (body.revision >= newest) return Promise.resolve({ build: { ...build(), revision: body.revision + 1 } });
+            refused += 1;
+            return Promise.reject(conflict);
+        };
+        const { time, api, model } = harness({ api: { save } });
+        model.recover = async () => build({ revision: 9 });
+        model.editBrief({ text: 'Mine' });
+        await time.advance(500);
+        await time.advance(0);
+        expect(refused).toBe(1);
+        expect(model.conflict).toBe(false);
+        expect(api.calls.map(call => call.body.revision)).toEqual([3, 9]);
+        expect(api.calls[1].body.brief.text).toBe('Mine');
+        expect(model.statusText()).toBe('Saved');
+        // Without a job writing, a stale save is a real conflict again.
+        model.recover = null;
+        newest = 99;
+        model.editBrief({ text: 'Mine again' });
+        await time.advance(500);
+        expect(refused).toBe(2);
+        expect(model.conflict).toBe(true);
+        expect(model.message).toBe('This build changed on another screen. Reload it and try again.');
+    });
+
+    test('answers are sent over the newest rounds, so a round a job added is kept', async () => {
+        const round = id => ({ id, step: 'questions', askedBy: null, greeting: '', voiceFailed: null, questions: [{ id: 'q-1', plain: 'Q?', voiced: null, suggestions: [], answer: '', skipped: false }] });
+        const { time, api, model } = harness({ build: build({ interview: { rounds: [round('round-1')], characterChecks: [] } }) });
+        model.rebase = (fresh, mine) => ({ ...fresh, rounds: fresh.rounds.map(item => ({ ...item, questions: item.questions.map(question => ({ ...question, answer: mine.rounds.find(own => own.id === item.id)?.questions[0].answer ?? question.answer })) })) });
+        const next = JSON.parse(JSON.stringify(model.interview()));
+        next.rounds[0].questions[0].answer = 'Yes';
+        model.editInterview(next);
+        model.adopt(build({ revision: 4, interview: { rounds: [round('round-1'), round('round-2')], characterChecks: [] } }));
+        expect(model.interview().rounds.map(item => item.id)).toEqual(['round-1', 'round-2']);
+        await time.advance(500);
+        expect(api.calls[0].body.interview.rounds.map(item => [item.id, item.questions[0].answer])).toEqual([['round-1', 'Yes'], ['round-2', '']]);
+    });
+});

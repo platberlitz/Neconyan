@@ -63,11 +63,15 @@
 #bk-root .bk-bld-chips > .bk-bld-pick { --neconyan-control-radius: 999px; min-height: 44px; max-width: 100%; margin: 0; padding: 0.375rem 0.875rem; border: 1px solid var(--neco-border); border-radius: 999px; background: var(--neco-raised); color: var(--neco-ink); font: inherit; font-size: 0.9375rem; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 #bk-root .bk-bld-chips > .bk-bld-pick:hover, #bk-root .bk-bld-skip[aria-pressed='true'] { border-color: var(--neco-ginger); background: color-mix(in oklch, var(--neco-ginger) 15%, var(--neco-raised)); color: var(--neco-ink); }
 #bk-root .bk-bld-skip { justify-self: start; }
+#bk-root .bk-bld-card-tools, #bk-root .bk-bld-card-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }
+#bk-root .bk-bld-card-tools:empty { display: none; }
+#bk-root .bk-bld-card-state { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+#bk-root .bk-bld-card-status:not(:has(> :not([hidden]))) { display: none; }
 #bk-root .bk-bld-bar { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 0.375rem; margin: 0 calc(-1 * var(--bk-bld-pad)) calc(-1 * var(--bk-bld-pad)); padding: 0.75rem var(--bk-bld-pad) calc(0.75rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--bk-rule); border-radius: 0 0 var(--bk-radius-page) var(--bk-radius-page); background: var(--bk-page); }
 #bk-root .bk-bld-bar-note { margin: 0; font-size: 0.875rem; }
 #bk-root .bk-bld-bar-note:empty { display: none; }
 #bk-root .bk-bld-bar-buttons { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0.5rem; }
-#bk-root .bk-bld-bar-buttons > .bk-button { width: 100%; min-width: 0; margin: 0; }
+#bk-root .bk-bld-bar-buttons > .bk-button { width: 100%; min-width: 0; margin: 0; white-space: normal; line-height: 1.25; }
 #bk-root .bk-bld-bar-buttons > [hidden] { display: none; }
 @container bk-bld (min-width: 56.25rem) {
   #bk-root .bk-bld-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 1rem; }

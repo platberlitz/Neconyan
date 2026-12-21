@@ -51,6 +51,12 @@ async function openCard(page, id, phone) {
     return page.locator(`${BUILDER} #bk-bld-edit-${id}`);
 }
 
+// In Simple Mode the primary button is the bar's only one: the bar's full width on a phone, 16rem wide on desktop.
+async function primaryAlone(page, phone) {
+    const [bar, alone] = await Promise.all([page.locator(`${BUILDER} .bk-bld-bar-buttons`).boundingBox(), page.locator(`${BUILDER} .bk-bld-primary`).boundingBox()]);
+    return phone ? Math.abs(alone.width - bar.width) <= 1 : alone.width > 0;
+}
+
 function buildCard(page, title) {
     const exact = new RegExp(`^${title.replace(/[()]/g, '\\$&')}$`);
     return page.locator(`${GALLERY} .bk-scn-card[data-bk-source='build']`).filter({ has: page.locator('.bk-scn-title', { hasText: exact }) });
@@ -192,13 +198,14 @@ for (const device of ['phone', 'desktop']) {
         const restored = (await (await second.request.get(`/api/boxes-and-kitties/builds/${id}`)).json()).build;
         expect(restored.parts.places.value[0].about).toBe('Stalls on the frozen bay, lit by whale oil.');
 
-        // Simple Mode drops 'Save a version' and the bar it leaves empty.
+        // Simple Mode drops 'Save a version'; the primary button stands alone at the bar's full width.
         await expect(second.locator(`${BUILDER} .bk-bld-version`)).toBeVisible();
         await second.evaluate(() => {
             document.documentElement.classList.add('neconyan-simple-mode');
             window.dispatchEvent(new CustomEvent('neconyan:simple-mode-changed', { detail: { enabled: true } }));
         });
-        await expect(second.locator(`${BUILDER} .bk-bld-bar`)).toBeHidden();
+        await expect(second.locator(`${BUILDER} .bk-bld-version`)).toBeHidden();
+        expect(await primaryAlone(second, phone)).toBe(true);
         await second.evaluate(() => {
             document.documentElement.classList.remove('neconyan-simple-mode');
             window.dispatchEvent(new CustomEvent('neconyan:simple-mode-changed', { detail: { enabled: false } }));
@@ -206,7 +213,7 @@ for (const device of ['phone', 'desktop']) {
 
         // 'Save a version' keeps a snapshot.
         await press(second, second.locator(`${BUILDER} .bk-bld-version`), phone);
-        await expect(second.locator(`${BUILDER} .bk-bld-bar-note`)).toHaveText(/^Saved a version: .+\.$/);
+        await expect(second.locator(`${BUILDER} .bk-bld-bar-note`).first()).toHaveText(/^Saved a version: .+\.$/);
         expect((await (await second.request.get(`/api/boxes-and-kitties/builds/${id}/versions`)).json()).versions).toHaveLength(1);
 
         // Duplicate, Export, Import and Delete from the card.

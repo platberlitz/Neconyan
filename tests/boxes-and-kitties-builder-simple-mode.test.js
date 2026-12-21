@@ -82,12 +82,13 @@ describe('Campaign Builder in Simple Mode', () => {
         expect(builder.isSimpleMode()).toBe(true);
     });
 
-    test('hides \'Save a version\' and drops the empty bar, and editing still saves', async () => {
+    test('hides \'Save a version\' so the primary button stands alone, and editing still saves', async () => {
         simple(true);
         const { view, saved } = await openBuilder();
         expect(view.dataset.bkSimple).toBe('true');
         expect(view.querySelector('.bk-bld-version').hidden).toBe(true);
-        expect(view.querySelector('.bk-bld-bar').hidden).toBe(true);
+        expect(view.querySelector('.bk-bld-bar').hidden).toBe(false);
+        expect(view.querySelectorAll('.bk-bld-bar-buttons > *').filter(node => !node.hidden).map(node => node.textContent)).toEqual(['Ask me questions']);
         expect(view.querySelectorAll('.bk-bld-tabs [role=tab]')).toHaveLength(8);
         const brief = view.querySelector('[data-bk-bld-field=\'brief\']');
         brief.value = 'Still mine to write';
@@ -98,14 +99,14 @@ describe('Campaign Builder in Simple Mode', () => {
 
     test('follows Simple Mode being switched off and on without a reload', async () => {
         const { view } = await openBuilder();
-        expect(view.querySelector('.bk-bld-version').hidden).toBe(false);
-        expect(view.querySelector('.bk-bld-bar').hidden).toBe(false);
+        const shown = () => view.querySelectorAll('.bk-bld-bar-buttons > *').filter(node => !node.hidden).map(node => node.textContent);
+        expect(shown()).toEqual(['Save a version', 'Ask me questions']);
         simple(true);
         fire('neconyan:simple-mode-changed');
-        expect(view.querySelector('.bk-bld-bar').hidden).toBe(true);
+        expect(shown()).toEqual(['Ask me questions']);
         simple(false);
         fire('neconyan:simple-mode-changed');
-        expect(view.querySelector('.bk-bld-bar').hidden).toBe(false);
+        expect(shown()).toEqual(['Save a version', 'Ask me questions']);
     });
 
     test('keeps the \'Written by\' line truthful with Simple Mode on', async () => {

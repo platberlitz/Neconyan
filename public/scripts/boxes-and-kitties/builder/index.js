@@ -1,14 +1,14 @@
 // The Campaign Builder screen (plan 1.2): a header with the save state, a
 // sideways tab row, the open tab and a bar at the bottom. It replaces the
 // wizard body in Setup, the way the scenario editor does, and loads each tab's
-// editors on first use. Hand editing only: no model is called from here yet.
+// editors on first use; job.js runs the model work from the bar.
 
 import { loadStylesheetAsync } from '../../dynamic-styles.js';
 import { button, h } from '../ui.js';
 import { createBuilderApi } from './api-builder.js';
 import { copyDiffers, createBuildState, readCopy } from './state.js';
 
-export const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css?v=20261221-bk-models';
+export const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css?v=20261221-bk-jobs';
 export const SIMPLE_MODE_CLASS = 'neconyan-simple-mode';
 export const SIMPLE_MODE_EVENT = 'neconyan:simple-mode-changed';
 export const NEW_TITLE = 'New campaign build';
@@ -69,13 +69,13 @@ function titleOf(state) {
 export async function openBuilder(options) {
     const { api, target = {}, loadStyles = loadBuilderStyles } = options;
     const builderApi = options.builderApi || createBuilderApi(api);
-    const styles = loadStyles();
+    const styles = Promise.all([import('./job.js').catch(() => null), loadStyles()]);
     let answer;
     if (target.id) answer = await builderApi.read(target.id);
     else if (target.scenarioId) answer = await builderApi.create({ scenarioId: target.scenarioId });
     else answer = { build: emptyBuild(), readOnly: false };
-    await styles;
-    return renderBuilder({ ...options, builderApi, answer });
+    const [jobs] = await styles;
+    return renderBuilder({ ...options, builderApi, answer, jobs });
 }
 
 export function renderBuilder(options) {
@@ -85,7 +85,7 @@ export function renderBuilder(options) {
     const readOnly = Boolean(answer?.readOnly);
     const build = readOnly ? { ...emptyBuild(), title: answer?.build?.title || '', id: answer?.build?.id ?? null } : answer.build;
     const state = createBuildState({ build, api: builderApi, storage, timers, readOnly });
-    const ctx = { ...options, state, builderApi, signal: life.signal, simple: isSimpleMode };
+    const ctx = { ...options, state, builderApi, signal: life.signal, simple: isSimpleMode, tabParts: TAB_PARTS, select, reopen };
 
     const title = h('h2', { class: 'bk-heading bk-bld-title', 'data-i18n-ignore': 'true' });
     const saveLine = h('p', { class: 'bk-quiet bk-bld-save', role: 'status', 'aria-live': 'polite' });
@@ -127,10 +127,9 @@ export function renderBuilder(options) {
     const tabRow = h('div', { class: 'bk-bld-tabs', role: 'tablist', 'aria-label': 'Campaign build parts' }, tabButtons);
     const panel = h('div', { class: 'bk-bld-panel', id: 'bk-bld-panel', role: 'tabpanel', tabindex: '-1' });
 
-    const barNote = h('p', { class: 'bk-quiet bk-bld-bar-note', role: 'status', 'aria-live': 'polite' });
-    const versionButton = button('Save a version', { iconName: 'fa-bookmark', className: 'bk-bld-version', dataset: { bkSimpleHide: 'true' }, onclick: () => void saveVersion() });
-    const barButtons = h('div', { class: 'bk-bld-bar-buttons' }, [versionButton]);
-    const bar = h('div', { class: 'bk-bld-bar' }, [barNote, barButtons]);
+    // job.js fills the bar: 'Save a version', the primary button and the progress line.
+    const barButtons = h('div', { class: 'bk-bld-bar-buttons' });
+    const bar = h('div', { class: 'bk-bld-bar' }, [barButtons]);
 
     const root = h('section', { class: 'bk-bld', 'aria-label': 'Campaign Builder', dataset: { bkBuildId: build.id || '', bkSealed: String(Boolean(build.sealed)) } }, [
         h('header', { class: 'bk-bld-head' }, [
@@ -172,9 +171,9 @@ export function renderBuilder(options) {
         cleanup();
         cleanup = () => {};
         try {
-            const mod = id === 'brief' ? await import('./brief.js') : await import('./parts.js');
+            const mod = id === 'brief' ? await import('./brief.js') : id === 'questions' ? await import('./questions.js') : await import('./parts.js');
             if (token !== renderToken || life.signal.aborted) return;
-            const view = id === 'brief' ? mod.renderBrief(ctx) : mod.renderTab(id, ctx);
+            const view = mod.renderTab(id, ctx);
             panel.replaceChildren(view.element);
             cleanup = view.dispose || (() => {});
         } catch (error) {
@@ -202,7 +201,7 @@ export function renderBuilder(options) {
     function drawBar() {
         const simple = isSimpleMode();
         root.dataset.bkSimple = String(simple);
-        versionButton.hidden = simple;
+        for (const node of barButtons.children) if (node.dataset.bkSimpleHide) node.hidden = simple;
         bar.hidden = [...barButtons.children].every(item => item.hidden);
     }
 
@@ -215,25 +214,6 @@ export function renderBuilder(options) {
         reload.hidden = !state.conflict;
         root.dataset.bkBuildId = state.id || '';
         drawDots();
-    }
-
-    async function saveVersion() {
-        versionButton.disabled = true;
-        barNote.textContent = '';
-        try {
-            await state.flush();
-            if (state.conflict) return;
-            if (!state.id) {
-                barNote.textContent = 'Write something first, then save a version.';
-                return;
-            }
-            const made = await builderApi.saveVersion(state.id);
-            barNote.textContent = `Saved a version: ${made?.version?.name || 'this build'}.`;
-        } catch (error) {
-            barNote.textContent = error?.message || 'The version could not be saved. Try again.';
-        } finally {
-            versionButton.disabled = false;
-        }
     }
 
     async function reopen() {
@@ -272,6 +252,7 @@ export function renderBuilder(options) {
 
     drawChrome();
     if (!readOnly) {
+        options.jobs?.attachJobs(ctx, { root, bar: barButtons });
         drawBar();
         void select('brief');
     }
