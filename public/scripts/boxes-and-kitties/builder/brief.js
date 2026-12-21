@@ -115,6 +115,12 @@ export function renderBrief(ctx) {
             },
         });
         gmHost.replaceChildren(picker.element);
+        // 'Pick a Game Master' on the Questions tab lands here.
+        if (ctx.focusGm) {
+            ctx.focusGm = false;
+            gmHost.scrollIntoView?.({ block: 'center' });
+            gmHost.querySelector('.bk-gm-card')?.focus({ preventScroll: true });
+        }
     }).catch(() => failed(gmHost));
 
     const cast = drawer('Invite characters from your library (optional)', 'cast', (body, badge) => {

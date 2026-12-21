@@ -1,9 +1,12 @@
-// The Questions tab (plan 1.5): character checks first, always plain; each round's questions with
-// suggested answers as chips, 'Skip', and answered questions in a list of their own. Answers are
-// optional and nothing here blocks writing.
+// The Questions tab (plan 1.5, 3.13): character checks first, always plain; each round headed by who
+// asked it, the greeting and the Game Master's wording with 'In plain words' beneath; chips, 'Skip',
+// and answered questions in a list of their own. Answers are optional and nothing here blocks writing.
 
 import { button, h, sectionTitle } from '../ui.js';
+import { reasonClause } from '../components/storyteller.js';
+import { spriteUrl } from '../shared/gm-face.js';
 
+export const NO_GM = 'Pick a Game Master and they will ask the questions.';
 export const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
 const byId = (list, id) => list?.find(item => item.id === id);
 const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
@@ -21,6 +24,9 @@ export function answersOver(fresh, mine) {
         characterChecks: fresh.characterChecks.map(check => ({ ...check, decision: byId(mine.characterChecks, check.id)?.decision ?? check.decision })),
     };
 }
+
+/** 'Beau could not ask these: the model took too long. They are in plain words.' */
+export const voiceNote = round => `${round.askedBy?.displayName || 'The Game Master'} could not ask these: ${reasonClause(round.voiceFailed)}. They are in plain words.`;
 
 export function renderTab(_id, ctx) {
     const { state } = ctx;
@@ -53,10 +59,25 @@ export function renderTab(_id, ctx) {
             set({ answer: text });
         } }));
         return h('div', { class: 'bk-bld-question', dataset: { bkQuestion: key } }, [
-            ignored('p', question.plain, { class: 'bk-bld-q', id }),
+            ignored('p', question.voiced || question.plain, { class: 'bk-bld-q', id }),
+            question.voiced ? h('details', { class: 'bk-bld-plain' }, [h('summary', { text: 'In plain words' }), ignored('p', question.plain)]) : null,
             chips.length ? h('div', { class: 'bk-bld-chips', role: 'group', 'aria-label': 'Suggested answers' }, chips) : null,
             answer,
             skip,
+        ]);
+    }
+
+    function roundHead(round) {
+        const gm = [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])].find(item => item.id === round.askedBy?.gmId);
+        const src = gm && spriteUrl(gm.portrait || gm.sprites?.neutral);
+        return h('div', { class: 'bk-bld-asker' }, [
+            src ? h('img', { class: 'bk-bld-asker-portrait', src, alt: '', decoding: 'async' }) : null,
+            h('div', { class: 'bk-bld-asker-text' }, [
+                h('p', { class: 'bk-bld-item-title' }, round.askedBy ? ['Asked by ', ignored('span', round.askedBy.displayName)] : ['In plain words']),
+                round.step === 'questions' ? null : note('Raised while the campaign was being written.'),
+                round.greeting ? ignored('p', round.greeting, { class: 'bk-bld-greeting' }) : null,
+                round.voiceFailed ? note(voiceNote(round)) : null,
+            ]),
         ]);
     }
 
@@ -79,7 +100,7 @@ export function renderTab(_id, ctx) {
     function draw() {
         const { rounds = [], characterChecks = [] } = state.interview() ?? {};
         const [failure, busy] = [ctx.jobs?.failure('questions'), Boolean(ctx.jobs?.busy)];
-        const next = JSON.stringify([rounds.map(round => [round.id, round.questions.length]), characterChecks.map(check => check.id), failure, busy]);
+        const next = JSON.stringify([rounds.map(round => [round.id, round.greeting, round.voiceFailed, round.questions.map(question => question.voiced)]), characterChecks.map(check => check.id), state.setup()?.gm, failure, busy]);
         if (next === shape) return;
         shape = next;
         const focused = globalThis.document?.activeElement?.closest?.('[data-bk-question]')?.dataset.bkQuestion;
@@ -90,9 +111,13 @@ export function renderTab(_id, ctx) {
                 if (shownOpen.has(key) || !(question.skipped || String(question.answer ?? '').trim())) return shownOpen.add(key);
                 done.push(questionCard(round, question));
             });
-            return waiting.length ? h('section', { class: 'bk-bld-round', dataset: { bkRound: round.id } }, [round.step === 'questions' ? null : note('Raised while the campaign was being written.'), ...waiting.map(question => questionCard(round, question))]) : null;
+            return waiting.length ? h('section', { class: 'bk-bld-round', dataset: { bkRound: round.id } }, [roundHead(round), ...waiting.map(question => questionCard(round, question))]) : null;
         });
         element.replaceChildren(...[
+            state.setup()?.gm ? null : h('div', { class: 'bk-bld-section bk-bld-nogm' }, [note(NO_GM), button('Pick a Game Master', { iconName: 'fa-hat-wizard', className: 'bk-bld-pick-gm', onclick: () => {
+                ctx.focusGm = true;
+                void ctx.select('brief');
+            } })]),
             characterChecks.length ? h('section', { class: 'bk-bld-section' }, [sectionTitle('Character checks'), note('Always in plain words. Your library card is never changed.'), ...characterChecks.map(checkCard)]) : null,
             ...open,
             done.length ? h('details', { class: 'bk-setup-extra bk-bld-answered' }, [h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Answered' }), h('span', { class: 'bk-setup-cast-badge', text: String(done.length) })]), h('div', { class: 'bk-setup-extra-body' }, done)]) : null,

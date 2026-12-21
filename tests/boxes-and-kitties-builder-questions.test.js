@@ -2,9 +2,11 @@
 import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import { MiniEvent, installMiniDom, settle, waitFor } from './boxes-and-kitties-mini-dom.js';
 
-// The builder's questions on the builder screen (plan 1.5, 4.6): chips fill the answer and Skip skips;
-// character checks stay plain and default to 'Keep as written'; answers survive a round a job adds;
-// the request count line counts thinking steps; 'Ask me questions' runs a job and shows its round.
+// The Game Master's questions on the builder screen (plan 1.5, 3.13, 4.6): a round says who asked,
+// carries the greeting and the voiced wording with 'In plain words' beneath; a failed voice shows the
+// plain questions with the reason; no Game Master offers the picker; chips and character checks stay
+// plain; model text carries data-i18n-ignore; answers survive a round a job adds; the request count
+// line counts thinking steps and the voice call; 'Ask me questions' runs a job and shows its round.
 
 const RealEventTarget = globalThis.EventTarget;
 const ID = 'abcdefghijklmnopqrst';
@@ -131,7 +133,53 @@ async function openQuestions(view) {
     await settle();
 }
 
-describe('The builder\'s questions', () => {
+describe('The Game Master\'s questions', () => {
+    test('a round shows who asked, the greeting, the voiced line and \'In plain words\'', async () => {
+        const view = await open(fakeServer(build({ interview: { rounds: [round()], characterChecks: [] } })));
+        await openQuestions(view);
+        const head = view.querySelector('.bk-bld-round .bk-bld-asker');
+        expect(head.querySelector('.bk-bld-item-title').textContent).toBe('Asked by Beau');
+        expect(head.querySelector('.bk-bld-asker-portrait').getAttribute('src')).toBe('/img/boxes-and-kitties/gms/beau/portrait.webp');
+        expect(head.querySelector('.bk-bld-greeting').textContent).toBe('Pull up a crate, friend (=^･ω･^=)');
+        const first = view.querySelector('[data-bk-question=\'round-1/q-1\']');
+        expect(first.querySelector('.bk-bld-q').textContent).toBe('So, how grim are we going tonight?');
+        expect(first.querySelector('.bk-bld-plain summary').textContent).toBe('In plain words');
+        expect(first.querySelector('.bk-bld-plain p').textContent).toBe('How dark should it get?');
+        // The answer box is labelled by the question a screen reader hears.
+        expect(first.querySelector('textarea').getAttribute('aria-labelledby')).toBe(first.querySelector('.bk-bld-q').id);
+        // A question the Game Master did not word is shown plain, with no disclosure.
+        const second = view.querySelector('[data-bk-question=\'round-1/q-2\']');
+        expect(second.querySelector('.bk-bld-q').textContent).toBe('Who do you play?');
+        expect(second.querySelector('.bk-bld-plain')).toBeNull();
+        // Everything a model wrote is left alone by translation.
+        for (const node of [head.querySelector('.bk-bld-greeting'), first.querySelector('.bk-bld-q'), first.querySelector('.bk-bld-plain p'), ...first.querySelectorAll('.bk-bld-pick')]) {
+            expect(node.getAttribute('data-i18n-ignore')).toBe('true');
+        }
+        expect(view.querySelector('.bk-bld-nogm')).toBeNull();
+    });
+
+    test('a failed voice shows the plain questions with the real reason', async () => {
+        const failed = round({ greeting: '', voiceFailed: 'timeout', questions: round().questions.map(item => ({ ...item, voiced: null })) });
+        const view = await open(fakeServer(build({ interview: { rounds: [failed], characterChecks: [] } })));
+        await openQuestions(view);
+        expect(view.querySelectorAll('.bk-bld-round .bk-bld-q').map(node => node.textContent)).toEqual(['How dark should it get?', 'Who do you play?']);
+        expect(view.querySelector('.bk-bld-asker').textContent).toContain('Beau could not ask these: the model took too long. They are in plain words.');
+        expect(view.querySelector('.bk-bld-plain')).toBeNull();
+        expect(questions.voiceNote({ voiceFailed: 'checks_failed', askedBy: { displayName: 'Bella' } })).toBe('Bella could not ask these: the reply did not follow the table rules. They are in plain words.');
+    });
+
+    test('with no Game Master the questions are plain and the picker is offered', async () => {
+        const plain = round({ askedBy: null, greeting: '', questions: round().questions.map(item => ({ ...item, voiced: null })) });
+        const view = await open(fakeServer(build({ setup: { ...build().setup, gm: null }, interview: { rounds: [plain], characterChecks: [] } })));
+        await openQuestions(view);
+        expect(view.querySelector('.bk-bld-nogm').textContent).toContain('Pick a Game Master and they will ask the questions.');
+        expect(view.querySelector('.bk-bld-asker .bk-bld-item-title').textContent).toBe('In plain words');
+        expect(view.querySelector('.bk-bld-asker-portrait')).toBeNull();
+        view.querySelector('.bk-bld-pick-gm').click();
+        await waitFor(() => view.querySelector('.bk-bld-panel[data-bk-bld-tab=\'brief\'] .bk-bld-gm'));
+        expect(view.querySelector('[data-bk-bld-tab=\'brief\'][role=\'tab\']').getAttribute('aria-selected')).toBe('true');
+    });
+
     test('a chip fills the answer box, Skip toggles, and answers save in plain words', async () => {
         const server = fakeServer(build({ interview: { rounds: [round()], characterChecks: [] } }));
         const view = await open(server);
@@ -186,7 +234,7 @@ describe('The builder\'s questions', () => {
 });
 
 describe('Asking for questions', () => {
-    test('the request count line counts the requests and the thinking steps', async () => {
+    test('the request count line counts thinking steps and the voice call', async () => {
         expect(job.requestLine({ requests: 2, thinking: 1 })).toBe('About 2 requests, 1 with thinking');
         expect(job.requestLine({ requests: 12, thinking: 0 })).toBe('About 12 requests');
         expect(job.requestLine({ requests: 1, thinking: 0 })).toBe('About 1 request');
@@ -199,6 +247,26 @@ describe('Asking for questions', () => {
         expect(server.calls.find(call => call.path.endsWith('/estimate')).body).toEqual({ action: 'questions' });
     });
 
+    test('the estimate waits for the Game Master pick to be saved, then counts the voice call', async () => {
+        const server = fakeServer(build({ setup: { ...build().setup, gm: null } }), {
+            'POST /estimate': (_body, current) => ({ plan: { requests: current.build.setup.gm ? 2 : 1, thinking: 0 } }),
+        });
+        server.builderApi.save = async (_id, body) => {
+            server.build = { ...server.build, revision: server.build.revision + 1, setup: body.setup ?? server.build.setup };
+            return { build: server.build };
+        };
+        const view = await open(server);
+        await waitFor(() => view.querySelector('.bk-bld-progress').textContent === 'About 1 request');
+        const asked = () => server.calls.filter(call => call.path.endsWith('/estimate')).length;
+        const before = asked();
+        view.bkBuilder.state.editSetup({ gm: 'beau' });
+        await settle();
+        expect(asked()).toBe(before);
+        await view.bkBuilder.state.flush();
+        await waitFor(() => view.querySelector('.bk-bld-progress').textContent === 'About 2 requests');
+        expect(asked()).toBe(before + 1);
+    });
+
     test('\'Ask me questions\' runs a durable job, shows progress, and the round arrives', async () => {
         const asked = build({ revision: 5, interview: { rounds: [round()], characterChecks: [] } });
         let polls = -1;
@@ -208,10 +276,10 @@ describe('Asking for questions', () => {
                 return { joined: false, job: { jobId: 'j1', status: 'running', action: body.action, parts: [], progress: { total: 1, done: 0, running: ['questions'], parts: {}, thinking: true } }, generation: { operationId: 'op1', status: 'running', run: { action: 'questions' } } };
             },
             'GET /job': (_body, current) => {
-                // Nothing runs until the player asks; then one poll while the round is thought about.
+                // Nothing runs until the player asks; then one poll while the Game Master words the round.
                 if (polls < 0) return { job: null, generations: [] };
                 polls += 1;
-                if (polls === 1) return { job: { jobId: 'j1', status: 'running', action: 'questions', progress: { total: 1, done: 0, running: ['questions'], parts: {}, thinking: true } }, generations: [{ operationId: 'op1', jobId: 'j1', status: 'running' }] };
+                if (polls === 1) return { job: { jobId: 'j1', status: 'running', action: 'questions', progress: { total: 2, done: 1, running: ['ask'], parts: {}, thinking: true } }, generations: [{ operationId: 'op1', jobId: 'j1', status: 'running' }] };
                 current.build = asked;
                 return { job: null, generations: [{ operationId: 'op1', jobId: 'j1', status: 'completed', run: { action: 'questions' }, result: { round: 'round-1', questions: 2, failed: [] } }] };
             },
@@ -223,7 +291,7 @@ describe('Asking for questions', () => {
         const run = server.calls.find(call => call.path.endsWith('/run'));
         expect(run.body).toEqual({ revision: 3, action: 'questions' });
         expect(run.extra['X-BK-Submission']).toMatch(/^[A-Za-z0-9._:-]{8,200}$/);
-        await waitFor(() => view.querySelector('.bk-bld-progress').textContent === 'Thinking about what to ask...');
+        await waitFor(() => /Beau is putting the questions in their own words/.test(view.querySelector('.bk-bld-progress').textContent));
         expect(view.querySelector('.bk-bld-progress').getAttribute('role')).toBe('status');
         await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Write the campaign', 4000);
         expect(view.querySelector('.bk-bld-bar-note').textContent).toBe('2 questions are waiting on the Questions tab.');

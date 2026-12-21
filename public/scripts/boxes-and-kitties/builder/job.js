@@ -30,11 +30,12 @@ export function requestLine({ requests: asked, thinking } = {}) {
 }
 
 /** The progress line, said per step and never per token. */
-export function progressLine(job) {
+export function progressLine(job, gm) {
     const { running = [], thinking, done, total } = job?.progress ?? {};
     const names = running.filter(part => PART_NAMES[part]).map(part => PART_NAMES[part]);
     const list = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ');
     if (!job?.progress) return 'Starting...';
+    if (running.includes('ask')) return `${gm || 'The Game Master'} is putting the questions in their own words...`;
     if (job.action === 'questions') return thinking ? 'Thinking about what to ask...' : 'Writing the questions...';
     if (!list) return `Writing the campaign: ${done} of ${total} parts done`;
     return thinking && running.includes('core') ? `Thinking about ${list}: ${done} of ${total} parts done` : `Writing ${list}: ${done} of ${total} parts done`;
@@ -100,7 +101,7 @@ export function attachJobs(ctx, { root, bar }) {
         [primary.lastChild.textContent, primary.firstChild.className] = [LABELS[now][0], `fa-solid ${LABELS[now][1]}`];
         primary.dataset.bkMode = now;
         primary.disabled = busy;
-        progress.textContent = job ? progressLine(job) : runs ? requestLine(plan ?? {}) : '';
+        progress.textContent = job ? progressLine(job, [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])].find(gm => gm.id === state.setup()?.gm)?.displayName) : runs ? requestLine(plan ?? {}) : '';
         if (job || !runs || key === planKey || !state.id || state.dirty) return;
         planKey = key;
         plan = null;
