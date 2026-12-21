@@ -2,11 +2,13 @@ import { t, translate } from '../../i18n.js';
 import { getAssistantIconSrc } from '../../neconyan-assistant-art.js';
 import {
     TARO_GUIDE_ANSWERS_VERSION,
+    TARO_GUIDE_EXECUTION_MODES,
     TARO_GUIDE_MAX_NEW_PICKS,
     TARO_GUIDE_QUESTIONS,
     createDefaultTaroGuideAnswers,
     isTerminalTaroUndoError,
     mergePickSelection,
+    normalizeExecutionMode,
     normalizeTaroGuideAnswers,
     recommendAgents,
 } from './agent-recommendations.js';
@@ -78,6 +80,9 @@ export function createTaroGuide({ root, deps = {} }) {
     let knownPickIds = new Set();
     let busy = false;
     let undoState = null;
+    let selectedExecutionMode = null;
+    let rhythmUndoState = null;
+    let rhythmApplyButton = null;
     let lastFocus = null;
     let savedAnswersAvailable = false;
     let status = { text: '', tone: '' };
@@ -182,6 +187,7 @@ export function createTaroGuide({ root, deps = {} }) {
         build();
         lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const saved = readSavedAnswers(deps);
+        selectedExecutionMode = null;
         setStatus();
         if (saved) {
             answers = saved.answers;
@@ -224,6 +230,8 @@ export function createTaroGuide({ root, deps = {} }) {
         selectedTemplateIds = new Set();
         knownPickIds = new Set();
         undoState = null;
+        selectedExecutionMode = null;
+        rhythmUndoState = null;
         savedAnswersAvailable = false;
         setStatus();
         if (!root.hidden) render();
@@ -425,11 +433,179 @@ export function createTaroGuide({ root, deps = {} }) {
         return label;
     }
 
+    function getCurrentExecutionModes() {
+        if (typeof deps.getExecutionModes !== 'function') return null;
+        const current = deps.getExecutionModes();
+        if (!current || typeof current !== 'object') return null;
+        return {
+            appendAgentsExecutionMode: normalizeExecutionMode(current.appendAgentsExecutionMode),
+            companionExecutionMode: normalizeExecutionMode(current.companionExecutionMode),
+        };
+    }
+
+    function executionModeLabel(mode) {
+        const entry = TARO_GUIDE_EXECUTION_MODES[normalizeExecutionMode(mode)];
+        return translate(entry.label);
+    }
+
+    function isExecutionModeAlreadySet(mode) {
+        const current = getCurrentExecutionModes();
+        if (!current) return false;
+        const normalized = normalizeExecutionMode(mode);
+        return current.appendAgentsExecutionMode === normalized && current.companionExecutionMode === normalized;
+    }
+
+    function formatCurrentExecutionModes(current) {
+        if (!current) return '';
+        if (current.appendAgentsExecutionMode === current.companionExecutionMode) {
+            return t`Current: ${executionModeLabel(current.appendAgentsExecutionMode)}.`;
+        }
+        return t`Current: After-reply agents (${executionModeLabel(current.appendAgentsExecutionMode)}), Companion agents (${executionModeLabel(current.companionExecutionMode)}).`;
+    }
+
+    function updateRhythmButton() {
+        if (!rhythmApplyButton || !result?.executionRhythm) return;
+        const mode = normalizeExecutionMode(selectedExecutionMode ?? result.executionRhythm.recommendedMode);
+        const label = executionModeLabel(mode);
+        const alreadySet = isExecutionModeAlreadySet(mode);
+        rhythmApplyButton.textContent = alreadySet ? t`Using ${label}` : t`Use ${label}`;
+        rhythmApplyButton.disabled = busy || alreadySet;
+        rhythmApplyButton.setAttribute('aria-busy', String(busy));
+    }
+
+    async function applyExecutionRhythm() {
+        if (busy || typeof deps.setExecutionModes !== 'function' || !result?.executionRhythm) return;
+        const mode = normalizeExecutionMode(selectedExecutionMode ?? result.executionRhythm.recommendedMode);
+        if (isExecutionModeAlreadySet(mode)) return;
+        const label = executionModeLabel(mode);
+        busy = true;
+        setStatus(t`Setting execution rhythm to ${label}…`, 'working');
+        render();
+        try {
+            const outcome = await deps.setExecutionModes(mode);
+            rhythmUndoState = typeof outcome?.undo === 'function'
+                ? { appliedMode: mode, undo: outcome.undo }
+                : null;
+            setStatus(t`Execution rhythm set to ${label}.`, 'saved');
+            deps.onApplied?.();
+        } catch (error) {
+            setStatus(error?.message || t`Execution rhythm could not be updated. Try again.`, 'error');
+        } finally {
+            busy = false;
+            render();
+            body.querySelector('#ica--taro-guide-rhythm-undo, #ica--taro-guide-rhythm-apply')?.focus?.({ preventScroll: true });
+        }
+    }
+
+    async function undoExecutionRhythm() {
+        if (busy || !rhythmUndoState) return;
+        const current = rhythmUndoState;
+        busy = true;
+        setStatus(t`Restoring previous execution rhythm…`, 'working');
+        render();
+        try {
+            await current.undo();
+            rhythmUndoState = null;
+            setStatus(t`Restored previous execution rhythm.`, 'saved');
+            deps.onApplied?.();
+        } catch (error) {
+            setStatus(error?.message || t`The execution rhythm could not be restored. Check Connections & defaults.`, 'error');
+        } finally {
+            busy = false;
+            render();
+            body.querySelector('#ica--taro-guide-rhythm-apply')?.focus?.({ preventScroll: true });
+        }
+    }
+
+    function renderExecutionRhythm() {
+        const rhythm = result?.executionRhythm;
+        if (!rhythm) {
+            rhythmApplyButton = null;
+            return null;
+        }
+        if (!selectedExecutionMode || !TARO_GUIDE_EXECUTION_MODES[selectedExecutionMode]) {
+            selectedExecutionMode = normalizeExecutionMode(rhythm.recommendedMode);
+        }
+
+        const section = element('section', 'ica--taro-guide-rhythm');
+        section.setAttribute('aria-labelledby', 'ica--taro-guide-rhythm-title');
+        const heading = element('h5', 'ica--taro-guide-rhythm-title', t`Execution rhythm`);
+        heading.id = 'ica--taro-guide-rhythm-title';
+        const summary = element('p', 'ica--taro-guide-rhythm-summary', translate(rhythm.summary));
+        const scopeNote = element('p', 'ica--taro-guide-rhythm-scope', t`Applies to Connections & defaults for both after-reply agents and companions.`);
+        section.append(heading, summary, scopeNote);
+
+        const currentModes = getCurrentExecutionModes();
+        if (currentModes) {
+            section.append(element('p', 'ica--taro-guide-rhythm-current', formatCurrentExecutionModes(currentModes)));
+        }
+
+        if (rhythmUndoState) {
+            const appliedBanner = element('div', 'ica--taro-guide-applied ica--taro-guide-rhythm-applied');
+            appliedBanner.append(element('span', '', t`Execution rhythm set to ${executionModeLabel(rhythmUndoState.appliedMode)}.`));
+            const undo = button(t`Undo`, 'menu_button');
+            undo.id = 'ica--taro-guide-rhythm-undo';
+            undo.disabled = busy;
+            undo.addEventListener('click', () => { void undoExecutionRhythm(); });
+            appliedBanner.append(undo);
+            section.append(appliedBanner);
+        }
+
+        const fieldset = element('fieldset', 'ica--taro-guide-fieldset ica--taro-guide-rhythm-options');
+        const legend = element('legend', 'ica--taro-guide-rhythm-legend', t`Choose execution rhythm`);
+        fieldset.append(legend);
+        for (const option of rhythm.options) {
+            const label = element('label', 'ica--taro-guide-option');
+            const input = element('input');
+            input.type = 'radio';
+            input.name = 'ica--taro-guide-rhythm';
+            input.id = `ica--taro-guide-rhythm-${option.value}`;
+            input.value = option.value;
+            input.checked = selectedExecutionMode === option.value;
+            input.disabled = busy;
+            input.addEventListener('change', () => {
+                if (!input.checked) return;
+                selectedExecutionMode = option.value;
+                updateRhythmButton();
+            });
+            const copy = element('span', 'ica--taro-guide-option-copy');
+            const title = element('span', 'ica--taro-guide-row-title');
+            const optionLabel = element('strong', '', translate(option.label));
+            optionLabel.setAttribute('data-i18n-ignore', '');
+            title.append(optionLabel);
+            if (option.recommended) {
+                title.append(element('span', 'ica--taro-guide-badge', t`Recommended`));
+            }
+            const optionHint = element('small', '', translate(option.hint));
+            optionHint.setAttribute('data-i18n-ignore', '');
+            copy.append(title, optionHint);
+            label.append(input, copy);
+            fieldset.append(label);
+        }
+        section.append(fieldset);
+
+        if (typeof deps.setExecutionModes === 'function') {
+            const rhythmActions = element('div', 'ica--taro-guide-rhythm-actions');
+            const apply = button('', 'menu_button');
+            apply.id = 'ica--taro-guide-rhythm-apply';
+            rhythmApplyButton = apply;
+            updateRhythmButton();
+            apply.addEventListener('click', () => { void applyExecutionRhythm(); });
+            rhythmActions.append(apply);
+            section.append(rhythmActions);
+        } else {
+            rhythmApplyButton = null;
+        }
+
+        return section;
+    }
+
     function renderResults() {
         pruneUndoState();
         if (!result) computeResults({ resetSelection: true });
         if (!result) {
             primaryButton = null;
+            rhythmApplyButton = null;
             const retry = button(t`Try again`);
             retry.addEventListener('click', () => { computeResults(); render(); });
             body.replaceChildren(retry);
@@ -520,6 +696,8 @@ export function createTaroGuide({ root, deps = {} }) {
         if (applied) body.append(applied);
         body.append(list);
         if (result.skipped.length) body.append(skipped);
+        const rhythmSection = renderExecutionRhythm();
+        if (rhythmSection) body.append(rhythmSection);
         body.append(actions);
     }
 

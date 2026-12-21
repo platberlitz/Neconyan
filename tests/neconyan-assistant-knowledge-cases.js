@@ -639,6 +639,7 @@ export const refreshedKnowledgeCases = [
     ['Should I write replies in the browser or on the server?', 'chat.reply-location', 'In the browser (recommended)'],
     ['What does Help me choose do on the Agents page?', 'agents.taro-guide', 'Four short questions'],
     ['Does Help me choose switch on agents immediately?', 'agents.taro-guide', 'Nothing is switched on until'],
+    ['Does Help me choose recommend an execution rhythm?', 'agents.taro-guide', 'most cache-friendly'],
     ['How do I get Miso to pick settings for me?', 'settings.miso-guide', 'Help me choose'],
     ['Where is the settings guide with four short questions?', 'settings.miso-guide', 'Four short questions'],
     ['Can Miso suggest settings without sending a model request?', 'settings.miso-guide', 'sends no model request'],
