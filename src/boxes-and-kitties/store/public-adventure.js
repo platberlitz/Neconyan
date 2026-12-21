@@ -62,6 +62,7 @@ function publicLines(log) {
         kind: text(entry?.kind),
         label: text(entry?.label),
         ...(text(entry?.typed) ? { typed: text(entry.typed) } : {}),
+        ...(text(entry?.spoken) ? { spoken: text(entry.spoken) } : {}),
         reply: text(entry?.reply) || null,
         ...(text(entry?.expression) ? { expression: text(entry.expression) } : {}),
         outcome: text(entry?.outcome) || null,

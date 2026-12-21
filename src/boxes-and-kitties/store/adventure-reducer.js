@@ -252,6 +252,7 @@ export const ADVENTURE_HANDLERS = {
         const talk = state.adventure?.talk;
         const closed = state.adventure?.lastTalk;
         const expression = text(data.expression) || null;
+        const spoken = text(data.spoken) || null;
         if (text(data.npc) && data.npc !== (talk ?? closed)?.npc) return state;
         if (!talk) {
             // A written reply to the line that ended the talk lands on the talk just closed.
@@ -259,6 +260,7 @@ export const ADVENTURE_HANDLERS = {
             if (entry && Number.isInteger(data.exchange) && data.exchange === closed.exchanges && entry.topic === data.topic) {
                 entry.reply = String(data.text ?? '');
                 if (expression) entry.expression = expression;
+                if (spoken) entry.spoken = spoken;
             }
             return state;
         }
@@ -269,11 +271,13 @@ export const ADVENTURE_HANDLERS = {
             text: String(data.text ?? ''),
             source: data.source === 'model' ? 'model' : 'gist',
             ...(expression ? { expression } : {}),
+            ...(spoken ? { spoken } : {}),
         };
         const last = talk.log?.[talk.log.length - 1];
         if (last && last.topic === data.topic) {
             last.reply = talk.reply.text;
             if (expression) last.expression = expression;
+            if (spoken) last.spoken = spoken;
         }
         return state;
     },

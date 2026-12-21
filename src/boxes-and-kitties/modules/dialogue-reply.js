@@ -21,6 +21,18 @@ export const DIALOGUE_REPLY_TIMEOUT_MS = DEFAULT_ATTEMPT_TIMEOUT_MS;
 // "don't lose patience", "roll up your sleeves", "a sense of doom") stay allowed.
 const MECHANICS = /\b(?:dice|die roll|d100|d20|skill check|hit points|health points|resolve points?|percent|per cent|rolled (?:a|an|well|high|low|badly|\d+)|roll (?:of \d+|under|over|failed|succeeded)|odds of \d+|doom (?:clock|track|counter|points?|\+\d+|\d+)|objective (?:clock|track|counter|points?|\+\d+|\d+)|patience (?:pip|pips|points?|left|remaining|meter|score)|(?:spend|spent|cost|costs|\d+)\s+patience(?:\s+(?:pip|pips|points?))?)\b/i;
 const TAG = /^\s*@\w+(?:\s+[\w-]+)?(?:\s*\([^)]*\))?\s*:\s*/;
+const PLAYER_TAG = /^\s*@player(?:\s*\([^)]*\))?\s*:\s*(.+)$/i;
+const QUOTED_SPEECH = /"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/;
+const NON_SPEECH_KINDS = new Set(['show', 'leave']);
+
+/** True when Write for me is enabled and the Talk turn is a speech intent (not verbatim speech or show/leave). */
+export function shouldWritePlayerLine(ctx = {}) {
+    if (!ctx?.writeForPlayer || ctx?.verbatimSpeech) return false;
+    if (NON_SPEECH_KINDS.has(String(ctx?.kind ?? '').toLowerCase())) return false;
+    const line = String(ctx?.line ?? '').trim();
+    if (!line || QUOTED_SPEECH.test(line)) return false;
+    return true;
+}
 const TAG_EXPR = /^\s*@\w+(?:\s+[\w-]+)?\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:/i;
 const LEAD_EXPR = /^\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:?\s*/i;
 
@@ -51,21 +63,58 @@ const OUTCOME_WORDS = Object.freeze({
 });
 
 function userText(ctx) {
+    const writeLine = shouldWritePlayerLine(ctx);
+    const heroName = ctx?.persona?.name || 'the hero';
     return [
         ctx.persona ? personaBlocks(ctx.persona) : '',
         `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. Mood towards the hero: ${mood(ctx.disposition)}.`,
         ctx.place ? `Where: ${ctx.place}.` : '',
-        `The hero's line: ${ctx.line}`,
+        writeLine
+            ? `The hero's intended line or act: ${ctx.line}`
+            : `The hero's line: ${ctx.line}`,
         ctx.outcome ? `How it went: ${OUTCOME_WORDS[ctx.outcome] ?? 'it is settled'}.` : '',
         `Settled summary of the reply: ${ctx.gist}`,
-        `Write ${ctx.name}'s reply now.`,
+        writeLine
+            ? [
+                'Write for me is ON. Output exactly two lines:',
+                `1. @player: <the actual natural spoken words ${heroName} says aloud to ${ctx.name} to carry out that intent in ${heroName}'s own voice; never quote or paraphrase the instruction itself as a meta command, no wrapping quotation marks, no game terms>`,
+                `2. (expression) <${ctx.name}'s direct reply (1-3 short spoken sentences) answering those exact @player words>`,
+            ].join('\n')
+            : `Write ${ctx.name}'s reply now.`,
     ].filter(Boolean).join('\n');
 }
 
-/** Extracts an optional leading (expression) or @say speaker (expression): tag and normalises it. */
-export function extractDialogueExpression(text) {
-    const first = visibleReply(text)
+function cleanPlayerSpoken(raw) {
+    let value = String(raw ?? '')
+        .replace(/\s*[\u2014\u2013]\s*/g, ', ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (/^["\u201c].*["\u201d]$/.test(value) && !/["\u201c\u201d]/.test(value.slice(1, -1))) value = value.slice(1, -1).trim();
+    if (!value || MECHANICS.test(value)) return null;
+    return value.slice(0, TALK_REPLY_MAX);
+}
+
+/** Splits optional @player: spoken line from NPC reply lines when Write for me generated it. */
+function splitPlayerAndReply(text, ctx = {}) {
+    const lines = visibleReply(text)
         .replace(/^```[a-z]*\s*|```\s*$/gi, '')
+        .split(/\r?\n/);
+    let playerLine = null;
+    const npcLines = [];
+    for (const line of lines) {
+        const match = line.match(PLAYER_TAG);
+        if (match) {
+            if (shouldWritePlayerLine(ctx) && !playerLine) playerLine = cleanPlayerSpoken(match[1]);
+            continue;
+        }
+        npcLines.push(line);
+    }
+    return { playerLine, npcText: npcLines.join('\n') };
+}
+
+/** Extracts an optional leading (expression) or @say speaker (expression): tag and normalises it. */
+export function extractDialogueExpression(text, ctx = {}) {
+    const first = splitPlayerAndReply(text, ctx).npcText
         .split(/\r?\n/)
         .map(line => line.trim())
         .find(Boolean) ?? '';
@@ -77,9 +126,8 @@ export function extractDialogueExpression(text) {
 }
 
 /** The reply as plain spoken text: thinking, tags, leading expression, wrapping quotes and long dashes taken out. */
-export function cleanReply(text) {
-    let value = visibleReply(text)
-        .replace(/^```[a-z]*\s*|```\s*$/gi, '')
+export function cleanReply(text, ctx = {}) {
+    let value = splitPlayerAndReply(text, ctx).npcText
         .split(/\r?\n/)
         .map(line => line.replace(TAG, '').trim())
         .filter(Boolean)
@@ -92,11 +140,13 @@ export function cleanReply(text) {
     return value;
 }
 
-/** Parses spoken text and normalised expression together for dialogue replies. */
-export function parseDialogueReply(text) {
+/** Parses spoken text, normalised expression, and optional Write-for-me @player spoken line. */
+export function parseDialogueReply(text, ctx = {}) {
+    const { playerLine } = splitPlayerAndReply(text, ctx);
     return {
-        text: cleanReply(text),
-        expression: extractDialogueExpression(text),
+        text: cleanReply(text, ctx),
+        expression: extractDialogueExpression(text, ctx),
+        ...(playerLine ? { playerLine } : {}),
     };
 }
 
@@ -134,10 +184,10 @@ export const dialogueReplyModule = Object.freeze({
             prefill: '',
         };
     },
-    parse(text) {
-        const parsed = parseDialogueReply(text);
+    parse(text, ctx = {}) {
+        const parsed = parseDialogueReply(text, ctx);
         if (!parsed.text) throw new StepParseError(['empty']);
-        return parsed.expression ? parsed : parsed.text;
+        return (parsed.expression || parsed.playerLine) ? parsed : parsed.text;
     },
     validate(value, ctx = {}) {
         const errors = checkReply(value, ctx);

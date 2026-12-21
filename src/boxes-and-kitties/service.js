@@ -3003,7 +3003,7 @@ async function talkAdjudication(root, id, snap, rawText) {
  * The written reply job an exchange earns, or null: Quick replies, a
  * repeated request, Leave and lines with no authored reply never ask a model.
  */
-function talkReplyJob(state, result, accountSettings = null) {
+function talkReplyJob(state, result, accountSettings = null, options = null) {
     const dialogue = result?.dialogue;
     if (result?.duplicate || !dialogue?.replyCtx || dialogue.reply?.source !== 'gist') return null;
     if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
@@ -3014,7 +3014,21 @@ function talkReplyJob(state, result, accountSettings = null) {
     const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
     const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
     const effectiveProse = proseFor(after, accountSettings);
-    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets, groundedInline: effectiveProse.groundedInline === true, groundedInlineText: effectiveProse.groundedInlineText || '', storyLanguage: effectiveProse.storyLanguage ?? null }, abandoned: false, promise: null };
+    const personaMode = personaModeOf(after.table);
+    const writeForPlayer = personaMode !== 'off';
+    const verbatimSpeech = Boolean(options?.verbatimSpeech);
+    const ctx = {
+        ...dialogue.replyCtx,
+        kind: dialogue.kind,
+        writeForPlayer,
+        personaMode,
+        verbatimSpeech,
+        secrets,
+        groundedInline: effectiveProse.groundedInline === true,
+        groundedInlineText: effectiveProse.groundedInlineText || '',
+        storyLanguage: effectiveProse.storyLanguage ?? null,
+    };
+    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
     return replyLands(after, job) ? job : null;
 }
@@ -3044,6 +3058,9 @@ function landTalkReply(root, id, job, outcome) {
         const failure = outcome && typeof outcome === 'object' && 'failure' in outcome ? outcome.failure : null;
         const replyText = typeof reply === 'string' ? reply : reply?.text;
         const replyExpression = typeof reply === 'object' && reply?.expression ? String(reply.expression) : null;
+        const replySpoken = typeof reply === 'object' && typeof reply?.playerLine === 'string' && reply.playerLine.trim()
+            ? reply.playerLine.trim()
+            : null;
         if (typeof replyText === 'string' && replyText) {
             const data = {
                 topic: job.topic,
@@ -3052,6 +3069,7 @@ function landTalkReply(root, id, job, outcome) {
                 exchange: job.exchange,
                 npc: job.npc,
                 ...(replyExpression ? { expression: replyExpression } : {}),
+                ...(replySpoken ? { spoken: replySpoken } : {}),
             };
             state = commitEvents(root, id, state, [{ type: 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
             noteSideNotice(root, id, null, 'talk');
@@ -3123,7 +3141,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const accountSettings = readSettings(root).values ?? {};
     const command = (state, game, input, loaded) => {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
-        job = canWrite ? talkReplyJob(state, result, accountSettings) : null;
+        job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay) }) : null;
         // The person answers the hero the player made: the whole persona and its notes go along.
         if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir));
         if (job) talkReplies.set(key, job);

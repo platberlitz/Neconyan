@@ -182,8 +182,8 @@ describe('Boxes & Kitties budgets', () => {
 
     test('keeps the talk view lazy and small (talk view <= 10.5 KiB, talk labels <= 2 KiB)', () => {
         const size = file => fs.statSync(path.join(modeRoot, file)).size;
-        // Raised 10 -> 11 KiB (10,999 B measured) for Talk direct speak submission, speech retention with action, stale-reply/error-announcement guards, and typed reload persistence.
-        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(11 * KIB);
+        // Raised 10 -> 11 KiB (10,999 B measured) for Talk direct speak submission, speech retention with action, stale-reply/error-announcement guards, and typed reload persistence, and 11 -> 12 KiB (11,801 B measured) for hiding unrewritten Talk intents while Write for me generates actual spoken lines.
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(12 * KIB);
         expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
         const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
         for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {
