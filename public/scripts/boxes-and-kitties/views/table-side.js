@@ -143,6 +143,12 @@ export function createTableSide({
         });
     }
 
+    // The sheet's 'Upgrade a power' button opens the lazy pick (plan 9.5).
+    sheetHolder.addEventListener('click', event => {
+        if (!event.target.closest?.('[data-bk-power-upgrade]')) return;
+        import('../components/power-upgrade.js').then(mod => isDestroyed() || mod.showPowerUpgrade(bkRoot, { api, getView, onRefetch, say }), () => {});
+    });
+
     function ensureBag() {
         bagLoading ??= import('../components/item-bag.js').then(mod => {
             if (isDestroyed()) return;

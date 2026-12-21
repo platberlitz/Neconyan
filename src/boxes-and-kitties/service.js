@@ -144,6 +144,7 @@ import * as tm from './rules/turn-machine.js';
 import { adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from './rules/version.js';
 import { levelsEnabledData, withLevelEvents } from './rules/levels-flow.js';
 import { normaliseLevelChoices } from './rules/levels.js';
+import { powerUpgradeEvent } from './rules/power-upgrades.js';
 import {
     campaignInMemory,
     commitEvents,
@@ -3296,6 +3297,25 @@ export async function useItem(accountRoot, id, body) {
         status: 200,
         body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
     };
+}
+
+// A power upgrade a level left waiting (plan 9.5): taken any time outside a
+// battle, never during a turn, checked again here against the raised budget.
+export async function upgradePower(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (!state.levels?.pendingPowerUpgrades) throw new PlayError(409, 'no_upgrade', 'No power upgrade is waiting.');
+        if (state.mode === 'battle') throw new PlayError(409, 'in_battle', 'Upgrade a power once the fight is over.');
+        const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
+            && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
+        if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then upgrade the power.');
+        const data = powerUpgradeEvent(state, input.cardId, input.option, { tierId: game.tierId });
+        if (!data) throw new PlayError(409, 'bad_upgrade', 'That upgrade is not on offer for this power.');
+        return { events: [{ type: 'power.upgraded', turn: state.turn, data }] };
+    };
+    const { view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
 }
 
 // One way only, like the adventure rules: coins and shops for a campaign

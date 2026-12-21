@@ -13,6 +13,7 @@ import { TRADE_HANDLERS } from './trade-reducer.js';
 import { SHEET_HANDLERS } from './sheet-reducer.js';
 import { LEVEL_HANDLERS } from './levels-reducer.js';
 import { noteLevelUse, refreshLevelCap } from '../rules/levels.js';
+import { notePowerUpgrade } from '../rules/power-upgrades.js';
 import { packHeld, payActPurse } from '../rules/trade.js';
 import { isEventType } from './event-types.js';
 import { foldTurns, storyNames } from './story-so-far.js';
@@ -464,6 +465,7 @@ const HANDLERS = {
         const index = state.powers?.cards.findIndex(card => card.id === data.card?.id) ?? -1;
         if (index !== -1) {
             state.powers.cards[index] = clone(data.card);
+            if (state.levels) notePowerUpgrade(state, data);
         }
         return state;
     },

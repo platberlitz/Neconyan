@@ -1,4 +1,4 @@
-import { h, sectionTitle } from '../ui.js';
+import { button, h, sectionTitle } from '../ui.js';
 import { skillLabel } from '../shared/labels.js';
 
 /* A persona sheet in the sheet panel (plan 8.7), loaded only for campaigns that have one. */
@@ -25,7 +25,7 @@ export function sheetRows(sheet, levels) {
         levels ? h('p', { class: 'bk-quiet', dataset: { bkWidget: 'level' } }, [
             levels.atCap ? 'The highest level for this campaign' : `${levels.marks} of ${levels.needed} marks to level ${levels.level + 1}`,
             levels.heldPerkSlots > 0 && h('span', { class: 'bk-badge', text: 'Perk slot open' }),
-            levels.pendingPowerUpgrades > 0 && h('span', { class: 'bk-badge', text: 'Power upgrade waiting' }),
+            levels.pendingPowerUpgrades > 0 && button('Upgrade a power', { iconName: 'fa-arrow-up', dataset: { bkPowerUpgrade: 'true' } }),
         ]) : null,
         // Seven 'X/10' cells; the full name is the label.
         h('ul', { class: 'bk-vt-stats bk-vt-attrs', 'aria-label': 'Attributes' }, ATTRS.map(id => {

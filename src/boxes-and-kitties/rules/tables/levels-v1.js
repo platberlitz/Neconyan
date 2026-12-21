@@ -84,8 +84,21 @@ export const PERK_STOCK_TEXT = {
     devoted: { name: 'Friend in Need', sentence: 'Loyalty earned is loyalty returned.' },
 };
 
-// Levels that let the player upgrade one power they own (plan 9.5; the pick is P6).
+// Levels that let the player upgrade one power they own (plan 9.5).
 export const POWER_UPGRADE_LEVELS = [3, 6, 9];
+
+// A power upgrade (plan 9.5): each one taken raises the card budget by a point,
+// and from level 6 one more heavy card fits. Devastating is earned only: from
+// level 6, once per character, priced above heavy. A card without a rider takes
+// its kind's; a one-round rider lasts a round longer.
+export const POWER_UPGRADE = {
+    pointsPerUpgrade: 1,
+    heavyFromLevel: 6,
+    devastating: { fromLevel: 6, limit: 1, points: 4, minCost: 3, minCooldown: 3 },
+    riders: { attack: 'exposed', guard: 'shielded', heal: 'inspired' },
+    riderRounds: 2,
+    healBandMax: 'solid',
+};
 
 export const LEVELS_TABLES = deepFreeze({
     LEVELS_RULES_VERSION,
@@ -112,4 +125,5 @@ export const LEVELS_TABLES = deepFreeze({
     PERK_EARN_EFFECTS,
     PERK_STOCK_TEXT,
     POWER_UPGRADE_LEVELS,
+    POWER_UPGRADE,
 });

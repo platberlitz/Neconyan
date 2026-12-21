@@ -5,6 +5,7 @@
 
 import { skillRating } from '../rules/character.js';
 import { marksNeeded } from '../rules/levels.js';
+import { powerUpgradeOptions } from '../rules/power-upgrades.js';
 import { SKILLS } from '../rules/tables/v1.js';
 import { LEVEL_CAPS, POWER_UPGRADE_LEVELS } from '../rules/tables/levels-v1.js';
 
@@ -89,6 +90,12 @@ export function publicLevels(state, world = null) {
         heldPerkSlots: levels.heldPerkSlots ?? 0,
         pendingPowerUpgrades: levels.pendingPowerUpgrades ?? 0,
         latest: latest ? levelUpView(latest, state, world) : null,
+        // The upgrades on offer while one waits (plan 9.5), each already checked; none during a battle.
+        upgrades: powerUpgradeOptions(state).map(entry => ({
+            cardId: entry.cardId,
+            name: entry.name,
+            options: entry.options.map(option => ({ id: option.id, label: option.label, line: option.line })),
+        })),
         history: history.slice(-HISTORY_KEPT).map(entry => ({ level: entry.level, turn: entry.turn ?? null, act: entry.act ?? null, atActEnd: Boolean(entry.atActEnd) })),
     };
 }

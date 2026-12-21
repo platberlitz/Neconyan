@@ -126,6 +126,39 @@ for (const device of ['phone', 'desktop']) {
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-act-break-level`);
+
+        // Level 3 holds a power upgrade (plan 9.5): the sheet's button opens the pick, outside any battle.
+        expect(state.levels.pendingPowerUpgrades).toBe(1);
+        const cardsBefore = state.powers.cards;
+        await showTab(page, phone, 'sheet');
+        const upgradeButton = page.locator(`${ROOT} [data-bk-power-upgrade]`);
+        await upgradeButton.scrollIntoViewIfNeeded();
+        expect(await upgradeButton.evaluate(node => Math.round(node.getBoundingClientRect().height))).toBeGreaterThanOrEqual(44);
+        await press(page, upgradeButton, phone);
+        const pick = page.locator(`${ROOT} .bk-levelup[aria-labelledby='bk-upgrade-title']`);
+        await expect(pick).toBeVisible();
+        await expect(pick.locator('#bk-upgrade-title')).toHaveText('Upgrade a power');
+        await expect(pick).not.toContainText('null');
+        const powers = pick.locator('.bk-option');
+        expect(await powers.count()).toBeGreaterThan(0);
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-power-upgrade-powers`);
+        await press(page, powers.first(), phone);
+        const options = pick.locator('.bk-option[data-bk-upgrade]');
+        expect(await options.count()).toBeGreaterThan(0);
+        expect(Math.min(...await options.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-power-upgrade-options`);
+        await press(page, options.first(), phone);
+        await expect(pick).toHaveCount(0);
+        await expect(upgradeButton).toHaveCount(0, { timeout: 30000 });
+        const upgraded = loadCampaign(root, id).state;
+        expect(upgraded.levels.pendingPowerUpgrades).toBe(0);
+        expect(upgraded.levels.powerUpgrades).toBe(1);
+        expect(upgraded.powers.cards).not.toEqual(cardsBefore);
+        await showTab(page, phone, 'story');
         await takeAdvance(page, phone);
     });
 }

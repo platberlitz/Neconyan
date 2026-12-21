@@ -527,6 +527,11 @@ export const SCHEMAS = Object.freeze({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
     }),
+    powerUpgrade: closed({
+        seq: SEQ,
+        cardId: { required: true, check: isString(80), code: 'bad_upgrade' },
+        option: { required: true, check: value => ['band', 'cost', 'cooldown', 'rider'].includes(value), code: 'bad_upgrade' },
+    }),
     item: closed({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
@@ -1814,6 +1819,7 @@ router.post('/campaigns/:id/item', playRoute(SCHEMAS.item, bk.useItem));
 router.post('/campaigns/:id/hint', playRoute(SCHEMAS.hint, bk.buyHint));
 router.post('/campaigns/:id/trading', playRoute(SCHEMAS.adventure, bk.enableTrade));
 router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
+router.post('/campaigns/:id/power-upgrade', playRoute(SCHEMAS.powerUpgrade, bk.upgradePower));
 
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
@@ -2220,6 +2226,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/story-summary',
     'POST /campaigns/:id/trading',
     'POST /campaigns/:id/trade',
+    'POST /campaigns/:id/power-upgrade',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/jobs',

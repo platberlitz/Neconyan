@@ -34,7 +34,7 @@ const PINNED = Object.freeze({
     trade: 'e96744c879603e381d37a3c753b4701c056068852e6927c40bb72c434388089e',
     sheet: '23cba8ef48df831d83c50369c22d03774dddd14f7e6c7b6e27a60899dc79d478',
 });
-const PINNED_LEVELS_HASH = '04ea63ed6e8bc15cbae0fc849fee3077099eac72b53a4138b724c1c29da3df46';
+const PINNED_LEVELS_HASH = '600c68a997a0e621d31ad1d105e63e6641a3b7b70e8e199eb8d7217e0b3da84a';
 const SEED = 'a'.repeat(64);
 
 // A Feral campaign of standard length played for eight turns before persona
