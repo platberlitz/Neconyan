@@ -9,6 +9,7 @@ import {
 } from '../src/boxes-and-kitties/modules/dialogue-reply.js';
 import { ADVENTURE_HANDLERS } from '../src/boxes-and-kitties/store/adventure-reducer.js';
 import { publicAdventure } from '../src/boxes-and-kitties/store/public-adventure.js';
+import { talkSummary } from '../src/boxes-and-kitties/rules/dialogue.js';
 
 const BASE_CTX = {
     name: 'The Messenger',
@@ -95,6 +96,23 @@ test('malformed or omitted @player falls back safely while keeping the NPC reply
     assert.equal(badTerms.text, 'Keep your voice down.');
 });
 
+test('Write for me ON uses non-conflicting system prompt and rejects verbatim intent echo', () => {
+    const intent = 'Tell The Messenger they look like someone you once owed money';
+    const ctx = { ...BASE_CTX, kind: 'tell', line: intent, writeForPlayer: true, personaMode: 'brief', verbatimSpeech: false };
+    const built = dialogueReplyModule.buildMessages(ctx);
+    const sys = built.messages.find(m => m.role === 'system').content;
+    assert.doesNotMatch(sys, /Speak only as that person/);
+    assert.match(sys, /@player:/);
+
+    // If the model echoes the meta-instruction verbatim as @player, reject it cleanly.
+    const echoed = parseDialogueReply(
+        `@player: ${intent}\n(smug) Clever try.`,
+        ctx,
+    );
+    assert.equal(echoed.playerLine, undefined);
+    assert.equal(echoed.text, 'Clever try.');
+});
+
 test('dialogue.replied persists spoken on talk log and projects it through publicAdventure', () => {
     const state = {
         turn: 2,
@@ -123,4 +141,7 @@ test('dialogue.replied persists spoken on talk log and projects it through publi
     const pub = publicAdventure(next, { sealed: { cast: [{ id: 'messenger', name: 'The Messenger' }] } });
     assert.equal(pub.talk.lines[0].spoken, 'You look awfully like a clerk I owe six silver.');
     assert.equal(pub.talk.lines[0].reply, 'Careful who you mistake for a debt collector.');
+
+    const summary = talkSummary({ npc: 'messenger', exchanges: 1, reason: 'left', log: next.adventure.talk.log }, 'The Messenger');
+    assert.match(summary, /You: 'You look awfully like a clerk I owe six silver\.'/);
 });

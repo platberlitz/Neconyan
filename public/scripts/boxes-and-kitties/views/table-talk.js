@@ -131,11 +131,14 @@ export function createTalk(ctx) {
         const entry = last.lines?.at(-1);
         const gone = last.reason === 'patience' && held?.npc === last.npc ? held : null;
         const reply = !writing() && entry?.reply;
+        const writeOn = Boolean(view().state?.table?.writeForPlayer || (view().state?.table?.personaMode && view().state.table.personaMode !== 'off'));
+        const isVerbatim = Boolean(/"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/.test(entry?.spoken || entry?.label || entry?.typed || ''));
+        const waitIntent = Boolean(entry && writeOn && !isVerbatim && entry.kind !== 'leave' && !ITEM_KINDS.has(entry.kind) && !entry.spoken);
         if (!reply) waited = closeKey(last);
         else if (waited === closeKey(last)) waited = ctx.say(reply);
         return h('div', { class: 'bk-talk', dataset: { bkEnded: last.reason || 'left' } }, [
             head(name, gone && pips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
-            entry && log(last.npc, { ...entry, spoken: entry.spoken || '', label: entry.label || entry.typed || said, reply }),
+            entry && log(last.npc, { ...entry, spoken: entry.spoken || '', label: entry.label || entry.typed || said, reply }, { waitIntent }),
             h('p', { class: 'bk-talk-end', role: 'status', text: endedLine(last.reason, name) }),
         ]);
     }
@@ -155,7 +158,7 @@ export function createTalk(ctx) {
         const reply = wait ? '' : last?.reply || '';
         const writeOn = Boolean(state.table?.writeForPlayer || (state.table?.personaMode && state.table.personaMode !== 'off'));
         const isVerbatim = Boolean(pending?.verbatim || /"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/.test(last?.spoken || last?.label || last?.typed || ''));
-        const waitIntent = Boolean(wait && writeOn && !isVerbatim && last?.kind !== 'leave' && !ITEM_KINDS.has(last?.kind) && !last?.spoken);
+        const waitIntent = Boolean(last && writeOn && !isVerbatim && last?.kind !== 'leave' && !ITEM_KINDS.has(last?.kind) && !last?.spoken);
         const replyExpr = wait ? '' : (talk.reply?.expression || last?.expression || '');
         const nextFocusKey = `${talk.npc}|${reply}|${replyExpr}`;
         if (focusKey !== nextFocusKey) {

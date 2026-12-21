@@ -842,11 +842,14 @@ export function talkSummary(lastTalk, name = lastTalk?.npc) {
     if (!lastTalk?.npc) return '';
     // Every exchange, whole: the narrator retells the talk it was given.
     const said = list(lastTalk.log).map(entry => {
+        const spokenWords = entry.spoken ? clip(entry.spoken, Infinity) : '';
         const typedWords = entry.typed ? clip(entry.typed, Infinity) : '';
-        const asked = typedWords
-            ? `You: '${typedWords}'${entry.label ? ` (meaning: ${clip(entry.label, Infinity)})` : entry.kind === 'muddle' ? ', which they did not follow' : ''}`
-            : entry.label ? `You: '${clip(entry.label, Infinity)}'`
-                : entry.kind === 'muddle' ? 'You said something they did not follow' : `You tried to ${entry.kind} them something`;
+        const asked = spokenWords
+            ? `You: '${spokenWords}'${entry.label ? ` (meaning: ${clip(entry.label, Infinity)})` : ''}`
+            : typedWords
+                ? `You: '${typedWords}'${entry.label ? ` (meaning: ${clip(entry.label, Infinity)})` : entry.kind === 'muddle' ? ', which they did not follow' : ''}`
+                : entry.label ? `You: '${clip(entry.label, Infinity)}'`
+                    : entry.kind === 'muddle' ? 'You said something they did not follow' : `You tried to ${entry.kind} them something`;
         const answer = entry.reply ? ` Reply: '${clip(entry.reply, Infinity)}'` : '';
         return `${asked}${entry.outcome ? ` (${entry.outcome.toLowerCase()})` : ''}.${answer}`;
     });

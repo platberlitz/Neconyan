@@ -122,7 +122,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,354 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,354.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -137,7 +137,8 @@ describe('Boxes & Kitties budgets', () => {
         // the adoption helper, the notice on the card and the Surprise Me row in Models & global settings.
         // Raised 1352 -> 1353 KiB (1,385,001 B measured) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 1353 -> 1354 KiB (1,386,312 B measured) for accurate plain-English Decision vs Storyteller rejection notices in storyteller.js.
-        expect(total).toBeLessThanOrEqual(1354 * KIB);
+        // Raised 1354 -> 1354.5 KiB (1,386,757 B measured) for hiding unrewritten Talk intents on close and fallback in table-talk.js.
+        expect(total).toBeLessThanOrEqual(1354.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
