@@ -438,7 +438,7 @@ export async function runRoleplayCompanions(context, options) {
         else delete record.groupHeard;
         return storeResult(agent, runIdentity, record, true);
     };
-    const runModel = (agent, name, prompt, maxTokens, diagnosticAgents = [agent], acceptOutput, ctx = shared) => runAgentModelStep(ctx, { base, account: snapshot.account, name,
+    const runModel = (agent, name, prompt, maxTokens, diagnosticAgents = [agent], acceptOutput, ctx = shared) => runAgentModelStep(ctx, { base, account: snapshot.account, name, companion: true,
         diagnostic: diagnosticAgents.map(item => ({ id: item.id, sourceTemplateId: item.sourceTemplateId, phase: 'companions' })),
         identity: roleplayHash({ identity, agents: name, messages: follow(prompt.messages) }), binding: agent.binding ?? binding,
         modelOverride: agent.binding ? agent.modelOverride : '', fallbacks: agent.fallbacks, maxTokens, macros: options.macros, tokenizer: snapshot.tokenizer,

@@ -6,6 +6,7 @@ import { fixture } from './roleplay-transactions-fixture.js';
 
 const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
 const { captureAgentRequest, admitAgentJob, runAgentJob } = await import('../src/generation/agent-jobs.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 const { captureAgentDraftRequest, admitAgentDraftJob, runAgentDraftJob } = await import('../src/generation/agent-draft-jobs.js');
 const { getJob, releaseJob, updateJob, recoverJobs } = await import('../src/jobs/store.js');
 const { providerStep, readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
@@ -57,6 +58,24 @@ function paid(response) {
         });
     };
 }
+
+test('Companion token limit falls back to the saved active reply length for manual notes', async t => {
+    const f = prepared(t, [{ id: 'note', enabled: true, category: 'companion', prompt: 'Write a note', companion: { maxTokens: 64000 } }]);
+    const filename = path.join(f.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    Object.assign(settings.oai_settings, { openai_max_context: 128000, openai_max_tokens: 87 });
+    fs.writeFileSync(filename, JSON.stringify(settings));
+    const limits = [];
+    await f.action('companions', ['note']).run({ generate: args => runChatProfile({ ...args, fetch: async (_url, init) => {
+        limits.push(JSON.parse(init.body).max_tokens);
+        if (limits.length === 1) return Response.json({ error: {
+            message: 'request exceeds the context window: prompt (2074 tokens) + max tokens (64000) exceeds the context (40000); requests are never truncated. Send a smaller max_tokens (at most 37918 here), or start the server with --fit-max-tokens',
+        } }, { status: 400 });
+        return Response.json({ choices: [{ message: { role: 'assistant', content: 'Manual note' }, finish_reason: 'stop' }] });
+    } }) });
+    assert.deepEqual(limits, [64000, 87]);
+    assert.equal(f.saved()[2].extra.inChatAgentCompanionResults.note.content, 'Manual note');
+});
 
 for (const continuation of [false, true]) test(`manual thinking recovery preserves thinking and swipes, including restart (continue=${continuation})`, async t => {
     const prefix = continuation ? 'She opens the door.' : '';

@@ -79,7 +79,7 @@ export async function runRoleplayTropeGuardRewrite(context, options) {
     const refusalGuard = snapshot.agents?.refusalGuard !== false;
     let text = original, failure = '';
     try {
-        const model = await runAgentModelStep(context, { base, account: snapshot.account, name: `trope-guard-rewrite:${agent.id}`,
+        const model = await runAgentModelStep(context, { base, account: snapshot.account, name: `trope-guard-rewrite:${agent.id}`, companion: true,
             diagnostic: [{ id: agent.id, sourceTemplateId: agent.sourceTemplateId, phase: 'companions' }],
             identity: roleplayHash({ identity, messages }), binding: agent.binding ?? binding,
             modelOverride: agent.binding ? agent.modelOverride : '', fallbacks: agent.fallbacks, maxTokens: agent.companion?.maxTokens,

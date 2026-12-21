@@ -12636,6 +12636,148 @@ describe('in-chat agent post-processing runner', () => {
         expect(refusedRun).toMatchObject(refusal === 'provider' ? { generationOutcome: { status: 'blocked' } } : { status: 'refused' });
     });
 
+    describe('Companion token limit', () => {
+        const diagnostic = 'request exceeds the context window: prompt (2074 tokens) + max tokens (64000) exceeds the context (40000). Send a smaller max_tokens (at most 37918 here)';
+        const messages = [{ role: 'user', content: 'Write a companion note.' }];
+        const refusal = (message = diagnostic) => Object.assign(new Error(message), { httpStatus: 400, providerStatus: 400 });
+        const wrapped = (status, providerStatus) => new Error('API request failed', {
+            cause: Object.assign(new Error(diagnostic), { status, providerStatus }),
+        });
+        let runner;
+        let agent;
+        let profile;
+        let sendRequest;
+
+        beforeEach(async () => {
+            mainApi = 'openai';
+            generatingModel = 'fixture';
+            contextChatCompletionSettings = { chat_completion_source: 'custom', custom_url: 'https://first.invalid', openai_max_tokens: 1024 };
+            agent = createCompanionAgent({ companion: { maxTokens: 64000 } });
+            profile = { api: 'custom', 'api-url': 'https://saved.invalid', model: 'saved-model' };
+            sendRequest = jest.fn(async () => ({ content: 'Note' }));
+            connectionManagerRequestService = { getProfile: () => profile, sendRequest };
+            runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        });
+
+        test.each([[400, 1024, 1024], [200, 50000, 37918], [400, undefined, 37918]])('retries a main rejection at the lower available allowance %#', async (httpStatus, chatLimit, expected) => {
+            contextChatCompletionSettings.openai_max_tokens = chatLimit;
+            generateRawData.mockRejectedValueOnce(Object.assign(refusal(), { httpStatus })).mockResolvedValueOnce({ content: 'Note' });
+            const result = await runner.requestPromptTransform(agent, messages, 64000);
+            expect(result).toMatchObject({ output: 'Note', model: 'fixture' });
+            expect(generateRawData.mock.calls.map(([request]) => request.responseLength)).toEqual([64000, expected]);
+            const [[first], [second]] = generateRawData.mock.calls;
+            expect(second.prompt).toEqual(first.prompt);
+            expect(second.signal).toBe(first.signal);
+            expect(first.validateStoryRoute).toBeUndefined();
+            expect(contextChatCompletionSettings.openai_max_tokens).toBe(chatLimit);
+            expect(agent.companion.maxTokens).toBe(64000);
+            expect(second.validateStoryRoute).not.toThrow();
+            generatingModel = 'changed-during-setup';
+            expect(second.validateStoryRoute).toThrow();
+        });
+
+        test('a second saved-profile rejection moves to the next connection at its original allowance', async () => {
+            globalSettings.companionConnectionFallbacks = ['backup'];
+            sendRequest.mockRejectedValueOnce(wrapped(200, 400)).mockRejectedValueOnce(wrapped(400, 400));
+            const result = await runner.requestPromptTransform({ ...agent, connectionProfile: 'primary', modelOverride: 'override' }, messages, 64000);
+            expect(result).toMatchObject({ output: 'Note', profileId: 'backup', fallbackIndex: 1 });
+            expect(sendRequest.mock.calls.map(([id, , limit]) => [id, limit])).toEqual([['primary', 64000], ['primary', 1024], ['backup', 64000]]);
+            const [first, second] = sendRequest.mock.calls;
+            expect(second[1]).toEqual(first[1]);
+            expect(second[3].signal).toBe(first[3].signal);
+            expect(second[3].modelOverride).toBe('override');
+        });
+
+        test.each([
+            new Error(diagnostic), new Error('Timeout'), refusal('Bad request'), refusal('Send a smaller max_tokens (at most 37918 here)'),
+            ...['0', '37.5', '64000', '99999'].map(value => refusal(diagnostic.replace('37918', value))),
+            ...[[400, 429], [200, 200], [429, 429], [502, 400]].map(([httpStatus, providerStatus]) => Object.assign(new Error(diagnostic), { httpStatus, providerStatus })),
+            Object.assign(refusal(), { code: 'GENERATION_BLOCKED' }), Object.assign(refusal(), { name: 'AbortError' }),
+        ])('does not resend an ineligible failure %#', async error => {
+            generateRawData.mockRejectedValueOnce(error);
+            await expect(runner.requestPromptTransform(agent, messages, 64000)).rejects.toBe(error);
+            expect(generateRawData).toHaveBeenCalledTimes(1);
+        });
+
+        test.each([[400, 429], [200, 200], [502, 400]])('does not retry ambiguous wrapped errors %#', async (status, providerStatus) => {
+            const error = wrapped(status, providerStatus);
+            sendRequest.mockRejectedValueOnce(error);
+            await expect(runner.requestPromptTransform({ ...agent, connectionProfile: 'saved' }, messages, 64000)).rejects.toBe(error);
+            expect(sendRequest).toHaveBeenCalledTimes(1);
+        });
+
+        test.each(['stop', 'length'])('does not retry a %s finish', async finish_reason => {
+            generateRawData.mockResolvedValue({ choices: [{ message: { content: diagnostic }, finish_reason }] });
+            await runner.requestPromptTransform(agent, messages, 64000);
+            expect(generateRawData).toHaveBeenCalledTimes(1);
+        });
+
+        test.each(['inline', 'editor'])('does not retry an %s request', async kind => {
+            const editor = kind === 'editor';
+            const options = { editorOwned: editor, signal: new AbortController().signal, isCurrent: () => true, cancelRevision: runner.getAgentGenerationCancelRevision() };
+            generateRawData.mockRejectedValueOnce(refusal());
+            await expect(runner.requestPromptTransform(editor ? { execution: 'companion' } : { id: 'inline' }, messages, 64000, options)).rejects.toThrow(diagnostic);
+            expect(generateRawData).toHaveBeenCalledTimes(1);
+        });
+
+        test.each(['model', 'endpoint', 'profile'])('does not retry after a change to the %s', async change => {
+            const saved = change === 'profile';
+            if (saved) agent.connectionProfile = 'saved';
+            const send = saved ? sendRequest : generateRawData;
+            let reject;
+            send.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+            const pending = runner.requestPromptTransform(agent, messages, 64000);
+            await waitFor(() => Boolean(reject));
+            if (change === 'model') generatingModel = 'other';
+            if (change === 'endpoint') contextChatCompletionSettings.custom_url = 'https://other.invalid';
+            if (saved) profile['api-url'] = 'https://other.invalid';
+            reject(saved ? wrapped(400, 400) : refusal());
+            await expect(pending).rejects.toThrow();
+            expect(send).toHaveBeenCalledTimes(1);
+        });
+
+        test('keeps the original allowance when the chat length changes during the request', async () => {
+            generateRawData.mockImplementationOnce(async () => {
+                contextChatCompletionSettings.openai_max_tokens = 42;
+                throw refusal();
+            });
+            await runner.requestPromptTransform(agent, messages, 64000);
+            expect(generateRawData.mock.calls.map(([request]) => request.responseLength)).toEqual([64000, 1024]);
+        });
+
+        async function rejectBatchAfter(change) {
+            enabledAgents = ['A', 'B'].map((id, index, ids) => createCompanionAgent({
+                id, companion: { batch: true, batchAgentIds: [ids[1 - index]], maxTokens: 32000 },
+            }));
+            chat.push({ name: 'Assistant', mes: 'Original reply', is_user: false, swipe_id: 0, extra: {} });
+            const runtime = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            let reject;
+            generateRawData.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }))
+                .mockResolvedValueOnce({ content: '<<<companion:A>>>New A<<<end:A>>>\n<<<companion:B>>>New B<<<end:B>>>' });
+            const pending = runtime.runCompanionsOnMessage(0);
+            await waitFor(() => Boolean(reject));
+            if (change === 'edit') chat[0].mes = 'Edited reply';
+            if (change === 'swipe') chat[0].swipe_id = 1;
+            if (change.startsWith('stop')) await runtime.stopCompanionRun(0, 'A');
+            if (change === 'stop both') await runtime.stopCompanionRun(0, 'B');
+            reject(refusal());
+            await pending;
+            return runtime.getCompanionResults(chat[0]);
+        }
+
+        test.each(['edit', 'swipe', 'stop both'])('does not retry a batch after %s', async change => {
+            await rejectBatchAfter(change);
+            expect(generateRawData.mock.calls.map(([request]) => request.responseLength)).toEqual([64000]);
+        });
+
+        test('retries for the live member when one Companion stops', async () => {
+            const results = await rejectBatchAfter('stop one');
+            expect(generateRawData.mock.calls.map(([request]) => request.responseLength)).toEqual([64000, 1024]);
+            expect(results.A?.status).not.toBe('done');
+            expect(results.B).toMatchObject({ status: 'done', content: 'New B' });
+        });
+    });
+
     test('saved fallback connections take over in order when an Agent connection fails or returns nothing', async () => {
         globalSettings.connectionFallbacks = ['primary', 'empty', 'backup', 'unused'];
         globalSettings.companionConnectionFallbacks = ['companion-backup'];
