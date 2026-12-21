@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261220-terminal-heading-fonts';
+        style.href = 'css/mewmory.css?v=20261221-bk-invite-badge';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

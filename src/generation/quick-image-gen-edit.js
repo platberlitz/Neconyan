@@ -2,7 +2,7 @@ import { usesImageResponsesApi } from '../../public/scripts/extensions/quick-ima
 import { getCustomBackendCapabilities } from '../../public/scripts/extensions/quick-image-gen/lib/custom-backend.js';
 import { getNanoGptModelCapabilities } from '../../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
 import { supportsPixaiContextImages } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
-import { proxyImageEndpoint } from './quick-image-gen-proxy.js';
+import { proxyImageEndpoint } from './quick-image-gen-proxy-endpoint.js';
 
 /** Only routes that actually send source pixels may offer image editing. */
 export function supportsQuickImageEditing(settings) {

@@ -24135,6 +24135,8 @@ jQuery(async function () {
             '#neconyan-lorebook-tour',
             // The same goes for the assistant tours on full-page tools.
             '#neconyan-tool-tour',
+            // And Beau's Boxes & Kitties guided tour card.
+            '#neconyan-bk-tour',
             // World Info Lab and Prompting Lab return to the drawer that opened them.
             '#sbwil-page',
             '#sbpl-page',

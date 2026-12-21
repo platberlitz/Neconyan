@@ -530,7 +530,7 @@ function getBunResponseHandle(response) {
  * @param {() => void} onDisconnect Callback invoked at most once
  * @returns {() => void} Idempotent cleanup
  */
-function observeResponseDisconnect(request, response, onDisconnect) {
+export function observeResponseDisconnect(request, response, onDisconnect) {
     let done = false;
     const handle = getBunResponseHandle(response);
     let previousOnAbort = handle?.onabort;

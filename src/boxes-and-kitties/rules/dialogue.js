@@ -1,0 +1,859 @@
+// Conversations (bk.dialogue/1, plan 5.1 to 5.5). Code owns every rule here:
+// which lines a person offers, what patience they have, which line needs a
+// check, what a line gives and when the talk ends. Topic trees, conditions
+// and lead steps stay on the server; the browser sees the offered lines,
+// patience, what was said and the reply.
+
+import { clone } from './canonical.js';
+import { activeEdge } from './adventure.js';
+import { actCompletes, advanceOffers } from './arc.js';
+import { buildCheckRecord, publicCheck } from './check-record.js';
+import { skillRating } from './character.js';
+import { rollFor } from './dice.js';
+import { resolveEffects, turnTickEffects } from './effects.js';
+import { evaluateCondition, evaluateEnding } from './endings.js';
+import { bkOutcome, formatRuling, outcomeKey, OUTCOMES } from './outcome.js';
+import { PlayError } from './play-error.js';
+import { applyPreview, event } from './preview.js';
+import { currentStep, matchTrigger, progressEvents } from './puzzles.js';
+import { signatureFor } from './signature.js';
+import { partialCost, sealChoice, stakeCost } from './stakes.js';
+import { EDGE_KEEP, PATIENCE, TALK_COSTS, TOPICS_OFFERED_MAX } from './tables/adventure-v1.js';
+import { CONSUMABLES, DISPOSITION_MIN, SKILLS, TIERS } from './tables/v1.js';
+import { FREE_ACTION_MAX_CHARS } from './constants.js';
+
+export const DIALOGUE_SCHEMA = 'bk.dialogue/1';
+// At most this many people get a chip on the Talk row.
+export const TALK_ROW_MAX = 3;
+export const TALK_LABEL = Object.freeze({ min: 12, max: 140 });
+export const TALK_GIST_MAX = 280;
+// A runaway guard for a written reply (was 600): the prompt asks for a few
+// short sentences, and a longer reply in the person's voice still lands whole.
+export const TALK_REPLY_MAX = 4000;
+export const TALK_END_REASONS = Object.freeze(['left', 'patience', 'solved']);
+// A typed line that matches nothing costs what a wrong Show costs.
+export const MUDDLE_COST = TALK_COSTS['show-wrong'];
+
+const SOCIAL_SKILLS = Object.freeze(['persuade', 'deceive', 'intimidate']);
+const WON = new Set([OUTCOMES.CRITICAL_SUCCESS, OUTCOMES.SUCCESS, OUTCOMES.PARTIAL_SUCCESS]);
+const ITEM_TALK_VERBS = new Set(['show', 'give']);
+
+// Banter: a joke line with no effect, at most two per person, costs no patience.
+const BANTER = Object.freeze([
+    { id: 'banter-smell', label: 'Ask whether it always smells like this round here', gist: '\'Only on days ending in y,\' {name} says, without a flicker.', keys: ['smell', 'smells', 'stink'] },
+    { id: 'banter-cats', label: 'Ask {name} whether they are a cat person', gist: '{name} gives you a long look. \'That depends entirely on the cat.\'', keys: ['cat', 'cats', 'person'] },
+    { id: 'banter-owed', label: 'Tell {name} they look like someone you once owed money', gist: '\'Everyone says that,\' {name} sighs. \'Nobody ever pays up.\'', keys: ['owed', 'money'] },
+    { id: 'banter-coat', label: 'Whisper that you are secretly three cats in a coat', gist: '{name} nods slowly. \'That would explain the coat.\'', keys: ['coat', 'secretly', 'three'] },
+    { id: 'banter-meal', label: 'Ask where a hungry hero gets a decent meal round here', gist: '\'Somewhere else,\' {name} says, perfectly calm.', keys: ['meal', 'hungry', 'food', 'eat'] },
+    { id: 'banter-pose', label: 'Practise your most heroic pose on {name}', gist: '{name} watches the whole thing. \'Bold. Wrong, but bold.\'', keys: ['pose', 'heroic', 'practise'] },
+    { id: 'banter-riddle', label: 'Ask {name} a riddle you do not know the answer to', gist: '{name} thinks hard. \'A teapot,\' they decide, and you let it stand.', keys: ['riddle'] },
+    { id: 'banter-rumour', label: 'Start a rumour about yourself, to {name}\'s face', gist: '\'I shall tell everyone,\' {name} promises. \'Badly.\'', keys: ['rumour', 'yourself'] },
+]);
+export const BANTER_PER_PERSON = 2;
+
+const REFUSE_ITEM = Object.freeze([
+    '{name} looks at it, then at you. \'And what am I meant to do with that?\'',
+    '{name} shakes their head. \'That is no use to me.\'',
+    '\'Put that away,\' {name} says, not unkindly.',
+]);
+
+const STOP_WORDS = new Set(['about', 'after', 'again', 'their', 'there', 'these', 'they', 'this', 'that', 'them', 'what', 'with', 'your', 'from', 'have', 'into', 'would', 'tell', 'were', 'been', 'here', 'some', 'just', 'like', 'will', 'want', 'does', 'make', 'whether', 'round']);
+
+const list = value => (Array.isArray(value) ? value : []);
+const words = value => String(value ?? '').toLowerCase().match(/[a-z]+/g) ?? [];
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function clip(text, max) {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    return value.length <= max ? value : value.slice(0, max).replace(/\s+\S*$/, '').trim();
+}
+
+function fill(template, values) {
+    return String(template).replace(/\{(\w+)\}/g, (match, name) => (name in values ? values[name] : match));
+}
+
+/** Authored words when they fit, else the stock words. */
+function wordsOr(value, min, max, stock) {
+    const clean = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+    return clean.length >= min && clean.length <= max ? clean : clip(stock, max);
+}
+
+function keysOf(text) {
+    return [...new Set(words(text).filter(word => word.length >= 4 && !STOP_WORDS.has(word)))].slice(0, 8);
+}
+
+function stringHash(text) {
+    let hash = 0;
+    for (const char of String(text)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    return hash;
+}
+
+export function castMember(world, npc) {
+    return list(world?.sealed?.cast).find(member => member?.id === npc) ?? null;
+}
+
+export function npcName(world, npc) {
+    return String(castMember(world, npc)?.name || npc || 'them');
+}
+
+/** The name on a Talk chip: the whole name when short, else its first word. */
+export function shortName(name) {
+    const value = String(name ?? '').trim();
+    return value.length <= 18 ? value : value.split(/\s+/)[0];
+}
+
+// ------------------------------------------------------------------ topics
+
+function leadTopics(state, npc, name) {
+    const out = [];
+    for (const [id, entry] of Object.entries(state.adventure?.puzzles ?? {})) {
+        const def = entry?.def;
+        if (!def || entry.status === 'solved') continue;
+        const at = currentStep(entry);
+        const trigger = at?.step?.trigger ?? null;
+        // A lead step that is a line: asking it is the move.
+        if (trigger?.type === 'line' && trigger.npc === npc && typeof trigger.topic === 'string') {
+            const authored = def.lines?.[at.step.id] ?? {};
+            out.push({
+                id: trigger.topic,
+                kind: 'ask',
+                order: 0,
+                label: wordsOr(authored.label, TALK_LABEL.min, TALK_LABEL.max, `Ask ${name} about ${trigger.topic.replace(/-/g, ' ')}`),
+                keys: [...keysOf(trigger.topic.replace(/-/g, ' ')), ...list(authored.keys).filter(entry => typeof entry === 'string').map(entry => entry.toLowerCase())],
+                ...(at.step.when ? { when: at.step.when } : {}),
+                step: { puzzle: id, step: at.step.id },
+                gist: wordsOr(authored.gist, 1, TALK_GIST_MAX, at.step.reveal || `${name} tells you what they know.`),
+                root: true,
+            });
+        }
+        if (def.holder?.npc !== npc) continue;
+        out.push({
+            id: `lead-${id}`,
+            kind: 'ask',
+            order: 2,
+            label: wordsOr(def.talk?.ask, TALK_LABEL.min, TALK_LABEL.max, `Ask ${name} what it would take to win their help`),
+            keys: ['help', 'favour', 'trust', 'need', 'take', 'win', ...keysOf(def.title)],
+            lead: id,
+            gist: wordsOr(def.talk?.askGist, 1, TALK_GIST_MAX, `${name} makes the terms clear. ${def.goal ?? ''}`),
+            root: entry.status === 'open',
+        });
+        // Learned elsewhere, told here: a Tell line once the lead's fact is known.
+        const fact = list(def.steps).flatMap(step => list(step?.effects)).find(effect => effect?.type === 'fact.reveal')?.id;
+        if (fact) {
+            out.push({
+                id: `tell-${id}`,
+                kind: 'tell',
+                order: 1,
+                label: wordsOr(def.talk?.tell, TALK_LABEL.min, TALK_LABEL.max, `Tell ${name} what you have learned`),
+                keys: ['learned', 'learnt', 'know', 'heard', 'found', 'truth', 'tell'],
+                when: { fact },
+                effects: [{ type: 'npc.disposition', npc, value: 1 }],
+                gist: wordsOr(def.talk?.tellGist, 1, TALK_GIST_MAX, `${name} hears you out in silence. Something in their face softens.`),
+                root: true,
+            });
+        }
+    }
+    return out;
+}
+
+// A hidden fact the person can be pressed for: one that names them, or any
+// hidden fact for a person the story marks as key.
+function pressFact(state, world, npc, name) {
+    const revealed = new Set(state.revealedFacts ?? []);
+    const hidden = list(world?.sealed?.facts).filter(fact => fact?.hidden && typeof fact.id === 'string' && !revealed.has(fact.id));
+    const first = words(name)[0] ?? '';
+    const named = hidden.find(fact => first.length >= 3 && words(fact.text).includes(first));
+    if (named) return named;
+    return castMember(world, npc)?.key === true ? hidden[0] ?? null : null;
+}
+
+function stockTopics(state, world, npc, name, hiddenLeads) {
+    const member = castMember(world, npc);
+    const role = clip(member?.role || 'local', 60);
+    const out = [{
+        id: 'ask-here',
+        kind: 'ask',
+        order: 3,
+        label: `Ask ${name} what is going on here`,
+        keys: ['what', 'going', 'happening', 'news', 'here', 'trouble', 'wrong'],
+        gist: `${name} tells you what any ${role} round here could: the trouble is real, people are frightened, and nobody wants to be first to say so.`,
+        opens: hiddenLeads,
+        root: true,
+    }];
+    const fact = pressFact(state, world, npc, name);
+    if (fact) {
+        out.push({
+            id: 'press',
+            kind: 'ask',
+            order: 4,
+            label: `Press ${name} for what they are not saying`,
+            keys: ['hiding', 'secret', 'truth', 'press', 'really', 'saying', 'lying'],
+            check: { skills: [...SOCIAL_SKILLS], band: 'standard', risk: 'low' },
+            effects: [{ type: 'fact.reveal', id: fact.id }],
+            gist: clip(`${name} glances round, then lowers their voice. '${fact.text}'`, TALK_GIST_MAX),
+            failGist: `${name} folds their arms and changes the subject.`,
+            root: true,
+        });
+    }
+    const start = stringHash(npc) % BANTER.length;
+    for (let n = 0; n < BANTER_PER_PERSON; n += 1) {
+        const banter = BANTER[(start + n * 3) % BANTER.length];
+        out.push({
+            id: banter.id,
+            kind: 'banter',
+            order: 5,
+            label: clip(fill(banter.label, { name }), TALK_LABEL.max),
+            keys: [...banter.keys],
+            gist: fill(banter.gist, { name }),
+            root: true,
+        });
+    }
+    return out;
+}
+
+/**
+ * Everything one person can talk about (bk.dialogue/1): lines built from the
+ * leads they hold, stock asks, a checked press for a hidden fact, two banter
+ * lines and Leave. Server only.
+ */
+export function dialogueFor(state, world, npc) {
+    const name = npcName(world, npc);
+    const leads = leadTopics(state, npc, name);
+    const hiddenLeads = leads.filter(topic => topic.lead && !topic.root).map(topic => topic.id);
+    const topics = [...leads, ...stockTopics(state, world, npc, name, hiddenLeads)].map(topic => ({
+        effects: [],
+        opens: [],
+        closes: [],
+        once: true,
+        ...topic,
+    }));
+    topics.push({ id: 'leave', kind: 'leave', order: 9, label: `Say goodbye to ${name}`, keys: ['bye', 'goodbye', 'leave', 'farewell'], effects: [], opens: [], closes: [], once: false, root: true, gist: '' });
+    return { schema: DIALOGUE_SCHEMA, npc, name, topics };
+}
+
+function spentTopics(state, npc) {
+    const talk = state.adventure?.talk?.npc === npc ? state.adventure.talk : null;
+    return new Set([...list(state.adventure?.topics?.[npc]?.spent), ...list(talk?.spent)]);
+}
+
+/** Every line the person would take now, best first, Leave not included. */
+export function availableTopics(state, world, npc) {
+    if (!state?.adventure) return [];
+    const talk = state.adventure.talk?.npc === npc ? state.adventure.talk : null;
+    const spent = spentTopics(state, npc);
+    return dialogueFor(state, world, npc).topics
+        .filter(topic => topic.kind !== 'leave' && !spent.has(topic.id))
+        .filter(topic => topic.root || list(talk?.open).includes(topic.id))
+        .filter(topic => !topic.when || evaluateCondition(topic.when, state))
+        .sort((a, b) => a.order - b.order);
+}
+
+/** The lines offered now: at most TOPICS_OFFERED_MAX, then Leave on its own card. */
+export function offerTopics(state, world, npc) {
+    return availableTopics(state, world, npc).slice(0, TOPICS_OFFERED_MAX);
+}
+
+/** Patience is 3 plus the person's disposition, kept to 2..5. */
+export function startPatience(state, npc) {
+    const disposition = Number(state?.npcs?.[npc]?.disposition) || 0;
+    return clamp(PATIENCE.base + disposition, PATIENCE.min, PATIENCE.max);
+}
+
+/** Whether the hero can open a conversation with this person now. */
+export function canTalkTo(state, world, npc) {
+    if (!state?.adventure || !castMember(world, npc)) return false;
+    const record = state.npcs?.[npc];
+    if (!record || record.alive === false || !(state.scene?.npcsPresent ?? []).includes(npc)) return false;
+    return (Number(record.disposition) || 0) > DISPOSITION_MIN;
+}
+
+// --------------------------------------------------------------- the cards
+
+function effectCtx(state, game) {
+    return {
+        seed: game.seed,
+        campaignId: game.campaignId,
+        turn: state.turn,
+        world: game.world,
+        tierId: game.tierId,
+        noSecondWind: true,
+        signature: signatureFor(game.signatureId ?? 'none'),
+    };
+}
+
+function sealCtx(state, game, index) {
+    return {
+        state,
+        world: game.world,
+        tierId: game.tierId,
+        turn: state.turn,
+        set: 0,
+        index,
+        seed: game.seed,
+        campaignId: game.campaignId,
+        consumables: CONSUMABLES,
+        signature: signatureFor(game.signatureId ?? 'none'),
+    };
+}
+
+/**
+ * The 'Talk: <name>' chips that ride beside the exploration set, one per
+ * person present with something to say, as the encounter card does.
+ */
+export function talkCards(state, game, set = 0) {
+    if (!state?.adventure || state.status !== 'active' || (state.mode && state.mode !== 'exploration')) return [];
+    const cards = [];
+    for (const npc of state.scene?.npcsPresent ?? []) {
+        if (cards.length >= TALK_ROW_MAX) break;
+        if (!canTalkTo(state, game.world, npc)) continue;
+        const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter');
+        if (!topics.length) continue;
+        cards.push({
+            id: `t${state.turn}s${set}k${cards.length}`,
+            text: `Talk: ${shortName(npcName(game.world, npc))}`,
+            kind: 'talk',
+            npc,
+            skill: null,
+            band: null,
+            risk: 'low',
+            stakes: [],
+            reward: [],
+            target: null,
+            chance: null,
+            modifiers: [],
+            talk: { npc, new: topics.some(topic => topic.kind === 'tell') },
+        });
+    }
+    return cards;
+}
+
+function bestSkill(sheet, skills) {
+    const known = skills.filter(skill => Object.hasOwn(SKILLS, skill));
+    return [...known].sort((a, b) => skillRating(sheet, b) - skillRating(sheet, a))[0] ?? 'persuade';
+}
+
+/** One line as a card; a checked line is sealed like any choice, with talk rows. */
+export function lineCard(state, game, topic, index, id) {
+    const talk = state.adventure.talk;
+    const card = {
+        id,
+        text: topic.label,
+        kind: topic.kind,
+        skill: null,
+        band: null,
+        risk: 'low',
+        stakes: [],
+        reward: [],
+        target: null,
+        chance: null,
+        modifiers: [],
+        npc: talk.npc,
+        source: 'dialogue',
+        line: { topic: topic.id, new: topic.kind === 'tell' },
+    };
+    if (!topic.check) return card;
+    const ctx = sealCtx(state, game, index);
+    const proposal = {
+        text: topic.label,
+        skill: bestSkill(state.sheet, list(topic.check.skills)),
+        band: topic.check.band,
+        risk: topic.check.risk,
+        stakes: ['relationship'],
+        reward: [],
+        kind: 'act',
+        npc: talk.npc,
+    };
+    const sealed = sealChoice(proposal, ctx);
+    const won = clone(topic.effects);
+    return {
+        ...card,
+        skill: sealed.skill,
+        band: sealed.band,
+        risk: sealed.risk,
+        stakes: sealed.stakes,
+        target: sealed.target,
+        chance: sealed.chance,
+        modifiers: sealed.modifiers,
+        sealed: {
+            criticalSuccess: won,
+            success: clone(won),
+            partial: [...clone(won), ...partialCost(proposal, ctx)],
+            failure: stakeCost('relationship', proposal, false, ctx),
+            criticalFailure: stakeCost('relationship', proposal, true, ctx),
+        },
+        ...(sealed.edge ? { edge: sealed.edge } : {}),
+    };
+}
+
+/** The lines on offer in a conversation, as a choices.offered event with source 'dialogue'. */
+export function dialogueOffer(state, game) {
+    const talk = state.adventure.talk;
+    const name = npcName(game.world, talk.npc);
+    const prefix = `t${state.turn}d${talk.exchange}`;
+    const cards = offerTopics(state, game.world, talk.npc).map((topic, index) => lineCard(state, game, topic, index, `${prefix}l${index}`));
+    cards.push({
+        id: `${prefix}x`,
+        text: `Say goodbye to ${name}`,
+        kind: 'leave',
+        skill: null,
+        band: null,
+        risk: 'low',
+        stakes: [],
+        reward: [],
+        target: null,
+        chance: null,
+        modifiers: [],
+        npc: talk.npc,
+        source: 'dialogue',
+        line: { topic: 'leave', new: false },
+    });
+    return event('choices.offered', state.turn, { turn: state.turn, set: 0, source: 'dialogue', finale: false, choices: cards });
+}
+
+// ------------------------------------------------------------- the talking
+
+/**
+ * Starts a conversation, the way an encounter starts: the Talk chip is locked
+ * (one conversation is one turn, so the turn's ticks land now), then
+ * dialogue.started and the first lines. No narration job runs until it ends.
+ */
+export function startTalk(state, game, card, say) {
+    if (!canTalkTo(state, game.world, card.npc)) throw new PlayError(409, 'cannot_talk', 'They are in no state to talk now.');
+    const ctx = effectCtx(state, game);
+    const events = [event('choice.locked', state.turn, {
+        turn: state.turn,
+        set: state.choices.set,
+        choiceId: card.id,
+        spokenDialogue: say.spoken,
+        speechGuard: say.speechGuard,
+        noRoll: true,
+        talk: clone(card),
+    })];
+    const ticks = turnTickEffects(state, { tierId: game.tierId, lengthId: game.lengthId, signature: ctx.signature });
+    let killedBy = null;
+    if (ticks.length) {
+        const resolved = resolveEffects(state, ticks, { ...ctx, noSecondWind: false });
+        killedBy = resolved.killedBy;
+        if (resolved.effects.length) events.push(event('effects.applied', state.turn, { effects: resolved.effects, stage: 'outcome' }));
+        events.push(...resolved.events.map(entry => event(entry.type, state.turn, entry.data)));
+    }
+    let after = applyPreview(state, events, game.at);
+    const ending = evaluateEnding(after, game.world, { signatureId: game.signatureId ?? 'none', killedBy, finale: null, check: null });
+    if (ending) {
+        const tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
+        events.push(tail);
+        return { duplicate: false, events, ruling: null, after: applyPreview(after, [tail], game.at), dialogue: null };
+    }
+    const started = event('dialogue.started', state.turn, { npc: card.npc, patience: startPatience(after, card.npc), open: [], turn: state.turn });
+    events.push(started);
+    after = applyPreview(after, [started], game.at);
+    const offer = dialogueOffer(after, game);
+    events.push(offer);
+    after = applyPreview(after, [offer], game.at);
+    return {
+        duplicate: false,
+        events,
+        ruling: null,
+        after,
+        dialogue: { npc: card.npc, started: true, patience: after.adventure.talk.patience },
+    };
+}
+
+function drawRoll(state, game, slot, draws) {
+    const committed = game.committedDraws?.[`${state.turn}:${slot}`] ?? null;
+    if (committed && Number.isInteger(committed.roll)) {
+        draws.family = true;
+        draws.source ??= committed.sourceRunId ?? null;
+        return committed.roll;
+    }
+    return rollFor(game.seed, game.campaignId, state.turn, slot);
+}
+
+function checkedRoll(state, game, card, choiceId, slot) {
+    const draws = { family: false, source: null };
+    let roll = drawRoll(state, game, slot, draws);
+    const edge = activeEdge(state);
+    let pair = null;
+    if (edge) {
+        const slots = [slot, `${slot}:b`];
+        const rolls = [roll, drawRoll(state, game, slots[1], draws)];
+        const keep = EDGE_KEEP[edge];
+        roll = keep === 'lower' ? Math.min(...rolls) : Math.max(...rolls);
+        pair = { slots, rolls, keep };
+    }
+    const tier = TIERS[game.tierId];
+    const outcome = bkOutcome(roll, card.target, tier);
+    const check = buildCheckRecord({
+        sheet: state.sheet,
+        skill: card.skill,
+        target: card.target,
+        modifiers: card.modifiers,
+        roll,
+        tier,
+        ...(pair ? { dice: pair.rolls, edge } : {}),
+    });
+    const data = {
+        turn: state.turn,
+        choiceId,
+        slot,
+        roll,
+        target: card.target,
+        outcome,
+        skill: card.skill,
+        fallback: false,
+        ...(check ? { check } : {}),
+        ...(pair ? { pair } : {}),
+        ...(draws.family ? { familyDraw: true, ...(draws.source ? { sourceRunId: draws.source } : {}) } : {}),
+    };
+    return { roll, outcome, check, event: event('roll.resolved', state.turn, data) };
+}
+
+function pick(lines, state, name) {
+    const n = (state.adventure?.talk?.exchange ?? 0) + (state.adventure?.counters?.talk ?? 0);
+    return fill(lines[n % lines.length], { name });
+}
+
+/**
+ * How a conversation goes on after one exchange: it ends when patience runs
+ * out, when a lead was solved, or when nothing is left to say; otherwise the
+ * next lines are offered. A campaign ending mid-talk closes the talk first.
+ */
+function closeOrOffer(events, after, game, { solved = false } = {}) {
+    let state = after;
+    const push = batch => {
+        events.push(...batch);
+        state = applyPreview(state, batch, game.at);
+    };
+    const ending = evaluateEnding(state, game.world, { signatureId: game.signatureId ?? 'none', killedBy: null, finale: null, check: null });
+    const talk = state.adventure.talk;
+    let reason = null;
+    if (ending) reason = 'left';
+    else if (talk.patience <= 0) reason = 'patience';
+    else if (solved) reason = 'solved';
+    else if (!availableTopics(state, game.world, talk.npc).length) reason = 'left';
+    if (ending) push([event('dialogue.ended', state.turn, { reason }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
+    else if (reason) push(endEvents(state, game, { reason }));
+    else push([dialogueOffer(state, game)]);
+    return { after: state, ended: reason };
+}
+
+/**
+ * The end of a conversation; when what was said filled the act's goal, the
+ * act completes with it, as a battle's last round does.
+ */
+function endEvents(state, game, data) {
+    const ended = event('dialogue.ended', state.turn, data);
+    const after = applyPreview(state, [ended], game.at);
+    return actCompletes(after) ? [ended, event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [ended];
+}
+
+function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
+    const talk = state.adventure.talk;
+    const member = castMember(game.world, talk.npc);
+    const name = npcName(game.world, talk.npc);
+    return {
+        npc: talk.npc,
+        name,
+        role: String(member?.role ?? ''),
+        disposition: Number(state.npcs?.[talk.npc]?.disposition) || 0,
+        place: String(state.scene?.title ?? ''),
+        line: topic.label,
+        kind: topic.kind,
+        outcome,
+        won,
+        gist: won ? topic.gist : topic.failGist ?? `${name} does not take it well.`,
+    };
+}
+
+/**
+ * One exchange: the line, its roll when it is checked (a grand roll, with an
+ * Edge or Setback when one is held), what it gives, any lead step it moves on,
+ * the reply, and then the next lines or the end of the talk.
+ */
+export function talkExchange(state, game, topic, { card = null, choiceId = null, typed = null } = {}) {
+    const talk = state.adventure.talk;
+    if (topic.kind === 'leave') {
+        const ended = endEvents(state, game, { reason: 'left', ...(choiceId ? { choiceId } : {}) });
+        return {
+            duplicate: false,
+            events: ended,
+            ruling: null,
+            after: applyPreview(state, ended, game.at),
+            dialogue: { npc: talk.npc, topic: 'leave', kind: 'leave', cost: 0, outcome: null, reply: null, ended: 'left' },
+        };
+    }
+    const sealedCard = card ?? (topic.check ? lineCard(state, game, topic, 7, `t${state.turn}d${talk.exchange}typed`) : null);
+    const cost = TALK_COSTS[topic.kind] ?? 0;
+    const lineEvent = event('dialogue.line', state.turn, {
+        topic: topic.id,
+        kind: topic.kind,
+        label: topic.label,
+        cost,
+        opens: [],
+        closes: list(topic.closes),
+        once: topic.once !== false,
+        ...(choiceId ? { choiceId } : {}),
+        ...(typed ? { typed: String(typed).slice(0, FREE_ACTION_MAX_CHARS) } : {}),
+    });
+    const events = [lineEvent];
+    let rolled = null;
+    if (sealedCard?.sealed && Number.isInteger(sealedCard.target)) {
+        rolled = checkedRoll(state, game, sealedCard, choiceId ?? sealedCard.id, `talk:${talk.exchange + 1}`);
+        events.push(rolled.event);
+    }
+    const won = !rolled || WON.has(rolled.outcome);
+    if (won && list(topic.opens).length) lineEvent.data.opens = [...topic.opens];
+    let after = applyPreview(state, events, game.at);
+    const add = batch => {
+        events.push(...batch);
+        after = applyPreview(after, batch, game.at);
+    };
+    if (topic.lead && won && after.adventure.puzzles?.[topic.lead]?.status === 'hidden') {
+        add([event('puzzle.found', state.turn, { id: topic.lead, turn: state.turn })]);
+    }
+    const rows = rolled ? sealedCard.sealed[outcomeKey(rolled.outcome)] ?? [] : list(topic.effects);
+    const resolved = resolveEffects(after, clone(rows), effectCtx(after, game));
+    const batch = [];
+    if (resolved.effects.length) batch.push(event('effects.applied', state.turn, { stage: 'dialogue', effects: resolved.effects }));
+    batch.push(...resolved.events.map(entry => event(entry.type, state.turn, entry.data)));
+    if (batch.length) add(batch);
+    let solved = false;
+    if (topic.step && won) {
+        const match = matchTrigger(after, { type: 'line', npc: talk.npc, topic: topic.id });
+        if (match) {
+            const moved = progressEvents(after, game, match, 'line', { stage: 'dialogue' });
+            events.push(...moved.events);
+            after = moved.after;
+            solved = moved.events.some(entry => entry.type === 'puzzle.advanced' && entry.data?.solved === true);
+        }
+    }
+    // The authored gist goes on the record with the line; a Written reply follows it (service.js).
+    const replyCtx = replyContext(state, game, topic, { outcome: rolled?.outcome ?? null, won });
+    const reply = { text: replyCtx.gist, source: 'gist' };
+    add([event('dialogue.replied', state.turn, { topic: topic.id, text: reply.text, source: reply.source, exchange: talk.exchange + 1 })]);
+    const closed = closeOrOffer(events, after, game, { solved });
+    const ruling = rolled ? {
+        turn: state.turn,
+        choiceId: choiceId ?? sealedCard.id,
+        skill: sealedCard.skill,
+        roll: rolled.roll,
+        target: sealedCard.target,
+        outcome: rolled.outcome,
+        line: formatRuling({ action: topic.label, skillLabel: SKILLS[sealedCard.skill]?.label ?? 'Fate', roll: rolled.roll, target: sealedCard.target, outcome: rolled.outcome }),
+        effects: resolved.effects,
+        ...(rolled.check ? { check: publicCheck(rolled.check) } : {}),
+    } : null;
+    return {
+        duplicate: false,
+        events,
+        ruling,
+        after: closed.after,
+        dialogue: {
+            npc: talk.npc,
+            topic: topic.id,
+            kind: topic.kind,
+            cost,
+            outcome: rolled?.outcome ?? null,
+            reply,
+            ended: closed.ended,
+            replyCtx,
+        },
+    };
+}
+
+/** A typed line or spoken remark that matched no preset card: zero patience cost, keeps player text verbatim and asks the NPC to respond in character. */
+function freeTalkExchange(state, game, typed) {
+    const talk = state.adventure.talk;
+    const person = npcName(game.world, talk.npc);
+    const line = String(typed ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
+    const fallback = `${person} listens carefully and answers you in character.`;
+    const events = [
+        event('dialogue.line', state.turn, { topic: 'free', kind: 'free', label: '', cost: 0, opens: [], closes: [], once: false, typed: line }),
+        event('dialogue.replied', state.turn, { topic: 'free', text: fallback, source: 'gist', exchange: talk.exchange + 1 }),
+    ];
+    const closed = closeOrOffer(events, applyPreview(state, events, game.at), game);
+    const npcRecord = (game.world?.sealed?.cast ?? []).find(entry => entry?.id === talk.npc) || null;
+    const replyCtx = {
+        name: person,
+        role: npcRecord?.role ?? '',
+        place: state.scene?.title ?? state.scene?.summary ?? '',
+        line,
+        disposition: talk.disposition ?? 0,
+        gist: `Respond naturally in character to what the player just said ("${line}"), without revealing hidden secrets or changing puzzle state.`,
+        outcome: null,
+    };
+    return {
+        duplicate: false,
+        events,
+        ruling: null,
+        after: closed.after,
+        dialogue: { npc: talk.npc, topic: 'free', kind: 'free', cost: 0, outcome: null, reply: { text: fallback, source: 'gist' }, ended: closed.ended, replyCtx },
+    };
+}
+
+/** Lines a typed action may name, for the Adjudicator: every line available now, then Leave. */
+export function typedTopics(state, world) {
+    const talk = state?.adventure?.talk;
+    if (!talk) return [];
+    const leave = dialogueFor(state, world, talk.npc).topics.find(topic => topic.kind === 'leave');
+    return [...availableTopics(state, world, talk.npc), leave];
+}
+
+/**
+ * The line a typed action means: the topic id the Adjudicator named when it
+ * is one of the lines available; if the Adjudicator explicitly chose no card
+ * ({ topic: null }), never hijack the player's line with a keyword guess.
+ * Offline fallback requires a strong match (exact label or >= 2 matching keys).
+ */
+export function matchTypedTopic(state, world, rawText, adjudication = null) {
+    const topics = typedTopics(state, world);
+    if (adjudication && Object.prototype.hasOwnProperty.call(adjudication, 'topic')) {
+        if (adjudication.topic === null) return null;
+        return typeof adjudication.topic === 'string'
+            ? (topics.find(topic => topic.id === adjudication.topic) ?? null)
+            : null;
+    }
+    const trimmed = String(rawText ?? '').trim().toLowerCase();
+    const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
+    if (exact) return exact;
+    const rawWords = words(rawText);
+    const said = new Set(rawWords);
+    const normalised = rawWords.join(' ');
+    const hasLabelPhrase = label => {
+        const parts = words(label);
+        if (parts.length < 3) return false;
+        for (let i = 0; i <= parts.length - 3; i += 1) {
+            const phrase = parts.slice(i, i + 3).join(' ');
+            if (normalised.includes(phrase)) return true;
+        }
+        return false;
+    };
+    let best = null;
+    let score = 0;
+    for (const topic of topics) {
+        if (topic.kind === 'leave') {
+            if (rawWords.length <= 4 && list(topic.keys).some(entry => said.has(String(entry).toLowerCase()))) {
+                return topic;
+            }
+            continue;
+        }
+        const meaningful = new Set([...list(topic.keys), ...keysOf(topic.label)]
+            .map(entry => String(entry).toLowerCase())
+            .filter(entry => entry.length >= 4 && !STOP_WORDS.has(entry)));
+        const hits = [...meaningful].filter(entry => said.has(entry)).length;
+        const phraseMatch = hasLabelPhrase(topic.label) ? 3 : 0;
+        const total = Math.max(hits >= 2 ? hits : 0, phraseMatch);
+        if (total > score) {
+            best = topic;
+            score = total;
+        }
+    }
+    return best;
+}
+
+/** An owned item a typed action names, and whether it hands it over or only shows it. */
+export function typedItem(state, rawText) {
+    const said = new Set(words(rawText));
+    const carried = [...list(state.sheet?.inventory), ...list(state.adventure?.pockets)];
+    const item = carried.find(entry => typeof entry?.key === 'string' && keysOf(entry.name).some(word => said.has(word)));
+    if (!item) return null;
+    return { itemKey: item.key, verb: ['give', 'hand', 'offer'].some(word => said.has(word)) ? 'give' : 'show' };
+}
+
+/**
+ * A choice made while talking: a line card, Leave, a typed action, speech alone,
+ * or both combined. `actOnItem` handles explicit Show/Give triggers.
+ */
+export function talkChoose(state, game, body, { actOnItem }) {
+    const talk = state.adventure.talk;
+    const rawFree = typeof body.freeAction === 'string' ? body.freeAction.trim() : '';
+    const rawSay = typeof body.say === 'string' ? body.say.trim() : '';
+    const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
+    const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!hasChoiceId ? rawSay : ''));
+    if (combined) {
+        const topic = matchTypedTopic(state, game.world, combined, game.freeActionAdjudication ?? null);
+        if (topic) return talkExchange(state, game, topic, { typed: combined });
+        const named = rawFree ? typedItem(state, rawFree) : null;
+        if (named) {
+            const acted = actOnItem(state, game, { requestId: null, verb: named.verb, itemKey: named.itemKey, npc: talk.npc });
+            return {
+                duplicate: false,
+                events: acted.events,
+                ruling: null,
+                after: applyPreview(state, acted.events, game.at),
+                dialogue: { npc: talk.npc, topic: named.verb, kind: named.verb, cost: null, outcome: null, reply: null, ended: null, item: acted.outcome },
+            };
+        }
+        return freeTalkExchange(state, game, combined);
+    }
+    const card = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId && entry.source === 'dialogue');
+    if (!card) throw new PlayError(400, 'unknown_choice', 'That line is not on offer.');
+    if (card.kind === 'leave') return talkExchange(state, game, { id: 'leave', kind: 'leave' }, { choiceId: card.id });
+    const topic = availableTopics(state, game.world, talk.npc).find(entry => entry.id === card.line?.topic);
+    if (!topic) throw new PlayError(409, 'line_spent', 'That has already been said.');
+    return talkExchange(state, game, topic, { card, choiceId: card.id });
+}
+
+/** True when a repeated request names the line (or Leave) the talk already took. */
+export function talkDuplicate(state, body) {
+    const talk = state?.adventure?.talk;
+    const last = state?.adventure?.lastTalk;
+    const choiceId = typeof body?.choiceId === 'string' ? body.choiceId : null;
+    const rawFree = typeof body?.freeAction === 'string' ? body.freeAction.trim() : '';
+    const rawSay = typeof body?.say === 'string' ? body.say.trim() : '';
+    const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!choiceId ? rawSay : ''));
+    const typed = combined.slice(0, FREE_ACTION_MAX_CHARS);
+    if (talk) return Boolean((choiceId && talk.lastChoiceId === choiceId) || (typed && talk.lastTyped === typed));
+    if (!last || state.phase === 'awaiting-choice') return false;
+    return Boolean((choiceId && last.lastChoiceId === choiceId) || (typed && last.lastTyped === typed));
+}
+
+/**
+ * What a Show or Give does inside a conversation, after the item rules
+ * judged it: the right item at the right moment costs no patience, the wrong
+ * one costs one and earns a refusal. Then the talk goes on or ends.
+ */
+export function talkItemEvents(state, game, { verb, result, line = null, solved = false }) {
+    const talk = state.adventure?.talk;
+    if (state.mode !== 'dialogue' || !talk || !ITEM_TALK_VERBS.has(verb)) return [];
+    const name = npcName(game.world, talk.npc);
+    const right = result === 'matched' || result === 'applied';
+    const cost = right ? TALK_COSTS['show-right'] : TALK_COSTS['show-wrong'];
+    const text = right ? (line || `${name} takes a good look and nods.`) : result === 'refused' && line ? line : pick(REFUSE_ITEM, state, name);
+    const events = [
+        event('dialogue.line', state.turn, { topic: verb, kind: verb, label: '', cost, opens: [], closes: [], once: false }),
+        event('dialogue.replied', state.turn, { topic: verb, text: clip(text, TALK_REPLY_MAX), source: 'gist', exchange: talk.exchange + 1 }),
+    ];
+    closeOrOffer(events, applyPreview(state, events, game.at), game, { solved });
+    return events;
+}
+
+/** Names of lead items the hero has not got yet: a written reply may not name them. */
+export function talkSecrets(state) {
+    const carried = new Set([...list(state?.sheet?.inventory), ...list(state?.adventure?.pockets)].map(item => item?.key));
+    return Object.values(state?.adventure?.puzzles ?? {})
+        .filter(entry => entry?.def && entry.status !== 'solved')
+        .flatMap(entry => list(entry.def.items).filter(item => !carried.has(item?.key)).map(item => String(item?.name ?? '')))
+        .filter(Boolean);
+}
+
+/** One line for the narrator: who was talked to, what was said, how it ended. */
+export function talkSummary(lastTalk, name = lastTalk?.npc) {
+    if (!lastTalk?.npc) return '';
+    // Every exchange, whole: the narrator retells the talk it was given.
+    const said = list(lastTalk.log).map(entry => {
+        const spokenWords = entry.spoken ? clip(entry.spoken, Infinity) : '';
+        const typedWords = entry.typed ? clip(entry.typed, Infinity) : '';
+        const asked = spokenWords
+            ? `You: '${spokenWords}'${entry.label ? ` (meaning: ${clip(entry.label, Infinity)})` : ''}`
+            : typedWords
+                ? `You: '${typedWords}'${entry.label ? ` (meaning: ${clip(entry.label, Infinity)})` : entry.kind === 'muddle' ? ', which they did not follow' : ''}`
+                : entry.label ? `You: '${clip(entry.label, Infinity)}'`
+                    : entry.kind === 'muddle' ? 'You said something they did not follow' : `You tried to ${entry.kind} them something`;
+        const answer = entry.reply ? ` Reply: '${clip(entry.reply, Infinity)}'` : '';
+        return `${asked}${entry.outcome ? ` (${entry.outcome.toLowerCase()})` : ''}.${answer}`;
+    });
+    const why = { left: 'you said goodbye', patience: `${name} ran out of patience`, solved: 'it settled what you came for' }[lastTalk.reason] ?? 'it ended';
+    const count = lastTalk.exchanges === 1 ? '1 exchange' : `${lastTalk.exchanges} exchanges`;
+    return clip(`You talked with ${name} (${count}; ${why}). ${said.join(' ')}`, Infinity);
+}

@@ -37,13 +37,26 @@ import { isTrustedProviderOutputUrl } from '../../public/scripts/extensions/quic
 import { buildCustomBackendRequest, downloadCustomBackendImage, executeCustomBackend, normalizeCustomBackendConfig, normalizeCustomBackendImageSource } from '../../public/scripts/extensions/quick-image-gen/lib/custom-backend.js';
 import { getGeminiCandidateFailure } from '../../public/scripts/extensions/quick-image-gen/lib/generated-image.js';
 import { MAX_PROVIDER_RESPONSE_BYTES } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
-import { buildQueuedImageRequest, QUEUED_IMAGE_PROVIDERS } from './quick-image-gen-queued.js';
+import { buildQueuedImageRequest } from './quick-image-gen-queued.js';
 import { PIXAI_CREATE_URL } from '../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
 import { nanobananaEndpoint } from './quick-image-gen-nanobanana.js';
 import { buildNovelAIRequest, decodeNovelAIOutput, resolveNovelAIProxyImage } from './quick-image-gen-novelai.js';
 import { assertProxyImageConfigured, generateProxyImage, proxyImageEndpoint } from './quick-image-gen-proxy.js';
-import { assertComfyImageConfigured, comfyImageBaseUrl } from './quick-image-gen-comfy.js';
-import { a1111BaseUrl, buildA1111ImageRequest } from './quick-image-gen-a1111.js';
+import { assertComfyImageConfigured } from './quick-image-gen-comfy.js';
+import { buildA1111ImageRequest } from './quick-image-gen-a1111.js';
+import {
+    QUEUED_IMAGE_PROVIDERS,
+    assertQuickImageGenConfigured,
+    customConfig,
+    isTrustedQuickImageGenError,
+    quickImageGenFailure as fail,
+    requireQuickImageGenKey as requireKey,
+    resolveQuickImageGenSeed,
+} from './quick-image-gen-config.js';
+
+// The configuration rules live in a dependency-free module so callers that run
+// before this executor loads (Boxes & Kitties art) apply exactly the same checks.
+export { assertQuickImageGenConfigured, resolveQuickImageGenSeed };
 
 /**
  * Server-side callers for the bundled Quick Image Gen provider settings.
@@ -70,29 +83,12 @@ const NAVY_MODEL_SIZES = {
     'gpt-image-1.5': ['1024x1024', '1536x1024', '1024x1536'],
 };
 
-const trustedErrors = new WeakSet();
-function fail(message, { status = 502, code = 'QIG_PROVIDER_ERROR', recoverable = true } = {}) {
-    const error = Object.assign(new Error(message), { status, code, recoverable });
-    trustedErrors.add(error);
-    return error;
-}
-
-function requireKey(value, label) {
-    const key = String(value || '').trim();
-    if (!key) throw fail(`${label} is not configured in Quick Image Gen.`, { code: 'QIG_MISSING_KEY' });
-    return key;
-}
 
 function numberOr(value, fallback) {
     const num = Number(value);
     return Number.isFinite(num) ? num : fallback;
 }
 
-export function resolveQuickImageGenSeed(seed) {
-    const value = seed == null || seed === '' ? -1 : Number(seed);
-    if (Number.isFinite(value) && value >= 0) return Math.min(Math.floor(value), 0xffffffff);
-    return Math.floor(Math.random() * 0x7fffffff);
-}
 
 const IMAGE_DOWNLOAD_RETRY_DELAYS_MS = Object.freeze([0, 400, 1200]);
 
@@ -214,20 +210,6 @@ export function materializeQueuedImage(source, fetchImpl, signal, provider, apiK
     }
     return materializeImage(source, fetchImpl, signal, provider,
         'https://api.replicate.com/v1/predictions', { Authorization: `Bearer ${apiKey}` });
-}
-
-function customConfig(settings) {
-    return {
-        mode: settings.customApiMode, url: settings.customApiUrl,
-        method: settings.customApiMethod, requestType: settings.customApiRequestType,
-        authType: settings.customApiAuthType, authName: settings.customApiAuthName, apiKey: settings.customApiKey,
-        requestTemplate: settings.customApiRequestTemplate, responsePath: settings.customApiResponsePath,
-        responseType: settings.customApiResponseType, timeoutMs: Number(settings.customApiTimeout) * 1000,
-        jobIdPath: settings.customApiJobIdPath, pollUrl: settings.customApiPollUrl,
-        pollMethod: settings.customApiPollMethod, statusPath: settings.customApiStatusPath,
-        successValues: settings.customApiSuccessValues, failureValues: settings.customApiFailureValues,
-        pollIntervalMs: settings.customApiPollInterval,
-    };
 }
 
 function customInput(settings, prompt, negative) {
@@ -599,42 +581,6 @@ export function readQuickImageGenSettings(directories) {
     }
 }
 
-/** Reject a configuration known to be unable to send a request before recording provider uncertainty. */
-export function assertQuickImageGenConfigured(settings) {
-    const provider = String(settings?.provider || '').trim();
-    if (!Object.hasOwn(PROVIDER_GENERATORS, provider) && !QUEUED_IMAGE_PROVIDERS.includes(provider)) {
-        throw fail(provider
-            ? `Quick Image Gen provider '${provider}' has no server-side implementation yet.`
-            : 'No Quick Image Gen provider is configured for this account.',
-        { status: 409, code: 'QIG_PROVIDER_UNSUPPORTED' });
-    }
-    switch (provider) {
-        case 'gptimage': requireKey(settings.gptImageProxyKey || settings.gptImageKey, 'GPT Image API key'); break;
-        case 'routeway': requireKey(settings.routewayKey, 'Routeway API key'); break;
-        case 'navy': requireKey(settings.navyKey, 'Navy.ai API key'); break;
-        case 'together': requireKey(settings.togetherKey, 'Together AI API key'); break;
-        case 'zai': requireKey(settings.zaiKey, 'Z.AI API key'); break;
-        case 'fal': requireKey(settings.falKey, 'Fal.ai API key'); break;
-        case 'arliai': requireKey(settings.arliKey, 'ArliAI API key'); break;
-        case 'stability': requireKey(settings.stabilityKey, 'Stability AI API key'); break;
-        case 'chutes': requireKey(settings.chutesKey, 'Chutes API key'); break;
-        case 'nanogpt': requireKey(settings.nanogptKey, 'NanoGPT API key'); break;
-        case 'nanobanana': requireKey(settings.nanobananaProxyKey || settings.nanobananaKey, 'Nanobanana API key'); break;
-        case 'novelai': requireKey(settings.naiProxyKey || settings.naiKey, 'NovelAI API key'); break;
-        case 'replicate': requireKey(settings.replicateKey, 'Replicate API key'); break;
-        case 'civitai': requireKey(settings.civitaiKey, 'CivitAI API key'); break;
-        case 'pixai': requireKey(settings.pixaiKey, 'PixAI API key'); break;
-        case 'local':
-            if (settings.localType === 'comfyui') comfyImageBaseUrl(settings);
-            else a1111BaseUrl(settings);
-            break;
-        case 'custom': normalizeCustomBackendConfig(customConfig(settings)); break;
-        case 'proxy': assertProxyImageConfigured(settings, '', '', resolveQuickImageGenSeed(settings.proxySeed)); break;
-        default: break;
-    }
-    return provider;
-}
-
 /** The provider address and headers a returned image address is checked against and downloaded with. */
 function imageDownloadAccess(provider, settings, prompt, negative) {
     let requestUrl = '';
@@ -668,7 +614,7 @@ async function withProviderDeadline(provider, settings, signal, operation) {
     } catch (error) {
         if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Object.assign(new Error('Aborted'), { name: 'AbortError' });
         if (deadline.didTimeOut()) throw fail(`Quick Image Gen provider '${provider}' timed out after ${deadline.seconds} seconds.`, { code: 'QIG_PROVIDER_TIMEOUT' });
-        if (trustedErrors.has(error)) throw error;
+        if (isTrustedQuickImageGenError(error)) throw error;
         if (error?.name === 'AbortError') throw Object.assign(new Error('The image request was cancelled.'), { name: 'AbortError' });
         throw fail(`Quick Image Gen provider '${provider}' failed.`, {
             status: error?.status || 502, code: /^QIG_[A-Z_]+$/.test(error?.code) ? error.code : 'QIG_PROVIDER_ERROR',

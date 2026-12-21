@@ -61,6 +61,7 @@ export const POPUP_RESULT = {
  * @property {(popup: Popup) => Promise<void?>|void?} [onOpen=null] - Handler called after the popup opens
  * @property {number?} [cropAspect=null] - Aspect ratio for the crop popup
  * @property {string?} [cropImage=null] - Image URL to display in the crop popup
+ * @property {HTMLElement?} [host=null] - Element the dialog is appended to, instead of the document body
  */
 
 /**
@@ -169,6 +170,7 @@ export class Popup {
     /** @type {(popup: Popup) => Promise<boolean?>|boolean?} */ onClosing;
     /** @type {(popup: Popup) => Promise<void?>|void?} */ onClose;
     /** @type {(popup: Popup) => Promise<void?>|void?} */ onOpen;
+    /** @type {HTMLElement?} */ host;
 
     /** @type {POPUP_RESULT|number} */ result;
     /** @type {any} */ value;
@@ -216,6 +218,7 @@ export class Popup {
         onOpen = null,
         cropAspect = null,
         cropImage = null,
+        host = null,
     } = {}) {
         Popup.util.popups.push(this);
 
@@ -230,6 +233,7 @@ export class Popup {
         this.onClosing = onClosing;
         this.onClose = onClose;
         this.onOpen = onOpen;
+        this.host = host;
 
         /**@type {HTMLTemplateElement}*/
         const template = document.querySelector('#popup_template');
@@ -693,7 +697,7 @@ export class Popup {
      * @returns {Promise<string|number|boolean?>} A promise that resolves with the value of the popup when it is completed.
      */
     async show() {
-        document.body.append(this.dlg);
+        (this.host || document.body).append(this.dlg);
 
         // Run opening animation
         this.dlg.setAttribute('opening', '');

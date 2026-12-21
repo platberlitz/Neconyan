@@ -11,6 +11,7 @@ import { buildComfyBuiltinWorkflow, buildComfyPromptRequest, getComfyWorkflowCap
 import { createHostedProviderDeadline } from '../../public/scripts/extensions/quick-image-gen/lib/hosted-provider.js';
 import { MAX_IMAGE_BYTES, readResponseArrayBuffer, readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
+import { comfyImageBaseUrl } from './quick-image-gen-config.js';
 
 const invalid = (message, code = 'QIG_COMFY_INVALID') => Object.assign(new Error(message), { status: 409, code });
 const recovery = message => invalid(message, 'QIG_RESULT_RECOVERY');
@@ -20,15 +21,7 @@ const samplerNames = {
     'dpm++_2s_ancestral': 'dpmpp_2s_ancestral', plms: 'euler',
 };
 
-export function comfyImageBaseUrl(settings) {
-    const value = String(settings.localUrl || '').trim().replace(/\/+$/, '');
-    let parsed;
-    try { parsed = new URL(value); } catch { throw invalid('A saved ComfyUI address is required.'); }
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.hash || parsed.search) {
-        throw invalid('The saved ComfyUI address is invalid.');
-    }
-    return parsed.href.replace(/\/+$/, '');
-}
+export { comfyImageBaseUrl };
 
 function parameters(settings, input, clientId, uploadedReference = '') {
     const normal = normalizeComfySettings(settings);

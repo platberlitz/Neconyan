@@ -33,14 +33,49 @@ export function quickImageGenSettingsFingerprint(settings) {
     return roleplayHash(settings);
 }
 
+function normalizeSizeOverride(sizeOverride) {
+    if (sizeOverride === undefined) return undefined;
+    if (!sizeOverride || typeof sizeOverride !== 'object' || Array.isArray(sizeOverride)) {
+        throw recovery('The saved image size override is invalid.');
+    }
+    const width = Number(sizeOverride.width);
+    const height = Number(sizeOverride.height);
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+        || width < 64 || width > 4096 || height < 64 || height > 4096) {
+        throw recovery('The saved image size override is invalid.');
+    }
+    const aspectRatio = sizeOverride.aspectRatio === undefined
+        ? undefined
+        : String(sizeOverride.aspectRatio || '').trim();
+    if (aspectRatio !== undefined && (!aspectRatio || !/^\d{1,3}:\d{1,3}$/.test(aspectRatio))) {
+        throw recovery('The saved image aspect ratio override is invalid.');
+    }
+    return {
+        width,
+        height,
+        ...(aspectRatio !== undefined ? { aspectRatio } : {}),
+    };
+}
+
+function applySizeOverride(settings, normalizedSize) {
+    if (!normalizedSize) return settings;
+    return {
+        ...settings,
+        width: normalizedSize.width,
+        height: normalizedSize.height,
+        ...(normalizedSize.aspectRatio !== undefined ? { aspectRatio: normalizedSize.aspectRatio } : {}),
+    };
+}
+
 /** Save an image request before dispatch; a restarted job may only use its recorded result. */
 export async function generateQuickImageGenJobImage(context, { effectId, prompt, negative = '', settingsFingerprint,
-    expectedAccount, assertSourceLocked, seedOverride, batch, characterScope, referenceSources, editReference, proxyContext, proxyReferences, fetch, wait } = {}) {
+    expectedAccount, assertSourceLocked, seedOverride, sizeOverride, batch, characterScope, referenceSources, editReference, textOnly = false, proxyContext, proxyReferences, fetch, wait } = {}) {
     const providerFetch = resolveQuickImageGenFetch(fetch);
     if (typeof effectId !== 'string' || !effectId || effectId.length > 128) throw recovery('The image request has no stable effect identity.');
     if (seedOverride !== undefined && (!Number.isSafeInteger(seedOverride) || seedOverride < 0 || seedOverride > 0xffffffff)) {
         throw recovery('The saved image seed override is invalid.');
     }
+    const normalizedSizeOverride = normalizeSizeOverride(sizeOverride);
     if (batch !== undefined && (!batch || !Number.isSafeInteger(batch.index) || !Number.isSafeInteger(batch.count)
         || batch.count < 1 || batch.count > 10 || batch.index < 0 || batch.index >= batch.count)) throw recovery('The saved image batch is invalid.');
     if (proxyContext !== undefined && (typeof proxyContext !== 'string' || Buffer.byteLength(proxyContext) > 16 * 1024)
@@ -51,10 +86,13 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
             || !/^[a-f0-9]{64}$/.test(value.rawHash) || !value.physical)
         || new Set(referenceSources.map(value => value.sourceHash)).size !== referenceSources.length)) throw recovery('The saved reference images are invalid.');
     if (editReference !== undefined && (typeof editReference !== 'string' || !editReference || Buffer.byteLength(editReference) > 28 * 1024 * 1024)) throw recovery('The saved image editing source is invalid.');
+    if (textOnly && editReference !== undefined) throw recovery('Text-only image generation cannot include an editing source.');
     const extraInput = { ...(batch ? { batch: { index: batch.index, count: batch.count } } : {}),
         ...(characterScope !== undefined ? { characterScope: structuredClone(characterScope) } : {}),
+        ...(normalizedSizeOverride !== undefined ? { sizeOverride: normalizedSizeOverride } : {}),
         ...(referenceSources !== undefined ? { referenceSourcesHash: roleplayHash(referenceSources) } : {}),
         ...(editReference !== undefined ? { editReferenceHash: roleplayHash(editReference) } : {}),
+        ...(textOnly ? { textOnly: true } : {}),
         ...(proxyContext !== undefined ? { proxyContextHash: roleplayHash(proxyContext) } : {}),
         ...(proxyReferences !== undefined ? { proxyReferencesHash: roleplayHash(proxyReferences) } : {}) };
     const name = `quick-image:${effectId}`;
@@ -64,7 +102,10 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
     if (input === undefined) {
         input = withRoleplayAccount(base, expectedAccount ?? null, (_lease, account) => {
             assertSourceLocked?.(_lease);
-            const settings = resolveCharacterImageSettings(readQuickImageGenSettings(context.directories), characterScope);
+            const settings = applySizeOverride(
+                resolveCharacterImageSettings(readQuickImageGenSettings(context.directories), characterScope),
+                normalizedSizeOverride,
+            );
             const fingerprint = quickImageGenSettingsFingerprint(settings);
             if (settingsFingerprint !== undefined && fingerprint !== settingsFingerprint) throw sourceChanged();
             const prepared = { effectId, prompt: String(prompt || '').trim(), negative: String(negative || ''),
@@ -87,7 +128,7 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
         || input.prompt !== String(prompt || '').trim() || input.negative !== String(negative || '')
         || input.seedOverride !== seedOverride
         || roleplayHash(Object.fromEntries(Object.keys(extraInput).map(key => [key, input[key] ?? null]))) !== roleplayHash(extraInput)
-        || ['batch', 'characterScope', 'referenceSourcesHash', 'editReferenceHash', 'proxyContextHash', 'proxyReferencesHash'].some(key => Object.hasOwn(input, key) !== Object.hasOwn(extraInput, key))
+        || ['batch', 'characterScope', 'sizeOverride', 'referenceSourcesHash', 'editReferenceHash', 'textOnly', 'proxyContextHash', 'proxyReferencesHash'].some(key => Object.hasOwn(input, key) !== Object.hasOwn(extraInput, key))
         || settingsFingerprint !== undefined && settingsFingerprint !== input.settingsFingerprint
         || expectedAccount && (expectedAccount.accountId !== input.account.accountId
             || expectedAccount.dataEpoch !== input.account.dataEpoch)) {
@@ -99,7 +140,13 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
         try { return operation(lease); } finally { activeLease = undefined; }
     });
     const readSettingsLocked = () => {
-        try { assertSourceLocked?.(activeLease); return resolveCharacterImageSettings(readQuickImageGenSettings(context.directories), characterScope); } catch (error) {
+        try {
+            assertSourceLocked?.(activeLease);
+            return applySizeOverride(
+                resolveCharacterImageSettings(readQuickImageGenSettings(context.directories), characterScope),
+                normalizedSizeOverride,
+            );
+        } catch (error) {
             throw providerNotDispatched(error);
         }
     };
@@ -123,6 +170,10 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
     if (savedResult === undefined) {
         settings = readSettings();
         if (quickImageGenSettingsFingerprint(settings) !== input.settingsFingerprint || settings.provider !== input.provider) throw sourceChanged();
+        if (textOnly && settings.provider === 'pixai') {
+            // Keep PixAI LoRAs, negative prompt and prompt helper: saved context images switch PixAI into exclusive edit mode.
+            settings = { ...settings, pixaiEdit: null, pixaiRefImages: [] };
+        }
         settings = withQuickImageEdit(settings, editReference);
         withAccount(() => freezeQuickImageReferenceSources(referenceContext));
         assertQuickImageGenRequestConfigured({ ...settings, seed: input.seed,

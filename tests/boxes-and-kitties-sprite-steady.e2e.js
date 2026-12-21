@@ -1,0 +1,322 @@
+/* global document, getComputedStyle, requestAnimationFrame, window */
+import fs from 'node:fs';
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, beginCampaign, openAccount, openMode, openWebKitAccount, press, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+
+test.describe.configure({ mode: 'serial' });
+
+const SHOTS = '/tmp/opencode/bk-final-polish-screens';
+const CAMPAIGN_GET = /\/api\/boxes-and-kitties\/campaigns\/[^/?]+(?:\?.*)?$/;
+const STREAM = /\/api\/boxes-and-kitties\/campaigns\/[^/?]+\/stream/;
+
+// Head box and opaque width of each synthetic picture, as shares of the picture.
+// The Game Master art copies the house Beau head box because core URLs use that box.
+const ART = {
+    gm: { headCx: 0.561, headBottom: 0.162, opaque: 0.6 },
+    'npc-alpha': { headCx: 0.5, headBottom: 0.3, opaque: 1 },
+    'npc-beta': { headCx: 0.5, headBottom: 0.29, opaque: 0.64 },
+    'npc-gamma': { card: true },
+};
+const CAST = [
+    { id: 'npc-alpha', name: 'Alder Bust' },
+    { id: 'npc-beta', name: 'Birch Half' },
+    { id: 'npc-gamma', name: 'Cedar Square' },
+];
+const SCRIPT = [
+    'narrate', 'npc-alpha', 'npc-beta', 'narrate', 'npc-gamma',
+    'npc-beta', 'narrate', 'npc-alpha', 'npc-gamma', 'narrate',
+];
+
+async function drawArt(page) {
+    return page.evaluate(() => {
+        const paint = (w, h, draw) => {
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext('2d');
+            draw(ctx, w, h);
+            return c.toDataURL('image/png').split(',')[1];
+        };
+        const box = (ctx, w, h, x0, x1, y0, y1) => ctx.fillRect(w * x0, h * y0, w * (x1 - x0), h * (y1 - y0));
+        return {
+            gm: paint(256, 384, (ctx, w, h) => {
+                ctx.fillStyle = '#c8873e';
+                ctx.beginPath();
+                ctx.ellipse(w * 0.561, h * 0.0915, w * 0.09, h * 0.0705, 0, 0, Math.PI * 2);
+                ctx.fill();
+                box(ctx, w, h, 0.52, 0.6, 0.15, 0.2);
+                ctx.fillStyle = '#3f5a7a';
+                box(ctx, w, h, 0.34, 0.78, 0.19, 0.6);
+                box(ctx, w, h, 0.26, 0.34, 0.21, 0.52);
+                box(ctx, w, h, 0.78, 0.86, 0.21, 0.52);
+                box(ctx, w, h, 0.4, 0.52, 0.6, 0.98);
+                box(ctx, w, h, 0.6, 0.72, 0.6, 0.98);
+            }),
+            'npc-alpha': paint(256, 384, (ctx, w, h) => {
+                ctx.fillStyle = '#7b4f8f';
+                ctx.beginPath();
+                ctx.moveTo(w * 0.35, h * 0.1);
+                ctx.lineTo(w * 0.65, h * 0.1);
+                ctx.lineTo(w, h * 0.5);
+                ctx.lineTo(w, h);
+                ctx.lineTo(0, h);
+                ctx.lineTo(0, h * 0.5);
+                ctx.closePath();
+                ctx.fill();
+            }),
+            'npc-beta': paint(256, 384, (ctx, w, h) => {
+                ctx.fillStyle = '#5c8a4a';
+                ctx.beginPath();
+                ctx.ellipse(w * 0.5, h * 0.2, w * 0.14, h * 0.09, 0, 0, Math.PI * 2);
+                ctx.fill();
+                box(ctx, w, h, 0.44, 0.56, 0.28, 0.34);
+                box(ctx, w, h, 0.18, 0.82, 0.33, 1);
+            }),
+            'npc-gamma': paint(256, 256, (ctx, w, h) => {
+                ctx.fillStyle = '#d9c7a8';
+                ctx.fillRect(0, 0, w, h);
+                ctx.fillStyle = '#8a4b2a';
+                ctx.beginPath();
+                ctx.arc(w * 0.5, h * 0.42, w * 0.22, 0, Math.PI * 2);
+                ctx.fill();
+            }),
+        };
+    });
+}
+
+// Serves the four synthetic speakers, optionally 300 ms late, and rewrites the opening turn.
+async function stageFixture(page) {
+    const art = Object.fromEntries(Object.entries(await drawArt(page)).map(([k, v]) => [k, Buffer.from(v, 'base64')]));
+    const control = { delay: 300 };
+    const serve = key => async route => {
+        if (control.delay) await new Promise(resolve => setTimeout(resolve, control.delay));
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Cache-Control': 'max-age=3600' }, body: art[key] });
+    };
+    await page.route('**/img/boxes-and-kitties/core/gm-*.webp', serve('gm'));
+    for (const { id } of CAST) await page.route(`**/img/boxes-and-kitties/core/${id}.webp`, serve(id));
+    await page.route(STREAM, route => route.abort());
+    await page.route(CAMPAIGN_GET, async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        if (!body?.state) return route.fulfill({ response, json: body });
+        body.cast = { ...(body.cast || {}), members: CAST.map(c => ({ ...c, role: 'Witness', portraitUrl: `img/boxes-and-kitties/core/${c.id}.webp` })) };
+        const lines = SCRIPT.map((who, i) => (who === 'narrate'
+            ? { tag: 'narrate', text: `The lantern quay shifts under the tide, beat ${i + 1}.` }
+            : { tag: 'say', speaker: who, expression: 'neutral', text: `"Hold the rope steady," line ${i + 1}.` }));
+        body.state.turns = [{ n: 1, outcome: 'SUCCESS', narration: lines.map(l => l.text).join('\n\n'), lines }];
+        return route.fulfill({ response, json: body });
+    });
+    return control;
+}
+
+async function startSampler(page) {
+    await page.evaluate(() => {
+        const s = { action: 0, samples: [], on: true };
+        window.__bkSteady = s;
+        const pageIndex = () => [...document.querySelectorAll('#bk-root .bk-manuscript .bk-page')].findIndex(p => p.dataset.bkActive === 'true');
+        const tick = () => {
+            if (!s.on) return;
+            const stage = document.querySelector('#bk-root .bk-stage')?.getBoundingClientRect();
+            for (const slot of document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')) {
+                const img = slot.querySelector('img.bk-actor-sprite');
+                if (slot.hidden || !img || getComputedStyle(slot).display === 'none') continue;
+                // Layout box without the speaking `scale`, which is deliberate emphasis, not a jump.
+                const box = slot.getBoundingClientRect();
+                const r = { left: box.left + img.offsetLeft, top: box.top + img.offsetTop, width: img.offsetWidth, height: img.offsetHeight };
+                const glide = img.getAnimations().some(a => /inset|left|top|width|height/.test(a.transitionProperty || ''));
+                s.samples.push({
+                    action: s.action, page: pageIndex(), slot: slot.classList.contains('bk-actor-secondary') ? 'secondary' : 'primary',
+                    speaker: slot.dataset.bkSpeaker || '', src: img.getAttribute('src') || '', fit: slot.dataset.bkFit || '',
+                    op: Number(getComputedStyle(slot).opacity) * Number(getComputedStyle(img).opacity), glide,
+                    x: r.left, y: r.top, w: r.width, h: r.height, stageLeft: stage?.left || 0, stageW: stage?.width || 0, stageH: stage?.height || 0, sig: slot.dataset.bkFitSig || '', t: performance.now(),
+                });
+            }
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    });
+}
+
+// Waits until every visible actor is fitted, fully shown and no longer animating.
+async function settleStage(page) {
+    await expect.poll(() => page.evaluate(() => {
+        const slots = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
+            .filter(slot => !slot.hidden && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'));
+        return slots.every(slot => {
+            const img = slot.querySelector('img.bk-actor-sprite');
+            return slot.dataset.bkFit === 'head' && img.complete && img.naturalWidth > 0
+                && getComputedStyle(slot).opacity === '1' && img.getAnimations().length === 0 && slot.getAnimations().length === 0;
+        });
+    }), { timeout: 15000 }).toBe(true);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function readSettled(page) {
+    return page.evaluate(() => {
+        const pages = [...document.querySelectorAll('#bk-root .bk-manuscript .bk-page')];
+        const active = pages.findIndex(p => p.dataset.bkActive === 'true');
+        const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
+        const ms = document.querySelector('#bk-root .bk-manuscript').getBoundingClientRect();
+        const actors = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
+            .filter(slot => !slot.hidden && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'))
+            .map(slot => {
+                const r = slot.querySelector('img.bk-actor-sprite').getBoundingClientRect();
+                return { speaker: slot.dataset.bkSpeaker, cutout: slot.dataset.bkCutout, x: r.left, y: r.top, w: r.width, h: r.height };
+            });
+        return {
+            page: active, choices: pages[active]?.classList.contains('bk-page--choices') || false,
+            layout: document.querySelector('#bk-root').dataset.bkLayout, stageLeft: stage.left, stageW: stage.width,
+            msTop: ms.top, msLeft: ms.left, msRight: ms.right, actors,
+        };
+    });
+}
+
+async function act(page, run) {
+    await page.evaluate(() => { window.__bkSteady.action += 1; });
+    await run();
+    await settleStage(page);
+}
+
+async function swipeTo(page, index) {
+    await page.evaluate(target => {
+        const track = document.querySelector('#bk-root .bk-manuscript .bk-pages');
+        const el = document.querySelectorAll('#bk-root .bk-manuscript .bk-page')[target];
+        if (!track || !el) return;
+        // Only a swipe turns a page, so the scripted scroll moves a finger first.
+        track.dispatchEvent(new Event('touchmove'));
+        track.scrollLeft = el.offsetLeft;
+        track.dispatchEvent(new Event('scroll'));
+    }, index);
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#bk-root .bk-manuscript .bk-page')].findIndex(p => p.dataset.bkActive === 'true')), { timeout: 10000 }).toBe(index);
+}
+
+// Five Next, five Previous, then swipes; returns the settled stage after every turn.
+async function walk(page, phone) {
+    const settled = [];
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    for (let i = 0; i < 5; i += 1) {
+        await act(page, () => press(page, next, phone));
+        settled.push(await readSettled(page));
+    }
+    for (let i = 0; i < 5; i += 1) {
+        await act(page, () => press(page, prev, phone));
+        settled.push(await readSettled(page));
+    }
+    for (const index of [2, 4, 1, 0]) {
+        await act(page, () => swipeTo(page, index));
+        settled.push(await readSettled(page));
+    }
+    return settled;
+}
+
+const artOf = speaker => ART[speaker] || ART.gm;
+
+function frameProblems(samples) {
+    const problems = [];
+    const groups = new Map();
+    const sigs = new Map();
+    for (const s of samples) {
+        if (s.op <= 0.05) continue;
+        if (s.fit !== 'head') problems.push(`action ${s.action}: ${s.speaker} painted without a fit (${s.fit || 'none'})`);
+        if (s.glide) continue;
+        const turn = `${s.action}|${s.slot}|${s.speaker}|${s.src}`;
+        // A turn may re-solve the fit only because a second actor came or went (the duo flag).
+        const loose = s.sig.split('|').filter((_, i) => i !== 2).join('|');
+        if (!sigs.has(turn)) sigs.set(turn, loose);
+        else if (sigs.get(turn) !== loose) problems.push(`${turn}: refit mid-turn ${sigs.get(turn)} -> ${loose}`);
+        const key = `${turn}|${s.sig}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(s);
+    }
+    for (const [key, list] of groups) {
+        const span = k => Math.max(...list.map(s => s[k])) - Math.min(...list.map(s => s[k]));
+        if (span('x') > 1) problems.push(`${key}: x drift ${span('x').toFixed(1)}px`);
+        if (span('w') > 1) problems.push(`${key}: width drift ${span('w').toFixed(1)}px`);
+        if (span('y') > 24) problems.push(`${key}: y drift ${span('y').toFixed(1)}px`);
+        const steps = list.slice(1).map((s, i) => s.y - list[i].y);
+        if (steps.some(d => d > 0.5) && steps.some(d => d < -0.5)) problems.push(`${key}: y moved both ways`);
+    }
+    return problems;
+}
+
+function settledProblems(settled, phone) {
+    const problems = [];
+    const seen = new Map();
+    const centres = new Map();
+    for (const stop of settled) {
+        for (const a of stop.actors) {
+            const key = `${stop.page}|${a.speaker}`;
+            const was = seen.get(key);
+            if (was && ['x', 'y', 'w'].some(k => Math.abs(was[k] - a[k]) > 1)) problems.push(`page ${stop.page} ${a.speaker}: revisit moved ${JSON.stringify({ was, now: a })}`);
+            seen.set(key, a);
+            const art = artOf(a.speaker);
+            if (art.card || a.cutout === 'false') continue;
+            const headBottom = a.y + art.headBottom * a.h;
+            const overlaps = a.x < stop.msRight && a.x + a.w > stop.msLeft;
+            if (!stop.choices && overlaps && headBottom > stop.msTop + 0.5) problems.push(`page ${stop.page} ${a.speaker}: head bottom ${headBottom.toFixed(1)} below dialogue top ${stop.msTop.toFixed(1)}`);
+            if (phone && art.opaque * a.w > 0.86 * stop.stageW + 0.5) problems.push(`page ${stop.page} ${a.speaker}: opaque width ${(art.opaque * a.w).toFixed(1)} over 86% of ${stop.stageW}`);
+            if (stop.layout === 'phantom-stage') centres.set(a.speaker, { at: a.x + art.headCx * a.w - stop.stageLeft, stageW: stop.stageW });
+        }
+    }
+    const gm = centres.get('gm');
+    const beta = centres.get('npc-beta');
+    if (gm && beta && Math.abs(gm.at - beta.at) > 0.02 * gm.stageW) problems.push(`solo head centres differ: gm ${gm.at.toFixed(1)} vs cast ${beta.at.toFixed(1)}`);
+    return problems;
+}
+
+async function goToFirstPage(page, phone) {
+    const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    for (let i = 0; i < 14 && !(await prev.isDisabled()); i += 1) await press(page, prev, phone);
+    await expect(prev).toBeDisabled();
+}
+
+async function runSteadyCheck(page, { phone, tag }) {
+    const control = await stageFixture(page);
+    await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
+    await waitForChoices(page);
+    expect(await page.locator(`${ROOT} .bk-manuscript .bk-page`).count(), `${tag}: one page per line`).toBeGreaterThanOrEqual(SCRIPT.length);
+    await goToFirstPage(page, phone);
+    await settleStage(page);
+    await startSampler(page);
+    const delayed = await walk(page, phone);
+    control.delay = 0;
+    const cached = await walk(page, phone);
+    const samples = await page.evaluate(() => {
+        window.__bkSteady.on = false;
+        return window.__bkSteady.samples;
+    });
+    fs.mkdirSync(SHOTS, { recursive: true });
+    fs.writeFileSync(`${SHOTS}/sprite-steady-${tag}.json`, JSON.stringify(samples));
+    await page.screenshot({ path: `${SHOTS}/sprite-steady-${tag}.png` });
+    expect(samples.filter(s => s.op > 0.05).length, `${tag}: frames sampled`).toBeGreaterThan(20);
+    const speakers = new Set(samples.map(s => s.speaker));
+    for (const id of ['gm', ...CAST.map(c => c.id)]) expect(speakers.has(id), `${tag}: ${id} reached the stage`).toBe(true);
+    expect(frameProblems(samples), `${tag}: every frame`).toEqual([]);
+    expect(settledProblems([...delayed, ...cached], phone), `${tag}: settled boxes`).toEqual([]);
+}
+
+for (const phone of [true, false]) {
+    const tag = phone ? 'chromium-phone' : 'chromium-desktop';
+    test(`sprites hold steady across page turns (${tag})`, async ({ app }) => {
+        test.setTimeout(240000);
+        const { page } = await openAccount(app, { phone });
+        await openMode(page);
+        await runSteadyCheck(page, { phone, tag });
+    });
+}
+
+for (const phone of [true, false]) {
+    const tag = phone ? 'webkit-phone' : 'webkit-desktop';
+    test(`sprites hold steady across page turns in real Linux WebKit (${tag})`, async ({ app }) => {
+        test.setTimeout(420000);
+        const { browser, page } = await openWebKitAccount(app, { phone });
+        try {
+            await runSteadyCheck(page, { phone, tag });
+        } finally {
+            await browser.close();
+        }
+    });
+}

@@ -315,7 +315,15 @@ router.post('/:id/approval/:approval', (request, response) => {
 // Source-bound work needs native preparation and permanent acceptance receipts.
 // The generic route cannot create that authority from browser-supplied intent.
 // Every native namespace is refused, and so is any type that has a handler.
-const RESERVED_JOB_NAMESPACES = /^(conversation|creator|labs|media|meower|mewmory|operations|roleplay|scratchpad)\./;
+const RESERVED_JOB_NAMESPACES = /^(bk|conversation|creator|labs|media|meower|mewmory|operations|roleplay|scratchpad)\./;
+const BK_GENERATION_TYPE = 'bk.generate';
+
+// Boxes & Kitties tickets are stopped and retried by the play service itself,
+// through the same fence its own routes use, never by a generic requeue.
+async function boxesAndKittiesGenerations() {
+    await import('../boxes-and-kitties/service.js');
+    return import('../boxes-and-kitties/generation-jobs.js');
+}
 
 router.post('/submit', (request, response) => {
     try {
@@ -340,7 +348,7 @@ router.post('/submit', (request, response) => {
         return response.status(accepted.created ? 202 : 200).json({ job: accepted.job, created: accepted.created });
     } catch (error) {
         // The body parser rejects an oversized intent before this handler; the
-        // store rejects an intent that would not fit the ledger.
+        // store rejects an intent that would not fit the job store.
         return fail(response, error);
     }
 });
@@ -360,6 +368,11 @@ router.post('/:id/cancel', async (request, response) => {
         const { owner, directories } = directoriesFor(request);
         const job = getJob(directories, request.params.id);
         if (!job || job.owner !== owner) return response.status(404).json({ error: 'That job could not be found.' });
+        if (job.type === BK_GENERATION_TYPE) {
+            const generations = await boxesAndKittiesGenerations();
+            await generations.stopGeneration({ root: directories.root, directories, owner, id: job.id });
+            return response.json({ job: getJob(directories, job.id) });
+        }
         await retainConversationAutomaticAcceptance(request, job);
         if (requestRoleplayAgentStop({ owner, directories, job: getJob(directories, job.id) })) {
             return response.json({ job: getJob(directories, job.id) });
@@ -420,6 +433,11 @@ router.post('/:id/retry', async (request, response) => {
         const { owner, directories } = directoriesFor(request);
         const job = getJob(directories, request.params.id);
         if (!job || job.owner !== owner) return response.status(404).json({ error: 'That job could not be found.' });
+        if (job.type === BK_GENERATION_TYPE) {
+            const generations = await boxesAndKittiesGenerations();
+            await generations.retryGeneration({ root: directories.root, directories, owner, id: job.id });
+            return response.json({ job: getJob(directories, job.id) });
+        }
         if (!['failed', 'interrupted'].includes(job.state)) return response.status(409).json({ error: 'Only jobs that failed or were interrupted can be tried again.' });
         if (job.type === 'labs.distill') return response.json({ job: retryDistillJob({ owner, directories }, job) });
         if (job.type.startsWith('operations.') && job.intent?.operations) {

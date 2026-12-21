@@ -1,0 +1,369 @@
+import { parse } from '@adobe/css-tools';
+import { describe, expect, test } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const modeRoot = path.join(repoRoot, 'public', 'scripts', 'boxes-and-kitties');
+const stylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css');
+const panelsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css');
+const layoutsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css');
+const studioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css');
+const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css');
+const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css');
+const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
+const playStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css');
+const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
+const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
+const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
+const studioStylesheet = fs.readFileSync(studioStylesheetPath, 'utf8');
+const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
+const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
+const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
+const playStylesheet = fs.readFileSync(playStylesheetPath, 'utf8');
+const allStylesheets = [
+    { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
+    { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
+    { name: 'neconyan-boxes-and-kitties-layouts.css', source: layoutsStylesheet, ast: parse(layoutsStylesheet, { source: 'neconyan-boxes-and-kitties-layouts.css' }) },
+    { name: 'neconyan-boxes-and-kitties-studio.css', source: studioStylesheet, ast: parse(studioStylesheet, { source: 'neconyan-boxes-and-kitties-studio.css' }) },
+    { name: 'neconyan-boxes-and-kitties-effects.css', source: effectsStylesheet, ast: parse(effectsStylesheet, { source: 'neconyan-boxes-and-kitties-effects.css' }) },
+    { name: 'neconyan-boxes-and-kitties-battle.css', source: battleStylesheet, ast: parse(battleStylesheet, { source: 'neconyan-boxes-and-kitties-battle.css' }) },
+    { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
+    { name: 'neconyan-boxes-and-kitties-play.css', source: playStylesheet, ast: parse(playStylesheet, { source: 'neconyan-boxes-and-kitties-play.css' }) },
+];
+const audioCoreRoot = path.join(repoRoot, 'public', 'audio', 'boxes-and-kitties', 'core');
+const KIB = 1024;
+
+function walk(directory) {
+    return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(directory, entry.name);
+        return entry.isDirectory() ? walk(full) : [full];
+    });
+}
+
+function staticImports(file) {
+    const source = fs.readFileSync(file, 'utf8');
+    return [...source.matchAll(/\bimport\s+(?:[^'"()]*?\s+from\s+)?['"](\.[^'"]+)['"]/g)]
+        .map(match => path.resolve(path.dirname(file), match[1]))
+        .filter(target => target.startsWith(modeRoot + path.sep));
+}
+
+function graphFiles(entry) {
+    const seen = new Set();
+    const queue = [path.join(modeRoot, entry)];
+    while (queue.length) {
+        const file = queue.pop();
+        if (seen.has(file)) {
+            continue;
+        }
+        seen.add(file);
+        queue.push(...staticImports(file));
+    }
+    return seen;
+}
+
+function graphBytes(entry) {
+    return [...graphFiles(entry)].reduce((total, file) => total + fs.statSync(file).size, 0);
+}
+
+function rules(nodes, visit, media = '') {
+    for (const node of nodes) {
+        if (node.type === 'rule') {
+            visit(node, media);
+        }
+        if (Array.isArray(node.rules)) {
+            rules(node.rules, visit, node.type === 'media' ? node.media : media);
+        }
+    }
+}
+
+describe('Boxes & Kitties budgets', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 36.5 KiB)', () => {
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
+        // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
+        // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
+        expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
+        // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
+        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
+        expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
+        expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
+        // Raised 22 -> 31.5 KiB (31,653 B measured) for the shop sheet, purse, full-bag panel and trade buttons. Lazy, loaded with the item bag.
+        // Raised 31.5 -> 32 KiB (32,400 B measured) so the phone shop sheet keeps clear of the status bar with compact cards.
+        // Raised 32 -> 35 KiB (35,818 B measured) for the mood marks beside speakers, with their reduced-motion guards.
+        // Raised 35 -> 36.5 KiB (36,998 B measured) for special-moment pictures on the stage.
+        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(36.5 * KIB);
+    });
+
+    test('keeps the entry module and the Hall under 61 KiB', () => {
+        // Raised 60.5 -> 61 KiB (62,223 B measured) for BK04/BK05 api.js JSON error & stop signal handling.
+        expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
+    });
+
+    test('keeps the table view and its components under 169.5 KiB', () => {
+        // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
+        expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
+            .toBeLessThanOrEqual(169.5 * KIB);
+    });
+
+    test('keeps the lazy battle view and its imports under 90 KiB', () => {
+        expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
+    });
+
+    // Raised from 1,218 KiB (and table + act-break from 161.5 KiB to 164 KiB) for Batch 2,
+    // and from 1,232 KiB to 1,244 KiB for Batch 3: lazy-loaded Write with AI Story so far
+    // draft/review/accept/discard controls in relog.js and non-blocking context/talk/lead
+    // fallback notices in storyteller.js. Raised from 1,244 KiB to 1,246 KiB for Batch 4:
+    // lazy-loaded Workshop export buttons (about 2 KiB; the ZIP is built on the server),
+    // then to 1,250 KiB for the Workshop prompt mode and the lazy Review draft dialog
+    // (4,514 bytes measured; drafting and prompt building run on the server),
+    // then to 1,251 KiB for the opt-in appearance checkbox on drafts (611 bytes over),
+    // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
+    // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
+    // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
+    test('keeps every Boxes & Kitties browser file together under 1,361 KiB', () => {
+        const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
+        // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
+        // Raised 1298.5 -> 1302.5 -> 1308.5 KiB (1,339,394 B measured) for cast-picker queue, Talk guards, Battle Retry/Story so far fixes, and Workshop Global extra art cues UI.
+        // Raised 1308.5 -> 1331 KiB (1,362,501 B measured) for the lazy shop sheet, trading in the item bag and the Drop confirm row.
+        // Raised 1331 -> 1332 KiB (1,363,531 B measured) for the Models & profiles view guard and the phone shop sheet fix.
+        // Raised 1332 -> 1333.5 KiB (1,365,238 B measured) for the phone Table Studio preview toggle and keeping the settings scroll on a change.
+        // Raised 1333.5 -> 1340.5 KiB (1,372,143 B measured) for the lazy mood marks module and its styles.
+        // Raised 1340.5 -> 1345 KiB (1,376,832 B measured) for the lazy special-moment module, its styles and the Workshop opt-in.
+        // Raised 1345 -> 1345.5 KiB (1,377,496 B measured) for separate art/audio 1.0.0 version labels and preserved-folder summary in Packs.
+        // Raised 1345.5 -> 1352 KiB (1,384,128 B measured) to keep the Surprise Me connection on the account:
+        // the adoption helper, the notice on the card and the Surprise Me row in Models & global settings.
+        // Raised 1352 -> 1353 KiB (1,385,001 B measured) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
+        // Raised 1353 -> 1354 KiB (1,386,312 B measured) for accurate plain-English Decision vs Storyteller rejection notices in storyteller.js.
+        // Raised 1354 -> 1354.5 KiB (1,386,757 B measured) for hiding unrewritten Talk intents on close and fallback in table-talk.js.
+        // Raised 1354.5 -> 1355 KiB (1,387,312 B measured) for strict conflicting castId isolation and per-expression priority in actor-art.js.
+        // Raised 1355 -> 1356 KiB (1,388,083 B measured) for separating tried vs skipped/unavailable profiles in storyteller.js notices.
+        // Raised 1356 -> 1361 KiB (1,393,135 B measured) for saved campaign notes QoL (update, save new, clear, undo swap, 2-tap remove) in persona-picker.js.
+        expect(total).toBeLessThanOrEqual(1361 * KIB);
+    });
+
+    test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'dice-theatre.js'))).toBeLessThanOrEqual(10 * KIB);
+        expect(size(path.join('shared', 'dice-path.js'))).toBeLessThanOrEqual(1.5 * KIB);
+        expect(size(path.join('shared', 'check-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/dice-theatre.js', 'shared/dice-path.js', 'components/dice-shape.js', 'shared/check-labels.js', 'views/roll-gate.js', 'components/roll-card.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        const table = fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8');
+        expect(table).toMatch(/import\('\.\/roll-gate\.js'\)/);
+        expect(table).toMatch(/import\('\.\.\/components\/roll-card\.js'\)/);
+    });
+
+    test('keeps the item bag and shop lazy and small (bag <= 20.5 KiB, shop <= 12 KiB, item labels <= 3 KiB, play api <= 1.5 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        // Raised 14 -> 20.5 KiB (20,635 B measured) for the purse, full-bag panel, Drop, Sell, Ask a friend and focus return from the shop.
+        expect(size(path.join('components', 'item-bag.js'))).toBeLessThanOrEqual(20.5 * KIB);
+        // Raised 11.5 -> 12 KiB (12,048 B measured) to keep the list's scroll and focus near the card just traded.
+        expect(size(path.join('components', 'shop.js'))).toBeLessThanOrEqual(12 * KIB);
+        expect(size(path.join('shared', 'item-labels.js'))).toBeLessThanOrEqual(3 * KIB);
+        expect(size('api-play.js')).toBeLessThanOrEqual(1.5 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/item-bag.js', 'components/shop.js', 'shared/item-labels.js', 'api-play.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/item-bag\.js'\)/);
+        expect(fs.readFileSync(path.join(modeRoot, 'components', 'item-bag.js'), 'utf8')).toMatch(/import\('\.\/shop\.js'\)/);
+    });
+
+    test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'leads.js'))).toBeLessThanOrEqual(5 * KIB);
+        expect(size(path.join('shared', 'lead-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/leads.js', 'shared/lead-labels.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
+    });
+
+    test('keeps the talk view lazy and small (talk view <= 10.5 KiB, talk labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        // Raised 10 -> 11 KiB (10,999 B measured) for Talk direct speak submission, speech retention with action, stale-reply/error-announcement guards, and typed reload persistence, and 11 -> 12 KiB (11,801 B measured) for hiding unrewritten Talk intents while Write for me generates actual spoken lines.
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(12 * KIB);
+        expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8')).toMatch(/import\('\.\/table-talk\.js'\)/);
+    });
+
+    test('keeps the lazy story request follower under 4.5 KiB and out of every eager graph', () => {
+        const follower = path.join(modeRoot, 'generation-follow.js');
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        const added = [...graphFiles('generation-follow.js')]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        // Raised 3.25 -> 4.5 KiB (4,300 B measured) for BK02 GM replay, BK03 stale rejection, BK04 retry, BK05 stop-by-submission, BK11 AbortError rethrow.
+        expect(added).toBeLessThanOrEqual(4.5 * KIB);
+        expect(loaded.has(follower)).toBe(false);
+        expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
+    });
+
+    test('keeps the lazy sound runtime and its imports under 26 KiB', () => {
+        const runtime = graphBytes(path.join('audio', 'runtime.js'));
+        expect(runtime).toBeLessThanOrEqual(26 * KIB);
+        const entry = fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8');
+        expect(entry).toMatch(/import\('\.\/audio\/runtime\.js'\)/);
+        expect(staticImports(path.join(modeRoot, 'index.js')).filter(file => file.includes(`${path.sep}audio${path.sep}`))).toEqual([]);
+    });
+
+    test('keeps the lazy voice module under 18 KiB and out of the sound runtime graph', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = [...graphFiles(path.join('audio', 'voice.js'))]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(18 * KIB);
+        const runtime = fs.readFileSync(path.join(modeRoot, 'audio', 'runtime.js'), 'utf8');
+        expect(runtime).toMatch(/import\('\.\/voice\.js'\)/);
+        expect(loaded.has(path.join(modeRoot, 'audio', 'voice.js'))).toBe(false);
+        expect([...graphFiles(path.join('views', 'table.js'))].some(file => file.includes('voice'))).toBe(false);
+    });
+
+    test('keeps what the lazy Workshop Audio tab adds under 37.5 KiB', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = [...graphFiles(path.join('views', 'workshop-audio.js')), path.join(modeRoot, 'views', 'workshop-audio-ai.js')]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        // Raised 36 -> 37.5 KiB (37,965 B measured) for BK13 multi-preview cards + draft preservation and BK18 assign failure handling.
+        expect(added).toBeLessThanOrEqual(37.5 * KIB);
+        const studio = fs.readFileSync(path.join(modeRoot, 'views', 'asset-studio.js'), 'utf8');
+        expect(studio).toMatch(/import\('\.\/workshop-audio\.js'\)/);
+        expect(staticImports(path.join(modeRoot, 'views', 'asset-studio.js')).some(file => file.includes('workshop-audio'))).toBe(false);
+        expect(staticImports(path.join(modeRoot, 'index.js')).some(file => file.includes('workshop-audio'))).toBe(false);
+    });
+
+    test('keeps the lazy Spotify player under 13.5 KiB and the Workshop Spotify tab under 14 KiB, out of every eager graph', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = entry => [...graphFiles(entry)]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        // Raised 12 -> 13.5 KiB (13,471 B measured) for BK10 intent guard, stale-play pause, pre-duck volume restore and abort cleanup.
+        expect(added(path.join('audio', 'spotify.js'))).toBeLessThanOrEqual(13.5 * KIB);
+        const workshop = new Set([...loaded, ...graphFiles(path.join('views', 'workshop-audio.js'))]);
+        const tab = [...graphFiles(path.join('views', 'workshop-spotify.js'))]
+            .filter(file => !workshop.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(tab).toBeLessThanOrEqual(14 * KIB);
+        const eager = [...loaded, ...graphFiles(path.join('views', 'table.js')), ...graphFiles(path.join('views', 'workshop-audio.js'))];
+        expect(eager.some(file => /spotify/.test(path.basename(file)))).toBe(false);
+        const overrides = fs.readFileSync(path.join(modeRoot, 'audio', 'overrides.js'), 'utf8');
+        expect(overrides).toMatch(/import\('\.\/spotify\.js'\)/);
+        const panel = fs.readFileSync(path.join(modeRoot, 'components', 'audio-panel.js'), 'utf8');
+        expect(panel).toMatch(/import\('\.\.\/audio\/spotify\.js'\)/);
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'workshop-audio.js'), 'utf8')).toMatch(/import\('\.\/workshop-spotify\.js'\)/);
+    });
+
+    test('keeps the bundled sounds to MP3 files within 2.5 MiB', () => {
+        const files = walk(audioCoreRoot);
+        const sounds = files.filter(file => file.endsWith('.mp3'));
+        expect(sounds.length).toBeGreaterThan(0);
+        expect(files.filter(file => !/\.(?:mp3|md)$/.test(file))).toEqual([]);
+        const total = sounds.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        expect(total).toBeLessThanOrEqual(2.5 * KIB * KIB);
+    });
+
+    test('keeps Beau\'s lazy Boxes & Kitties tour entry, runner and CSS within explicit caps and out of startup', () => {
+        const entryPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour.js');
+        const runnerPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour-runner.js');
+        const cssPath = path.join(repoRoot, 'public', 'css', 'neconyan-bk-tour.css');
+        // Raised entry 13 -> 16.5 KiB (16,506 B measured) for BK20 scoped menu observer + keyboard open and BK24 empty-sheet/inline-error/retry handling.
+        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(16.5 * KIB);
+        expect(fs.statSync(runnerPath).size).toBeLessThanOrEqual(24 * KIB);
+        expect(fs.statSync(cssPath).size).toBeLessThanOrEqual(10 * KIB);
+
+        const entrySource = fs.readFileSync(entryPath, 'utf8');
+        const tabsSource = fs.readFileSync(path.join(repoRoot, 'public', 'scripts', 'neconyan-tabs.js'), 'utf8');
+        expect(tabsSource).toMatch(/import\('\.\/neconyan-bk-tour\.js'\)/);
+        expect(tabsSource).not.toMatch(/from\s+['"]\.\/neconyan-bk-tour(?:-runner)?\.js['"]/);
+        expect(entrySource).toMatch(/import\('\.\/neconyan-bk-tour-runner\.js'\)/);
+        expect(entrySource).not.toMatch(/from\s+['"]\.\/neconyan-bk-tour-runner\.js['"]/);
+
+        const tourCssSource = fs.readFileSync(cssPath, 'utf8');
+        expect(tourCssSource).not.toMatch(/!\s*important/i);
+        expect(tourCssSource).not.toMatch(/backdrop-filter/i);
+        expect(tourCssSource).not.toMatch(/(^|[\s,}])body:has\(/m);
+        expect(tourCssSource).not.toMatch(/(^|[^:])\/\/[^*\n]*$/m);
+        expect(tourCssSource).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
+        const tourAst = parse(tourCssSource, { source: 'neconyan-bk-tour.css' });
+        const menuButtonRadiusViolations = [];
+        rules(tourAst.stylesheet.rules, (rule) => {
+            if (!rule.selectors.some(selector => /\.menu_button/.test(selector))) return;
+            for (const declaration of rule.declarations ?? []) {
+                if (declaration.property === '--neconyan-control-radius' || declaration.property === 'border-radius') {
+                    menuButtonRadiusViolations.push(`${rule.selectors.join(', ')} sets ${declaration.property}`);
+                }
+            }
+        });
+        expect(menuButtonRadiusViolations).toEqual([]);
+    });
+
+    test('loads only from the mode, never at startup', () => {
+        const indexHtml = fs.readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
+        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties(?:-[a-z-]+)?\.css|neconyan-bk-tour\.css|scripts\/boxes-and-kitties\/|neconyan-bk-tour(?:-runner)?\.js/);
+    });
+
+    test('uses no !important, no root body:has() and no backdrop-filter', () => {
+        for (const sheet of allStylesheets) {
+            expect(sheet.source).not.toMatch(/!\s*important/i);
+            expect(sheet.source).not.toMatch(/backdrop-filter/i);
+            expect(sheet.source).not.toMatch(/(^|[\s,}])body:has\(/m);
+            expect(sheet.source).not.toMatch(/(^|[^:])\/\/[^*\n]*$/m);
+        }
+    });
+
+    test('uses only the shared 768 and 1001 pixel breakpoints', () => {
+        const combined = allStylesheets.map(sheet => sheet.source).join('\n');
+        const widths = [...combined.matchAll(/(\d+(?:\.\d+)?)px\)/g)]
+            .filter(match => /(?:min|max)-width:\s*$/.test(combined.slice(Math.max(0, match.index - 12), match.index)))
+            .map(match => Number(match[1]));
+        expect(widths.length).toBeGreaterThan(0);
+        expect([...new Set(widths)].sort((a, b) => a - b)).toEqual(expect.arrayContaining([768]));
+        for (const width of widths) {
+            expect([768, 1001]).toContain(width);
+        }
+    });
+
+    test('starts every selector at #bk-root or body.bk-open', () => {
+        const problems = [];
+        for (const sheet of allStylesheets) {
+            rules(sheet.ast.stylesheet.rules, (rule) => {
+                for (const selector of rule.selectors) {
+                    if (!/^(?::root\[[^\]]+\]\s+|body\.reduced-motion\s+)*(?:#bk-root|body\.bk-open)\b/.test(selector.trim())) {
+                        problems.push(`${sheet.name}: ${selector}`);
+                    }
+                }
+            });
+        }
+        expect(problems).toEqual([]);
+    });
+
+    test('puts no hex colour on a button and never restyles the shell button radius', () => {
+        const problems = [];
+        for (const sheet of allStylesheets) {
+            expect(sheet.source).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
+            rules(sheet.ast.stylesheet.rules, (rule) => {
+                const touchesMenuButton = rule.selectors.some(selector => /\.menu_button/.test(selector));
+                if (!touchesMenuButton) {
+                    return;
+                }
+                for (const declaration of rule.declarations ?? []) {
+                    if (declaration.property === '--neconyan-control-radius' || declaration.property === 'border-radius') {
+                        problems.push(`${sheet.name}: ${rule.selectors.join(', ')} sets ${declaration.property}`);
+                    }
+                }
+            });
+        }
+        expect(problems).toEqual([]);
+    });
+});
