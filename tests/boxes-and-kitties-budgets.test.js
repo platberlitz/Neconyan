@@ -126,7 +126,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,482.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,487 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -156,7 +156,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1466 -> 1468.5 KiB (1,503,235 B measured) for the Game Master asking the builder's questions (builder/).
         // Raised 1468.5 -> 1482.5 KiB (1,517,668 B measured) for revising, locking and checking parts and for versions
         // (builder/).
-        expect(total).toBeLessThanOrEqual(1482.5 * KIB);
+        // Raised 1482.5 -> 1487 KiB (1,522,318 B measured) for playing a build: 'Play' on build cards and in the
+        // builder's bar, Setup filled in from the build, and the Game Master and persona pickers taking that choice.
+        expect(total).toBeLessThanOrEqual(1487 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
