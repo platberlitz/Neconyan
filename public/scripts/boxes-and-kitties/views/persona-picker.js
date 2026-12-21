@@ -39,6 +39,11 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
     let noteIds = [];
     let spriteSet = 'auto';
     let campaignNotes = '';
+    let activePresetId = '';
+    let presetDraftName = '';
+    let previousDraft = null;
+    let confirmDeleteId = '';
+    let lastStatus = '';
     let suggesting = false;
 
     const detail = h('div', { class: 'bk-persona-detail', hidden: true });
@@ -97,6 +102,10 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         if (changed) {
             noteIds = [];
             spriteSet = 'auto';
+            activePresetId = '';
+            presetDraftName = '';
+            confirmDeleteId = '';
+            lastStatus = '';
         }
         for (const option of options) option.setAttribute('aria-checked', String(option.dataset.bkPersona === id));
         if (changed) renderDetail();
@@ -110,37 +119,65 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
     function presetRows(chosen, textarea) {
         const shown = presets.filter(item => !item.personaId || item.personaId === chosen.id);
         if (!shown.length) return [];
-        return shown.map(item => h('div', { class: 'bk-preset', dataset: { bkPreset: item.id } }, [
-            h('button', {
-                type: 'button',
-                class: 'bk-preset-apply',
-                title: item.text,
-                onclick: () => {
-                    campaignNotes = fitNotes(item.text || '');
-                    textarea.value = campaignNotes;
-                    textarea.dispatchEvent?.(new Event('input'));
-                },
-            }, [h('span', { 'data-i18n-ignore': 'true', text: item.name })]),
-            h('button', {
-                type: 'button',
-                class: 'bk-preset-delete',
-                'aria-label': `Delete ${item.name}`,
-                onclick: async () => {
-                    try {
-                        await api?.deleteNote(item.id);
-                        presets = presets.filter(other => other.id !== item.id);
+        return shown.map(item => {
+            const active = activePresetId === item.id;
+            const confirming = confirmDeleteId === item.id;
+            return h('div', { class: 'bk-preset', dataset: { bkPreset: item.id, bkActive: String(active) } }, [
+                h('button', {
+                    type: 'button',
+                    class: 'bk-preset-apply',
+                    'aria-pressed': String(active),
+                    title: item.text,
+                    onclick: () => {
+                        const nextText = fitNotes(item.text || '');
+                        if (campaignNotes.trim() && campaignNotes !== nextText && activePresetId !== item.id) {
+                            previousDraft = { text: campaignNotes, activePresetId, name: presetDraftName };
+                        }
+                        campaignNotes = nextText;
+                        activePresetId = item.id;
+                        presetDraftName = item.name || '';
+                        confirmDeleteId = '';
+                        lastStatus = `Loaded "${item.name}". Edit above and choose Update to replace it.`;
                         renderDetail();
-                    } catch (failure) {
-                        status(failure?.message || 'That note could not be deleted.');
-                    }
-                },
-            }, [icon('fa-xmark')]),
-        ]));
+                        onChange?.(current());
+                    },
+                }, [h('span', { 'data-i18n-ignore': 'true', text: item.name })]),
+                h('button', {
+                    type: 'button',
+                    class: 'bk-preset-delete',
+                    dataset: { bkConfirm: String(confirming) },
+                    'aria-label': confirming ? `Confirm removing ${item.name}` : `Remove ${item.name}`,
+                    title: confirming ? 'Tap again to remove' : `Remove ${item.name}`,
+                    onclick: async () => {
+                        if (!confirming) {
+                            confirmDeleteId = item.id;
+                            renderDetail();
+                            return;
+                        }
+                        try {
+                            await api?.deleteNote(item.id);
+                            presets = presets.filter(other => other.id !== item.id);
+                            if (activePresetId === item.id) {
+                                activePresetId = '';
+                                presetDraftName = '';
+                            }
+                            confirmDeleteId = '';
+                            lastStatus = `Removed "${item.name}".`;
+                            renderDetail();
+                        } catch (failure) {
+                            confirmDeleteId = '';
+                            status(failure?.message || 'That note could not be deleted.');
+                        }
+                    },
+                }, [confirming ? h('span', { text: 'Remove?' }) : icon('fa-xmark')]),
+            ]);
+        });
     }
 
     let statusLine = null;
     function status(text) {
-        if (statusLine) statusLine.textContent = text || '';
+        lastStatus = text || '';
+        if (statusLine) statusLine.textContent = lastStatus;
     }
 
     function renderDetail() {
@@ -223,6 +260,23 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         });
 
         const counter = h('span', { class: 'bk-quiet bk-notes-count', text: notesCount() });
+        const clearBtn = button('Clear', {
+            variant: 'quiet',
+            className: 'bk-notes-clear',
+            hidden: !campaignNotes.length,
+            onclick: () => {
+                if (campaignNotes.trim()) previousDraft = { text: campaignNotes, activePresetId, name: presetDraftName };
+                campaignNotes = '';
+                textarea.value = '';
+                counter.textContent = notesCount();
+                clearBtn.hidden = true;
+                activePresetId = '';
+                presetDraftName = '';
+                lastStatus = 'Cleared campaign notes.';
+                renderDetail();
+                onChange?.(current());
+            },
+        });
         const textarea = h('textarea', {
             class: 'text_pole bk-input bk-campaign-notes',
             id: 'bk-setup-campaign-notes',
@@ -232,41 +286,84 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             oninput: event => {
                 campaignNotes = fitNotes(event.target.value);
                 counter.textContent = notesCount();
+                clearBtn.hidden = !campaignNotes.length;
                 onChange?.(current());
             },
         });
         textarea.value = campaignNotes;
 
+        const activePreset = activePresetId ? presets.find(item => item.id === activePresetId) || null : null;
+        if (activePresetId && !activePreset) activePresetId = '';
         const presetName = h('input', {
             type: 'text',
             class: 'text_pole bk-input bk-preset-name',
             id: 'bk-setup-preset-name',
             maxlength: String(PRESET_NAME_MAX),
             autocomplete: 'off',
-            placeholder: 'Name these notes',
+            placeholder: activePreset ? 'Rename or save as new' : 'Name these notes',
             'aria-label': 'Name these notes',
-        });
-        const save = button('Save notes', {
-            iconName: 'fa-bookmark',
-            variant: 'quiet',
-            className: 'bk-preset-save',
-            onclick: async () => {
-                const name = presetName.value.trim().slice(0, PRESET_NAME_MAX);
-                const text = campaignNotes.trim();
-                if (!name || !text) {
-                    status('Write some notes and give them a name first.');
-                    return;
-                }
-                try {
-                    const result = await api?.createNote({ name, text, personaId: chosen.id });
-                    if (result?.note) presets = [result.note, ...presets.filter(item => item.id !== result.note.id)];
-                    renderDetail();
-                    status(`${name} was saved.`);
-                } catch (failure) {
-                    status(failure?.message || 'Those notes could not be saved.');
-                }
+            oninput: event => {
+                presetDraftName = event.target.value;
             },
         });
+        presetName.value = presetDraftName;
+        const savePreset = async ({ replace = false } = {}) => {
+            const name = presetName.value.trim().slice(0, PRESET_NAME_MAX);
+            const text = campaignNotes.trim();
+            if (!name || !text) {
+                status('Write some notes and give them a name first.');
+                return;
+            }
+            const oldId = replace && activePreset ? activePreset.id : '';
+            try {
+                // Save the replacement first so a failed write never loses the existing note.
+                const result = await api?.createNote({ name, text, personaId: chosen.id });
+                if (result?.note) {
+                    presets = [result.note, ...presets.filter(item => item.id !== result.note.id && item.id !== oldId)];
+                    activePresetId = result.note.id;
+                    presetDraftName = result.note.name;
+                    previousDraft = null;
+                }
+                if (oldId && oldId !== result?.note?.id) {
+                    try {
+                        await api?.deleteNote(oldId);
+                    } catch {
+                        // Replacement is already safely saved; keep user informed if cleanup failed.
+                    }
+                }
+                lastStatus = oldId ? `Updated "${name}".` : `Saved "${name}".`;
+                renderDetail();
+            } catch (failure) {
+                status(failure?.message || 'Those notes could not be saved.');
+            }
+        };
+        const save = button(activePreset ? 'Update' : 'Save notes', {
+            iconName: activePreset ? 'fa-pen' : 'fa-bookmark',
+            variant: activePreset ? 'primary' : 'quiet',
+            className: 'bk-preset-save',
+            onclick: () => savePreset({ replace: Boolean(activePreset) }),
+        });
+        const saveNew = activePreset ? button('Save new', {
+            iconName: 'fa-plus',
+            variant: 'quiet',
+            className: 'bk-preset-save-new',
+            onclick: () => savePreset({ replace: false }),
+        }) : null;
+        const undoSwap = previousDraft ? button('Undo swap', {
+            iconName: 'fa-rotate-left',
+            variant: 'quiet',
+            className: 'bk-preset-undo',
+            onclick: () => {
+                const prev = previousDraft;
+                previousDraft = null;
+                campaignNotes = fitNotes(prev.text || '');
+                activePresetId = prev.activePresetId || '';
+                presetDraftName = prev.name || '';
+                lastStatus = 'Restored your previous text.';
+                renderDetail();
+                onChange?.(current());
+            },
+        }) : null;
 
         const reasons = h('ul', { class: 'bk-suggest-reasons', hidden: true });
         const suggestion = h('p', { class: 'bk-quiet bk-suggest-result', role: 'status', 'aria-live': 'polite' });
@@ -301,7 +398,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             },
         });
 
-        statusLine = h('p', { class: 'bk-quiet bk-preset-status', role: 'status', 'aria-live': 'polite' });
+        statusLine = h('p', { class: 'bk-quiet bk-preset-status', role: 'status', 'aria-live': 'polite', text: lastStatus });
         const rows = presetRows(chosen, textarea);
         detail.replaceChildren(...[
             h('div', { class: 'bk-persona-head' }, [
@@ -322,12 +419,12 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             h('label', { class: 'bk-field', for: 'bk-setup-campaign-notes' }, [
                 h('span', { class: 'bk-field-label', text: 'Notes for this campaign' }),
                 textarea,
-                counter,
+                h('div', { class: 'bk-notes-meta' }, [clearBtn, counter]),
             ]),
             h('div', { class: 'bk-presets' }, [
                 rows.length ? h('div', { class: 'bk-preset-list', role: 'group', 'aria-label': 'Saved notes' }, rows) : null,
-                h('div', { class: 'bk-preset-new' }, [presetName, save]),
-                statusLine,
+                h('div', { class: 'bk-preset-new' }, [presetName, h('div', { class: 'bk-preset-actions' }, [save, saveNew].filter(Boolean))]),
+                undoSwap || lastStatus ? h('div', { class: 'bk-preset-feedback' }, [statusLine, undoSwap].filter(Boolean)) : statusLine,
             ].filter(Boolean)),
             h('div', { class: 'bk-suggest' }, [suggest, suggestWorking.element, suggestion, reasons]),
         ].filter(Boolean));

@@ -86,7 +86,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
-        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40 * KIB);
+        // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
+        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
         expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
         // Raised 22 -> 31.5 KiB (31,653 B measured) for the shop sheet, purse, full-bag panel and trade buttons. Lazy, loaded with the item bag.
@@ -122,7 +123,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,356 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,361 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -140,7 +141,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1354 -> 1354.5 KiB (1,386,757 B measured) for hiding unrewritten Talk intents on close and fallback in table-talk.js.
         // Raised 1354.5 -> 1355 KiB (1,387,312 B measured) for strict conflicting castId isolation and per-expression priority in actor-art.js.
         // Raised 1355 -> 1356 KiB (1,388,083 B measured) for separating tried vs skipped/unavailable profiles in storyteller.js notices.
-        expect(total).toBeLessThanOrEqual(1356 * KIB);
+        // Raised 1356 -> 1361 KiB (1,393,135 B measured) for saved campaign notes QoL (update, save new, clear, undo swap, 2-tap remove) in persona-picker.js.
+        expect(total).toBeLessThanOrEqual(1361 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

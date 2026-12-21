@@ -450,3 +450,15 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .b
 @media (min-width: 1001px) {
   #bk-root .bk-scn-gen-btn { min-height: 2rem; padding: 0.25rem 0.625rem; font-size: 0.8125rem; }
 }
+/* Saved campaign notes QoL: padded chips, active state, safe 2-tap remove and replace actions */
+#bk-root .bk-notes-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+#bk-root .bk-notes-meta > .bk-notes-count { margin-inline-start: auto; }
+#bk-root .bk-notes-clear, #bk-root .bk-preset-undo { min-height: 44px; padding: 0.25rem 0.625rem; font-size: 0.8125rem; }
+#bk-root .bk-preset { overflow: hidden; }
+#bk-root .bk-preset-apply { padding: 0 0.5rem 0 0.875rem; color: var(--bk-ink); cursor: pointer; }
+#bk-root .bk-preset[data-bk-active='true'] { border-color: var(--neco-ginger); background: color-mix(in oklch, var(--neco-ginger) 14%, var(--bk-plaque)); }
+#bk-root .bk-preset-delete { padding-inline: 0.625rem; color: var(--bk-ink-quiet); cursor: pointer; }
+#bk-root .bk-preset-delete[data-bk-confirm='true'] { background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 600; }
+#bk-root .bk-preset-new { flex-wrap: wrap; align-items: stretch; }
+#bk-root .bk-preset-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; flex: none; }
+#bk-root .bk-preset-feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
