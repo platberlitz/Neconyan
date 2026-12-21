@@ -55,7 +55,7 @@ function runtime() {
 }
 
 describe('real agent request boundaries', () => {
-    test.each(['openrouter', 'nanogpt'])('%s blocked outcomes survive the real Connection Manager request wrapper', async api => {
+    function connectionRuntime(api) {
         const ctx = runtime();
         const host = { ChatCompletionService: ctx.ChatCompletionService,
             CONNECT_API_MAP: { [api]: { selected: 'openai', source: api } },
@@ -67,6 +67,20 @@ describe('real agent request boundaries', () => {
             getChatCompletionProfileReverseProxy: () => ({}), getProfileServiceTier: () => '',
         });
         load(ctx, 'scripts/extensions/shared.js', ['ConnectionManagerRequestService']);
+        return ctx;
+    }
+
+    test.each([[400, undefined], [200, undefined], [200, 400], [400, 429], [502, 400]])('Companion token limit retains the wrapped HTTP and provider statuses %#', async (status, upstream) => {
+        const ctx = connectionRuntime('openrouter');
+        const message = 'Provider refused the request';
+        ctx.fetchResumable.mockResolvedValue({ ok: status === 200, status, json: async () => ({ error: { message }, provider_status: upstream }) });
+        await expect(ctx.ConnectionManagerRequestService.sendRequest('saved', [], 64000, { stream: false, includePreset: false, includeInstruct: false }))
+            .rejects.toMatchObject({ message: 'API request failed', cause: { status, providerStatus: upstream ?? status, message } });
+        expect(ctx.fetchResumable).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['openrouter', 'nanogpt'])('%s blocked outcomes survive the real Connection Manager request wrapper', async api => {
+        const ctx = connectionRuntime(api);
         ctx.fetchResumable.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ finish_reason: 'content_filter', message: { content: 'Partial' } }] }) });
         const options = { stream: false, extractData: true, includePreset: false, includeInstruct: false };
         await expect(ctx.ConnectionManagerRequestService.sendRequest('saved', [{ role: 'user', content: 'Rewrite' }], 64, options))

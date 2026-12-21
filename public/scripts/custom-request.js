@@ -425,6 +425,7 @@ export class ChatCompletionService {
             if (!response.ok || json.error) {
                 const error = new Error(String(json.error?.message || json.error || 'Response not OK'));
                 error.status = response.status;
+                error.providerStatus = json.provider_status === undefined ? response.status : Number(json.provider_status);
                 recordRequestFailure({ provider: data.chat_completion_source, model: data.model, status: Number(json.provider_status) || response.status, message: error.message, request: requestText(data) });
                 throw error;
             }

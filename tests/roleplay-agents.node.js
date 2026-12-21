@@ -168,6 +168,72 @@ test('identical parallel Agent requests retain distinct provider receipts and ne
     assert.equal(requests, 2);
 });
 
+function tokenLimitStep(t, companion = true) {
+    const f = prepared(t);
+    const limits = [];
+    const run = interruption => runAgentModelStep({ ...f.context, providerScope: createProviderScope(f.context) }, {
+        base: f.scope, account: f.account, binding: f.binding, name: 'note', identity: roleplayHash('note'), companion,
+        maxTokens: 64000, fallbackContext: 128000, macros: {}, buildMessages: () => [{ role: 'user', content: 'Write a note' }],
+        generate: async args => {
+            const result = await runChatProfile({ ...args, onProviderStep(step) {
+                args.onProviderStep(step);
+                if (interruption === 'reference' && args.maxTokens === 37918) throw new Error('Paused before retry');
+            }, fetch: async (_url, init) => {
+                const limit = JSON.parse(init.body).max_tokens;
+                limits.push(limit);
+                if (limits.length === 1 || !interruption) return Response.json({ error: {
+                    message: `request exceeds the context window: prompt (2074 tokens) + max tokens (${limit}) exceeds the context (40000); requests are never truncated. Send a smaller max_tokens (at most ${limits.length === 1 ? 37918 : 12000} here), or start the server with --fit-max-tokens`,
+                } }, { status: 400 });
+                if (interruption === 'drop') throw new Error('Connection dropped');
+                return Response.json({ choices: [{ message: { role: 'assistant', content: 'Saved note' }, finish_reason: 'stop' }] });
+            } });
+            if (interruption === 'receipt') throw new Error('Paused after receipt');
+            return result;
+        },
+    });
+    return { f, limits, run };
+}
+
+test('Companion token limit resumes a pending retry at its exact limit and never reduces it twice', async t => {
+    const { run, limits } = tokenLimitStep(t);
+    await assert.rejects(run('reference'), /Paused before retry/);
+    assert.deepEqual(limits, [64000]);
+    await assert.rejects(run(), { providerStatus: 400 });
+    assert.deepEqual(limits, [64000, 37918]);
+});
+
+test('Companion token limit rejects a damaged retry limit before dispatch', async t => {
+    const { f, run, limits } = tokenLimitStep(t);
+    await assert.rejects(run('reference'), /Paused before retry/);
+    const key = 'agent-model:note:provider';
+    const reference = readArtifact(f.directories, f.job.id, key);
+    assert.equal(reference.reducedMaxTokens, 37918);
+    writeArtifact(f.directories, f.job.id, key, { ...reference, reducedMaxTokens: 64000 });
+    await assert.rejects(run(), { code: 'ROLEPLAY_AGENT_RECOVERY' });
+    assert.deepEqual(limits, [64000]);
+});
+
+test('Companion token limit reuses the saved reduced receipt on resume', async t => {
+    const { run, limits } = tokenLimitStep(t);
+    await assert.rejects(run('receipt'), /Paused after receipt/);
+    assert.equal((await run()).text, 'Saved note');
+    assert.deepEqual(limits, [64000, 37918]);
+});
+
+test('Companion token limit never repeats a reduced call with an uncertain outcome', async t => {
+    const { run, limits } = tokenLimitStep(t);
+    await assert.rejects(run('drop'));
+    assert.deepEqual(limits, [64000, 37918]);
+    await assert.rejects(run(), { code: 'ROLEPLAY_AGENT_RECOVERY' });
+    assert.deepEqual(limits, [64000, 37918]);
+});
+
+test('Companion token limit leaves inline Agent requests alone', async t => {
+    const { run, limits } = tokenLimitStep(t, false);
+    await assert.rejects(run(), { providerStatus: 400 });
+    assert.deepEqual(limits, [64000]);
+});
+
 test('parallel append passes share one baseline, retain tracker state and freeze rendered regex scripts', async t => {
     const transform = { enabled: true, promptTransformEnabled: true, promptTransformMode: 'append' };
     const f = prepared(t, [

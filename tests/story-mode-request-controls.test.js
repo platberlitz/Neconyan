@@ -1525,6 +1525,16 @@ describe('provider errors on quiet Chat Completion requests', () => {
         stream: () => new Response(`event: error\ndata: ${JSON.stringify(providerError)}\n\n`),
     };
 
+    test.each([[400, undefined], [200, undefined], [200, 400], [400, 429], [502, 400]])('Companion token limit keeps quiet HTTP and provider statuses separate %#', async (status, upstream) => {
+        const { context } = makeRuntime();
+        load(context, 'scripts/openai.js', ['tryParseStreamingError']);
+        context.fetchResumable.mockResolvedValue(new Response(JSON.stringify({ ...providerError, provider_status: upstream }), { status }));
+        const request = context.sendOpenAIRequest('quiet', [{ role: 'user', content: 'Hello' }], undefined, { stream: false });
+        await expect(request).rejects.toMatchObject({ message: providerError.error.message, failureShown: false, httpStatus: status, providerStatus: upstream ?? status });
+        await expect(request).rejects.not.toHaveProperty('status');
+        expect(context.toastr.error).not.toHaveBeenCalled();
+    });
+
     async function failingRequest(type, mode) {
         const { context } = makeRuntime();
         load(context, 'scripts/openai.js', ['tryParseStreamingError']);

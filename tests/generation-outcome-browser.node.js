@@ -63,6 +63,14 @@ test('browser reader preserves ordinary Anthropic stream and propagates genuine 
     assert.doesNotThrow(() => sandbox.tryParseStreamingError({}, 'not JSON'));
 });
 
+test('Companion token limit retains the HTTP status on quiet errors with identical text', () => {
+    const message = 'request exceeds the context window: prompt (2074 tokens) + max tokens (64000) exceeds the context (40000). Send a smaller max_tokens (at most 37918 here)';
+    for (const status of [400, 429, 502]) {
+        assert.throws(() => sandbox.tryParseStreamingError({ status }, JSON.stringify({ error: { message } }), { quiet: true }),
+            { message, failureShown: false, httpStatus: status, providerStatus: status });
+    }
+});
+
 test('explicit error events and ordinary error envelopes each show one notice', async () => {
     const notices = [];
     sandbox.toastr.error = (...args) => notices.push(args);

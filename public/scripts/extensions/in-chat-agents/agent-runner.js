@@ -107,7 +107,7 @@ import { resetAutoSummaryCount, shouldAutoSummarize } from './pathfinder/auto-su
 import { getPathfinderRuntimeCacheKey, resolvePathfinderCardScopeFromContext } from './pathfinder/runtime-view.js';
 import { buildRegexScriptRefsForAgent, cacheAgentRegexScripts, migrateLegacyRegexSnapshotsInMessages } from './regex-snapshot-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from './regex-scripts.js';
-import { getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
+import { companionTokenRetryLimit, getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
 import { COMPANION_GROUP_TURN_SUBJECT } from './companion/companion-progress.js';
 import {
     getTrackerMetadataKey,
@@ -4030,6 +4030,7 @@ async function requestMainModelPromptTransform(context, promptMessages, maxToken
         signal,
         cacheScope: 'auxiliary',
         literalPrompt: options.literalPrompt === true,
+        ...(options.validateStoryRoute && { validateStoryRoute: options.validateStoryRoute }),
     });
 
     return {
@@ -4206,6 +4207,29 @@ export async function runAsInternalPromptTransform(requestFn, signal = null, { c
     }
 }
 
+// Settings and saved profiles are live objects. Keep only the routing values from this attempt.
+function companionRequestRoute(agent, profileId, modelOverride) {
+    try {
+        const context = getContext();
+        const model = getPromptTransformRequestModel(profileId, modelOverride);
+        if (!model) return null;
+        const primary = resolveAgentConnectionProfile(agent);
+        if (profileId) {
+            const profile = context.ConnectionManagerRequestService?.getProfile(profileId);
+            if (!profile?.api) return null;
+            return [primary, model, profile.api, profile['api-url'], profile.proxy, profile.preset, profile['secret-id']];
+        }
+        const settings = context.chatCompletionSettings;
+        const source = settings?.chat_completion_source;
+        if (context.mainApi !== 'openai' || !source) return null;
+        const endpoint = source === 'custom' ? settings.custom_url : source === 'vertexai' ? settings.vertexai_region : settings[`${source}_endpoint`];
+        return [primary, model, context.mainApi, source, endpoint, settings.reverse_proxy];
+    } catch {
+        // A missing profile disables the retry without interfering with the original dispatch.
+        return null;
+    }
+}
+
 export async function requestPromptTransform(agent, promptMessages, maxTokens, options = {}) {
     const diagnosticHandles = [];
     let diagnosticOutcome = 'done';
@@ -4240,6 +4264,8 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
         const attemptTimeoutMs = isTrackerRepair ? getTrackerRepairTimeoutMs(getGlobalSettings()) : 0;
         const context = getContext();
         const CMRS = context?.ConnectionManagerRequestService;
+        const retryCompanion = isCompanionAgent(agent) && !editorOwned;
+        const chatLimit = context?.mainApi === 'openai' ? context.chatCompletionSettings?.openai_max_tokens : undefined;
         const requestAbortController = new AbortController();
         const abortFromCaller = () => requestAbortController.abort();
         const runAllowedRequest = (requestFn, signal) => runAsInternalPromptTransform(() => {
@@ -4255,22 +4281,36 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
             const prefill = prepareHelperPartialPrefill(promptMessages, getGlobalSettings().kimiPartialPrefill,
                 getPromptTransformRequestModel(attemptProfileId, attemptModelOverride));
             const allowAssistantPrefillTail = prefill.active || options.allowAssistantPrefillTail;
-            let result;
-            if (attemptProfileId) {
-                if (!CMRS || typeof CMRS.sendRequest !== 'function') {
-                    throw new Error(`${describePromptTransformTarget(attemptProfileId, 'profile')} is set, but Connection Manager is unavailable.`);
+            const route = () => companionRequestRoute(agent, attemptProfileId, attemptModelOverride);
+            const original = retryCompanion ? route() : null;
+            const dispatch = (limit, validateStoryRoute) => runAllowedRequest(() => {
+                if (attemptProfileId) {
+                    if (!CMRS || typeof CMRS.sendRequest !== 'function') {
+                        throw new Error(`${describePromptTransformTarget(attemptProfileId, 'profile')} is set, but Connection Manager is unavailable.`);
+                    }
+                    return requestProfilePromptTransform(isRuntimeAllowed, CMRS, attemptProfileId, prefill.messages, limit, attemptModelOverride, signal, options.preserveWhitespace === true);
                 }
+                return requestMainModelPromptTransform(context, prefill.messages, limit, { ...options, allowAssistantPrefillTail, validateStoryRoute }, signal);
+            }, signal);
 
-                result = await runAllowedRequest(
-                    () => requestProfilePromptTransform(isRuntimeAllowed, CMRS, attemptProfileId, prefill.messages, maxTokens, attemptModelOverride, signal, options.preserveWhitespace === true),
-                    signal,
-                );
-            } else {
-                result = await runAllowedRequest(
-                    () => requestMainModelPromptTransform(context, prefill.messages, maxTokens,
-                        { ...options, allowAssistantPrefillTail }, signal),
-                    signal,
-                );
+            let result;
+            try {
+                result = await dispatch(maxTokens);
+            } catch (error) {
+                if (!original || signal.aborted || isAbortSignalTriggered(error, signal) || error?.code === 'GENERATION_BLOCKED') throw error;
+                const failure = attemptProfileId ? error?.cause : error;
+                const status = attemptProfileId ? failure?.status : failure?.httpStatus;
+                if (failure?.providerStatus !== 400 || (status !== 400 && status !== 200)) throw error;
+                const smaller = companionTokenRetryLimit(failure.message, maxTokens, chatLimit);
+                if (smaller === null) throw error;
+
+                const validateRetry = () => {
+                    if (signal.aborted || !isRuntimeAllowed()) throw new DOMException('', 'AbortError');
+                    const current = route();
+                    if (!current || !original.every((value, index) => value === current[index])) throw error;
+                };
+                validateRetry();
+                result = await dispatch(smaller, validateRetry);
             }
             // Profiles always receive the assistant tail; the main model only when it is allowed.
             const sentMessages = attemptProfileId || allowAssistantPrefillTail ? prefill.messages : [];

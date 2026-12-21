@@ -981,6 +981,17 @@ export const COMPANION_FAILURE_KINDS = Object.freeze([...Object.keys(COMPANION_F
 // Failures that another attempt can fix without the user changing anything first.
 export const RETRYABLE_COMPANION_FAILURE_KINDS = Object.freeze(['api', 'empty', 'interrupted', 'dependency']);
 
+/** Only an explicit prompt-plus-output rejection gives us a safe smaller allowance. */
+export function companionTokenRetryLimit(message, requested, chatLimit) {
+    if (!Number.isSafeInteger(requested) || typeof message !== 'string') return null;
+    if (!/request exceeds the context window: prompt \(\d+ tokens\) \+ max tokens \(\d+\) exceeds the context \(\d+\)/i.test(message)) return null;
+    const suggestion = /send a smaller max_tokens \(at most (\d+) here\)/i.exec(message);
+    const maximum = Number(suggestion?.[1]);
+    if (!Number.isSafeInteger(maximum) || maximum <= 0 || maximum >= requested) return null;
+    const chat = typeof chatLimit === 'string' && /^\d+$/.test(chatLimit) ? Number(chatLimit) : chatLimit;
+    return Number.isSafeInteger(chat) && chat > 0 ? Math.min(chat, maximum) : maximum;
+}
+
 function normalizeCompanionFailureKind(kind) {
     const value = String(kind ?? '').trim();
     return COMPANION_FAILURE_KINDS.includes(value) ? value : '';

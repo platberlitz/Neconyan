@@ -2294,6 +2294,7 @@ async function runBatchCompanionAgents(agents, messageIndex, generationType, can
             try {
                 response = await requestPromptTransform(agents[0], promptMessages, maxTokens, {
                     runtimeAgents: agents, diagnosticHandle: diagnosticHandles.get(agents[0].id), signal: batchStop.signal,
+                    isCurrent: isTargetCurrent, cancelRevision,
                     fallbackOnRefusal: true, acceptOutput: output => !isCompanionRefusal(output),
                 }).catch(markCompanionConnectionFailure);
             } finally {

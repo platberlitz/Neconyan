@@ -2001,7 +2001,10 @@ export function tryParseStreamingError(response, decoded, { quiet = false, event
     const shown = providerMessage ? providerFailureText(message, data.error) : message;
     if (!quiet) toastr.error(shown, 'Chat Completion API');
     // Neconyan: failureShown tells Generate the toast is out, so held-reply recovery does not repeat it.
-    throw Object.assign(new Error(shown || 'The AI service rejected the reply.'), { failureShown: !quiet });
+    throw Object.assign(new Error(shown || 'The AI service rejected the reply.'), {
+        failureShown: !quiet,
+        ...(quiet && { httpStatus: response.status, providerStatus: data.provider_status === undefined ? response.status : Number(data.provider_status) }),
+    });
 }
 
 /**
@@ -5701,7 +5704,10 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
             console.warn('[Chat Completion API] The provider returned an error.', message, data.error);
             const shown = data.error.message ? providerFailureText(message, data.error) : message;
             if (!quiet) toastr.error(shown, t`API returned an error`);
-            throw Object.assign(new Error(shown), { failureShown: !quiet });
+            throw Object.assign(new Error(shown), {
+                failureShown: !quiet,
+                ...(quiet && { httpStatus: response.status, providerStatus: data.provider_status === undefined ? response.status : Number(data.provider_status) }),
+            });
         }
 
         if (type !== 'quiet') {

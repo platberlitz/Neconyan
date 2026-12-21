@@ -1,4 +1,5 @@
 import { classifyGenerationOutcome, providerBlockedError } from '../../public/scripts/generation-outcome.js';
+import { companionTokenRetryLimit } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { getCounter } from '../mewmory/tokens.js';
 import { readArtifact, unresolvedProviderStep, writeArtifact } from '../jobs/artifacts.js';
@@ -104,9 +105,20 @@ function abandonAttempt(context, lock, name, identity, error, reason = 'fallback
     });
 }
 
-/** A single saved model call, including its exact expanded input. It never substitutes or retries a connection. */
+function companionRetryLimit(context, binding, lock, requested, error) {
+    if (error?.providerStatus !== 400 || context.signal.aborted) return null;
+    const request = context.job.intent.request;
+    const limit = companionTokenRetryLimit(error.message, requested, request?.maxTokens);
+    if (!limit || request?.maxTokens != null) return limit;
+    // Manual jobs have no accepted reply length. Only the chat's own preset can override the account default.
+    const { active, preset } = lock(() => resolveGenerationProfile(context.directories, request?.binding ?? binding));
+    const chatLimit = (request?.binding ? preset?.openai_max_tokens : undefined) ?? active?.openai_max_tokens;
+    return companionTokenRetryLimit(error.message, requested, chatLimit);
+}
+
+/** A single saved connection attempt, including its exact expanded input. */
 async function runSingleAgentModelStep(context, { base, account, name, identity, binding, modelOverride = '', maxTokens = 8192,
-    macros, tokenizer, fallbackContext = 8192, buildMessages, assertCurrent, generate = runChatProfile, diagnostic = null, partialPrefill = '' }) {
+    macros, tokenizer, fallbackContext = 8192, buildMessages, assertCurrent, generate = runChatProfile, diagnostic = null, partialPrefill = '', companion = false }) {
     const lock = callback => withRoleplayAccount(base, account, callback);
     const read = key => lock(() => readArtifact(context.directories, context.job.id, key));
     const save = (key, value) => lock(() => writeArtifact(context.directories, context.job.id, key, value));
@@ -144,32 +156,50 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
         }
         const { hash: inputHash, ...inputData } = input ?? {};
         if (inputHash !== roleplayHash(inputData) || inputData.identity !== inputIdentity || !Array.isArray(inputData.messages)) throw fail('The saved Agent input is damaged.');
-        const reference = read(`${key}:provider`);
+        const canReduce = companion && (!binding.backend || binding.backend === 'chat');
+        const automatic = context.job.type === 'roleplay.reply' || context.job.type === 'roleplay.candidate';
+        let reference = read(`${key}:provider`);
         let response;
         if (reference !== undefined) {
             if (reference?.identity !== inputIdentity || !/^provider:[a-f0-9]{64}$/.test(reference?.step)) throw fail('The saved Agent provider reference is damaged.');
+            const reduced = reference.reducedMaxTokens;
+            if (reduced !== undefined && (!canReduce || !Number.isSafeInteger(reduced) || reduced < 1 || reduced >= input.maxTokens)) throw fail('The saved Companion retry limit is damaged.');
+            if (reference.dispatched !== undefined && (!automatic || reduced === undefined || reference.dispatched !== true)) throw fail('The saved Companion dispatch record is damaged.');
             response = read(reference.step);
+            if (response === undefined && reference.dispatched) throw fail('The reduced Companion request cannot be repeated automatically.');
         }
         if (response === undefined) {
-            context.signal.throwIfAborted();
-            if (unresolvedProviderStep(context.directories, context.job.id, { scope: context.providerScope, currentStep: reference?.step })) throw fail('An uncertain provider result cannot be repeated automatically.');
-            response = await generate({ context: base, jobContext: context, binding, modelOverride, messages: input.messages, stepNamespace: key,
-                maxTokens: input.maxTokens, signal: context.signal, stream: false, userName: macros.names?.user ?? 'User',
-                characterName: macros.names?.char ?? 'Assistant', macroEnvironment: createMacroEnvironment(macros, {}, { readOnly: true }),
-                rawOptions: binding.backend && binding.backend !== 'chat' ? {} : { cacheScope: 'auxiliary' },
-                // The transport calls this immediately before its network request.
-                // Checking this caller's scoped signal after the shared gate keeps
-                // an individual Stop effective even when other callers share it.
-                beforeDispatch: async () => {
-                    await assertCurrent?.();
-                    context.signal.throwIfAborted();
-                }, onProviderStep: step => {
-                    if (!/^provider:[a-f0-9]{64}$/.test(step)) throw fail('The Agent provider supplied no durable request identity.');
-                    const next = { identity: inputIdentity, step };
-                    if (reference !== undefined && roleplayHash(reference) !== roleplayHash(next)) throw fail('The saved Agent provider identity changed.');
-                    if (unresolvedProviderStep(context.directories, context.job.id, { scope: context.providerScope, currentStep: step })) throw fail('An uncertain Agent result cannot be repeated automatically.');
-                    save(`${key}:provider`, next);
-                } });
+            const dispatch = limit => {
+                context.signal.throwIfAborted();
+                if (unresolvedProviderStep(context.directories, context.job.id, { scope: context.providerScope, currentStep: reference?.step })) throw fail('An uncertain provider result cannot be repeated automatically.');
+                return generate({ context: base, jobContext: context, binding, modelOverride, messages: input.messages, stepNamespace: key,
+                    maxTokens: limit, signal: context.signal, stream: false, userName: macros.names?.user ?? 'User',
+                    characterName: macros.names?.char ?? 'Assistant', macroEnvironment: createMacroEnvironment(macros, {}, { readOnly: true }),
+                    rawOptions: binding.backend && binding.backend !== 'chat' ? {} : { cacheScope: 'auxiliary' },
+                    // Checking this caller's scoped signal after the shared gate keeps an individual Stop effective.
+                    beforeDispatch: async () => {
+                        await assertCurrent?.();
+                        context.signal.throwIfAborted();
+                        // The automatic post-reply pass clears uncertain steps before it retries the whole phase.
+                        if (automatic && limit < input.maxTokens) save(`${key}:provider`, { ...reference, dispatched: true });
+                    }, onProviderStep: step => {
+                        if (!/^provider:[a-f0-9]{64}$/.test(step)) throw fail('The Agent provider supplied no durable request identity.');
+                        const next = { identity: inputIdentity, step, ...(limit < input.maxTokens ? { reducedMaxTokens: limit } : {}) };
+                        // Only a confirmed refusal can replace the original step. A resumed retry must match exactly.
+                        const replacing = next.reducedMaxTokens !== undefined && reference?.reducedMaxTokens === undefined;
+                        if (reference && (replacing ? reference.step === step : roleplayHash(reference) !== roleplayHash(next))) throw fail('The saved Agent provider identity changed.');
+                        if (unresolvedProviderStep(context.directories, context.job.id, { scope: context.providerScope, currentStep: step })) throw fail('An uncertain Agent result cannot be repeated automatically.');
+                        reference = save(`${key}:provider`, next);
+                    } });
+            };
+            try {
+                response = await dispatch(reference?.reducedMaxTokens ?? input.maxTokens);
+            } catch (error) {
+                if (!canReduce || !reference || reference.reducedMaxTokens !== undefined) throw error;
+                const limit = companionRetryLimit(context, binding, lock, input.maxTokens, error);
+                if (!limit) throw error;
+                response = await dispatch(limit);
+            }
         }
         const blocked = classifyGenerationOutcome(response?.response);
         if (blocked) throw providerBlockedError(blocked);

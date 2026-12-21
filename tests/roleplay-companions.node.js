@@ -15,6 +15,7 @@ const { releaseJob, getJob, updateJob } = await import('../src/jobs/store.js');
 const { readArtifact, providerStep } = await import('../src/jobs/artifacts.js');
 const { roleplayHash } = await import('../src/roleplay-store.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 const { runRoleplayCompanions, planRoleplayCompanionStart, pendingRoleplayCompanionCards } = await import('../src/generation/roleplay-companions.js');
 const { prepareRoleplayAgentContributions } = await import('../src/generation/roleplay-agent-processing.js');
 const { subscribeRoleplayPreview } = await import('../src/generation/roleplay-preview.js');
@@ -32,7 +33,7 @@ const controls = { prompts: [{ identifier: 'main', role: 'system', system_prompt
 prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'worldInfoBefore', enabled: true }, { identifier: 'chatHistory', enabled: true }] }] };
 const companion = (id, options = {}) => ({ id, name: id.toUpperCase(), enabled: true, category: 'companion', execution: 'companion',
     phase: 'pre', prompt: `TASK_${id.toUpperCase()}`, companion: { includeWorldInfo: false, ...options } });
-function prepared(t, agents, { global = {}, profiles = [], effect = 'append', changeRecords, extraCard = false, imagePolicy = false, previewParent = null, note = null, userAvatar = undefined, excludedPromptIds } = {}) {
+function prepared(t, agents, { global = {}, profiles = [], effect = 'append', changeRecords, extraCard = false, imagePolicy = false, previewParent = null, note = null, userAvatar = undefined, excludedPromptIds, maxContext } = {}) {
     const f = fixture(t), directories = f.scope.directories;
     directories.worlds = path.join(directories.root, 'worlds');
     directories.inChatAgents = path.join(directories.root, 'InChatAgents');
@@ -46,7 +47,7 @@ function prepared(t, agents, { global = {}, profiles = [], effect = 'append', ch
         content: 'THE_COMPANION_BELL_LORE', position: 0, order: 100, disable: false } } }));
     const settings = { name1: 'Ari', ...(userAvatar ? { user_avatar: userAvatar } : {}), power_user: { sysprompt: { content: 'Saved system instructions' } },
         world_info_settings: { world_info: { globalSelect: ['Bells'] }, world_info_budget: 200 },
-        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1' },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', openai_max_context: maxContext },
         extension_settings: { note: { default: 'Saved author note', ...(note ?? {}) }, connectionManager: { profiles: [{ id: 'main', name: 'Saved Main',
             api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:18000/v1' }, ...profiles] },
         inChatAgents: { globalSettings: { enabled: true, connectionProfile: 'main', postMainInterceptShowMessageFirst: false, ...global },
@@ -80,6 +81,48 @@ function paid(label, callback) {
         });
     };
 }
+
+function tokenLimitRun(t, outcome) {
+    const f = prepared(t, [companion('note', { maxTokens: 64000 })], { maxContext: 128000 });
+    const requests = [];
+    const references = [];
+    const fakeFetch = async (_url, init) => {
+        requests.push(JSON.parse(init.body));
+        references.push(readArtifact(f.directories, f.jobId, 'agent-model:companion:note:provider'));
+        if (requests.length === 1 || outcome === 'rejection') return Response.json({ error: {
+            message: 'request exceeds the context window: prompt (2074 tokens) + max tokens (64000) exceeds the context (40000); requests are never truncated. Send a smaller max_tokens (at most 37918 here), or start the server with --fit-max-tokens',
+        } }, { status: 400 });
+        if (outcome === 'drop') throw new Error('Connection dropped');
+        return Response.json({ choices: [{ message: { role: 'assistant', content: 'Saved note' }, finish_reason: 'stop' }] });
+    };
+    const options = { generate: paid('main', 'Main reply'), generateAgent: args => runChatProfile({ ...args, fetch: fakeFetch }) };
+    return { f, requests, references, run: () => f.run(options) };
+}
+
+test('Companion token limit uses the accepted reply length and saves one note across replay', async t => {
+    const { f, requests, run } = tokenLimitRun(t, 'success');
+    await run();
+    assert.deepEqual(requests.map(request => request.max_tokens), [64000, 32]);
+    assert.equal(requests[1].model, requests[0].model);
+    assert.deepEqual(requests[1].messages, requests[0].messages);
+    assert.equal(f.rows().at(-1).extra.inChatAgentCompanionResults.note.content, 'Saved note');
+    await run();
+    assert.equal(requests.length, 2);
+});
+
+for (const outcome of ['rejection', 'drop']) test(`Companion token limit preserves the main reply without a third request after a reduced call's ${outcome}`, async t => {
+    const { f, requests, references, run } = tokenLimitRun(t, outcome);
+    await run();
+    assert.deepEqual(requests.map(request => request.max_tokens), [64000, 32]);
+    assert.equal(references[1].dispatched, true);
+    assert.equal(roleplayAgentsFailed(f.context()), true);
+    await run();
+    assert.equal(requests.length, 2);
+    const rows = f.rows();
+    assert.equal(rows.length, f.records.length + 1);
+    assert.equal(rows.at(-1).mes, 'Main reply');
+    assert.notEqual(rows.at(-1).extra.inChatAgentCompanionResults?.note?.status, 'done');
+});
 
 test('Companions publish independent progress without letting an observer change paid results', async t => {
     const f = prepared(t, [companion('early'), companion('late')]);
