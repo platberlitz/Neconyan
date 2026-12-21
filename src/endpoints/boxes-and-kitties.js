@@ -321,6 +321,13 @@ const openingArtShape = closed({
     gm: { check: value => typeof value === 'boolean', code: 'bad_opening_art' },
 });
 
+// Setup's Levelling choice (plan 9.8): on or off and a pace; a build may add its starting level.
+const levelsShape = closed({
+    enabled: { check: value => typeof value === 'boolean', code: 'bad_levels' },
+    pace: { check: value => value === 'slow' || value === 'standard' || value === 'fast', code: 'bad_levels' },
+    startLevel: { check: value => Number.isInteger(value) && value >= 1 && value <= 3, code: 'bad_levels' },
+});
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -336,6 +343,7 @@ const BEGIN_FIELDS = {
     powersRevision: { check: isSeq, code: 'bad_revision' },
     sheetDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
     sheetRevision: { check: isSeq, code: 'bad_revision' },
+    levels: { check: nested(levelsShape), code: 'bad_levels' },
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },

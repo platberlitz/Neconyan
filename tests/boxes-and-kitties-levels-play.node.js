@@ -25,6 +25,7 @@ import { archetypeSheet, sheetFields } from '../src/boxes-and-kitties/rules/pers
 import { sheetTerms } from '../src/boxes-and-kitties/rules/version.js';
 import { PERK_STOCK_TEXT } from '../src/boxes-and-kitties/rules/tables/levels-v1.js';
 import { publicLevels } from '../src/boxes-and-kitties/store/public-levels.js';
+import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 
 const golden = JSON.parse(fs.readFileSync(new URL('./fixtures/boxes-and-kitties/pre-sheet-campaign.json', import.meta.url), 'utf8'));
 
@@ -86,6 +87,20 @@ test('Begin switches levelling on at Standard pace by default, honours Setup\'s 
     const off = await begin(accountRoot, { levels: { enabled: false } });
     assert.ok(!logOf(accountRoot, off).some(record => record.type === 'levels.enabled'));
     assert.equal((await getCampaign(accountRoot, off)).state.levels, undefined);
+});
+
+test('the Begin route takes Setup\'s levels choice and refuses anything else', async t => {
+    const server = await startServer(t);
+    const body = { scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'short', accept: true, character: { name: 'Pip', archetype: 'scout' } };
+    const fast = await call(server, 'POST', '/begin', { ...body, levels: { pace: 'fast' } });
+    assert.equal(fast.status, 201, JSON.stringify(fast.data));
+    await testing.idle();
+    const view = (await call(server, 'GET', `/campaigns/${fast.data.campaignId}`)).data;
+    assert.equal(view.state.levels.pace, 'fast');
+    for (const levels of [{ pace: 'warp' }, { enabled: 'yes' }, { startLevel: 4 }, { colour: 'red' }, 'fast']) {
+        const refused = await call(server, 'POST', '/begin', { ...body, levels });
+        assert.equal(refused.status, 400, JSON.stringify(levels));
+    }
 });
 
 test('a committed batch earns its level in the same batch, and the act break shows it with the cue', async t => {
