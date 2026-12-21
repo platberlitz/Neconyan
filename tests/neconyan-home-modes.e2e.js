@@ -128,6 +128,22 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
             expect((await measureFit()).smallest).toBeGreaterThanOrEqual(44);
         });
 
+        test('Compact Home shortens desktop buttons and keeps phone tap targets', async ({ page }) => {
+            await account(page, { [SIMPLE_KEY]: 'off', 'NeconyanTutorialStatus.v1': 'completed', WelcomePage_PanelMode: 'compact' });
+            await ready(page);
+            const actions = page.locator('#neconyan-home-host .welcomePanel--compact .neconyan-home-intro > .neconyan-home-actions');
+            const shortcuts = actions.locator(':scope > button');
+            await expect(shortcuts).toHaveCount(6);
+            const heights = buttons => buttons.evaluateAll(nodes => nodes.map(node => node.offsetHeight));
+            const modes = actions.locator('.neconyan-home-mode');
+            await expect(modes).toHaveCount(5);
+            const sizes = [...await heights(shortcuts), ...await heights(modes)];
+            expect(sizes.every(height => hasTouch ? height >= 44 : height >= 32 && height < 44)).toBe(true);
+            const labels = actions.locator(':scope > button > span');
+            await expect(labels).toHaveCount(6);
+            expect(await labels.evaluateAll(nodes => nodes.every(label => label.scrollWidth <= label.clientWidth + 1))).toBe(true);
+        });
+
         test('opens Boxes & Kitties, Conversation and Roleplay with the same switch as the sidebar', async ({ page }) => {
             await account(page, { [SIMPLE_KEY]: 'off', 'NeconyanTutorialStatus.v1': 'completed' });
             await ready(page);
