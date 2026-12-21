@@ -52,6 +52,9 @@ describe('Presets Parameters nesting', () => {
         const openAiSettings = indexHtml.slice(indexHtml.indexOf('<div id="openai_settings">'), indexHtml.indexOf('<!-- end of OpenAI settings-->'));
 
         expect(linking).toContain('title: \'Switching Presets\'');
+        for (const direction of ['down', 'up']) {
+            expect(neconyanCss).toContain(`#sb-openai-preset-linking .inline-drawer-icon.${direction} { --neco-icon: var(--neco-svg-chevron-${direction});`);
+        }
         expect(linking).toContain('#openai_settings > div > #openai_preset_linking');
         expect(openAiSource.indexOf('id: \'sb-openai-advanced\'')).toBeLessThan(openAiSource.indexOf('id: \'sb-openai-preset-linking\''));
         expect(presetHeader).not.toContain('bind_preset_to_connection');
