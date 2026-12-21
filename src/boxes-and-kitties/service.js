@@ -11,7 +11,6 @@ import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
-    buildWardrobeSnapshot,
     campaignArt,
     downloadChapter as downloadArtChapter,
     endingPlateArt,
@@ -24,7 +23,6 @@ import {
     removeChapter as removeArtChapter,
     resolveArtAsset,
     resolveArtDataRoot,
-    resolveGmAppearance,
     scenarioArt,
 } from './art/packs.js';
 import {
@@ -83,18 +81,16 @@ import {
     listAvailableLorebooks,
     loadLorebookEntries,
     normalizeLoreConfig,
-    retrieveLoreForScene,
 } from './lore.js';
 import {
     WEB_SEARCH_MODES,
     getWebSearchStatus,
     normalizeWebSearchMode,
-    searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { copiedCast, namesList, openingLeavesOut, playPlanFor, recordPlay } from './builder/begin.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
-import { bibleLore, campaignBible, campaignKeepsakes } from './builder/notes.js';
+import { campaignBible, campaignKeepsakes } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
 import {
     configureGenerationJobs,
@@ -222,9 +218,9 @@ import {
     pageCampaignCast,
     readCampaignCast,
     updateCastSelection,
-    withWholeCards,
 } from './store/cast.js';
 import { tidyCastSelections } from './store/cast-sweep.js';
+import { evidenceResolverFor, gmVoiceWithWardrobeFor, narrationInputFor } from './opening-input.js';
 import {
     UI_GROUPS,
     UI_PROFILE_IMPORT_MAX_BYTES,
@@ -677,7 +673,8 @@ function gameFor(loaded, world, at = now(), root = null) {
     const committedDraws = root ? readFamilyDraws(root, familyIdFor(campaign)) : null;
     return {
         campaignId: campaign.id,
-        seed: campaignSeed(dir),
+        // A campaign begun in memory only carries its seed; a saved one keeps it in its secret file.
+        seed: loaded.seed ?? campaignSeed(dir),
         tierId: campaign.frozen.tier,
         lengthId: effectiveLengthId(loaded.state, campaign),
         signatureId: signatureIdFor(campaign),
@@ -703,21 +700,7 @@ function housePackView(pack, dataRoot) {
 }
 
 function gmVoiceWithWardrobe(root, loaded) {
-    const dataRoot = resolveArtDataRoot(root);
-    const useArtPacks = loaded.state?.table?.useArtPacks !== false;
-    const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
-    const genreKey = lookKeyFor(loaded.campaign?.frozen, loaded.state?.table);
-    const appearance = resolveGmAppearance({
-        gm: loaded.campaign?.frozen?.gm,
-        genreKey,
-        table: loaded.state?.table,
-        assets: loaded.state?.assets,
-        assetsManifest,
-        campaignId: loaded.campaign?.id ?? null,
-        installedChapters: installedChaptersSet(dataRoot),
-        useArtPacks,
-    });
-    return gmVoiceFor(loaded.campaign, null, { wardrobe: buildWardrobeSnapshot(appearance) });
+    return gmVoiceWithWardrobeFor(loaded, { dataRoot: resolveArtDataRoot(root) });
 }
 
 const storySummaryDrafts = new Set();
@@ -1584,86 +1567,13 @@ function holdForRetry(root, id, loaded, world, game, notice) {
     return true;
 }
 
-async function narrationInput(root, loaded, world) {
-    const accountSettings = readSettings(root).values ?? {};
-    const lore = { spokenLinesWakeLore: accountSettings.spokenLinesWakeLore !== false };
-    return {
-        campaign: loaded.campaign,
-        world,
-        state: loaded.state,
-        persona: readPersona(loaded.dir),
-        cast: await withWholeCards(readCampaignCast(loaded.dir), accountDirectories.get(root)),
-        accountSettings,
-        lore,
-    };
+// A saved campaign, or one begun in memory only (opening-input.js).
+function narrationInput(root, loaded, world) {
+    return narrationInputFor(loaded, world, { accountSettings: readSettings(root).values ?? {}, directories: accountDirectories.get(root) });
 }
 
 function resolveEvidenceFor(root, loaded, world) {
-    // A campaign build's Bible joins lore retrieval as entries of its own (builder/notes.js).
-    const bible = loaded.campaign.bible?.length ? loaded.campaign.bible : null;
-    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore) ?? (bible ? { books: [], pathfinder: false } : null);
-    const webSearchMode = normalizeWebSearchMode(loaded.campaign.frozen?.webSearch);
-    if (!loreConfig && webSearchMode === 'off') return null;
-    const directories = accountDirectories.get(root) ?? null;
-    if (!directories && !bible) return null;
-    const persona = readPersona(loaded.dir);
-    const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
-    return async ({ step, state, ctx, scanText, limits, decision, signal }) => {
-        const evidence = {};
-        let loreHits = [];
-        let webSources = [];
-
-        if (loreConfig) {
-            const withBible = bible ? await bibleLore(bible, loreConfig, books => loadLorebookEntries(directories, books)) : null;
-            const loreResult = await retrieveLoreForScene({
-                directories,
-                loreConfig: withBible?.loreConfig ?? loreConfig,
-                preloaded: withBible?.preloaded ?? null,
-                scanText,
-                personaDescription: [persona?.description || persona?.card?.text, persona?.campaignNotes, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
-                limits: limits ?? ctx?.limits ?? null,
-                decision,
-                signal,
-            });
-            if (loreResult.entries.length) evidence.lore = loreResult.entries;
-            loreHits = loreResult.hits;
-        }
-
-        if (webSearchMode !== 'off' && directories) {
-            const currentTurn = state?.turns?.at(-1) ?? null;
-            const privateTexts = [
-                persona?.card?.text,
-                persona?.description,
-                ...(persona?.notes ?? []).map(note => note?.description),
-                ...(persona?.notes ?? []).map(note => note?.name),
-                persona?.campaignNotes,
-                ...(loaded.campaign.keepsakes ?? []).flatMap(item => [item?.name, item?.about]),
-            ].filter(Boolean);
-            const webResult = await searchForScene({
-                mode: webSearchMode,
-                step,
-                directories,
-                genre: genreLabel,
-                sceneTitle: ctx?.scene?.title ?? state?.scene?.title ?? '',
-                location: ctx?.scene?.location ?? state?.scene?.location ?? '',
-                chosenLabel: ctx?.turn?.chosenLabel ?? currentTurn?.chosen?.label ?? '',
-                spoken: ctx?.spoken?.text ?? currentTurn?.spoken?.text ?? '',
-                world: world?.public ?? null,
-                persona: persona ? { name: persona.name, title: persona.title, description: persona.description } : null,
-                privateTexts,
-                decision,
-                signal,
-            });
-            if (webResult.entries.length) evidence.web = webResult.entries;
-            webSources = webResult.sources;
-        }
-
-        return {
-            evidence: Object.keys(evidence).length ? evidence : null,
-            loreHits,
-            webSources,
-        };
-    };
+    return evidenceResolverFor(loaded, world, { directories: accountDirectories.get(root) ?? null });
 }
 
 // Whether an in-flight narration or opening job may still commit its finished
@@ -4617,7 +4527,7 @@ export async function campaignPortrait(accountRoot, id) {
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
 function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, at }) {
-    const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
+    const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
@@ -4715,7 +4625,9 @@ function consumeBeginClaim(root, claim) {
     });
 }
 
-async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null, worldInput = null } = {}) {
+// What Begin reads before it takes the account lock: the difficulty, the
+// character, the Game Master, the powers and the invited cast. Nothing is written.
+async function beginInputs(root, body, entry, powersDraftId = null) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -4764,6 +4676,133 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             frozenCast = await buildFrozenCast(selection, directories, { at: now() });
         }
     }
+    return { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
+}
+
+// A campaign's frozen terms and first state, from Begin's inputs and the account's settings. Nothing is written.
+function campaignTerms(root, body, entry, inputs) {
+    const { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, gmPack, inStory, frozenCast } = inputs;
+    const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
+    const accountSettingsValues = readSettings(root).values ?? {};
+    const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
+    const customPrompt = normaliseCustomPrompt(
+        body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
+        CUSTOM_PROMPT_MAX_CHARS,
+    );
+    const personaMode = body.personaMode !== undefined || body.writeForPlayer !== undefined
+        ? personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer })
+        : personaModeOf(accountSettingsValues);
+    const writeForPlayer = personaMode !== 'off';
+    const prose = (() => {
+        if (typeof body.prose?.groundedInlineText === 'string' && body.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
+            throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
+        }
+        return normaliseProseSettings(body.prose, accountSettingsValues.prose);
+    })();
+    const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
+    const storyBase = body.story?.toneInstructions !== undefined
+        ? STORY_DEFAULTS
+        : { ...STORY_DEFAULTS, toneInstructions: savedToneDefaults };
+    const story = normaliseStorySettings(body.story, storyBase);
+    const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
+    const useArtPacks = body.useArtPacks !== undefined
+        ? Boolean(body.useArtPacks)
+        : (accountSettingsValues.useArtPacks !== false);
+    const matchGmOutfitToGenre = body.matchGmOutfitToGenre !== undefined
+        ? Boolean(body.matchGmOutfitToGenre)
+        : (accountSettingsValues.matchGmOutfitToGenre !== false);
+    const autoArt = normaliseAutoArtSettings(body.autoArt);
+    // A world of the player's own uses the open table rules, no style pack, and the classic Game Master look.
+    const custom = entry.scenario.genre === OPEN_TABLE_ID;
+    const wardrobeGenre = custom ? null : resolveWardrobeGenre({
+        genre: entry.scenario.genre,
+        secondaryGenre: entry.scenario.secondaryGenre ?? null,
+        locked: entry.scenario.source !== 'custom',
+        title: entry.scenario.title ?? title,
+        pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
+    });
+    const frozen = {
+        ...rulesTerms(),
+        ...rulesPromptTerms(),
+        schema: 2,
+        worldMode: custom ? 'custom' : 'pack',
+        rulesKit: entry.scenario.genre,
+        stylePack: custom ? null : entry.scenario.genre,
+        tier: tierId,
+        length: lengthId,
+        genre: entry.scenario.genre,
+        secondaryGenre: custom ? null : (entry.scenario.secondaryGenre ?? null),
+        wardrobeGenre,
+        signature: signatureId,
+        content: { intensity },
+        scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
+        gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
+        battleRules: battleTerms(),
+        powersHash: powers.hash,
+        persona: snapshot ? personaTerms(snapshot.persona) : null,
+        ...(frozenCast.manifest ? {
+            cast: {
+                count: frozenCast.manifest.members.length,
+                starters: frozenCast.manifest.members.filter(m => m.role === 'starter').map(m => m.id),
+                manifestHash: frozenCast.manifest.manifestHash,
+            },
+        } : {}),
+        lore: normalizeLoreConfig(body.lore),
+        webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
+        views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
+        limits: {
+            rerollsPerTurn: tier.rerollsPerTurn,
+            rerollsPerCampaign: campaignBudget(tier, lengthId),
+            secondWinds: tier.secondWinds,
+            turnCap: length.turnCap,
+            speech: { maxChars: SPEECH_MAX_CHARS },
+            customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+            hardRulesLocked: true,
+        },
+    };
+    const initialState = createInitialState({
+        sheet,
+        world,
+        tierId,
+        lengthId,
+        customPrompt,
+        writeForPlayer,
+        personaMode,
+        prose,
+        story,
+        tropeGuard,
+        useArtPacks,
+        matchGmOutfitToGenre,
+        autoArt,
+    });
+    if (custom) {
+        initialState.register = emptyCampaignRegister();
+        for (const member of frozenCast.manifest?.members ?? []) {
+            if (!member?.id || !member.name) continue;
+            initialState.register.people[member.id] = { id: member.id, name: String(member.name).slice(0, 60), role: '', look: '', manner: '', where: null, main: true };
+        }
+    }
+    return { world, frozen, initialState, autoArt };
+}
+
+// What a campaign record keeps beside its terms: the build it came from, the
+// input its world was laid out over, and the build's Bible and keepsakes.
+function campaignNotes(build, worldInput, world, { sheet, frozenCast }) {
+    return {
+        builtFrom: build ? { buildId: build.id, version: build.version } : null,
+        worldInput,
+        bible: campaignBible(build?.bible),
+        keepsakes: campaignKeepsakes(build?.keepsakes, {
+            player: sheet.name,
+            ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
+            members: frozenCast.manifest?.members,
+        }),
+    };
+}
+
+async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null, worldInput = null } = {}) {
+    const inputs = await beginInputs(root, body, entry, powersDraftId);
+    const { tierId, snapshot, title, companion, powers, savedPowers, frozenCast, castSelection } = inputs;
     const at = now();
     return withLock(accountLockKey(root), async () => {
         const register = readRegister(root) ?? emptyRegister();
@@ -4783,116 +4822,10 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
                 throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
             }
         }
-        const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
-        const accountSettingsValues = readSettings(root).values ?? {};
-        const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
-        const customPrompt = normaliseCustomPrompt(
-            body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
-            CUSTOM_PROMPT_MAX_CHARS,
-        );
-        const personaMode = body.personaMode !== undefined || body.writeForPlayer !== undefined
-            ? personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer })
-            : personaModeOf(accountSettingsValues);
-        const writeForPlayer = personaMode !== 'off';
-        const prose = (() => {
-            if (typeof body.prose?.groundedInlineText === 'string' && body.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
-                throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
-            }
-            return normaliseProseSettings(body.prose, accountSettingsValues.prose);
-        })();
-        const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
-        const storyBase = body.story?.toneInstructions !== undefined
-            ? STORY_DEFAULTS
-            : { ...STORY_DEFAULTS, toneInstructions: savedToneDefaults };
-        const story = normaliseStorySettings(body.story, storyBase);
-        const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
-        const useArtPacks = body.useArtPacks !== undefined
-            ? Boolean(body.useArtPacks)
-            : (accountSettingsValues.useArtPacks !== false);
-        const matchGmOutfitToGenre = body.matchGmOutfitToGenre !== undefined
-            ? Boolean(body.matchGmOutfitToGenre)
-            : (accountSettingsValues.matchGmOutfitToGenre !== false);
-        const autoArt = normaliseAutoArtSettings(body.autoArt);
-        // A world of the player's own uses the open table rules, no style pack, and the classic Game Master look.
-        const custom = entry.scenario.genre === OPEN_TABLE_ID;
-        const wardrobeGenre = custom ? null : resolveWardrobeGenre({
-            genre: entry.scenario.genre,
-            secondaryGenre: entry.scenario.secondaryGenre ?? null,
-            locked: entry.scenario.source !== 'custom',
-            title: entry.scenario.title ?? title,
-            pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
-        });
-        const frozen = {
-            ...rulesTerms(),
-            ...rulesPromptTerms(),
-            schema: 2,
-            worldMode: custom ? 'custom' : 'pack',
-            rulesKit: entry.scenario.genre,
-            stylePack: custom ? null : entry.scenario.genre,
-            tier: tierId,
-            length: lengthId,
-            genre: entry.scenario.genre,
-            secondaryGenre: custom ? null : (entry.scenario.secondaryGenre ?? null),
-            wardrobeGenre,
-            signature: signatureId,
-            content: { intensity },
-            scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
-            gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
-            battleRules: battleTerms(),
-            powersHash: powers.hash,
-            persona: snapshot ? personaTerms(snapshot.persona) : null,
-            ...(frozenCast.manifest ? {
-                cast: {
-                    count: frozenCast.manifest.members.length,
-                    starters: frozenCast.manifest.members.filter(m => m.role === 'starter').map(m => m.id),
-                    manifestHash: frozenCast.manifest.manifestHash,
-                },
-            } : {}),
-            lore: normalizeLoreConfig(body.lore),
-            webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
-            views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
-            limits: {
-                rerollsPerTurn: tier.rerollsPerTurn,
-                rerollsPerCampaign: campaignBudget(tier, lengthId),
-                secondWinds: tier.secondWinds,
-                turnCap: length.turnCap,
-                speech: { maxChars: SPEECH_MAX_CHARS },
-                customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
-                hardRulesLocked: true,
-            },
-        };
-        const initialState = createInitialState({
-            sheet,
-            world,
-            tierId,
-            lengthId,
-            customPrompt,
-            writeForPlayer,
-            personaMode,
-            prose,
-            story,
-            tropeGuard,
-            useArtPacks,
-            matchGmOutfitToGenre,
-            autoArt,
-        });
-        if (custom) {
-            initialState.register = emptyCampaignRegister();
-            for (const member of frozenCast.manifest?.members ?? []) {
-                if (!member?.id || !member.name) continue;
-                initialState.register.people[member.id] = { id: member.id, name: String(member.name).slice(0, 60), role: '', look: '', manner: '', where: null, main: true };
-            }
-        }
+        const { world, frozen, initialState, autoArt } = campaignTerms(root, body, entry, inputs);
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
-            builtFrom: build ? { buildId: build.id, version: build.version } : null,
-            worldInput,
-            bible: campaignBible(build?.bible),
-            keepsakes: campaignKeepsakes(build?.keepsakes, {
-                player: sheet.name,
-                ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
-                members: frozenCast.manifest?.members,
-            }),
+            ...campaignNotes(build, worldInput, world, inputs),
             persona: snapshot?.persona ?? null,
             cast: frozenCast.manifest,
             assets: [...(snapshot?.assets ?? []), ...(frozenCast.assets ?? [])],

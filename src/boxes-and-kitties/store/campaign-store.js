@@ -100,28 +100,14 @@ export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
  * staging folder, then renamed into place in one step. A crash part-way
  * leaves only the staging folder, which recovery deletes.
  */
-export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir, builtFrom = null, worldInput = null, bible = null, keepsakes = null } = {}) {
-    assertCampaignId(id);
-    if (!initialState || typeof initialState !== 'object') {
-        throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
-    }
-    const finalDir = campaignDir(root, id);
-    if (fs.existsSync(finalDir)) {
-        throw new StoreError(409, 'campaign_exists', 'That campaign already exists.');
-    }
-    const parent = campaignsDir(root);
-    fs.mkdirSync(parent, { recursive: true });
-    const staging = path.join(parent, `${CREATING_PREFIX}${id}`);
-    fs.rmSync(staging, { recursive: true, force: true });
-    fs.mkdirSync(staging, { recursive: true });
-
-    const secret = createSecret(staging);
+/** The campaign record a new campaign keeps in campaign.json; its frozen terms commit to the seed. */
+function campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldInput, bible, keepsakes }) {
     const fullFrozen = {
         ...clone(frozen ?? {}),
-        seedCommit: seedCommitFor(secret.seed),
+        seedCommit: seedCommitFor(seed),
         worldHash: sha256Hex(canonicalJson(world ?? {})),
     };
-    const campaign = {
+    return {
         schema: CAMPAIGN_SCHEMA,
         id,
         title: String(title ?? world?.public?.title ?? 'Untitled campaign'),
@@ -138,6 +124,65 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
         ...(bible?.length ? { bible: clone(bible) } : {}),
         ...(keepsakes?.length ? { keepsakes: clone(keepsakes) } : {}),
     };
+}
+
+/** The first batch of a campaign's log: the frozen terms and the starting state. */
+function begunBatch(id, campaign, initialState, at) {
+    return buildBatch({
+        head: { seq: 0, hash: genesisHash(id) },
+        at,
+        events: [{
+            type: 'campaign.begun',
+            turn: 0,
+            data: {
+                campaignId: id,
+                frozenHash: frozenHash(campaign.frozen),
+                seedCommit: campaign.frozen.seedCommit,
+                state: clone(initialState),
+            },
+        }],
+    });
+}
+
+function nextBatch(id, state, events, at) {
+    return buildBatch({ head: { seq: state.seq, hash: state.headHash ?? genesisHash(id) }, at, events });
+}
+
+/**
+ * A campaign begun in memory only, as createCampaign begins one: the same
+ * record and the same first events, with nothing written, no folder, no secret
+ * file and no Campaign Register row. The sample opening of a campaign build
+ * reads it and then lets it go.
+ * @returns {{id: string, dir: null, seed: string, campaign: object, state: object}}
+ */
+export function campaignInMemory({ id = newId(), title, frozen, world, initialState, firstEvents = null, at = new Date().toISOString(), seed, builtFrom = null, worldInput = null, bible = null, keepsakes = null } = {}) {
+    if (!initialState || typeof initialState !== 'object') {
+        throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
+    }
+    const campaign = campaignRecord({ id, title, frozen, world, at, seed, builtFrom, worldInput, bible, keepsakes });
+    let state = reduceAll(begunBatch(id, campaign, initialState, at).records, null);
+    const more = firstEvents ? firstEvents({ id, dir: null, seed, campaign, state }) : null;
+    if (more?.length) state = reduceAll(nextBatch(id, state, more, at).records, state);
+    return { id, dir: null, seed, campaign, state };
+}
+
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir, builtFrom = null, worldInput = null, bible = null, keepsakes = null } = {}) {
+    assertCampaignId(id);
+    if (!initialState || typeof initialState !== 'object') {
+        throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
+    }
+    const finalDir = campaignDir(root, id);
+    if (fs.existsSync(finalDir)) {
+        throw new StoreError(409, 'campaign_exists', 'That campaign already exists.');
+    }
+    const parent = campaignsDir(root);
+    fs.mkdirSync(parent, { recursive: true });
+    const staging = path.join(parent, `${CREATING_PREFIX}${id}`);
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+
+    const secret = createSecret(staging);
+    const campaign = campaignRecord({ id, title, frozen, world, at, seed: secret.seed, builtFrom, worldInput, bible, keepsakes });
     writeJsonAtomic(campaignJsonPath(staging), campaign);
     writeJsonAtomic(campaignFile(staging, 'world.json'), { ...clone(world), schema: WORLD_SCHEMA });
     if (persona) {
@@ -154,25 +199,12 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, asset.bytes);
     }
-    const batch = buildBatch({
-        head: { seq: 0, hash: genesisHash(id) },
-        at,
-        events: [{
-            type: 'campaign.begun',
-            turn: 0,
-            data: {
-                campaignId: id,
-                frozenHash: frozenHash(fullFrozen),
-                seedCommit: fullFrozen.seedCommit,
-                state: clone(initialState),
-            },
-        }],
-    });
+    const batch = begunBatch(id, campaign, initialState, at);
     appendBatch(eventsPath(staging), batch);
     let state = reduceAll(batch.records, null);
     const more = firstEvents ? firstEvents({ id, dir: staging, campaign, state }) : null;
     if (more?.length) {
-        const next = buildBatch({ head: { seq: state.seq, hash: state.headHash ?? genesisHash(id) }, at, events: more });
+        const next = nextBatch(id, state, more, at);
         appendBatch(eventsPath(staging), next);
         state = reduceAll(next.records, state);
     }
