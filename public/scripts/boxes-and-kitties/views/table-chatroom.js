@@ -2,7 +2,7 @@ import { button, h, icon } from '../ui.js';
 import { editStylesButton, loadRoomStyles, roomFeed, styleOptions } from '../components/room-feed.js';
 import { reasonClause } from '../components/storyteller.js';
 
-/* The optional Chatroom page (plan 10): loaded the first time it is opened. The server has already checked every line. */
+/* The Chatroom page (plan 10). The server has checked every line. */
 const POLL_MS = 2500;
 const simple = () => document.documentElement.classList.contains('neconyan-simple-mode');
 
@@ -27,10 +27,10 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     const edit = editStylesButton('bk-room-edit', () => ({ api, current: room.styleMissing ? '' : room.style, useLabel: 'Use in this room', onUse: id => change({ style: id }), onChange: refresh }), text => show(text));
     const head = h('div', { class: 'bk-room-head' }, [live, style, edit]);
     const missing = h('p', { class: 'bk-quiet bk-room-missing', hidden: true, text: 'The style this room used was deleted, so it uses In-World until you pick another.' });
-    const box = h('textarea', { class: 'text_pole bk-input bk-room-input', id: 'bk-room-input', rows: '2', maxlength: '2000', oninput: sync, onkeydown: event => {
+    const box = h('textarea', { class: 'text_pole bk-input bk-room-input', id: 'bk-room-input', rows: '1', maxlength: '2000', oninput: sync, onkeydown: event => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); void send(); }
     } });
-    const sendButton = button('Send', { variant: 'primary', iconName: 'fa-paper-plane', className: 'bk-room-send', onclick: () => void send() });
+    const sendButton = button('', { variant: 'primary', iconName: 'fa-paper-plane', className: 'bk-room-send', title: 'Send', 'aria-label': 'Send', onclick: () => void send() });
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const reply = h('div', { class: 'bk-room-reply' }, [
         h('label', { class: 'bk-field-label', for: 'bk-room-input', text: 'Respond to the chatroom' }),
@@ -43,8 +43,15 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     const show = message => { error.textContent = message || ''; error.hidden = !message; };
     const writing = () => room?.status?.state === 'writing';
 
+    const toEnd = () => { log.scrollTop = log.scrollHeight; };
+    const nearEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+
     function sync() {
         const busy = sending || writing();
+        const end = nearEnd();
+        // The stylesheet sizes the box from these words.
+        box.parentNode.dataset.bkText = box.value;
+        if (end) toEnd();
         sendButton.disabled = busy || !box.value.trim();
         sendButton.setAttribute('aria-busy', String(busy));
     }
@@ -55,7 +62,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         box.focus();
     }
 
-    // A feed only grows, so what is already on the page stays; anything else is drawn again.
+    // A feed only grows, so rows on the page stay; anything else is drawn again.
     function drawFeed(feed) {
         const rows = [...feed.rows, ...(pending?.turn === feed.turn ? [pending.row] : [])];
         const voting = !room.readOnly && room.enabled;
@@ -96,7 +103,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     }
 
     function draw() {
-        const atEnd = !drawn || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+        const atEnd = !drawn || nearEnd();
         const shown = room.feeds.map(feed => feed.turn);
         for (const [turn, entry] of feeds) if (!shown.includes(turn) && pending?.turn !== turn) { entry.node.remove(); feeds.delete(turn); }
         const all = pending && !shown.includes(pending.turn) ? [...room.feeds, { turn: pending.turn, look: room.styles.find(item => item.id === room.style)?.look ?? room.style, rows: [] }] : room.feeds;
@@ -116,10 +123,10 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         reply.hidden = room.readOnly || !room.enabled || room.latestTurn === null;
         drawState();
         sync();
-        if (atEnd) log.scrollTop = log.scrollHeight;
+        if (atEnd) toEnd();
         if (open) drawn = true;
         clearTimeout(timer);
-        // The stream says when a feed lands; this only covers a stream that is down.
+        // Only for when the stream is down.
         if (open && writing()) timer = setTimeout(() => void refresh(), POLL_MS);
     }
 
@@ -130,12 +137,12 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         draw();
     }
 
-    // An answer older than what is shown is ignored by its revision.
+    // Older answers are ignored by revision.
     const refresh = () => api.call('GET', path).then(adopt, () => {
         if (!destroyed && !room) state.replaceChildren(line('The Chatroom could not load.'), retry('Try again', refresh));
     });
 
-    // One write with the room's revision; a room that moved on meanwhile is taken in and the write sent once more.
+    // A room that moved on is taken in and the write sent once more.
     async function write(method, tail, body) {
         try {
             return await api.call(method, path + tail, { revision: room.revision, ...body });
@@ -185,7 +192,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         box.value = '';
         const sent = post('/reply', { text });
         draw();
-        log.scrollTop = log.scrollHeight;
+        toEnd();
         if (!await sent && !box.value) { box.value = text; sync(); }
     }
 
@@ -200,14 +207,14 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
             clearTimeout(timer);
             if (!open) return;
             if (room) draw();
-            log.scrollTop = log.scrollHeight;
+            toEnd();
             void refresh();
         },
         destroy() { destroyed = true; clearTimeout(timer); element.remove(); },
     });
 }
 
-/** An ended campaign's room, from its Chronicle: the saved feeds, read only. */
+/** An ended campaign's saved feeds, read only. */
 export function openChatroomDialog({ api, campaignId, trigger }) {
     const page = createChatroomPage({ api, campaignId });
     const close = () => { page.destroy(); dialog.close(); dialog.remove(); trigger?.focus(); };

@@ -98,6 +98,9 @@ describe('the Chatroom page', () => {
     test('a post shows at once, locks Send while the room answers, and takes a moved-on room in its stride', async () => {
         const { api, view, all, find, type } = await mount(room());
         expect(find('.bk-room-input').getAttribute('maxlength')).toBe('2000');
+        expect(find('.bk-room-input').getAttribute('rows')).toBe('1');
+        expect(find('.bk-room-send').textContent).toBe('');
+        expect(['title', 'aria-label'].map(name => find('.bk-room-send').getAttribute(name))).toEqual(['Send', 'Send']);
         const kept = all('.bk-room-post')[0];
         type('Hello <room>');
         const you = { kind: 'you', name: 'Pip', text: 'Hello <room>' };
