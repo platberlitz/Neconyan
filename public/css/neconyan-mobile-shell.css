@@ -232,12 +232,12 @@
     body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #sheld #chat .mes .mes_block > .neconyan-mobile-expression.has-expression ~ .mes_text { display: block; width: auto; clear: none; float: none; overflow: visible; }
 
     /* Whisper and Hush line their name, portrait and actions up on one grid, so the picture gets a column beside the text. */
-    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .sbstory) #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
+    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .neco-own-surface) #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
         > .mes_reasoning_details { grid-row: 4; }
         > .neconyan-mobile-expression { grid-row: 5; justify-self: start; align-self: start; }
         > .mes_text { grid-row: 5; box-sizing: border-box; border: 0 solid transparent; border-inline-start-width: calc(min(var(--nn-phone-sprite-width, 28vw), 100vw - 206px) + 12px); }
     }
-    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .sbstory).neconyan-mobile-expressions-right #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
+    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .neco-own-surface).neconyan-mobile-expressions-right #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
         > .neconyan-mobile-expression { justify-self: end; }
         > .mes_text { border-inline-start-width: 0; border-inline-end-width: calc(min(var(--nn-phone-sprite-width, 28vw), 100vw - 206px) + 12px); }
     }
