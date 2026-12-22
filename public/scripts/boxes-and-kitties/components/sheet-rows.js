@@ -20,7 +20,8 @@ export function sheetRows(sheet, levels) {
     const labels = sheet.skillLabels || {};
     const name = id => labels[id] || skillLabel(id);
     return h('div', { class: 'bk-sheet-skills bk-vt-section', dataset: { bkWidget: 'persona-sheet' } }, [
-        sectionTitle(`Level ${Number(sheet.level) || 1}`),
+        // A campaign without levelling shows no level (plan 9.9).
+        sectionTitle(levels ? `Level ${Number(sheet.level) || 1}` : 'Attributes and skills'),
         // Levelling (plan 9.6): the marks towards the next level, and anything waiting.
         levels ? h('p', { class: 'bk-quiet', dataset: { bkWidget: 'level' } }, [
             levels.atCap ? 'The highest level for this campaign' : `${levels.marks} of ${levels.needed} marks to level ${levels.level + 1}`,

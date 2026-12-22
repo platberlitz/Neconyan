@@ -128,6 +128,12 @@ describe('the Character sheet step', () => {
 });
 
 describe('the sheet panel rows', () => {
+    test('name no level for a campaign without levelling (plan 9.9)', () => {
+        const panel = rowsModule.sheetRows({ level: 1, attributes: SHEET.attributes, ratings: {}, scale: {}, specialities: [], traits: [], perks: [], weaknesses: [] });
+        expect(panel.querySelector('.bk-section-title').textContent).toBe('Attributes and skills');
+        expect(panel.textContent).not.toContain('Level');
+    });
+
     test('show attributes out of ten, ratings with scale words, specialities under their skill and closed groups', () => {
         const panel = rowsModule.sheetRows({
             level: 1,
@@ -139,7 +145,7 @@ describe('the sheet panel rows', () => {
             traits: [{ name: 'Candle Reader', sentence: 'Sharp over a map.', rule: '+5 to Old Maps when acting alone; -5 to Notice with the party beside them' }],
             perks: [{ name: 'Fen Sense', sentence: '', rule: '+10 to Survival when acting alone' }],
             weaknesses: [],
-        });
+        }, { level: 1, marks: 0, needed: 3 });
         const text = panel.textContent;
         expect(text).toContain('Level 1');
         const attrs = [...panel.querySelectorAll('.bk-vt-attrs li')];

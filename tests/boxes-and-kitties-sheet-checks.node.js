@@ -164,6 +164,9 @@ test('battle checks take the sheet under its battle conditions, and party member
 
 test('the character sheet block names entries without numbers and only for campaigns with a sheet', () => {
     const state = sheeted(makeState());
+    // Without levelling the block names no level (plan 9.9); with it, the level is in words.
+    assert.doesNotMatch(characterSheetText(state), /Level/);
+    state.levels = { level: 1 };
     const block = characterSheetText(state);
     assert.match(block, /<character_sheet>/);
     assert.match(block, /Level one/);

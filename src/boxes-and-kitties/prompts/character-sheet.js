@@ -26,7 +26,8 @@ export function characterSheetText(state) {
     if (!state?.sheetPack || !hasSheetEntries(sheet)) return '';
     const labels = sheet.skillLabels ?? {};
     const level = Number.isInteger(sheet.level) && sheet.level > 0 ? sheet.level : 1;
-    const lines = [`Level ${LEVEL_WORDS[level - 1] ?? 'ten'}`];
+    // A campaign without levelling names no level (plan 9.9).
+    const lines = state.levels ? [`Level ${LEVEL_WORDS[level - 1] ?? 'ten'}`] : [];
     const named = Object.keys(SKILLS).filter(skill => labels[skill]).map(skill => `${skill} (${words(labels[skill], 24)})`);
     if (named.length) lines.push(`Skill names: ${named.join(', ')}`);
     const specialities = (sheet.specialities ?? []).map(entry => `${words(entry.name, 32)} (${labels[entry.parent] ? `${entry.parent} (${words(labels[entry.parent], 24)})` : entry.parent})`).filter(Boolean);
