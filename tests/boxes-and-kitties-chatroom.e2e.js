@@ -141,6 +141,17 @@ for (const device of ['phone', 'desktop']) {
         await waitForChoices(page);
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
+        if (phone) {
+            // The dot sits beside the icon: neither the icon nor the label moves out of line with the other tabs.
+            const tabs = await page.locator(`${ROOT} .bk-tabs .bk-tab`).evaluateAll(nodes => nodes.map(node => {
+                const [mark, label, dot] = ['.fa-solid', 'span', '.bk-room-dot'].map(name => node.querySelector(name)?.getBoundingClientRect());
+                const box = node.getBoundingClientRect();
+                return { icon: Math.round(mark.top), label: Math.round(label.top), dot: dot && { clear: dot.bottom <= label.top && dot.left >= mark.left + mark.width / 2, inside: dot.top >= box.top && dot.right <= box.right, width: dot.width } };
+            }));
+            expect(tabs).toHaveLength(5);
+            expect(tabs[4].dot).toEqual({ clear: true, inside: true, width: 8 });
+            for (const item of tabs) expect([item.icon, item.label]).toEqual([tabs[0].icon, tabs[0].label]);
+        }
         await shot('unread-dot');
 
         // The feed, as plain characters, with full-size targets.
