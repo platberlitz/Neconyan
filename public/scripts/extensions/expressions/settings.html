@@ -34,6 +34,13 @@
                     <span data-i18n="Open a chat to see the character expressions.">Open a chat to see the character expressions.</span>
                 </div>
                 <div id="open_chat_expressions">
+                    <div id="expression_load_error" class="expression_load_error" role="alert" hidden>
+                        <span data-i18n="Could not load this character's pictures. Check your connection, then try again.">Could not load this character's pictures. Check your connection, then try again.</span>
+                        <button type="button" id="expression_load_retry" class="menu_button">
+                            <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                            <span data-i18n="Try again">Try again</span>
+                        </button>
+                    </div>
                     <header class="expression_person">
                         <span id="expression_person_picture" class="expression_person_picture" aria-hidden="true"></span>
                         <div class="expression_person_text">

@@ -1273,6 +1273,7 @@
   "Enter web URLs to scrape (one per line):": "Enter web URLs to scrape (one per line):",
   "Enter a video URL to download its transcript.": "Enter a video URL or ID to download its transcript.",
   "Expression API": "Expression API",
+  "Could not load this character's pictures. Check your connection, then try again.": "Could not load this character's pictures. Check your connection, then try again.",
   "Trigger a summary update right now.": "Trigger a summary update right now.",
   "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).": "Disable automatic summary updates. While paused, the summary remains as-is. You can still force an update by pressing the Summarize now button (which is only available with the Main API).",
   "Summary Prompt": "Summary Prompt",

@@ -273,8 +273,8 @@ async function applyPersonaAgentExpression(target, avatar, folder) {
         && !extension_settings.disabledExtensions?.includes(MODULE_NAME);
     if (!isCurrent() || !target.text?.trim()) return;
     const description = power_user.persona_descriptions?.[avatar]?.description || '';
-    const sprites = spriteCache[folder] ?? await getSpritesList(folder);
-    if (!isCurrent()) return;
+    const sprites = spriteCache[folder] ?? await getSpritesList(folder).catch(() => null);
+    if (!sprites || !isCurrent()) return;
     spriteCache[folder] = sprites;
     const labels = sprites.filter(sprite => sprite.files?.length).map(sprite => sprite.label);
     if (!labels.length) return;
@@ -346,6 +346,8 @@ async function applyAgentExpressionUpdate({ messageIndex, agentId }, update) {
 }
 /** @type {{[characterKey: string]: Expression[]}} */
 let spriteCache = {};
+/** Folders whose list could not be loaded. They are unknown, not empty. */
+const failedSpriteFolders = new Set();
 // Kept across chats, so returning to a character shows its pictures without waiting for the list.
 const foldersWithSprites = new Map();
 const PHONE_VIEWPORT = '(max-width: 768px)';
@@ -762,7 +764,7 @@ async function moduleWorker({ newChat = false } = {}) {
             await forceUpdateVisualNovelMode();
         }
 
-        if (context.groupId && !Array.isArray(spriteCache[spriteFolderName])) {
+        if (context.groupId && !Array.isArray(spriteCache[spriteFolderName]) && !failedSpriteFolders.has(spriteFolderName)) {
             await validateImages(spriteFolderName, true);
             await forceUpdateVisualNovelMode();
         }
@@ -817,7 +819,7 @@ async function moduleWorker({ newChat = false } = {}) {
         }
 
         const needsSprite = usingAgent && extension_settings.expressions.agentAutoGenerateSprites
-            && !spriteCache[spriteFolderName]?.some(item => item.label === expression);
+            && !failedSpriteFolders.has(spriteFolderName) && !spriteCache[spriteFolderName]?.some(item => item.label === expression);
         // Leave the result unprocessed while another sprite is being generated; the next poll can retry it.
         if (needsSprite && inSpriteGeneration) return;
         shouldUpdateLastMessage = await sendExpressionCall(spriteFolderName, expression, { force, vnMode, target });
@@ -2129,6 +2131,7 @@ function removeExpression() {
     $('img.expression').filter((_, image) => Boolean(image.getAttribute('src'))).prop('src', '');
     $('img.expression').removeClass('default');
     if (!getManagedPersona()) {
+        hideSpriteLoadError();
         $('#open_chat_expressions').hide();
         $('#no_chat_expressions').show();
     }
@@ -2197,6 +2200,17 @@ function updateMobileExpressionDisplay() {
     if (changed) document.dispatchEvent(new Event('sb:expression-display-updated'));
 }
 
+function showSpriteLoadError(folder) {
+    $('#no_chat_expressions').hide();
+    $('#open_chat_expressions').addClass('expression_unloaded').show();
+    $('#expression_load_error').prop('hidden', false).data('folder', folder);
+}
+
+function hideSpriteLoadError() {
+    $('#open_chat_expressions').removeClass('expression_unloaded');
+    $('#expression_load_error').prop('hidden', true);
+}
+
 /**
  * Validate a character's sprites, and redraw the sprites list if not done before or forced to redraw.
  * @param {string} spriteFolderName - The character sprite folder to validate
@@ -2218,7 +2232,7 @@ async function validateImages(spriteFolderName, forceRedrawCached = false) {
     if (!isCurrent()) return;
 
     if (spriteCache[spriteFolderName]) {
-        if (draw && forceRedrawCached && ($('#image_list').data('name') !== spriteFolderName
+        if (draw && forceRedrawCached && (failedSpriteFolders.size || $('#image_list').data('name') !== spriteFolderName
             || $('#image_list').data('avatar') !== (getManagedPersona()?.avatar || getExpressionFolderCharacter(spriteFolderName)?.avatar || ''))) {
             console.debug('force redrawing character sprites list');
             await drawSpritesList(spriteFolderName, labels, spriteCache[spriteFolderName], isCurrent);
@@ -2227,8 +2241,19 @@ async function validateImages(spriteFolderName, forceRedrawCached = false) {
         return;
     }
 
-    const sprites = await getSpritesList(spriteFolderName);
+    let sprites;
+    try {
+        sprites = await getSpritesList(spriteFolderName);
+    } catch (error) {
+        // An unread folder is not an empty one: drawing into it could replace pictures nobody saw.
+        console.warn('The sprite list could not be loaded.', error);
+        if (!isCurrent()) return;
+        failedSpriteFolders.add(spriteFolderName);
+        if (draw) showSpriteLoadError(spriteFolderName);
+        return;
+    }
     if (!isCurrent()) return;
+    failedSpriteFolders.delete(spriteFolderName);
     const validExpressions = draw ? await drawSpritesList(spriteFolderName, labels, sprites, isCurrent) : sprites;
     if (!isCurrent()) return;
     spriteCache[spriteFolderName] = validExpressions;
@@ -2300,6 +2325,7 @@ async function drawSpritesList(spriteFolderName, labels, sprites, isCurrent = ()
         items.push(listItem);
     }
     if (!isCurrent()) return validExpressions;
+    hideSpriteLoadError();
     $('#no_chat_expressions').hide();
     $('#open_chat_expressions').show();
     const persona = getManagedPersona();
@@ -2400,43 +2426,39 @@ async function getListItem(expression, { images, isCustom = false } = {}) {
 async function getSpritesList(name) {
     console.debug('getting sprites list');
 
-    try {
-        const result = await fetch(`/api/sprites/get?name=${encodeURIComponent(name)}`);
-        /** @type {{ label: string, path: string }[]} */
-        let sprites = result.ok ? (await result.json()) : [];
+    const result = await fetch(`/api/sprites/get?name=${encodeURIComponent(name)}`);
+    if (!result.ok) throw new Error(`Sprite list failed with status ${result.status}`);
+    /** @type {{ label: string, path: string }[]} */
+    const sprites = await result.json();
 
-        /** @type {Expression[]} */
-        const grouped = sprites.reduce((acc, sprite) => {
-            const imageData = getExpressionImageData(sprite);
-            let existingExpression = acc.find(exp => exp.label === imageData.expression);
-            if (existingExpression) {
-                existingExpression.files.push(imageData);
-            } else {
-                acc.push({ label: imageData.expression, files: [imageData] });
-            }
-
-            return acc;
-        }, []);
-
-        // Sort the sprites for each expression alphabetically, but keep the main expression file at the front
-        for (const expression of grouped) {
-            expression.files.sort((a, b) => {
-                if (a.title === expression.label) return -1;
-                if (b.title === expression.label) return 1;
-                return a.title.localeCompare(b.title);
-            });
-
-            // Mark all besides the first sprite as 'additional'
-            for (let i = 1; i < expression.files.length; i++) {
-                expression.files[i].type = 'additional';
-            }
+    /** @type {Expression[]} */
+    const grouped = sprites.reduce((acc, sprite) => {
+        const imageData = getExpressionImageData(sprite);
+        let existingExpression = acc.find(exp => exp.label === imageData.expression);
+        if (existingExpression) {
+            existingExpression.files.push(imageData);
+        } else {
+            acc.push({ label: imageData.expression, files: [imageData] });
         }
 
-        return grouped;
-    } catch (err) {
-        console.log(err);
-        return [];
+        return acc;
+    }, []);
+
+    // Sort the sprites for each expression alphabetically, but keep the main expression file at the front
+    for (const expression of grouped) {
+        expression.files.sort((a, b) => {
+            if (a.title === expression.label) return -1;
+            if (b.title === expression.label) return 1;
+            return a.title.localeCompare(b.title);
+        });
+
+        // Mark all besides the first sprite as 'additional'
+        for (let i = 1; i < expression.files.length; i++) {
+            expression.files[i].type = 'additional';
+        }
     }
+
+    return grouped;
 }
 
 async function renderAdditionalExpressionSettings() {
@@ -3492,6 +3514,7 @@ export async function init() {
             $('#expressions_agent_sprite_prompt').val(getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety)).trigger('input');
         });
         spriteWorkshop.bind();
+        $('#expression_load_retry').on('click', () => validateImages(String($('#expression_load_error').data('folder')), true));
         $('#expression_library_to').on('click', () => openExpressionLibrary('to-library'));
         $('#expression_library_from').on('click', () => openExpressionLibrary('from-library'));
         document.addEventListener('neconyan:expressions-library-copied', onExpressionsCopiedFromLibrary);
@@ -3556,6 +3579,7 @@ export async function init() {
             // character changed
             removeExpression();
             spriteCache = {};
+            failedSpriteFolders.clear();
             updateMobileExpressionDisplay();
         }
         if (getManagedPersona()) void refreshManagedExpressions();

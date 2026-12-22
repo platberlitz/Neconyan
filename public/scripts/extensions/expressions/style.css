@@ -1279,3 +1279,17 @@ dialog.popup.expression_copy_dialog .popup-body {
 .expression_phone_sprite > label {
     justify-content: space-between;
 }
+
+.expression_load_error {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--neco-border, currentColor);
+    border-radius: 10px;
+    color: var(--neco-ink);
+}
+
+#expressions_container .expression_unloaded > :not(#expression_load_error) {
+    display: none;
+}
