@@ -68,6 +68,7 @@ function getBkRoot(explicitRoot = null) {
 }
 
 let tourStylesheetPromise = null;
+let hallStylesFailed = false;
 
 function isTourStylesheetReady(link) {
     if (!link || String(link.tagName || '').toUpperCase() !== 'LINK') return false;
@@ -117,6 +118,7 @@ export function ensureBkTourStylesheet() {
             if (!isTourStylesheetReady(link)) {
                 throw new Error('Beau tour stylesheet did not become ready.');
             }
+            hallStylesFailed = false;
             return link;
         })
         .catch(error => {
@@ -234,8 +236,13 @@ function syncHallControls(root) {
     const hallHead = hall?.querySelector('.bk-hall-head');
     if (!(hall instanceof HTMLElement) || !(hallHead instanceof HTMLElement)) return;
 
-    if (!isTourButtonsHidden()) {
-        void ensureBkTourStylesheet().catch(() => {});
+    if (!isTourButtonsHidden() && !hallStylesFailed && !isTourStylesheetReady(document.getElementById('bk-tour-stylesheet'))) {
+        // Unstyled, Beau's portrait shows at full sprite size and stretches the Hall.
+        // If the styles fail, the invitation still shows so its button can retry.
+        const token = mountState.token;
+        const resync = () => { if (mountState.token === token) queueDomSync(); };
+        ensureBkTourStylesheet().then(resync, () => { hallStylesFailed = true; resync(); });
+        return;
     }
 
     const titles = hallHead.querySelector('.bk-hall-titles');

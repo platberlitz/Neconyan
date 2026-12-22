@@ -278,7 +278,8 @@ describe('Boxes & Kitties budgets', () => {
         const runnerPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour-runner.js');
         const cssPath = path.join(repoRoot, 'public', 'css', 'neconyan-bk-tour.css');
         // Raised entry 13 -> 16.5 KiB (16,506 B measured) for BK20 scoped menu observer + keyboard open and BK24 empty-sheet/inline-error/retry handling.
-        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(16.5 * KIB);
+        // Raised 16.5 -> 17 KiB (17,191 B measured) so the Hall controls wait for the tour stylesheet.
+        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(17 * KIB);
         expect(fs.statSync(runnerPath).size).toBeLessThanOrEqual(24 * KIB);
         expect(fs.statSync(cssPath).size).toBeLessThanOrEqual(10 * KIB);
 
