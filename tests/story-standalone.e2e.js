@@ -168,8 +168,10 @@ test('a blank story can be renamed, duplicated, exported and deleted', async ({ 
 
     await tool('Three Nights', 'Export');
     const dialog = page.locator('#sbstory-export-dialog');
+    // The list's Export opens the story first, then its own dialog. Only the later formats open one from here.
+    await expect(dialog).toBeVisible();
     for (const [format, ending] of [['markdown', '.md'], ['html', '.html'], ['text', '.txt'], ['bundle', '.neconyan-story.json']]) {
-        if (!await dialog.isVisible()) await page.evaluate(async () => {
+        if (format !== 'markdown') await page.evaluate(async () => {
             const { openExportDialog } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/export.js');
             void openExportDialog();
         });
