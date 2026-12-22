@@ -639,7 +639,7 @@ export default [
     },
     {
         id: 'bk.builder-playing',
-        title: 'Boxes & Kitties: playing a campaign build, kept openings, surprises and keepsakes',
+        title: 'Boxes & Kitties: starting a campaign from a build, kept openings, surprises and keepsakes',
         keys: ['play a build', 'play a campaign build again', 'Keep this opening', 'Write a sample opening', 'Writing the rest of the world', 'Kept surprises', 'Keep this surprise', 'Keep as a build', 'sealed build', 'Show me the secrets of this adventure', 'Keepsakes', 'keepsake', 'play a campaign build', 'play a campaign more than once'],
         sources: [
             bk + 'builder/index.js',
