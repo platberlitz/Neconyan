@@ -87,9 +87,10 @@ async function showPage(page, phone, id) {
 }
 
 // The bottom tabs sit 48px tall above the safe area on phones; desktops have none.
-async function checkTabHeights(page, phone) {
+// An adventure adds the Items tab beside Story, Sheet and Journal.
+async function checkTabHeights(page, phone, adventure) {
     const tabs = await page.locator(`${ROOT} .bk-tab`).evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => Math.round(node.getBoundingClientRect().height)));
-    expect(tabs.length).toBe(phone ? 3 : 0);
+    expect(tabs.length).toBe(phone ? (adventure ? 4 : 3) : 0);
     if (tabs.length) expect(Math.min(...tabs)).toBeGreaterThanOrEqual(44);
 }
 
@@ -126,8 +127,15 @@ async function checkViews(page, phone, device, info, { id, world }) {
     await expect(sheet.locator('.bk-clock[data-bk-clock="doom"] .bk-clock-label')).toHaveText(`Doom ${view.state.clocks.doom.now} of ${view.state.clocks.doom.max}`);
     await expect(sheet.locator('.bk-world-clock')).toHaveText(`Day ${view.state.time.day} · Dawn`);
     expect(view.state.time.day).toBe(2);
-    await expect(sheet.locator('.bk-inventory li')).toHaveCount(view.state.sheet.inventory.length);
-    await expect(sheet.locator('.bk-inventory')).toContainText(view.state.sheet.inventory[0].name);
+    // An adventure carries the pack in the item bag; other tables list it.
+    if (view.state.adventure) {
+        const gear = sheet.locator('.bk-bag-grid:not(.bk-bag-pockets) .bk-bag-slot:not(.bk-bag-empty)');
+        await expect(gear).toHaveCount(view.state.sheet.inventory.filter(item => item.key).length);
+        await expect(gear.locator('.bk-bag-name').first()).toHaveText(view.state.sheet.inventory.find(item => item.key).name);
+    } else {
+        await expect(sheet.locator('.bk-inventory li')).toHaveCount(view.state.sheet.inventory.length);
+        await expect(sheet.locator('.bk-inventory')).toContainText(view.state.sheet.inventory[0].name);
+    }
     const here = people.find(person => person.present && person.alive);
     await expect(sheet.locator('.bk-people-here li')).toHaveText([`${here.name}${WORDS[here.disposition]}`]);
     await note('sheet');
@@ -273,7 +281,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-topbar-title`)).toHaveText(SEEDED.title, { timeout: 30000 });
         expect((await waitForChoices(page)).view).toBe('table');
         await useTheme(page, 'Neconyan Calico');
-        await checkTabHeights(page, phone);
+        await checkTabHeights(page, phone, Boolean((await campaign(page, seeded.id)).state.adventure));
         await checkViews(page, phone, device, info, seeded);
         await checkHiddenWidget(page, phone);
         await checkLooks(page, phone, device, info);

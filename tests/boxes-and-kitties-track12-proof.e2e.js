@@ -366,6 +366,9 @@ for (const device of ['phone', 'desktop']) {
         await expect.poll(() => seenPrompts.filter(p => p.includes(retryLine)).length, { timeout: 20000 }).toBeGreaterThanOrEqual(1);
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
 
+        // The finished turn closes the speech box, so let it land before writing the next line.
+        await expect(page.locator(`${ROOT} .bk-talk`)).toHaveAttribute('data-bk-pending', 'false');
+
         // 3. Speech + 'I tell it out loud' retains BOTH verbatim once in captured mock request
         const spokenPart = 'The lantern key was soaked in brine.';
         const actPart = 'I tell it out loud';
@@ -391,9 +394,12 @@ for (const device of ['phone', 'desktop']) {
             await actInput.press('Enter');
         }
         await expect.poll(() => seenPrompts.some(p => p.includes(spokenPart) && p.includes(actPart)), { timeout: 20000 }).toBe(true);
-        const lastCombinedPrompt = seenPrompts.filter(p => p.includes(spokenPart)).at(-1) || '';
-        expect(lastCombinedPrompt.split(spokenPart).length - 1).toBe(1);
+        // Ada's written reply comes after the turn; wait for it so every prompt that carries the line is checked.
+        await expect.poll(() => seenPrompts.some(p => p.includes(spokenPart) && p.includes('Settled summary of the reply')), { timeout: 20000 }).toBe(true);
+        for (const prompt of seenPrompts.filter(p => p.includes(spokenPart))) expect(prompt.split(spokenPart).length - 1).toBe(1);
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
+
+        await expect(page.locator(`${ROOT} .bk-talk`)).toHaveAttribute('data-bk-pending', 'false');
 
         // 4. Offline anti-hijack: provider fails -> 'I ask Father, out loud, to tease Beau, what he thinks of him'
         const teaseLine = 'I ask Father, out loud, to tease Beau, what he thinks of him';
@@ -416,6 +422,8 @@ for (const device of ['phone', 'desktop']) {
             await actInput.press('Enter');
         }
         await expect(page.locator(`${ROOT} .bk-talk`)).toContainText(teaseLine, { timeout: 20000 });
+        // The line shows before its request leaves the browser, so wait for the saved turn before reloading.
+        await expect.poll(() => loadCampaign(root, id).state.adventure.talk.log.map(entry => entry.typed || entry.label).join('\n'), { timeout: 20000 }).toContain(teaseLine);
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
         app.provider.mode.fail = false;
         app.provider.mode.reply = prevReply;

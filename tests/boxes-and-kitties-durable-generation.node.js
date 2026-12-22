@@ -274,6 +274,19 @@ test('a quick suggestion runs as a ticket the tab can collect later', async t =>
     assert.ok(legacy.data.archetype);
 });
 
+test('a field suggestion the provider refused keeps the provider\'s words on its ticket', async t => {
+    const server = await startServer(t);
+    server.model.modules.service.runChatProfile = async () => {
+        throw Object.assign(new Error('Incorrect API key provided (fixture-401)'), { status: 401 });
+    };
+    const body = { field: 'threat', active: { account: 'default-user', settingsRevision: 7 }, values: {} };
+    const accepted = await call(server, 'POST', '/setup/generate-field', body, { 'X-BK-Async': '1', 'X-BK-Submission': 'field-key-0001' });
+    assert.equal(accepted.status, 202, JSON.stringify(accepted.data));
+    const done = await settled(server, accepted.data.generation.operationId);
+    assert.equal(done.status, 'failed');
+    assert.match(done.message ?? '', /^The provider returned an error: .*Incorrect API key provided \(fixture-401\)/);
+});
+
 test('an account import interrupts live tickets and holds new requests until it ends', async t => {
     const server = await startServer(t);
     const { gate, begun } = await beginHeld(server, 'import-key-0001');

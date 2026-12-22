@@ -1,5 +1,4 @@
 /* global document, fetch, performance, setTimeout, window */
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -7,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { readSourceAtCommit } from './git-history-source.js';
+import { saveMotionGif } from './motion-gif.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, goToChoicesPage, goToSetupStep, openAccount, openMode, press, waitForChoices,
@@ -21,11 +22,7 @@ const SHOT_DIR = path.join(REPO_ROOT, 'screenshots');
 const MOTION = { reducedMotion: 'no-preference' };
 
 function loadBeforeDiceJs() {
-    return execFileSync(
-        'git',
-        ['-c', `safe.directory=${REPO_ROOT}`, 'show', 'd18e41909~1:public/scripts/boxes-and-kitties/components/dice-theatre.js'],
-        { cwd: REPO_ROOT, encoding: 'utf8' },
-    );
+    return readSourceAtCommit('70d71c97b1929b92aa53cd523a0cc0e49574b4c7', 'public/scripts/boxes-and-kitties/components/dice-theatre.js');
 }
 
 function ensureShotDir() {
@@ -244,16 +241,6 @@ async function reloadToMode(page) {
     await openMode(page);
 }
 
-function makeGifFromWebm(webmPath, gifPath, width) {
-    ensureShotDir();
-    execFileSync('/usr/bin/ffmpeg', [
-        '-y',
-        '-i', webmPath,
-        '-vf', `fps=12,scale=${width}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer`,
-        gifPath,
-    ], { stdio: 'ignore' });
-}
-
 // Keep tests independent so one diagnostic failure never skips the other proofs.
 const rosterPeople = json => (json?.groups || []).flatMap(group => group.people || []);
 
@@ -457,7 +444,7 @@ for (const phone of [true, false]) {
             await context.close();
             if (video) {
                 const webm = await video.path();
-                makeGifFromWebm(webm, shotPath(`battle-dice-hold-${variant}-${device}.gif`), phone ? 360 : 640);
+                saveMotionGif(webm, shotPath(`battle-dice-hold-${variant}-${device}.gif`), `fps=12,scale=${phone ? 360 : 640}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer`);
             }
         }
         fs.rmSync(videoDir, { recursive: true, force: true });

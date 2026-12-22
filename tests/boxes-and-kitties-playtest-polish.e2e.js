@@ -473,6 +473,141 @@ test('playtest polish: swipe/bias keeps sprites visible on desktop', async ({ ap
     await runSwipeVisibilityCheck(app, info, { phone: false, tag: 'desktop' });
 });
 
+async function runSlowExpressionCheck(app, info, { phone, tag }) {
+    const { account, page } = await openAccount(app, { phone });
+    let release = () => {};
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+        await openMode(page);
+        await page.route(STREAM, route => route.abort());
+        await page.route('**/img/boxes-and-kitties/core/*.webp?slow*', async (route) => {
+            await held;
+            await route.continue();
+        });
+        await beginCampaign(page, { phone, name: 'Kris', length: 'short' });
+        await waitForChoices(page);
+        const slot = page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot[data-bk-speaker="gm"]:not([hidden])`);
+        await expect(slot).toHaveAttribute('data-bk-fit', 'head');
+        await expect(slot).toHaveCSS('opacity', '1');
+
+        // The same Game Master changes expression while the new picture is still on its way.
+        await slot.locator('img').evaluate((img) => { img.src = '/img/boxes-and-kitties/core/gm-beau-pleased.webp?slow'; });
+        await settleFrames(page, 4);
+        expect(await slot.locator('img').evaluate(img => img.complete), `${tag}: the new picture is still loading`).toBe(false);
+        await expect(slot).toHaveAttribute('data-bk-fit', 'head');
+        await expect(slot).toHaveCSS('opacity', '1');
+        await screenshot(page, info, `slow-expression-${tag}`);
+
+        release();
+        await expect.poll(() => slot.evaluate(el => el.querySelector('img').complete && el.dataset.bkFit === 'head' && el.dataset.bkFitSig.includes('?slow|'))).toBe(true);
+        await expect(slot).toHaveCSS('opacity', '1');
+    } finally {
+        release();
+        await account.context.close();
+    }
+}
+
+test('playtest polish: a character stays on stage while a new expression loads on phone', async ({ app }, info) => {
+    test.setTimeout(120000);
+    await runSlowExpressionCheck(app, info, { phone: true, tag: 'phone' });
+});
+
+test('playtest polish: a character stays on stage while a new expression loads on desktop', async ({ app }, info) => {
+    test.setTimeout(120000);
+    await runSlowExpressionCheck(app, info, { phone: false, tag: 'desktop' });
+});
+
+async function runLateRollCardCheck(app, { phone }) {
+    const { account, page } = await openAccount(app, { phone });
+    let release = () => {};
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+        await page.route('**/components/roll-card.js*', async (route) => {
+            await held;
+            await route.continue();
+        });
+        await openMode(page);
+        await page.route(STREAM, route => route.abort());
+        await beginCampaign(page, { phone, name: 'Kris', length: 'short' });
+        await waitForChoices(page);
+        const reading = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+        const place = await reading.evaluate((el) => {
+            for (let i = 0; i < 40; i += 1) {
+                const line = document.createElement('p');
+                line.textContent = 'Lantern light glints across the harbour mist.';
+                el.append(line);
+            }
+            el.scrollTop = 60;
+            return el.scrollTop;
+        });
+        expect(place).toBe(60);
+
+        // The dice card arrives while the player is part-way down a page with no roll on it.
+        const arrived = page.waitForResponse(/\/components\/roll-card\.js/);
+        release();
+        await (await arrived).finished();
+        await page.evaluate(() => import('/scripts/boxes-and-kitties/components/roll-card.js'));
+        await settleFrames(page, 10);
+        expect(await reading.evaluate(el => el.scrollTop)).toBe(60);
+    } finally {
+        release();
+        await account.context.close();
+    }
+}
+
+test('playtest polish: a late dice card leaves the page being read alone on phone', async ({ app }) => {
+    test.setTimeout(120000);
+    await runLateRollCardCheck(app, { phone: true });
+});
+
+test('playtest polish: a late dice card leaves the page being read alone on desktop', async ({ app }) => {
+    test.setTimeout(120000);
+    await runLateRollCardCheck(app, { phone: false });
+});
+
+async function runReopenedStudioCheck(app, { phone }) {
+    const { account, page } = await openAccount(app, { phone });
+    const fetched = [];
+    try {
+        await page.route('**/css/neconyan-boxes-and-kitties*.css*', (route) => {
+            fetched.push(new URL(route.request().url()).pathname.split('/').pop());
+            return route.continue();
+        });
+        await openMode(page);
+        await page.route(STREAM, route => route.abort());
+        await beginCampaign(page, { phone, name: 'Kris', length: 'short' });
+        const order = () => page.evaluate(() => {
+            const ids = ['bk-stylesheet', 'bk-panels-stylesheet', 'bk-layouts-stylesheet', 'bk-effects-stylesheet', 'bk-studio-stylesheet', 'bk-ui-vars', 'bk-look-custom', 'bk-dialogue-colours', 'custom-style'];
+            const nodes = [...document.querySelectorAll('link, style')].map(node => node.id);
+            return { found: nodes.filter(id => ids.includes(id)), wanted: ids.filter(id => nodes.includes(id)) };
+        });
+        for (const visit of ['first', 'second', 'third']) {
+            await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+            await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+            await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible();
+            expect(await page.evaluate(() => Boolean(document.getElementById('bk-studio-stylesheet').sheet)), `${visit} visit is styled`).toBe(true);
+            const placed = await order();
+            expect(placed.found, `${visit} visit keeps the sheet order`).toEqual(placed.wanted);
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
+            await settleFrames(page, 4);
+        }
+        expect(fetched, 'every sheet is fetched once').toEqual([...new Set(fetched)]);
+    } finally {
+        await account.context.close();
+    }
+}
+
+test('playtest polish: reopening Table Studio keeps its styles on phone', async ({ app }) => {
+    test.setTimeout(120000);
+    await runReopenedStudioCheck(app, { phone: true });
+});
+
+test('playtest polish: reopening Table Studio keeps its styles on desktop', async ({ app }) => {
+    test.setTimeout(120000);
+    await runReopenedStudioCheck(app, { phone: false });
+});
+
 test('playtest polish: battle portraits centered and choices compact on phone', async ({ app }, info) => {
     test.setTimeout(120000);
     await runBattlePortraitsAndChoicesCheck(app, info, { phone: true, tag: 'phone' });

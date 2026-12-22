@@ -56,6 +56,7 @@ function makeFakeElement(tag) {
     const listeners = new Map();
     const classSet = new Set();
     const el = new FakeNode(1);
+    Object.defineProperty(el, 'children', { get: () => el.childNodes.filter(node => node.nodeType === 1) });
     Object.assign(el, {
         tagName: String(tag).toUpperCase(),
         childNodes: [],

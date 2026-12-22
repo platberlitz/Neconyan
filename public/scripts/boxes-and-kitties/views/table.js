@@ -1142,7 +1142,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const currentUrl = img.getAttribute('src') || '';
         const hasPainted = Boolean(currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0);
-        if (hasPainted && currentUrl !== url && !readySprites.has(url) && typeof Image === 'function') {
+        // Only the same character keeps the old face while a new expression loads;
+        // another speaker never borrows the previous one's picture.
+        const sameActor = d.bkActorId === actor.actorId;
+        if (hasPainted && sameActor && currentUrl !== url && !readySprites.has(url) && typeof Image === 'function') {
             img.dataset.bkWantUrl = url;
             const pending = preloadSpriteUrl(url);
             if (pending) {
@@ -1402,7 +1405,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
 
     update(firstView);
-    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => destroyed || renderStory(), () => {});
+    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => !destroyed && story.querySelector('.bk-tray') && renderStory(), () => {});
     follower = sealed ? null : followCampaign(api, view.id, {
         onView: next => update(next),
         onProgress: progress => setProgress(progress),

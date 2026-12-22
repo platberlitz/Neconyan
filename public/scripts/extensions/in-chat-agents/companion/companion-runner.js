@@ -113,6 +113,7 @@ import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from '../request-con
 import { findTrackerBlocks, getCompanionTrackerAutoRepairPayload, inspectCompanionTrackerOutput, inspectTrackerState, normalizeCompanionTrackerRepairPayload, TRACKER_REPAIR_INSTRUCTION } from '../tracker-state.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getOwnedCompanionTrackerLineKeys, getVisibleCompanionTrackerLineKeys, stripTrackerLineEchoes } from './companion-tracker-context.js';
 import { installRoleplayPreviewCompanionProgress, trackCompanionRunProgress } from './companion-progress.js';
+import { groupSpeakerSubject } from '../agent-progress-toast.js';
 
 export { COMPANION_RESULTS_EXTRA_KEY };
 export const COMPANION_RESULTS_UPDATED_EVENT = 'in_chat_agent_companion_results_updated';
@@ -2763,7 +2764,7 @@ export async function runCompanionStage({ messageIndex, message, generationType 
 
     const cancelRevision = getAgentGenerationCancelRevision();
     const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex, includeHidden: false });
-    const subject = progressSubject ?? (message?.original_avatar ? String(message.name || '') : '');
+    const subject = progressSubject ?? groupSpeakerSubject(message, Boolean(getContext()?.groupId));
     await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, () => (
         runCompanionAgentsWithDependencyDelay(agents, messageIndex, generationType, cancelRevision, { contextSourceAgents })
     ), subject);
@@ -3744,5 +3745,6 @@ export function initCompanionRunner() {
     recoverInterruptedCompanionRuns();
     installRoleplayPreviewCompanionProgress({
         isEnabled: () => Boolean(getGlobalSettings()?.promptTransformShowNotifications),
+        isGroupChat: () => Boolean(getContext()?.groupId),
     });
 }

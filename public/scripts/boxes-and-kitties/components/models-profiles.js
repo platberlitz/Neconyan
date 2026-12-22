@@ -167,8 +167,8 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         h('p', { class: 'bk-models-popup-hint' }, ['Changes take effect on the next turn or image across active campaigns. Archived Chronicles stay untouched.']),
         storyLengthSection,
         modelsSection,
-        surpriseSection,
         sec('Fallbacks', 'Backup connections tried in order when a primary model fails or times out.', [stField.fallbacksElement], 'fallbacks'),
+        surpriseSection,
         sec('Proofreader & Dialogue Humaniser (global)', null, [
             h('label', { class: 'sr-only', for: 'bk-mp-polish-mode' }, ['Proofreader & Dialogue Humaniser (global)']),
             polishSelect,
