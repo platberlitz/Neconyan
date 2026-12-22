@@ -314,7 +314,9 @@ describe('request routing contracts', () => {
 
     it('writes toggle buttons as aria-pressed true or false, never an empty attribute', () => {
         const dom = source('src/dom.js');
-        expect(dom.match(/'aria-pressed': pressedValue\(pressed\)/g)).toHaveLength(2);
+        // One helper builds every Story Mode button; the icon-only one routes through it.
+        expect(dom.match(/'aria-pressed': pressedValue\(pressed\)/g)).toHaveLength(1);
+        expect(dom).toMatch(/export function iconButton\([^)]*\) \{\n {4}return button\(label, \{ icon, iconOnly: true,[^\n]*pressed/);
         const body = dom.match(/export function pressedValue\(pressed\) \{([\s\S]*?)\n\}/)[1];
         const pressedValue = new Function('pressed', body);
         expect(pressedValue(true)).toBe('true');

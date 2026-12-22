@@ -309,8 +309,8 @@ describe('Story Studio shell contract', () => {
         const studio = source('src/studio.js');
         const manuscript = source('src/manuscript.js');
         // The accent fill outranks the plain tool fill by coming later at the same strength.
-        const plain = css.indexOf('#sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {');
-        const accent = css.indexOf('#sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {');
+        const plain = css.indexOf('#sheld .menu_button:is(.sbstory-mini, .sbstory-quiet, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {');
+        const accent = css.indexOf('#sheld .menu_button:is(.sbstory-primary, .sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {');
         expect(plain).toBeGreaterThan(-1);
         expect(accent).toBeGreaterThan(plain);
         expect(css.slice(accent, css.indexOf('}', accent))).toContain('background: var(--neco-ginger);');
@@ -347,7 +347,7 @@ describe('Story Studio shell contract', () => {
             expect(css).not.toMatch(/var\(--neco-on-accent,\s*#/u);
         }
         const css = source('style.css');
-        const hover = css.indexOf('#sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {');
+        const hover = css.indexOf('#sheld .menu_button:is(.sbstory-primary, .sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {');
         expect(hover).toBeGreaterThan(-1);
         expect(css.slice(hover, css.indexOf('}', hover))).toContain('background: var(--neco-ginger);');
         // A pending beat's muted ink is too faint on a dark accent's tint, so it reads in full ink when hovered.

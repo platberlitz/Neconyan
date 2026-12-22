@@ -4,7 +4,7 @@
  * place in #sheld until one of those happens or another mode is chosen, so
  * picking Story Mode never changes a chat by itself.
  */
-import { h } from './dom.js';
+import { button, h } from './dom.js';
 
 export const START_CLASS = 'sbstory-start';
 const PANEL_ID = 'sbstory-start-panel';
@@ -48,11 +48,14 @@ export function hideStartPanel() {
 }
 
 function startButton(label, icon, { primary = false, id, onClick }) {
-    const node = h('button', `menu_button sbstory-start-btn ${primary ? 'menu_button_primary sbstory-start-primary' : 'sbstory-start-secondary'}`, '', {
-        type: 'button',
-        id,
+    const node = button(label, {
+        icon,
+        variant: primary ? 'primary' : 'secondary',
+        base: 'sbstory-start-btn',
+        labelClass: 'sbstory-start-label',
+        className: primary ? 'sbstory-start-primary' : 'sbstory-start-secondary',
+        attrs: { id },
     });
-    node.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }), h('span', '', label));
     node.addEventListener('click', async () => {
         if (node.disabled) return;
         node.disabled = true;

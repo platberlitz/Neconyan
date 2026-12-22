@@ -14,7 +14,7 @@
 import * as api from './api.js';
 import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
 import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
-import { button as menuButton, floatRoot, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
+import { button as menuButton, floatRoot, h, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
 import {
     FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, PARAGRAPH_STYLES, PAPER_TONES,
     paperCss, pickPaper, resolvePaper,
@@ -76,26 +76,12 @@ let headerSize = null;
 const view = { binder: null, inspector: null, tab: 'codex', popover: false, notice: null, zen: null };
 let layoutLoaded = false;
 
-function h(tag, className = '', text = '', attrs = {}) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    for (const [key, value] of Object.entries(attrs)) {
-        if (value === null || value === undefined || value === false) continue;
-        node.setAttribute(key, value === true ? '' : String(value));
-    }
-    return node;
-}
-
 export function isDesktopLayout() {
     return window.matchMedia(media.desktop).matches;
 }
 
 function button(id, icon, label, attrs = {}) {
-    const node = h('button', 'menu_button sbstory-chip', '', { type: 'button', id, 'aria-label': label, title: label, ...attrs });
-    node.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }), h('span', 'sbstory-chip-label', label));
-    node.addEventListener('mousedown', (event) => event.preventDefault());
-    return node;
+    return menuButton(label, { icon, attrs: { id, ...attrs } });
 }
 
 function chip(label, attrs = {}) {

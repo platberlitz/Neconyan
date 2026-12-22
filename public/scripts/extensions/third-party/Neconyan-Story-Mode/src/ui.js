@@ -6,7 +6,7 @@
  * index.js keeps on the page before these writing tools have loaded.
  */
 import * as api from './api.js';
-import { storyOwnsKey } from './dom.js';
+import { button, storyOwnsKey } from './dom.js';
 import { openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
@@ -54,23 +54,26 @@ function containPopupKeys(event) {
     event.stopPropagation();
 }
 
-function iconButton({ id, icon, label, title, className = 'menu_button menu_button_icon sbstory-btn', onClick }) {
-    const button = el('button', { className, attrs: { type: 'button', id, title: title || label, 'aria-label': label } });
-    button.append(
-        el('i', { className: `fa-solid ${icon}`, attrs: { 'aria-hidden': 'true' } }),
-        el('span', { className: 'sbstory-btn-label', text: label }),
-    );
-    button.addEventListener('mousedown', (event) => event.preventDefault());
-    button.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-            event.stopPropagation();
-        }
+/** A bar button. Enter stays on the button, so the host's composer never sends with it. */
+function iconButton({ id, icon, label, title, variant = 'secondary', base = 'menu_button_icon sbstory-btn', onClick }) {
+    return button(label, {
+        icon,
+        variant,
+        base,
+        labelClass: 'sbstory-btn-label',
+        attrs: {
+            id,
+            title: title || label,
+            'aria-label': label,
+            onkeydown: (event) => {
+                if (event.key === 'Enter') event.stopPropagation();
+            },
+        },
+        onClick: (event) => {
+            event.preventDefault();
+            void onClick(event);
+        },
     });
-    button.addEventListener('click', (event) => {
-        event.preventDefault();
-        void onClick(event);
-    });
-    return button;
 }
 
 // ---------------------------------------------------------------- story bar
@@ -116,7 +119,7 @@ export function mountBar() {
     wordCount = el('small', { className: 'sbstory-words', attrs: { id: 'sbstory-words', title: 'Words in the manuscript (hidden blocks left out)' } });
     barStatus = el('span', { className: 'sbstory-status', attrs: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' } });
     bar.append(
-        iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
+        iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', variant: 'primary', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
         iconButton({ id: 'sbstory-retry', icon: 'fa-arrows-rotate', label: 'Retry', title: 'Redo the last continuation (Alt+R)', onClick: () => runHistoryAction('retry', 'Retry') }),
         iconButton({ id: 'sbstory-undo', icon: 'fa-rotate-left', label: 'Undo', title: 'Remove the last continuation (Alt+Z)', onClick: () => runHistoryAction('undo', 'Undo') }),
         iconButton({ id: 'sbstory-redo', icon: 'fa-rotate-right', label: 'Redo', title: 'Put the last removed continuation back (Alt+Y)', onClick: () => runHistoryAction('redo', 'Redo') }),
@@ -302,9 +305,17 @@ export function setBusy(busy) {
 }
 
 /** The word count sits in the studio header beside the title; the header is rebuilt after Story Mode is left. */
+/** The count sits beside the Studio title; without the Studio header it stays at the end of the bar. */
 function placeWordCount() {
+    if (!wordCount) return;
     const slot = document.getElementById(STUDIO_MOUNTS.words);
-    if (wordCount && slot && wordCount.parentNode !== slot) slot.append(wordCount);
+    if (slot) {
+        if (wordCount.parentNode !== slot) slot.append(wordCount);
+    } else if (bar && wordCount.parentNode !== bar) {
+        const wrap = bar.querySelector('#sbstory-direction-wrap');
+        if (wrap) wrap.before(wordCount);
+        else bar.append(wordCount);
+    }
 }
 
 /** Undo/Retry/Redo only light up when the last block can actually be taken back or put back; the word count follows the chat. */
@@ -1185,7 +1196,7 @@ export function renderDrawer() {
                 if (instruction.isConnected) renderDrawer();
             }
         };
-        const saveRulesButton = iconButton({ id: 'sbstory-save-card-rules', icon: 'fa-check', label: 'Save rules', title: 'Save these card rules', className: 'menu_button sbstory-reset sbstory-save-rules', onClick: saveRules });
+        const saveRulesButton = iconButton({ id: 'sbstory-save-card-rules', icon: 'fa-check', label: 'Save rules', title: 'Save these card rules', base: 'sbstory-reset sbstory-save-rules', onClick: saveRules });
         const refreshDraft = () => {
             const draft = cardDrafts.get(cardKey);
             const text = draft ? draft.error || 'Unsaved changes.' : '';

@@ -1422,7 +1422,12 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
     display: none;
 }
 
-#sbstory-studio-header .sbstory-words {
+#sbstory-bar > .sbstory-words {
+    align-self: center;
+    margin-inline-start: auto;
+}
+
+:is(#sbstory-studio-header, #sbstory-bar) .sbstory-words {
     color: var(--sbst-muted, var(--neco-muted));
     font-size: 12px;
     font-variant-numeric: tabular-nums;
@@ -2161,7 +2166,7 @@ html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-chip, .sbstory-
     color: var(--sbst-ink);
 }
 
-html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-quiet, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {
     background: transparent;
     box-shadow: none;
 }
@@ -2170,7 +2175,7 @@ html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-chip, .sbstory-
     background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
 }
 
-html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):hover:not(.disabled):not([disabled]) {
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-quiet, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):hover:not(.disabled):not([disabled]) {
     background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
     box-shadow: none;
 }
@@ -2198,10 +2203,10 @@ html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-swatch[aria-pressed
     background: var(--sbst-raised);
 }
 
-/* The two writing actions carry the accent fill. They sit after the plain fills
-   above because the Write button also wears the small tool class. */
+/* Primary buttons (the writing actions among them) carry the accent fill. They sit after
+   the plain fills above because the Write button also wears the small tool class. */
 
-html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-primary, .sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {
     border-color: transparent;
     background: var(--neco-ginger);
     color: var(--neco-on-accent);
@@ -2209,7 +2214,7 @@ html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sb
 
 /* The hover accent follows the secondary colour and can sit far from the main
    one, so hover keeps the contrast-matched fill and only deepens the edge. */
-html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-primary, .sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {
     background: var(--neco-ginger);
     box-shadow:
         inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent),

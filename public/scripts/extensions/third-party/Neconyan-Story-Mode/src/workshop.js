@@ -12,6 +12,7 @@
  * load under Node.
  */
 import { captureSource, sourceIsCurrent } from './state-contract.js';
+import { button, h } from './dom.js';
 import { ROLE_WORKSHOP } from './routing.js';
 import * as api from '../../../../scratchpad/api.js';
 import { MAX_MANUSCRIPT_BYTES, applyStoryStudioRevisions, parseStoryStudioRevisions } from '../../../../scratchpad/story-studio.js';
@@ -1041,22 +1042,8 @@ function rememberChip(prompt, chip) {
 // DOM helpers
 // ---------------------------------------------------------------------------
 
-function h(tag, className = '', text = '', attrs = {}) {
-    const element = document.createElement(tag);
-    if (className) element.className = className;
-    if (text) element.textContent = text;
-    for (const [key, value] of Object.entries(attrs)) {
-        if (value === null || value === undefined || value === false) continue;
-        element.setAttribute(key, value === true ? '' : String(value));
-    }
-    return element;
-}
-
 function iconButton(icon, label, className = '', attrs = {}) {
-    const button = h('button', `menu_button sbstory-workshop-button ${className}`.trim(), '', { type: 'button', 'aria-label': label, title: label, ...attrs });
-    button.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }), h('span', 'sbstory-workshop-button-label', label));
-    button.addEventListener('mousedown', event => event.preventDefault());
-    return button;
+    return button(label, { icon, base: 'sbstory-workshop-button', labelClass: 'sbstory-workshop-button-label', className, attrs });
 }
 
 function portrait(persona, className = 'sbstory-workshop-portrait') {
