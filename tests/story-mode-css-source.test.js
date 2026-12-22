@@ -38,3 +38,23 @@ describe('Story Mode labels and motion', () => {
         expect(missing).toEqual([]);
     });
 });
+
+describe('Meownuscript text keeps its contrast', () => {
+    const css = withoutComments(read('style.css'));
+
+    test('the word count is not faded with the other small elements', () => {
+        const rule = css.match(/:is\(#sbstory-studio-header, #sbstory-bar\) \.sbstory-words \{([^}]*)\}/)?.[1];
+        expect(rule).toMatch(/opacity: 1;/);
+    });
+
+    test('the writing box keeps the paper fill its inks are made for in Windows 98 and Windows Aero only', () => {
+        const rules = [...css.matchAll(/([^{}]*#sheld :is\(#form_sheld, #send_form\)) \{\s*--neco-surface: var\(--sbst-chrome\);\s*\}/g)].map(match => match[1].trim());
+        expect(rules).toEqual([':root:is([data-sb-theme=\'windows-98\'], [data-sb-theme=\'windows-aero\']) body.sbstory.sbstory-studio #sheld :is(#form_sheld, #send_form)']);
+    });
+
+    test('Windows 98 gives the start page its full ink for muted text', () => {
+        const windows98 = withoutComments(readFileSync(new URL('../public/css/shell-styles/windows-98.css', import.meta.url), 'utf8'));
+        // On its own line: inside the :is() its id would also make the prompt option selectors stronger.
+        expect(windows98).toMatch(/\.text_muted\),\s*:root\[data-sb-theme='windows-98'\] body\.neconyan:not\(\.sbterm\) #sbstory-start-panel \{\s*--neco-muted: color-mix\(in srgb, var\(--neco-ink\) 100%, var\(--w98-face\)\);/);
+    });
+});

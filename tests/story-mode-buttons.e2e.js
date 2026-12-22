@@ -14,6 +14,10 @@ const ACCENTS = ['default', 'Mint Glass', 'Plum Wine'];
 const SHELL_STYLES = ['calico', 'windows-98', 'kittyless'];
 const START_BUTTONS = '#sbstory-start-panel .sbstory-start-btn';
 const GUIDE_BUTTONS = '#sbstory-guide-bubble .sbstory-start-btn';
+// Windows 98 and Windows Aero dress the composer themselves, so they are the styles where its text can go faint.
+const TEXT_STYLES = ['calico', 'windows-98', 'windows-aero'];
+const START_TEXT = '.sbstory-start-title, .sbstory-start-lead, .sbstory-start-note, .sbstory-start-subtitle, .sbstory-guide-count, .sbstory-guide-title, .sbstory-guide-text';
+const STUDIO_TEXT = '#chat .mes .mes_text p, #sbstory-studio-header .sbstory-title, #sbstory-words, #send_textarea';
 const STUDIO_BUTTONS = '#sbstory-bar .sbstory-btn, #sbstory-studio-header .sbstory-chip';
 
 async function openChat(page) {
@@ -111,6 +115,48 @@ function check(results, context, phone) {
     }
 }
 
+/** Contrast of each visible text as it is drawn: every fill and every faded parent is counted, and a text box also reports its hint. */
+function measureText(page, selector) {
+    return page.evaluate(async (query) => {
+        const { contrastRatio } = await import('/scripts/theme-contrast.js');
+        const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const rgba = colour => {
+            canvas.clearRect(0, 0, 1, 1);
+            canvas.fillStyle = colour;
+            canvas.fillRect(0, 0, 1, 1);
+            const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data;
+            return [red, green, blue, alpha / 255];
+        };
+        const over = (top, under) => {
+            const alpha = top[3] + under[3] * (1 - top[3]);
+            return alpha ? [0, 1, 2].map(i => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / alpha).concat(alpha) : [0, 0, 0, 0];
+        };
+        const drawn = (node, ink) => {
+            let layer = ink;
+            for (let item = node; item; item = item.parentElement) {
+                const style = getComputedStyle(item);
+                layer = over(layer, rgba(style.backgroundColor));
+                layer[3] *= Number(style.opacity);
+            }
+            return over(layer, rgba(getComputedStyle(document.body).getPropertyValue('--neco-surface'))).slice(0, 3);
+        };
+        const contrast = (node, style, fade = 1) => {
+            const ink = rgba(style.color);
+            ink[3] *= fade;
+            return contrastRatio(drawn(node, ink), drawn(node, [0, 0, 0, 0]));
+        };
+        return [...document.querySelectorAll(query)]
+            .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+            .flatMap(node => {
+                const id = node.id || node.className || 'prose';
+                const text = { id, label: contrast(node, getComputedStyle(node)) };
+                if (node.id !== 'send_textarea') return [text];
+                const hint = getComputedStyle(node, '::placeholder');
+                return [text, { id: `${id} hint`, label: contrast(node, hint, Number(hint.opacity)) }];
+            });
+    }, selector);
+}
+
 for (const [size, options] of Object.entries(SIZES)) {
     test.describe(`Story Mode buttons on ${size}`, () => {
         test.use(options);
@@ -167,6 +213,43 @@ for (const [size, options] of Object.entries(SIZES)) {
                     lowest: Math.min(...results.map(result => result.label)).toFixed(2),
                     primary: results.find(result => /start-new|continue/.test(result.id))?.label.toFixed(2),
                 }))));
+            }
+        });
+
+        test('small text and the writing hint stay readable where a Shell Style dresses the page itself', async ({ page }) => {
+            await openChat(page);
+            const sweep = async (surface, selector, expected) => {
+                for (const style of TEXT_STYLES) {
+                    await setShellStyle(page, style);
+                    for (const theme of THEMES) {
+                        await setTheme(page, theme);
+                        for (const accent of ACCENTS) {
+                            await setAccent(page, accent);
+                            const results = await measureText(page, selector);
+                            const context = `${surface} / ${style} / ${theme} / ${accent}`;
+                            for (const id of expected) expect(results.map(result => result.id), context).toContain(id);
+                            for (const result of results) expect.soft(result.label, `${context} ${result.id}`).toBeGreaterThanOrEqual(4.5);
+                        }
+                    }
+                }
+            };
+            try {
+                expect(await page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+                await page.locator('#sbstory-guide-open').click();
+                await sweep('start page', START_TEXT, ['sbstory-start-lead', 'sbstory-start-note', 'sbstory-guide-count']);
+
+                await page.locator('#sbstory-start-convert').click();
+                await finishStoryEntry(page);
+                await sweep('writing', STUDIO_TEXT, ['sbstory-words', 'send_textarea', 'send_textarea hint']);
+
+                await page.locator('#sbstory-more-button').click();
+                await page.locator('[data-sbstory-menu-chat-tools]').click();
+                await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory-chat-tools(\s|$)/);
+                await sweep('chat tools shown', '#send_textarea', ['send_textarea', 'send_textarea hint']);
+            } finally {
+                await setShellStyle(page, 'calico');
+                await setTheme(page, 'Neconyan Calico');
+                await setAccent(page, 'default');
             }
         });
     });

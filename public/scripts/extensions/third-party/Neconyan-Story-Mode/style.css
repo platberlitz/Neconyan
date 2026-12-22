@@ -1213,6 +1213,12 @@ html body.sbstory.sbstory-studio #form_sheld {
     color: var(--sbst-ink);
 }
 
+/* Windows 98 and Windows Aero give the composer their own face again. The paper's inks are made for
+   the paper's fill, so the writing box keeps it. */
+:root:is([data-sb-theme='windows-98'], [data-sb-theme='windows-aero']) body.sbstory.sbstory-studio #sheld :is(#form_sheld, #send_form) {
+    --neco-surface: var(--sbst-chrome);
+}
+
 /* In the centre column the chat bar is narrower than the shell expects: it
    wraps the chat management buttons onto a second line instead of scrolling
    them out of view and squeezing the chat picker and search. */
@@ -1633,6 +1639,8 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    /* The app fades every small element, which leaves this count too faint to read. */
+    opacity: 1;
 }
 
 #sbstory-preset-slot {
