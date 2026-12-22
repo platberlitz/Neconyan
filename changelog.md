@@ -163,6 +163,7 @@
 - **Macro Enhanced**, **Prompting Lab**, **World Info Lab** and **Time Machine** now appear translated in all 17 languages. Macro Enhanced's long guides and slash commands are still in English.
 - Paste a Wyvern character link into **BotSearcher** or **Import from URL** and the card comes in with its lorebook. Links from a creator's profile work too, and **Import from URL** keeps the portrait.
 - You can now enter an API key for a **Decision preset** when **Let AI choose** picks your lore, right under the preset in **Natural activation**. The TypeSafe preset works there now too.
+- On a computer, **Connections** now uses the full width: your saved connections sit along the top, with the provider on the left and its models on the right. **Presets** is easier to read too, with plainer section names and Import, Export, Rename and Delete tucked under **More**. **New** starts a fresh Chat Completion preset without touching your connection, and Miso can set it up from three quick questions.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -353,6 +354,7 @@
 - PR #1305 (2026-12-22) `ci(tests): gate Boxes & Kitties balance simulations to balance-affecting PRs`
 - PR #1306 (2026-12-22) `feat(botsearcher): import Wyvern cards from a pasted link`
 - PR #1307 (2026-12-22) `fix(lorebooks): add an API key field for decision presets`
+- PR #1309 (2026-12-22) `feat(model-pages): declutter Connections and Presets`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
