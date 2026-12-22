@@ -151,6 +151,7 @@
 - I fixed the missing icons in Safari, matched the **Switching Presets** arrow to the others in **Parameters** and cut the wasted space in **Lorebook settings**.
 - The **Agents** tour and Taro's **Help me choose** guide now compare **One prompt** (the most cache-friendly option), **Run together** and **Run one at a time**, and **Help me choose** lets you apply your chosen **Execution rhythm** with an **Undo** button.
 - A prompt in **Presets** can now hold **Options**: named pieces such as genres or pacing that you switch on and off with chips right in the prompt list and in **Pinned prompts** beside the desktop chat, in **Any of these** or **Only one** sets, and only the ones switched on are sent.
+- Message screenshots now tell you what they're doing, with a **Cancel** button for when you change your mind, and **Split long screenshots into several images** cuts a long chat between messages instead of handing you one endless strip.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -327,6 +328,7 @@
 - PR #1291 (2026-12-21) `fix(ui): match preset arrows and trim Lorebook settings`
 - PR #1292 (2026-12-21) `fix(agents): show arrows on settings drawers`
 - PR #1293 (2026-12-21) `feat(agents): explain execution rhythm in tour and Help me choose`
+- PR #1296 (2026-12-22) `feat(chat): show screenshot progress and split long captures`
 - PR #1297 (2026-12-22) `feat(presets): add switchable options inside a prompt`
 
 ### Local Commits
