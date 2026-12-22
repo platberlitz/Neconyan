@@ -93,7 +93,8 @@ import { writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
-import { createSheetJobs } from './sheet-jobs.js';
+import { createSheetJobs, personaFingerprint } from './sheet-jobs.js';
+import { readDraftSheet, writeDraftSheet } from './store/sheet-drafts.js';
 import { trainingPointsFor } from './rules/persona-sheet.js';
 import {
     configureGenerationJobs,
@@ -145,6 +146,7 @@ import { adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from 
 import { levelsEnabledData, withLevelEvents } from './rules/levels-flow.js';
 import { normaliseLevelChoices } from './rules/levels.js';
 import { powerUpgradeEvent } from './rules/power-upgrades.js';
+import { optInEvent, optInRefusal } from './rules/opt-ins.js';
 import {
     campaignInMemory,
     commitEvents,
@@ -3299,6 +3301,23 @@ export async function useItem(accountRoot, id, body) {
     };
 }
 
+// An older campaign's one-way upgrade (plan 8.9 and 9.9): traits, perks and
+// weaknesses, or levelling. Refused with a plain reason where it is not safe.
+export async function optIn(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        const refusal = optInRefusal(state, input.kind, { tierId: game.tierId });
+        if (refusal?.code === 'already_on') return { duplicate: true, events: [] };
+        if (refusal) throw new PlayError(409, refusal.code, refusal.message);
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
+            && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
+        if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then try again.');
+        return { events: [optInEvent(state, input.kind)] };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, duplicate: Boolean(result.duplicate), state: view.state } };
+}
+
 // A power upgrade a level left waiting (plan 9.5): taken any time outside a
 // battle, never during a turn, checked again here against the raised budget.
 export async function upgradePower(accountRoot, id, body) {
@@ -4734,7 +4753,7 @@ function consumeBeginClaim(root, claim) {
 
 // What Begin reads before it takes the account lock: the difficulty, the
 // character, the Game Master, the powers and the invited cast. Nothing is written.
-async function beginInputs(root, body, entry, powersDraftId = null) {
+async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild = false } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -4790,8 +4809,9 @@ async function beginInputs(root, body, entry, powersDraftId = null) {
         }
     }
     // Setup's levelling choices (plan 9.8): Simple Mode and Surprise Me send none and take the
-    // defaults. A campaign from Setup always starts at level 1; a build's start comes with P7.
-    const levels = { ...normaliseLevelChoices(body.levels, lengthId), startLevel: 1 };
+    // defaults. A campaign from Setup always starts at level 1; only a build may start higher.
+    const chosen = normaliseLevelChoices(body.levels, lengthId);
+    const levels = fromBuild ? chosen : { ...chosen, startLevel: 1 };
     return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
 }
 
@@ -4918,7 +4938,7 @@ function campaignNotes(build, worldInput, world, { sheet, frozenCast }) {
 }
 
 async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null, worldInput = null } = {}) {
-    const inputs = await beginInputs(root, body, entry, powersDraftId);
+    const inputs = await beginInputs(root, body, entry, powersDraftId, { fromBuild: Boolean(build) });
     const { tierId, snapshot, title, companion, powers, savedPowers, frozenCast, castSelection } = inputs;
     const at = now();
     return withLock(accountLockKey(root), async () => {
@@ -5197,8 +5217,17 @@ export async function createDraft(accountRoot, body) {
 // of the build's words. A complete build's world is ready at once. Pressing
 // Play again refreshes the setup an earlier Play left unbegun, so Play and
 // Back never fill the setup limit; any other setup for the build goes.
-function createBuildDraft(root, buildId) {
+async function createBuildDraft(root, buildId) {
     const plan = playPlanFor(root, buildId);
+    // A sheet kept in the build (plan 8.4) is used only while its persona is unchanged.
+    let sheetFits = false;
+    if (plan.sheet?.sheet && plan.persona?.id === plan.sheet.personaId) {
+        try {
+            sheetFits = personaFingerprint((await personaSnapshotFor(root, plan.persona)).persona) === plan.sheet.personaHash;
+        } catch {
+            sheetFits = false;
+        }
+    }
     return withLock(draftLockKey(root), () => {
         const earlier = listDraftIds(root).map(id => readDraft(root, id)).filter(draft => draft?.build?.id === buildId)
             .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -5232,10 +5261,32 @@ function createBuildDraft(root, buildId) {
             worldJobId: null,
             stockUsed: [],
             build: { ...plan.play, cast },
+            ...(plan.levels ? { buildLevels: clone(plan.levels) } : {}),
+            ...(plan.sheet && !sheetFits ? { sheetNotice: 'persona-changed' } : {}),
             disposable: true,
             createdAt: kept?.createdAt ?? at,
             updatedAt: at,
         });
+        const earlierSheet = readDraftSheet(root, id);
+        if (plan.sheet && !sheetFits && earlierSheet?.sheet) {
+            // A sheet left from an earlier Play was made for the persona as it was then.
+            writeDraftSheet(root, id, { ...earlierSheet, revision: earlierSheet.revision + 1, status: 'none', sheet: null, notes: [], updatedAt: at });
+        }
+        if (sheetFits) {
+            writeDraftSheet(root, id, {
+                revision: (earlierSheet?.revision ?? 0) + 1,
+                status: 'ready',
+                tier: plan.scenario.recommendedTier ?? 'alley-cat',
+                personaId: plan.sheet.personaId,
+                personaHash: plan.sheet.personaHash,
+                section: null,
+                drafts: 0,
+                sheet: clone(plan.sheet.sheet),
+                notes: [],
+                createdAt: at,
+                updatedAt: at,
+            });
+        }
         return { status: 201, body: draftView(root, draft) };
     });
 }
@@ -5580,7 +5631,8 @@ export async function beginDraft(accountRoot, id, body) {
     try {
         // Picks the player handed to the surprise stand, whatever the form says.
         const picks = draft.surprise?.draws ?? {};
-        const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
+        // A build's levelling choices stand when Setup sends none (Simple Mode hides the row).
+        const settled = { ...(draft.buildLevels ? { levels: draft.buildLevels } : {}), ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
         const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
             powersDraftId,
             build: draft.build ?? null,

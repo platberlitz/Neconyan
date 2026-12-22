@@ -122,7 +122,8 @@ export function copiedCast(root, ref) {
 export function playPlanFor(root, id) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
-    return { ...playPlan(found.build), castRef: found.build.setup.castSelection };
+    const { castSelection, sheet, levels, persona } = found.build.setup;
+    return { ...playPlan(found.build), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null };
 }
 
 /**

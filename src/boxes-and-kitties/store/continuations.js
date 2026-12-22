@@ -42,6 +42,7 @@ import { crashPoint } from './crash-points.js';
 import { sealCampaign } from './seal.js';
 import { createSecret } from './secret.js';
 import { eventsPath, writeState } from './state.js';
+import { refreshLevelCap } from '../rules/levels.js';
 
 function jsonText(value) {
     return `${JSON.stringify(value, null, 2)}\n`;
@@ -302,6 +303,12 @@ export async function loadFromOneTimeSave(root, {
             initialState.closure = null;
             initialState.continuedTo = null;
             initialState.assets = rebaseAssetSlots(initialState.assets, continuationId);
+            // Levelling carries on (plan 9.9): the level and the sheet stay, the marks start again.
+            if (initialState.levels) {
+                initialState.levels.marks = 0;
+                initialState.levels.reasons = [];
+                refreshLevelCap(initialState);
+            }
 
             const batch = buildBatch({
                 head: { seq: 0, hash: genesisHash(continuationId) },

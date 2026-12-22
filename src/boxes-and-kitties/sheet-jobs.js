@@ -20,6 +20,7 @@ import {
 import { fallbackReason, runBkModelStep } from './run-step.js';
 import { readDraftSheet, writeDraftSheet } from './store/sheet-drafts.js';
 import { StoreError } from './store/paths.js';
+import { canonicalJson, sha256Hex } from './rules/canonical.js';
 
 export const SHEET_SECTIONS = Object.freeze(['attributes', 'skills', 'specialities', 'traits', 'perks', 'weaknesses']);
 export const SHEET_DRAFT_LIMIT = 8;
@@ -86,6 +87,20 @@ function stored(checked) {
     return { kind, attributes, training, skillLabels, specialities, traits, perks, weaknesses };
 }
 
+/**
+ * A persona's fingerprint for a sheet kept in a campaign build (plan 3.4): the
+ * name, the whole description and every selected note. A build's sheet is used
+ * at Play only while the persona still has this fingerprint.
+ */
+export function personaFingerprint(persona) {
+    return sha256Hex(canonicalJson({
+        id: persona?.personaId ?? null,
+        name: persona?.name ?? '',
+        description: persona?.description ?? '',
+        notes: (persona?.notes ?? []).map(note => [note.id ?? null, note.description ?? note.text ?? '']),
+    }));
+}
+
 export function sheetDraftView(draft, saved, { catalogue = false } = {}) {
     const tier = saved?.tier ?? draft?.scenario?.recommendedTier ?? 'alley-cat';
     return {
@@ -94,6 +109,9 @@ export function sheetDraftView(draft, saved, { catalogue = false } = {}) {
         revision: saved?.revision ?? 0,
         tier,
         personaId: saved?.personaId ?? null,
+        personaHash: saved?.personaHash ?? null,
+        ...(draft?.sheetNotice ? { notice: draft.sheetNotice } : {}),
+        ...(draft?.build ? { build: true } : {}),
         section: saved?.section ?? null,
         drafts: saved?.drafts ?? 0,
         draftLimit: SHEET_DRAFT_LIMIT,
@@ -167,6 +185,7 @@ export function createSheetJobs(deps) {
                 jobId: job.id,
                 tier: tierId,
                 personaId: snapshot.persona.personaId,
+                personaHash: personaFingerprint(snapshot.persona),
                 section,
                 drafts: drafts + 1,
                 sheet: saved?.sheet ?? null,
