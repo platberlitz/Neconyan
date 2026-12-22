@@ -1890,7 +1890,7 @@ let initialised = false;
 
 /**
  * Reopen without replay. The page that reopens a chat finds the accepted workflows
- * already in the job ledger, so it reattaches to the ones still running and reads
+ * already in the job log, so it reattaches to the ones still running and reads
  * the finished receipt back exactly once. It never submits anything again, and a
  * receipt outlives the job that produced it.
  */

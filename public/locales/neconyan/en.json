@@ -5283,7 +5283,7 @@
   "Entry filters": "Entry filters",
   "Close entry editor": "Close entry editor",
   "Automatically clear browser cache and temporary UI data after Neconyan updates, then reload.": "Automatically clear browser cache and temporary UI data after Neconyan updates, then reload.",
-  "Remove finished and failed replies, images and memory tasks from the server's job list. Use this if messages fail with 'The job ledger for this account is full'.": "Remove finished and failed replies, images and memory tasks from the server's job list. Use this if messages fail with 'The job ledger for this account is full'.",
+  "Remove finished and failed replies, images and memory tasks from the server's job list.": "Remove finished and failed replies, images and memory tasks from the server's job list.",
   "e.g. My iPhone": "e.g. My iPhone",
   "Choose which chats, personas and character cards to import from a SillyTavern or SillyBunny folder or backup ZIP.": "Choose which chats, personas and character cards to import from a SillyTavern or SillyBunny folder or backup ZIP.",
   "Reset colors to Neconyan Calico Dark": "Reset colors to Neconyan Calico Dark",

@@ -448,6 +448,7 @@ export const refreshedKnowledgeCases = [
     ['Is there a pure black AMOLED theme?', 'appearance.amoled-black', 'suits OLED phone screens'],
     ['How do I copy a chat link or bookmark a chat?', 'chat.links', 'does not share or publish it'],
     ['How do I make Neconyan resume my last chat on launch?', 'chat.links', 'a link always wins'],
+    ['Messages fail saying Too many jobs for this account are still unfinished', 'recovery.job-history', 'removes finished and failed jobs from the server\'s job list'],
     ['Messages fail saying the job ledger for this account is full', 'recovery.job-history', 'failed replies can no longer be retried afterwards'],
     ['Where is my data folder?', 'admin.operations', 'Neconyan folder and Your data folder paths'],
     ['After updating I get Forbidden on my own domain behind a reverse proxy', 'admin.host-check', 'add that name under hostWhitelist → hosts in config.yaml and restart'],
