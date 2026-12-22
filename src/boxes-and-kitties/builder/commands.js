@@ -11,7 +11,9 @@ import { clone } from '../rules/canonical.js';
 import { bundledEntry, bundledWorldInput, worldShape } from '../scenarios.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, deleteCastSelection, getCastSelection } from '../store/cast.js';
-import { StoreError, isCampaignId } from '../store/paths.js';
+import { readRoom } from '../store/chatroom.js';
+import { readStyles, resolveStyle } from '../store/chatroom-styles.js';
+import { StoreError, archiveDir, campaignDir, isCampaignId } from '../store/paths.js';
 import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { compileBuild } from './compile.js';
@@ -75,8 +77,14 @@ export function buildView(build) {
     };
 }
 
-function answerOf(build) {
-    return { build: buildView(build), progress: buildProgress(build), readOnly: false };
+function answerOf(root, build) {
+    return {
+        build: buildView(build),
+        progress: buildProgress(build),
+        readOnly: false,
+        // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
+        ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
+    };
 }
 
 /** A build from a newer version: listed and shown read-only, its words only when it is not sealed. */
@@ -100,7 +108,7 @@ export function listBuilds(root) {
 
 export function getBuild(root, id) {
     const found = store.requireBuild(root, id);
-    return found.readOnly ? newerAnswer(found) : answerOf(found.build);
+    return found.readOnly ? newerAnswer(found) : answerOf(root, found.build);
 }
 
 /** A premise part from one of the player's scenarios or a bundled one ('Build out'). */
@@ -158,7 +166,7 @@ export async function createBuild(root, body = {}, { at = nowIso() } = {}) {
         // The build keeps its own copy of the main characters, so starting the drawn surprise never takes them away.
         init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
     }
-    return { status: 201, body: { ...answerOf(await createOwned(root, init, { at })), ...(notices.length ? { notices } : {}) } };
+    return { status: 201, body: { ...answerOf(root, await createOwned(root, init, { at })), ...(notices.length ? { notices } : {}) } };
 }
 
 /** The world a scenario comes with, and the input it was laid out over; null for a world written at Begin. */
@@ -216,10 +224,12 @@ function campaignInput(root, campaign, world) {
  * world and the opening) becomes a build. An ended campaign is kept open; a
  * running one only sealed, so its secrets stay sealed until it ends. Its
  * progress and its saved checkpoint are never read, and the Campaign Register
- * is not written.
- * @param {{campaign: object, world: object, opening: string|null, ended: boolean}} beginning from store/restart.js readBeginning
+ * is not written. Its Chatroom's switch, style and extra characters come along,
+ * never what was said there.
+ * @param {{campaign: object, world: object, opening: string|null, ended: boolean, campaignId?: string}} beginning from
+ *   store/restart.js readBeginning, with the id of the campaign that was asked for
  */
-export async function keepCampaign(root, { campaign, world, opening, ended }, { at = nowIso() } = {}) {
+export async function keepCampaign(root, { campaign, world, opening, ended, campaignId = campaign.id }, { at = nowIso() } = {}) {
     const frozen = campaign.frozen ?? {};
     const input = campaignInput(root, campaign, world);
     const base = input ?? { genreId: frozen.genre, secondaryId: frozen.secondaryGenre ?? null, intensity: frozen.content?.intensity ?? null, premise: {} };
@@ -235,6 +245,7 @@ export async function keepCampaign(root, { campaign, world, opening, ended }, { 
     // Its opening direction comes along beside a kept first scene.
     if (campaign.openingDirection) kept.parts.opening = { value: { direction: campaign.openingDirection, pinned: kept.parts.opening?.value.pinned ?? null }, status: 'drafted', by: CAMPAIGN_BY, at };
     if (campaign.keepsakes?.length) kept.parts.keepsakes = { value: campaign.keepsakes.map(item => ({ owner: owner(item), name: item.name, about: item.about })), status: 'drafted', by: CAMPAIGN_BY, at };
+    const room = readRoom((ended ? archiveDir : campaignDir)(root, campaignId));
     const init = {
         title: campaign.title ?? '',
         origin: { kind: 'campaign', campaignId: campaign.id, ...(kept.layout ? { layout: kept.layout } : {}) },
@@ -246,10 +257,11 @@ export async function keepCampaign(root, { campaign, world, opening, ended }, { 
             length: frozen.length ?? null,
             lore: frozen.lore ?? undefined,
             webSearch: frozen.webSearch ?? 'off',
+            chatroom: room ? { enabled: room.enabled, style: room.style, extraCards: room.extraCards.map(key => ({ key })) } : undefined,
         },
         parts: kept.parts,
     };
-    return { status: 201, body: { ...answerOf(await store.createBuild(root, init, { at })), notices: kept.notices } };
+    return { status: 201, body: { ...answerOf(root, await store.createBuild(root, init, { at })), notices: kept.notices } };
 }
 
 /**
@@ -288,7 +300,7 @@ export async function keepSurprise(root, { draft, world, input }, { at = nowIso(
         },
         parts: kept.parts,
     };
-    return { status: 201, body: { ...answerOf(await createOwned(root, init, { at })), notices: kept.notices } };
+    return { status: 201, body: { ...answerOf(root, await createOwned(root, init, { at })), notices: kept.notices } };
 }
 
 /** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */
@@ -350,7 +362,7 @@ export async function putBuild(root, id, body, { at = nowIso() } = {}) {
         advisories = sanitiseBuild(next).advisories;
         return next;
     });
-    return { ...answerOf(saved), advisories };
+    return { ...answerOf(root, saved), advisories };
 }
 
 /** 'Duplicate': '<title> (copy)', a new id, the same seed and parts, no versions and no play history. */
@@ -370,7 +382,7 @@ export async function duplicateBuild(root, id, { at = nowIso() } = {}) {
             setup,
             parts: clone(source.parts),
         }, { at, seed: source.seed });
-        return { status: 201, body: answerOf(build) };
+        return { status: 201, body: answerOf(root, build) };
     } catch (error) {
         if (setup.castSelection) deleteCastSelection(root, setup.castSelection.id);
         throw error;
@@ -406,7 +418,7 @@ export async function saveVersion(root, id, { name = '' } = {}, { at = nowIso() 
 /** Restore saves the current state as a version first, so it can be undone. */
 export async function restoreVersion(root, id, n, { revision } = {}, { at = nowIso() } = {}) {
     const { build, snapshot } = await store.restoreBuildVersion(root, id, n, { revision, at });
-    return { ...answerOf(build), snapshot };
+    return { ...answerOf(root, build), snapshot };
 }
 
 export async function deleteVersion(root, id, n) {
@@ -428,7 +440,7 @@ export async function acceptSuggestion(root, id, proposalId, { revision, confirm
         const basis = proposal && PART_IDS.includes(proposal.part) ? basisFor(current, proposal.part) : null;
         return markStale(acceptProposal(current, proposalId, { at, confirmStale, basis }));
     });
-    return answerOf(saved);
+    return answerOf(root, saved);
 }
 
 /** 'Discard': the suggestion goes; the part is left as it is. */
@@ -437,7 +449,7 @@ export async function discardSuggestion(root, id, proposalId, { at = nowIso() } 
         if (!current.proposals.some(item => item.id === proposalId)) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
         return discardProposal(current, proposalId);
     });
-    return answerOf(saved);
+    return answerOf(root, saved);
 }
 
 async function fingerprintOf(directories, key) {
@@ -481,7 +493,8 @@ async function fileCards(root, build, directories) {
 /** The export file. A sealed build's file can be read in a text editor; the export dialog says so. */
 export async function exportBuild(root, id, { directories = null } = {}) {
     const build = requireWritableBuild(root, id);
-    return { file: exportBuildFile(build, await fileCards(root, build, directories)), fileName: buildFileName(build) };
+    const promptChanged = Object.hasOwn(readStyles(root).prompts, build.setup.chatroom.style);
+    return { file: exportBuildFile(build, { ...await fileCards(root, build, directories), promptChanged }), fileName: buildFileName(build) };
 }
 
 /**
@@ -499,7 +512,7 @@ export async function importBuild(root, raw, { directories = null, at = nowIso()
     return {
         status: 201,
         body: {
-            ...answerOf(build),
+            ...answerOf(root, build),
             notices: read.notices,
             advisories: read.advisories,
             invalid: read.invalid,

@@ -14,12 +14,16 @@ import {
     BUILD_FILE_SCHEMA,
     DROPPED_NOTICE,
     NEEDS_LOOK_NOTICE,
+    PROMPT_LEFT_OUT_NOTICE,
+    STYLE_LEFT_OUT_NOTICE,
     buildFileName,
     exportBuildFile,
     readBuildFile,
 } from '../src/boxes-and-kitties/builder/transfer.js';
 import { createBuild, readBuild, saveBuildVersion, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { addStyle, setPlatformPrompt } from '../src/boxes-and-kitties/store/chatroom-styles.js';
+import { chatroomStylesPath } from '../src/boxes-and-kitties/store/paths.js';
 import { AT, MODEL, completeBuild, makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { makeAccount } from './boxes-and-kitties-store-fixture.js';
 
@@ -198,6 +202,65 @@ test('import refuses what is not a build file, a newer file, an over-long brief 
     await refuses({ ...exportBuildFile(completeBuild()), brief: { text: 'x'.repeat(8001) } }, 413, 'brief_too_long');
     await refuses({ ...exportBuildFile(completeBuild()), padding: 'x'.repeat(2 * 1024 * 1024) }, 413, 'build_file_too_large');
     assert.equal(fs.existsSync(path.join(acct.root, 'builds')), false, 'nothing was written');
+});
+
+/** Puts the build's Chatroom on one style and exports it. */
+async function exportedWith(saved, style) {
+    await updateBuild(saved.root, saved.id, {}, build => ({ ...build, setup: { ...build.setup, chatroom: { ...build.setup.chatroom, style } } }));
+    return (await exportBuild(saved.root, saved.id, { directories: saved.directories })).file;
+}
+
+test('a file leaves out custom Chatroom styles and changed platform prompts, and says so', async t => {
+    const saved = await savedBuild(t);
+    const { styleId } = await addStyle(saved.root, { revision: 0, name: 'PLANTED NAME', prompt: 'PLANTED WORDS', look: 'newsroom' });
+    await setPlatformPrompt(saved.root, { revision: 1, platform: 'reddit', prompt: 'PLANTED PLATFORM' });
+    const custom = await exportedWith(saved, styleId);
+    const changed = await exportedWith(saved, 'reddit');
+    const plain = await exportedWith(saved, 'mixed');
+    assert.deepEqual(custom.setup.chatroom, { enabled: true, style: 'in-world', extraCards: [], leftOut: 'style' });
+    assert.deepEqual(changed.setup.chatroom, { enabled: true, style: 'reddit', extraCards: [], leftOut: 'prompt' });
+    assert.deepEqual(plain.setup.chatroom, { enabled: true, style: 'mixed', extraCards: [] }, 'nothing left out, nothing said');
+    for (const file of [custom, changed, plain]) {
+        const text = JSON.stringify(file);
+        for (const absent of ['PLANTED', 'custom:', styleId.slice('custom:'.length)]) assert.ok(!text.includes(absent), `the file carries ${absent}`);
+    }
+
+    // Another account with a changed prompt of its own: told what was left out, its own styles untouched.
+    const target = account(t);
+    await setPlatformPrompt(target.root, { revision: 0, platform: 'reddit', prompt: 'Their own words.' });
+    const before = fs.readFileSync(chatroomStylesPath(target.root), 'utf8');
+    for (const [file, style, notices] of [[custom, 'in-world', [STYLE_LEFT_OUT_NOTICE]], [changed, 'reddit', [PROMPT_LEFT_OUT_NOTICE]], [plain, 'mixed', []]]) {
+        const { body } = await importBuild(target.root, JSON.parse(JSON.stringify(file)), { directories: target.directories, at: AT });
+        assert.deepEqual([body.notices, body.build.setup.chatroom, body.chatroomStyleMissing], [notices, { enabled: true, style, extraCards: [] }, undefined]);
+    }
+    assert.equal(fs.readFileSync(chatroomStylesPath(target.root), 'utf8'), before);
+});
+
+test('a hand-edited file never creates, changes or picks an account\'s Chatroom style', async t => {
+    const target = account(t);
+    const { styleId } = await addStyle(target.root, { revision: 0, name: 'Mine', prompt: 'My words.' });
+    const before = fs.readFileSync(chatroomStylesPath(target.root), 'utf8');
+    const file = exportBuildFile(completeBuild());
+    const style = { id: styleId, name: 'PLANTED', prompt: 'PLANTED', look: 'reddit' };
+    Object.assign(file, { chatroomStyles: [style], styles: [style], prompts: { reddit: 'PLANTED' } });
+    file.setup.chatroomStyles = [style];
+    file.setup.chatroom = { enabled: true, style: styleId, name: 'PLANTED', prompt: 'PLANTED', prompts: { reddit: 'PLANTED' }, styles: [style], look: 'reddit', extraCards: [] };
+    const { body } = await importBuild(target.root, file, { directories: target.directories, at: AT });
+    assert.deepEqual(body.build.setup.chatroom, { enabled: true, style: 'in-world', extraCards: [] }, 'not even a style this account has');
+    assert.deepEqual(body.notices, [DROPPED_NOTICE, STYLE_LEFT_OUT_NOTICE]);
+    for (const code of ['file.chatroomStyles', 'file.styles', 'file.prompts', 'setup.chatroomStyles', 'setup.chatroom.style', 'setup.chatroom.prompt', 'setup.chatroom.prompts', 'setup.chatroom.styles']) {
+        assert.ok(body.advisories.includes(`${code}:dropped`), code);
+    }
+    assert.doesNotMatch(JSON.stringify(readBuild(target.root, body.build.id).build), /PLANTED|custom:/);
+    assert.equal(fs.readFileSync(chatroomStylesPath(target.root), 'utf8'), before);
+
+    const empty = account(t);
+    for (const chatroom of [{ style: 'myspace', leftOut: { evil: true } }, { style: ['reddit'] }, 'reddit', null]) {
+        const made = await importBuild(empty.root, { ...exportBuildFile(completeBuild()), setup: { chatroom } }, { directories: empty.directories, at: AT });
+        assert.deepEqual(made.body.build.setup.chatroom, { enabled: false, style: 'in-world', extraCards: [] });
+        assert.ok(!made.body.notices.includes(STYLE_LEFT_OUT_NOTICE));
+    }
+    assert.equal(fs.existsSync(chatroomStylesPath(empty.root)), false, 'an import makes no style file');
 });
 
 test('a sealed build exports readable and imports sealed; screens see no secret words', async t => {

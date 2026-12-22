@@ -2,7 +2,9 @@
 // <slug>.bk-build.json. A file holds the current build only: no versions, no
 // play history, no model names and no connection details. Invited characters
 // travel as a name, a role and a card fingerprint, never the card's text,
-// portrait or private notes; lorebooks travel as names. Reading a file runs
+// portrait or private notes; lorebooks travel as names. A Chatroom style of the
+// player's own, and a platform prompt they changed, stay in the account: the
+// file only says that one was left out. Reading a file runs
 // every text through the same cleaning as a scenario import, drops and
 // reports what the game does not use, and checks the world words by the same
 // rules as a generated world: a part that fails comes in as 'Needs another
@@ -10,12 +12,14 @@
 
 import { clone } from '../rules/canonical.js';
 import { promptLikeScore, sanitiseText } from '../prompts/sanitise.js';
-import { StoreError } from '../store/paths.js';
+import { StoreError, isCustomStyleId } from '../store/paths.js';
 import { compileBuild } from './compile.js';
 import {
     BUILD_COUNTS,
     BUILD_LIMITS,
     BUILD_SCHEMA,
+    CHATROOM_DEFAULT,
+    CHATROOM_STYLES,
     PART_IDS,
     isEmptyPartValue,
     sanitiseBuild,
@@ -28,6 +32,8 @@ export const BUILD_FILE_MAJOR = 1;
 export const BUILD_FILE_SUFFIX = '.bk-build.json';
 export const DROPPED_NOTICE = 'Parts the game does not use were left out';
 export const NEEDS_LOOK_NOTICE = 'Some parts need another look';
+export const STYLE_LEFT_OUT_NOTICE = 'This build\'s custom Chatroom style was not in the file, so its Chatroom uses In-World until you pick another';
+export const PROMPT_LEFT_OUT_NOTICE = 'This build\'s changed Chatroom prompt was not in the file, so its Chatroom uses the one you have for that platform';
 
 const FILE_KEYS = ['schema', 'title', 'sealed', 'seed', 'layout', 'brief', 'interview', 'parts', 'setup', 'cards'];
 const FILE_PART_KEYS = ['value', 'status', 'locked', 'at', 'basis'];
@@ -59,6 +65,28 @@ export function buildFileName(build) {
     return `${slug}${BUILD_FILE_SUFFIX}`;
 }
 
+const CHATROOM_KEYS = ['enabled', 'style', 'extraCards', 'leftOut'];
+
+/** The Chatroom choice as a file holds it: a built-in style only, and what was left out ('style' or 'prompt'). */
+function fileChatroom({ enabled, style }, promptChanged) {
+    const builtin = CHATROOM_STYLES.includes(style);
+    const leftOut = !builtin ? 'style' : promptChanged ? 'prompt' : null;
+    return { enabled, style: builtin ? style : CHATROOM_DEFAULT.style, extraCards: [], ...(leftOut ? { leftOut } : {}) };
+}
+
+/** The Chatroom choice read from a file. Whatever the file says, it names a built-in style and brings no style or prompt in. */
+function chatroomFromFile(raw, advisories) {
+    if (!isObject(raw)) return { chatroom: raw, notice: null };
+    for (const key of Object.keys(raw)) if (!CHATROOM_KEYS.includes(key)) advisories.push(`setup.chatroom.${key}:dropped`);
+    const { enabled, style, extraCards, leftOut } = raw;
+    const unknown = style !== undefined && !CHATROOM_STYLES.includes(style);
+    if (unknown) advisories.push('setup.chatroom.style:dropped');
+    return {
+        chatroom: { enabled, style: unknown ? CHATROOM_DEFAULT.style : style, extraCards },
+        notice: leftOut === 'style' || isCustomStyleId(style) ? STYLE_LEFT_OUT_NOTICE : leftOut === 'prompt' ? PROMPT_LEFT_OUT_NOTICE : null,
+    };
+}
+
 /**
  * The file for one build.
  * @param {object} build a bk.build/1 record
@@ -66,14 +94,15 @@ export function buildFileName(build) {
  *   the build's invited characters, already reduced to names, roles and fingerprints by the caller
  * @param {Map<string, string>} [options.names] each invited card's key and name: a keepsake an invited character
  *   carries names them by card name, never by the file name in this account
+ * @param {boolean} [options.promptChanged] the player changed the prompt of the build's Chatroom platform
  */
-export function exportBuildFile(build, { cards = [], names = new Map() } = {}) {
+export function exportBuildFile(build, { cards = [], names = new Map(), promptChanged = false } = {}) {
     const setup = clone(build.setup);
     for (const key of LOCAL_SETUP_KEYS) delete setup[key];
     for (const key of ['powers', 'prose', 'story', 'sheet']) {
         if (setup[key] !== null && setup[key] !== undefined) setup[key] = withoutConnections(setup[key]);
     }
-    setup.chatroom = { ...setup.chatroom, extraCards: [] };
+    setup.chatroom = fileChatroom(setup.chatroom, promptChanged);
     return {
         schema: BUILD_FILE_SCHEMA,
         title: build.title,
@@ -201,6 +230,8 @@ export function readBuildFile(raw) {
         }
     }
     setup.invited = Array.isArray(raw.cards) ? raw.cards : [];
+    const room = chatroomFromFile(setup.chatroom, advisories);
+    setup.chatroom = room.chatroom;
 
     const interview = isObject(raw.interview) ? { ...raw.interview } : {};
     if (Object.hasOwn(interview, 'characterChecks')) {
@@ -254,6 +285,7 @@ export function readBuildFile(raw) {
     const notices = [];
     if (unique.some(code => code.endsWith(':dropped'))) notices.push(DROPPED_NOTICE);
     if (invalid.length) notices.push(NEEDS_LOOK_NOTICE);
+    if (room.notice) notices.push(room.notice);
     return {
         init: {
             title: build.title,

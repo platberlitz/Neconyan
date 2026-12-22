@@ -6,7 +6,7 @@
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
-import { ID_PATTERN, StoreError } from '../store/paths.js';
+import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
 import { NAMED_OWNER } from './notes.js';
 
 export const BUILD_SCHEMA = 'bk.build/1';
@@ -51,6 +51,11 @@ export const LEVEL_PACES = Object.freeze(['slow', 'standard', 'fast']);
 export const CHATROOM_STYLES = Object.freeze([
     'mixed', 'in-world', 'discord/twitch', 'twitter/x', 'reddit', 'ao3/wattpad', 'newsroom', 'thread-board/4chan', 'infomercial',
 ]);
+
+/** A built-in style, or the id of one of the account's own: the build never holds its words or its name. */
+export function isChatroomStyle(style) {
+    return CHATROOM_STYLES.includes(style) || isCustomStyleId(style);
+}
 
 export const LEVELS_DEFAULT = Object.freeze({ enabled: true, startLevel: 1, pace: 'standard' });
 export const CHATROOM_DEFAULT = Object.freeze({ enabled: false, style: 'in-world', extraCards: Object.freeze([]) });
@@ -605,7 +610,7 @@ export function chatroomOf(raw, ctx = context()) {
     }
     return {
         enabled: typeof r.enabled === 'boolean' ? r.enabled : CHATROOM_DEFAULT.enabled,
-        style: oneOf(r.style, CHATROOM_STYLES, CHATROOM_DEFAULT.style),
+        style: isChatroomStyle(r.style) ? r.style : CHATROOM_DEFAULT.style,
         extraCards,
     };
 }
@@ -745,7 +750,7 @@ export function validateBuild(build) {
     const levels = build.setup?.levels;
     if (!isObject(levels) || typeof levels.enabled !== 'boolean' || !Number.isInteger(levels.startLevel) || levels.startLevel < 1 || levels.startLevel > 3 || !LEVEL_PACES.includes(levels.pace)) errors.push('setup.levels');
     const chatroom = build.setup?.chatroom;
-    if (!isObject(chatroom) || typeof chatroom.enabled !== 'boolean' || !CHATROOM_STYLES.includes(chatroom.style) || !Array.isArray(chatroom.extraCards) || chatroom.extraCards.length > BUILD_COUNTS.chatroomExtraCards) errors.push('setup.chatroom');
+    if (!isObject(chatroom) || typeof chatroom.enabled !== 'boolean' || !isChatroomStyle(chatroom.style) || !Array.isArray(chatroom.extraCards) || chatroom.extraCards.length > BUILD_COUNTS.chatroomExtraCards) errors.push('setup.chatroom');
     if (build.setup?.sheet !== null && !isObject(build.setup?.sheet)) errors.push('setup.sheet');
     return errors;
 }

@@ -23,7 +23,8 @@ import { archiveDir, campaignDir, chatroomStylesPath, familySlotDir } from '../s
 import { verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { SCHEMAS } from '../src/endpoints/boxes-and-kitties.js';
 import { setConfigFilePath } from '../src/util.js';
-import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { completeBuild } from './boxes-and-kitties-build-fixture.js';
+import { call, makeBuild, startServer } from './boxes-and-kitties-build-run-fixture.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -573,4 +574,51 @@ test('a room saved before looks existed reads the same, each feed in the look of
     const room = cleanRoom({ enabled: true, style: 'reddit', revision: 3, feeds: [{ turn: 1, style: 'newsroom', rows }, { turn: 2, rows }, { turn: 3, style: GONE, rows }, { turn: 4, style: GONE, look: 'mixed', rows }, { turn: 5, style: 'reddit', look: '<b>', rows }] });
     assert.deepEqual(room.feeds.map(feed => [feed.style, feed.look]), [['newsroom', 'newsroom'], ['reddit', 'reddit'], [GONE, 'in-world'], [GONE, 'mixed'], ['reddit', 'reddit']]);
     assert.deepEqual([cleanRoom({ style: GONE }).style, cleanRoom({ style: 'custom:nope' }).style], [GONE, 'in-world']);
+});
+
+test('a build keeps a style\'s id through Duplicate, versions and restore, and plays when the style is gone', async t => {
+    const server = await startServer(t);
+    const custom = await addStyle(server, { prompt: 'BUILD WORDS' });
+    const made = await makeBuild(server, { parts: completeBuild().parts, setup: { chatroom: { enabled: true, style: custom, extraCards: [] } } });
+    const read = id => ok(call(server, 'GET', `/builds/${id}`));
+    let answer = await read(made.id);
+    assert.deepEqual([answer.build.setup.chatroom, answer.chatroomStyleMissing], [{ enabled: true, style: custom, extraCards: [] }, undefined]);
+    const copy = await ok(call(server, 'POST', `/builds/${made.id}/copy`, {}), 201);
+    assert.equal(copy.build.setup.chatroom.style, custom);
+    await ok(call(server, 'POST', `/builds/${made.id}/versions`, {}), 201);
+    const setup = { ...answer.build.setup, chatroom: { ...answer.build.setup.chatroom, style: 'reddit' } };
+    const changed = await ok(call(server, 'PUT', `/builds/${made.id}`, { revision: answer.build.revision, setup }));
+    assert.equal(changed.build.setup.chatroom.style, 'reddit');
+    const restored = await ok(call(server, 'POST', `/builds/${made.id}/versions/1/restore`, { revision: changed.build.revision }));
+    assert.equal(restored.build.setup.chatroom.style, custom);
+    assert.ok(!fs.readdirSync(path.join(server.root, 'builds'), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+        .some(entry => /BUILD WORDS|Tea House/.test(fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8'))), 'a build never holds the words or the name');
+
+    await removeStyle(server, custom);
+    answer = await read(made.id);
+    assert.deepEqual([answer.build.setup.chatroom.style, answer.chatroomStyleMissing], [custom, true]);
+    const draft = await ok(call(server, 'POST', '/drafts', { buildId: made.id }), 201);
+    assert.ok(draft.id ?? draft.draft?.id, 'Play still opens the setup');
+    const mended = await ok(call(server, 'PUT', `/builds/${made.id}`, { revision: answer.build.revision, setup: { ...answer.build.setup, chatroom: { enabled: true, style: 'mixed', extraCards: [] } } }));
+    assert.equal(mended.chatroomStyleMissing, undefined);
+});
+
+test('Keep as a build brings the room\'s switch, style and extra characters, never its words or feeds', async t => {
+    const server = await startServer(t);
+    narrate(t);
+    const custom = await addStyle(server, { prompt: 'KEPT WORDS' });
+    const id = await begin(server);
+    const plain = await ok(call(server, 'POST', `/builds/from-campaign/${id}`, {}), 201);
+    assert.deepEqual(plain.build.setup.chatroom, { enabled: false, style: 'in-world', extraCards: [] }, 'a campaign that never had a room');
+    await setRoom(server, id, { enabled: true, style: custom, extraCards: ['mira.png'] });
+    await play(server, id);
+    const expected = { enabled: true, style: custom, extraCards: [{ key: 'mira.png', name: '', cardHash: null }] };
+    const running = await ok(call(server, 'POST', `/builds/from-campaign/${id}`, {}), 201);
+    assert.deepEqual(running.build.setup.chatroom, expected);
+    const { state } = await viewOf(server, id);
+    await ok(call(server, 'POST', `/campaigns/${id}/forfeit`, { seq: state.seq, confirm: 'forfeit' }), 202);
+    await testing.idle();
+    const ended = await ok(call(server, 'POST', `/builds/from-campaign/${id}`, {}), 201);
+    assert.deepEqual(ended.build.setup.chatroom, expected);
+    assert.doesNotMatch(JSON.stringify([running, ended]), /KEPT WORDS|Tea House|has not rung in years/);
 });

@@ -3937,7 +3937,7 @@ async function keepSurpriseBuild(accountRoot, draftId) {
 async function keepCampaignBuild(accountRoot, campaignId) {
     const root = await ready(accountRoot);
     assertCampaignId(campaignId);
-    return keepCampaign(root, await withCampaignLocks(root, [campaignId], () => readBeginning(root, campaignId)));
+    return keepCampaign(root, { ...await withCampaignLocks(root, [campaignId], () => readBeginning(root, campaignId)), campaignId });
 }
 
 /** Campaign build jobs (builder/jobs.js): estimate, start or join, follow, stop; and keeping a start as a build. */
