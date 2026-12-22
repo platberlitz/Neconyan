@@ -152,6 +152,7 @@
 - The **Agents** tour and Taro's **Help me choose** guide now compare **One prompt** (the most cache-friendly option), **Run together** and **Run one at a time**, and **Help me choose** lets you apply your chosen **Execution rhythm** with an **Undo** button.
 - A prompt in **Presets** can now hold **Options**: named pieces such as genres or pacing that you switch on and off with chips right in the prompt list and in **Pinned prompts** beside the desktop chat, in **Any of these** or **Only one** sets, and only the ones switched on are sent.
 - Message screenshots now tell you what they're doing, with a **Cancel** button for when you change your mind, and **Split long screenshots into several images** cuts a long chat between messages instead of handing you one endless strip.
+- **Boxes & Kitties** now draws both figures in a two-person scene at the same head size, plays its sounds when Neconyan is installed under a hidden folder such as `~/.local/share`, keeps **Storyteller Fallbacks** right under **Models**, shows the provider's own error when a scenario **Generate** fails, never shows a new speaker with the previous character's picture while their art loads, keeps a character on stage while their next expression loads on a slow connection, no longer flashes a page-tall Beau in the Hall before the tour styles load, keeps **New game** in one place when the Hall opens, no longer jumps back to the top of a story page while you're reading it, and opens **Table Studio** fully styled every time; **Agents** progress toasts in one-to-one chats no longer add the character's name to the title.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -328,6 +329,7 @@
 - PR #1291 (2026-12-21) `fix(ui): match preset arrows and trim Lorebook settings`
 - PR #1292 (2026-12-21) `fix(agents): show arrows on settings drawers`
 - PR #1293 (2026-12-21) `feat(agents): explain execution rhythm in tour and Help me choose`
+- PR #1294 (2026-12-22) `fix: resolve nightly browser check failures and flakes`
 - PR #1296 (2026-12-22) `feat(chat): show screenshot progress and split long captures`
 - PR #1297 (2026-12-22) `feat(presets): add switchable options inside a prompt`
 
