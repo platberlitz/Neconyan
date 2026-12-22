@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { compilePromptOptions } from '../public/scripts/prompt-options.js';
 
 const screenshots = fileURLToPath(new URL('../screenshots/', import.meta.url));
 const baseline = process.env.NECONYAN_PINNED_BASELINE === '1';
@@ -59,15 +60,30 @@ async function choosePreset(page, name) {
     await expect(page.locator('#sb-openai-preset-picker-button')).toHaveAccessibleName(new RegExp(`${name}$`));
 }
 
-async function seededAccount(app, phone = false) {
+const option = (id, name, text, on = false) => ({ id, name, text, on });
+const styleOptions = { version: 1, sets: [
+    { id: 'genres', name: 'Genre', pick: 'any', options: [option('comedy', 'Comedy', 'Play it for laughs.', true), option('horror', 'Horror', 'Build dread.')] },
+    { id: 'pacing', name: 'Pacing', pick: 'one', options: [option('slowly', 'Slowburn', 'Keep it a slow burn.', true), option('faster', 'Fast', 'Move fast.')] },
+    { id: 'author', name: '', pick: 'any', options: Array.from({ length: 8 }, (_, index) => option(`auth0${index}`, index ? `In the manner of author ${index}` : 'Hemingway', `Author ${index}.`, !index)) },
+] };
+
+async function seededAccount(app, phone = false, { options = false } = {}) {
     let preset;
     const account = await app.account({ phone, activeConnection: true, configureSettings: settings => {
         const remaining = settings.oai_settings.prompts.filter(prompt => !['pin-a', 'pin-b'].includes(prompt.identifier));
         const prompts = [{ identifier: 'pin-a', name: 'NSFW', role: 'system', system_prompt: false, content: 'PINNED_FIXTURE_A {{setvar::pinnedMode::on}}', injection_position: 0 },
             { identifier: 'pin-b', name: 'Gooner mode', role: 'system', system_prompt: false, content: 'PINNED_FIXTURE_B', injection_position: 0 }, ...remaining];
+        const enabled = ['pin-a', 'chatHistory'];
+        const extensions = { other_fixture: { keep: true } };
+        if (options) {
+            const compiled = compilePromptOptions('PINNED_STYLE [{{options}}]', structuredClone(styleOptions));
+            prompts.unshift({ identifier: 'pin-c', name: 'Optional User Instructions', role: 'system', system_prompt: false, content: compiled.content, neconyan_options: compiled.options, injection_position: 0 });
+            enabled.push('pin-c');
+            extensions.neconyan_pinned_prompts = { version: 1, identifiers: ['pin-c', 'pin-b'] };
+        }
         Object.assign(settings.oai_settings, { prompts, preset_settings_openai: 'Pinned fixture A', bind_preset_to_connection: false,
-            prompt_order: [{ character_id: 100001, order: prompts.map(prompt => ({ identifier: prompt.identifier, enabled: ['pin-a', 'chatHistory'].includes(prompt.identifier) })) }],
-            extensions: { other_fixture: { keep: true } }, squash_system_messages: false, new_chat_prompt: '', names_behavior: -1, send_if_empty: '', custom_prompt_post_processing: '' });
+            prompt_order: [{ character_id: 100001, order: prompts.map(prompt => ({ identifier: prompt.identifier, enabled: enabled.includes(prompt.identifier) })) }],
+            extensions, squash_system_messages: false, new_chat_prompt: '', names_behavior: -1, send_if_empty: '', custom_prompt_post_processing: '' });
         settings.extension_settings.note.default = '';
         settings.extension_settings.disabledExtensions.push('third-party/sillytavern-character-colors');
         preset = structuredClone(settings.oai_settings);
@@ -583,4 +599,177 @@ test('preset saving and selection intervals reject old scopes, and actual modes 
     await expect(page.locator('#pinned-name-injected')).toHaveCount(0);
     await chat(page);
     expect(app.provider.calls).toHaveLength(0);
+});
+
+const dockChip = (page, id) => page.locator(`#neconyan-pinned-prompts [data-pm-identifier="pin-c"] .prompt-manager-option-chip[data-option-id="${id}"]`);
+const listChip = (page, id) => promptRow(page, 'pin-c').locator(`.prompt-manager-option-chip[data-option-id="${id}"]`);
+const pinnedStyle = page => page.evaluate(async () => (await import('/scripts/openai.js')).promptManager.getPromptById('pin-c').content.replace(/\{\{\/\/[^}]*\}\}/g, ''));
+
+async function sendStyle(app, page, text) {
+    await page.locator('#send_textarea').fill(text);
+    await page.locator('#send_but').click();
+    const request = () => app.provider.calls.find(call => call.messages.at(-1)?.content.includes(text));
+    await expect.poll(() => Boolean(request()), { timeout: 60000 }).toBe(true);
+    await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press), { timeout: 60000 }).toBe(false);
+    return request().messages.map(message => message.content).find(content => content.includes('PINNED_STYLE'));
+}
+
+async function dockOverflow(page) {
+    return page.evaluate(() => {
+        const host = document.querySelector('#sheld');
+        const dock = document.querySelector('#neconyan-chat-widgets');
+        const list = dock.querySelector('.nn-pinned-list');
+        const right = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth;
+        return { wide: [...dock.querySelectorAll('.prompt-manager-option-chip, .prompt-manager-option-more')].filter(chip => chip.getBoundingClientRect().right > right + 0.5).map(chip => chip.textContent),
+            list: list.scrollWidth - list.clientWidth, host: host.scrollWidth - host.clientWidth,
+            below: dock.getBoundingClientRect().bottom - host.getBoundingClientRect().bottom,
+            height: dock.getBoundingClientRect().height, scrolls: list.scrollHeight > list.clientHeight || dock.scrollHeight > dock.clientHeight };
+    });
+}
+
+test('pinned options switch from the panel', async ({ app }) => {
+    test.skip(baseline, 'Feature checkout only');
+    const account = await seededAccount(app, false, { options: true });
+    const page = await openRoleplay(account);
+    const pressed = (id, on) => expect(dockChip(page, id)).toHaveAttribute('aria-pressed', String(on));
+    const wholePrompt = on => expect(dockRow(page, 'pin-c')).toHaveAttribute('aria-checked', String(on));
+    const more = page.locator('#neconyan-pinned-prompts .prompt-manager-option-more');
+    await expect(page.locator('#sheld')).toHaveAttribute('data-neconyan-chat-widgets', 'side');
+    for (const id of ['comedy', 'horror', 'slowly', 'faster', 'auth00']) await expect(dockChip(page, id)).toBeVisible();
+    await expect(page.locator('#neconyan-pinned-prompts [data-pm-identifier="pin-b"] .nn-pinned-options')).toBeHidden();
+    await expect(page.locator('#toast-container')).toBeHidden({ timeout: 15000 });
+    await capture(page, 'after-desktop-pinned-panel.png');
+    await capture(page, 'after-desktop-pinned-panel-close.png', '#neconyan-chat-widgets');
+
+    await dockChip(page, 'horror').click();
+    await pressed('horror', true);
+    await dockChip(page, 'faster').focus();
+    await page.keyboard.press('Space');
+    await pressed('faster', true);
+    await pressed('slowly', false);
+    await expect(dockChip(page, 'faster')).toBeFocused();
+    await wholePrompt(true);
+    expect(await pinnedStyle(page)).toBe('PINNED_STYLE [Play it for laughs.\nBuild dread.\nMove fast.\nAuthor 0.]');
+    expect(await sendStyle(app, page, 'First pinned request')).toBe('PINNED_STYLE [Play it for laughs.\nBuild dread.\nMove fast.\nAuthor 0.]');
+
+    await openPrompts(page);
+    await expect(listChip(page, 'horror')).toHaveAttribute('aria-pressed', 'true');
+    await expect(listChip(page, 'faster')).toHaveAttribute('aria-pressed', 'true');
+    await listChip(page, 'comedy').click();
+    await pressed('comedy', false);
+    await listChip(page, 'faster').click();
+    await pressed('faster', false);
+    await pressed('slowly', false);
+    await chat(page);
+
+    const before = await pinnedStyle(page);
+    await expect(more).toHaveText('7 more');
+    await more.click();
+    await expect(more).toHaveText('Show fewer');
+    await expect(more).toBeFocused();
+    await expect(dockChip(page, 'auth07')).toBeAttached();
+    await expect(promptRow(page, 'pin-c').locator('.prompt-manager-option-more')).toHaveText('7 more');
+    expect(await pinnedStyle(page)).toBe(before);
+    const open = await dockOverflow(page);
+    console.log('PINNED_OPEN ' + JSON.stringify(open));
+    expect([open.wide, open.list, open.host]).toEqual([[], 0, 0]);
+    expect(open.below).toBeLessThanOrEqual(0);
+
+    await flush(page);
+    await page.reload();
+    await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: 60000 });
+    await selectRoleplay(page, account.avatar);
+    await pressed('horror', true);
+    await pressed('comedy', false);
+    await pressed('slowly', false);
+    await expect(more).toHaveText('7 more');
+
+    await more.click();
+    await openPrompts(page);
+    await page.evaluate(async () => {
+        const { getPresetManager } = await import('/scripts/preset-manager.js');
+        await getPresetManager('openai').savePreset('Pinned fixture A');
+    });
+    await choosePreset(page, 'Pinned fixture B');
+    await pressed('comedy', true);
+    await pressed('horror', false);
+    await choosePreset(page, 'Pinned fixture A');
+    await pressed('horror', true);
+    await pressed('comedy', false);
+    await expect(more).toHaveText('7 more');
+    await chat(page);
+
+    await dockRow(page, 'pin-c').click();
+    await wholePrompt(false);
+    await expect(page.locator('#neconyan-pinned-prompts [data-pm-identifier="pin-c"]')).toHaveClass(/is-off/);
+    await dockChip(page, 'comedy').click();
+    await pressed('comedy', true);
+    await wholePrompt(false);
+    await capture(page, 'after-desktop-pinned-panel-prompt-off.png', '#neconyan-chat-widgets');
+    await dockRow(page, 'pin-c').click();
+    await wholePrompt(true);
+
+    const colours = [];
+    const measure = async label => {
+        await settleCssTransitions(page);
+        const ratios = await page.locator('#neconyan-pinned-prompts').evaluate(async dock => {
+            const { contrastRatio } = await import('/scripts/theme-contrast.js');
+            const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+            const paint = (...layers) => { canvas.clearRect(0, 0, 1, 1); layers.forEach(colour => { canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1); }); return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+            return Object.fromEntries([['on', '.prompt-manager-option-chip[aria-pressed="true"] > *'], ['off', '.prompt-manager-option-chip[aria-pressed="false"] > *'], ['more', '.prompt-manager-option-more > *'], ['name', '.prompt-manager-option-set-name']].map(([key, selector]) => {
+                const node = dock.querySelector(selector);
+                const behind = [getComputedStyle(document.body).getPropertyValue('--neco-surface')];
+                for (let parent = node, layers = []; parent; parent = parent.parentElement) { layers.unshift(getComputedStyle(parent).backgroundColor); if (!parent.parentElement) behind.push(...layers); }
+                return [key, contrastRatio(paint(...behind, getComputedStyle(node).color), paint(...behind))];
+            }));
+        });
+        colours.push({ label, ...ratios });
+        Object.values(ratios).forEach(ratio => expect(ratio, JSON.stringify(colours)).toBeGreaterThanOrEqual(4.5));
+    };
+    for (const theme of ['Neconyan Calico Dark', 'Neconyan Calico']) {
+        await page.locator('#themes').evaluate((node, name) => { node.value = name; node.dispatchEvent(new Event('change', { bubbles: true })); }, theme);
+        await settleCssTransitions(page);
+        await measure(`${theme} default`);
+        for (const accent of ['Mint Glass', 'Plum Wine']) {
+            await page.locator(`.sb-accent-profile-apply[aria-label="Apply ${accent} accent profile"]`).evaluate(node => node.click());
+            await expect.poll(() => page.locator('.nn-pinned-switch[aria-checked="true"] .nn-pinned-state').evaluate(node => getComputedStyle(node).backgroundColor))
+                .toBe(accent === 'Mint Glass' ? 'rgb(110, 231, 183)' : 'rgb(126, 34, 206)');
+            await measure(`${theme} ${accent}`);
+            await capture(page, `after-desktop-pinned-panel-${theme.endsWith('Dark') ? 'dark' : 'light'}-${accent === 'Mint Glass' ? 'pale' : 'dark'}-accent.png`, '#neconyan-chat-widgets');
+        }
+    }
+    console.log('PINNED_CHIP_CONTRAST ' + JSON.stringify(colours));
+
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await expect(page.locator('#sheld')).toHaveAttribute('data-neconyan-chat-widgets', 'stacked');
+    await more.click();
+    const stacked = await dockOverflow(page);
+    console.log('PINNED_STACKED ' + JSON.stringify(stacked));
+    expect([stacked.wide, stacked.list, stacked.host]).toEqual([[], 0, 0]);
+    expect(stacked.height).toBeLessThanOrEqual(221);
+    expect(stacked.scrolls).toBe(true);
+    await dockChip(page, 'auth07').scrollIntoViewIfNeeded();
+    await dockChip(page, 'auth07').click();
+    await pressed('auth07', true);
+    await expect(dockChip(page, 'auth07')).toBeInViewport();
+    await expect(page.locator('#toast-container')).toBeHidden({ timeout: 15000 });
+    await capture(page, 'after-desktop-pinned-panel-stacked.png');
+    await page.locator('.nn-pinned-collapse').click();
+    await expect(dockChip(page, 'comedy')).toBeHidden();
+    await page.locator('.nn-pinned-collapse').click();
+    await expect(dockChip(page, 'comedy')).toBeVisible();
+});
+
+test('phone keeps pinned options in the prompt list only', async ({ app }) => {
+    test.skip(baseline, 'Feature checkout only');
+    const account = await seededAccount(app, true, { options: true });
+    const page = await openRoleplay(account);
+    await expect(page.locator('#toast-container')).toBeHidden({ timeout: 15000 });
+    await expect(page.locator('#neconyan-chat-widgets')).toHaveCount(0);
+    await expect(page.locator('.nn-pinned-options')).toHaveCount(0);
+    await capture(page, 'after-phone-pinned-panel-absent.png');
+    await openPrompts(page);
+    await listChip(page, 'horror').tap();
+    await expect(listChip(page, 'horror')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#neconyan-chat-widgets')).toHaveCount(0);
 });

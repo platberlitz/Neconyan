@@ -8994,6 +8994,10 @@
                             <label for="completion_prompt_manager_popup_entry_form_prompt">
                                 <span data-i18n="Prompt">Prompt</span>
                             </label>
+                            <button type="button" id="completion_prompt_manager_popup_entry_form_options_jump" class="menu_button prompt-options-jump">
+                                <span data-i18n="Options">Options</span>
+                                <span class="prompt-options-count" data-i18n-ignore></span>
+                            </button>
                             <i class="editor_maximize fa-solid fa-maximize right_menu_button completion_prompt_manager_editor_maximize" data-for="completion_prompt_manager_popup_entry_form_prompt" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
                         </div>
                         <div id="completion_prompt_manager_popup_entry_source_block">
@@ -9001,7 +9005,8 @@
                             <span>&nbsp;</span>
                             <span id="completion_prompt_manager_popup_entry_source"></span>
                         </div>
-                        <textarea id="completion_prompt_manager_popup_entry_form_prompt" class="text_pole" name="prompt" data-macros data-macros-autocomplete="always" data-macros-autocomplete-style="expanded" placeholder="The prompt to be sent." data-i18n="[placeholder]The prompt to be sent."></textarea>
+                        <textarea id="completion_prompt_manager_popup_entry_form_prompt" class="text_pole" name="prompt" data-macros data-macro-dialect="prompt-options" data-macros-autocomplete="always" data-macros-autocomplete-style="expanded" placeholder="The prompt to be sent." data-i18n="[placeholder]The prompt to be sent."></textarea>
+                        <small id="completion_prompt_manager_popup_entry_form_options_error" class="prompt-options-error" role="alert" hidden></small>
                         <div id="completion_prompt_manager_forbid_overrides_block">
                             <label class="checkbox_label" for="completion_prompt_manager_popup_entry_form_forbid_overrides" title="This prompt cannot be overridden by character cards, even if overrides are preferred." data-i18n="[title]This prompt cannot be overridden by character cards, even if overrides are preferred.">
                                 <input type="checkbox" id="completion_prompt_manager_popup_entry_form_forbid_overrides" name="forbid_overrides" />
@@ -9009,6 +9014,7 @@
                             </label>
                         </div>
                     </div>
+                    <div id="completion_prompt_manager_options_block" class="completion_prompt_manager_popup_entry_form_control prompt-options-editor"></div>
                     <div class="completion_prompt_manager_popup_entry_form_footer">
                         <button type="button" id="completion_prompt_manager_popup_entry_form_delete" class="menu_button completion_prompt_manager_popup_delete" style="display: none;">
                             <i class="fa-solid fa-trash-can" aria-hidden="true"></i>

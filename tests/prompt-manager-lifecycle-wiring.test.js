@@ -101,8 +101,10 @@ describe('prompt manager lifecycle wiring', () => {
         expect(promptManagerSource).toContain('this.renderRequestId = 0;');
         expect(promptManagerSource).toContain('#isRenderCurrent(renderRequestId)');
         expect(renderSource).toContain('const renderRequestId = ++this.renderRequestId;');
-        expect(renderSource).toContain('const renderedPromptManager = await this.renderPromptManager(renderRequestId);');
-        expect(renderSource).toContain('const renderedListItems = await this.renderPromptManagerListItems(renderRequestId);');
+        const drawSource = promptManagerSource.slice(promptManagerSource.indexOf('async #drawPromptManager('), promptManagerSource.indexOf('\n    render(afterTryGenerate'));
+        expect(drawSource).toContain('const renderedPromptManager = await this.renderPromptManager(renderRequestId);');
+        expect(drawSource).toContain('const renderedListItems = await this.renderPromptManagerListItems(renderRequestId);');
+        expect(drawSource).toContain('!this.#isRenderCurrent(renderRequestId)');
         expect(renderSource).toContain('!this.#isRenderCurrent(renderRequestId)');
 
         const headerAwaitIndex = promptManagerRenderSource.indexOf('const headerHtml = await renderTemplateAsync(\'promptManagerHeader\'');

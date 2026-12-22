@@ -1,5 +1,6 @@
 import { cleanMewmoryCountView } from '../../mewmory/prompt-proof.js';
 import { getCharacterChatName } from '../../character-names.js';
+import { stripPromptOptionMarkers } from '../../prompt-options.js';
 // Shared by the browser runner and the server Roleplay runner, so keep it free of DOM and app imports.
 
 import { getTrackerMetadataKey, readTrackerMetadataValue } from './tracker-state.js';
@@ -212,8 +213,8 @@ export function capturePresetPrompts(settings, generationType = 'normal', { prep
     const order = orders.find(entry => String(entry?.character_id) === PRESET_GLOBAL_ORDER_ID)?.order;
     if (!Array.isArray(order)) return [];
     const trigger = String(generationType || 'normal');
-    const rule = prompt => text(prompt?.content)
-        ? [{ name: text(prompt.name) || text(prompt.identifier) || text(prompt.key), content: text(prompt.content) }] : [];
+    const rule = prompt => text(stripPromptOptionMarkers(prompt?.content))
+        ? [{ name: text(prompt.name) || text(prompt.identifier) || text(prompt.key), content: text(stripPromptOptionMarkers(prompt.content)) }] : [];
     return order.flatMap(item => {
         if (!item || PRESET_CONTENT_SLOTS.has(item.identifier)) return [];
         const prompt = prompts.find(entry => entry?.identifier === item.identifier);
