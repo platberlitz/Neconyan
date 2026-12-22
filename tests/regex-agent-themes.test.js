@@ -45,15 +45,15 @@ function withStockProof(render, themeSettings) {
     }
 }
 
-function renderRecorded(input, rules) {
+function renderRecorded(input, rules, recordsKey = 'applied') {
     const scripts = rules.map(([name, findRegex, replaceString]) => ({ id: 'rat:meter:' + name, findRegex, replaceString }));
-    const ledger = { fixture: { scripts: Object.fromEntries(scripts.map(script =>
+    const applied = { fixture: { scripts: Object.fromEntries(scripts.map(script =>
         [script.id, { findRegex: script.findRegex, applied: script.replaceString }])) } };
     const values = { heart: 'Cardiac', vitals: 'Readings', change: 'Delta' };
     return withStockProof(() => applyRegexScriptList(input, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
         isMarkdown: true,
         localizeDisplay: (source, key) => values[key.slice('scoped.regex_display.'.length)] ?? source,
-    }), { ledger });
+    }), { [recordsKey]: applied });
 }
 
 describe('bundled tracker contracts', () => {
@@ -131,6 +131,8 @@ describe('bundled tracker contracts', () => {
         ];
         expect(renderRecorded('START Heart', rules))
             .toBe('<i class="Heart" data-name="Heart" title="Cardiac" aria-label="❤ Cardiac">Cardiac</i><em>Heart</em>');
+        // The extension may be off, so records can still sit under the key used before the rename.
+        expect(renderRecorded('START Heart', rules, 'ledger')).toBe(renderRecorded('START Heart', rules));
         const intoText = [
             ['source', 'START', '<i data-name="Heart" title="Heart"></i>'],
             ['move', '<i data-name="(Heart)" title="(Heart)"></i>', '<b>$1</b><b>$2</b>'],
@@ -673,7 +675,7 @@ describe('tracker-family selection through the real apply path', () => {
             });
             for (const agent of excluded) {
                 expect(agent).toEqual(original.find(item => item.id === agent.id));
-                expect(getSettings().ledger[agent.id]).toBeUndefined();
+                expect(getSettings().applied[agent.id]).toBeUndefined();
             }
             for (const agent of agents.filter(item => !excluded.includes(item))) {
                 expect(inspectAgent(agent).status).toBe('pristine');
@@ -1071,11 +1073,33 @@ describe('Memory Shard companion theming', () => {
             expect(agents[0].regexScripts.find(s => s.id === 'memory-shard-styles').replaceString).toContain('ratms-delft-porcelain-hero');
             expect(context.chat).toEqual(initialChat);
 
-            // Clean revert restores exact stock scripts and removes ledger entry without mutating messages
+            // Clean revert restores exact stock scripts and removes the applied record without mutating messages
             expect(await revertAgent(agents[0])).toMatchObject({ ok: true, reverted: 30 });
             expect(agents[0].regexScripts).toEqual(stockScripts);
-            expect(getSettings().ledger[agents[0].id]).toBeUndefined();
+            expect(getSettings().applied[agents[0].id]).toBeUndefined();
             expect(context.chat).toEqual(initialChat);
+        });
+
+        test('themes applied before the ledger was renamed are still recognised and revert cleanly', async () => {
+            const stockScripts = scriptsFor(id);
+            expect(await reconcile()).toMatchObject({ repaired: 1 });
+            const bag = context.extensionSettings;
+            const { applied, ...rest } = getSettings();
+            expect(Object.keys(applied)).toEqual([agents[0].id]);
+
+            bag[SETTINGS_KEY] = { ...rest, ledger: structuredClone(applied) };
+            expect(getSettings().applied).toEqual(applied);
+            expect(bag[SETTINGS_KEY]).not.toHaveProperty('ledger');
+            expect(inspectAgent(agents[0]).status).toBe('pristine');
+
+            bag[SETTINGS_KEY] = { ...rest, applied: structuredClone(applied), ledger: { stale: { templateId: id } } };
+            expect(getSettings().applied).toEqual(applied);
+
+            bag[SETTINGS_KEY] = { ...rest, ledger: structuredClone(applied) };
+            expect(await revertAgent(agents[0])).toMatchObject({ ok: true, reverted: 30 });
+            expect(agents[0].regexScripts).toEqual(stockScripts);
+            expect(bag[SETTINGS_KEY].applied).toEqual({});
+            expect(bag[SETTINGS_KEY]).not.toHaveProperty('ledger');
         });
 
         test('a hand-edited field matcher remains upstream-changed and cannot be projected or overwritten', async () => {
@@ -1128,10 +1152,10 @@ describe('Memory Shard companion theming', () => {
             expect(inspectAgent(agents[0]).status).toBe('pristine');
             expect(agents[0].regexScripts[styleIdx].replaceString).toContain('ratms-adaptive-native-hero');
 
-            // Reverting after a forced overwrite restores the backed-up manual edit and clears the ledger
+            // Reverting after a forced overwrite restores the backed-up manual edit and clears the applied record
             expect(await revertAgent(agents[0])).toMatchObject({ ok: true, reverted: 30 });
             expect(agents[0].regexScripts[styleIdx].replaceString).toBe(customCss);
-            expect(getSettings().ledger[agents[0].id]).toBeUndefined();
+            expect(getSettings().applied[agents[0].id]).toBeUndefined();
             expect(context.chat).toEqual(initialChat);
         });
     });

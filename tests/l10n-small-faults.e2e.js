@@ -587,9 +587,9 @@ test.describe('extension captions, TTS, Meower, and BotSearcher', () => {
                 return themableAgents(getAgents() ?? []).filter((agent) => {
                     const report = inspectAgent(agent, settings);
                     const unsafe = report.perScript.some(entry => ['foreign', 'upstream-changed'].includes(entry.status));
-                    const ledgerMissing = !settings.ledger[agent.id]
+                    const recordMissing = !settings.applied[agent.id]
                         && ['pristine', 'outdated', 'foreign', 'upstream-changed'].includes(report.status);
-                    return unsafe || ledgerMissing;
+                    return unsafe || recordMissing;
                 }).length;
             });
             expect(forceCount).toBeGreaterThanOrEqual(1);

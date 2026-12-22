@@ -11,7 +11,7 @@ import {
 import { renderRelationshipBond, renderRelationshipTracker } from './relationship.js';
 import {
     renderLiminalBanner, renderLiminalCensus, renderLiminalCertificate,
-    renderLiminalChip, renderLiminalCommittee, renderLiminalLedgerRow,
+    renderLiminalChip, renderLiminalCommittee, renderLiminalRecordRow,
     renderLiminalLore, renderLiminalMeanwhile, renderLiminalPrewrap,
     renderLiminalWinds,
 } from './ethereality.js';
@@ -20,7 +20,7 @@ import {
 export function renderPanel(spec, tokens, options) {
     if (spec.variant === 'liminal-banner') return renderLiminalBanner(spec, tokens, options);
     if (spec.variant === 'liminal-lore') return renderLiminalLore(spec, tokens, options);
-    if (spec.variant === 'liminal-ledger-row') return renderLiminalLedgerRow(spec, tokens, options);
+    if (spec.variant === 'liminal-record-row') return renderLiminalRecordRow(spec, tokens, options);
     if (spec.variant === 'liminal-certificate') return renderLiminalCertificate(spec, tokens, options);
     if (spec.variant === 'liminal-committee') return renderLiminalCommittee(spec, tokens, options);
     if (spec.variant === 'liminal-meanwhile') return renderLiminalMeanwhile(spec, tokens, options);

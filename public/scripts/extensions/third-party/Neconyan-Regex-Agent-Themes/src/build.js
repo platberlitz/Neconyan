@@ -134,8 +134,8 @@ function matchesRecordedState(templateId, script, recorded) {
     return !spec?.regenerateFindRegex && (!stock || stock.findRegex === script.findRegex);
 }
 
-function restoreTarget(templateId, scriptId, ledgerEntry) {
-    const original = ledgerEntry?.originals?.[scriptId];
+function restoreTarget(templateId, scriptId, appliedEntry) {
+    const original = appliedEntry?.originals?.[scriptId];
     if (original) {
         return original;
     }
@@ -145,22 +145,22 @@ function restoreTarget(templateId, scriptId, ledgerEntry) {
 
 /**
  * Plans a restore without mutating the current list. Automatic restores only touch script
- * ids recorded in the ledger and only while their bytes still match our last write.
+ * ids we recorded and only while their bytes still match our last write.
  */
-export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, { force = false } = {}) {
+export function planRevertAgentScripts(templateId, currentScripts, appliedEntry, { force = false } = {}) {
     const scripts = [];
     const blocked = [];
     const restored = [];
     const removed = [];
-    const ledgerScripts = ledgerEntry?.scripts ?? {};
-    const added = new Set(ledgerEntry?.added ?? []);
+    const scriptRecords = appliedEntry?.scripts ?? {};
+    const added = new Set(appliedEntry?.added ?? []);
     const seen = new Set();
 
     for (const script of currentScripts) {
         seen.add(script.id);
 
         if (isOwnedScript(script)) {
-            if (!ledgerEntry) {
+            if (!appliedEntry) {
                 if (force) {
                     removed.push(script.id);
                 } else {
@@ -172,7 +172,7 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
                 scripts.push({ ...script });
                 continue;
             }
-            const recorded = ledgerScripts[script.id];
+            const recorded = scriptRecords[script.id];
             if (force || !recorded || matchesRecordedState(templateId, script, recorded)) {
                 removed.push(script.id);
             } else {
@@ -182,8 +182,8 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
             continue;
         }
 
-        const recorded = ledgerScripts[script.id];
-        if (!ledgerEntry && force) {
+        const recorded = scriptRecords[script.id];
+        if (!appliedEntry && force) {
             const stock = getStock(templateId, script.id);
             if (stock) {
                 const target = { findRegex: stock.findRegex, replaceString: stock.replaceString };
@@ -201,7 +201,7 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
             continue;
         }
 
-        const target = restoreTarget(templateId, script.id, ledgerEntry);
+        const target = restoreTarget(templateId, script.id, appliedEntry);
         if (!target || matchesTarget(script, target)) {
             scripts.push({ ...script, ...(target ?? {}) });
             continue;
@@ -215,8 +215,8 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
         }
     }
 
-    if (ledgerEntry) {
-        for (const scriptId of Object.keys(ledgerScripts)) {
+    if (appliedEntry) {
+        for (const scriptId of Object.keys(scriptRecords)) {
             if (!seen.has(scriptId) && !added.has(scriptId)) {
                 blocked.push({ scriptId, scriptName: scriptId, reason: uiText('missing after apply') });
             }
@@ -229,7 +229,7 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
         restored,
         removed,
         changed: restored.length + removed.length,
-        owned: Boolean(ledgerEntry),
+        owned: Boolean(appliedEntry),
     };
 }
 

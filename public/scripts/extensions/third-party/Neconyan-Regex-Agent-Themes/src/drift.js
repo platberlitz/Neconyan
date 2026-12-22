@@ -40,10 +40,10 @@ function hasOwnershipMarker(value, spec) {
  * @param {string|null} [params.expectedFindRegex] For cleanup scripts, the pattern the
  *   current theme would produce. Cleanup scripts carry no markup, so their `replaceString`
  *   is always empty and comparing it would report every themed agent as unthemed.
- * @param {object} [params.ledgerEntry] What we recorded when we last wrote it.
+ * @param {object} [params.appliedEntry] What we recorded when we last wrote it.
  * @returns {string} A STATUS value.
  */
-export function classifyScript({ script, spec, expected, expectedFindRegex, ledgerEntry }) {
+export function classifyScript({ script, spec, expected, expectedFindRegex, appliedEntry }) {
     if (!script) {
         return STATUS.MISSING;
     }
@@ -57,7 +57,7 @@ export function classifyScript({ script, spec, expected, expectedFindRegex, ledg
     }
 
     // A cleanup script's pattern matches our own generated markup, so the pattern is the
-    // only part of it that carries a theme. Without a matching ledger entry an unfamiliar
+    // only part of it that carries a theme. Without a matching record an unfamiliar
     // pattern may be a hand edit and must not be rewritten automatically.
     if (spec.regenerateFindRegex) {
         if (expectedFindRegex && script.findRegex === expectedFindRegex) {
@@ -66,7 +66,7 @@ export function classifyScript({ script, spec, expected, expectedFindRegex, ledg
         if (stock && script.findRegex === stock.findRegex) {
             return STATUS.STOCK;
         }
-        if (ledgerEntry?.findRegex === script.findRegex) {
+        if (appliedEntry?.findRegex === script.findRegex) {
             return STATUS.OUTDATED;
         }
         return STATUS.FOREIGN;
@@ -83,11 +83,11 @@ export function classifyScript({ script, spec, expected, expectedFindRegex, ledg
     }
 
     // We wrote this before, under a different theme, engine version or option set.
-    if (ledgerEntry?.applied && ledgerEntry.applied === current) {
+    if (appliedEntry?.applied && appliedEntry.applied === current) {
         return STATUS.OUTDATED;
     }
 
-    if (ledgerEntry?.generated?.includes(current)) {
+    if (appliedEntry?.generated?.includes(current)) {
         return STATUS.OUTDATED;
     }
 

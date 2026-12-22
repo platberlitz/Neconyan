@@ -8,7 +8,7 @@
 
 import { mountSettings, removeSettings } from './src/ui.js';
 import { registerCommands, unregisterCommands } from './src/commands.js';
-import { getSettings, pruneLedger } from './src/settings.js';
+import { getSettings, pruneApplied } from './src/settings.js';
 import { reconcile } from './src/apply.js';
 import { getContext, waitForAgents } from './src/host.js';
 import { t } from '../../../i18n.js';
@@ -41,7 +41,7 @@ async function reconcileOnce(epoch, signal) {
         return;
     }
 
-    pruneLedger((host.store.getAgents() ?? []).map(agent => agent.id));
+    pruneApplied((host.store.getAgents() ?? []).map(agent => agent.id));
 
     if (signal.aborted || epoch !== activation) {
         return;

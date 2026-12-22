@@ -20,7 +20,7 @@
  *     paragraph custom properties so welded subcards never split apart.
  *   - Only hero banners carry `rootAttrs` + `data-rat-part="root"` (enabling
  *     animated themes and ownership recognition); secondary scripts including
- *     `memory-shard-styles` rely on the ledger so manual user CSS edits classify
+ *     `memory-shard-styles` rely on the applied record so manual user CSS edits classify
  *     as `FOREIGN` and are preserved.
  */
 

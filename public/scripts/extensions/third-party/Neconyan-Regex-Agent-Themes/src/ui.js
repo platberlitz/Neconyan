@@ -1284,9 +1284,9 @@ function forceApplyTemplate(templateId, agents) {
 
 function needsDestructiveRestore(agent, report, settings) {
     const unsafe = report.perScript.some(entry => ['foreign', 'upstream-changed'].includes(entry.status));
-    const ledgerMissingForTheme = !settings.ledger[agent.id]
+    const recordMissingForTheme = !settings.applied[agent.id]
         && ['pristine', 'outdated', 'foreign', 'upstream-changed'].includes(report.status);
-    return unsafe || ledgerMissingForTheme;
+    return unsafe || recordMissingForTheme;
 }
 
 function restoreAgents(agents, { label, settingsPatch }) {
@@ -1490,7 +1490,7 @@ function renderScope(settings, host, agents) {
             ));
         }
         const restorable = reports.some((report, index) => report.status !== 'stock'
-            || Boolean(settings.ledger[templateAgents[index].id]));
+            || Boolean(settings.applied[templateAgents[index].id]));
         const restoreButton = button(
             'Restore original styles',
             () => restoreAgents(templateAgents, {

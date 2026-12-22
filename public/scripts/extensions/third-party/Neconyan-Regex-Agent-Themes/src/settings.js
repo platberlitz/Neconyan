@@ -32,7 +32,7 @@ export const DEFAULTS = Object.freeze({
         glyphs: 'theme',
     }),
     autoReapply: true,
-    ledger: {},
+    applied: {},
     customThemes: {},
 });
 
@@ -106,7 +106,7 @@ function validOriginals(raw) {
     return out;
 }
 
-function validLedger(raw) {
+function validApplied(raw) {
     const out = {};
     if (!raw || typeof raw !== 'object') {
         return out;
@@ -170,7 +170,8 @@ export function getSettings() {
             glyphs: clampEnum(options.glyphs, GLYPH_MODES, DEFAULTS.options.glyphs),
         },
         autoReapply: raw.autoReapply !== false,
-        ledger: validLedger(raw.ledger),
+        // Settings saved before the rename keep these records under `ledger`.
+        applied: validApplied(raw.applied ?? raw.ledger),
         customThemes,
     };
 
@@ -207,12 +208,12 @@ export function resolveThemeSlug(templateId, settings = getSettings()) {
     return settings.overrides[templateId] ?? settings.theme;
 }
 
-/** Drops ledger entries whose agent no longer exists. */
-export function pruneLedger(existingAgentIds) {
+/** Drops applied-theme records whose agent no longer exists. */
+export function pruneApplied(existingAgentIds) {
     const settings = getSettings();
     const keep = {};
     let removed = 0;
-    for (const [agentId, entry] of Object.entries(settings.ledger)) {
+    for (const [agentId, entry] of Object.entries(settings.applied)) {
         if (existingAgentIds.includes(agentId)) {
             keep[agentId] = entry;
         } else {
@@ -220,7 +221,7 @@ export function pruneLedger(existingAgentIds) {
         }
     }
     if (removed > 0) {
-        updateSettings({ ledger: keep });
+        updateSettings({ applied: keep });
     }
     return removed;
 }
