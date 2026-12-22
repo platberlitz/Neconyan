@@ -34,7 +34,7 @@ function createSaveRuntime(group = false) {
         chat_metadata: { integrity: 'original' },
         chatGeneration: 1,
         this_chid: 0,
-        selected_group: null,
+        getStandaloneChat: () => null, selected_group: null,
         characters: [{ name: 'Bunny', avatar: 'bunny.png', chat: 'original-chat' }],
         name2: 'Bunny', neutralCharacterName: 'Assistant',
         getQueuedChatSaveAbortReason,

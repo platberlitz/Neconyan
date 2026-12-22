@@ -342,14 +342,17 @@ export function ensureBinderViews(binder) {
     return { switcher, outline, timelines: binder.querySelector(`#${BINDER_MOUNTS.timelines}`), archive: binder.querySelector(`#${BINDER_MOUNTS.archive}`) };
 }
 
-/** Shows one view and updates the switcher, touching only what changed. */
-export function applyBinderView(binder, view, { archived = 0 } = {}) {
+/** Shows one view and updates the switcher, touching only what changed. `branches: false` leaves Timelines out. */
+export function applyBinderView(binder, view, { archived = 0, branches = true } = {}) {
     const parts = ensureBinderViews(binder);
     if (!parts) return null;
-    const active = normalizeBinderView(view);
+    const wanted = normalizeBinderView(view);
+    const active = !branches && wanted === 'timelines' ? 'outline' : wanted;
+    parts.switcher.toggleAttribute('data-sbstory-no-branches', !branches);
     if (binder.dataset.sbstoryBinderView !== active) binder.dataset.sbstoryBinderView = active;
     for (const choice of parts.switcher.querySelectorAll('[data-sbstory-binder-view]')) {
         const key = choice.dataset.sbstoryBinderView;
+        choice.hidden = key === 'timelines' && !branches;
         const pressed = String(key === active);
         if (choice.getAttribute('aria-pressed') !== pressed) choice.setAttribute('aria-pressed', pressed);
         const text = binderViewLabel(key, { archived });

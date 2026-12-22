@@ -436,6 +436,17 @@ export function createCharacterChat(deps = {}) {
         if (!message || self.busy) return null;
         let thread = active() ?? startThread();
         if (!thread) return null;
+        if (deps.requireConnection) {
+            const opened = record;
+            try {
+                await deps.requireConnection(ROLE_CHARACTER_CHAT);
+            } catch (error) {
+                self.notice = String(error?.message ?? error);
+                paint();
+                return null;
+            }
+            if (self.busy || record !== opened || active()?.id !== thread.id) return null;
+        }
         const binding = deps.getRoleBinding?.(ROLE_CHARACTER_CHAT) ?? null;
         if (!binding?.connectionProfileId && !hostIsIdle({ doc: doc(), isBusy: deps.isBusy ?? null })) {
             self.notice = 'Wait for the story reply to finish, then send.';

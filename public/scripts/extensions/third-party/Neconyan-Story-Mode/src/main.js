@@ -20,6 +20,9 @@ import { createWorkshopDeps } from './workshop-host.js';
 import * as wiring from './studio-wiring.js';
 import { assertCapabilities, observeHostBusy, openStoryMode } from './shell.js';
 import { hideStartPanel, showStartPanel } from './start-panel.js';
+import { createBlankStory, listBlankStories, openBlankStory } from './standalone.js';
+import { askTitle, deleteStory, duplicateStory, renameStory } from './blank-stories.js';
+import { mountUnsaved, syncUnsaved, unmountUnsaved } from './unsaved.js';
 
 const subscriptions = [];
 let workshop = null;
@@ -56,6 +59,7 @@ function registerModeLifecycle() {
         ownsSurface: true,
         isPresented,
         isStarting,
+        openStory: openStoryById,
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;
@@ -126,6 +130,7 @@ function apply({ renderDrawer = true } = {}) {
     api.applyAgentGate();
     if (enabled) closeStart({ notify: false });
     ui.applyState(enabled);
+    void syncUnsaved(enabled);
     if (enabled) codex.syncCodexPanel();
     else codex.renderEntityMarks();
     selection.applyState(enabled);
@@ -150,6 +155,7 @@ export async function setEnabled(enabled, { renderDrawer = false, presentationOn
         api.toast('info', 'Let the current reply finish before changing Meownuscript.');
         return false;
     }
+    if (!enabled && ctx().standaloneStory) return closeBlankStory();
     if (!api.hasChat()) {
         api.toast('info', 'Open a chat first, then turn it into a story.');
         ui.renderDrawer();
@@ -194,11 +200,12 @@ function describeStart() {
     const group = context.groupId == null ? null : context.groups?.find(item => String(item.id) === String(context.groupId));
     const character = context.characterId == null ? null : context.characters?.[context.characterId];
     const hasCharacter = Boolean(group || character);
+    const blank = Boolean(context.standaloneStory);
     return {
         hasCharacter,
         isGroup: Boolean(group),
-        name: group?.name || character?.name || context.name2 || 'this character',
-        hasChat: api.hasChat(),
+        name: group?.name || character?.name || (!blank && context.name2) || 'this character',
+        hasChat: api.hasChat() && !blank,
         canStartNew: hasCharacter && typeof context.doNewChat === 'function',
     };
 }
@@ -210,6 +217,13 @@ const startHandlers = {
     chooseCharacter,
     listStories: async () => (await import('./timelines.js')).listStoryChats(),
     openStory,
+    startBlank: startBlankStory,
+    listBlank: listBlankStories,
+    openBlank: (story) => openStoryById(story.id),
+    exportBlank: exportBlankStory,
+    renameBlank: renameStory,
+    duplicateBlank: duplicateStory,
+    deleteBlank: deleteStory,
 };
 
 function showStart() {
@@ -299,6 +313,77 @@ async function openStory(item) {
     if (await setEnabled(true, { renderDrawer: true })) return true;
     if (!presented) showStart();
     return false;
+}
+
+async function startBlankStory() {
+    if (!active) return false;
+    if (api.isBusy()) {
+        api.toast('info', 'Let the current reply finish before starting a new story.');
+        return false;
+    }
+    const title = await askTitle('Name your story, or leave it empty for now', { okButton: 'Start writing' });
+    if (title === null || !active) return false;
+    let story;
+    try {
+        story = await createBlankStory(title);
+    } catch (error) {
+        console.error('[Story Mode] a blank story could not be created', error);
+        api.toast('error', 'A new story could not be started. Try again.');
+        return false;
+    }
+    if (!await openStoryById(story.id)) return false;
+    document.getElementById('send_textarea')?.focus();
+    return true;
+}
+
+/** Opens a story that belongs to no character, from the start page or from the account's search. */
+export async function openStoryById(id) {
+    if (!active || changingMode) return false;
+    if (api.isBusy()) {
+        api.toast('info', 'Let the current reply finish before opening another story.');
+        return false;
+    }
+    if (ctx().standaloneStory?.id !== id) {
+        holdStart += 1;
+        try {
+            await openBlankStory(id);
+        } catch (error) {
+            console.error('[Story Mode] the story could not be opened', error);
+        } finally {
+            holdStart -= 1;
+        }
+        if (!active) return false;
+        if (ctx().standaloneStory?.id !== id) {
+            api.toast('error', 'That story could not be opened. Try again.');
+            if (starting) showStart();
+            return false;
+        }
+    }
+    return setEnabled(true, { renderDrawer: true, presentationOnly: true });
+}
+
+async function exportBlankStory(story) {
+    if (!await openStoryById(story.id)) return false;
+    const { openExportDialog } = await import('./export.js');
+    await openExportDialog();
+    return true;
+}
+
+/** A blank story only exists in this mode, so leaving the mode saves it and closes it. */
+async function closeBlankStory() {
+    try {
+        await ctx().closeCurrentChat();
+    } catch (error) {
+        console.error('[Story Mode] the story could not be closed', error);
+    }
+    return !ctx().standaloneStory;
+}
+
+/** Puts the open blank story away and shows the start page with the list of stories. */
+export async function showStories() {
+    if (!active || api.isBusy()) return false;
+    if (ctx().standaloneStory && !await closeBlankStory()) return false;
+    return showStart();
 }
 
 /**
@@ -405,13 +490,14 @@ function mountAll() {
     }
     mounted = true;
     ui.mountBar();
+    mountUnsaved({ add: ui.onAdd, submit: ui.onSubmit });
     ui.bindClickToEdit();
     ui.bindEscapeSave();
     selection.mount();
     presets.mount({ onEditPromptBlocks: () => studio.runAction('onPromptBlocks') });
     codex.mount();
     mountWorkshop();
-    wiring.installStudioWiring({ getWorkshop });
+    wiring.installStudioWiring({ getWorkshop, showStories });
     // Both adopt the button, the wand entry and the drawer that index.js keeps on the page.
     ui.ensureMenuItem({ onOpen: () => openStoryMode(() => open()) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
@@ -433,6 +519,9 @@ export function start() {
     registerModeLifecycle();
     try {
         api.setHooks({
+            consentChanged: () => {
+                if (active) ui.renderDrawer();
+            },
             afterGeneration: (action) => {
                 if (!active || action.source?.signal.aborted) return;
                 if (action.success) ui.clearDirectionInput(action.direction);
@@ -528,6 +617,7 @@ export function start() {
         codex.unmount();
         wiring.stopStudioWiring();
         unmountWorkshop();
+        unmountUnsaved();
         ui.unmountAll();
         throw error;
     }
@@ -561,5 +651,6 @@ export async function stop() {
     codex.unmount();
     wiring.stopStudioWiring();
     unmountWorkshop();
+    unmountUnsaved();
     ui.unmountAll();
 }

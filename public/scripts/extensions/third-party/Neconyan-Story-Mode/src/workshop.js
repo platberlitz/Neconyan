@@ -1200,6 +1200,13 @@ function buildSkeleton() {
 
 function render(container) {
     if (!container) return;
+    if (state.deps.isBlankStory?.()) {
+        // Workshop sessions are kept with a character's chat, so there is nowhere to keep one here.
+        state.container = null;
+        state.ui = null;
+        container.replaceChildren(h('p', 'sbstory-workshop-needs-character', 'Workshop needs a story with a character for now.'));
+        return;
+    }
     if (state.container === container && state.ui?.root?.parentNode === container) {
         if (!scopeCurrent(state.scope)) void refreshBucket();
         return;
@@ -1820,7 +1827,7 @@ async function readSelection() {
  */
 export async function sendSelectionToWorkshop(payload) {
     const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
-    if (!text) return false;
+    if (!text || state.deps.isBlankStory?.()) return false;
     state.sentSelection = { text, mesId: Number.isInteger(payload.mesId) ? payload.mesId : null };
     try {
         state.deps.openWorkshopTab?.();
@@ -2332,6 +2339,7 @@ function characterChat() {
         getSummariesBefore: pick('getSummariesBefore'),
         getCharacters: pick('getStoryCharacters'),
         getRoleBinding: pick('getRoleBinding'),
+        requireConnection: pick('requireConnection'),
         getRoleTemperature: pick('getRoleTemperature'),
         isBusy: pick('isBusy'),
         ...extra,
@@ -2357,7 +2365,7 @@ async function mountCharacterChat(scope = currentScope()) {
 /** Switches to Character Chat locked at a passage (or the latest one with `null`). */
 export async function openCharacterChat(mesId = null) {
     const scope = currentScope();
-    if (!scope) return null;
+    if (!scope || state.deps.isBlankStory?.()) return null;
     try {
         state.deps.openWorkshopTab?.();
     } catch (error) {

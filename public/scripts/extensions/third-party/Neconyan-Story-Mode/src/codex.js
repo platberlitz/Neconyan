@@ -596,6 +596,8 @@ function optimizePanel(entry) {
 
 async function requestOptimize(prompt, signal) {
     if (typeof hooks.requestOptimize === 'function') return hooks.requestOptimize({ ...prompt, signal });
+    await api.requireConnection?.('workshop');
+    signal?.throwIfAborted();
     const context = api.ctx();
     return sendRoleRequest({
         context,
@@ -1029,7 +1031,9 @@ function renderCodex(container) {
         list,
         h('h4', 'sbstory-codex-heading', 'Add an entry'),
         createControls(),
-        character ? h('h4', 'sbstory-codex-heading', 'Character notes') : h('p', 'sbstory-codex-note', 'Open a character to edit its Meownuscript notes.'),
+        character ? h('h4', 'sbstory-codex-heading', 'Character notes') : h('p', 'sbstory-codex-note', api.isBlankStory()
+            ? 'This story has no character, so there are no character notes.'
+            : 'Open a character to edit its Meownuscript notes.'),
         character ? cardInstruction : h('span', '', ''),
     );
     container.firstElementChild.append(search, highlightLabel);
@@ -1178,6 +1182,10 @@ async function saveNote(value, status) {
 
 async function drawMemory(target) {
     target.replaceChildren();
+    if (api.isBlankStory()) {
+        target.append(h('p', 'sbstory-codex-note', 'Mewmory needs a story with a character, so it has nothing to attach to here.'));
+        return;
+    }
     if (mewmory.config?.enabled === false) {
         target.append(h('p', 'sbstory-codex-note', 'Mewmory is off. Turn it on in the Mewmory panel to collect names and facts from this chat.'));
         return;

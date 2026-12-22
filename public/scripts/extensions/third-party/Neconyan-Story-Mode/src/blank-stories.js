@@ -1,0 +1,58 @@
+/**
+ * What the start page can do with stories that belong to no character, apart
+ * from opening them: ask for a title, rename, duplicate and delete.
+ */
+import * as api from './api.js';
+import { confirmPopup } from './archive.js';
+import { deleteBlankStory, duplicateBlankStory, renameBlankStory } from './standalone.js';
+import { forgetStory } from './unsaved.js';
+
+const TITLE_LENGTH = 200;
+
+function report(message, error) {
+    console.error('[Story Mode]', error);
+    api.toast('error', message);
+}
+
+/** Asks for a title. Null means the person backed out; an empty title is a valid answer. */
+export async function askTitle(question, { current = '', okButton } = {}) {
+    const context = api.ctx();
+    if (typeof context?.callGenericPopup !== 'function') return globalThis.prompt?.(question, current) ?? null;
+    const value = await context.callGenericPopup(question, context.POPUP_TYPE?.INPUT ?? 3, current, { okButton });
+    return typeof value === 'string' ? value.trim().slice(0, TITLE_LENGTH) : null;
+}
+
+/** Each of these resolves true when the list has to be drawn again. */
+export async function renameStory(story) {
+    const title = await askTitle('Name this story', { current: story.title, okButton: 'Rename' });
+    if (!title || title === story.title) return false;
+    try {
+        await renameBlankStory(story.id, title);
+        return true;
+    } catch (error) {
+        report('The story could not be renamed. Try again.', error);
+        return false;
+    }
+}
+
+export async function duplicateStory(story) {
+    try {
+        await duplicateBlankStory(story.id);
+        return true;
+    } catch (error) {
+        report('The story could not be duplicated. Try again.', error);
+        return false;
+    }
+}
+
+export async function deleteStory(story) {
+    if (!await confirmPopup(`Delete '${story.title}'? One recovery copy goes to your chat backups.`)) return false;
+    try {
+        await deleteBlankStory(story.id);
+    } catch (error) {
+        report('The story could not be deleted. Try again.', error);
+        return false;
+    }
+    await forgetStory(story.id);
+    return true;
+}

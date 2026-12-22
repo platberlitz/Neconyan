@@ -124,7 +124,10 @@ test.describe('frontend performance smoke', () => {
         // Story Mode's entry (mode button, settings drawer shell, /story) is at startup; the writing tools are not.
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/index.js'))).toBe(true);
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/src/shell.js'))).toBe(true);
-        for (const lazy of ['/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/workshop.css']) {
+        for (const lazy of [
+            '/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/src/start-panel.js',
+            '/Neconyan-Story-Mode/src/standalone.js', '/Neconyan-Story-Mode/src/unsaved.js', '/Neconyan-Story-Mode/src/drafts.js', '/Neconyan-Story-Mode/workshop.css',
+        ]) {
             expect(startupResourceNames.some(name => name.includes(lazy)), `${lazy} loads only when Story Mode is used`).toBe(false);
         }
 

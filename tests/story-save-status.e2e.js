@@ -1,0 +1,129 @@
+/* global window */
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { add, backToStories, FIRST, notice, openPage, openStart, passages, savedPassages, SECOND, startBlank, storyFolders, withoutModel } from './story-standalone-helpers.js';
+
+test.setTimeout(240000);
+
+const SAVE = '**/api/story-studio/manuscripts/save';
+const box = (page) => page.locator('#send_textarea');
+const status = (page) => page.locator('#sbstory-save');
+
+async function failOnce(page, handler) {
+    await page.route(SAVE, handler, { times: 1 });
+}
+
+for (const phone of [false, true]) {
+    test(`Saved is only said once the server has the whole story ${phone ? 'on a phone' : 'on desktop'}`, async ({ app }) => {
+        const account = await app.account({ phone, seedConversation: false, configureSettings: withoutModel });
+        const page = await openPage(account);
+        await openStart(page);
+        await startBlank(page, 'The Lamplighter');
+        await add(page, FIRST);
+        const [folder] = storyFolders(app);
+
+        const failures = {
+            'the request never arrives': route => route.abort('failed'),
+            'the server fails': route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"Disk trouble."}' }),
+            'the answer is for a shorter file': async (route) => {
+                const response = await route.fetch();
+                const answer = await response.json();
+                answer.story.bytes -= 1;
+                await route.fulfill({ response, json: answer });
+            },
+        };
+        const expected = [FIRST];
+        for (const [name, handler] of Object.entries(failures)) {
+            const text = `Then ${name}, and she waited.`;
+            await failOnce(page, handler);
+            await box(page).fill(text);
+            await page.locator('#sbstory-add').click();
+            await expect(status(page), name).toHaveText('Not saved');
+            await expect(notice(page, 'save'), name).toContainText('Your text is still here');
+            await expect(box(page), name).toHaveValue(text);
+            expect(await passages(page), name).toEqual(expected);
+
+            await notice(page, 'save').getByRole('button', { name: 'Try again' }).click();
+            expected.push(text);
+            await expect(status(page), name).toHaveText('Saved');
+            await expect(notice(page, 'save'), name).toHaveCount(0);
+            await expect(box(page), name).toHaveValue('');
+            expect(await passages(page), name).toEqual(expected);
+            expect(savedPassages(folder), name).toEqual(expected);
+        }
+
+        await failOnce(page, route => route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ ok: false, code: 'STORY_TOO_LARGE', error: 'Too large.' }) }));
+        await box(page).fill(SECOND);
+        await page.locator('#sbstory-add').click();
+        await expect(notice(page, 'save')).toContainText('This story is at its size limit. Export it, then carry on in a new story.');
+        await expect(box(page)).toHaveValue(SECOND);
+        const download = page.waitForEvent('download');
+        await notice(page, 'save').getByRole('button', { name: 'Download a copy' }).click();
+        const copy = fs.readFileSync(await (await download).path(), 'utf8');
+        for (const text of [...expected, SECOND]) expect(copy).toContain(text);
+        expect(savedPassages(folder)).toEqual(expected);
+    });
+}
+
+test('a stale second tab cannot overwrite the story, and its text survives the reload', async ({ app }) => {
+    const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
+    const first = await openPage(account);
+    await openStart(first);
+    await startBlank(first, 'The Lamplighter');
+    await add(first, FIRST);
+    const id = await first.evaluate(() => window.SillyTavern.getContext().chatId);
+    const [folder] = storyFolders(app);
+
+    const second = await openPage(account);
+    await openStart(second);
+    await second.locator(`[data-sbstory-blank="${id}"]`).click();
+    await expect.poll(() => passages(second)).toEqual([FIRST]);
+    await add(first, 'Written in the first tab.');
+
+    await box(second).fill('Written in the second tab.');
+    await second.locator('#sbstory-add').click();
+    await expect(status(second)).toHaveText('Not saved');
+    await expect(notice(second, 'save')).toContainText('This story changed on another device. Reload it before you carry on - your unsaved text is still in the box.');
+    expect(savedPassages(folder)).toEqual([FIRST, 'Written in the first tab.']);
+
+    await notice(second, 'save').getByRole('button', { name: 'Reload' }).click();
+    await expect.poll(() => passages(second)).toEqual([FIRST, 'Written in the first tab.']);
+    await expect(box(second)).toHaveValue('Written in the second tab.');
+    await second.locator('#sbstory-add').click();
+    await expect(status(second)).toHaveText('Saved');
+    expect(savedPassages(folder)).toEqual([FIRST, 'Written in the first tab.', 'Written in the second tab.']);
+});
+
+test('a damaged story opens read-only from its previous copy and can carry on as a copy', async ({ app }) => {
+    const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
+    const page = await openPage(account);
+    await openStart(page);
+    await startBlank(page, 'The Lamplighter');
+    await add(page, FIRST);
+    await add(page, SECOND);
+    await backToStories(page);
+    const [folder] = storyFolders(app);
+    const file = path.join(folder, 'manuscript.jsonl');
+    const broken = fs.readFileSync(file, 'utf8').slice(0, 90);
+    fs.writeFileSync(file, broken);
+
+    await page.locator('[data-sbstory-blank]').click();
+    await expect.poll(() => passages(page)).toEqual([FIRST]);
+    await expect(status(page)).toHaveText('Read-only');
+    await expect(notice(page, 'save')).toContainText('You\'re reading the copy from before its last save');
+    await box(page).fill('Not into the damaged one.');
+    await page.locator('#sbstory-add').click();
+    await expect(box(page)).toHaveValue('Not into the damaged one.');
+    expect(await passages(page)).toEqual([FIRST]);
+    expect(fs.readFileSync(file, 'utf8')).toBe(broken);
+
+    await notice(page, 'save').getByRole('button', { name: 'Make a copy to carry on' }).click();
+    await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().standaloneStory?.title)).toBe('The Lamplighter copy');
+    await expect(status(page)).toHaveText('Saved');
+    await add(page, 'Into the copy.');
+    const copy = storyFolders(app).find(item => item !== folder);
+    expect(savedPassages(copy)).toEqual([FIRST, 'Into the copy.']);
+    expect(fs.readFileSync(file, 'utf8')).toBe(broken);
+});

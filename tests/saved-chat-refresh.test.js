@@ -23,7 +23,7 @@ function fixture() {
     const read = jest.fn(async () => ({ records: [{ chat_metadata: { stylePins: ['kept'] } }, ...chat, { mes: 'Saved reply.', extra: {} }], evidence: {} }));
     const runtime = vm.createContext({
         console, chat, chat_metadata: { stylePins: ['kept'] }, chatGeneration: 1, chatScrollVersion: 0, savedChatRedraw: null,
-        this_chid: 0, selected_group: null, characters: [{ avatar: 'nova.png' }], is_delete_mode: false,
+        this_chid: 0, getStandaloneChat: () => null, selected_group: null, characters: [{ avatar: 'nova.png' }], is_delete_mode: false,
         isChatSaving: false, this_edit_mes_id: undefined, hasPendingChatSave: () => false, hasPendingMetadataSave: () => false,
         getCurrentChatId: () => 'chat', captureChatRenderValidity: () => () => runtime.chatGeneration === 1,
         loadRoleplayChat: read, rememberRoleplayRead: () => true, rememberChatPatchBase, fingerprintMessages,
@@ -779,7 +779,7 @@ function catchUpFixture(state = {}) {
     const row = (id, hidden = false) => ({ mewmory_id: id, mes: id, is_system: hidden, extra: hidden ? { mewmoryKeepHidden: true } : {} });
     let waits = 0;
     const runtime = vm.createContext({
-        AbortController, chat: [row('a', true), row('b'), row('c', true)], chat_metadata: {}, savedChatRedraw: null, selected_group: null, this_chid: 0, characters: [{ avatar: 'nova.png' }],
+        AbortController, chat: [row('a', true), row('b'), row('c', true)], chat_metadata: {}, savedChatRedraw: null, getStandaloneChat: () => null, selected_group: null, this_chid: 0, characters: [{ avatar: 'nova.png' }],
         SWIPE_STATE: { NONE: 'none', SWIPING: 'swiping' }, swipeState: 'none', document: { body: { dataset: {} } }, activeGenerationRun: null, activeRoleplayJob: null,
         generating: false, isGenerating: () => runtime.generating, isChatSaving: false, hasPendingChatSave: () => false, hasPendingMetadataSave: () => false, is_delete_mode: false, this_edit_mes_id: undefined,
         chatElement: { 0: { querySelector: () => null }, children: () => ({ get: () => [] }) }, getCurrentChatId: () => 'chat',
@@ -880,7 +880,7 @@ test.each([
     const open = () => ({ selected_group: save.groupId ?? null, this_chid: 0, characters: [{ avatar: 'nova.png', chat: 'Scene' }, { avatar: 'kit.png', chat: 'Scene' }], groups: [{ id: 'g1', chat_id: 'Scene' }, { id: 'g2', chat_id: 'Scene' }] });
     const runtime = vm.createContext({
         ...open(), chat_metadata: {}, chatGeneration: 1, name2: 'Nova', neutralCharacterName: 'Assistant', structuredClone, console,
-        getCurrentUserHandle: no, getCurrentChatId: () => 'Scene', getChatGeneration: () => 1, getQueuedChatSaveAbortReason: () => null,
+        getCurrentUserHandle: no, getStandaloneChat: no, getCurrentChatId: () => 'Scene', getChatGeneration: () => 1, getQueuedChatSaveAbortReason: () => null,
         normalizeCharacterChatName: value => value, getQueuedChatIntegrityKey: no, chatSaveNoticeKey: no, groupChatSaveNoticeKey: no,
         applyQueuedChatIntegrity: no, applyQueuedGroupChatIntegrity: no, rememberQueuedChatIntegrity: no, rememberQueuedGroupChatIntegrity: no, clearSaveFailureNotice: no,
         saveRoleplayChatRequest: async (...args) => { requests.push(args); return { ok: true, data: {} }; }, carryServerWrites: jest.fn(() => true),

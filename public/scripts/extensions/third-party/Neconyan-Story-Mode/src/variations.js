@@ -601,10 +601,11 @@ function menuItem(label, onPick) {
 
 /** The entries of a passage's `...` menu, for the registered actions only. */
 export function passageMenuLabels() {
+    const blank = api.isBlankStory();
     return [
-        actions.onBranch && 'Branch timeline from here',
+        !blank && actions.onBranch && 'Branch timeline from here',
         callbacks.onIllustrate && 'Illustrate passage',
-        callbacks.onSetCutoff && 'Set Character Chat cutoff here',
+        !blank && callbacks.onSetCutoff && 'Set Character Chat cutoff here',
         actions.onArchive && 'Archive passage',
     ].filter(Boolean);
 }

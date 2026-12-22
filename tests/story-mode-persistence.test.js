@@ -326,7 +326,7 @@ describe('strict host chat saves', () => {
     test.each(['http', 'integrity', 'missing'])('executes the queued character save through a real %s refusal', async failure => {
         const context = saveContext();
         Object.assign(context, {
-            structuredClone,
+            structuredClone, getStandaloneChat: () => null,
             normalizeCharacterChatName: value => String(value ?? '').trim().replace(/\.jsonl$/i, ''),
             chatSaveQueue: Promise.resolve(),
             chat: [{ mes: 'original', extra: {} }],

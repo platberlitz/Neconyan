@@ -73,7 +73,7 @@ import { roleplaySaveNotice } from './scripts/roleplay-reply-notice.js';
 import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplayLifecycle, sendRoleplaySave } from './scripts/roleplay-save-chain.js';
 import { chatSaveNoticeKey, clearSaveFailureNotice, groupChatSaveNoticeKey, lastSaveFailure, showUndoneChangeNotice } from './scripts/save-failure-notices.js';
 import { deletionSaveFailureMessage, markReportedSaveFailure, reportChatSaveFailure, saveFailureKind, settingsSaveFailureMessage } from './scripts/save-failure-wording.js';
-import { fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
+import { SavedMessage, fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
 import { applySettings, mergeServerWrites, setVisibility } from './scripts/chat-server-writes.js';
 import { getCharacterDefinitionFormValues, getSuspiciousEmptyCharacterDefinitionSave } from './scripts/character-save-guard.js';
 // Neconyan: keep model-produced chat filenames behind a strict, independently tested parser.
@@ -15175,7 +15175,9 @@ async function saveStandaloneChat(standalone, { chatName, metadata, mesId, chatD
         if (chatName != null && chatName !== standalone.id) throw new Error('This story cannot be saved under another name.');
         const messages = Array.isArray(chatData) ? chatData : cloneChatSavePayload(
             mesId !== undefined && mesId >= 0 && mesId < chat.length ? chat.slice(0, Number(mesId) + 1) : chat);
-        await standalone.save({ chat: messages, metadata, allowShrink: Boolean(allowShrink) });
+        // A queued save holds its messages as serialised snapshots; a source reads and counts plain ones.
+        const plain = messages.map(message => message instanceof SavedMessage ? message.toJSON() : message);
+        await standalone.save({ chat: plain, metadata, allowShrink: Boolean(allowShrink) });
         clearSaveFailureNotice(saveNoticeKey);
         return true;
     } catch (error) {
