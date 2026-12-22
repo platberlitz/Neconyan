@@ -148,8 +148,9 @@ async function verifyWave1SetupAndStudio(page, { phone, info, takeShots = false 
     await waitForChoices(page);
 
     await expect(page.locator(`${ROOT} .bk-gm-chip`)).toContainText('Mecha-Kris');
+    // Classic Mecha-Kris has her own Home face for each of the twelve table expressions.
     await expect.poll(
-        () => page.locator(`${ROOT} .bk-crest-disc .bk-gm-face`).evaluateAll(imgs => imgs.length === 4 && imgs.every(img => img.complete && img.naturalWidth > 0)),
+        () => page.locator(`${ROOT} .bk-crest-disc .bk-gm-face`).evaluateAll(imgs => imgs.length === 12 && imgs.every(img => img.complete && img.naturalWidth > 0)),
         { timeout: 15000 },
     ).toBe(true);
     expect(await layoutProblems(page)).toEqual([]);

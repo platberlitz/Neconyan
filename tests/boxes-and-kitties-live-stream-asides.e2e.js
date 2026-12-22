@@ -72,9 +72,10 @@ for (const device of ['phone', 'desktop']) {
                     rest: `\n@narrate: Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
                 };
             }
+            // The opening brings in the scenario's main character, or it earns a rewrite request.
             if (/Open the story\./i.test(prompt)) {
                 return {
-                    first: '@narrate: Rain taps against the lanterns outside Saint Ailsa.',
+                    first: '@narrate: Rain taps against the lanterns outside Saint Ailsa as Sir Hesketh Marr lowers his lantern.',
                     rest: '\n@aside: Ready at the gate whenever you are (´・ω・`)',
                 };
             }
@@ -93,7 +94,7 @@ for (const device of ['phone', 'desktop']) {
                     '@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・`)',
                 ].join('\n');
             } else if (/Open the story\./i.test(prompt)) {
-                content = '@narrate: Rain taps against the lanterns outside Saint Ailsa.\n@aside: Ready at the gate whenever you are (´・ω・`)';
+                content = '@narrate: Rain taps against the lanterns outside Saint Ailsa as Sir Hesketh Marr lowers his lantern.\n@aside: Ready at the gate whenever you are (´・ω・`)';
             } else if (/epilogue|final/i.test(prompt)) {
                 content = '@narrate: The lamps dim across the courtyard as the chronicle closes.';
             } else if (/scene plan|beat/i.test(prompt) && /bullet/i.test(prompt)) {
