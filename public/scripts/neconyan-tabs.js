@@ -19651,6 +19651,9 @@ function expandHiddenAccordions(target) {
         if (current.classList.contains('inline-drawer-content') && getComputedStyle(current).display === 'none') {
             hiddenContents.push(current);
         }
+        if (current.hidden && current.getAttribute('role') === 'tabpanel') {
+            document.querySelector(`[role="tab"][aria-controls="${CSS.escape(current.id)}"]`)?.click();
+        }
 
         current = current.parentElement;
     }
@@ -19781,7 +19784,7 @@ function revealSettingsCategoryFor(target) {
 }
 
 async function openExtensionSettings(id) {
-    const selector = { regex: '#open_regex_editor', expressions: '#expression_api' }[id];
+    const selector = { regex: '#open_regex_editor', expressions: '#expression_tab_sprites' }[id];
     if (!selector) return false;
     closeMobileNav();
     const extension = findExtension(id);
