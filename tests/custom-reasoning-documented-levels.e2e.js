@@ -46,6 +46,9 @@ const savedProfile = {
     'custom-reasoning-documented-levels': 'true', exclude: [],
 };
 
+// A pooled keep-alive socket can be closed by the server just as Playwright reuses it (ECONNRESET).
+const fetchUnpooled = route => route.fetch({ headers: { ...route.request().headers(), connection: 'close' } });
+
 const generatePath = '/api/backends/chat-completions/generate';
 
 async function prepare(page, baseURL, { model = 'smol-kimi/kimi-k3', effort = 'auto', format = 'openai', name = 'reasoning_effort', levels = false, seedProfile = null, live = false } = {}) {
@@ -57,7 +60,7 @@ async function prepare(page, baseURL, { model = 'smol-kimi/kimi-k3', effort = 'a
         if (live) return route.continue();
         if (seedProfile && url.pathname === '/api/settings/get') {
             if (isScopedSettingsRead(route.request())) return route.continue();
-            const response = await route.fetch();
+            const response = await fetchUnpooled(route);
             const envelope = await response.json();
             if (typeof envelope.settings !== 'string') return route.fulfill({ response, json: envelope });
             const saved = JSON.parse(envelope.settings);
@@ -65,7 +68,7 @@ async function prepare(page, baseURL, { model = 'smol-kimi/kimi-k3', effort = 'a
             return route.fulfill({ response, json: { ...envelope, settings: JSON.stringify(saved) } });
         }
         if (url.pathname === '/api/mewmory/config/get') {
-            const response = await route.fetch();
+            const response = await fetchUnpooled(route);
             const data = await response.json();
             Object.assign(data.config, { enableNewChats: false, autoUpdate: false, autoHide: false });
             return route.fulfill({ response, json: data });

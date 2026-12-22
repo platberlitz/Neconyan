@@ -22,15 +22,16 @@ describe('Presets Parameters nesting', () => {
         const output = getGroupConfig('sb-openai-output');
         const templates = getGroupConfig('sb-openai-prompt-templates');
 
-        expect(templates).toContain('title: \'Prompt Templates\'');
+        expect(templates).toContain('title: \'Built-in wording\'');
         expect(templates).toContain('#main_prompt_quick_edit_textarea');
         expect(templates).toContain('#impersonation_prompt_textarea');
         expect(output).not.toContain('#main_prompt_quick_edit_textarea');
         expect(output).not.toContain('#impersonation_prompt_textarea');
         expect(output).toContain('#character_names_none');
         expect(output).toContain('#continue_postfix_none');
-        expect(openAiSource.indexOf('id: \'sb-openai-output\'')).toBeLessThan(openAiSource.indexOf('id: \'sb-openai-prompt-templates\''));
-        expect(openAiSource.indexOf('id: \'sb-openai-prompt-templates\'')).toBeLessThan(openAiSource.indexOf('id: \'sb-openai-advanced\''));
+        const order = ['budget', 'output', 'advanced', 'rarely-changed', 'prompt-templates', 'preset-linking'].map(name => openAiSource.indexOf(`id: 'sb-openai-${name}'`));
+        expect(order.every(position => position > -1)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
     });
 
     test('drawers inside a Parameters group become always-open titled sections', () => {
@@ -61,11 +62,22 @@ describe('Presets Parameters nesting', () => {
         for (const id of ['bind_preset_to_connection', 'bind_preset_to_sampling', 'model_sampling_profiles_enabled']) {
             expect(openAiSettings).toContain(`id="${id}"`);
         }
-        expect(tabManagerSource).toContain('\'#left-nav-panel #sb-openai-advanced\',\n                        \'#left-nav-panel #sb-openai-preset-linking\',');
+        expect(tabManagerSource).toContain('\'#left-nav-panel #sb-openai-prompt-templates\',\n                        \'#left-nav-panel #sb-openai-preset-linking\',');
+    });
+
+    test('samplers wait in a hidden holder for the Sampling page instead of a Parameters drawer', () => {
+        const samplers = getGroupConfig('sb-openai-sampling-source');
+
+        expect(samplers).toContain('holder: true');
+        expect(samplers).toContain('#temp_openai');
+        expect(openAiSource).toContain('$(\'<div>\', { id: group.id, hidden: true })');
+        for (const source of [openAiSource, read('public', 'scripts', 'neconyan-tabs.js')]) {
+            expect(source).not.toMatch(/sb-openai-sampling(?!-source)/);
+        }
     });
 
     test('the Parameters tab carries the new group and sections are divided', () => {
-        expect(tabManagerSource).toContain('\'#left-nav-panel #sb-openai-output\',\n                        \'#left-nav-panel #sb-openai-prompt-templates\',');
+        expect(tabManagerSource).toContain('\'#left-nav-panel #sb-openai-output\',\n                        \'#left-nav-panel #sb-openai-advanced\',\n                        \'#left-nav-panel #sb-openai-rarely-changed\',\n                        \'#left-nav-panel #sb-openai-prompt-templates\',');
         expect(neconyanCss).toContain('.sb-openai-settings-section:not(:first-child) > .sb-openai-settings-section-header');
     });
 

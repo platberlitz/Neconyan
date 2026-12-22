@@ -3211,10 +3211,9 @@ body.neconyan #left-nav-panel #neconyan-model-connections-native {
     align-items: start;
     gap: 24px;
     min-width: 0;
+    max-width: 1320px;
 }
-body.neconyan #left-nav-panel #neconyan-model-connections-native.has-saved-connections {
-    grid-template-columns: minmax(190px, 230px) minmax(0, 1fr);
-}
+body.neconyan #left-nav-panel .neconyan-reply-format-help { display: none; }
 body.neconyan #left-nav-panel #title_api[hidden],
 body.neconyan #left-nav-panel .neconyan-model-saved[hidden],
 body.neconyan #left-nav-panel .neconyan-relocated-label { display: none; }
@@ -3241,8 +3240,66 @@ body.neconyan #left-nav-panel .sb-preset-actions > .menu_button {
     border-radius: 6px; font-size: 13px; font-weight: 500; line-height: 1.15; white-space: nowrap;
 }
 body.neconyan #left-nav-panel .sb-preset-actions > .menu_button > i { font-size: 12px; }
+body.neconyan #left-nav-panel .sb-preset-bar { container: presetbar / inline-size; }
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-actions { flex-wrap: nowrap; }
+body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-bar-row > .sb-preset-actions > .menu_button { flex: 1 1 0; }
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions[hidden] { display: none; }
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions:not([hidden]) {
+    display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    padding: 8px; border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-surface);
+}
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions > .menu_button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@container presetbar (min-width: 700px) {
+    body.neconyan #left-nav-panel .sb-preset-bar-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-bar-row > .sb-preset-actions > .menu_button { flex: 0 0 auto; min-height: 44px; padding: 0 14px; }
+    body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-end; padding: 0; border: 0; background: none; }
+}
+body.neconyan #left-nav-panel .openai-tab-group-label { margin: 16px 0 8px; font-size: 12px; font-weight: 600; color: var(--neco-muted); }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button {
+    display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+    gap: 0 8px; min-height: 52px; padding: 6px 10px;
+}
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button > i { grid-row: 1 / span 2; }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button > span { justify-self: start; line-height: 1.2; }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-caption { grid-column: 2; justify-self: start; font-size: 11px; font-weight: 500; line-height: 1.2; color: var(--neco-muted); opacity: 1; }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button[aria-selected='false'] > .openai-tab-caption { color: inherit; }
+body.neconyan #left-nav-panel .sb-openai-settings-group-label { margin: 18px 0 8px; }
+body.neconyan #left-nav-panel .sb-openai-settings-group-label > b { font-size: 12px; font-weight: 600; color: var(--neco-muted); }
+/* 'New preset' dialog. Everything hangs off the content root, .nn-new-preset. */
+body.neconyan dialog.popup .nn-new-preset { container: newpreset / inline-size; display: grid; gap: 12px; color: var(--neco-ink); font-size: 15px; line-height: 1.5; text-align: left; }
+body.neconyan dialog.popup .nn-new-preset :is(h3, p) { margin: 0; text-align: left; }
+body.neconyan dialog.popup .nn-new-preset > h3 { padding: 0; border: 0; background: none; color: var(--neco-ink); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-lead { color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-field { display: grid; gap: 4px; }
+body.neconyan dialog.popup .nn-new-preset :is(.nn-new-preset-field > label, .nn-new-preset-question-label) { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-new-preset #nn-new-preset-name { width: 100%; min-height: 44px; margin: 0; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--neco-border); border-radius: 6px; background: var(--neco-surface); color: var(--neco-ink); text-align: left; }
+body.neconyan dialog.popup .nn-new-preset #nn-new-preset-name[aria-invalid='true'] { border-color: var(--neco-ginger); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-error { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--neco-ink); }
+body.neconyan dialog.popup .nn-new-preset :is(.nn-new-preset-guide, .nn-new-preset-error, .nn-new-preset-summary)[hidden] { display: none; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-miso { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-portrait { width: 40px; height: 40px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-miso > p { font-size: 13px; line-height: 1.5; color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-new-preset :is(.nn-new-preset-help, .nn-new-preset-choice) { width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 0 12px; box-sizing: border-box; border-radius: 6px; font-size: 13px; line-height: 1.2; white-space: nowrap; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-guide { display: grid; gap: 12px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-question { display: grid; gap: 4px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-choice { padding: 0 4px; white-space: normal; }
+body.neconyan dialog.popup .nn-new-preset #nn-preset-miso-guide .nn-new-preset-choice[aria-pressed='true'] { border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface)); box-shadow: inset 0 -2px 0 var(--neco-ginger); color: var(--neco-ink); font-weight: 700; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-summary { padding: 8px 12px; border-radius: 8px; background: var(--neco-raised); font-size: 13px; line-height: 1.5; color: var(--neco-ink); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-note { font-size: 12px; line-height: 1.5; color: var(--neco-muted); }
+html body.neconyan dialog.popup.popup:has(.nn-new-preset),
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-body { background: var(--neco-surface); }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls { flex-wrap: nowrap; margin-top: 16px; }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls > .menu_button { flex: 1 1 0; min-width: 0; font-size: 13px; }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls > .menu_button.menu_button_primary { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls > .menu_button.menu_button_primary.disabled { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
+@container newpreset (max-width: 400px) {
+    body.neconyan dialog.popup .nn-new-preset .nn-new-preset-miso { grid-template-columns: auto minmax(0, 1fr); }
+    body.neconyan dialog.popup .nn-new-preset .nn-new-preset-help { grid-column: 1 / -1; }
+}
 /* Parameters tab: each group is a card, and every row reads label, help, then control. */
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer { margin: 0 0 8px; border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-surface); }
+body.neconyan #openai-tab-content-parameters > .sb-openai-settings-group-label ~ .sb-openai-settings-drawer { background: transparent; }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer > .inline-drawer-header { min-height: 44px; padding: 10px 14px; border: 0; gap: 12px; }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer > .inline-drawer-header b { font-size: 15px; font-weight: 600; }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer > .inline-drawer-header > .flex-container { gap: 2px; }
@@ -3369,8 +3426,6 @@ body.neconyan #left-nav-panel #rm_api_block #openai_api > h4 {
 }
 body.neconyan .neconyan-saved-connections label { display: block; }
 @container connections (max-width: 760px) {
-    body.neconyan .neconyan-model-saved,
-    body.neconyan .neconyan-model-provider-stack { grid-column: 1 / -1; }
     body.neconyan .neconyan-model-saved > .wide100p { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr); align-items: start; gap: 0 10px; }
     body.neconyan .neconyan-model-saved .neconyan-connection-management { grid-column: 1 / -1; }
 }
@@ -3378,6 +3433,76 @@ body.neconyan .neconyan-saved-connections label { display: block; }
     body.neconyan #left-nav-panel .neconyan-provider-fields,
     body.neconyan .neconyan-model-saved > .wide100p { display: block; }
     body.neconyan .neconyan-provider-model { margin-top: 20px; }
+}
+/* Wide panels: saved connections on top, then the service on the left and its model on the right. */
+@container connections (min-width: 761px) {
+    body.neconyan #left-nav-panel .neconyan-model-saved {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0 24px;
+        padding: 10px 18px;
+    }
+    body.neconyan #left-nav-panel .neconyan-model-saved > .wide100p { display: contents; }
+    body.neconyan #left-nav-panel .neconyan-model-saved > .wide100p > .flex-container:first-child { flex: 0 0 auto; width: auto; }
+    body.neconyan #left-nav-panel .neconyan-model-saved h3 { margin: 0; }
+    body.neconyan #left-nav-panel .neconyan-model-saved .connection-profile-picker {
+        flex: 1 1 320px;
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+    body.neconyan #left-nav-panel .neconyan-model-saved .connection-profile-picker > .sb-select-picker-button { flex: 1 1 240px; width: auto; min-width: 200px; }
+    body.neconyan #left-nav-panel .neconyan-model-saved .connection-profile-actions { display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 auto; width: auto; gap: 8px; }
+    body.neconyan #left-nav-panel .neconyan-model-saved .connection-profile-actions > button { width: auto; min-width: 120px; margin: 0; }
+    body.neconyan #left-nav-panel .neconyan-model-saved #connection_profile_details_content { flex: 1 1 100%; }
+    body.neconyan #left-nav-panel .neconyan-model-saved :is(.neconyan-connection-management, .neconyan-model-rotation) {
+        flex: 1 1 calc(50% - 12px);
+        align-self: flex-start;
+        min-width: 0;
+    }
+    body.neconyan #left-nav-panel .neconyan-connection-secondary { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+
+    body.neconyan #left-nav-panel #rm_api_block #main-API-selector-block {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        column-gap: 24px;
+    }
+    body.neconyan #left-nav-panel #rm_api_block #main-API-selector-block > :not(.neconyan-reply-format-help) { grid-column: 1; }
+    body.neconyan #left-nav-panel #rm_api_block #main-API-selector-block > .neconyan-reply-format-help {
+        display: block;
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: end;
+        padding-bottom: 6px;
+        color: var(--neco-muted);
+        font-size: 13px;
+        line-height: 1.4;
+    }
+
+    body.neconyan #left-nav-panel #rm_api_block #openai_api:not([style*='display: none']) {
+        display: grid !important;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        grid-template-rows: repeat(10, auto) 1fr;
+        column-gap: 24px;
+        align-items: start;
+        max-width: none;
+        width: 100%;
+        margin: 0;
+    }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api > * { grid-column: 1; min-width: 0; }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api > :is([id$='_form'], #azure_openai_settings) { grid-column: 1 / -1; }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api > :is([id$='_form'], #azure_openai_settings):has(> .neconyan-provider-fields):not([style*='display: none']) { display: contents !important; }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api .neconyan-provider-fields { display: contents; }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api .neconyan-provider-connection { grid-column: 1; }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api .neconyan-provider-model { grid-column: 2; grid-row: 1 / -1; }
+    body.neconyan #left-nav-panel #rm_api_block #openai_api > #prompt_post_processing_form { grid-column: 1; }
+
+    body.neconyan #left-nav-panel #rm_api_block .neconyan-connect-actions > .online_status { grid-column: 2; align-self: center; margin: 0; }
+    body.neconyan #left-nav-panel #rm_api_block .neconyan-connect-actions { align-items: center; }
+
+    body.neconyan #left-nav-panel #rm_api_block #openai_api .neconyan-provider-model .nn-model-list-results { max-height: 20rem; }
 }
 
 /* Library navigation leaves the selected book and its in-progress editor intact. */

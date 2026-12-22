@@ -503,6 +503,7 @@ test('desktop accents, keyboard, narrow-host fallback, modes, long list, rename 
     expect(fullPreset.extensions.neconyan_pinned_prompts.identifiers).toEqual(['pin-a', 'pin-b']);
     await openPrompts(page);
     const downloading = page.waitForEvent('download');
+    await page.locator('#openai_api-presets .sb-preset-more-toggle').click();
     await page.locator('#export_oai_preset').click();
     await page.locator('dialog.popup .popup-button-ok').click();
     const exported = JSON.parse(await fs.readFile(await (await downloading).path(), 'utf8'));

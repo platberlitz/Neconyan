@@ -17,20 +17,24 @@ export class OpenAITabManager {
             activeTabStorageKey: 'ChatCompletionTabs.openai.activeTab',
             defaultTab: 'parameters',
             className: 'openai-tab',
+            groupLabel: 'Inside this preset',
             tabs: {
                 parameters: {
                     label: 'Parameters',
+                    caption: 'How replies are made',
                     icon: 'fa-solid fa-vial',
                     contentSelectors: [
                         '#left-nav-panel #sb-openai-budget',
                         '#left-nav-panel #sb-openai-output',
-                        '#left-nav-panel #sb-openai-prompt-templates',
                         '#left-nav-panel #sb-openai-advanced',
+                        '#left-nav-panel #sb-openai-rarely-changed',
+                        '#left-nav-panel #sb-openai-prompt-templates',
                         '#left-nav-panel #sb-openai-preset-linking',
                     ],
                 },
                 prompts: {
                     label: 'Prompts',
+                    caption: 'What the model is told',
                     icon: 'fa-solid fa-file-edit',
                     contentSelectors: [
                         '#left-nav-panel #sb-openai-prompt-manager',

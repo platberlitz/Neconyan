@@ -158,6 +158,52 @@ function ensureModelPresetWorkspace(config) {
         config.prepend(workspace);
     }
     if (presets.parentElement !== workspace) workspace.appendChild(presets);
+    organizePresetActions(presets);
+}
+
+const PRESET_MAIN_ACTIONS = '[id^="update_"], [id^="new_"], #create_oai_preset, [data-preset-manager-update], [data-preset-manager-new], input';
+
+function presetActionRank(action) {
+    if (action.matches('[id^="import_"], [data-preset-manager-import]')) return 0;
+    if (action.matches('[id^="export_"], [data-preset-manager-export]')) return 1;
+    if (action.matches('[data-preset-manager-rename]')) return 2;
+    if (action.matches('[id^="delete_"], [data-preset-manager-delete]')) return 4;
+    if (action.matches('[data-preset-manager-delete-all]')) return 5;
+    return 3;
+}
+
+/** Keeps the everyday preset buttons in view and moves the rest, handlers included, under More. */
+function organizePresetActions(presets) {
+    for (const row of presets.querySelectorAll('.sb-preset-bar-row')) {
+        const actions = row.querySelector(':scope > .sb-preset-actions');
+        if (!actions || row.querySelector('.sb-preset-more-toggle')) continue;
+        const secondary = [...actions.children].filter(action => !action.matches(PRESET_MAIN_ACTIONS));
+        if (!secondary.length) continue;
+
+        const more = element('div', 'sb-preset-actions sb-preset-more-actions');
+        more.id = `sb-preset-more-${row.closest('[id$="-presets"]')?.id ?? 'presets'}`;
+        more.hidden = true;
+        more.setAttribute('role', 'group');
+        more.setAttribute('aria-label', t`More preset actions`);
+        more.append(...secondary.sort((a, b) => presetActionRank(a) - presetActionRank(b)));
+
+        const toggle = button('', 'menu_button sb-preset-more-toggle');
+        const label = element('span', '', t`More`);
+        const icon = element('i', 'fa-solid fa-chevron-down');
+        icon.setAttribute('aria-hidden', 'true');
+        toggle.append(label, icon);
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.setAttribute('aria-controls', more.id);
+        toggle.addEventListener('click', () => {
+            const open = more.hidden;
+            more.hidden = !open;
+            toggle.setAttribute('aria-expanded', String(open));
+            icon.classList.toggle('fa-chevron-down', !open);
+            icon.classList.toggle('fa-chevron-up', open);
+        });
+        actions.append(toggle);
+        row.append(more);
+    }
 }
 
 async function clearCustomConnectionFields() {
@@ -422,6 +468,12 @@ function ensureModelConnectionWorkspace(apiRoot) {
             selector.prepend(label);
             selector.querySelector('#main_api')?.setAttribute('aria-label', 'Reply format');
         }
+        if (!selector.querySelector(':scope > .neconyan-reply-format-help')) {
+            const help = element('small', 'neconyan-reply-format-help', t`Most services use Chat Completion. Pick Text Completion for local backends such as KoboldCpp.`);
+            help.id = 'neconyan-reply-format-help';
+            selector.append(help);
+            selector.querySelector('#main_api')?.setAttribute('aria-describedby', help.id);
+        }
     }
     const provider = page.querySelector('#chat_completion_source');
     const providerLabel = provider?.previousElementSibling;
@@ -432,7 +484,7 @@ function ensureModelConnectionWorkspace(apiRoot) {
     }
     const customForm = page.querySelector('#custom_form');
     if (customForm) ensureCustomConnectionWorkflow(customForm);
-    for (const form of page.querySelectorAll('form')) organizeProviderFields(form);
+    for (const form of page.querySelectorAll('form, #openai_api > div[data-source][id$="_form"]:not(#prompt_post_processing_form), #openai_api > #azure_openai_settings')) organizeProviderFields(form);
     organizeConnectionActions(api);
     syncSimpleConnections(api);
     watchSimpleConnections();

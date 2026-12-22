@@ -526,15 +526,16 @@ const TOOL_PAGES = Object.freeze({
                 targets: ['#new_oai_preset', '#respective-presets-block [data-preset-manager-new]'],
                 optional: true,
                 title: 'Keeping the original',
-                body: '**Save preset as** saves the current setup under a name you choose. Use a new name to keep the original preset unchanged.\n**Rename current preset** changes the name of the selected preset; it isn\'t the same as making a second copy.',
+                body: '**Save preset as** saves the current setup under a name you choose. Use a new name to keep the original preset unchanged.\n**Rename current preset** changes the name of the selected preset; it isn\'t the same as making a second copy.\nWith Chat Completion, **New** starts a preset from scratch instead; **Help me choose** lets Miso set it up from three questions.',
                 hint: 'A personal version and an untouched original. Sensible. Almost suspiciously so.',
             },
             {
                 id: 'files',
-                targets: ['#import_oai_preset', '#respective-presets-block [data-preset-manager-import]'],
+                open: '#respective-presets-block .sb-preset-more-toggle',
+                targets: ['#import_oai_preset', '#respective-presets-block [data-preset-manager-import]', '#respective-presets-block .sb-preset-more-toggle'],
                 optional: true,
                 title: 'Importing and exporting',
-                body: '**Import preset** loads a preset file into your library. Use a file made for the reply format you\'re using.\n**Export preset** downloads the selected preset as a file, so you can back it up or share it. Read imported prompts before using them.',
+                body: '**More** holds the buttons you need less often. **Import preset** loads a preset file into your library. Use a file made for the reply format you\'re using.\n**Export preset** downloads the selected preset as a file, so you can back it up or share it. Read imported prompts before using them.',
                 hint: 'Keep a backup before experimenting. Backups are free, unlike my taste in models.',
             },
             {
@@ -543,7 +544,7 @@ const TOOL_PAGES = Object.freeze({
                 tab: '#openai-tab-btn-parameters',
                 optional: true,
                 title: 'Reply settings',
-                body: '**Parameters** groups the Chat Completion reply settings. **Token Budget** sets how much text the model can read and write; **Output** controls things such as streaming, showing the reply as it arrives.\nThe sliders that control word choice live on **Sampling**. Save the preset after making changes you want to keep.',
+                body: '**Parameters** groups the Chat Completion reply settings. **Reply length and memory** sets how much text the model can read and write; **How replies are sent** controls things such as streaming, showing the reply as it arrives.\nThe sliders that control word choice live on **Sampling**. Save the preset after making changes you want to keep.',
                 hint: 'Change one thing, try a reply, then decide. Even I can exercise restraint sometimes.',
             },
             {

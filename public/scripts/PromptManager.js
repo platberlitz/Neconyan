@@ -3540,6 +3540,7 @@ export {
     PromptManager,
     registerPromptManagerMigration,
     chatCompletionDefaultPrompts,
+    promptManagerDefaultPromptOrder,
     promptManagerDefaultPromptOrders,
     Prompt,
 };

@@ -171,6 +171,7 @@ import {
     prepareOpenAIMessages,
     sendOpenAIRequest,
     loadOpenAISettings,
+    rememberCleanChatPreset,
     oai_settings,
     openai_messages_count,
     chat_completion_sources,
@@ -16374,6 +16375,8 @@ export async function getSettings(initLoaderHandle = null, initialData = null) {
         // Neconyan keeps first boot moving so the Home page and tutorial can
         // introduce the workspace without blocking the runtime on a modal.
         firstRun = !!settings.firstRun;
+        // Replaying the introduction on a used account is not a first start.
+        await rememberCleanChatPreset({ isNewAccount: firstRun && !settings.currentVersion });
     }
     await validateDisabledSamplers();
     const completedFirstRun = firstRun;
