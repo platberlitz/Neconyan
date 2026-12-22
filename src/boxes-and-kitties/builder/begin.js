@@ -6,6 +6,7 @@
 // The setup holds its own copy of the words, so a later edit to the build
 // changes no campaign that has already started.
 
+import { readCard } from '../gms.js';
 import { missingOpeningCast } from '../narration-verify.js';
 import { clone } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
@@ -14,6 +15,7 @@ import { stockAllies, stockContext } from '../worldgen/stock.js';
 import { cleanLine } from '../modules/json-reply.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
+import { readStyles, resolveStyle, styleChoices } from '../store/chatroom-styles.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { BUILD_COUNTS } from './model.js';
@@ -118,12 +120,37 @@ export function copiedCast(root, ref) {
     return { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: selection.items.length, starters, guests: selection.items.length - starters };
 }
 
+/**
+ * The Chatroom a campaign from this build starts with (plan 10.9). An extra
+ * character whose card is not in this account is left out and named in `left`,
+ * so Play goes on; the room keeps a deleted style's id and runs on In-World.
+ */
+export async function playChatroom(root, directories, { enabled, style, extraCards = [], invited = [] }) {
+    const here = await Promise.all(extraCards.map(card => readCard(directories, card.key).then(() => true, () => false)));
+    return {
+        enabled,
+        style,
+        extraCards: extraCards.filter((_, at) => here[at]).map(card => card.key),
+        left: [
+            ...extraCards.filter((_, at) => !here[at]).map(card => card.name || card.key.replace(/\.png$/i, '')),
+            ...invited.filter(card => card.role === 'chatroom').map(card => card.name),
+        ],
+    };
+}
+
+/** The same choices for Setup's terms: the style by name, never its words. */
+export function chatroomTerms(root, room) {
+    const library = readStyles(root);
+    const { id, missing } = resolveStyle(library, room.style);
+    return { enabled: room.enabled, style: styleChoices(library).find(item => item.id === id).label, styleMissing: missing, left: room.left };
+}
+
 /** Reads a build for 'Play'. A build made by a newer version is refused. */
 export function playPlanFor(root, id) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
-    const { castSelection, sheet, levels, persona } = found.build.setup;
-    return { ...playPlan(found.build), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null };
+    const { castSelection, sheet, levels, persona, chatroom, invited } = found.build.setup;
+    return { ...playPlan(found.build), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

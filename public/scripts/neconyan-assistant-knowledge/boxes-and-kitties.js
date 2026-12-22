@@ -555,6 +555,19 @@ export default [
         content: 'New campaigns level up from milestones the rules read from play, never from the story text: finishing act 1 or act 2 is a level, and marks come from a showdown or boss won, a mystery solved (two each), surviving a deadly check or battle, someone turning devoted, and using one skill six times in an act (one each). A level needs three marks at Standard pace, four at Slow and two at Fast. A level trains the two skills you used most and restores some Health (none on Ironcat); levels 5 and 9 raise an attribute, 4 and 8 a speciality, 3, 5, 7 and 9 open a perk slot that fills when you earn it, and 3, 6 and 9 let you Upgrade a power from the Sheet (Devastating only from level 6, once). The cap follows the length: short 4, standard 5, long 7, epic 9. A card shows each level after the turn is told, with Continue; an act end shows it on the act break instead. In Setup, the Levelling drawer on the Rules step picks Off, Slow, Standard or Fast; Simple Mode uses Standard. A Campaign Builder build can also set a Starting level of 1 to 3.',
     },
     {
+        id: 'bk.chatroom',
+        title: 'Boxes & Kitties: the Chatroom, its styles and extra characters',
+        keys: ['Boxes & Kitties Chatroom', 'Boxes and Kitties Chatroom', 'campaign Chatroom', 'Turn on the Chatroom', 'Chatroom on', 'Chatroom style', 'Chatroom styles', 'Respond to the chatroom', 'Extra characters'],
+        sources: [
+            bk + 'views/setup.js',
+            bk + 'views/table-chatroom.js',
+            bk + 'builder/parts.js',
+            bk + 'builder/room.js',
+        ],
+        anchors: ['Turn on the Chatroom', 'Chatroom (optional)', 'Chatroom on', 'Respond to the chatroom', 'Extra characters'],
+        content: 'The Chatroom is an optional page beside a Boxes & Kitties story where people react to each turn once it is told. It is off by default, costs one more model call a turn, and nothing said there changes the story. Turn on the Chatroom in Setup under Chatroom (optional), or later from the table menu. Pick one of nine styles at the top of the page; each has its own look and keeps it for what was already said. Respond to the chatroom posts as you. In a Campaign Builder build, Party has a Chatroom row with Chatroom on, the style and up to 12 Extra characters from your library who comment but never join the story. A character missing from your library is left out and named, and never stops Play. Simple Mode hides the Setup switch and the Party row.',
+    },
+    {
         id: 'bk.sheet-older-campaigns',
         title: 'Boxes & Kitties: adding a character sheet or levelling to an older campaign',
         keys: ['Add traits, perks and weaknesses', 'Turn on levelling', 'older campaign character sheet', 'old campaign levelling', 'add levelling to my campaign', 'add levelling to my old', 'levelling to an old campaign', 'add a sheet to an old campaign', 'Ironcat campaigns keep the rules they began with'],

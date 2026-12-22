@@ -47,6 +47,7 @@ export function createCastPicker({
     hasAuthoredCompanion = false,
     onChange = null,
     initialSelection = null,
+    hint = '',
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });
     const backingSelect = el('select', {
@@ -85,7 +86,8 @@ export function createCastPicker({
         text: 'Undo',
         attrs: { type: 'button', hidden: 'hidden' },
     });
-    actionsRow.append(selectedOnlyBtn, addAllBtn, clearBtn, undoBtn);
+    // With a hint of its own the list is a plain pick: no roles, and nobody added by the hundred.
+    actionsRow.append(...[selectedOnlyBtn, hint ? null : addAllBtn, clearBtn, undoBtn].filter(Boolean));
     header.append(statusPill, actionsRow);
 
     const searchRow = el('div', { className: 'bk-cast-picker-search-row' });
@@ -109,7 +111,7 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
+        text: hint || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
     });
     const largeWarn = el('p', {
         className: 'bk-cast-large-warn',
@@ -391,7 +393,7 @@ export function createCastPicker({
             label.append(checkbox, avatarWrap, copy);
             row.append(label);
 
-            if (isSelected) {
+            if (isSelected && !hint) {
                 const roleBtn = el('button', {
                     className: `bk-cast-role-toggle${role === 'starter' ? ' is-starter' : ''}`,
                     text: role === 'starter' ? 'Main character' : 'Guest',

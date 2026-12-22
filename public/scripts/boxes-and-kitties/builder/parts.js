@@ -174,6 +174,7 @@ function invitedCard(ctx) {
     const { state } = ctx;
     let invited = null;
     let loading = null;
+    const waiting = () => (state.setup().invited ?? []).filter(item => item.role !== 'chatroom');
     const load = () => {
         const id = state.setup().castSelection?.id;
         loading ||= (id ? ctx.builderApi.castSelection(id) : Promise.resolve(null))
@@ -188,6 +189,7 @@ function invitedCard(ctx) {
         none: 'Nobody invited yet.',
         sum: () => joined((invited ?? []).map(item => item.name)),
         prepare: load,
+        // The Chatroom's extra characters have their own row on the Party tab.
         body: () => [
             ...(invited ?? []).map(item => group(item.name || item.key, [
                 note(item.role === 'starter' ? 'Main character. The card stays exactly as written.' : 'Guest. The card stays exactly as written.'),
@@ -201,7 +203,7 @@ function invitedCard(ctx) {
                 }).element,
             ])),
             invited?.length ? null : note('Invite characters on the Brief tab, under Bring along.'),
-            state.setup().invited?.length ? note(`Named in an imported file and not matched to a card yet: ${joined(state.setup().invited.map(item => item.name))}`) : null,
+            waiting().length ? note(`Named in an imported file and not matched to a card yet: ${joined(waiting().map(item => item.name))}`) : null,
         ].filter(Boolean),
     };
 }
@@ -272,6 +274,22 @@ function levelCard({ state }) {
             h('div', { class: 'bk-scn-row' }, [pick('startLevel', 'Starting level', starts()), pick('pace', 'Pace', PACES)]),
             note('Each act you finish is a level, as are hard fights won and mysteries solved.'),
         ],
+    };
+}
+
+// Party: the Chatroom (10.9). Its editor loads when the row is opened.
+function roomCard({ state, api, signal }) {
+    const room = () => ({ enabled: false, style: 'in-world', extraCards: [], ...state.setup().chatroom });
+    const set = patch => state.editSetup({ chatroom: { ...room(), ...patch } });
+    return {
+        id: 'chatroom', label: 'Chatroom', parts: [],
+        sum: () => (room().enabled ? ['On', room().extraCards.length ? `${room().extraCards.length} extra` : ''].filter(Boolean).join(', ') : 'Off'),
+        body: () => {
+            const host = h('div', { class: 'bk-bld-section' }, [note('Opening the Chatroom choices.')]);
+            import('./room.js').then(m => m.roomEditor({ state, api, signal, room, set })).then(nodes => host.replaceChildren(...nodes))
+                .catch(() => host.replaceChildren(note('The Chatroom choices did not load. Check your connection, then open this again.')));
+            return [host];
+        },
     };
 }
 
@@ -372,8 +390,8 @@ const TABS = {
         },
         tableCard(ctx),
         sheetCard(ctx),
-        // Simple Mode: on, level 1, Standard (1.11).
-        ...(ctx.simple?.() ? [] : [levelCard(ctx)]),
+        // Simple Mode: levelling on, level 1, Standard (1.11), and the build's Chatroom as it is (10.9).
+        ...(ctx.simple?.() ? [] : [levelCard(ctx), roomCard(ctx)]),
     ],
 };
 

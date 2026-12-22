@@ -5,6 +5,7 @@
 // is in run.js and jobs.js, playing a build in begin.js; 'Keep this surprise'
 // and 'Keep as a build' read their world through keep.js.
 
+import { listAllMatchingKeys } from '../cast-library.js';
 import { readCard } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
@@ -484,7 +485,7 @@ async function fileCards(root, build, directories) {
             });
         }
     }
-    for (const card of build.setup.chatroom.extraCards) cards.push({ name: card.name || card.key.replace(/\.png$/i, ''), role: 'chatroom', fingerprint: card.cardHash });
+    for (const card of build.setup.chatroom.extraCards) cards.push({ name: card.name || card.key.replace(/\.png$/i, ''), role: 'chatroom', fingerprint: await fingerprintOf(directories, card.key) ?? card.cardHash });
     // Names an earlier import brought in that are still waiting for a card.
     cards.push(...build.setup.invited);
     return { cards, names };
@@ -498,6 +499,26 @@ export async function exportBuild(root, id, { directories = null } = {}) {
 }
 
 /**
+ * The Chatroom's extra characters a file names, matched to this account's own
+ * cards when one has the same name and is the very same card. The others stay
+ * as names until the player picks somebody.
+ */
+async function matchedRoom(setup, directories) {
+    const wanted = setup.invited.filter(card => card.role === 'chatroom' && card.fingerprint);
+    if (!directories || !wanted.length) return setup;
+    const library = (await listAllMatchingKeys(directories).catch(() => ({ items: [] }))).items;
+    const found = new Map();
+    for (const card of wanted) {
+        for (const item of library.filter(entry => entry.name === card.name)) {
+            if (await fingerprintOf(directories, item.key) !== card.fingerprint) continue;
+            found.set(card, { key: item.key, name: item.name, cardHash: card.fingerprint });
+            break;
+        }
+    }
+    return { ...setup, chatroom: { ...setup.chatroom, extraCards: [...found.values()] }, invited: setup.invited.filter(card => !found.has(card)) };
+}
+
+/**
  * Imports a build file as a new build. Unknown fields are left out and
  * reported, every text is cleaned, and a part the world checks refuse comes in
  * as 'Needs another look'. Lorebooks this account does not have are listed.
@@ -507,7 +528,8 @@ export async function importBuild(root, raw, { directories = null, at = nowIso()
         throw new StoreError(413, 'build_file_too_large', 'That file is larger than 2 MiB, the most one campaign build can hold.');
     }
     const read = readBuildFile(raw);
-    const build = await store.createBuild(root, read.init, { at, ...(read.seed ? { seed: read.seed } : {}) });
+    const setup = await matchedRoom(read.init.setup, directories);
+    const build = await store.createBuild(root, { ...read.init, setup }, { at, ...(read.seed ? { seed: read.seed } : {}) });
     const available = directories ? new Set((await listAvailableLorebooks(directories)).books.map(book => book.name)) : new Set();
     return {
         status: 201,
@@ -516,7 +538,7 @@ export async function importBuild(root, raw, { directories = null, at = nowIso()
             notices: read.notices,
             advisories: read.advisories,
             invalid: read.invalid,
-            cards: read.cards,
+            cards: setup.invited,
             missingBooks: read.books.filter(book => !available.has(book)),
         },
     };

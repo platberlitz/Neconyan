@@ -112,6 +112,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         accepted: false,
         gmInStory: false,
         levels: 'standard',
+        chatroom: false,
         personaMode: personaModeOf(settings),
         useArtPacks: initialArtPacks,
         matchGmOutfitToGenre: initialMatchOutfit,
@@ -393,6 +394,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         rulesHost.replaceChildren(tierGroup, lengthGroup, intensityGroup);
     }
 
+    // The Chatroom as this campaign starts with it, and what a build asked for that is gone.
+    function roomTerms() {
+        const room = card?.build?.chatroom;
+        if (!(simple() ? room?.enabled : draft.chatroom)) return [];
+        return [
+            `Chatroom: on, ${room?.style || 'In-World'}. One more model call a turn.`,
+            room?.styleMissing ? 'The Chatroom style this build used was deleted, so it uses In-World.' : '',
+            room?.left?.length ? `Not in your library, so not in the Chatroom: ${room.left.join(', ')}.` : '',
+        ].filter(Boolean);
+    }
+
     function refreshTerms() {
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
@@ -414,6 +426,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds (up to 4 per campaign) and missing expression sprites (Library first, up to 3 new per turn) via Quick Image Gen.' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
+            ...roomTerms().map(text => h('li', { text })),
             draft.castSelection?.count > 0 ? h('li', {
                 text: draft.castSelection.starters > 0
                     ? `Invited library cast: ${draft.castSelection.count} character${draft.castSelection.count === 1 ? '' : 's'} (${draft.castSelection.starters} main from turn 1, ${draft.castSelection.guests} guest${draft.castSelection.guests === 1 ? '' : 's'}; read-only snapshot).`
@@ -590,6 +603,19 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('p', { class: 'bk-quiet', text: 'You grow from milestones: each act you finish, a hard fight won, a mystery solved. The rules decide; the story shows it.' }),
     ]);
 
+    // The optional Chatroom (plan 10.9): off by default, because it costs a model call every turn.
+    const roomBox = h('input', {
+        type: 'checkbox', id: 'bk-setup-chatroom', class: 'bk-accept-box',
+        onchange: () => {
+            draft.chatroom = roomBox.checked;
+            refreshTerms();
+        },
+    });
+    const roomField = h('div', { class: 'bk-field' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-chatroom' }, [roomBox, h('span', { text: 'Turn on the Chatroom' })]),
+        h('p', { class: 'bk-quiet', text: 'The people of your story react to each turn on a page of their own. One more model call a turn, and nothing they say changes the story. You can turn it on or off later in the table menu.' }),
+    ]);
+
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
         sectionTitle('What the table shows'),
         h('p', { class: 'bk-quiet', text: 'Switch off any view you would rather not see. The rules stay the same.' }),
@@ -648,7 +674,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
-            ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) } }),
+            ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) }, chatroom: draft.chatroom }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
             useArtPacks: Boolean(draft.useArtPacks),
@@ -955,6 +981,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     loreDrawer,
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
                     simple() ? null : extraDrawer('Levelling', 'levels', levelField),
+                    simple() ? null : extraDrawer('Chatroom (optional)', 'chatroom', roomField),
                     extraDrawer('What the table shows', 'views', viewsField),
                     extraDrawer('Rules & narrator notes', 'prompt', promptField),
                     extraDrawer('Image generation instructions', 'art-instructions', artInstructionsField),
@@ -1115,6 +1142,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const lv = setup.levels || {};
         levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
         draft.startLevel = lv.startLevel || 1;
+        roomBox.checked = draft.chatroom = made.build?.chatroom?.enabled === true;
         draft.castSelection = made.build?.cast || null;
         castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
         pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {} });

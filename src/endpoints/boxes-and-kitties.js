@@ -350,6 +350,7 @@ const BEGIN_FIELDS = {
     sheetDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
     sheetRevision: { check: isSeq, code: 'bad_revision' },
     levels: { check: nested(levelsShape), code: 'bad_levels' },
+    chatroom: { check: value => typeof value === 'boolean', code: 'bad_chatroom' },
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },

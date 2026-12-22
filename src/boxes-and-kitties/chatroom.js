@@ -352,6 +352,16 @@ export function createChatroom(deps) {
         return quiet(job, job.timedOut ? 'timeout' : 'model_error', String(error?.message ?? '').slice(0, 300));
     }
 
+    /** A new campaign's room, when Setup's switch or its build has it on. The campaign starts whether or not it can be written. */
+    function begin(dir, on, choices = null) {
+        if (!(on ?? choices?.enabled)) return;
+        try {
+            writeRoom(dir, { ...emptyRoom(), ...(choices ? { style: choices.style, extraCards: choices.extraCards } : {}), enabled: true });
+        } catch (error) {
+            console.warn('[Boxes & Kitties] The Chatroom could not be turned on.', error?.message || error);
+        }
+    }
+
     /** What the table's view carries, only for a campaign that has had the Chatroom on. */
     function summary(dir) {
         const room = readRoom(dir);
@@ -371,5 +381,5 @@ export function createChatroom(deps) {
         resetPlatform: onAccount(resetPlatformPrompt),
     });
 
-    return { get, put, reply, retry, afterCommit, beforeTurn, execute, fail, summary, styles };
+    return { begin, get, put, reply, retry, afterCommit, beforeTurn, execute, fail, summary, styles };
 }

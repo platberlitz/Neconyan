@@ -88,7 +88,7 @@ import {
     normalizeWebSearchMode,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
-import { copiedCast, namesList, openingLeavesOut, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
+import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
@@ -5021,6 +5021,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             // so a new adventure is never visible without its first playable state.
             firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
         });
+        chatroom.begin(created.dir, body.chatroom, build?.chatroom);
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
         return withLock(campaignLockKey(root, created.id), () => {
@@ -5140,7 +5141,7 @@ function draftView(root, draft) {
             pitch: draft.scenario?.pitch,
         };
     const art = scenarioArt(publicScenario, { dataRoot, useArtPacks });
-    return publicDraftView(draft, draftWorld(root, draft), job, art);
+    return publicDraftView(draft, draftWorld(root, draft), job, art, draft.build?.chatroom ? chatroomTerms(root, draft.build.chatroom) : null);
 }
 
 function checkRevision(draft, revision) {
@@ -5257,6 +5258,7 @@ export async function createDraft(accountRoot, body) {
 // Back never fill the setup limit; any other setup for the build goes.
 async function createBuildDraft(root, buildId) {
     const plan = playPlanFor(root, buildId);
+    const room = await playChatroom(root, directoriesFor(root), plan.room);
     // A sheet kept in the build (plan 8.4) is used only while its persona is unchanged.
     let sheetFits = false;
     if (plan.sheet?.sheet && plan.persona?.id === plan.sheet.personaId) {
@@ -5298,7 +5300,7 @@ async function createBuildDraft(root, buildId) {
             worldInputHash: plan.world ? plan.input.hash : null,
             worldJobId: null,
             stockUsed: [],
-            build: { ...plan.play, cast },
+            build: { ...plan.play, cast, chatroom: room },
             ...(plan.levels ? { buildLevels: clone(plan.levels) } : {}),
             ...(plan.sheet && !sheetFits ? { sheetNotice: 'persona-changed' } : {}),
             disposable: true,

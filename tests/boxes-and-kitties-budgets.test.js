@@ -339,6 +339,9 @@ describe('Boxes & Kitties budgets', () => {
         const index = fs.readFileSync(path.join(builderRoot, 'index.js'), 'utf8');
         expect(index).toMatch(/import\('\.\/brief\.js'\)/);
         expect(index).toMatch(/import\('\.\/parts\.js'\)/);
+        // The Chatroom row's choices load when the row is opened, not with the Party tab.
+        expect(graphFiles(path.join('builder', 'parts.js')).has(path.join(builderRoot, 'room.js'))).toBe(false);
+        expect(fs.readFileSync(path.join(builderRoot, 'parts.js'), 'utf8')).toMatch(/import\('\.\/room\.js'\)/);
         // The bar's model work and the Questions tab load the same way.
         expect(index).toMatch(/import\('\.\/job\.js'\)/);
         expect(index).toMatch(/import\('\.\/questions\.js'\)/);
