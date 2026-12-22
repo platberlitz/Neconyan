@@ -1,0 +1,134 @@
+{
+    "version": 1,
+    "note": "PROPOSED default/content/preset-families.json. Paths are relative to default/content. The archive folder is not listed in index.json.",
+    "originField": "extensions.neconyan_preset_origin",
+    "families": [
+        {
+            "id": "pura-director",
+            "name": "Pura's Director Preset",
+            "namePattern": "^Pura's Director Preset (\\d+(?:\\.\\d+)*)",
+            "latest": "17.0",
+            "versions": [
+                {
+                    "version": "16.0",
+                    "name": "Pura's Director Preset 16.0",
+                    "file": "preset-archive/Pura's Director Preset 16.0.json",
+                    "bundled": false,
+                    "sha256": "5e9078e68dcb1baa552b6c3b05e54cf83c0cc638c926e5a6edad66a0ea40b91b"
+                },
+                {
+                    "version": "17.0",
+                    "name": "Pura's Director Preset 17.0",
+                    "file": "presets/openai/Pura's Director Preset 17.0.json",
+                    "bundled": true,
+                    "sha256": "b443815d02eebee580a613bd34b9e5764db47369203ab3e346c421e5465b732e"
+                }
+            ],
+            "steps": [
+                {
+                    "from": "16.0",
+                    "to": "17.0",
+                    "renamedPrompts": {},
+                    "movedToOptions": {
+                        "1de2a51d-f89c-4a4d-a4ae-6bf80f995653": {
+                            "prompt": "009f404c-8b9b-41b7-a3c2-e3c6ce64a433",
+                            "set": "writefor",
+                            "option": "director"
+                        },
+                        "0b1421fa-3c4d-4179-8137-a399422265c4": {
+                            "prompt": "009f404c-8b9b-41b7-a3c2-e3c6ce64a433",
+                            "set": "writefor",
+                            "option": "write"
+                        },
+                        "8c51d592-4943-4fc8-8343-e38e4e8b1982": {
+                            "prompt": "009f404c-8b9b-41b7-a3c2-e3c6ce64a433",
+                            "set": "writefor",
+                            "option": "dontwrite"
+                        },
+                        "0ce479ff-df26-41a7-a7e3-d1bc3bb15e1f": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "camus"
+                        },
+                        "3ba66b03-93c2-4691-9c4b-2c2c24b8554b": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "kafka"
+                        },
+                        "687aeab6-1722-430e-9501-6d525c577fbc": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "ligotti"
+                        },
+                        "32206433-6a85-48b1-be51-ccb864a01907": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "hemingway"
+                        },
+                        "34ebe465-0d59-491d-8197-3754627b4741": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "maupassant"
+                        },
+                        "b479870b-ff03-41d4-92ec-48cb705e5b82": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "mccarthy"
+                        },
+                        "252c14ca-7c2e-4e1c-9f8f-0c5c202a9bd2": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "dickens"
+                        },
+                        "4ee6c6e8-7319-4973-bb89-b048717a0425": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "ellis"
+                        },
+                        "b5fe2ed1-6ad0-490e-97ba-1f20dca6e05d": {
+                            "prompt": "6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4",
+                            "set": "voice",
+                            "option": "random"
+                        },
+                        "ae25937e-fd4e-4b35-9452-50d070d4b875": {
+                            "prompt": "812bbbda-19be-4693-902f-a34a39857d93",
+                            "set": "length",
+                            "option": "flexible"
+                        },
+                        "5b4bf82d-d3c7-43f2-8a65-1370a52be641": {
+                            "prompt": "812bbbda-19be-4693-902f-a34a39857d93",
+                            "set": "length",
+                            "option": "short"
+                        },
+                        "393180ad-d184-4f1e-bbdc-2a29bbb245d4": {
+                            "prompt": "812bbbda-19be-4693-902f-a34a39857d93",
+                            "set": "length",
+                            "option": "medium"
+                        },
+                        "d2cfd3c5-3198-4dad-a0aa-aae140a4265d": {
+                            "prompt": "812bbbda-19be-4693-902f-a34a39857d93",
+                            "set": "length",
+                            "option": "long"
+                        }
+                    },
+                    "removedPrompts": [
+                        {
+                            "identifier": "867817ff-94c7-41f1-afb1-000e2ba0c410",
+                            "name": "Disabled",
+                            "why": "Nothing picked in Narration Voice is the same state; its comment is kept as that prompt's blurb."
+                        },
+                        {
+                            "identifier": "635006e1-a170-40ae-8399-972c6ba7fa94",
+                            "name": "🐈‍⬛ ─+ Length (Toggle Only One)",
+                            "why": "One divider, 'Voice & Length', now holds both prompts."
+                        }
+                    ],
+                    "keptIdentifiers": {
+                        "genre": "b9ad318c-2c1a-4eab-8295-9d9501ad2812",
+                        "custom": "enhanceDefinitions"
+                    }
+                }
+            ]
+        }
+    ]
+}

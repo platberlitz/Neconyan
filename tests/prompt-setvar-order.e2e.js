@@ -23,7 +23,7 @@ function configureSettings(settings) {
             .map(identifier => ({ identifier, enabled: true })),
         ...remaining.map(({ identifier }) => ({ identifier, enabled: false }))] }],
     squash_system_messages: false, new_chat_prompt: '', names_behavior: -1, send_if_empty: '',
-    custom_prompt_post_processing: '' });
+    custom_prompt_post_processing: '', extensions: {} });
     settings.extension_settings.disabledExtensions.push('third-party/sillytavern-character-colors');
 }
 
