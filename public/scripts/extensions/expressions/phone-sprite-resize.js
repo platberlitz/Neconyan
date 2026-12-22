@@ -1,0 +1,144 @@
+export const PHONE_SPRITE_MIN = 16;
+export const PHONE_SPRITE_MAX = 45;
+export const PHONE_SPRITE_DEFAULT = 28;
+const MIN_TEXT_WIDTH = 140;
+const TEXT_GAP = 12;
+
+/** Share of the chat width, kept readable beside at least `minTextWidth` pixels of text. */
+export function clampPhoneSpriteSize(percent, chatWidth = 0, minTextWidth = MIN_TEXT_WIDTH) {
+    const number = Number(percent);
+    const wanted = percent === null || percent === '' || !Number.isFinite(number) ? PHONE_SPRITE_DEFAULT : number;
+    const room = chatWidth > 0 ? Math.floor((chatWidth - minTextWidth - TEXT_GAP) / chatWidth * 100) : PHONE_SPRITE_MAX;
+    return Math.round(Math.max(PHONE_SPRITE_MIN, Math.min(PHONE_SPRITE_MAX, room, wanted)));
+}
+
+/** Dragging towards the text grows the picture, whichever side it stands on. */
+export function sizeFromDrag(startPercent, deltaX, chatWidth, side) {
+    const change = chatWidth > 0 ? deltaX / chatWidth * 100 : 0;
+    return clampPhoneSpriteSize(startPercent + (side === 'right' ? -change : change), chatWidth);
+}
+
+export function getPhoneSpriteSide(value) {
+    return value === 'right' ? 'right' : 'left';
+}
+
+/**
+ * Tapping a mood picture in the chat opens its size handle and side buttons.
+ * @param {{ get: () => { size: number, side: string }, preview: (size: number) => void, save: (change: { size?: number, side?: string }) => void, label: (text: string) => string }} host
+ */
+export function bindPhoneSpriteResize({ get, preview, save, label }) {
+    let open = null;
+
+    function close({ focus = false } = {}) {
+        if (!open) return;
+        const portrait = open;
+        open = null;
+        portrait.classList.remove('is-resizing');
+        portrait.setAttribute('aria-expanded', 'false');
+        portrait.querySelector('.neconyan-sprite-handle')?.remove();
+        portrait.querySelector('.neconyan-sprite-bar')?.remove();
+        if (focus) portrait.focus({ preventScroll: true });
+    }
+
+    function syncSide() {
+        const { side } = get();
+        open?.querySelectorAll('[data-side]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.side === side)));
+    }
+
+    function drag(handle) {
+        let start = null;
+        let frame = 0;
+        let size = 0;
+        const draw = () => {
+            frame = 0;
+            preview(size);
+        };
+        const stop = commit => {
+            if (!start) return;
+            start = null;
+            cancelAnimationFrame(frame);
+            frame = 0;
+            if (commit) save({ size });
+            else preview(get().size);
+        };
+        handle.addEventListener('pointerdown', event => {
+            if (event.button) return;
+            event.preventDefault();
+            event.stopPropagation();
+            size = get().size;
+            start = { x: event.clientX, size, width: document.querySelector('#chat')?.clientWidth || window.innerWidth };
+            handle.setPointerCapture(event.pointerId);
+        });
+        handle.addEventListener('pointermove', event => {
+            if (!start) return;
+            size = sizeFromDrag(start.size, event.clientX - start.x, start.width, get().side);
+            frame ||= requestAnimationFrame(draw);
+        });
+        handle.addEventListener('pointerup', () => stop(true));
+        handle.addEventListener('pointercancel', () => stop(false));
+        handle.addEventListener('lostpointercapture', () => stop(false));
+        // A drag on the handle must not also count as a swipe between replies.
+        for (const type of ['touchstart', 'touchmove']) handle.addEventListener(type, event => event.stopPropagation(), { passive: true });
+        handle.addEventListener('keydown', event => {
+            const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            event.stopPropagation();
+            save({ size: clampPhoneSpriteSize(get().size + step * 2, document.querySelector('#chat')?.clientWidth) });
+        });
+    }
+
+    function show(portrait) {
+        close();
+        open = portrait;
+        portrait.classList.add('is-resizing');
+        portrait.setAttribute('aria-expanded', 'true');
+        const handle = document.createElement('button');
+        handle.type = 'button';
+        handle.className = 'neconyan-sprite-handle';
+        handle.setAttribute('aria-label', label('Drag to resize the mood pictures'));
+        const grip = document.createElement('i');
+        grip.className = 'fa-solid fa-up-right-and-down-left-from-center';
+        grip.setAttribute('aria-hidden', 'true');
+        handle.append(grip);
+        drag(handle);
+        const bar = document.createElement('div');
+        bar.className = 'neconyan-sprite-bar';
+        bar.setAttribute('role', 'group');
+        bar.setAttribute('aria-label', label('Sprite side'));
+        for (const [name, side] of [['Left', 'left'], ['Right', 'right'], ['Done', '']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label(name);
+            if (side) button.dataset.side = side;
+            button.addEventListener('click', event => {
+                event.stopPropagation();
+                if (!side) return close({ focus: true });
+                save({ side });
+                syncSide();
+            });
+            bar.append(button);
+        }
+        portrait.append(handle, bar);
+        syncSide();
+    }
+
+    document.addEventListener('click', event => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest('.neconyan-sprite-handle, .neconyan-sprite-bar')) return;
+        const portrait = target?.closest('#chat .neconyan-mobile-expression.has-expression');
+        if (portrait && portrait !== open) show(portrait);
+        else close();
+    });
+    document.addEventListener('keydown', event => {
+        if (!(event.target instanceof Element) || !event.target.matches('.neconyan-mobile-expression')) return;
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (event.target === open) close();
+        else show(event.target);
+    });
+    document.addEventListener('focusin', event => {
+        if (open && event.target instanceof Element && event.target.closest('#send_form')) close();
+    });
+    return { close };
+}

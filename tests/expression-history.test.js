@@ -2,7 +2,7 @@ import { describe, expect, test, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { isExpressionSource, readMessageExpression, showLoadedMessageExpressions, writeMessageExpression } from '../public/scripts/expression-history.js';
-import { expressionLabelFromFilename, isExpressionLabel, nextExpressionSpriteName } from '../public/scripts/extensions/expressions/expression-labels.js';
+import { expressionLabelFromFilename, isExpressionLabel } from '../public/scripts/extensions/expressions/expression-labels.js';
 import { applyExpressionMemberPrompt, readExpressionSets, resolveExpressionMember } from '../public/scripts/extensions/expressions/expression-sets.js';
 import { EventEmitter } from '../public/lib/eventemitter.js';
 import { isLocalCompanionAgent } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
@@ -468,6 +468,7 @@ describe('unchanged expression pictures stay on screen', () => {
             updateVisualNovelModeDebounced: jest.fn(),
             requestExpressionUpdate: jest.fn(),
             restoreExpressionHistory: jest.fn(),
+            updateMobileExpressionDisplay: jest.fn(),
         });
         vm.runInContext(handlerSource, runtime);
         const changed = handlers.get('chat_changed');

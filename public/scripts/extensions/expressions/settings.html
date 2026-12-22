@@ -371,7 +371,20 @@
                     <input id="expressions_mobile_portraits" type="checkbox" aria-describedby="expressions_mobile_portraits_hint">
                     <span data-i18n="Show expressions in phone chat">Show expressions in phone chat</span>
                 </label>
-                <small id="expressions_mobile_portraits_hint" data-i18n="Show each reply's saved expression above its text in any chat style. Ripple keeps its side portrait.">Show each reply's saved expression above its text in any chat style. Ripple keeps its side portrait.</small>
+                <small id="expressions_mobile_portraits_hint" data-i18n="Show each reply's saved expression beside its text in any chat style. Tap a picture to resize it or move it to the other side. Ripple keeps its own portrait.">Show each reply's saved expression beside its text in any chat style. Tap a picture to resize it or move it to the other side. Ripple keeps its own portrait.</small>
+                <small id="expressions_mobile_portraits_auto" data-i18n="On by itself for characters with sprites, until you change it here." hidden>On by itself for characters with sprites, until you change it here.</small>
+                <div class="expression_phone_sprite">
+                    <label for="expression_phone_size"><span data-i18n="Phone sprite size">Phone sprite size</span> <output id="expression_phone_size_value" for="expression_phone_size">28%</output></label>
+                    <input id="expression_phone_size" class="neo-range-slider" type="range" min="16" max="45" step="1" value="28">
+                    <div class="expression_choice_block">
+                        <span id="expression_phone_side_label" data-i18n="Sprite side">Sprite side</span>
+                        <div id="expression_phone_side" class="expression_pair" role="group" aria-labelledby="expression_phone_side_label">
+                            <button type="button" class="expression_choice" data-value="left" aria-pressed="true" data-i18n="Left">Left</button>
+                            <button type="button" class="expression_choice" data-value="right" aria-pressed="false" data-i18n="Right">Right</button>
+                        </div>
+                    </div>
+                    <small data-i18n="Ripple shows the mood picture as each message's portrait, so these two settings do not apply there.">Ripple shows the mood picture as each message's portrait, so these two settings do not apply there.</small>
+                </div>
                 <label class="checkbox_label" for="expressions_allow_multiple" title="A single expression can have multiple sprites. Whenever the expression is chosen, a random sprite for this expression will be selected." data-i18n="[title]A single expression can have multiple sprites. Whenever the expression is chosen, a random sprite for this expression will be selected.">
                     <input id="expressions_allow_multiple" type="checkbox">
                     <span data-i18n="Allow multiple sprites per expression">Allow multiple sprites per expression</span>

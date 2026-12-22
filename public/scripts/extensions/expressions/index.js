@@ -32,6 +32,7 @@ import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPromp
 import { defaultSpriteFolderName } from './sprite-folder.js';
 import { getCharacterChatName } from '../../character-names.js';
 import { bindExpressionSets, renderExpressionSets } from './expression-sets-ui.js';
+import { bindPhoneSpriteResize, clampPhoneSpriteSize, getPhoneSpriteSide } from './phone-sprite-resize.js';
 import { buildDrawRequest, createSpriteWorkshop, drawAndWait } from './sprite-workshop-ui.js';
 import { keepLoadedImages } from '../../loaded-images.js';
 import { personaExpressionFolder, personaExpressionSelection } from './persona-expressions.js';
@@ -345,6 +346,10 @@ async function applyAgentExpressionUpdate({ messageIndex, agentId }, update) {
 }
 /** @type {{[characterKey: string]: Expression[]}} */
 let spriteCache = {};
+// Kept across chats, so returning to a character shows its pictures without waiting for the list.
+const foldersWithSprites = new Map();
+const PHONE_VIEWPORT = '(max-width: 768px)';
+let phoneSpriteResize = null;
 let spriteListLoadRevision = 0;
 let inApiCall = false;
 let inSpriteGeneration = false;
@@ -2129,6 +2134,69 @@ function removeExpression() {
     }
 }
 
+function noteFolderSprites(folder, sprites) {
+    foldersWithSprites.set(folder, sprites.some(sprite => sprite.files?.length > 0));
+    updateMobileExpressionDisplay();
+}
+
+function openChatHasSprites() {
+    const context = getContext();
+    const group = context.groupId ? context.groups.find(item => item.id === context.groupId) : null;
+    const characters = group ? context.characters.filter(character => group.members?.includes(character.avatar))
+        : [context.characters[context.characterId]].filter(Boolean);
+    return characters.some(character => {
+        const stem = character.avatar?.replace(/\.[^/.]+$/, '');
+        const override = extension_settings.expressionOverrides.find(item => item.name === stem)?.path;
+        return [override || defaultSpriteFolderName(character.name, character.avatar),
+            ...readExpressionSets(character).members.map(member => member.folder)].some(folder => foldersWithSprites.get(folder));
+    });
+}
+
+// Until someone chooses for themselves, characters with sprites show them on phones.
+function phoneExpressionsOn() {
+    const saved = extension_settings.expressions.mobilePortraits;
+    return typeof saved === 'boolean' ? saved : openChatHasSprites();
+}
+
+function getPhoneSprite() {
+    return {
+        size: clampPhoneSpriteSize(extension_settings.expressions.mobilePortraitSize),
+        side: getPhoneSpriteSide(extension_settings.expressions.mobilePortraitSide),
+    };
+}
+
+function previewPhoneSprite(size) {
+    document.body.style.setProperty('--nn-phone-sprite-width', `${size}vw`);
+}
+
+function savePhoneSprite({ size, side }) {
+    if (size !== undefined) extension_settings.expressions.mobilePortraitSize = clampPhoneSpriteSize(size);
+    if (side !== undefined) extension_settings.expressions.mobilePortraitSide = getPhoneSpriteSide(side);
+    updateMobileExpressionDisplay();
+    saveSettingsDebounced();
+}
+
+function updateMobileExpressionDisplay() {
+    const { size, side } = getPhoneSprite();
+    const enabled = phoneExpressionsOn();
+    const visible = enabled && window.matchMedia(PHONE_VIEWPORT).matches;
+    const changed = document.body.classList.contains('neconyan-mobile-expressions') !== visible;
+    previewPhoneSprite(size);
+    document.body.classList.toggle('neconyan-mobile-expressions-right', side === 'right');
+    document.body.classList.toggle('neconyan-mobile-expressions', visible);
+    $('#expressions_mobile_portraits').prop('checked', enabled);
+    $('#expressions_mobile_portraits_auto').prop('hidden', typeof extension_settings.expressions.mobilePortraits === 'boolean');
+    $('#expression_phone_size').val(size);
+    $('#expression_phone_size_value').text(`${size}%`);
+    $('#expression_phone_side [data-value]').each(function () {
+        this.setAttribute('aria-pressed', String(this.dataset.value === side));
+    });
+    if (visible && !phoneSpriteResize) {
+        phoneSpriteResize = bindPhoneSpriteResize({ get: getPhoneSprite, preview: previewPhoneSprite, save: savePhoneSprite, label: text => translate(text) });
+    }
+    if (changed) document.dispatchEvent(new Event('sb:expression-display-updated'));
+}
+
 /**
  * Validate a character's sprites, and redraw the sprites list if not done before or forced to redraw.
  * @param {string} spriteFolderName - The character sprite folder to validate
@@ -2162,7 +2230,9 @@ async function validateImages(spriteFolderName, forceRedrawCached = false) {
     const sprites = await getSpritesList(spriteFolderName);
     if (!isCurrent()) return;
     const validExpressions = draw ? await drawSpritesList(spriteFolderName, labels, sprites, isCurrent) : sprites;
-    if (isCurrent()) spriteCache[spriteFolderName] = validExpressions;
+    if (!isCurrent()) return;
+    spriteCache[spriteFolderName] = validExpressions;
+    noteFolderSprites(spriteFolderName, validExpressions);
 }
 
 /**
@@ -3252,11 +3322,6 @@ function bindExpressionMovement() {
 }
 
 export async function init() {
-    const phoneViewport = window.matchMedia('(max-width: 768px)');
-    function updateMobileExpressionDisplay() {
-        document.body.classList.toggle('neconyan-mobile-expressions', phoneViewport.matches && !!extension_settings.expressions.mobilePortraits);
-        document.dispatchEvent(new Event('sb:expression-display-updated'));
-    }
     function addExpressionImage() {
         const html = `
         <div id="expression-wrapper">
@@ -3300,12 +3365,18 @@ export async function init() {
         $('#expressions_redo_sprite_cleanup').on('click', onClickRedoSpriteCleanup);
         $('#expressions_remove_all_sprites').on('click', onClickRemoveAllSprites);
         setExpressionGenerationBusy(inSpriteGeneration);
-        $('#expressions_mobile_portraits').prop('checked', !!extension_settings.expressions.mobilePortraits).on('input', function () {
+        $('#expressions_mobile_portraits').on('input', function () {
             extension_settings.expressions.mobilePortraits = this.checked;
             updateMobileExpressionDisplay();
             saveSettingsDebounced();
         });
-        phoneViewport.addEventListener('change', updateMobileExpressionDisplay);
+        $('#expression_phone_size').on('input', function () {
+            savePhoneSprite({ size: Number(this.value) });
+        });
+        $('#expression_phone_side').on('click', '[data-value]', function () {
+            savePhoneSprite({ side: this.dataset.value });
+        });
+        window.matchMedia(PHONE_VIEWPORT).addEventListener('change', updateMobileExpressionDisplay);
         updateMobileExpressionDisplay();
         $('#expression_translate').prop('checked', extension_settings.expressions.translate).on('input', function () {
             extension_settings.expressions.translate = !!$(this).prop('checked');
@@ -3485,6 +3556,7 @@ export async function init() {
             // character changed
             removeExpression();
             spriteCache = {};
+            updateMobileExpressionDisplay();
         }
         if (getManagedPersona()) void refreshManagedExpressions();
         lastExpression = {};
