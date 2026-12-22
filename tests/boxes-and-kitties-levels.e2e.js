@@ -143,6 +143,8 @@ for (const device of ['phone', 'desktop']) {
         expect(await powers.count()).toBeGreaterThan(0);
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
+        await page.locator(`${ROOT} .bk-right-inner`).evaluate(node => { node.scrollTop = 0; });
+        await settle(page);
         await screenshot(page, info, `after-${device}-power-upgrade-powers`);
         await press(page, powers.first(), phone);
         const options = pick.locator('.bk-option[data-bk-upgrade]');
@@ -150,6 +152,8 @@ for (const device of ['phone', 'desktop']) {
         expect(Math.min(...await options.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
+        await page.locator(`${ROOT} .bk-right-inner`).evaluate(node => { node.scrollTop = 0; });
+        await settle(page);
         await screenshot(page, info, `after-${device}-power-upgrade-options`);
         await press(page, options.first(), phone);
         await expect(pick).toHaveCount(0);
