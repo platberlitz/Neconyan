@@ -20,6 +20,10 @@ export function isPlainObject(value) {
 }
 
 function canonicalize(value, stack = new Set()) {
+    // As JSON.stringify does: live settings can hold objects, such as Quick Reply's, that only toJSON() makes safe to save.
+    if (typeof value?.toJSON === 'function') {
+        value = value.toJSON();
+    }
     if (!value || typeof value !== 'object') {
         return value;
     }
