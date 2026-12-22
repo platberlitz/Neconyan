@@ -16,12 +16,25 @@ import { isMobile } from './RossAscends-mods.js';
 import { getPromptDisplayTokenCounts, getPromptSourceTokenCounts, isCommentOnlyPromptContent, mergePromptTokenCounts } from './prompt-token-counts.js';
 import { getRenderedMarkerPrompt } from './prompt-manager-marker-preview.js';
 import { getPromptPreview } from './prompt-preview.js';
-import { clearPromptSetVariables } from './prompt-variable-cleanup.js';
+import { clearPromptSetVariables, clearStalePromptVariables } from './prompt-variable-cleanup.js';
 import { promptSetsVariables } from './prompt-variable-names.js';
 import { withReadOnlyVariables } from './variable-read-only.js';
 import { createVariablePreview } from './variable-preview.js';
 import { RUNTIME_AGENTS_IDENTIFIER, resolveInChatAgentTokenUsage } from './in-chat-agent-inspection.js';
 import { PINNED_PROMPTS_FIELD, normalizePinnedPromptIds, setPinnedPromptId } from './pinned-prompt-toggles.js';
+import {
+    PROMPT_OPTIONS_FIELD,
+    compilePromptOptions,
+    countPromptOptions,
+    hasPromptOptions,
+    normalisePromptOptions,
+    promptOptionFoldKey,
+    promptOptionsTemplate,
+    reconcilePromptOptions,
+    renderPromptOptionsHtml,
+    stripPromptOptionMarkers,
+    togglePromptOption,
+} from './prompt-options.js';
 import {
     resolvePromptManagerRenderState,
     resolvePromptManagerScrollRestore,
@@ -484,6 +497,13 @@ class PromptManager {
         /** Character reset button click*/
         this.handleCharacterReset = () => { };
 
+        /** Option sets opened with 'N more' in the prompt list, for this session only. */
+        this.openOptionSets = new Set();
+
+        /** Unsaved options of the prompt open in the edit form; null for marker prompts. */
+        this.editOptionsDraft = null;
+        this.optionsEditor = null;
+
         /** Debounced version of render */
         this.renderDebounced = debounce(this.render.bind(this), debounce_timeout.relaxed);
     }
@@ -605,6 +625,174 @@ class PromptManager {
             this.saveServiceSettings();
         }
         return true;
+    }
+
+    /**
+     * Switches one option inside a prompt. The prompt list and the pinned panel both call this.
+     * @returns {boolean} True when the option changed
+     */
+    setPromptOption(identifier, setId, optionId, on) {
+        if (this.isPresetChanging || typeof identifier !== 'string' || !identifier || typeof on !== 'boolean' || identifier === RUNTIME_AGENTS_IDENTIFIER) return false;
+        const prompt = this.getPromptById(identifier);
+        const next = hasPromptOptions(prompt) ? togglePromptOption(prompt[PROMPT_OPTIONS_FIELD], setId, optionId, on) : null;
+        if (!next) return false;
+        const before = prompt.content;
+        const { content, options } = compilePromptOptions(promptOptionsTemplate(before, next), next);
+        prompt.content = content;
+        prompt[PROMPT_OPTIONS_FIELD] = options;
+        if (this.getPromptOrderEntry(this.activeCharacter, identifier)?.enabled) clearStalePromptVariables(before, content);
+        this.tokenHandler.getCounts()[identifier] = null;
+        this.syncPromptOptionChips(identifier);
+        this.#syncOptionsDraft(identifier, options);
+        this.notifyUpdated('options');
+        this.#queuePromptManagerScrollRestore();
+        this.render();
+        this.saveServiceSettings();
+        return true;
+    }
+
+    /** The option chips of one prompt, or '' when it has none. */
+    getPromptOptionsHtml(prompt, openSets = this.openOptionSets) {
+        return renderPromptOptionsHtml(prompt, {
+            openSets,
+            escape: escapeHtml,
+            labels: { options: t`Options`, fewer: t`Show fewer`, more: count => t`${count} more`, count: count => t`${count} options` },
+        });
+    }
+
+    /**
+     * Makes the chips and 'N more' buttons inside a container work.
+     * @param {ParentNode} container
+     * @param {{openSets?: Set<string>, refresh?: (identifier: string) => void}} [view] Where opened sets are kept and how the chips are redrawn
+     */
+    bindPromptOptionControls(container, { openSets = this.openOptionSets, refresh = identifier => this.syncPromptOptionChips(identifier) } = {}) {
+        for (const button of container.querySelectorAll('.prompt-manager-option-chip, .prompt-manager-option-more')) {
+            const identifier = button.closest('[data-pm-identifier]').dataset.pmIdentifier;
+            const scope = { name: this.serviceSettings.preset_settings_openai, character: this.activeCharacter,
+                prompt: this.getPromptById(identifier), entry: this.getPromptOrderEntry(this.activeCharacter, identifier) };
+            button.promptScope = scope;
+            button.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!this.isPromptScopeCurrent(scope)) return;
+                const { setId, optionId } = button.dataset;
+                if (optionId) {
+                    this.setPromptOption(identifier, setId, optionId, button.getAttribute('aria-pressed') !== 'true');
+                    return;
+                }
+                const key = promptOptionFoldKey(identifier, setId);
+                if (!openSets.delete(key)) openSets.add(key);
+                refresh(identifier);
+            });
+        }
+    }
+
+    /** Redraws one row's chips at once; the full render waits for a dry run. */
+    syncPromptOptionChips(identifier) {
+        for (const row of this.listElement?.querySelectorAll('[data-pm-identifier]') ?? []) {
+            if (row.dataset.pmIdentifier !== identifier) continue;
+            const current = row.querySelector('.prompt-manager-options');
+            if (!current) continue;
+            const focusSelector = this.getPromptOptionFocus(current);
+            current.insertAdjacentHTML('afterend', this.getPromptOptionsHtml(this.getPromptById(identifier)));
+            current.remove();
+            this.bindPromptOptionControls(row);
+            if (focusSelector) this.focusPromptOption(row, focusSelector);
+        }
+    }
+
+    /** Selectors for the focused chip: itself first, then its set's 'N more' button. */
+    getPromptOptionFocus(container) {
+        const focused = container?.ownerDocument?.activeElement;
+        if (!focused?.dataset?.setId || !container.contains(focused)) return '';
+        const { setId, optionId } = focused.dataset;
+        const fallback = `.prompt-manager-option-more[data-set-id="${setId}"]`;
+        return optionId ? `.prompt-manager-option-chip[data-option-id="${optionId}"]|${fallback}` : `${fallback}|.prompt-manager-option-set[data-set-id="${setId}"] button`;
+    }
+
+    focusPromptOption(row, selectors) {
+        for (const selector of selectors.split('|')) {
+            const target = row.querySelector(selector);
+            if (!target) continue;
+            target.focus({ preventScroll: true });
+            return;
+        }
+    }
+
+    /** Keeps an open edit form in step with a chip, so saving the form does not undo it. */
+    #syncOptionsDraft(identifier, options) {
+        if (!this.editOptionsDraft || this.selectedPromptId !== identifier) return;
+        const states = new Map(options.sets.flatMap(set => set.options.map(option => [option.id, option.on])));
+        for (const set of this.editOptionsDraft.sets) {
+            for (const option of set.options) option.on = states.get(option.id) ?? option.on;
+        }
+        this.optionsEditor?.refresh();
+        this.previewUpdateDebounced?.();
+    }
+
+    #promptFormElement(name) {
+        return document.getElementById(`${this.configuration.prefix}prompt_manager_${name}`);
+    }
+
+    /** Fills the Options section of the edit form. */
+    #loadOptionsDraft(prompt) {
+        const host = this.#promptFormElement('options_block');
+        this.optionsEditor = null;
+        this.editOptionsDraft = prompt.marker ? null : normalisePromptOptions(prompt[PROMPT_OPTIONS_FIELD]) ?? { version: 1, sets: [] };
+        host?.replaceChildren();
+        this.setEditFormBlockVisibility(host, !prompt.marker);
+        this.#syncOptionsJump();
+        this.#showOptionsError('');
+        if (!host || !this.editOptionsDraft) return;
+        const draft = this.editOptionsDraft;
+        let hadSets = draft.sets.length > 0;
+        this.optionsEditorModule ??= import('./prompt-options-editor.js');
+        this.optionsEditorReady = this.optionsEditorModule.then(({ mountPromptOptionsEditor }) => {
+            // Another prompt may have been opened while the editor loaded.
+            if (this.editOptionsDraft !== draft) return null;
+            this.optionsEditor = mountPromptOptionsEditor(host, draft, {
+                t,
+                onChange: () => {
+                    this.#syncOptionsJump();
+                    this.#showOptionsError('');
+                    this.previewUpdateDebounced?.();
+                    const hasSets = draft.sets.length > 0;
+                    if (hasSets === hadSets) return;
+                    hadSets = hasSets;
+                    // {{options}} is only a known macro while there are options, so check the text again.
+                    this.#promptFormElement('popup_entry_form_prompt')?.dispatchEvent(new Event('change', { bubbles: true }));
+                },
+            });
+            return this.optionsEditor;
+        }).catch(error => {
+            this.optionsEditorModule = null;
+            console.error('The prompt options editor could not be loaded', error);
+            return null;
+        });
+    }
+
+    #syncOptionsJump() {
+        const button = this.#promptFormElement('popup_entry_form_options_jump');
+        if (!button) return;
+        button.style.display = this.editOptionsDraft ? '' : 'none';
+        const { total } = countPromptOptions(this.editOptionsDraft);
+        button.querySelector('.prompt-options-count').textContent = total ? String(total) : '';
+    }
+
+    #showOptionsError(text) {
+        const error = this.#promptFormElement('popup_entry_form_options_error');
+        if (!error) return;
+        error.textContent = text;
+        error.hidden = !text;
+    }
+
+    #optionsErrorText({ code, name }) {
+        switch (code) {
+            case 'unknown-set': return t`No set is called ${name}. Check the name inside {{options::...}}.`;
+            case 'duplicate-all': return t`Use {{options}} only once in a prompt.`;
+            case 'duplicate-set': return t`Place each set only once.`;
+            default: return t`Put only one options placeholder inside another macro.`;
+        }
     }
 
     syncPinnedPromptControls() {
@@ -732,6 +920,9 @@ class PromptManager {
         if ('global' === this.configuration.promptOrder.strategy) this.activeCharacter = { id: this.configuration.promptOrder.dummyId };
 
         this.sanitizeServiceSettings();
+        import('./macro-field-warnings.js')
+            .then(module => module.registerMacroFieldDialect('prompt-options', () => this.editOptionsDraft?.sets.length ? ['options'] : []))
+            .catch(error => console.error('Macro field warnings could not be loaded', error));
 
         // Enable and disable prompts
         this.handleToggle = (event) => {
@@ -859,7 +1050,8 @@ class PromptManager {
             const promptID = event.target.closest('.' + this.configuration.prefix + 'prompt_manager_prompt').dataset.pmIdentifier;
             const prompt = this.getPromptById(promptID);
             if (!prompt || prompt.marker) return;
-            window.dispatchEvent(new CustomEvent('PromptManagerSendToAgents', { detail: { prompt } }));
+            const sent = hasPromptOptions(prompt) ? { ...prompt, content: stripPromptOptionMarkers(prompt.content) } : prompt;
+            window.dispatchEvent(new CustomEvent('PromptManagerSendToAgents', { detail: { prompt: sent } }));
         };
 
         // Save prompt edit form to settings and close form.
@@ -868,6 +1060,14 @@ class PromptManager {
             if (!promptId) return;
             const prompt = this.getPromptById(promptId);
             const isDesktopSplit = this.isDesktopSplitLayout();
+
+            const promptField = this.#promptFormElement('popup_entry_form_prompt');
+            const [optionsError] = compilePromptOptions(promptField?.value, this.editOptionsDraft).errors;
+            if (optionsError) {
+                this.#showOptionsError(this.#optionsErrorText(optionsError));
+                promptField.focus();
+                return;
+            }
 
             if (null === prompt) {
                 // Neconyan: a new prompt goes straight into the list, switched on,
@@ -885,7 +1085,12 @@ class PromptManager {
                 this.loadPromptIntoEditForm(this.getPromptById(promptId));
             } else {
                 this.#queuePromptManagerScrollRestore();
+                const contentBefore = prompt.content;
+                const hadOptions = hasPromptOptions(prompt);
                 this.updatePromptWithPromptEditForm(prompt);
+                if ((hadOptions || hasPromptOptions(prompt)) && this.getPromptOrderEntry(this.activeCharacter, promptId)?.enabled) {
+                    clearStalePromptVariables(contentBefore, prompt.content);
+                }
             }
 
             if ('main' === promptId) this.updateQuickEdit('main', prompt);
@@ -935,6 +1140,8 @@ class PromptManager {
                     prompt.content = this.configuration.defaultPrompts.enhanceDefinitions;
                     break;
             }
+            // Resetting restores the text and keeps the options the user made.
+            reconcilePromptOptions(prompt);
 
             const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
             const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
@@ -952,7 +1159,8 @@ class PromptManager {
 
             nameField.value = prompt.name;
             roleField.value = 'system';
-            promptField.value = prompt.content ?? '';
+            promptField.value = promptOptionsTemplate(prompt.content, prompt[PROMPT_OPTIONS_FIELD]);
+            this.#loadOptionsDraft(prompt);
             injectionPositionField.value = (prompt.injection_position ?? 0).toString();
             injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
             injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();
@@ -1149,13 +1357,15 @@ class PromptManager {
                 const promptId = event.target.dataset.pmPrompt;
                 const prompt = this.getPromptById(promptId);
 
-                prompt.content = event.target.value;
+                const { content, options } = compilePromptOptions(event.target.value, prompt[PROMPT_OPTIONS_FIELD]);
+                prompt.content = content;
+                if (options) prompt[PROMPT_OPTIONS_FIELD] = options;
 
                 // Update edit form if present
                 // @see https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/offsetParent
                 const popupEditFormPrompt = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-                if (popupEditFormPrompt.offsetParent) {
-                    popupEditFormPrompt.value = prompt.content;
+                if (popupEditFormPrompt.offsetParent && this.selectedPromptId === promptId) {
+                    popupEditFormPrompt.value = event.target.value;
                 }
 
                 this.log('Saved prompt: ' + promptId);
@@ -1258,6 +1468,13 @@ class PromptManager {
             button.addEventListener('click', this.handlePromptEditorTabClick);
         });
         this.setupPreviewListeners();
+        this.#promptFormElement('popup_entry_form_options_jump')?.addEventListener('click', async () => {
+            const editor = await this.optionsEditorReady;
+            if (!editor || editor !== this.optionsEditor) return;
+            if (!this.editOptionsDraft.sets.length) editor.addSet();
+            this.#promptFormElement('options_block')?.scrollIntoView({ block: 'start' });
+        });
+        this.#promptFormElement('popup_entry_form_prompt')?.addEventListener('input', () => this.#showOptionsError(''));
         closeAndClearPopup();
 
         // Re-render prompt manager on openai preset change
@@ -1514,7 +1731,10 @@ class PromptManager {
 
         prompt.name = nameField.value;
         prompt.role = roleField.value;
-        prompt.content = promptField.value;
+        const { content, options } = compilePromptOptions(promptField.value, this.editOptionsDraft);
+        prompt.content = content;
+        if (options) prompt[PROMPT_OPTIONS_FIELD] = options;
+        else if (this.editOptionsDraft) delete prompt[PROMPT_OPTIONS_FIELD];
         prompt.injection_position = Number(injectionPositionField.value);
         prompt.injection_depth = Number(injectionDepthField.value);
         prompt.injection_order = Number(injectionOrderField.value);
@@ -1630,6 +1850,9 @@ class PromptManager {
 
         // Add identifiers if there are none assigned to a prompt
         this.serviceSettings.prompts.forEach(prompt => prompt && (prompt.identifier = prompt.identifier ?? this.getUuidv4()));
+
+        // A preset may have been edited in another app, which only knows the compiled text.
+        this.serviceSettings.prompts.forEach(reconcilePromptOptions);
 
         if (this.activeCharacter) {
             const promptReferences = this.getPromptOrderForCharacter(this.activeCharacter);
@@ -1940,7 +2163,7 @@ class PromptManager {
     updateQuickEdit(identifier, prompt) {
         const elementId = `${identifier}_prompt_quick_edit_textarea`;
         const textarea = /** @type {HTMLTextAreaElement} */(document.getElementById(elementId));
-        textarea.value = prompt.content;
+        textarea.value = promptOptionsTemplate(prompt.content, prompt[PROMPT_OPTIONS_FIELD]);
 
         return elementId;
     }
@@ -2021,8 +2244,9 @@ class PromptManager {
 
         nameField.value = prompt.name ?? '';
         roleField.value = prompt.role || 'system';
-        promptField.value = prompt.content ?? '';
+        promptField.value = promptOptionsTemplate(prompt.content, prompt[PROMPT_OPTIONS_FIELD]);
         promptField.disabled = prompt.marker ?? false;
+        this.#loadOptionsDraft(prompt);
         injectionPositionField.value = (prompt.injection_position ?? INJECTION_POSITION.RELATIVE).toString();
         injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
         injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();
@@ -2170,7 +2394,7 @@ class PromptManager {
             : this.preparePromptPreview({
                 ...selectedPrompt,
                 role: roleField.value || 'system',
-                content: promptField.value || '',
+                content: compilePromptOptions(promptField.value, this.editOptionsDraft).content,
             });
         const previewContent = preparedPrompt.content || '';
 
@@ -2242,6 +2466,10 @@ class PromptManager {
         roleField.selectedIndex = 0;
         promptField.value = '';
         promptField.disabled = false;
+        this.editOptionsDraft = null;
+        this.optionsEditor = null;
+        this.#promptFormElement('options_block')?.replaceChildren();
+        this.#showOptionsError('');
         injectionPositionField.selectedIndex = 0;
         injectionPositionField.removeAttribute('disabled');
         injectionDepthField.value = DEFAULT_DEPTH.toString();
@@ -2685,6 +2913,7 @@ class PromptManager {
 
                     <span class="prompt_manager_prompt_tokens" data-pm-tokens="${calculatedTokens}"><span class="${warningClass}" title="${warningTitle}"> </span>${calculatedTokens}</span>
                     ${previewHtml}
+                    ${this.getPromptOptionsHtml(prompt)}
                 </li>
             `;
         });
@@ -2707,6 +2936,8 @@ class PromptManager {
             return false;
         }
 
+        const optionFocus = this.getPromptOptionFocus(promptManagerList);
+        const optionFocusRow = optionFocus && document.activeElement.closest('[data-pm-identifier]')?.dataset.pmIdentifier;
         promptManagerList.innerHTML = '';
         promptManagerList.insertAdjacentHTML('beforeend', listItemHtml);
 
@@ -2739,6 +2970,8 @@ class PromptManager {
             });
         });
 
+        this.bindPromptOptionControls(promptManagerList);
+
         Array.from(promptManagerList.getElementsByClassName('prompt-manager-send-to-agents-action')).forEach(el => {
             el.addEventListener('click', this.handleSendToAgents);
         });
@@ -2754,6 +2987,10 @@ class PromptManager {
         if (focus && document.activeElement === document.body && this.isPromptScopeCurrent(focus)) {
             const row = [...promptManagerList.querySelectorAll('[data-pm-identifier]')].find(row => row.dataset.pmIdentifier === focus.identifier);
             row?.querySelector(focus.action)?.focus({ preventScroll: true });
+        }
+        if (optionFocus && document.activeElement === document.body) {
+            const row = [...promptManagerList.querySelectorAll('[data-pm-identifier]')].find(row => row.dataset.pmIdentifier === optionFocusRow);
+            if (row) this.focusPromptOption(row, optionFocus);
         }
         return true;
     }
@@ -2822,6 +3059,7 @@ class PromptManager {
         const prompts = mergeKeepNewer(this.serviceSettings.prompts, importData.data.prompts);
 
         this.setPrompts(prompts);
+        this.serviceSettings.prompts.forEach(reconcilePromptOptions);
         this.log('Prompt import succeeded');
 
         if ('global' === this.configuration.promptOrder.strategy) {
@@ -2905,7 +3143,7 @@ class PromptManager {
                 this.addPromptOrderForCharacter(this.activeCharacter, updatedPromptOrder);
                 // Reordering clones the order entries. Keep the existing controls
                 // scoped to their new entries without rebinding or rendering them.
-                for (const button of this.listElement?.querySelectorAll('.prompt-manager-toggle-action, .prompt-manager-pin-action') ?? []) {
+                for (const button of this.listElement?.querySelectorAll('.prompt-manager-toggle-action, .prompt-manager-pin-action, .prompt-manager-option-chip, .prompt-manager-option-more') ?? []) {
                     const scope = button.promptScope;
                     if (scope?.name === this.serviceSettings.preset_settings_openai && scope.character === this.activeCharacter && this.getPromptById(scope.prompt.identifier) === scope.prompt) {
                         scope.entry = this.getPromptOrderEntry(this.activeCharacter, scope.prompt.identifier);

@@ -500,3 +500,8 @@ describe('Numeric preset setting coercion', () => {
         expect(source).toMatch(/import\s*\{[^}]*\bcoerceNumericPresetSetting\b[^}]*\}\s*from\s*'\.\/openai-preset-utils\.js';/);
     });
 });
+
+test('keeps the options inside a prompt when saving a preset', () => {
+    const prompt = { identifier: 'main', content: 'Text', neconyan_options: { version: 1, sets: [{ id: 'genre1', name: 'Genre', pick: 'any', options: [] }] } };
+    expect(buildChatCompletionPresetForSave({ ...settings, prompts: [prompt] }, settingsMap).prompts).toEqual([prompt]);
+});

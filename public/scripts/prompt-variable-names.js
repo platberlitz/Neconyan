@@ -60,3 +60,18 @@ export function collectPromptSetVariableNames(content) {
         global: [...names.global],
     };
 }
+
+/**
+ * Names an edit no longer writes, so their old values can be removed.
+ * @param {string} before Prompt content before the change
+ * @param {string} after Prompt content after the change
+ * @returns {{ local: string[], global: string[] }} Local and global variable names
+ */
+export function collectStalePromptVariableNames(before, after) {
+    const old = collectPromptSetVariableNames(before);
+    const current = collectPromptSetVariableNames(after);
+    return {
+        local: old.local.filter(name => !current.local.includes(name)),
+        global: old.global.filter(name => !current.global.includes(name)),
+    };
+}
