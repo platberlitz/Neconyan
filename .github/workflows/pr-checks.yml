@@ -107,11 +107,11 @@ jobs:
     if: always()
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout PR with its base branch merged in
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-            ref: ${{ github.event.pull_request.head.sha }}
-            repository: ${{ github.event.pull_request.head.repo.full_name }}
+          fetch-depth: 2
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
@@ -134,8 +134,23 @@ jobs:
       - name: Install test dependencies
         run: npm ci --ignore-scripts --prefix tests
 
+      - name: Check whether Boxes & Kitties balance simulations are needed
+        id: bk-balance-gate
+        shell: bash
+        run: |
+          if git -c "safe.directory=$GITHUB_WORKSPACE" rev-parse --verify -q HEAD^1 >/dev/null && \
+             git -c "safe.directory=$GITHUB_WORKSPACE" diff --name-only --no-renames -z HEAD^1 HEAD -- > "$RUNNER_TEMP/pr-files"; then
+            node scripts/pr-bk-balance-gate.js "$RUNNER_TEMP/pr-files"
+          else
+            node scripts/pr-bk-balance-gate.js --diff-unavailable
+          fi
+
       - name: Run server tests
         run: node --test --test-concurrency=2 tests/*.node.js
+
+      - name: Run Boxes & Kitties balance simulations
+        if: steps.bk-balance-gate.outputs.run_balance == 'true'
+        run: npm run test:bk-balance
 
   frontend-budgets:
     name: ✅ Check Frontend Assets
