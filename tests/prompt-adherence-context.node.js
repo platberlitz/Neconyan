@@ -48,3 +48,12 @@ for (const absolute of [false, true]) {
         });
     }
 }
+
+test('leaves the prompt options markers out of captured preset prompts', () => {
+    const preset = {
+        prompts: [{ identifier: 'style', name: 'Style', content: 'Write well.{{// nn-options}}\nBe funny.{{// /nn-options}}' },
+            { identifier: 'empty', name: 'Empty', content: '{{// nn-options}}{{// /nn-options}}' }],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'style', enabled: true }, { identifier: 'empty', enabled: true }] }],
+    };
+    assert.deepEqual(capturePresetPrompts(preset), [{ name: 'Style', content: 'Write well.\nBe funny.' }]);
+});
