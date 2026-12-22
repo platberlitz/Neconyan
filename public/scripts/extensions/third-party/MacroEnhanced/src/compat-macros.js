@@ -12,6 +12,7 @@ import { getRemaps, safeRegister as defaultRegister } from './registration.js';
 import { ExprError, evaluateCondition, hasExpressionOperator } from './expr-impl.js';
 import { boolString, isTruthyText } from './logic-impl.js';
 import { rewriteIfConditions } from './compat-impl.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const CATEGORY_COMPAT = 'enhanced-compat';
 
@@ -49,10 +50,10 @@ export function conditionIsTrue(text, warn) {
 export function registerCompatMacros(safeRegister = defaultRegister) {
     exprMacroName = safeRegister('expr', {
         category: CATEGORY_COMPAT,
-        unnamedArgs: [{ name: 'condition', description: 'The condition to work out, e.g. "{{.hp}} > 0".' }],
+        unnamedArgs: [{ name: 'condition', description: uiText('The condition to work out, e.g. "{{.hp}} > 0".') }],
         list: true,
-        description: 'Works out a condition written the ordinary way, with == != > >= < <= && ! and brackets. Compare text or numbers; quote values containing spaces. For OR, use {{or::a::b}} because a pipe starts an output filter inside an argument. Compat mode rewrites || inside {{if}} for you. Without this, {{if}} only asks whether the condition is non-empty, so "0 > 0" would count as true.',
-        returns: 'true or false',
+        description: uiText('Works out a condition written the ordinary way, with == != > >= < <= && ! and brackets. Compare text or numbers; quote values containing spaces. For OR, use {{or::a::b}} because a pipe starts an output filter inside an argument. The "Work out comparisons in {{if}}" switch rewrites || inside {{if}} for you. Without this, {{if}} only asks whether the condition is non-empty, so "0 > 0" would count as true.'),
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{expr::{{getchatvar::day}} > 3}}', '{{if::{{expr::{{.name}} != "Ren"}}}}Not Ren{{/if}}'],
         handler: (ctx) => {

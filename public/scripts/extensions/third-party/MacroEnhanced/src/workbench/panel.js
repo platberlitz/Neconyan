@@ -3,7 +3,7 @@ import { button, el } from '../dom.js';
 import { isAppMounted } from '../ui/app-loader.js';
 import { requestWorkbench, consumeWorkbenchRequest } from '../ui/workbench-request.js';
 
-const ENGINE_OFF_NOTICE = 'The macro workbench needs the New macro engine. Open Settings, then Fine-tuning, and turn it on.';
+const ENGINE_OFF_NOTICE = 'The macro workbench needs the New macro engine. Open Settings, then Advanced, then Prompt context, and turn it on.';
 const TAB_KEYS = Object.freeze({
     Playground: 'playground',
     Reference: 'reference',

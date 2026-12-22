@@ -170,7 +170,7 @@ function createApp(container, { engineAvailable }) {
         const icon = el('span', 'me-boundary-icon', 'i');
         icon.setAttribute('aria-hidden', 'true');
         boundary.appendChild(icon);
-        boundary.appendChild(el('p', 'me-boundary-copy', 'Most macros here are browser-only.'));
+        boundary.appendChild(el('p', 'me-boundary-copy', 'Your own macros are browser-only. Lorebook macros and values saved in the chat have limits on the server.'));
         boundary.appendChild(helpButton('Server prompts and saved variables', () => openReferenceTopic('server-prompts')));
         statusHost.appendChild(boundary);
 
@@ -190,7 +190,7 @@ function createApp(container, { engineAvailable }) {
             const turnOn = button('menu_button menu_button_primary me-engine-on', 'Turn on the new macro engine', () => {
                 const toggle = document.getElementById('experimental_macro_engine');
                 if (!(toggle instanceof HTMLElement)) {
-                    announceError('Open Settings, then Fine-tuning, then turn on New macro engine.');
+                    announceError('Open Settings, then Advanced, then Prompt context, then turn on New macro engine.');
                     return;
                 }
                 toggle.checked = true;

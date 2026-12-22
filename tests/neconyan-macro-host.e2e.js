@@ -77,7 +77,7 @@ test('Roleplay saves supported variables and reports browser-only prompt macros'
         const { oai_settings } = await import('/scripts/openai.js');
         oai_settings.prompts.find(prompt => prompt.identifier === 'main').content = '{{browserOnlyFixture}}';
         return installed;
-    })).toEqual({ installed: ['browserOnlyFixture'], skipped: [] });
+    })).toEqual({ installed: ['browserOnlyFixture'], skipped: [], skippedProblems: [] });
     await acknowledgeActiveSettings(page);
     await page.evaluate(() => window.toastr?.remove());
     await page.locator('#send_textarea').fill('Test unsupported macro');
