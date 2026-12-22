@@ -11,6 +11,18 @@ const SAVE = '**/api/story-studio/manuscripts/save';
 const box = (page) => page.locator('#send_textarea');
 const status = (page) => page.locator('#sbstory-save');
 
+/** The notice is as wide as the dock and its words never run under its buttons or out of the box. */
+async function expectReadableNotice(page) {
+    const boxes = await page.evaluate(() => ['#sbstory-bar', '#sbstory-notices .sbstory-notice', '#sbstory-notices .sbstory-notice-text', '#sbstory-notices .sbstory-notice-actions'].map((query) => {
+        const { left, right, top, bottom } = window.document.querySelector(query).getBoundingClientRect();
+        return { left, right, top, bottom };
+    }));
+    const [bar, row, text, actions] = boxes;
+    expect(Math.abs(row.right - bar.right)).toBeLessThanOrEqual(1);
+    expect(text.right <= actions.left || text.bottom <= actions.top, JSON.stringify(boxes)).toBe(true);
+    expect(await page.locator('#sbstory-notices .sbstory-notice-text').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+}
+
 async function failOnce(page, handler) {
     await page.route(SAVE, handler, { times: 1 });
 }
@@ -42,6 +54,7 @@ for (const phone of [false, true]) {
             await page.locator('#sbstory-add').click();
             await expect(status(page), name).toHaveText('Not saved');
             await expect(notice(page, 'save'), name).toContainText('Your text is still here');
+            await expectReadableNotice(page);
             await expect(box(page), name).toHaveValue(text);
             expect(await passages(page), name).toEqual(expected);
 

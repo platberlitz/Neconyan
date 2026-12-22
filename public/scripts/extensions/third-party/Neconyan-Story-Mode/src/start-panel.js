@@ -65,7 +65,7 @@ function guideSteps(isGroup) {
         ['One long page', 'Your story reads like a book, without chat bubbles. Tap or click any passage to edit it.'],
         ['Continue', isGroup
             ? 'Leave the writing box empty and press Continue. It asks your connected model for the next passage. Retry, Undo and Redo sit beside it.'
-            : 'Write the next lines yourself, or leave the box empty. Continue asks your connected model for what comes next. Retry, Undo and Redo sit beside it. No model? Add puts your own words on the page.'],
+            : 'Write the next lines and press Add, or leave the box empty: Continue asks your model for what comes next. Retry, Undo and Redo sit beside it.'],
         ['Steer it', isGroup
             ? 'Direction tells the next passage where to go. Select some text in a passage to see what you can do with just that part.'
             : 'Direction tells the next passage where to go. Select some text in a passage to rewrite, expand or shorten just that part.'],

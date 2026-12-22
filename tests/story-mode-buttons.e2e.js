@@ -264,7 +264,7 @@ for (const [size, options] of Object.entries(SIZES)) {
 
                 await page.locator('#send_textarea').fill('');
                 await page.locator('#sbstory-more-button').click();
-                await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+                await page.locator('#sbstory-studio-menu button', { hasText: 'Settings' }).click();
                 await expect(page.locator(FORGET_BUTTONS)).toBeVisible();
                 await sweepButtons(page, report, 'settings', FORGET_BUTTONS, phone);
             } finally {

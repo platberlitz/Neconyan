@@ -96,7 +96,7 @@ for (const [size, options] of Object.entries(SIZES)) {
             await expect(panel).toBeVisible();
             await expect(panel.locator('#sbstory-start-new')).toHaveText('Start a new story');
             await expect(panel.locator('#sbstory-start-convert')).toHaveText('Turn this chat into a story');
-            await expect(panel.locator('.sbstory-start-note')).toHaveText(/^No saved stories with .+ yet\.$/);
+            await expect(panel.locator('.sbstory-start-continue:not(#sbstory-start-blank-stories) .sbstory-start-note')).toHaveText(/^No saved stories with .+ yet\.$/);
             expect(await surface(page)).toMatchObject({ panel: true, manuscript: false, ownSurface: true, chatVisible: false });
             expect((await surface(page)).flag).toBeUndefined();
             await settleCssTransitions(page);
