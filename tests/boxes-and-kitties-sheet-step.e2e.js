@@ -143,10 +143,21 @@ for (const device of ['phone', 'desktop']) {
             summaries: [...node.querySelectorAll('summary')].map(item => Math.round(item.getBoundingClientRect().height)),
             width: Math.round(node.getBoundingClientRect().width),
             cell: Math.round(node.querySelector('.bk-vt-twin li').getBoundingClientRect().width),
+            // A skill with a speciality takes the whole row, so its sentence reads in one or two lines.
+            special: [...node.querySelectorAll('.bk-vt-twin li')].filter(li => li.querySelector('.bk-quiet')).map(li => ({
+                width: Math.round(li.getBoundingClientRect().width),
+                lines: li.querySelector('.bk-quiet').getBoundingClientRect().height / parseFloat(getComputedStyle(li.querySelector('.bk-quiet')).fontSize),
+            })),
         }));
         info.annotations.push({ type: 'sheet-rows', description: `rows ${layout.width}px, skill cell ${layout.cell}px` });
         console.log(`sheet rows on ${device}: rows ${layout.width}px, skill cell ${layout.cell}px`);
         expect(layout.attrsTop).toBe(1);
+        expect(layout.special.length).toBeGreaterThan(0);
+        for (const cell of layout.special) {
+            expect(cell.width).toBeGreaterThan(layout.width * 0.8);
+            // Two lines of text are under three times the font size tall.
+            expect(cell.lines).toBeLessThan(3);
+        }
         expect(phone ? layout.twin : layout.columns).toBe(phone ? 'flex' : 2);
         expect(layout.clipped).toEqual([]);
         expect(layout.open).toBe(0);
