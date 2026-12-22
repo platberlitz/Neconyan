@@ -1,8 +1,15 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { collectPromptSetVariableNames } from '../public/scripts/prompt-variable-names.js';
+import { collectPromptSetVariableNames, collectStalePromptVariableNames } from '../public/scripts/prompt-variable-names.js';
 
 describe('prompt variable cleanup', () => {
+    test('finds only the variables an edited prompt no longer sets', () => {
+        const names = collectStalePromptVariableNames('{{setvar::genre::comedy}}{{setvar::pace::slow}}{{setglobalvar::mode::a}}', '{{setvar::pace::fast}}');
+
+        expect(names).toEqual({ local: ['genre'], global: ['mode'] });
+        expect(collectStalePromptVariableNames('Text', 'Text {{setvar::genre::x}}')).toEqual({ local: [], global: [] });
+    });
+
     test('collects colon-syntax setvar names', () => {
         const names = collectPromptSetVariableNames('{{setvar::nsfw::NSFW Mode}}{{setvar::genre::}}');
 

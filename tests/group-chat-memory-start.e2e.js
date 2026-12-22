@@ -34,7 +34,13 @@ test('a group chat remembers only from its memory starting point, set in the Sce
 
     // The Scene panel field sets the starting point.
     await page.locator('#group_scene_open').click();
-    await page.locator('#group_scene_fine_tuning > summary').click();
+    const fineTuning = page.locator('#group_scene_fine_tuning > summary');
+    const arrow = () => fineTuning.evaluate(el => el.ownerDocument.defaultView.getComputedStyle(el, '::after').maskImage);
+    const closedArrow = await arrow();
+    expect(closedArrow).not.toBe('none');
+    await fineTuning.click();
+    expect(await arrow()).not.toBe(closedArrow);
+    expect(await arrow()).not.toBe('none');
     await expect(page.locator('#group_scene_start')).toBeVisible();
     await page.locator('#group_scene_start').fill(String(vault));
     await page.locator('#group_scene_start').dispatchEvent('change');

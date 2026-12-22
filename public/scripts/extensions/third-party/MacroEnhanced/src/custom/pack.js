@@ -3,6 +3,8 @@
  * serialize/validate logic. file download/upload lives in the gallery UI.
  */
 import { validateDef } from './store.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 
 export const PACK_FORMAT = 'macro-enhanced-pack';
 export const PACK_VERSION = 1;
@@ -27,29 +29,34 @@ export function exportPack(defs, { exportedAt = null } = {}) {
     };
 }
 
+function fileProblem(message) {
+    return { label: '', messages: [message] };
+}
+
 /**
  * Parses and structurally validates a pack file. Invalid definitions are
  * reported in `problems` and skipped; the valid remainder is returned as
- * id-less partials ready for createDef().
+ * id-less partials ready for createDef(). A problem is English: the macro it is
+ * about, or '' for the whole file, and one message per sentence group.
  *
  * @param {string} jsonText
- * @returns {{macros: object[], problems: string[]}}
+ * @returns {{macros: object[], problems: {label: string, messages: string[]}[]}}
  */
 export function parsePack(jsonText) {
     let data;
     try {
         data = JSON.parse(String(jsonText));
     } catch {
-        return { macros: [], problems: ['This is not a valid JSON file.'] };
+        return { macros: [], problems: [fileProblem('This is not a valid JSON file.')] };
     }
     if (!data || typeof data !== 'object' || data.format !== PACK_FORMAT) {
-        return { macros: [], problems: ['This is not a Macro Enhanced pack file.'] };
+        return { macros: [], problems: [fileProblem('This is not a Macro Enhanced pack file.')] };
     }
     if (data.version !== PACK_VERSION) {
-        return { macros: [], problems: [`Unsupported pack version ${data.version} (this build reads version ${PACK_VERSION}).`] };
+        return { macros: [], problems: [fileProblem(`Unsupported pack version ${data.version} (this build reads version ${PACK_VERSION}).`)] };
     }
     if (!Array.isArray(data.macros)) {
-        return { macros: [], problems: ['The pack has no macro list.'] };
+        return { macros: [], problems: [fileProblem('The pack has no macro list.')] };
     }
 
     const macros = [];
@@ -71,14 +78,16 @@ export function parsePack(jsonText) {
                 : [],
             enabled: true,
         };
-        const label = `Macro #${index + 1}${candidate.name ? ` ("${candidate.name}")` : ''}`;
+        const label = candidate.name
+            ? formatLocaleSlots(uiText('Macro #${0} ("${1}")'), index + 1, candidate.name)
+            : formatLocaleSlots(uiText('Macro #${0}'), index + 1);
         if (seenNames.has(candidate.name.toLowerCase())) {
-            problems.push(`${label}: appears twice in the pack. The first copy wins.`);
+            problems.push({ label, messages: [uiText('appears twice in the pack. The first copy wins.')] });
             return;
         }
         const errors = validateDef(candidate, {});
         if (errors.length) {
-            problems.push(`${label}: ${errors.join(' ')}`);
+            problems.push({ label, messages: errors });
             return;
         }
         seenNames.add(candidate.name.toLowerCase());

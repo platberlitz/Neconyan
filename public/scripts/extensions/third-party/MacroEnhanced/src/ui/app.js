@@ -4,6 +4,8 @@
  * Included tool page and back again without losing this DOM or its state.
  */
 import { announce, announceError, button, el, helpButton } from '../dom.js';
+import { translate } from '../localize.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 import { getRemaps } from '../registration.js';
 import { createTabs } from './tabs.js';
 import { renderReferenceTab } from '../help/reference-ui.js';
@@ -168,7 +170,7 @@ function createApp(container, { engineAvailable }) {
         const icon = el('span', 'me-boundary-icon', 'i');
         icon.setAttribute('aria-hidden', 'true');
         boundary.appendChild(icon);
-        boundary.appendChild(el('p', 'me-boundary-copy', 'Most macros here are browser-only.'));
+        boundary.appendChild(el('p', 'me-boundary-copy', 'Your own macros are browser-only. Lorebook macros and values saved in the chat have limits on the server.'));
         boundary.appendChild(helpButton('Server prompts and saved variables', () => openReferenceTopic('server-prompts')));
         statusHost.appendChild(boundary);
 
@@ -177,7 +179,7 @@ function createApp(container, { engineAvailable }) {
             const warning = el('div', 'me-warning me-remap-warning');
             warning.appendChild(el('b', undefined, 'Renamed because Neconyan already uses the name: '));
             warning.appendChild(document.createTextNode(
-                [...remaps.values()].map(({ requested, actual }) => `{{${requested}}} is {{${actual}}} here`).join(', ')));
+                [...remaps.values()].map(({ requested, actual }) => formatLocaleSlots(translate('{{${0}}} is {{${1}}} here'), requested, actual)).join(', ')));
             statusHost.appendChild(warning);
         }
 
@@ -188,7 +190,7 @@ function createApp(container, { engineAvailable }) {
             const turnOn = button('menu_button menu_button_primary me-engine-on', 'Turn on the new macro engine', () => {
                 const toggle = document.getElementById('experimental_macro_engine');
                 if (!(toggle instanceof HTMLElement)) {
-                    announceError('Open Settings, then Fine-tuning, then turn on New macro engine.');
+                    announceError('Open Settings, then Advanced, then Prompt context, then turn on New macro engine.');
                     return;
                 }
                 toggle.checked = true;

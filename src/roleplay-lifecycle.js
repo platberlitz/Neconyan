@@ -1425,7 +1425,7 @@ function applyPendingLifecycle(lease, host = {}) {
 
 /**
  * Drop the closed receipt of a server-generated key that no client holds, after its staged files are gone.
- * Nobody can replay such a key, so keeping it would only grow the ledger every later save rehashes.
+ * Nobody can replay such a key, so keeping it would only grow the job log every later save rehashes.
  */
 export function forgetRoleplayReceiptLocked(lease, kind, operationKey) {
     const { state } = roleplayLease(lease);

@@ -11,6 +11,22 @@ body.neconyan .welcomePanel--compact .neconyan-home-cat { display: contents; }
 .welcomePanel--compact :is(.neconyan-home-intro > p, .neconyan-home-actions small, .neconyan-assistant-picker-heading p, .neconyan-assistant-copy p:not(.neconyan-assistant-role, .neconyan-assistant-selection), .neconyan-home-characters-heading p, .neconyan-home-character-summary, .neconyan-home-character-tags) { display: none; }
 body.neconyan .welcomePanel--compact .neconyan-home-actions { order: 2; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin: 10px 0 0; }
 body.neconyan .welcomePanel--compact .neconyan-home-actions > button { min-height: 44px; padding: 8px 14px; }
+@media (min-width: 1001px) {
+    /* Keep the six shortcuts in balanced rows and leave room for translated labels. */
+    body.neconyan .welcomePanel--compact .neconyan-home-intro > .neconyan-home-actions {
+        grid-template-columns: repeat(auto-fit, minmax(clamp(32%, 220px, 100%), 1fr));
+    }
+    body.neconyan .welcomePanel--compact .neconyan-home-intro .neconyan-home-actions > button {
+        --neconyan-cat-padding-inline: 36px 24px;
+        min-height: 36px;
+        padding-block: 4px;
+        gap: 6px;
+        line-height: 1.25;
+    }
+    .welcomePanel--compact .neconyan-home-intro .neconyan-whiskers .neconyan-cat-head { width: 28px; height: 26px; top: -2px; }
+    .welcomePanel--compact .neconyan-home-intro .neconyan-whiskers .neconyan-cat-tail { width: 18px; height: 24px; }
+    .welcomePanel--compact .neconyan-home-intro :is(.neconyan-whisker-left, .neconyan-whisker-right) { scale: 0.5; }
+}
 .welcomePanel--compact .neconyan-home-layout-bar { padding: 8px 14px; }
 .welcomePanel--compact .neconyan-assistant-picker-heading,
 .welcomePanel--compact .neconyan-home-characters-heading { margin-bottom: 6px; }

@@ -8,7 +8,7 @@
  * api.js only) and is covered by tests/story-studio-export.test.js.
  */
 import * as api from './api.js';
-import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBlock } from './core.js';
+import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBlock, savedStoryTitle } from './core.js';
 import { normalizeOutline } from './binder.js';
 import { normalizeBeats } from './beats.js';
 import { FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, resolvePaper } from './papers.js';
@@ -36,14 +36,14 @@ export const BUNDLE_EXTENSION = '.neconyan-story.json';
 export const MAX_BUNDLE_BYTES = 24 * 1024 * 1024;
 export const EXPORT_FORMATS = Object.freeze(['markdown', 'html', 'text', 'bundle']);
 export const FORMAT_EXTENSIONS = Object.freeze({ markdown: '.md', html: '.html', text: '.txt', bundle: BUNDLE_EXTENSION, zip: '.zip' });
-export const TYPEFACES = Object.freeze({ serif: 'book-serif', sans: 'clean-sans' });
+export const TYPEFACES = Object.freeze({ serif: 'book-serif', sans: 'plain-sans' });
 
 const LIMITS = Object.freeze({
     title: 120,
     chapters: 2000,
     scenes: 2000,
     passages: 100000,
-    passageChars: 200000,
+    passageChars: 8 * 1024 * 1024,
     lore: 2000,
     loreChars: 20000,
     loreKeys: 64,
@@ -101,12 +101,14 @@ export function escapeHtml(value) {
         .replace(/'/gu, '&#39;');
 }
 
-/** The story's name: the group's name, the character's name, or 'Story'. */
+/** The story's name: its saved title, the blank story's, group's or character's name, or 'Story'. */
 export function defaultStoryTitle(context) {
-    const who = context?.groupId != null
-        ? context?.groups?.find((group) => String(group?.id) === String(context.groupId))?.name
-        : context?.name2;
-    return cleanTitle(who) || 'Story';
+    const who = context?.standaloneStory
+        ? context.standaloneStory.title
+        : context?.groupId != null
+            ? context?.groups?.find((group) => String(group?.id) === String(context.groupId))?.name
+            : context?.name2;
+    return cleanTitle(savedStoryTitle(context)) || cleanTitle(who) || 'Story';
 }
 
 /** A file name base built from the title: no path or reserved characters, no leading or trailing dots, at most 80 characters. */
@@ -338,7 +340,7 @@ export function toHtml(model, options = {}) {
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         `<meta name="color-scheme" content="${scheme}">`,
-        '<meta name="generator" content="Neconyan Story Studio">',
+        '<meta name="generator" content="Neconyan Meownuscript">',
         `<title>${escapeHtml(title)}</title>`,
         `<style>\n${css}\n</style>`,
         '</head>',
@@ -533,7 +535,7 @@ export function parseStoryBundle(raw) {
     if (!isPlain(value) || value.format !== BUNDLE_FORMAT) throw new Error(NOT_A_BUNDLE);
     const version = Number(value.version);
     if (!Number.isInteger(version) || version < 1) throw new Error(NOT_A_BUNDLE);
-    if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer Story Studio. Update Neconyan, then import it again.');
+    if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer version of Meownuscript. Update Neconyan, then import it again.');
     if (Array.isArray(value.archive) && value.archive.length > 200) throw new Error('The archive holds 200 passages.');
     const manuscript = normalizeManuscript(value.manuscript);
     const title = cleanTitle(value.title) || manuscript.title || 'Story';
@@ -578,6 +580,46 @@ export function bundleZipEntries(bundle, htmlOptions = {}) {
         [[base, FORMAT_EXTENSIONS.html].join(''), toHtml(model, { ...htmlOptions, title: bundle?.title })],
         [[base, FORMAT_EXTENSIONS.text].join(''), toPlainText(model)],
     ];
+}
+
+// ---------------------------------------------------------------- checking an export
+
+function modelPassages(model) {
+    return (model?.chapters ?? []).flatMap((chapter) => chapter.scenes ?? [])
+        .flatMap((scene) => scene.passages ?? [])
+        .map((passage) => String(passage?.text ?? '').replace(/\r\n?/gu, '\n').trim())
+        .filter(Boolean);
+}
+
+/** The words a reader of an HTML export sees, without the emphasis markers that became tags. */
+function htmlProse(html) {
+    const main = String(html).slice(String(html).indexOf('<main>'));
+    return main.replace(/<[^>]*>/gu, '')
+        .replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&quot;/gu, '"').replace(/&#39;/gu, '\'').replace(/&amp;/gu, '&');
+}
+
+/**
+ * Throws unless what was built holds every passage of the story, in order. `content` is the text of
+ * a Markdown, HTML or plain text file, or a parsed Story Bundle.
+ */
+export function assertExportHolds(model, content, format) {
+    const wanted = modelPassages(model);
+    const incomplete = () => new Error('The export does not hold the whole story.');
+    if (format === 'bundle') {
+        const found = modelPassages(content?.manuscript);
+        if (content?.manuscript?.passages !== wanted.length || found.length !== wanted.length
+            || wanted.some((text, index) => text !== found[index])) throw incomplete();
+        return;
+    }
+    const plain = (text) => (format === 'html' ? text.replace(/[\s*]+/gu, '') : text);
+    const haystack = plain(format === 'html' ? htmlProse(content) : String(content ?? '').replace(/\r\n?/gu, '\n'));
+    let from = 0;
+    for (const passage of wanted) {
+        const text = plain(passage);
+        const at = haystack.indexOf(text, from);
+        if (at < 0) throw incomplete();
+        from = at + text.length;
+    }
 }
 
 // ---------------------------------------------------------------- merging an import
@@ -1138,19 +1180,26 @@ export async function openExportDialog() {
                 status.textContent = 'Nothing to export yet. Write a passage first.';
                 return;
             }
-            if (state.format === 'markdown') saveFile(toMarkdown(model), exportFileName(state.title, 'markdown'), 'text/markdown;charset=utf-8');
-            if (state.format === 'html') saveFile(toHtml(model, htmlOptions()), exportFileName(state.title, 'html'), 'text/html;charset=utf-8');
-            if (state.format === 'text') saveFile(toPlainText(model), exportFileName(state.title, 'text'), 'text/plain;charset=utf-8');
+            const saveText = (content, type) => {
+                assertExportHolds(model, content, state.format);
+                saveFile(content, exportFileName(state.title, state.format), type);
+            };
+            if (state.format === 'markdown') saveText(toMarkdown(model), 'text/markdown;charset=utf-8');
+            if (state.format === 'html') saveText(toHtml(model, htmlOptions()), 'text/html;charset=utf-8');
+            if (state.format === 'text') saveText(toPlainText(model), 'text/plain;charset=utf-8');
             if (state.format === 'bundle') {
                 status.textContent = 'Gathering the outline, lore and archive...';
                 const bundle = await collectStoryBundle(model);
                 assertCurrentSource(owner, api.ctx());
                 const json = JSON.stringify(bundle, null, 2);
+                assertExportHolds(model, parseStoryBundle(json), 'bundle');
                 if (state.packaging === 'zip') {
                     try {
                         const blob = await zipBlob(bundleZipEntries(bundle, htmlOptions()));
+                        const zipName = exportFileName(state.title, 'zip');
+                        assertExportHolds(model, await readBundleFile(new File([blob], zipName, { type: 'application/zip' })), 'bundle');
                         assertCurrentSource(owner, api.ctx());
-                        saveFile(blob, exportFileName(state.title, 'zip'), 'application/zip');
+                        saveFile(blob, zipName, 'application/zip');
                     } catch (error) {
                         assertCurrentSource(owner, api.ctx());
                         console.warn('[Story Studio] Zip export failed', error);
@@ -1162,7 +1211,7 @@ export async function openExportDialog() {
                 }
             }
             status.textContent = '';
-            api.toast('success', 'Story exported.');
+            api.toast('success', 'Export ready - check your downloads.');
             void popup.completeAffirmative();
         } catch (error) {
             console.error('[Story Studio] Export failed', error);

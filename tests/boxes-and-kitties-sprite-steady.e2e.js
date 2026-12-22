@@ -86,6 +86,7 @@ async function drawArt(page) {
 }
 
 // Serves the four synthetic speakers, optionally 300 ms late, and rewrites the opening turn.
+// Install it before the mode opens: the Hall shows a real GM picture the stage would reuse.
 async function stageFixture(page) {
     const art = Object.fromEntries(Object.entries(await drawArt(page)).map(([k, v]) => [k, Buffer.from(v, 'base64')]));
     const control = { delay: 300 };
@@ -273,8 +274,7 @@ async function goToFirstPage(page, phone) {
     await expect(prev).toBeDisabled();
 }
 
-async function runSteadyCheck(page, { phone, tag }) {
-    const control = await stageFixture(page);
+async function runSteadyCheck(page, control, { phone, tag }) {
     await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
     await waitForChoices(page);
     expect(await page.locator(`${ROOT} .bk-manuscript .bk-page`).count(), `${tag}: one page per line`).toBeGreaterThanOrEqual(SCRIPT.length);
@@ -303,8 +303,9 @@ for (const phone of [true, false]) {
     test(`sprites hold steady across page turns (${tag})`, async ({ app }) => {
         test.setTimeout(240000);
         const { page } = await openAccount(app, { phone });
+        const control = await stageFixture(page);
         await openMode(page);
-        await runSteadyCheck(page, { phone, tag });
+        await runSteadyCheck(page, control, { phone, tag });
     });
 }
 
@@ -312,9 +313,10 @@ for (const phone of [true, false]) {
     const tag = phone ? 'webkit-phone' : 'webkit-desktop';
     test(`sprites hold steady across page turns in real Linux WebKit (${tag})`, async ({ app }) => {
         test.setTimeout(420000);
-        const { browser, page } = await openWebKitAccount(app, { phone });
+        let control;
+        const { browser, page } = await openWebKitAccount(app, { phone, beforeMode: async page => { control = await stageFixture(page); } });
         try {
-            await runSteadyCheck(page, { phone, tag });
+            await runSteadyCheck(page, control, { phone, tag });
         } finally {
             await browser.close();
         }

@@ -1,7 +1,8 @@
 import { EXTENSION_LABEL, TAB_GROUPS, TAB_LABEL, TAB_META, TAB_ORDER } from '../constants.js';
-import { element, emptyState, replace } from '../dom.js';
+import { element, emptyState, joined, replace, translate } from '../dom.js';
 import { getSettings, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 
 /** What the side rail counts, in the order it lists them. */
 const READOUT_ROWS = [
@@ -11,7 +12,7 @@ const READOUT_ROWS = [
     ['runs', 'Runs kept'],
     ['drafts', 'Preset drafts'],
     ['prompts', 'Prompts'],
-    ['ledger', 'Recorded prompts'],
+    ['log', 'Recorded prompts'],
 ];
 
 /** Counts what the lab holds, so the workspace can show its own inventory. */
@@ -60,7 +61,9 @@ export function createWorkbench({ lifetimeSignal = null, onStateChange = null } 
         const controller = panels.get(state.activeTab);
         if (!controller) {
             replace(panelHost, emptyState(
-                `${TAB_LABEL[state.activeTab] ?? 'This tab'} is not available yet.`,
+                TAB_LABEL[state.activeTab]
+                    ? formatLocaleSlots(translate('${0} is not available yet.'), translate(TAB_LABEL[state.activeTab]))
+                    : 'This tab is not available yet.',
                 'This part of Prompting Lab is still being built.',
             ));
             return;
@@ -206,7 +209,9 @@ export function createWorkbench({ lifetimeSignal = null, onStateChange = null } 
                 'aria-selected': 'false',
                 // The visible hint and badge are decoration for the eye; the
                 // name a screen reader reads stays the tab's own name.
-                'aria-label': meta.sends ? `${TAB_LABEL[id]}, uses tokens` : TAB_LABEL[id],
+                'aria-label': meta.sends
+                    ? formatLocaleSlots(translate('${0}, uses tokens'), translate(TAB_LABEL[id]))
+                    : TAB_LABEL[id],
                 ...(meta.blurb ? { title: meta.blurb } : {}),
             },
         });
@@ -233,14 +238,15 @@ export function createWorkbench({ lifetimeSignal = null, onStateChange = null } 
     }
 
     function buildNav() {
+        const label = formatLocaleSlots(translate('${0} sections', 'scoped.prompting_lab.x_sections'), translate(EXTENSION_LABEL));
         const nav = element('nav', {
             className: 'sbpl-nav',
-            attributes: { 'aria-label': `${EXTENSION_LABEL} sections` },
+            attributes: { 'aria-label': label },
         });
 
         tabList = element('div', {
             className: 'sbpl-tabs',
-            attributes: { role: 'tablist', 'aria-label': `${EXTENSION_LABEL} sections` },
+            attributes: { role: 'tablist', 'aria-label': label },
         });
         for (const group of TAB_GROUPS) {
             // The grouping is a reading aid on screen; the tablist itself stays
@@ -334,11 +340,11 @@ export function createWorkbench({ lifetimeSignal = null, onStateChange = null } 
             note.hidden = false;
             note.className = 'sbpl-availability sbpl-availability-error';
             note.textContent = state.availability.reason
-                ?? `${EXTENSION_LABEL} is not compatible with this Neconyan build.`;
+                ?? formatLocaleSlots(translate('${0} is not compatible with this Neconyan build.'), translate(EXTENSION_LABEL));
         } else if (state.availability?.warnings?.length) {
             note.hidden = false;
             note.className = 'sbpl-availability sbpl-availability-warning';
-            note.textContent = state.availability.warnings.join(' ');
+            note.replaceChildren(...joined(state.availability.warnings));
         } else {
             note.hidden = true;
             note.textContent = '';

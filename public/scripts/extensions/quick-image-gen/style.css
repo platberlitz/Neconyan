@@ -207,6 +207,19 @@
     white-space: nowrap;
 }
 
+/* Disabled primaries lose their normal fill to the shared busy warning. */
+#qig-generate-btn:disabled[aria-busy='true'] {
+    background: var(--neco-ginger);
+    border-color: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    box-shadow: none;
+    opacity: 1;
+}
+
+#qig-generate-btn:disabled[aria-busy='true']::after {
+    background: currentColor;
+}
+
 .qig-quick-links {
     display: flex;
     flex-wrap: wrap;

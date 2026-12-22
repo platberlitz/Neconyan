@@ -1,3 +1,5 @@
+import { uiText } from '../../../../../ui-text.js';
+
 /** Data only. installed as ordinary editable custom macros via the gallery. */
 export default {
     id: 'assistants',
@@ -30,7 +32,7 @@ export default {
         },
         {
             name: 'tarocheck',
-            description: 'Checks a host local variable, the same store as {{setvar}} and {{getvar}}, and says whether it is set and what it holds.',
+            description: uiText('Checks a host local variable, the same store as {{setvar}} and {{getvar}}, and says whether it is set and what it holds.'),
             template: '{{if::{{hasvar::{{name}}}}}}Local variable \'{{name}}\' is set to \'{{getvar::{{name}}}}\'.{{else}}Local variable \'{{name}}\' is not set in this chat.{{/if}}',
             args: [{ name: 'name' }],
         },

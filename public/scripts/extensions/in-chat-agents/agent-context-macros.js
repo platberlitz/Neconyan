@@ -1,8 +1,9 @@
 import { cleanMewmoryCountView } from '../../mewmory/prompt-proof.js';
 import { getCharacterChatName } from '../../character-names.js';
+import { stripPromptOptionMarkers } from '../../prompt-options.js';
 // Shared by the browser runner and the server Roleplay runner, so keep it free of DOM and app imports.
 
-import { getTrackerMetadataKey } from './tracker-state.js';
+import { getTrackerMetadataKey, readTrackerMetadataValue } from './tracker-state.js';
 import { CONTINUITY_CORRECTIONS_MACRO, CONTINUITY_NOTES_MACRO } from './continuity-link.js';
 
 export const GROUP_CARDS_MACRO = 'group-cards';
@@ -180,7 +181,7 @@ export function captureTrackerState(agents, metadata) {
         .filter(agent => agent?.postProcess?.enabled !== false && agent?.postProcess?.type === 'extract')
         .map(agent => {
             const key = getTrackerMetadataKey(agent);
-            return { name: String(agent.name ?? '').trim() || key, value: key ? text(metadata.variables?.[key] ?? metadata[key]) : '' };
+            return { name: String(agent.name ?? '').trim() || key, value: key ? text(readTrackerMetadataValue(metadata, key)) : '' };
         })
         .filter(tracker => tracker.value);
 }
@@ -212,8 +213,8 @@ export function capturePresetPrompts(settings, generationType = 'normal', { prep
     const order = orders.find(entry => String(entry?.character_id) === PRESET_GLOBAL_ORDER_ID)?.order;
     if (!Array.isArray(order)) return [];
     const trigger = String(generationType || 'normal');
-    const rule = prompt => text(prompt?.content)
-        ? [{ name: text(prompt.name) || text(prompt.identifier) || text(prompt.key), content: text(prompt.content) }] : [];
+    const rule = prompt => text(stripPromptOptionMarkers(prompt?.content))
+        ? [{ name: text(prompt.name) || text(prompt.identifier) || text(prompt.key), content: text(stripPromptOptionMarkers(prompt.content)) }] : [];
     return order.flatMap(item => {
         if (!item || PRESET_CONTENT_SLOTS.has(item.identifier)) return [];
         const prompt = prompts.find(entry => entry?.identifier === item.identifier);

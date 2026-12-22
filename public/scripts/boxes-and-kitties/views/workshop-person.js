@@ -126,6 +126,22 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         if (notice?.error) root.querySelector('.bk-ws-action-error')?.scrollIntoView?.({ block: 'nearest' });
     }
 
+    /** Moves pictures between this person's Library set and their chat expressions. */
+    async function shareWithChat(direction) {
+        try {
+            const { openLibraryCopy } = await import('../../extensions/expressions/library-copy-ui.js');
+            const text = await openLibraryCopy({ direction, kind: p.lib.kind, avatar: p.lib.owner, name: p.name, picture: p.thumb });
+            if (!text) return;
+            notice = { text, error: false };
+            say(text);
+            await reload();
+        } catch (error) {
+            notice = { text: errText(error, 'That did not finish. Try again.'), error: true };
+            say(notice.text);
+        }
+        if (root.isConnected) draw();
+    }
+
     const draftBy = roster.qig?.draft;
     const mode = h('select', { class: 'bk-as-select bk-ws-prompt-mode', 'aria-label': 'Prompt' },
         [['direct', 'Direct'], ['auto', 'Automatic draft'], ['review', 'Review draft']].map(([value, text]) => h('option', { value, text, disabled: value !== 'direct' && !draftBy })));
@@ -490,6 +506,13 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const libraryRow = h('div', { class: 'bk-as-actions bk-ws-library' });
         if (cid && canEdit && p.libraryCount) libraryRow.append(button('Use this set', { iconName: 'fa-box-open', className: 'bk-ws-use-set', disabled: busy, onclick: () => run('Copying your Library set...', () => api.workshopDo('library', body({ action: 'use', ...(row.spriteSet ? { spriteChoice: row.spriteSet.mode === 'auto' ? { mode: 'auto' } : row.spriteSet.noteId ? { mode: 'note', noteId: row.spriteSet.noteId } : { mode: 'default' } } : {}) })), 'Copied your Library set into this campaign.') }));
         if (cid && canEdit && p.have && p.lib && !p.autoSave) libraryRow.append(button('Save to Library', { iconName: 'fa-bookmark', className: 'bk-ws-save-lib', disabled: busy, onclick: () => run('Saving to your Library...', () => api.workshopDo('library', body({ action: 'save' })), 'Saved to your Library for future campaigns.') }));
+        const canShare = ['character', 'persona'].includes(p.lib?.kind);
+        if (canShare) {
+            libraryRow.append(
+                button('Copy from Character Expressions', { iconName: 'fa-file-import', className: 'bk-ws-copy-in', disabled: busy, onclick: () => shareWithChat('to-library') }),
+                button('Copy to Character Expressions', { iconName: 'fa-file-export', className: 'bk-ws-copy-out', disabled: busy, onclick: () => shareWithChat('from-library') }),
+            );
+        }
         const scopeRow = h('div', { class: 'bk-ws-scope', role: 'group', 'aria-label': 'Batch size' }, [['core', 'Core 6'], ['all', 'All 14']].map(([id, label]) => h('button', {
             type: 'button', class: 'bk-ws-scope-btn', dataset: { bkScope: id }, 'aria-pressed': String(scope === id), onclick: () => { scope = id; draw(); },
         }, [label])));
@@ -548,6 +571,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),
                     qigOk && !roster.qig.edit ? h('p', { class: 'bk-ws-quiet', text: 'This provider cannot use a reference picture, so each face is drawn from the description alone.' }) : null,
                     libraryRow.childElementCount ? libraryRow : null,
+                    canShare && cid ? h('p', { class: 'bk-ws-quiet', text: 'Copying from Character Expressions changes your Library set. Press Use this set to bring it into this campaign.' }) : null,
                 ]),
             ]),
         ]));

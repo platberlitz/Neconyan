@@ -1,3 +1,4 @@
+import { translate } from '../../i18n.js';
 import { debounce, escapeHtml } from '../../utils.js';
 import { saveTtsProviderSettings } from './index.js';
 
@@ -216,9 +217,9 @@ class AllTalkTtsProvider {
 
         html += `<div class='at-website-row'>
 <div class='at-website-option'>
-<span>- If you <strong>change your TTS engine</strong> in AllTalk, you will need to <strong>Reload</strong> (button above) and re-select your voices.</span><br><br>
-<span>- Assuming the server is <strong>Status: Ready</strong>, most problems will be resolved by hitting Reload and selecting voices that match the loaded TTS engine.</span><br><br>
-<span>- <strong>Text-generation-webui</strong> users - Uncheck <strong>Enable TTS</strong> in the TGWUI interface, or you will hear 2x voices and file names being generated.</span>
+<span data-i18n-ignore>${translate('- If you <strong>change your TTS engine</strong> in AllTalk, you will need to <strong>Reload</strong> (button above) and re-select your voices.')}</span><br><br>
+<span data-i18n-ignore>${translate('- Assuming the server is <strong>Status: Ready</strong>, most problems will be resolved by hitting Reload and selecting voices that match the loaded TTS engine.')}</span><br><br>
+<span data-i18n-ignore>${translate('- <strong>Text-generation-webui</strong> users - Uncheck <strong>Enable TTS</strong> in the TGWUI interface, or you will hear 2x voices and file names being generated.')}</span>
 </div>
 </div>`;
 

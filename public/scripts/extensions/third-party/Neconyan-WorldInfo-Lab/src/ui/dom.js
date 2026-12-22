@@ -1,3 +1,18 @@
+const host = name => {
+    const value = globalThis.SillyTavern?.getContext?.()?.[name];
+    return typeof value === 'function' ? value : null;
+};
+
+/** A caption in the reader's language; plain English without the host. */
+export const translate = (text, key = null) => host('translate')?.(text, key) ?? text;
+
+/** An error's text for the reader. The error itself stays English for the console. */
+export const shownError = error => host('shownError')?.(error) || String(error?.message || error || 'Unknown error');
+
+/** A sentence in the reader's language with its values, such as names, put in as written. */
+export const hostT = (strings, ...values) => host('t')?.(strings, ...values)
+    ?? strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
+
 export function element(tagName, {
     className = '',
     id = '',
@@ -20,6 +35,26 @@ export function element(tagName, {
         }
     }
     return node;
+}
+
+/** An element for a name, a value or the person's own text, which the page must not translate. */
+export function asWritten(text, tagName = 'span') {
+    return element(tagName, { text, attributes: { 'data-i18n-ignore': '' } });
+}
+
+/** The parts with a separator between them. Each part stays a node of its own, so the page can translate it. */
+export function joined(parts, separator) {
+    return parts.flatMap((part, index) => index ? [separator, part] : [part]);
+}
+
+/** Whether an entry shows its own title. Without one, the app calls it "Entry" and its number. */
+export function hasOwnTitle(entry) {
+    return entry?.label !== `Entry ${entry?.uid}`;
+}
+
+/** An element with an entry's title, protected when the person wrote it. */
+export function entryTitle(entry, tagName = 'span') {
+    return hasOwnTitle(entry) ? asWritten(entry.label, tagName) : element(tagName, { text: entry.label });
 }
 
 export function replace(node, ...children) {
@@ -58,8 +93,9 @@ export function statusRegion(text = '') {
     });
 }
 
+/** Only for display: the text is in the reader's language. */
 export function errorMessage(error) {
-    return String(error?.message ?? error ?? 'Unknown error');
+    return shownError(error);
 }
 
 export function formatValue(value) {

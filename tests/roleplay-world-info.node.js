@@ -904,6 +904,8 @@ test('a bound account image reaches the native Custom request with image budget 
         owner: f.scope.owner, signal: new AbortController().signal };
     await runReply(context, { contextLimit: undefined,
         generate: options => runChatProfile({ ...options, fetch: async (_url, request) => {
+            // A Custom job first reads the endpoint's model list, which carries no prompt. Only chat requests count here.
+            if (!request?.body) return new Response('{}', { status: 404 });
             calls++;
             const body = JSON.parse(request.body);
             assert.deepEqual(body.messages[0].content, [{ type: 'text', text: 'Original' }, { type: 'image_url',

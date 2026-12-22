@@ -116,7 +116,7 @@ export function createBubblesBottomBoundary({ chat, toolbar, getMode, documentRe
         const echo = body.classList?.contains('echostyle') === true;
         const tide = !echo && body.classList?.contains('tidestyle') === true;
         const cardStyle = !echo && ['whisperstyle', 'hushstyle', 'ripplestyle'].find(name => body.classList?.contains(name));
-        if (isPhoneWidth() || !body.matches(echo ? '.neconyan.echostyle:not(.sbterm):not(.sbstory)' : tide ? '.neconyan.tidestyle:not(.sbterm):not(.sbstory)' : cardStyle ? `.neconyan.${cardStyle}:not(.sbterm):not(.sbstory)` : '.neconyan.bubblechat:not(.sbterm):not(.sbstory)')
+        if (isPhoneWidth() || !body.matches(echo ? '.neconyan.echostyle:not(.sbterm):not(.neco-own-surface)' : tide ? '.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)' : cardStyle ? `.neconyan.${cardStyle}:not(.sbterm):not(.neco-own-surface)` : '.neconyan.bubblechat:not(.sbterm):not(.neco-own-surface)')
             || getMode() !== 'roleplay' || sheld?.dataset.sbtwMode === 'on' || sheld?.dataset.sbConversationMode === 'on'
             || isMessageBlurOn()
             || windowRef.getComputedStyle(chat).clipPath !== 'none') {
@@ -222,7 +222,7 @@ export function createBubblesBottomBoundary({ chat, toolbar, getMode, documentRe
         if (isPhoneWidth() || getMode() !== 'roleplay' || sheld?.dataset.sbtwMode === 'on' || sheld?.dataset.sbConversationMode === 'on' || isMessageBlurOn()) {
             return false;
         }
-        return body.matches(echo ? '.neconyan.echostyle:not(.sbterm):not(.sbstory)' : tide ? '.neconyan.tidestyle:not(.sbterm):not(.sbstory)' : cardStyle ? `.neconyan.${cardStyle}:not(.sbterm):not(.sbstory)` : '.neconyan.bubblechat:not(.sbterm):not(.sbstory)');
+        return body.matches(echo ? '.neconyan.echostyle:not(.sbterm):not(.neco-own-surface)' : tide ? '.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)' : cardStyle ? `.neconyan.${cardStyle}:not(.sbterm):not(.neco-own-surface)` : '.neconyan.bubblechat:not(.sbterm):not(.neco-own-surface)');
     };
     const observer = new windowRef.MutationObserver(records => {
         if (cap.hidden && !ownedClip && !activeRow && !isBoundaryModeActive()) return;

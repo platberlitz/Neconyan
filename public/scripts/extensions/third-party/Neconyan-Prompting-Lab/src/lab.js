@@ -6,6 +6,7 @@ import { registerActiveTask } from './operations.js';
 import { PRESET_API_IDS } from './presets.js';
 import { runPromptingLab } from './native.js';
 import * as storage from './storage.js';
+import { uiText } from '../../../../ui-text.js';
 
 function isUsableBaseline(run, caseId, { promotion = false } = {}) {
     if (!run
@@ -138,11 +139,11 @@ export async function runSetups(suite, testCase, setups, options = {}) {
 export async function promoteBaseline(suite, caseId, runId) {
     const run = await storage.getRun(runId);
     if (!isUsableBaseline(run, caseId, { promotion: true })) {
-        throw new Error('That run cannot be used as a baseline because it is missing, unchecked, belongs to another test case, or has no usable final prompt.');
+        throw new Error(uiText('That run cannot be used as a baseline because it is missing, unchecked, belongs to another test case, or has no usable final prompt.'));
     }
     return storage.updateSuite(suite?.id, (current) => {
         if (!(current.caseIds ?? []).includes(caseId)) {
-            throw new Error('That test case no longer belongs to this suite.');
+            throw new Error(uiText('That test case no longer belongs to this suite.'));
         }
         return {
             ...current,

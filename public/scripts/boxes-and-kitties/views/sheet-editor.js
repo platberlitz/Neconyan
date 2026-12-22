@@ -41,7 +41,6 @@ export function createSheetEditor({ api, context }) {
     const path = (id, tail = '') => `/drafts/${encodeURIComponent(id)}/sheet${tail}`;
     const show = message => { error.textContent = message || ''; error.hidden = !message; };
 
-    // The catalogue for swaps comes once, with the first read.
     const adopt = next => { view = { catalogue: view?.catalogue, ...next }; };
 
     async function load(catalogue = false) {
@@ -118,7 +117,6 @@ export function createSheetEditor({ api, context }) {
         await saving;
     }
 
-    // Saves once every point is spent.
     function save() {
         clearTimeout(timer);
         timer = complete() ? setTimeout(send, 400) : 0;
@@ -186,7 +184,6 @@ export function createSheetEditor({ api, context }) {
         ]);
     }
 
-    // One stepper list over a budget: attributes or training.
     const budgetList = (values, keys, shape, min, pointsLeft, label) => h('ul', { class: 'bk-inventory' }, keys.map(key => stepper(label(key), values[key],
         values[key] > min,
         pointsLeft > 0 && fits({ ...values, [key]: values[key] + 1 }, keys, shape),
@@ -286,7 +283,6 @@ export function createSheetEditor({ api, context }) {
             return;
         }
         const pending = complete() ? null : h('p', { class: 'bk-quiet', text: 'Spend every point left to keep your changes.' });
-        // A pressed stepper keeps focus.
         const label = body.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
         body.replaceChildren(...(isSimpleMode() ? [summary(), actions] : [pending, ...SECTIONS.map(section), actions]).filter(Boolean));
         if (label) body.querySelector(`[aria-label="${CSS.escape(label)}"]`)?.focus();

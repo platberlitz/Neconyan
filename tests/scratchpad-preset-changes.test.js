@@ -175,3 +175,15 @@ test('a plain-English undo error is left for the page localiser, even when the d
     saved = structuredClone(live);
     await expect(undoPresetChange(undo)).rejects.toMatchObject({ conflict: true, message: conflict });
 });
+
+test('keeps the options of a prompt working after a text change and its undo', async () => {
+    const { compilePromptOptions } = await import('../public/scripts/prompt-options.js');
+    const { content, options } = compilePromptOptions('Old text.', { sets: [{ id: 'genre1', name: 'Genre', pick: 'any', options: [
+        { id: 'comedy', name: 'Comedy', text: 'Be funny.', on: true }] }] });
+    Object.assign(live.prompts[0], { content, neconyan_options: options });
+    saved = structuredClone(live);
+    const { undo } = await preparePresetChange(normaliseChange({ ...proposal, value: 'New text.' }), shared).commit('New text.');
+    expect(saved.prompts[0].content).toBe('New text.{{// nn-options}}\nBe funny.{{// /nn-options}}');
+    await undoPresetChange(undo);
+    expect(saved.prompts[0].content).toBe(content);
+});

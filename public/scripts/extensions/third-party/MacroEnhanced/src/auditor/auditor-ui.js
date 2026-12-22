@@ -2,8 +2,10 @@
  * The Cache Audit card on This chat. It scans what prompt assembly re-evaluates
  * every generation and lists the macros that break the caching discount.
  */
-import { button, el, helpButton } from '../dom.js';
+import { button, el, fillParts, helpButton } from '../dom.js';
 import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
+import { hostT, shownError, translate } from '../localize.js';
 import { getSettings, saveSettings } from '../settings.js';
 import { isVolatileClass, runAudit } from './audit.js';
 import { renderMacroText } from '../ui/macro-text.js';
@@ -16,18 +18,58 @@ const VERDICT_TEXT = {
     friendly: 'Cache-friendly by design.',
 };
 
+const SOURCE_KIND_TEXT = {
+    preset: () => translate('preset', 'scoped.macro_enhanced.source_preset'),
+    card: () => translate('card', 'scoped.macro_enhanced.source_card'),
+    persona: () => translate('persona', 'scoped.macro_enhanced.source_persona'),
+    lore: () => translate('lore', 'scoped.macro_enhanced.source_lore'),
+    chat: () => translate('chat', 'scoped.macro_enhanced.source_chat'),
+};
+
+/** Where a finding or note comes from, with names as written. */
+function sourceText({ caption, values }) {
+    return formatLocaleSlots(translate(caption), ...values.map(value => value ?? translate('(unnamed)')));
+}
+
+function noteText(note) {
+    const values = note.source ? [sourceText(note.source), shownError(note.error)] : note.values;
+    return formatLocaleSlots(translate(note.caption), ...values);
+}
+
+function whyText(part) {
+    return part.via
+        ? formatLocaleSlots(translate('via ${0}', 'scoped.macro_enhanced.via'), part.via)
+        : translate(part.caption);
+}
+
+/** The finding with its texts in the reader's language. The report itself keeps the English of /me-audit. */
+function findingForWindow(finding) {
+    return {
+        ...finding,
+        sourceKind: SOURCE_KIND_TEXT[finding.sourceKind]?.() ?? finding.sourceKind,
+        sourceLabel: sourceText(finding.source),
+        why: finding.whyParts.map(whyText).join('; '),
+    };
+}
+
+/** One message per sentence, each translated by the page. */
 function describeConfig(config) {
     if (config.source === 'server') {
-        const depth = config.cachingAtDepth === null ? 'off' : String(config.cachingAtDepth);
-        const modified = config.lastModifiedMs
-            ? ` The config.yaml changed ${new Date(config.lastModifiedMs).toLocaleString()}; the server uses it after a restart.`
-            : '';
-        return `Server settings: caching depth ${depth}, system-prompt cache ${config.enableSystemPromptCache ? 'on' : 'off'}, TTL ${config.extendedTTL ? '1 hour' : '5 minutes'}.${modified}`;
+        return [
+            config.cachingAtDepth === null
+                ? 'Server settings: caching depth off.'
+                : `Server settings: caching depth ${config.cachingAtDepth}.`,
+            config.enableSystemPromptCache ? 'System-prompt cache: on.' : 'System-prompt cache: off.',
+            config.extendedTTL ? 'Cache lifetime: one hour.' : 'Cache lifetime: five minutes.',
+            ...(config.lastModifiedMs
+                ? [`The config.yaml changed ${new Date(config.lastModifiedMs).toLocaleString()}; the server uses it after a restart.`]
+                : []),
+        ];
     }
     if (config.source === 'manual') {
-        return `Using your manual caching depth: ${config.cachingAtDepth}.`;
+        return [`Using your manual caching depth: ${config.cachingAtDepth}.`];
     }
-    return 'Caching settings unknown (the server config is admin-only). Set a manual depth for precise verdicts.';
+    return ['Caching settings unknown (the server config is admin-only). Set a manual depth for precise verdicts.'];
 }
 
 function fixFor(finding) {
@@ -54,7 +96,9 @@ function renderFindingCard(finding) {
     head.appendChild(el('span', 'me-pill me-pill-quiet', finding.sourceKind));
     head.appendChild(renderMacroText(`{{${finding.name}}}${finding.count > 1 ? ` ×${finding.count}` : ''}`, { tag: 'code', className: 'me-mt me-audit-macro' }));
     card.appendChild(head);
-    card.appendChild(el('p', 'me-audit-source', finding.sourceLabel));
+    const source = el('p', 'me-audit-source', finding.sourceLabel);
+    source.setAttribute('data-i18n-ignore', '');
+    card.appendChild(source);
     card.appendChild(el('p', 'me-audit-verdict', VERDICT_TEXT[finding.verdict] ?? finding.verdict));
     if (finding.why) {
         card.appendChild(el('p', 'me-audit-why', finding.why));
@@ -69,7 +113,7 @@ function renderFindingCard(finding) {
 
 function renderResults(container, report) {
     container.replaceChildren();
-    container.appendChild(el('p', 'me-audit-config', describeConfig(report.config)));
+    container.appendChild(fillParts(el('p', 'me-audit-config'), describeConfig(report.config), ' '));
 
     const problems = report.findings.filter(finding => isVolatileClass(finding.cls));
     const friendly = report.findings.filter(finding => !isVolatileClass(finding.cls));
@@ -78,19 +122,19 @@ function renderResults(container, report) {
         container.appendChild(el('p', 'me-audit-clean', 'No cache-breaking macros found. Nice and byte-stable.'));
     } else {
         container.appendChild(el('h4', 'me-audit-result-title', problems.length === 1
-            ? '1 cache-breaking finding'
-            : `${problems.length} cache-breaking findings`));
+            ? uiText('1 cache-breaking finding')
+            : formatLocaleSlots(uiText('${0} cache-breaking findings'), problems.length)));
         for (const finding of problems) {
-            container.appendChild(renderFindingCard(finding));
+            container.appendChild(renderFindingCard(findingForWindow(finding)));
         }
     }
 
     if (friendly.length) {
         const names = [...new Set(friendly.map(finding => `{{${finding.name}}}`))].join(', ');
-        container.appendChild(el('p', 'me-section-note', `Cache-friendly by design: ${names}`));
+        container.appendChild(el('p', 'me-section-note', hostT`Cache-friendly by design: ${names}`));
     }
-    for (const note of report.notes) {
-        container.appendChild(el('p', 'me-section-note', `Note: ${note}`));
+    for (const note of report.noteParts) {
+        container.appendChild(el('p', 'me-section-note', hostT`Note: ${noteText(note)}`));
     }
     container.appendChild(el('p', 'me-footnote',
         'Depth verdicts are estimates; prompt injections and summaries can shift message depth slightly. The same report is available as text with /me-audit.'));
@@ -132,7 +176,7 @@ export function renderAuditorTab(container, { makeSandboxEvaluate, onHelp } = {}
             const report = await runAudit({ sandboxEvaluate: makeSandboxEvaluate?.() });
             renderResults(results, report);
         } catch (error) {
-            results.replaceChildren(el('div', 'me-warning', `Audit failed: ${error?.message ?? error}`));
+            results.replaceChildren(el('div', 'me-warning', hostT`Audit failed: ${shownError(error)}`));
         } finally {
             runButton.disabled = false;
         }

@@ -1,9 +1,10 @@
 import { listComparableProfiles } from '../ab.js';
-import { button, element, emptyState, errorMessage, field, promptField, replace, statusRegion } from '../dom.js';
+import { button, element, emptyState, errorMessage, field, hostT, promptField, replace, statusRegion, translate } from '../dom.js';
 import { greetingChoices, readCharacterCard, requestAnalysis, runExperiment } from '../experiment.js';
 import { getContext } from '../host.js';
 import { getSelectedVersion } from '../prompt-drafts.js';
 import { createCharacterPicker } from './character-picker.js';
+import { greetingOption, profileOption, roleOption } from './options.js';
 import { currentPersona, renderScenePreview } from './scene-preview.js';
 import { getSettings, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
@@ -83,7 +84,7 @@ export function createExperimentTab() {
         const previousVersion = loaderVersionSelect.value;
         replace(loaderPromptSelect, ...prompts.map(prompt => element('option', {
             text: prompt.title,
-            attributes: { value: prompt.id },
+            attributes: { value: prompt.id, 'data-i18n-ignore': '' },
         })));
         if (prompts.some(prompt => prompt.id === previous)) {
             loaderPromptSelect.value = previous;
@@ -95,7 +96,7 @@ export function createExperimentTab() {
         const prompt = prompts.find(item => item.id === loaderPromptSelect.value);
         replace(loaderVersionSelect, ...(prompt?.versions ?? []).map(version => element('option', {
             text: version.label,
-            attributes: { value: version.id },
+            attributes: { value: version.id, 'data-i18n-ignore': '' },
         })));
         if (prompt) {
             loaderVersionSelect.value = prompt.versions.some(version => version.id === preferredVersion)
@@ -113,16 +114,7 @@ export function createExperimentTab() {
     function loadProfiles() {
         const previous = profileSelect.value;
         profiles = listComparableProfiles(getContext());
-        replace(profileSelect, ...profiles.map((profile) => {
-            const option = element('option', {
-                text: profile.usable
-                    ? `${profile.name}${profile.model ? ` · ${profile.model}` : ''}`
-                    : `${profile.name} (cannot be used here)`,
-                attributes: { value: profile.id },
-            });
-            option.disabled = !profile.usable;
-            return option;
-        }));
+        replace(profileSelect, ...profiles.map(profileOption));
         const usable = profiles.filter(profile => profile.usable);
         if (profiles.some(profile => profile.id === previous && profile.usable)) {
             profileSelect.value = previous;
@@ -158,10 +150,7 @@ export function createExperimentTab() {
             // Named, so that opening with the card's first message is a choice
             // on screen rather than something that quietly happens.
             element('option', { text: 'No opening', attributes: { value: '' } }),
-            ...greetings.map(choice => element('option', {
-                text: choice.snippet ? `${choice.label}: ${choice.snippet}` : choice.label,
-                attributes: { value: String(choice.index) },
-            })),
+            ...greetings.map(greetingOption),
         );
         // Until someone picks, a card opens the way it says it does. After
         // that the choice is theirs and a refresh must not undo it.
@@ -186,8 +175,8 @@ export function createExperimentTab() {
             personaKey: persona.key,
             personaName: persona.name,
             lines: [
-                { from: 'character', text: chosenGreeting(), note: 'greeting' },
-                { from: 'persona', text: scenarioTextarea?.value ?? '', note: 'test message' },
+                { from: 'character', text: chosenGreeting(), note: translate('greeting', 'scoped.prompting_lab.note_greeting') },
+                { from: 'persona', text: scenarioTextarea?.value ?? '', note: translate('test message', 'scoped.prompting_lab.note_test_message') },
             ],
         });
     }
@@ -280,8 +269,9 @@ export function createExperimentTab() {
 
     function renderReplies(replies, profile) {
         const note = element('p', { className: 'sbpl-status' });
-        note.textContent = 'Both requests shared the same scenario, character, and connection'
-            + `${profile ? ` (${profile.name})` : ''}, but their replies are independent stochastic samples. Only the prompt input differed.`;
+        note.textContent = profile
+            ? hostT`Both requests shared the same scenario, character, and connection (${profile.name}), but their replies are independent stochastic samples. Only the prompt input differed.`
+            : 'Both requests shared the same scenario, character, and connection, but their replies are independent stochastic samples. Only the prompt input differed.';
         output.append(note);
 
         const grid = element('div', { className: 'sbpl-ab-grid' });
@@ -318,14 +308,7 @@ export function createExperimentTab() {
             attributes: { 'aria-label': 'Connection profile for the analysis' },
         });
         for (const profile of profiles) {
-            const option = element('option', {
-                text: profile.usable
-                    ? `${profile.name}${profile.model ? ` · ${profile.model}` : ''}`
-                    : `${profile.name} (cannot be used here)`,
-                attributes: { value: profile.id },
-            });
-            option.disabled = !profile.usable;
-            analysisProfileSelect.append(option);
+            analysisProfileSelect.append(profileOption(profile));
         }
         if (lastResult.profileId) {
             analysisProfileSelect.value = lastResult.profileId;
@@ -439,14 +422,14 @@ export function createExperimentTab() {
             const loaded = loadedVersionContent();
             if (loaded) {
                 promptATextarea.value = loaded.version.content;
-                status.textContent = `Loaded "${loaded.prompt.title}" (${loaded.version.label}) into prompt A.`;
+                status.textContent = hostT`Loaded "${loaded.prompt.title}" (${loaded.version.label}) into prompt A.`;
             }
         }, { className: 'menu_button sbpl-button' });
         const loadB = button('Load into B', () => {
             const loaded = loadedVersionContent();
             if (loaded) {
                 promptBTextarea.value = loaded.version.content;
-                status.textContent = `Loaded "${loaded.prompt.title}" (${loaded.version.label}) into prompt B.`;
+                status.textContent = hostT`Loaded "${loaded.prompt.title}" (${loaded.version.label}) into prompt B.`;
             }
         }, { className: 'menu_button sbpl-button' });
         const loader = element('div', { className: 'sbpl-field' });
@@ -466,7 +449,7 @@ export function createExperimentTab() {
             attributes: { 'aria-label': 'Role the prompts speak as' },
         });
         for (const role of ROLES) {
-            roleSelect.append(element('option', { text: role, attributes: { value: role } }));
+            roleSelect.append(roleOption(role));
         }
 
         characterPicker = createCharacterPicker({

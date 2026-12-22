@@ -56,7 +56,7 @@ node scripts/repair-data-identity.js recover-owner --dataRoot "DATA_ROOT" --toke
 
 This rechecks the exact ownership record and refuses a live or changed owner. If it refuses, preserve the folder and seek help rather than removing the lock by hand. Once any interrupted repair has completed, start Neconyan, save a test edit, restart it and check the edit before transferring the folder again.
 
-If a protected identity or ledger is unreadable or missing, the offline check may be unable to repair it. Preserve the complete failed folder and its backup and restore a known complete stopped snapshot; repair can't reconstruct missing authority or corrupted content.
+If a protected identity or record is unreadable or missing, the offline check may be unable to repair it. Preserve the complete failed folder and its backup and restore a known complete stopped snapshot; repair can't reconstruct missing authority or corrupted content.
 
 Don't remove the tracking directories or chat markers to clear an error. They link your chats to their saved history and accepted work.
 

@@ -100,9 +100,9 @@ for (const phone of [true, false]) {
                     extra: buildConversationUserMessageExtra(null, { personaId: personas.user_avatar, avatar, groupId: '' }),
                 };
                 window.scenarioAvatarMessages = { roleplay, conversation };
-                return { roleplay: roleplay.force_avatar, conversation: conversation.extra.scenario_avatar };
+                return { roleplay: roleplay.force_avatar, conversation: conversation.extra.scenario_avatar, persona: roleplay.extra.persona_avatar };
             });
-            expect(snapshot).toEqual({ roleplay: portrait, conversation: portrait });
+            expect(snapshot).toEqual({ roleplay: portrait, conversation: portrait, persona: await page.evaluate(async () => (await import('/scripts/personas.js')).user_avatar) });
             const sentRows = page.locator('#chat .mes[is_user="true"]');
             const sentPortrait = sentRows.first().locator('.avatar img');
             await expect(sentPortrait).toHaveAttribute('src', portrait);

@@ -17,6 +17,7 @@ import { peekChatState, resolveMacroState, touchChatState } from './chat-state.j
 import { notifyMacroDataChanged } from './data-events.js';
 import { capitalizeText } from './utility-impl.js';
 import { DEFAULT_SPEC, PRONOUN_SLOTS, defaultPronounSet, parsePronounSet } from './pronoun-impl.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const CATEGORY_PRONOUN = 'enhanced-pronoun';
 
@@ -27,19 +28,51 @@ export const CATEGORY_PRONOUN = 'enhanced-pronoun';
  */
 export const PRONOUN_STATEFUL_MACRO_NAMES = Object.freeze(['setpronouns', 'setcharpronouns']);
 
-/** The two things that can have pronouns. `prefix` builds every macro name. */
+/** The two things that can have pronouns. `prefix` builds every macro name; the rest describes their macros. */
 export const SUBJECTS = Object.freeze({
-    user: { key: 'user', prefix: '', who: 'your persona' },
-    char: { key: 'char', prefix: 'char', who: 'the character' },
+    user: {
+        key: 'user',
+        prefix: '',
+        setDescription: uiText('The pronoun set in effect for your persona, for stating it outright in a description.'),
+        verbDescription: uiText('Picks the verb form that agrees with your persona\'s pronouns, so "she is" and "they are" both come out right.'),
+        overrideDescription: uiText('Overrides your persona\'s pronouns for this chat only, leaving the saved setting alone. Writes nothing to the prompt.'),
+    },
+    char: {
+        key: 'char',
+        prefix: 'char',
+        setDescription: uiText('The pronoun set in effect for the character, for stating it outright in a description.'),
+        verbDescription: uiText('Picks the verb form that agrees with the character\'s pronouns, so "she is" and "they are" both come out right.'),
+        overrideDescription: uiText('Overrides the character\'s pronouns for this chat only, leaving the saved setting alone. Writes nothing to the prompt.'),
+    },
 });
 
-/** What each slot is called in prose, and what it looks like. */
+/** What the reference says about each slot: one description per subject, and the return value they share. */
 const SLOT_DOCS = Object.freeze({
-    sub: { title: 'subject', examples: 'she, he, they' },
-    obj: { title: 'object', examples: 'her, him, them' },
-    poss: { title: 'possessive', examples: 'her, his, their' },
-    poss_p: { title: 'standalone possessive', examples: 'hers, his, theirs' },
-    ref: { title: 'reflexive', examples: 'herself, himself, themself' },
+    sub: {
+        user: uiText('The subject pronoun for your persona (she, he, they). Capitalize the macro to capitalize the result.'),
+        char: uiText('The subject pronoun for the character (she, he, they). Capitalize the macro to capitalize the result.'),
+        returns: uiText('the subject pronoun, or the they/them form when none is set'),
+    },
+    obj: {
+        user: uiText('The object pronoun for your persona (her, him, them). Capitalize the macro to capitalize the result.'),
+        char: uiText('The object pronoun for the character (her, him, them). Capitalize the macro to capitalize the result.'),
+        returns: uiText('the object pronoun, or the they/them form when none is set'),
+    },
+    poss: {
+        user: uiText('The possessive pronoun for your persona (her, his, their). Capitalize the macro to capitalize the result.'),
+        char: uiText('The possessive pronoun for the character (her, his, their). Capitalize the macro to capitalize the result.'),
+        returns: uiText('the possessive pronoun, or the they/them form when none is set'),
+    },
+    poss_p: {
+        user: uiText('The standalone possessive pronoun for your persona (hers, his, theirs). Capitalize the macro to capitalize the result.'),
+        char: uiText('The standalone possessive pronoun for the character (hers, his, theirs). Capitalize the macro to capitalize the result.'),
+        returns: uiText('the standalone possessive pronoun, or the they/them form when none is set'),
+    },
+    ref: {
+        user: uiText('The reflexive pronoun for your persona (herself, himself, themself). Capitalize the macro to capitalize the result.'),
+        char: uiText('The reflexive pronoun for the character (herself, himself, themself). Capitalize the macro to capitalize the result.'),
+        returns: uiText('the reflexive pronoun, or the they/them form when none is set'),
+    },
 });
 
 const PRESET_HINT = 'she/her, he/him, they/them, it/its, or all five forms separated by "/"';
@@ -207,14 +240,14 @@ function cased(ctx, value) {
 
 export function registerPronounMacros(safeRegister = defaultRegister) {
     for (const subject of Object.values(SUBJECTS)) {
-        const { prefix, who } = subject;
+        const { prefix } = subject;
 
         for (const slot of PRONOUN_SLOTS) {
-            const { title, examples } = SLOT_DOCS[slot];
+            const docs = SLOT_DOCS[slot];
             safeRegister(`${prefix}${slot}`, {
                 category: CATEGORY_PRONOUN,
-                description: `The ${title} pronoun for ${who} (${examples}). Capitalize the macro to capitalize the result.`,
-                returns: `the ${title} pronoun, or the ${DEFAULT_SPEC} form when none is set`,
+                description: docs[subject.key],
+                returns: docs.returns,
                 exampleUsage: [`{{${prefix}${slot}}}`, `{{${capitalizeText(prefix + slot)}}}`],
                 handler: ctx => cased(ctx, resolveSet(subject, ctx)[slot]),
             });
@@ -222,8 +255,8 @@ export function registerPronounMacros(safeRegister = defaultRegister) {
 
         safeRegister(`${prefix}pronouns`, {
             category: CATEGORY_PRONOUN,
-            description: `The pronoun set in effect for ${who}, for stating it outright in a description.`,
-            returns: 'the pronoun set, such as "she/her"',
+            description: subject.setDescription,
+            returns: uiText('the pronoun set, such as "she/her"'),
             exampleUsage: [`{{${prefix}pronouns}}`],
             handler: ctx => resolveSet(subject, ctx).short,
         });
@@ -234,8 +267,8 @@ export function registerPronounMacros(safeRegister = defaultRegister) {
                 { name: 'singular', description: 'The form that goes with he, she, it and neo-pronouns, such as "is".' },
                 { name: 'plural', description: 'The form that goes with they, such as "are".' },
             ],
-            description: `Picks the verb form that agrees with ${who}'s pronouns, so "she is" and "they are" both come out right.`,
-            returns: 'whichever of the two forms agrees',
+            description: subject.verbDescription,
+            returns: uiText('whichever of the two forms agrees'),
             exampleUsage: [`{{${prefix}pverb::is::are}}`, `{{${prefix}pverb::has::have}}`],
             handler: (ctx) => {
                 const [singular, plural] = ctx.unnamedArgs;
@@ -247,10 +280,10 @@ export function registerPronounMacros(safeRegister = defaultRegister) {
         safeRegister(setterName, {
             category: CATEGORY_PRONOUN,
             unnamedArgs: [
-                { name: 'pronouns', description: `A set: ${PRESET_HINT}. Leave it empty to go back to the saved setting.` },
+                { name: 'pronouns', description: uiText('A set: she/her, he/him, they/them, it/its, or all five forms separated by "/". Leave it empty to go back to the saved setting.') },
             ],
-            description: `Overrides ${who}'s pronouns for this chat only, leaving the saved setting alone. Writes nothing to the prompt.`,
-            returns: 'nothing',
+            description: subject.overrideDescription,
+            returns: uiText('nothing'),
             exampleUsage: [`{{${setterName}::she/her}}`, `{{${setterName}::xe/xem/xyr/xyrs/xemself}}`],
             handler: (ctx) => {
                 const spec = String(ctx.unnamedArgs[0] ?? '').trim();

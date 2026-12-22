@@ -12,7 +12,7 @@ import { t } from '../i18n.js';
 import { isLowMemoryModeActive, subscribeLowMemoryState } from '../low-memory-mode.js';
 import { user_avatar } from '../personas.js';
 import { updateMessageTokenCounts } from '../message-token-counts.js';
-import { revealUi } from '../ui-motion.js';
+import { prefersReducedUiMotion, revealUi } from '../ui-motion.js';
 import { getCurrentUserHandle } from '../user.js';
 import { conversationImageOrigin } from '../prompt-media-policy.js';
 import { timestampToMoment } from '../utils.js';
@@ -1273,7 +1273,42 @@ export function navigateConversationTimelineWindow(direction = 'latest') {
     return descriptor;
 }
 
+const REPLY_BUBBLE_INTERVAL_MS = 400;
+// Catch up immediately after a long absence instead of replaying a backlog.
+const MAX_LIVE_REPLY_BUBBLES = 10;
+let nextBubbleAt = 0;
+let bubbleTimer;
+
+// A refresh can bring several lines. Insert them separately so each gets its
+// own sb-message-appear animation, grouping and bottom anchoring.
+function paceConversationReplies(timeline, messages, identityKey, following, settings) {
+    const previous = conversationState.timelineWindowDescriptor;
+    const shown = previous?.endIndex ?? 0;
+    const live = following && previous?.followingLatest && previous.identityKey === identityKey
+        && timeline.clientHeight > 0 && !document.hidden
+        && conversationState.conversationTimelineChannel === 'main' && !conversationState.conversationTimelineSearchQuery
+        && shown > 0 && String(messages[shown - 1]?.id) === previous.endMessageId;
+    if (!live || messages.length <= shown || messages.length - shown > MAX_LIVE_REPLY_BUBBLES
+        || !messages.slice(shown).every(message => message.role === 'character' || message.role === 'partner')
+        || settings.reply_delay_multiplier === 0 || prefersReducedUiMotion()) {
+        if (!live || messages.length !== shown) nextBubbleAt = 0;
+        return messages;
+    }
+
+    const now = Date.now();
+    const reveal = now >= nextBubbleAt;
+    const end = reveal ? shown + 1 : shown;
+    if (reveal) nextBubbleAt = now + REPLY_BUBBLE_INTERVAL_MS;
+    if (end < messages.length) {
+        bubbleTimer = setTimeout(() => {
+            if (timeline.isConnected && conversationState.lastRenderedThreadKey) renderConversationTimeline();
+        }, nextBubbleAt - now);
+    }
+    return end < messages.length ? messages.slice(0, end) : messages;
+}
+
 export function renderConversationTimeline() {
+    clearTimeout(bubbleTimer);
     const timeline = document.getElementById(CHROME_IDS.timeline);
     const avatar = getCurrentCharAvatar();
     const personaId = getConversationPersonaId();
@@ -1348,11 +1383,12 @@ export function renderConversationTimeline() {
         timelineScrollMotion.reattach();
     }
     const isNearBottom = previousScrollBottom <= CONVERSATION_TIMELINE_NEAR_BOTTOM_PX && !timelineScrollMotion.isDetached();
+    const arrivals = paceConversationReplies(timeline, filteredMessages, windowIdentityKey, !contextChanged && isNearBottom && !pagingAnchor, settings);
     const {
         messages: windowMessages,
         descriptor: windowDescriptor,
     } = selectConversationTimelineWindow(
-        filteredMessages,
+        arrivals,
         conversationState.timelineWindowDescriptor,
         {
             identityKey: windowIdentityKey,

@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 import {
     DEFAULT_SCAN_SETTINGS,
     LOGIC_LABEL,
@@ -301,7 +303,7 @@ function normalizeTimedEffects(value = {}) {
 
 function checkAbort(signal) {
     if (signal?.aborted) {
-        throw new DOMException('Scan canceled.', 'AbortError');
+        throw new DOMException(uiText('Scan canceled.'), 'AbortError');
     }
 }
 
@@ -672,8 +674,8 @@ export async function simulateWorldInfo(request, { signal } = {}) {
     if (request.volatileMacros?.size) {
         const count = request.volatileMacros.size;
         warnings.push(count === 1
-            ? '1 changing macro value, such as random or time, was evaluated once and kept fixed for this scan.'
-            : `${count} changing macro values, such as random or time, were evaluated once and kept fixed for this scan.`);
+            ? uiText('1 changing macro value, such as random or time, was evaluated once and kept fixed for this scan.')
+            : formatLocaleSlots(uiText('${0} changing macro values, such as random or time, were evaluated once and kept fixed for this scan.'), count));
     }
     if (request.unfrozenMacros?.size) {
         warnings.push('Experimental variable shorthand macros cannot be frozen reliably, so this scan cannot be saved as a replay test.');

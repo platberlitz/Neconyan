@@ -15,6 +15,8 @@ describe('reasoning effort quick switch helpers', () => {
 
     test('only shows for chat completion sources that accept the setting', () => {
         const dataSource = 'openai,claude, openrouter';
+        expect(isReasoningEffortSupported({ mainApi: 'openai', source: 'openai_responses', dataSource })).toBe(true);
+        expect(isReasoningEffortSupported({ mainApi: 'openai', source: 'openai_responses', dataSource: 'claude' })).toBe(false);
         expect(isReasoningEffortSupported({ mainApi: 'openai', source: 'claude', dataSource })).toBe(true);
         expect(isReasoningEffortSupported({ mainApi: 'openai', source: 'openrouter', dataSource })).toBe(true);
         expect(isReasoningEffortSupported({ mainApi: 'openai', source: 'ai21', dataSource })).toBe(false);

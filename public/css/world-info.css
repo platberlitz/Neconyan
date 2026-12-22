@@ -712,22 +712,32 @@
     align-items: start;
 }
 
-#wiActivationCard,
-#WIMultiSelector {
+#wiTopBlock > :is(#wiActivationCard, #WIMultiSelector) {
     min-width: 0;
+    margin: 0;
 }
 
-#wiActivationCard .range-block-title,
-#WIMultiSelector .range-block-title {
-    padding: 10px 14px 12px;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 72%, transparent);
+#wiTopBlock #WIMultiSelector .range-block-title {
+    display: flex;
+    align-items: center;
+    padding-inline: 12px;
+    margin: 0;
 }
 
-#WIMultiSelector .range-block-range,
-#wiActivationCard .inline-drawer {
-    padding-top: 12px;
+#WIMultiSelector .notes-link {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+
+#wiActivationCard > .inline-drawer > .inline-drawer-header {
+    min-height: 44px;
+    padding: 0 4px 0 12px;
+}
+
+#wiActivationCard > .inline-drawer {
+    padding: 0;
 }
 
 #wiActivationCard .inline-drawer {

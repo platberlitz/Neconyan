@@ -171,10 +171,10 @@ test('an oversized or ill-typed job request cannot crash the server', async () =
     assert.equal(stillAlive.status, 200, 'the process is still serving after a bad request');
 
     // An intent inside the HTTP limit but over the store limit is still refused.
-    const tooBigForLedger = await request('POST', '/api/jobs/submit', {
-        body: { type: 'roleplay', submissionKey: 'ledger', intent: { blob: 'x'.repeat(JOB_INTENT_MAX_BYTES + 1024) } },
+    const tooBigForJobLog = await request('POST', '/api/jobs/submit', {
+        body: { type: 'roleplay', submissionKey: 'job-log', intent: { blob: 'x'.repeat(JOB_INTENT_MAX_BYTES + 1024) } },
     });
-    assert.equal(tooBigForLedger.status, 400);
+    assert.equal(tooBigForJobLog.status, 400);
 });
 
 test('job reads, cancels and capacity are isolated between two accounts', async () => {
@@ -593,7 +593,7 @@ test('a failed job keeps the reason of a Roleplay source refusal so the page can
     } finally { setDirectoriesResolver(null); }
 });
 
-test('an account with a damaged ledger gets an actionable error while healthy accounts keep working', async () => {
+test('an account with a damaged job log gets an actionable error while healthy accounts keep working', async () => {
     fs.mkdirSync(path.join(bobDirs.root, 'jobs'), { recursive: true });
     fs.writeFileSync(path.join(bobDirs.root, 'jobs', 'index.json'), '{broken');
     const broken = await request('GET', '/api/jobs/list', { account: 'bob' });

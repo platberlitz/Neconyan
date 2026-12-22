@@ -12,6 +12,7 @@ import { renderCreatorWebSources } from './web-search.js';
 import { agentStepCaption, rendered, translate } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { uiText } from '../ui-text.js';
+import { noticeReasoningStepDowns } from '../reasoning-step-down-notice.js';
 
 const finished = job => ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'].includes(job.state);
 
@@ -150,6 +151,7 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
             current();
             const state = await workspace.session.request('generation', { id: draft.id, jobId: job.id });
             current();
+            void noticeReasoningStepDowns(state.job.reasoningStepDowns);
             if (state.preview) updateCreatorLiveReply(workspace, { ...state.preview, status: state.job.stage ? jobStage(state.job.stage, workspace.session.draft.proposals.filter(item => item.id === request.proposalId)) : translate('Writing on the server…'), statusRendered: true });
             if (finished(state.job)) {
                 if (state.result?.proposal) {

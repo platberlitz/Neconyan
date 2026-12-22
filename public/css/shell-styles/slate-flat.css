@@ -148,6 +148,7 @@
 
 :root[data-sb-theme='slate-flat'] body.neconyan:not(.sbterm) .neconyan-home-actions > .neconyan-home-primary,
 :root[data-sb-theme='slate-flat'] body.neconyan:not(.sbterm) .neconyan-home-actions > .neconyan-home-primary:is(:hover, :focus-visible) {
+    color: var(--neco-on-accent);
     background: var(--neco-ginger);
     border-color: transparent;
     box-shadow: none;

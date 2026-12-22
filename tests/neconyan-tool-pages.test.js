@@ -396,7 +396,7 @@ describe('settings pages open as Neconyan pages with an assistant tour', () => {
         expect(steps.find(step => step.id === 'prompts').tab).toBe('#openai-tab-btn-prompts');
         expect(steps.find(step => step.id === 'parameters').tab).toBe('#openai-tab-btn-parameters');
         expect(steps.find(step => step.id === 'linking')).toMatchObject({ targets: ['#sb-openai-preset-linking'], tab: '#openai-tab-btn-parameters' });
-        expect(steps.every(step => !step.open)).toBe(true);
+        expect(steps.filter(step => step.open).map(step => [step.id, step.open])).toEqual([['files', '#respective-presets-block .sb-preset-more-toggle']]);
         expect(steps[0].body).toContain('won\'t change, save or delete');
         expect(steps.find(step => step.id === 'copy').body).toContain('keep the original preset unchanged');
         expect(steps.find(step => step.id === 'linking').body).toContain('Leave it off');
@@ -412,6 +412,24 @@ describe('Agents page tour led by Taro', () => {
             'editor-basics', 'editor-conditions', 'editor-before', 'editor-reply', 'editor-companion', 'editor-instructions',
             'editor-regex', 'editor-save', 'connections', 'rhythm', 'context', 'pawthfinder', 'glossary', 'done']);
         expect(getToolPage('agents').assistant).toBe('taro');
+    });
+
+    test('explains Run together, Run one at a time, and One prompt with cache guidance', () => {
+        const steps = getToolTourSteps('agents', { isShown: () => true });
+        const guideStep = steps.find(step => step.id === 'taro-guide');
+        const rhythmStep = steps.find(step => step.id === 'rhythm');
+
+        expect(guideStep.body).toContain('One prompt');
+        expect(guideStep.body).toContain('Run together');
+        expect(guideStep.body).toContain('Run one at a time');
+        expect(guideStep.body).toContain('most cache-friendly');
+
+        expect(rhythmStep.title).toBe('Together, one at a time, or one prompt');
+        expect(rhythmStep.body).toContain('One prompt');
+        expect(rhythmStep.body).toContain('Run together');
+        expect(rhythmStep.body).toContain('Run one at a time');
+        expect(rhythmStep.body).toContain('most cache-friendly');
+        expect(rhythmStep.hint).toContain('One prompt');
     });
 
     test('editor steps run inside the agent editor dialog, opened from a card or the create button', () => {

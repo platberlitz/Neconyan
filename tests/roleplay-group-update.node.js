@@ -648,7 +648,7 @@ test('a replaced group and wrong account epoch cannot use an old update source',
     assert.equal(JSON.parse(fs.readFileSync(filename, 'utf8')).name, 'External replacement');
 });
 
-test('oversized group output refuses before any file or ledger effect', t => {
+test('oversized group output refuses before any file or account record effect', t => {
     const f = fixture(t, true, 'group-capacity');
     const filename = path.join(f.scope.directories.groups, 'group.json');
     const saved = readRoleplayEntity(f.scope, 'group', 'group');

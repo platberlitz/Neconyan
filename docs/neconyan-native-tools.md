@@ -2,11 +2,11 @@
 
 For usage questions, start with [Included tools in the official handbook](https://platberlitz.github.io/neconyan-docs/helpers/tools/). Original project credits are listed below.
 
-Story Mode, Meower and the tools below ship with Neconyan. Open **Extensions → Manage extensions** to see their versions, authors and licences, or to turn a feature off. Their code updates with Neconyan. Custom extensions can still be installed and managed separately.
+Meownuscript, Meower and the tools below ship with Neconyan. Open **Extensions → Manage extensions** to see their versions, authors and licences, or to turn a feature off. Their code updates with Neconyan. Custom extensions can still be installed and managed separately.
 
 ## Find the right paw for the job
 
-- **Story Mode** turns a saved chat into a continuous manuscript. Open a chat, then choose Story Mode in Characters. Its preference is saved for that chat.
+- **Meownuscript** (formerly Story Mode) writes a chat as one continuous manuscript. Choose it from the modes on Home or in the sidebar, then start a new story, continue a saved one or turn the open chat into a story. The chat stays a story when you switch modes, until you press **Stop treating this chat as a story** in its settings.
 - **Meower** gives your cast a private social timeline. Open it from Characters or its chat shortcut. Timeline Settings manages the cast, personas and posts.
 - **BotSearcher** helps find and import character cards from Characters. Its storage service is included. JannyAI browser support is optional and reports whether a local browser is available.
 - **Dialogue Colors**, **Prompt Tags**, **Macro Enhanced**, **Deep Swipe**, and **Regex Agent Themes** keep their controls in chat, Agents or Extensions, where their work happens.
@@ -14,7 +14,7 @@ Story Mode, Meower and the tools below ship with Neconyan. Open **Extensions →
 - **Chat Archive** and **Card & Lorebook Time Machine** keep their chat, card and lorebook recovery controls. **Debugger** is a diagnostic tool, on by default; it can be turned off in Extensions.
 - **Termeownal UI** is optional. Enable it in Manage extensions, then use its own settings switch. Its pixel kitty follows the selected palette, and becomes a pixel person while cats are hidden; its settings have their own Hide cats switch, and its commands open Neconyan's Home and chat modes. New settings inherit Neconyan's current palette; saved palettes remain yours. Turning it off restores the ordinary workspace.
 
-Meower and Story Mode switch views without clearing the chat draft. Generated Neconyan cat artwork appears in their controls and empty states. Dark mode keeps its black sidebar, and light mode keeps light content surfaces.
+Meower and Meownuscript switch views without clearing the chat draft. Generated Neconyan cat artwork appears in their controls and empty states. Dark mode keeps its black sidebar, and light mode keeps light content surfaces.
 
 ## Catelier
 
@@ -49,7 +49,7 @@ These are the source revisions used for the native integration. Neconyan adds lo
 | Lorebook Distiller | 0.1.0 | platberlitz | AGPL-3.0 | [237ea54d](https://github.com/platberlitz/SillyBunny-Lorebook-Distiller/tree/237ea54d6f94e731d4b918f9c445e1b78fa2dcf6) |
 | Card & Lorebook Time Machine | 0.2.2 | platberlitz | AGPL-3.0 | [b9ec088a](https://github.com/SillyBunnyTeam/SillyBunny-Time-Machine/tree/b9ec088a76480f014fc01e5cc9f78d36d897fc86) |
 | Deep Swipe | 1.5.5-sb1 | Rurijian | Not declared in source metadata | [16d4bd5b](https://github.com/SillyBunnyTeam/SillyBunny-Deep-Swipe/tree/16d4bd5b9a9f1c7e128166e3338f3f248c258b78) |
-| Story Mode | 0.2.4 | platberlitz | AGPL-3.0 | [0a61c14b](https://github.com/platberlitz/SillyBunny-Story-Mode/tree/0a61c14ba0673f80e042c68dfb9b2dadf3d8ced9) |
+| Meownuscript | 0.4.0 | platberlitz | AGPL-3.0 | [0a61c14b](https://github.com/platberlitz/SillyBunny-Story-Mode/tree/0a61c14ba0673f80e042c68dfb9b2dadf3d8ced9) |
 | Meower | 0.4.0 | platberlitz | AGPL-3.0 | [e7374c14](https://github.com/platberlitz/SillyBunny-Hopper/tree/e7374c14a8cb1c87712c93f65666058fd4efa076) |
 
 Quick Image Gen was already included and remains available alongside these tools.

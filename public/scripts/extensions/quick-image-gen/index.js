@@ -2,6 +2,7 @@ import { conversationState } from '../../neconyan-conversation/state.js';
 import { generatedImageInputPreference } from '../../prompt-media-policy.js';
 import { effectiveBrowserPromptMediaContext, generatedImagePromptPolicy, preflightImageInput } from '../../prompt-media-client.js';
 import { assistantPrefillWasSkipped } from '../../assistant-prefill.js';
+import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from '../../reasoning-step-down-notice.js';
 import {
     MAX_IMAGE_BYTES,
     MAX_PROVIDER_RESPONSE_BYTES,
@@ -213,7 +214,6 @@ import {
     supportsPixaiToolbox,
 } from "./lib/pixai-editing.js";
 import { decodePixaiDataUrl } from "./lib/pixai-editing-pixels.js";
-import { openPixaiEditDialog } from "./lib/pixai-editing-ui.js";
 import {
     buildContextMediaCandidates,
     canDeleteContextMediaPath,
@@ -2064,6 +2064,9 @@ async function callDirectMainChatRawRequest(instruction, {
     const { generate_data } = await createGenerationParameters(settings, model, "quiet", prompt);
     delete generate_data.tools;
     delete generate_data.tool_choice;
+    if (generate_data.chat_completion_source === "custom") {
+        generate_data[REASONING_STEP_DOWN_REQUEST_FIELD] = true;
+    }
 
     const response = await runAbortableTask(async () => {
         const result = await fetch("/api/backends/chat-completions/generate", {
@@ -2078,6 +2081,7 @@ async function callDirectMainChatRawRequest(instruction, {
             const message = await readResponseText(result, 1024 * 1024).catch(() => "");
             throw new Error(message || `chat-completions request failed with status ${result.status}`);
         }
+        void noticeReasoningStepDown(readReasoningStepDownHeader(result));
 
         const data = await readResponseJson(result, MAX_PROVIDER_RESPONSE_BYTES);
         if (data?.error) {
@@ -13893,6 +13897,8 @@ async function editImageWithPixAI({ source, prompt = "", popup }) {
     } catch (error) {
         log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
     }
+    // The editor and its canvas code load only when someone opens it.
+    const { openPixaiEditDialog } = await import("./lib/pixai-editing-ui.js");
     const spec = await openPixaiEditDialog({
         image: source,
         prompt,
@@ -19589,7 +19595,9 @@ function createUI() {
                             <span></span>
                         </div>
                         <div id="qig-pixai-loras" class="qig-lora-list" role="group" aria-labelledby="qig-pixai-loras-label"></div>
-                        <button id="qig-pixai-lora-add" class="menu_button qig-lora-add" type="button">Add LoRA</button>
+                        <button id="qig-pixai-lora-add" class="menu_button menu_button_primary menu_button_icon qig-lora-add" type="button">
+                            <span class="fa-solid fa-plus" aria-hidden="true"></span><span>Add LoRA</span>
+                        </button>
                         <small id="qig-pixai-loras-hint">Add one row per LoRA. Weights run from 0 to 1 and default to 1. Choose LoRAs for the same base model, or leave blank.</small>
                     </div>
                     <label for="qig-pixai-prompt-helper">Prompt helper</label>

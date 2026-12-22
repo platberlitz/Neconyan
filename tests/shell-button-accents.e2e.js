@@ -286,7 +286,11 @@ for (const phone of [false, true]) {
                 const settings = JSON.parse(data.settings || await readFile(new URL('../default/content/settings.json', import.meta.url), 'utf8'));
                 settings.firstRun = false;
                 settings.extension_settings ||= {};
-                settings.extension_settings.disabledExtensions = [...new Set([...(settings.extension_settings.disabledExtensions || []), 'third-party/Neconyan-Time-Machine'])];
+                settings.extension_settings['quick-image-gen'] = { provider: 'pixai', setupWizardSeen: true };
+                const disabled = new Set(settings.extension_settings.disabledExtensions || []);
+                disabled.delete('quick-image-gen');
+                disabled.add('third-party/Neconyan-Time-Machine');
+                settings.extension_settings.disabledExtensions = [...disabled];
                 settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', WelcomePage_PanelMode: 'full' };
                 await route.fulfill({ response, json: { ...data, settings: JSON.stringify(settings) } });
             });
@@ -311,6 +315,16 @@ for (const phone of [false, true]) {
             const confirm = page.locator('#accent-confirm-reference');
             const secondary = page.locator('#accent-secondary-reference');
             const connect = page.locator('#api_button_openai');
+            const generating = page.locator('#qig-generate-btn');
+            const addLora = page.locator('#qig-pixai-lora-add');
+            await expect(addLora).toBeAttached();
+            await generating.evaluate(async button => {
+                const { resolveMainGenerationControlState } = await import('/scripts/extensions/quick-image-gen/lib/action-controls.js');
+                const state = resolveMainGenerationControlState({ active: true, paletteAvailable: true, manageBusyState: true });
+                button.disabled = state.disabled;
+                button.setAttribute('aria-busy', String(state.ariaBusy));
+                button.innerHTML = `<span class="fa-solid ${state.iconClass}"></span><span>${state.label}</span>`;
+            });
             const check = async (locator, label) => {
                 const value = await colours(locator);
                 const minimum = Math.min(...value.stops.map(stop => contrastRatio(value.ink, stop)));
@@ -331,6 +345,21 @@ for (const phone of [false, true]) {
                         const label = `${theme}/${profile || 'default'}/${shell}`;
                         await page.mouse.move(0, 0);
                         const normal = await check(primary, `${label}/primary`);
+                        const add = await check(addLora, `${label}/PixAI Add LoRA`);
+                        expect.soft([add.background, add.image, add.ink], `${label}/PixAI Add LoRA`).toEqual([normal.background, normal.image, normal.ink]);
+                        await check(generating, `${label}/Quick Image Gen busy`);
+                        const busyPair = await generating.evaluate(button => {
+                            const style = getComputedStyle(button);
+                            const reference = document.createElement('span');
+                            reference.style.cssText = 'background: var(--neco-ginger); color: var(--neco-on-accent)';
+                            button.after(reference);
+                            const accent = getComputedStyle(reference);
+                            const matches = style.backgroundColor === accent.backgroundColor && style.color === accent.color
+                                && style.opacity === '1' && getComputedStyle(button, '::after').backgroundColor === style.color;
+                            reference.remove();
+                            return matches;
+                        });
+                        expect.soft(busyPair, `${label}/Quick Image Gen busy accent pair`).toBe(true);
                         await check(confirm, `${label}/confirmation`);
                         const neutral = await check(secondary, `${label}/secondary`);
                         const actual = await check(connect, `${label}/Connect`);

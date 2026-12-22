@@ -6,8 +6,9 @@
  * This avoids loading a disabled or second URL identity of the QIG entrypoint.
  */
 
+import { t } from '../../i18n.js';
 import { getExtensionCapability } from '../../neconyan-conversation/extension-capabilities.js';
-import { buildExpressionSpritePrompt, buildExpressionSpriteSheetPrompt, getExpressionSpriteNegative, getExpressionSpriteSheetGrid } from './sprite-prompts.js';
+import { buildExpressionSpriteSheetPrompt, getExpressionSpriteNegative, getExpressionSpriteSheetGrid } from './sprite-prompts.js';
 
 const SPINNER_ID = 'expression-agent-spinner';
 
@@ -83,7 +84,7 @@ function getSpinner() {
         spinner = document.createElement('div');
         spinner.id = SPINNER_ID;
         spinner.className = 'expression_agent_spinner';
-        spinner.title = 'Generating missing sprite…';
+        spinner.title = t`Generating missing sprite…`;
         holder.appendChild(spinner);
     }
     return spinner;
@@ -102,41 +103,6 @@ function hideSpinner() {
 function removeSpinner() {
     const spinner = document.getElementById(SPINNER_ID);
     if (spinner) spinner.remove();
-}
-
-/**
- * Generate a character sprite for the given expression using Quick Image Gen.
- * This call is intentionally independent of QIG's global `isGenerating` flag so
- * that expression sprite creation never blocks or is blocked by manual QIG usage.
- *
- * @param {string} expression - The expression label (e.g. "joy").
- * @param {object} promptContext - Character prompt context.
- * @param {string} promptContext.characterName - The character name to seed the prompt.
- * @param {string} [promptContext.characterCard] - Character card details to preserve in the prompt.
- * @param {string} [promptContext.framing] - Desired sprite framing.
- * @param {string} [promptContext.promptTemplate] - Editable prompt template sent to Quick Image Gen.
- * @returns {Promise<string|null>} URL/data-URI of the generated image, or null on failure.
- */
-export async function generateExpressionSprite(expression, promptContext) {
-    if (!expression || !promptContext?.characterName) return null;
-
-    showSpinner();
-
-    try {
-        return await runWithQigCapability(async (qig, signal) => {
-            const qigSettings = qig.getSettingsSnapshot();
-            const prompt = buildExpressionSpritePrompt(expression, promptContext);
-            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background)].filter(Boolean).join(', ');
-            const entry = await qig.generateImage(prompt, negative, { signal });
-            return entry?.url || null;
-        });
-    } catch (error) {
-        if (error?.name === 'AbortError') throw error;
-        console.error('[Expression Sprite Bridge] Failed to generate sprite:', error);
-        return null;
-    } finally {
-        hideSpinner();
-    }
 }
 
 /**
@@ -160,7 +126,7 @@ export async function generateExpressionSpriteSheet(expressions, promptContext) 
             const qigSettings = qig.getSettingsSnapshot();
             const grid = getExpressionSpriteSheetGrid(labels.length);
             const prompt = buildExpressionSpriteSheetPrompt(labels, promptContext, grid);
-            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background)].filter(Boolean).join(', ');
+            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background, promptContext?.pose)].filter(Boolean).join(', ');
             const entry = await qig.generateImage(prompt, negative, { signal });
             return entry?.url ? { imageUrl: entry.url, grid } : null;
         });

@@ -73,19 +73,7 @@ export function normalizeToolingCaptureRange({
     };
 }
 
-/**
- * Builds a stable filename for a tooling capture.
- * @param {object} options Options.
- * @param {unknown} [options.baseName='chat'] Capture source name.
- * @param {number} options.startId Start id.
- * @param {number} options.endId End id.
- * @returns {string} PNG filename.
- */
-export function buildToolingCaptureFilename({
-    baseName = 'chat',
-    startId,
-    endId,
-} = {}) {
+function buildToolingCaptureStem(baseName, startId, endId) {
     const safeBaseName = String(baseName ?? '')
         .trim()
         .toLowerCase()
@@ -93,7 +81,96 @@ export function buildToolingCaptureFilename({
         .replace(/^-+|-+$/g, '') || 'chat';
     const rangeLabel = startId === endId ? `message-${startId}` : `messages-${startId}-${endId}`;
 
-    return `${safeBaseName}-${rangeLabel}.png`;
+    return `${safeBaseName}-${rangeLabel}`;
+}
+
+/**
+ * Builds a stable filename for a tooling capture.
+ * @param {object} options Options.
+ * @param {unknown} [options.baseName='chat'] Capture source name.
+ * @param {number} options.startId Start id.
+ * @param {number} options.endId End id.
+ * @param {number} [options.partIndex=0] Zero-based image number when the capture is split.
+ * @param {number} [options.partCount=1] How many images the capture was split into.
+ * @returns {string} PNG filename.
+ */
+export function buildToolingCaptureFilename({
+    baseName = 'chat',
+    startId,
+    endId,
+    partIndex = 0,
+    partCount = 1,
+} = {}) {
+    const stem = buildToolingCaptureStem(baseName, startId, endId);
+    if (partCount <= 1) {
+        return `${stem}.png`;
+    }
+
+    // Padded so file managers list the images in reading order.
+    const digits = Math.max(2, String(partCount).length);
+    const pad = value => String(value).padStart(digits, '0');
+    return `${stem}-part-${pad(partIndex + 1)}-of-${pad(partCount)}.png`;
+}
+
+/**
+ * Builds the name of the ZIP that holds every image of a split capture.
+ * @param {object} options Options.
+ * @param {unknown} [options.baseName='chat'] Capture source name.
+ * @param {number} options.startId Start id.
+ * @param {number} options.endId End id.
+ * @returns {string} ZIP filename.
+ */
+export function buildToolingCaptureArchiveName({ baseName = 'chat', startId, endId } = {}) {
+    return `${buildToolingCaptureStem(baseName, startId, endId)}.zip`;
+}
+
+/**
+ * Resolves the tallest capture the canvas limits can draw without losing sharpness.
+ * @param {object} options Options.
+ * @param {number} options.width Capture width in CSS pixels.
+ * @param {number} options.scale Canvas pixels per CSS pixel.
+ * @param {number} options.pixelBudget Most canvas pixels one image may use.
+ * @param {number} options.maxCanvasSide Longest allowed canvas side.
+ * @returns {number} Height in CSS pixels.
+ */
+export function resolveToolingCaptureBudgetHeight({ width, scale, pixelBudget, maxCanvasSide }) {
+    return Math.floor(Math.min(pixelBudget / (width * scale * scale), maxCanvasSide / scale));
+}
+
+/**
+ * Resolves how tall one image of a split capture may be. This is the only place that sets it:
+ * about three times the width, which reads as one or two phone screens.
+ * @param {object} options Options.
+ * @param {number} options.width Capture width in CSS pixels.
+ * @param {number} options.budgetHeight Height from resolveToolingCaptureBudgetHeight.
+ * @returns {number} Height in CSS pixels.
+ */
+export function resolveToolingCaptureSplitHeight({ width, budgetHeight }) {
+    return Math.min(budgetHeight, Math.max(960, 3 * width));
+}
+
+/**
+ * Packs items into images in order, cutting only between items. An item taller than the limit
+ * gets an image of its own.
+ * @param {object} options Options.
+ * @param {number[]} options.heights Item heights.
+ * @param {number} [options.gap=0] Space between neighbouring items.
+ * @param {number} options.maxHeight Tallest allowed stack of items.
+ * @returns {{first: number, last: number, height: number}[]} Inclusive item ranges.
+ */
+export function planToolingCaptureParts({ heights, gap = 0, maxHeight }) {
+    const parts = [];
+    heights.forEach((height, index) => {
+        const part = parts.at(-1);
+        if (part && part.height + gap + height <= maxHeight) {
+            part.last = index;
+            part.height += gap + height;
+            return;
+        }
+
+        parts.push({ first: index, last: index, height });
+    });
+    return parts;
 }
 
 /**

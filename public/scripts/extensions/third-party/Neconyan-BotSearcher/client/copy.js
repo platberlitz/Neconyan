@@ -526,7 +526,7 @@ export function accountErrorMessage(error, sourceLabel = '') {
             return sourceLabel === 'JannyAI'
                 ? 'Could not update the JannyAI browser session. Refresh status before trying again.'
                 : sourceLabel
-                    ? hostT`Could not update the ${formatLocaleSlots(translate('${0} account'), sourceLabel)}. Try again.`
+                    ? hostT`Could not update the ${sourceLabel} account. Try again.`
                     : 'Could not update the account. Try again.';
     }
 }
@@ -1133,6 +1133,9 @@ export function intakeErrorMessage(error, sourceId) {
             }
             return 'Neconyan could not download this card from the source.';
         case 'bad_import_url':
+            if (sourceId === 'wyvern') {
+                return 'That URL is not a supported Wyvern character address.';
+            }
             return 'That URL is not a supported Saucepan.ai or JannyAI character address.';
         case 'saucepan_login_required':
             return 'This Saucepan.ai card requires a login.';

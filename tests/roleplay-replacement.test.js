@@ -101,7 +101,7 @@ function withReply() {
     block.children.push(notes, footer);
     original.style = { minHeight: '' };
     original.querySelector = selector => selector === '.mes_text' ? text : block.children.find(child => child === notes) ?? null;
-    original.querySelectorAll = selector => selector === '.ica--companion-ledger' ? block.children.filter(child => child === notes) : [timer, alreadyHidden];
+    original.querySelectorAll = selector => selector === '.ica--companion-notes' ? block.children.filter(child => child === notes) : [timer, alreadyHidden];
     globalThis.document.createTextNode = value => ({ value });
     return { kept, text, timer, alreadyHidden, block, notes, footer };
 }
@@ -124,7 +124,7 @@ test('restoring never adds a second set of notes after they were redrawn while w
     const { block, notes } = withReply();
     const restore = beginRoleplayReplacement('roleplay.swipe', 1, () => true);
     const redrawn = {};
-    original.querySelector = selector => selector === '.ica--companion-ledger' ? redrawn : null;
+    original.querySelector = selector => selector === '.ica--companion-notes' ? redrawn : null;
     restore();
     expect(block.children).not.toContain(notes);
 });

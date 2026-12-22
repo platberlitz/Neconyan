@@ -157,6 +157,37 @@ for (const phone of [false, true]) {
         await expect(page.locator('#wiNaturalActivation .wi-natural')).toBeInViewport();
     });
 
+    test(`${viewport} a decision preset key can be saved and cleared in Natural activation`, async ({ app }) => {
+        const { page } = await prepare(app, { phone, natural: { mode: 'ai', modelSource: 'decision', decisionPreset: '' } });
+        const drawer = await openNaturalActivation(page);
+        const panel = drawer.locator('[data-natural-key]');
+        const input = drawer.getByLabel('API key for this preset');
+        const status = panel.locator('[data-natural-key-status]');
+        const clear = panel.getByRole('button', { name: 'Clear API key' });
+        const preset = drawer.locator('#wi_natural_decision_preset');
+        await expect(panel).toBeHidden();
+        await preset.selectOption('jev-latest');
+        await expect(status).toHaveText('No API key saved for api.typesafe.ai. Paste one here to use this preset.');
+        await expect(clear).toBeHidden();
+        await input.fill('test-decision-key');
+        // Other settings redraw the form; a half-entered key must survive that.
+        await drawer.locator('#wi_natural_gentle').click();
+        await expect(input).toHaveValue('test-decision-key');
+        await panel.getByRole('button', { name: 'Save API key' }).click();
+        await expect(status).toHaveText('API key saved for api.typesafe.ai.');
+        await expect(input).toHaveValue('');
+        expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+        await preset.selectOption('jev-1.14');
+        await expect(status).toContainText('openrouter.ai');
+        await preset.selectOption('jev-latest');
+        await expect(status).toHaveText('API key saved for api.typesafe.ai.');
+        await clear.click();
+        await expect(status).toHaveText('No API key saved for api.typesafe.ai. Paste one here to use this preset.');
+        await drawer.locator('#wi_natural_model_source').selectOption('main');
+        await expect(panel).toBeHidden();
+    });
+
     // With Pawthfinder on, it retrieves every visible entry, so natural activation has nothing left to add.
     // Without it, 'Kaveh and Alhaitham' (keyword 'roommates') and the keyless Akademiya are the lore left to introduce.
     for (const [pathfinder, naturalUids] of [[false, ['3', '4']], [true, []]]) {

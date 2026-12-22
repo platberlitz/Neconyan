@@ -38,7 +38,7 @@ function makeRuntime(settings, lookup) {
         nanoGptSamplerOwner: { id: null, generation: 0 }, modelSamplerMetadataBySource: new Map(),
         buildChatCompletionSamplerMetadata, queueMicrotask, updateChatCompletionSamplerControlVisibility: stub,
         main_api: 'openai', makerReasoningRouteEpoch: 0, getChatCompletionModel: () => model.id,
-        cancelStatusCheck: stub, startStatusLoading: stub, abortStatusCheck: new AbortController(),
+        cancelStatusCheck: stub, abortCustomCatalogueRefresh: stub, startStatusLoading: stub, abortStatusCheck: new AbortController(),
         setOnlineStatus: stub, updateFeatureSupportFlags: stub, resultCheckStatus: stub, t: strings => strings[0],
         saveModelList(records, source, owner) {
             context.saveSamplerRecords(records, source, owner);

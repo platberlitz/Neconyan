@@ -13,7 +13,7 @@ const requestJson = request => JSON.parse((request.headers()['content-encoding']
 const first = '/characters/Expression Cat/joy-1.png?t=1';
 const second = '/characters/Expression Cat/joy-2.png?t=2';
 
-async function fixture(page, chatStyle = 6, { waifuMode = false } = {}) {
+async function fixture(page, chatStyle = 6, { waifuMode = false, expressions = {}, sprites = [{ label: 'joy', path: first }, { label: 'joy', path: second }] } = {}) {
     let envelope, settings;
     const storage = createMockRoleplayStore(() => envelope.roleplayAccount);
     const state = { saved: null, saves: 0, savedSettings: null, modelCalls: [], errors: [], groups: [], storage };
@@ -27,7 +27,7 @@ async function fixture(page, chatStyle = 6, { waifuMode = false } = {}) {
         settings.firstRun = false;
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', 'NeconyanTutorialIndex.v1': '0' };
         Object.assign(settings.power_user, theme, { theme: theme.name, chat_display: chatStyle, waifuMode, chat_truncation: 50 });
-        settings.extension_settings.expressions = { ...settings.extension_settings.expressions, api: 99, showDefault: true };
+        settings.extension_settings.expressions = { ...settings.extension_settings.expressions, api: 99, showDefault: true, ...expressions };
         settings.extension_settings.disabledExtensions = (settings.extension_settings.disabledExtensions ?? []).filter(id => !['regex', 'expressions'].includes(id));
         await route.fulfill({ json: { ...envelope, settings: JSON.stringify(settings) } });
     });
@@ -47,7 +47,7 @@ async function fixture(page, chatStyle = 6, { waifuMode = false } = {}) {
         state.saves++;
         await storage.save(route);
     });
-    await page.route('**/api/sprites/get?**', route => route.fulfill({ json: [{ label: 'joy', path: first }, { label: 'joy', path: second }] }));
+    await page.route('**/api/sprites/get?**', route => route.fulfill({ json: sprites }));
     await page.route(url => url.pathname.startsWith('/characters/'), route => route.fulfill({ path: avatar }));
     await page.route('**/thumbnail?**', route => route.fulfill({ path: avatar }));
     await page.route(/\/api\/.*\/(?:generate|generate-quiet)(?:\?|$)/, async route => {
@@ -106,8 +106,11 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             await page.screenshot({ path: `../screenshots/expressions-display-${name}-before.png`, animations: 'disabled' });
             await page.evaluate(() => window.NeconyanShell.openExtensionSettings('expressions'));
             const toggle = page.locator('#expressions_mobile_portraits');
+            await page.locator('#expression_tab_display').click();
             await expect(toggle).toBeVisible();
-            await expect(toggle).not.toBeChecked();
+            // On by itself for a character with sprites; the click saves it as an explicit choice.
+            await expect(toggle).toBeChecked();
+            await toggle.uncheck();
             await toggle.check();
             await page.screenshot({ path: `../screenshots/expressions-display-${name}-setting.png`, animations: 'disabled' });
             await page.evaluate(() => window.NeconyanShell.closeWorkspace());
@@ -130,20 +133,22 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 await expect(portrait).toHaveAttribute('src', first);
                 const geometry = await portrait.evaluate(image => {
                     const rect = image.getBoundingClientRect();
-                    const text = image.closest('.mes_block').querySelector('.mes_text').getBoundingClientRect();
+                    const words = document.createRange();
+                    words.selectNodeContents(image.closest('.mes_block').querySelector('.mes_text p'));
+                    const text = words.getClientRects()[0];
                     const holder = image.parentElement.getBoundingClientRect();
-                    return { holderWidth: holder.width, holderHeight: holder.height, fit: getComputedStyle(image).objectFit, left: rect.left, right: rect.right,
+                    return { holderWidth: holder.width, holderRight: holder.right, textLeft: text.left, fit: getComputedStyle(image).objectFit, left: rect.left, right: rect.right,
                         height: rect.height, bottom: rect.bottom, textTop: text.top,
                         overflow: document.documentElement.scrollWidth > window.innerWidth };
                 });
                 expect(geometry.fit, `style ${style}`).toBe('contain');
                 expect(geometry.height, `style ${style}`).toBeGreaterThan(80);
-                // Big enough to read the face on a phone, in every chat style.
-                expect(geometry.holderHeight, `style ${style}`).toBeGreaterThanOrEqual(180);
-                expect(geometry.holderWidth, `style ${style}`).toBeGreaterThanOrEqual(200);
+                expect(geometry.holderWidth, `style ${style}`).toBeGreaterThanOrEqual(80);
+                // The text starts beside the picture, not over or under it.
+                expect(geometry.textLeft, `style ${style}`).toBeGreaterThanOrEqual(geometry.holderRight);
                 expect(geometry.left, `style ${style}`).toBeGreaterThanOrEqual(0);
                 expect(geometry.right, `style ${style}`).toBeLessThanOrEqual(393);
-                expect(geometry.bottom, `style ${style}`).toBeLessThanOrEqual(geometry.textTop);
+                expect(geometry.textTop, `style ${style}`).toBeLessThan(geometry.bottom);
                 expect(geometry.overflow, `style ${style}`).toBe(false);
                 if (phone && [0, 3, 10].includes(style)) await page.screenshot({ path: `../screenshots/expressions-display-phone-style-${style}-after.png` });
             }
@@ -217,7 +222,7 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
 
         test('Fine-tuning opens existing controls and Ripple preserves exact message/swipe history', async ({ page }, info) => {
             const state = await fixture(page);
-            for (const [route, control] of [['regex', '#open_regex_editor'], ['expressions', '#expression_api']]) {
+            for (const [route, control] of [['regex', '#open_regex_editor'], ['expressions', '#expression_panel_sprites']]) {
                 if (phone) await page.locator('#sb-hamburger').tap();
                 const button = page.locator(`#neconyan-workspace-rail [data-neconyan-route="${route}"]`);
                 await button.click();
@@ -372,3 +377,177 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
         });
     });
 }
+
+test.describe('phone sprite controls', () => {
+    test.use({ serviceWorkers: 'block', viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+    test.setTimeout(120000);
+
+    const phoneChoice = page => page.evaluate(() => {
+        const { mobilePortraitSize, mobilePortraitSide } = window.SillyTavern.getContext().extensionSettings.expressions;
+        return { size: mobilePortraitSize, side: mobilePortraitSide };
+    });
+    async function drag(page, distance) {
+        const box = await page.locator('.neconyan-sprite-handle').boundingBox();
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + distance / 2, y, { steps: 3 });
+        await page.mouse.move(x + distance, y, { steps: 3 });
+        await page.mouse.up();
+    }
+
+    test('a tap offers resizing and sides, and the choice is kept', async ({ page }) => {
+        const state = await fixture(page, 0);
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        const handle = page.locator('.neconyan-sprite-handle');
+        const bar = page.locator('.neconyan-sprite-bar');
+        await expect(portrait).toBeVisible();
+        await expect(page.locator('#toast-container .toast')).toHaveCount(0, { timeout: 20000 });
+        const width = async () => (await portrait.boundingBox()).width;
+        const initial = await width();
+        await portrait.tap({ position: { x: 20, y: 20 } });
+        await expect(handle).toBeVisible();
+        for (const control of [handle, ...await bar.locator('button').all()]) {
+            const box = await control.boundingBox();
+            expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width).toBeLessThanOrEqual(393);
+        }
+        // Past the room beside the text, the saved size is the one on screen, so the handle never feels stuck.
+        await drag(page, 200);
+        const widest = await width();
+        // Sizes are whole percentages, so allow for the rounding.
+        expect(widest).toBeGreaterThanOrEqual(initial - 2);
+        expect(Math.abs((await phoneChoice(page)).size - widest / 3.93)).toBeLessThanOrEqual(1);
+        await drag(page, -12);
+        expect(await width()).toBeLessThan(widest - 6);
+        await drag(page, -300);
+        expect((await phoneChoice(page)).size).toBe(16);
+        const smallest = await width();
+        await drag(page, 24);
+        expect(await width()).toBeGreaterThan(smallest + 15);
+        await drag(page, -300);
+        await bar.getByText('Right', { exact: true }).tap();
+        expect((await phoneChoice(page)).side).toBe('right');
+        await drag(page, -40);
+        expect((await phoneChoice(page)).size).toBeGreaterThan(20);
+        const beforeKey = (await phoneChoice(page)).size;
+        await handle.press('ArrowRight');
+        const afterKey = (await phoneChoice(page)).size;
+        expect(afterKey).toBeLessThan(beforeKey);
+        await handle.press('ArrowLeft');
+        expect((await phoneChoice(page)).size).toBeGreaterThan(afterKey);
+        await bar.getByText('Done', { exact: true }).tap();
+        await expect(handle).toHaveCount(0);
+        await portrait.tap({ position: { x: 20, y: 20 } });
+        await expect(handle).toBeVisible();
+        await page.locator('#send_textarea').focus();
+        await expect(handle).toHaveCount(0);
+        const chosen = await phoneChoice(page);
+        await expect.poll(() => state.savedSettings?.extension_settings?.expressions?.mobilePortraitSize).toBe(chosen.size);
+        expect(state.savedSettings.extension_settings.expressions.mobilePortraitSide).toBe('right');
+        expect(state.savedSettings.extension_settings.expressions.mobilePortraits).toBeUndefined();
+        expect(state.errors).toEqual([]);
+    });
+
+    test('dragging restyles the messages near the screen, and the whole chat only once', async ({ page }) => {
+        await fixture(page, 0);
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        await portrait.tap({ position: { x: 20, y: 20 } });
+        const before = (await portrait.boundingBox()).width;
+        await page.evaluate(() => {
+            window.wideStyleWrites = 0;
+            const observer = new window.MutationObserver(records => { window.wideStyleWrites += records.length; });
+            for (const node of [document.documentElement, document.body, document.querySelector('#chat')]) observer.observe(node, { attributeFilter: ['style'] });
+        });
+        const box = await page.locator('.neconyan-sprite-handle').boundingBox();
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        for (let step = 1; step <= 6; step++) {
+            await page.mouse.move(x - step * 5, y);
+            await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
+        }
+        const during = await page.evaluate(() => window.wideStyleWrites);
+        const dragged = (await portrait.boundingBox()).width;
+        await page.mouse.up();
+        expect(during).toBe(0);
+        expect(dragged).toBeLessThan(before - 15);
+        expect(Math.abs((await portrait.boundingBox()).width - dragged)).toBeLessThanOrEqual(2);
+        expect(await page.locator('#chat .mes_block[style*="--nn-phone-sprite-width"]').count()).toBe(0);
+    });
+
+    test('an explicit off stays off for a character with sprites', async ({ page }) => {
+        await fixture(page, 0, { expressions: { mobilePortraits: false } });
+        await selectSprite(page, 'joy-1.png');
+        await expect(page.locator('#expression-image')).toHaveAttribute('src', /joy-1/);
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+    });
+
+    test('a character without sprites leaves the automatic switch off', async ({ page }) => {
+        await fixture(page, 0, { sprites: [] });
+        await page.evaluate(() => window.NeconyanShell.openExtensionSettings('expressions'));
+        await page.locator('#expression_tab_display').tap();
+        await expect(page.locator('#expressions_mobile_portraits')).not.toBeChecked();
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+    });
+
+    test('Meownuscript hides phone sprites and closes their controls without changing the saved setting', async ({ page }) => {
+        const state = await fixture(page, 0);
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        const handle = page.locator('.neconyan-sprite-handle');
+        const bar = page.locator('.neconyan-sprite-bar');
+        await expect(portrait).toBeVisible();
+        await portrait.tap({ position: { x: 20, y: 20 } });
+        await expect(handle).toBeVisible();
+        await expect(bar).toBeVisible();
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('story'));
+        await expect(page.locator('body')).toHaveClass(/neco-own-surface/);
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+        await expect(handle).toHaveCount(0);
+        await expect(bar).toHaveCount(0);
+
+        await page.locator('#sbstory-start-convert').tap();
+        await expect(page.locator('body')).toHaveClass(/sbstory/);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toBeVisible();
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+        await expect(handle).toHaveCount(0);
+        await expect(bar).toHaveCount(0);
+        expect(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.expressions.mobilePortraits)).toBeUndefined();
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
+        await expect(page.locator('body')).not.toHaveClass(/neco-own-surface/);
+        await expect(page.locator('body')).toHaveClass(/neconyan-mobile-expressions/);
+        await expect(portrait).toBeVisible();
+        await expect(handle).toHaveCount(0);
+        await expect(bar).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+
+    test('Meownuscript hides phone sprites even when switched on explicitly', async ({ page }) => {
+        const state = await fixture(page, 0, { expressions: { mobilePortraits: true } });
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        await expect(portrait).toBeVisible();
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('story'));
+        await page.locator('#sbstory-start-convert').tap();
+        await expect(page.locator('body')).toHaveClass(/neco-own-surface/);
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+        expect(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.expressions.mobilePortraits)).toBe(true);
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
+        await expect(page.locator('body')).toHaveClass(/neconyan-mobile-expressions/);
+        await expect(portrait).toBeVisible();
+        expect(state.errors).toEqual([]);
+    });
+});

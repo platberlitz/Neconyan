@@ -205,6 +205,8 @@ describe('CSS Snippets packaging', () => {
     test('ships as a native extension with the original commands and launcher', () => {
         const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'manifest.json'), 'utf8'));
         expect(manifest).toMatchObject({ display_name: 'CSS Snippets', js: 'index.js', css: 'style.css', auto_update: false });
+        const ui = fs.readFileSync(path.join(extensionRoot, 'src/ui.js'), 'utf8');
+        expect(ui).toContain('class: \'menu_button_primary\', dataset: { csssFocus: \'new\' }');
         const commands = fs.readFileSync(path.join(extensionRoot, 'src/commands.js'), 'utf8');
         for (const name of ['csss', 'csss-on', 'csss-off', 'csss-create', 'csss-delete', 'csss-get', 'csss-update']) {
             expect(commands).toContain(`name: '${name}'`);

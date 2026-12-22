@@ -2,10 +2,12 @@
  * Everything that can be decided without the app: naming, hashing, diffing,
  * pruning, and building a restore payload.
  *
- * No Neconyan imports and no DOM, so it runs under `node --test`. Anything
- * that talks to the host lives in api.js; anything that stores bytes lives in
- * store.js.
+ * No DOM, and of Neconyan only the helpers that mark a caption, so it runs under
+ * `node --test`. Anything that talks to the host lives in api.js; anything that
+ * stores bytes lives in store.js.
  */
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const SNAPSHOT_FORMAT = 1;
 
@@ -18,6 +20,10 @@ export function isPlainObject(value) {
 }
 
 function canonicalize(value, stack = new Set()) {
+    // As JSON.stringify does: live settings can hold objects, such as Quick Reply's, that only toJSON() makes safe to save.
+    if (typeof value?.toJSON === 'function') {
+        value = value.toJSON();
+    }
     if (!value || typeof value !== 'object') {
         return value;
     }
@@ -249,13 +255,14 @@ export function diffLorebook(before, after) {
         const from = a[uid];
         const to = b[uid];
         if (from === undefined) {
-            added.push({ uid, entry: to, title: entryTitle(to) });
+            added.push({ uid, entry: to, title: entryTitle(to), named: hasOwnTitle(to) });
         } else if (to === undefined) {
-            removed.push({ uid, entry: from, title: entryTitle(from) });
+            removed.push({ uid, entry: from, title: entryTitle(from), named: hasOwnTitle(from) });
         } else {
             const fields = diffFields(from, to);
             if (fields.length > 0) {
-                changed.push({ uid, title: entryTitle(to) || entryTitle(from), fields });
+                const titled = entryTitle(to) ? to : from;
+                changed.push({ uid, title: entryTitle(titled), named: hasOwnTitle(titled), fields });
             }
         }
     }
@@ -268,16 +275,26 @@ export function diffLorebook(before, after) {
     return { added, removed, changed, metadata };
 }
 
-export function entryTitle(entry) {
-    if (!isPlainObject(entry)) {
-        return '';
-    }
+/** The title a person gave an entry, or its keys; null when it has neither. */
+function ownTitle(entry) {
     const named = [entry.comment, entry.name].find(value => typeof value === 'string' && value.trim() !== '');
     if (named) {
         return named.trim();
     }
     const keys = Array.isArray(entry.key) ? entry.key.filter(k => typeof k === 'string') : [];
-    return keys.length > 0 ? keys.join(', ') : `Entry ${entry.uid ?? ''}`.trim();
+    return keys.length > 0 ? keys.join(', ') : null;
+}
+
+/** False when entryTitle() falls back to the app's own "Entry 5". */
+function hasOwnTitle(entry) {
+    return isPlainObject(entry) && ownTitle(entry) !== null;
+}
+
+export function entryTitle(entry) {
+    if (!isPlainObject(entry)) {
+        return '';
+    }
+    return ownTitle(entry) ?? `Entry ${entry.uid ?? ''}`.trim();
 }
 
 /**
@@ -349,19 +366,21 @@ export function sortSnapshots(snapshots) {
  * Relative for the first day, absolute after. Past a day, a version is
  * identified by its date ("was that before I broke it on the 3rd?"), and
  * "37 days ago" makes the user do calendar arithmetic.
+ *
+ * Always English. Shown alone in a text node, the page translates it.
  */
 export function formatWhen(ts, now = Date.now()) {
     const seconds = Math.max(0, Math.round((now - ts) / 1000));
     if (seconds < 60) {
-        return 'just now';
+        return uiText('just now');
     }
     const minutes = Math.round(seconds / 60);
     if (minutes < 60) {
-        return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+        return minutes === 1 ? uiText('1 minute ago') : formatLocaleSlots(uiText('${0} minutes ago'), minutes);
     }
     const hours = Math.round(minutes / 60);
     if (hours < 24) {
-        return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+        return hours === 1 ? uiText('1 hour ago') : formatLocaleSlots(uiText('${0} hours ago'), hours);
     }
     return new Date(ts).toLocaleString();
 }

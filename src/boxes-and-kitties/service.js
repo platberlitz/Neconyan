@@ -7342,6 +7342,11 @@ export const workshopUpload = (accountRoot, body) => workshop.upload(accountRoot
 export const workshopClear = (accountRoot, body) => workshop.clear(accountRoot, body);
 export const workshopLibrary = (accountRoot, body) => workshop.library(accountRoot, body);
 export const readLibraryAsset = (accountRoot, assetId) => workshop.libraryAsset(accountRoot, assetId);
+/** The account's Library root, for copying sprites to and from Character Expressions. */
+export const libraryRootFor = async directories => {
+    rememberDirectories(directories.root, directories);
+    return ready(directories.root);
+};
 
 export async function listCampaignArtJobs(accountRoot, id) {
     assertCampaignId(id);

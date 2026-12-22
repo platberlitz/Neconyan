@@ -11,6 +11,13 @@ const artwork = JSON.parse(readFileSync(new URL('../public/img/neconyan/artwork-
 const artworkOutput = path => artwork.outputs.find(output => output.path === `public/${path}`);
 
 describe('Neconyan Home', () => {
+    test.each(['clean-minimal', 'slate-flat', 'hypr-glow'])('%s pairs the primary Home fill with its accent text colour', shell => {
+        const css = read(`css/shell-styles/${shell}.css`);
+        const rule = css.match(/\.neconyan-home-primary:is\(:hover, :focus-visible\) \{([^}]+)\}/)?.[1];
+        expect(rule).toContain('var(--neco-ginger)');
+        expect(rule).toContain('color: var(--neco-on-accent)');
+    });
+
     test('adds one decorative whisker trace without replacing the action label', () => {
         const action = {
             html: '<span>Continue your chat</span>',
@@ -1046,7 +1053,7 @@ describe('Home mode picker', () => {
         expect(group.getAttribute('aria-labelledby')).toBe(title.id);
         const buttons = grid.children;
         expect(buttons.map(button => button.dataset.neconyanChatMode)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
-        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Story Mode', 'Boxes & Kitties']);
+        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties']);
         for (const button of buttons) {
             expect(button.type).toBe('button');
             expect(button.dataset.action).toBe('open-home-mode');

@@ -176,7 +176,7 @@ describe('In-Chat Agent prompt inspection', () => {
         expect(promptManagerSource).toContain('this.selectedPromptId === RUNTIME_AGENTS_IDENTIFIER && this.activePopupArea === \'inspect\'');
         expect(promptManagerSource).toContain('messageList.innerHTML = \'\';\n                this.loadMessagesIntoInspectForm(this.runtimeAgentMessages);');
         expect(promptManagerSource).toContain('this.runtimeAgentMessages = null;');
-        expect(rowSource).toContain('const runtimeAgentTokens = this.getInChatAgentTokenUsage();');
+        expect(rowSource).toContain('const runtimeAgentTokens = this.#tokensCounted ? this.getInChatAgentTokenUsage() : 0;');
         expect(buildSource).toContain('this.runtimeAgentMessages = null;');
         expect(buildSource.match(/this\.runtimeAgentMessages = runtimeMessages;/g)).toHaveLength(1);
         expect(buildSource.indexOf('this.runtimeAgentMessages = runtimeMessages;')).toBeLessThan(buildSource.indexOf('} catch (error)'));

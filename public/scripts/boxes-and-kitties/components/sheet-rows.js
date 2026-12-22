@@ -28,13 +28,11 @@ export function sheetRows(sheet, levels) {
             levels.heldPerkSlots > 0 && h('span', { class: 'bk-badge', text: 'Perk slot open' }),
             levels.pendingPowerUpgrades > 0 && button('Upgrade a power', { iconName: 'fa-arrow-up', dataset: { bkPowerUpgrade: 'true' } }),
         ]) : null,
-        // Seven 'X/10' cells; the full name is the label.
         h('ul', { class: 'bk-vt-stats bk-vt-attrs', 'aria-label': 'Attributes' }, ATTRS.map(id => {
             const full = id[0].toUpperCase() + id.slice(1);
             const value = `${Number(sheet.attributes?.[id]) || 0}/10`;
             return h('li', { title: full, 'aria-label': `${full} ${value}` }, [h('span', { text: full.slice(0, 3) }), h('strong', { text: value })]);
         })),
-        // Two columns on desktop; a speciality sits in its skill's line.
         ...GROUPS.map(([title, ids]) => h('div', { class: 'bk-vt-section' }, [
             sectionTitle(title),
             h('ul', { class: 'bk-vt-inv bk-vt-twin' }, ids.map(id => h('li', { dataset: { bkSkill: id } }, [

@@ -19,6 +19,8 @@ import {
     validateCase,
     validateDraft,
 } from './schema.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 /**
  * Moves suites between installations as a plain JSON file.
@@ -76,12 +78,11 @@ export function buildExport(suite, cases, baselineRuns = null, presets = null) {
     const limit = includeBaselines ? MAX_EXPORT_WITH_BASELINES_BYTES : MAX_EXPORT_BYTES;
     const size = byteLength(text);
     if (size > limit) {
-        throw new Error(
-            `This export is ${formatSize(size)}, which is larger than the ${formatSize(limit)} limit. `
-            + (includeBaselines
-                ? 'Export without baseline runs, or split the suite into smaller ones.'
-                : 'Split the suite into smaller ones.'),
-        );
+        const advice = includeBaselines
+            ? uiText('Export without baseline runs, or split the suite into smaller ones.')
+            : uiText('Split the suite into smaller ones.');
+        throw new Error(formatLocaleSlots(uiText('This export is ${0}, which is larger than the ${1} limit. ${2}'),
+            formatSize(size), formatSize(limit), advice));
     }
     return { text, size, kind: payload.kind };
 }
@@ -194,38 +195,38 @@ export function parseImport(text, { regex } = {}) {
     const source = String(text ?? '');
     const size = byteLength(source);
     if (size > MAX_EXPORT_WITH_BASELINES_BYTES) {
-        throw new Error(`That file is ${formatSize(size)}, which is larger than the ${formatSize(MAX_EXPORT_WITH_BASELINES_BYTES)} import limit.`);
+        throw new Error(formatLocaleSlots(uiText('That file is ${0}, which is larger than the ${1} import limit.'), formatSize(size), formatSize(MAX_EXPORT_WITH_BASELINES_BYTES)));
     }
     let payload;
     try {
         payload = JSON.parse(source);
     } catch (error) {
-        throw new Error(`That file is not readable as JSON: ${error?.message ?? error}`);
+        throw new Error(formatLocaleSlots(uiText('That file is not readable as JSON: ${0}'), error?.message ?? String(error)));
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-        throw new Error('That file does not contain a Prompting Lab suite.');
+        throw new Error(uiText('That file does not contain a Prompting Lab suite.'));
     }
     if (payload.format !== EXPORT_FORMAT && payload.format !== LEGACY_EXPORT_FORMAT) {
-        throw new Error('That file was not made by Prompting Lab.');
+        throw new Error(uiText('That file was not made by Prompting Lab.'));
     }
     const version = Number(payload.version);
     if (!Number.isFinite(version)) {
-        throw new Error('That file does not say which version of Prompting Lab made it.');
+        throw new Error(uiText('That file does not say which version of Prompting Lab made it.'));
     }
     if (version > EXPORT_VERSION) {
-        throw new Error('That file was made by a newer version of Prompting Lab. Update the extension, then import it again.');
+        throw new Error(uiText('That file was made by a newer version of Prompting Lab. Update the extension, then import it again.'));
     }
     if (payload.kind !== KIND.SUITE && payload.kind !== KIND.SUITE_WITH_BASELINES) {
-        throw new Error('That file does not identify a supported Prompting Lab export kind.');
+        throw new Error(uiText('That file does not identify a supported Prompting Lab export kind.'));
     }
     if (!Array.isArray(payload.cases)) {
-        throw new Error('That file is missing its test case list.');
+        throw new Error(uiText('That file is missing its test case list.'));
     }
     if (payload.presets !== undefined && !Array.isArray(payload.presets)) {
-        throw new Error('That file has a damaged preset draft list.');
+        throw new Error(uiText('That file has a damaged preset draft list.'));
     }
     if (payload.kind === KIND.SUITE_WITH_BASELINES && !Array.isArray(payload.baselineRuns)) {
-        throw new Error('That file is missing its baseline run list.');
+        throw new Error(uiText('That file is missing its baseline run list.'));
     }
     if (payload.kind === KIND.SUITE && payload.baselineRuns !== undefined
         && (!Array.isArray(payload.baselineRuns) || payload.baselineRuns.length)) {
@@ -251,7 +252,7 @@ export function parseImport(text, { regex } = {}) {
     }
     const suite = migrateSuite(payload.suite);
     if (!suite) {
-        throw new Error('The suite in that file could not be read.');
+        throw new Error(uiText('The suite in that file could not be read.'));
     }
     const cases = payload.cases.map((value, index) => importCase(value, index, regex));
     const rawRuns = Array.isArray(payload.baselineRuns) ? payload.baselineRuns : [];
@@ -341,7 +342,7 @@ export function parseImport(text, { regex } = {}) {
 /** Offers a file to the browser for download. */
 export function downloadExport(fileName, text, mimeType = 'application/json') {
     if (typeof globalThis.Blob !== 'function' || typeof document === 'undefined') {
-        throw new Error('This browser cannot download files.');
+        throw new Error(uiText('This browser cannot download files.'));
     }
     const blob = new Blob([text], { type: mimeType });
     const url = URL.createObjectURL(blob);

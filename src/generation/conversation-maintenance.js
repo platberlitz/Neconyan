@@ -9,6 +9,7 @@ import {
 import { normalizeEditedSchedule, parseScheduleResponse } from '../../public/scripts/neconyan-conversation/schedule-utils.js';
 import { getConversationAttachmentSummary } from '../../public/scripts/neconyan-conversation/thread-store-utils.js';
 import { runChatProfile, validateActiveGenerationContext } from './service.js';
+import { expandsConversationMacros } from './conversation-context.js';
 import { resolveGenerationProfile } from './profiles.js';
 import { normalizeBindingRequest, normalizeSubmissionAnchors, preflightConversationBindings } from './conversation-jobs.js';
 import { buildConversationParticipantSnapshot } from './conversation-participants.js';
@@ -147,7 +148,7 @@ function maintenanceGenerationOptions(snapshot, kind) {
         ],
         maxTokens: summary ? MEMORY_SUMMARY_RESPONSE_TOKENS : 8000,
         userName: snapshot.userName || 'User', characterName: summary ? snapshot.characterName : snapshot.character.name,
-        groupNames: snapshot.groupNames || [], macroEnvironment: createMacroEnvironment(snapshot.macros || {}),
+        groupNames: snapshot.groupNames || [], macroEnvironment: createMacroEnvironment(snapshot.macros || {}), expandMacros: expandsConversationMacros(snapshot),
         rawOptions: snapshot.binding.kind === 'active' ? { systemPrompt } : {},
     };
 }

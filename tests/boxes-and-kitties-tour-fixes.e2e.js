@@ -1,4 +1,4 @@
-/* global window, document, getComputedStyle */
+/* global window, document, getComputedStyle, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, openAccount, openMode, screenshot } from './boxes-and-kitties-e2e-helpers.js';
@@ -166,3 +166,30 @@ test('BK20 & BK21: cold Table menu gets one replay before Forfeit on desktop and
     await expect(page.locator('#neconyan-bk-tour')).toHaveAttribute('data-bk-tour-step', 'table');
     expect(errors).toEqual([]);
 });
+
+for (const phone of [true, false]) {
+    test(`the Hall paints New game where it stays, clear of Beau's tour button, on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        const { page } = await openAccount(app, { phone });
+        await page.evaluate(() => {
+            window.newGameTops = [];
+            const channel = new MessageChannel();
+            // The message runs after the frame is painted, so this records what the player sees.
+            channel.port1.onmessage = () => {
+                const button = document.querySelector('#bk-root .bk-new-game');
+                const top = button ? Math.round(button.getBoundingClientRect().top) : null;
+                if (top !== null && window.newGameTops.at(-1) !== top) window.newGameTops.push(top);
+            };
+            const tick = () => {
+                channel.port2.postMessage(0);
+                requestAnimationFrame(tick);
+            };
+            tick();
+        });
+        await openMode(page);
+        await expect(page.locator(`${ROOT} .bk-hall .neconyan-bk-tour-button`)).toBeVisible();
+        await expect(page.locator(`${ROOT} .neconyan-bk-tour-invite`)).toBeVisible();
+        await page.waitForTimeout(500);
+        expect(await page.evaluate(() => window.newGameTops)).toHaveLength(1);
+    });
+}

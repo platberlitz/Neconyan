@@ -1,3 +1,4 @@
+import { uiText } from '../../../../ui-text.js';
 import {
     DEFAULT_SCAN_SETTINGS,
     GENERATION_TRIGGERS,
@@ -87,7 +88,7 @@ export function compare(caseItem, result) {
 
 export function validateReplay(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== TEST_CASE_VERSION) {
-        throw new TypeError('This saved test uses an incompatible replay format. Recreate it with this version of World Info Lab.');
+        throw new TypeError(uiText('This saved test uses an incompatible replay format. Recreate it with this version of World Info Lab.'));
     }
     const stringArray = (items, name) => {
         if (!Array.isArray(items) || items.some(item => typeof item !== 'string')) {

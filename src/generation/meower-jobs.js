@@ -60,7 +60,7 @@ export async function finalizeMeowerSubmission(context) {
     releaseJob(directories, job.id);
 }
 
-/** Read-only: the final call runs inside acceptJob's Jobs ledger lock. */
+/** Read-only: the final call runs inside acceptJob's job log lock. */
 function checkReplacement({ directories, owner }, input, account, receipts) {
     if (!input.previousJobId) return;
     const previous = getJob(directories, input.previousJobId);

@@ -40,6 +40,7 @@ async function sendCustom(body) {
         checkChatReasoningEffort, getNativeReasoningRoute, resolveKnownInvalidNoneEffort, stripModelBracketTags, coerceRequestBoolean,
         assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment, trimTrailingSlash,
         planAssistantPrefill, applyOpenAiGpt6RequestConstraints,
+        peekCustomRequestCapabilities: () => undefined, stepDownCustomReasoningEffort: () => null,
         TEXT_COMPLETION_MODELS: [], SECRET_KEYS: { CUSTOM: 'custom' },
         readSecret: () => 'test-secret',
         secretIdExists: () => true,

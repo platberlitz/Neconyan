@@ -1,10 +1,13 @@
 /**
  * The Playground: sandboxed macro evaluation in the page itself. These are the
- * old Workbench's Playground, Trace and pending-change ledger, with the sandbox
+ * old Workbench's Playground, Trace and pending-change list, with the sandbox
  * opening no live state and the read-only host guard around every evaluation.
  */
-import { formatInterfaceSlots } from '../../../../../localization-format.js';
-import { announce as defaultAnnounce, announceError, button, copyToClipboard, el, flashButtonText } from '../dom.js';
+import { formatInterfaceSlots, formatLocaleSlots } from '../../../../../localization-format.js';
+import { escapeHtml } from '../../../../../scratchpad/escape-html.js';
+import { uiText } from '../../../../../ui-text.js';
+import { announce as defaultAnnounce, announceError, asWritten, button, copyToClipboard, el, fillParts, flashButtonText } from '../dom.js';
+import { hostT, shownError, translate } from '../localize.js';
 import { peekChatState } from '../chat-state.js';
 import { describeChecked, findUnusedGlobals, removeGlobals } from '../unused-globals.js';
 import { applySandboxEnvironment, createSandbox, findUnshadowedVariableMacros } from '../workbench/sandbox.js';
@@ -17,19 +20,35 @@ import { uiState } from './ui-state.js';
 
 const EVAL_DEBOUNCE_MS = 300;
 const REMOVE_UNUSED_LABEL = 'Remove unused';
-const PLACEHOLDER = 'Type text with macros, for example {{upper::{{char}}}} rolled {{roll::d20}}';
+const PLACEHOLDER = uiText('Type text with macros, for example {{upper::{{char}}}} rolled {{roll::d20}}');
 
-function changeText(before, after) {
-    if (after === undefined) {
-        return `${before ?? ''} → (removed)`;
-    }
-    if (before === undefined) {
-        return `(new) → ${after}`;
-    }
-    return `${before} → ${after}`;
+const SCOPE_TEXT = {
+    'chat': () => translate('chat', 'scoped.macro_enhanced.scope_chat'),
+    'global': () => translate('global', 'scoped.macro_enhanced.scope_global'),
+    'chat variable': () => translate('chat variable', 'scoped.macro_enhanced.scope_chat_variable'),
+    'counter': () => translate('counter', 'scoped.macro_enhanced.scope_counter'),
+    'pronoun': () => translate('pronoun', 'scoped.macro_enhanced.scope_pronoun'),
+    'state': () => translate('state', 'scoped.macro_enhanced.scope_state'),
+};
+
+function changeParts(before, after) {
+    return [
+        before === undefined && after !== undefined ? uiText('(new)') : asWritten(displayValue(before)),
+        ' → ',
+        after === undefined ? uiText('(removed)') : asWritten(displayValue(after)),
+    ];
 }
 
-function ledgerRows(pending) {
+/** "Checked: Presets (3), Chats (1)." in the reader's language. */
+function checkedText(checked) {
+    const looked = describeChecked(checked).map(({ caption, count }) => `${translate(caption)} (${count})`);
+    if (!looked.length) {
+        return translate('Checked nothing.');
+    }
+    return hostT`Checked: ${looked.join(', ')}.`;
+}
+
+function changeRows(pending) {
     const rows = [];
     const add = (scope, name, change) => {
         rows.push({ scope, name, before: change.before, after: change.after });
@@ -113,14 +132,14 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
     const traceResults = el('div', 'me-trace-results');
     left.appendChild(traceResults);
 
-    const ledger = el('section', 'me-section me-ledger');
-    ledger.setAttribute('aria-labelledby', 'me-ledger-title');
-    const ledgerTitle = el('h3', 'me-section-title', 'Would change (not saved)');
-    ledgerTitle.id = 'me-ledger-title';
-    const ledgerSummary = el('p', 'me-section-note', 'Nothing would change.');
-    const ledgerRowsHost = el('div', 'me-ledger-rows');
-    ledger.append(ledgerTitle, ledgerSummary, ledgerRowsHost);
-    right.appendChild(ledger);
+    const changesSection = el('section', 'me-section me-changes');
+    changesSection.setAttribute('aria-labelledby', 'me-changes-title');
+    const changesTitle = el('h3', 'me-section-title', 'Would change (not saved)');
+    changesTitle.id = 'me-changes-title';
+    const changesSummary = el('p', 'me-section-note', 'Nothing would change.');
+    const changeRowsHost = el('div', 'me-changes-rows');
+    changesSection.append(changesTitle, changesSummary, changeRowsHost);
+    right.appendChild(changesSection);
 
     const variables = el('div', 'me-variables');
     right.appendChild(variables);
@@ -164,27 +183,27 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         return withReadOnlyVariables(() => evaluateSandboxed(text));
     }
 
-    function renderLedger() {
-        const rows = ledgerRows(sandbox.pendingChanges());
-        ledgerRowsHost.replaceChildren();
+    function renderChanges() {
+        const rows = changeRows(sandbox.pendingChanges());
+        changeRowsHost.replaceChildren();
         if (!rows.length) {
-            ledgerSummary.removeAttribute('data-i18n-ignore');
-            ledgerSummary.textContent = 'Nothing would change.';
+            changesSummary.removeAttribute('data-i18n-ignore');
+            changesSummary.textContent = 'Nothing would change.';
             return;
         }
         const i18n = currentContext();
         const { translate = text => text } = i18n;
-        ledgerSummary.setAttribute('data-i18n-ignore', '');
-        ledgerSummary.textContent = formatInterfaceSlots(translate('Values that would change: ${0}. Nothing is saved.', 'scoped.macro_enhanced.dry_run_values',
+        changesSummary.setAttribute('data-i18n-ignore', '');
+        changesSummary.textContent = formatInterfaceSlots(translate('Values that would change: ${0}. Nothing is saved.', 'scoped.macro_enhanced.dry_run_values',
             { fallbackKey: rows.length === 1 ? 'Would change 1 value. Nothing is saved.' : 'Would change ${0} values. Nothing is saved.' }), i18n, rows.length);
         for (const row of rows) {
-            const item = el('div', 'me-ledger-row');
-            item.appendChild(el('span', 'me-ledger-scope', row.scope));
-            const name = el('code', 'me-ledger-name');
+            const item = el('div', 'me-changes-row');
+            item.appendChild(el('span', 'me-changes-scope', SCOPE_TEXT[row.scope]?.() ?? row.scope));
+            const name = el('code', 'me-changes-name');
             name.appendChild(renderMacroText(row.name, { tag: 'span', className: 'me-mt me-mt-plain' }));
             item.appendChild(name);
-            item.appendChild(el('span', 'me-ledger-change', changeText(row.before === undefined ? undefined : displayValue(row.before), row.after === undefined ? undefined : displayValue(row.after))));
-            ledgerRowsHost.appendChild(item);
+            item.appendChild(fillParts(el('span', 'me-changes-change'), changeParts(row.before, row.after)));
+            changeRowsHost.appendChild(item);
         }
     }
 
@@ -192,7 +211,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         const details = el('details', 'me-disclosure');
         details.open = open;
         const names = Object.keys(values ?? {}).sort();
-        details.appendChild(el('summary', 'me-disclosure-summary', `${title} (${names.length})`));
+        details.appendChild(fillParts(el('summary', 'me-disclosure-summary'), [title, ` (${names.length})`]));
         if (!names.length) {
             details.appendChild(el('p', 'me-section-note', 'None yet.'));
             return details;
@@ -202,8 +221,12 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         }
         const list = el('dl', 'me-value-list');
         for (const name of names) {
-            list.appendChild(el('dt', 'me-value-name', name));
-            list.appendChild(el('dd', 'me-value-text', String(values[name])));
+            const term = el('dt', 'me-value-name', name);
+            const value = el('dd', 'me-value-text', String(values[name]));
+            for (const node of [term, value]) {
+                node.setAttribute('data-i18n-ignore', '');
+            }
+            list.append(term, value);
         }
         details.appendChild(list);
         return details;
@@ -212,20 +235,22 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
     function confirmRemoval(ctx, text, detail) {
         const confirmFn = ctx.Popup?.show?.confirm;
         if (confirmFn) {
-            return Promise.resolve(confirmFn(text, detail)).then(Boolean);
+            return Promise.resolve(confirmFn(text, escapeHtml(detail))).then(Boolean);
         }
         return Promise.resolve(globalThis.confirm(`${text}\n\n${detail}`));
     }
 
     let checkingGlobals = false;
-    let globalsStatus = '';
+    let globalsStatus = [];
 
-    function reportGlobals(text, { error = false } = {}) {
-        globalsStatus = text;
+    /** @param {string[]} messages - One per sentence. */
+    function reportGlobals(messages, { error = false } = {}) {
+        globalsStatus = messages;
         const status = variables.querySelector('[data-me-globals-status]');
         if (status) {
-            status.textContent = text;
+            fillParts(status, messages, ' ');
         }
+        const text = messages.join(' ');
         if (error) {
             announceError(text);
         } else {
@@ -239,7 +264,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         }
         const ctx = currentContext();
         if (areVariablesReadOnly()) {
-            reportGlobals('Variables are read-only right now, so nothing was removed.', { error: true });
+            reportGlobals(['Variables are read-only right now, so nothing was removed.'], { error: true });
             return;
         }
         checkingGlobals = true;
@@ -247,32 +272,36 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         trigger.textContent = 'Checking…';
         try {
             const result = await findUnusedGlobals(ctx);
-            const looked = describeChecked(result.checked);
+            const looked = checkedText(result.checked);
             if (!result.unused.length) {
-                reportGlobals(`Every global variable is still used somewhere. Checked ${looked}.`);
+                reportGlobals([translate('Every global variable is still used somewhere.'), looked]);
                 return;
             }
             const count = result.unused.length;
-            const skipped = result.unreadable
-                ? ` ${result.unreadable} file${result.unreadable === 1 ? '' : 's'} could not be read and were skipped.`
-                : '';
+            const details = [translate('No references found.'), looked];
+            if (result.unreadable) {
+                details.push(result.unreadable === 1
+                    ? translate('1 file could not be read and was skipped.')
+                    : formatLocaleSlots(translate('${0} files could not be read and were skipped.'), result.unreadable));
+            }
+            details.push(hostT`Removal cannot be undone: ${result.unused.join(', ')}`);
             const confirmed = await confirmRemoval(ctx,
                 count === 1
-                    ? `Remove ${count} unused global variable?`
-                    : `Remove ${count} unused global variables?`,
-                `Nothing refers to these any more (checked ${looked}).${skipped} Removing them cannot be undone: ${result.unused.join(', ')}`);
+                    ? hostT`Remove ${count} unused global variable?`
+                    : hostT`Remove ${count} unused global variables?`,
+                details.join(' '));
             if (!confirmed) {
-                reportGlobals('Nothing was removed.');
+                reportGlobals(['Nothing was removed.']);
                 return;
             }
             const removed = removeGlobals(ctx, result.unused);
-            globalsStatus = '';
+            globalsStatus = [];
             renderVariables();
-            reportGlobals(removed.length === 1
+            reportGlobals([removed.length === 1
                 ? `Removed ${removed.length} unused global variable.`
-                : `Removed ${removed.length} unused global variables.`);
+                : `Removed ${removed.length} unused global variables.`]);
         } catch (error) {
-            reportGlobals(`Could not check global variables: ${error?.message ?? error}`, { error: true });
+            reportGlobals([hostT`Could not check global variables: ${shownError(error)}`], { error: true });
         } finally {
             checkingGlobals = false;
             if (trigger.isConnected) {
@@ -286,7 +315,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         const actions = el('div', 'me-actions me-value-actions');
         const removeButton = button('menu_button', REMOVE_UNUSED_LABEL, () => removeUnusedGlobals(removeButton));
         removeButton.title = 'Finds global variables that no preset, character, lorebook, Quick Reply, Agent, chat or setting refers to, and asks before removing them';
-        const status = el('span', 'me-section-note me-value-status', globalsStatus);
+        const status = fillParts(el('span', 'me-section-note me-value-status'), globalsStatus, ' ');
         status.dataset.meGlobalsStatus = '';
         actions.append(removeButton, status);
         return actions;
@@ -305,7 +334,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         const unshadowed = findUnshadowedVariableMacros(ctx.macros?.registry);
         if (unshadowed.length) {
             warningHost.appendChild(el('div', 'me-warning',
-                `Not sandboxed: ${unshadowed.map(name => `{{${name}}}`).join(', ')}. A preview could change the real value.`));
+                hostT`Not sandboxed: ${unshadowed.map(name => `{{${name}}}`).join(', ')}. A preview could change the real value.`));
         }
     }
 
@@ -315,7 +344,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         if (!text.trim()) {
             output.textContent = '';
             evalMeta.textContent = '';
-            renderLedger();
+            renderChanges();
             return;
         }
         const started = performance.now();
@@ -323,10 +352,10 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
             output.textContent = guardedEvaluate(text);
             evalMeta.textContent = `${(performance.now() - started).toFixed(1)} ms`;
         } catch (error) {
-            output.textContent = `Evaluation failed: ${error?.message ?? error}`;
+            output.textContent = hostT`Evaluation failed: ${shownError(error)}`;
             evalMeta.textContent = '';
         }
-        renderLedger();
+        renderChanges();
     }
 
     function runTiming() {
@@ -347,7 +376,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
             });
             if (!rows.length) {
                 traceResults.appendChild(el('p', 'me-section-note', 'No macros found in the Playground text.'));
-                renderLedger();
+                renderChanges();
                 return;
             }
             for (const row of rows) {
@@ -356,13 +385,13 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
                 head.appendChild(renderMacroText(row.text, { tag: 'code', className: 'me-mt me-trace-code' }));
                 head.appendChild(el('span', 'me-trace-ms', `${row.ms.toFixed(1)} ms`));
                 card.appendChild(head);
-                card.appendChild(el('pre', row.error ? 'me-trace-error' : 'me-trace-output', row.error ? `Error: ${row.error}` : row.output));
+                card.appendChild(el('pre', row.error ? 'me-trace-error' : 'me-trace-output', row.error ? hostT`Error: ${shownError(row.error)}` : row.output));
                 traceResults.appendChild(card);
             }
         } catch (error) {
-            traceResults.appendChild(el('div', 'me-warning', `Timing failed: ${error?.message ?? error}`));
+            traceResults.appendChild(el('div', 'me-warning', hostT`Timing failed: ${shownError(error)}`));
         }
-        renderLedger();
+        renderChanges();
     }
 
     let debounceTimer = null;
@@ -386,7 +415,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         copyButton.title = 'Copies the result text';
     }
 
-    renderLedger();
+    renderChanges();
     renderVariables();
     if (state.playgroundText) {
         evaluateNow();
@@ -411,7 +440,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         },
         refresh(kind) {
             if (kind === 'values' || kind === 'chat' || kind === 'all') {
-                renderLedger();
+                renderChanges();
                 renderVariables();
             }
         },
@@ -421,7 +450,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
             traceResults.replaceChildren();
             output.textContent = '';
             evalMeta.textContent = '';
-            renderLedger();
+            renderChanges();
             renderVariables();
             if (input.value.trim()) {
                 evaluateNow();

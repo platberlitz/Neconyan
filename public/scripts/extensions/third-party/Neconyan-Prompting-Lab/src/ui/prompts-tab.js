@@ -1,5 +1,5 @@
 import { copyPrompt } from '../clipboard.js';
-import { button, confirmButton, element, emptyState, errorMessage, field, formatTokens, promptField, replace, statusRegion } from '../dom.js';
+import { button, confirmButton, element, emptyState, errorMessage, field, formatTokens, hostT, joined, promptField, replace, shownError, statusRegion, translate, written } from '../dom.js';
 import { countTokens } from '../host.js';
 import { registerActiveTask } from '../operations.js';
 import {
@@ -14,7 +14,9 @@ import { addPromptModule } from '../presets.js';
 import { createPromptDraft, validatePromptDraft } from '../schema.js';
 import * as storage from '../storage.js';
 import { debounce } from './debounce.js';
+import { roleName, roleOption } from './options.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 
 const ROLES = ['system', 'user', 'assistant'];
 
@@ -64,8 +66,13 @@ export function createPromptsTab({ onChanged = null } = {}) {
     function describePrompt(prompt) {
         const selected = getSelectedVersion(prompt);
         const count = prompt.versions.length;
-        const drafts = count === 1 ? '1 draft' : `${count} drafts`;
-        return `${prompt.role} · ${drafts} · selected: ${selected?.label ?? ''}`;
+        return joined([
+            roleName(prompt.role),
+            count === 1
+                ? translate('1 draft', 'scoped.prompting_lab.drafts_one')
+                : formatLocaleSlots(translate('${0} drafts', 'scoped.prompting_lab.drafts_many'), count),
+            written(formatLocaleSlots(translate('selected: ${0}', 'scoped.prompting_lab.selected'), selected?.label ?? '')),
+        ], ' · ');
     }
 
     function renderList() {
@@ -83,10 +90,9 @@ export function createPromptsTab({ onChanged = null } = {}) {
         for (const prompt of shown) {
             const item = element('li', { className: 'sbpl-preset-item' });
             const label = element('div', { className: 'sbpl-preset-label' });
-            label.append(
-                element('span', { className: 'sbpl-preset-name', text: prompt.title }),
-                element('span', { className: 'sbpl-preset-meta', text: describePrompt(prompt) }),
-            );
+            const meta = element('span', { className: 'sbpl-preset-meta' });
+            meta.append(...describePrompt(prompt));
+            label.append(written(prompt.title, { className: 'sbpl-preset-name' }), meta);
             const actions = element('div', { className: 'sbpl-preset-actions' });
             actions.append(
                 button('Edit', () => {
@@ -105,7 +111,7 @@ export function createPromptsTab({ onChanged = null } = {}) {
                     try {
                         await storage.savePromptDraft(copy);
                         onChanged?.();
-                        status.textContent = `Duplicated "${source.title}".`;
+                        status.textContent = hostT`Duplicated "${source.title}".`;
                         await reload();
                     } finally {
                         task.release();
@@ -121,7 +127,7 @@ export function createPromptsTab({ onChanged = null } = {}) {
                             editing = null;
                         }
                         onChanged?.();
-                        status.textContent = `Deleted "${prompt.title}" and every draft it held.`;
+                        status.textContent = hostT`Deleted "${prompt.title}" and every draft it held.`;
                         await reload();
                     } finally {
                         task.release();
@@ -149,7 +155,7 @@ export function createPromptsTab({ onChanged = null } = {}) {
 
         const roleSelect = element('select', { className: 'text_pole sbpl-select' });
         for (const role of ROLES) {
-            roleSelect.append(element('option', { text: role, attributes: { value: role } }));
+            roleSelect.append(roleOption(role));
         }
         roleSelect.value = editing.role;
         roleSelect.addEventListener('change', () => { editing.role = roleSelect.value; });
@@ -180,7 +186,7 @@ export function createPromptsTab({ onChanged = null } = {}) {
                 const editor = editing;
                 const payload = structuredClone(editor);
                 const found = validatePromptDraft(payload);
-                replace(problems, ...found.map(text => element('li', { text })));
+                replace(problems, ...found.map(text => element('li', { text: shownError(text) })));
                 if (found.length) {
                     return;
                 }
@@ -191,15 +197,15 @@ export function createPromptsTab({ onChanged = null } = {}) {
                         editing = saved;
                     }
                     onChanged?.();
-                    status.textContent = `Saved "${saved.title}".`;
+                    status.textContent = hostT`Saved "${saved.title}".`;
                     await reload({ keepEditor: editing !== saved && Boolean(editing) });
                 } finally {
                     task.release();
                 }
             }, { className: 'menu_button menu_button_primary sbpl-button' }),
             button('Copy for pasting', () => {
-                copyPrompt(draftToModule(editing), `prompt "${editing.title}"`);
-                status.textContent = `Copied "${editing.title}". Paste it into a preset draft on the Presets tab.`;
+                copyPrompt(draftToModule(editing), formatLocaleSlots(translate('prompt "${0}"'), editing.title));
+                status.textContent = hostT`Copied "${editing.title}". Paste it into a preset draft on the Presets tab.`;
             }, {
                 className: 'menu_button sbpl-button',
                 title: 'Copy the selected draft so it can be pasted into a preset',
@@ -248,14 +254,15 @@ export function createPromptsTab({ onChanged = null } = {}) {
             attributes: { type: 'radio', name: 'sbpl-prompt-version' },
         });
         pick.checked = version.id === editing.selectedVersionId;
-        pick.setAttribute('aria-label', `Select ${version.label}`);
+        pick.setAttribute('aria-label', hostT`Select ${version.label}`);
+        pick.setAttribute('data-i18n-ignore', '');
         pick.addEventListener('change', () => {
             editing = selectVersion(editing, version.id);
         });
 
         const label = element('div', { className: 'sbpl-module-label' });
         const tokens = element('span', { className: 'sbpl-module-meta' });
-        label.append(element('span', { className: 'sbpl-module-name', text: version.label }), tokens);
+        label.append(written(version.label, { className: 'sbpl-module-name' }), tokens);
         void countTokens(version.content).then((count) => {
             if (count !== null) {
                 tokens.textContent = `${formatTokens(count)} tokens`;
@@ -331,7 +338,10 @@ export function createPromptsTab({ onChanged = null } = {}) {
             attributes: { 'aria-label': 'Preset draft to send this prompt to' },
         });
         for (const draft of presetDrafts) {
-            targetSelect.append(element('option', { text: draft.name, attributes: { value: draft.id } }));
+            targetSelect.append(element('option', {
+                text: draft.name,
+                attributes: { value: draft.id, 'data-i18n-ignore': '' },
+            }));
         }
         const controls = element('div', { className: 'sbpl-controls' });
         controls.append(
@@ -362,7 +372,7 @@ export function createPromptsTab({ onChanged = null } = {}) {
             }
             target.payload = addPromptModule(target.payload, module);
             await storage.saveDraft(target);
-            status.textContent = `Sent "${prompt.title}" to "${target.name}". Open it on the Presets tab to review.`;
+            status.textContent = hostT`Sent "${prompt.title}" to "${target.name}". Open it on the Presets tab to review.`;
             onChanged?.();
             await reload();
         } finally {

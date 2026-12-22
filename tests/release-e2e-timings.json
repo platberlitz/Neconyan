@@ -1260,9 +1260,25 @@
             "seconds": 50,
             "tests": 2
         },
+        "story-connection-consent.e2e.js": {
+            "seconds": 156,
+            "tests": 3
+        },
+        "story-drafts.e2e.js": {
+            "seconds": 180,
+            "tests": 4
+        },
         "story-mode-manuscript.e2e.js": {
             "seconds": 63,
             "tests": 4
+        },
+        "story-save-status.e2e.js": {
+            "seconds": 90,
+            "tests": 4
+        },
+        "story-standalone.e2e.js": {
+            "seconds": 440,
+            "tests": 9
         },
         "stream-connection-lost.e2e.js": {
             "seconds": 631,

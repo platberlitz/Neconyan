@@ -123,7 +123,7 @@ describe('textareas (C-4)', () => {
         expect(area.getAttribute('aria-label')).toBe('Escreva a descrição que o modelo recebe');
         expect(choiceSelect(row).getAttribute('aria-label')).toBe('O que o modelo recebe desta imagem');
         expect(sourceSelect(row).getAttribute('aria-label')).toBe('De onde vem a descrição');
-        // In English both are the ledger's sentence.
+        // In English both are the agreed sentence.
         env.dictionary = {}; env.shownPanels.length = 0;
         const english = await env.open(target);
         expect(byTag(rowsOf(english.content)[0], 'textarea')[0].getAttribute('placeholder')).toBe('Type the description the model receives');
@@ -400,7 +400,7 @@ describe('removing an image, and using the compatible copy', () => {
         expect(env.lookups).toContainEqual(['The message will point to ${0} instead of its full web address. The server first checks that this file exists in your account and is compatible.', 'scoped.prompt_media.CPY-15']);
     });
 
-    test('showing the compatible copy and removing several images are confirmed with the ledger\'s sentences', async () => {
+    test('showing the compatible copy and removing several images are confirmed with the agreed sentences', async () => {
         env.routes.scan = () => scanResult([scanIssue({ hasPromptCopy: true })], target);
         env.routes.apply = () => ({});
         const { content } = await env.open(target);
@@ -417,7 +417,7 @@ describe('removing an image, and using the compatible copy', () => {
         expect(env.confirmations[0].content.children[1].textContent).toBe('Their files stay on the server.');
     });
 
-    test('selecting nothing, or the wrong images, is reported in the ledger\'s sentences', async () => {
+    test('selecting nothing, or the wrong images, is reported in the agreed sentences', async () => {
         env.routes.scan = () => scanResult([scanIssue({ status: 'saved-reference' })], target);
         const { content, status } = await env.open(target);
         await buttonsNamed(content, 'Save choices for selected images')[0].click(); await settle();
@@ -528,7 +528,7 @@ describe('choose chats and the results of a batch change (BAT-09)', () => {
         expect(env.events.map(event => event.type)).toContain('neconyan:image-input-settings-changed');
     });
 
-    test('copies of stored images: the count, nothing to do, and the ledger\'s limits', async () => {
+    test('copies of stored images: the count, nothing to do, and the agreed limits', async () => {
         env.routes.scan = body => body.locator.chat === 'Main' ? scanResult([], body.locator)
             : body.locator.chat === 'Third' ? scanResult([scanIssue()], body.locator, { limited: true })
                 : scanResult([scanIssue({ status: 'embedded-image' }), scanIssue({ index: 1, identity: 'x', status: 'embedded-image' })], body.locator);
@@ -615,7 +615,7 @@ describe('change history (HIS)', () => {
         expect(byTag(content, 'button').at(-1).textContent).toBe('More changes');
     });
 
-    test('finishing, discarding, undoing and deleting use the ledger\'s sentences', async () => {
+    test('finishing, discarding, undoing and deleting use the agreed sentences', async () => {
         const { content, status } = await history();
         const rows = byTag(content, 'fieldset');
         env.routes.resume = () => ({}); env.routes.discard = () => ({}); env.routes['backup/remove'] = () => ({});

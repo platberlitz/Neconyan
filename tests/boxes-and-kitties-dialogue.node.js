@@ -338,6 +338,16 @@ describe('Boxes & Kitties conversations', () => {
         assert.deepEqual(freeActionAdjudicateModule.fallback({ topics: [] }), { topic: null });
     });
 
+    it('quotes a free line once in the written reply prompt', () => {
+        const { game, state } = startTalk('martin');
+        const line = 'I tell him the lantern key was soaked in brine';
+        const free = play(state, game, { freeAction: line });
+        const replyCtx = free.result.dialogue?.replyCtx;
+        assert.equal(replyCtx?.line, line);
+        const prompt = JSON.stringify(dialogueReplyModule.buildMessages(replyCtx).messages);
+        assert.equal(prompt.split(line).length - 1, 1);
+    });
+
     it('moves a lead on when the right item is shown mid-talk, and the wrong one costs patience', () => {
         const { game, state: talking } = startTalk('ada');
         const log = talking.adventure.pockets.find(item => item.key === 'pz-1-k1') ?? talking.sheet.inventory.find(item => item.key === 'pz-1-k1');

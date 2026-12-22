@@ -13,6 +13,14 @@ function ruleBody(selector) {
 }
 
 describe('Lorebook settings bar', () => {
+    test('help shares the selector row and the activation toggle carries its own caption', () => {
+        const html = readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
+        const selector = html.slice(html.indexOf('id="WIMultiSelector"'), html.indexOf('id="wiActivationCard"'));
+        expect(selector).toMatch(/Active World\(s\) for all chats<\/small>\s*<a [^>]*\/workspace\/lorebooks\//);
+        const activation = html.slice(html.indexOf('id="wiActivationCard"'));
+        expect(activation).toMatch(/^id="wiActivationCard"[^>]*>\s*<div class="inline-drawer [^>]*>\s*<div class="[^"]*inline-drawer-toggle[^>]*>\s*<b><span data-i18n="Global Lorebook activation settings"/);
+    });
+
     test('the closed bar is a solid surface with the body ink on it, from tokens only', () => {
         const body = ruleBody('.neconyan-lorebook-secondary-settings > summary');
         expect(body).toContain('background: var(--neco-surface);');

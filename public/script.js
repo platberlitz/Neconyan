@@ -66,13 +66,14 @@ import { shouldRestoreTextGenStatusOnStartup } from './scripts/textgen-startup-s
 import { availableCharacterChatName, normalizeCharacterChatName, resolveCharacterChatNameForLoad } from './scripts/character-chat-resolver.js';
 import { getDebouncedChatSaveAbortReason, getQueuedChatSaveAbortReason } from './scripts/chat-save-guard.js';
 import { getChatBackupSaveOptions } from './scripts/chat-backup-sequence.js';
+import { closeStandaloneChat, getStandaloneChat, getStandaloneChatId, setStandaloneChat } from './scripts/standalone-chat-source.js';
 import { fetchWithCsrfRetry } from './scripts/csrf-token-refresh.js';
 import { installSessionExpiryNotifier } from './scripts/session-expiry.js';
 import { roleplaySaveNotice } from './scripts/roleplay-reply-notice.js';
 import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplayLifecycle, sendRoleplaySave } from './scripts/roleplay-save-chain.js';
 import { chatSaveNoticeKey, clearSaveFailureNotice, groupChatSaveNoticeKey, lastSaveFailure, showUndoneChangeNotice } from './scripts/save-failure-notices.js';
 import { deletionSaveFailureMessage, markReportedSaveFailure, reportChatSaveFailure, saveFailureKind, settingsSaveFailureMessage } from './scripts/save-failure-wording.js';
-import { fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
+import { SavedMessage, fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
 import { applySettings, mergeServerWrites, setVisibility } from './scripts/chat-server-writes.js';
 import { getCharacterDefinitionFormValues, getSuspiciousEmptyCharacterDefinitionSave } from './scripts/character-save-guard.js';
 // Neconyan: keep model-produced chat filenames behind a strict, independently tested parser.
@@ -171,6 +172,7 @@ import {
     prepareOpenAIMessages,
     sendOpenAIRequest,
     loadOpenAISettings,
+    rememberCleanChatPreset,
     oai_settings,
     openai_messages_count,
     chat_completion_sources,
@@ -276,10 +278,14 @@ import {
 } from './scripts/utils.js';
 import {
     TOOLING_UI_HYDRATION_STATUS,
+    buildToolingCaptureArchiveName,
     buildToolingCaptureFilename,
     normalizeToolingCaptureRange,
+    planToolingCaptureParts,
     resolveLazyToolingLibraryHydration,
     resolveToolingAssetWait,
+    resolveToolingCaptureBudgetHeight,
+    resolveToolingCaptureSplitHeight,
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
@@ -681,6 +687,7 @@ const FRONTEND_CACHE_INSTANCE_NAMES = Object.freeze([
 const MESSAGE_SCREENSHOT_INPUT_IDS = Object.freeze({
     start: 'message_screenshot_start_id',
     end: 'message_screenshot_end_id',
+    split: 'message_screenshot_split',
 });
 const IN_CHAT_AGENT_TRANSFORM_HISTORY_KEY = 'inChatAgentTransformHistory';
 const IN_CHAT_AGENT_PRE_GENERATION_INTERCEPT_HISTORY_KEY = 'inChatAgentPreGenerationInterceptHistory';
@@ -1317,6 +1324,7 @@ export function getCurrentChatId() {
     } else if (this_chid !== undefined) {
         return characters[this_chid]?.chat;
     }
+    return getStandaloneChatId();
 }
 
 export const talkativeness_default = 0.5;
@@ -4911,6 +4919,7 @@ export async function clearChat({ clearData = false, navigationGuard = () => tru
 
     if (clearData) {
         chat.length = 0;
+        closeStandaloneChat();
         incrementChatGeneration();
     }
 }
@@ -5722,6 +5731,17 @@ let savedChatRedraw = null;
  * @returns {Promise<void>} A promise that resolves when the chat is reloaded.
  */
 export async function reloadCurrentChatUnsafe() {
+    const standalone = getStandaloneChat();
+    if (standalone) {
+        // Read first: a story that cannot be read stays on screen instead of turning into an empty page.
+        const records = await standalone.read();
+        if (getStandaloneChat() !== standalone) return;
+        await clearChat({ clearData: true });
+        await showStandaloneChat(standalone, records);
+        refreshSwipeButtons();
+        return;
+    }
+
     preserveNeutralChat();
     await clearChat({ clearData: true });
 
@@ -6114,6 +6134,12 @@ export async function sendTextareaMessage() {
         return;
     }
     if (isGenerating()) return;
+    // A chat with no owner has nobody to send to, and must never turn into a permanent Assistant chat.
+    const standalone = getStandaloneChat();
+    if (standalone) {
+        standalone.submit?.();
+        return;
+    }
 
     hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
 
@@ -10357,6 +10383,8 @@ export function willRunNativeRoleplayWorkflow(type, options = {}, collector = nu
     if (options.signal?.aborted) return refuse('signal');
     // Group background requests are routed by generateGroupWrapper instead.
     if (selected_group) return refuse('group');
+    // A server reply is saved into a character's chat, and this one has no character.
+    if (getStandaloneChat()) return refuse('no-character');
     // The built-in helper adds its help reference and its own tools in the page, and
     // the server prompt has neither, so its chats stay on the browser path.
     if (isNeconyanAssistant(characters[this_chid])) return refuse('assistant');
@@ -10442,6 +10470,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         validateStoryRoute();
         if (type !== 'continue' || !suppressUserMessage || !skipNativeRoleplay || selected_group
             || !['openai', 'textgenerationwebui'].includes(main_api)) throw new Error('This connection cannot retry a continuation without replacing the original passage.');
+    }
+    const standalone = getStandaloneChat();
+    if (!dryRun && standalone) {
+        const allowed = await standalone.mayGenerate({ type, quiet: type === 'quiet' || Boolean(quiet_prompt) });
+        if (!allowed || getStandaloneChat() !== standalone) return;
     }
     const promptChat = storyRetryPrefix ? [...chat.slice(0, -1), structuredClone(storyRetryPrefix)] : chat;
     const expandPrompt = storyRetryPrefix ? callback => withPromptChat(promptChat, callback) : callback => callback();
@@ -10792,7 +10825,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const isContinue = type == 'continue';
 
         // Rewrite the generation timer to account for the time passed for all the continuations.
-        if (!dryRun && isContinue && chat.length) {
+        // Text typed into an empty chat is its first message, so there is nothing earlier to add time to.
+        if (!dryRun && isContinue && lastMessage) {
             const prevFinished = lastMessage.gen_finished;
             const prevStarted = lastMessage.gen_started;
 
@@ -12947,6 +12981,8 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
     const scenarioAvatar = getPersonaScenarioAvatar(avatar);
     if (scenarioAvatar) {
         message.force_avatar = scenarioAvatar;
+        // The portrait alone no longer identifies the persona once the note changes.
+        message.extra.persona_avatar = avatar;
     } else if (avatar in power_user.personas) {
         message.force_avatar = getThumbnailUrl('persona', avatar);
     }
@@ -14602,6 +14638,7 @@ export function setCharacterId(value) {
             console.error('Invalid character ID type:', value);
             break;
     }
+    if (this_chid !== undefined) closeStandaloneChat();
 }
 
 export function setCharacterName(value) {
@@ -15131,6 +15168,29 @@ export function saveChat(...saveChatArguments) {
     return saveTask;
 }
 
+/** Hands a save to the source of a chat that has no character file. True only when the server confirmed it. */
+async function saveStandaloneChat(standalone, { chatName, metadata, mesId, chatData, allowShrink, throwOnError, quietSaveFailure }) {
+    const saveNoticeKey = chatSaveNoticeKey('', standalone.id);
+    try {
+        if (chatName != null && chatName !== standalone.id) throw new Error('This story cannot be saved under another name.');
+        const messages = Array.isArray(chatData) ? chatData : cloneChatSavePayload(
+            mesId !== undefined && mesId >= 0 && mesId < chat.length ? chat.slice(0, Number(mesId) + 1) : chat);
+        // A queued save holds its messages as serialised snapshots; a source reads and counts plain ones.
+        const plain = messages.map(message => message instanceof SavedMessage ? message.toJSON() : message);
+        await standalone.save({ chat: plain, metadata, allowShrink: Boolean(allowShrink) });
+        clearSaveFailureNotice(saveNoticeKey);
+        return true;
+    } catch (error) {
+        console.error('The story could not be saved', error);
+        if (!error?.saveFailureReported) {
+            markReportedSaveFailure(error, reportChatSaveFailure(saveNoticeKey, t`Chat could not be saved`,
+                { error, notice: error?.saveNotice, quiet: quietSaveFailure }));
+        }
+        if (throwOnError) throw error;
+        return false;
+    }
+}
+
 async function saveChatImmediately(...args) {
     let options = args[0];
     if (args.length > 0 && (typeof args[0] !== 'object' || args[0] === null)) {
@@ -15192,6 +15252,11 @@ async function saveChatImmediately(...args) {
     }
 
     const metadata = structuredClone(metadataSnapshot || { ...chat_metadata, ...(withMetadata || {}) });
+    const standalone = getStandaloneChat();
+    if (standalone && !avatarUrl) {
+        return saveStandaloneChat(standalone, { chatName, metadata, mesId, chatData, allowShrink, throwOnError, quietSaveFailure });
+    }
+
     const fileName = normalizeCharacterChatName(chatName ?? activeChatName);
     const currentActiveChatName = normalizeCharacterChatName(characters[this_chid]?.chat);
     const isActiveChatSave = Boolean(fileName) && fileName === currentActiveChatName;
@@ -15842,6 +15907,53 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
     }
 }
 
+/** Puts a chat that has no character on screen, once the previous one has been saved and cleared. */
+async function showStandaloneChat(source, records) {
+    const [header, ...messages] = structuredClone(records);
+    setStandaloneChat(source);
+    incrementChatGeneration();
+    const generation = chatGeneration;
+    const isOpen = () => getStandaloneChat() === source && chatGeneration === generation;
+    setCharacterName('Narrator');
+    chat_metadata = header?.chat_metadata ?? {};
+    const displayProofs = prepareSavedRoleplayRegexDisplay([header, ...messages]);
+    if (displayProofs) await displayProofs;
+    if (!isOpen()) return false;
+    chat.splice(0, chat.length, ...messages);
+    chat.forEach(ensureMessageMediaIsArray);
+    await loadItemizedPrompts(source.id);
+    if (!isOpen()) return false;
+    await printMessages({ reveal: true });
+    if (!isOpen()) return false;
+    await eventSource.emit(event_types.CHAT_CHANGED, source.id);
+    return isOpen();
+}
+
+/**
+ * Opens a chat that belongs to no character and no group. The open chat is saved first and closed only
+ * when that worked, like every other way of leaving a chat.
+ * @param {import('./scripts/standalone-chat-source.js').StandaloneChatSource} source Where the chat lives.
+ * @param {object[]} records The saved chat: a header record, then its messages.
+ * @returns {Promise<boolean>} True when this chat is the one on screen.
+ */
+export async function openStandaloneChat(source, records) {
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Please stop the message generation first.`);
+        return false;
+    }
+    const request = claimChatOpenRequest();
+    if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) return false;
+    await clearChat({ clearData: true });
+    if (!request.isLatest()) return false;
+    resetSelectedGroup();
+    setCharacterId(undefined);
+    setActiveCharacter(null);
+    setActiveGroup(null);
+    this_edit_mes_id = undefined;
+    syncCharacterMenuActiveEntity();
+    return showStandaloneChat(source, records);
+}
+
 async function getChatResult({ emitCreated = false, switchMenu = true, readOnlyRoute = false, navigationGuard = () => true } = {}) {
     if (!navigationGuard()) return;
     name2 = getCharacterChatName(characters[this_chid]);
@@ -16367,6 +16479,8 @@ export async function getSettings(initLoaderHandle = null, initialData = null) {
         // Neconyan keeps first boot moving so the Home page and tutorial can
         // introduce the workspace without blocking the runtime on a modal.
         firstRun = !!settings.firstRun;
+        // Replaying the introduction on a used account is not a first start.
+        await rememberCleanChatPreset({ isNewAccount: firstRun && !settings.currentVersion });
     }
     await validateDisabledSamplers();
     const completedFirstRun = firstRun;
@@ -17063,14 +17177,18 @@ function normalizeMessageScreenshotRange(startId, endId) {
     });
 }
 
-function buildMessageScreenshotFilename(startId, endId) {
+function getMessageScreenshotBaseName() {
     const activeGroupName = selected_group ? groups.find(group => group.id == selected_group)?.name : null;
-    const baseName = activeGroupName ?? getCharaFilename(this_chid) ?? neutralCharacterName ?? 'chat';
+    return activeGroupName ?? getCharaFilename(this_chid) ?? neutralCharacterName ?? 'chat';
+}
 
+function buildMessageScreenshotFilename(startId, endId, partIndex = 0, partCount = 1) {
     return buildToolingCaptureFilename({
-        baseName,
+        baseName: getMessageScreenshotBaseName(),
         startId,
         endId,
+        partIndex,
+        partCount,
     });
 }
 
@@ -17218,6 +17336,10 @@ async function inlineMessageScreenshotImages(container) {
         const pseudoStyleRules = [];
         await Promise.all([
             ...Array.from(container.querySelectorAll('img')).map(async (image) => {
+                // The copies sit off-screen, where Safari never loads a lazy image and its decode() never settles.
+                image.loading = 'eager';
+                // Safari paints the exported SVG without waiting for images that decode in the background.
+                image.decoding = 'sync';
                 const source = image.currentSrc || image.src;
                 if (!source || isDataURL(source)) {
                     return;
@@ -17444,7 +17566,42 @@ async function renderMessageScreenshotWithBoundedSvg(html2canvas, surface, captu
     }
 }
 
-async function renderMessageScreenshotCanvas(startId, endId) {
+/**
+ * Groups messages into images that stay at full sharpness. Cuts only fall between messages.
+ * @param {HTMLElement} surface Laid-out capture surface.
+ * @param {HTMLElement[]} messages Messages on the surface.
+ * @param {{scale: number, pixelBudget: number, maxCanvasSide: number}} limits Canvas limits.
+ * @returns {{first: number, last: number}[]} Message range for each image.
+ */
+function planMessageScreenshotParts(surface, messages, limits) {
+    const sumLengths = (...lengths) => lengths.reduce((sum, length) => sum + (Number.parseFloat(length) || 0), 0);
+    const surfaceStyle = getComputedStyle(surface);
+    const width = surface.offsetWidth;
+    const imageHeight = resolveToolingCaptureSplitHeight({ width, budgetHeight: resolveToolingCaptureBudgetHeight({ width, ...limits }) });
+
+    return planToolingCaptureParts({
+        // Margins hold the sleeping cats, so they count towards the message.
+        heights: messages.map(message => {
+            const { marginTop, marginBottom } = getComputedStyle(message);
+            return message.offsetHeight + sumLengths(marginTop, marginBottom);
+        }),
+        gap: sumLengths(surfaceStyle.rowGap),
+        maxHeight: imageHeight - sumLengths(surfaceStyle.paddingTop, surfaceStyle.paddingBottom),
+    });
+}
+
+/**
+ * Draws the messages and hands every finished canvas to `capture.onCanvas`, one at a time.
+ * @param {number} startId First message.
+ * @param {number} endId Last message.
+ * @param {object} capture Capture options.
+ * @param {boolean} capture.split Whether a long range becomes several images.
+ * @param {AbortSignal} capture.signal Cancels between steps; a running html2canvas pass always finishes first.
+ * @param {(text: string) => void} capture.setStage Shows the current step.
+ * @param {(canvas: HTMLCanvasElement, isLast: boolean) => Promise<void>} capture.onCanvas Receives each image.
+ */
+async function renderMessageScreenshotCanvas(startId, endId, capture) {
+    const { split, signal, setStage, onCanvas } = capture;
     const screenshotElements = buildMessageScreenshotElements(startId, endId);
     if (screenshotElements.length === 0) {
         throw new Error(`No screenshotable messages found for range ${startId}-${endId}`);
@@ -17475,9 +17632,12 @@ async function renderMessageScreenshotCanvas(startId, endId) {
         }
 
         await delay(50);
+        signal.throwIfAborted();
+        setStage(t`Loading images...`);
         await waitForMessageScreenshotAssets(surface);
         surface.querySelectorAll('.mes').forEach(updateMessageSleeperPosition);
         await inlineMessageScreenshotImages(surface);
+        signal.throwIfAborted();
         // Preserve which boxes size themselves to their content before html2canvas replaces
         // their natural heights with pixels. Nested wrappers must grow when SVG fonts reflow.
         for (const element of surface.querySelectorAll('*')) {
@@ -17490,6 +17650,7 @@ async function renderMessageScreenshotCanvas(startId, endId) {
         const pixelBudget = mobileCapture ? 4_000_000 : 16_000_000;
         const maxCanvasSide = mobileCapture ? 16_384 : 32_767;
 
+        let parts = split ? null : [{ first: 0, last: screenshotElements.length - 1 }];
         const captureOptions = {
             backgroundColor: null,
             foreignObjectRendering: true,
@@ -17580,6 +17741,15 @@ async function renderMessageScreenshotCanvas(startId, endId) {
                     // The first pass changes header clearance; the second reads its settled text/cat positions.
                     updateMessageSleeperPosition(message);
                 }
+                // Only the reflowed clone has the final message heights, so the first pass plans every image.
+                if (!parts) {
+                    const clonedMessages = [...clonedSurface.querySelectorAll(':scope > .mes')];
+                    parts = planMessageScreenshotParts(clonedSurface, clonedMessages, { scale: preferredScale, pixelBudget, maxCanvasSide });
+                    if (parts.length > 1) {
+                        setStage(t`Drawing image ${1} of ${parts.length}...`);
+                        clonedMessages.slice(parts[0].last + 1).forEach(message => message.remove());
+                    }
+                }
                 // SB: bound the reflowed capture by both raster area and browser canvas-side limits.
                 const captureArea = Math.max(1, clonedSurface.scrollWidth * clonedSurface.scrollHeight);
                 captureOptions.scale = Math.min(
@@ -17593,14 +17763,26 @@ async function renderMessageScreenshotCanvas(startId, endId) {
             useCORS: true,
         };
 
-        return await renderMessageScreenshotWithBoundedSvg(html2canvas, surface, captureOptions);
+        const inlinedStyles = surface.querySelectorAll(':scope > style');
+
+        for (let index = 0; !parts || index < parts.length; index++) {
+            setStage(index === 0
+                ? t`Drawing the image...`
+                : t`Drawing image ${index + 1} of ${parts.length}...`);
+            signal.throwIfAborted();
+            if (index > 0) {
+                surface.replaceChildren(...inlinedStyles, ...screenshotElements.slice(parts[index].first, parts[index].last + 1));
+            }
+            const canvas = await renderMessageScreenshotWithBoundedSvg(html2canvas, surface, captureOptions);
+            signal.throwIfAborted();
+            await onCanvas(canvas, index === parts.length - 1);
+        }
     } finally {
         shell.remove();
     }
 }
 
-async function downloadMessageScreenshot(startId, endId) {
-    const canvas = await renderMessageScreenshotCanvas(startId, endId);
+async function convertMessageScreenshotToBlob(canvas) {
     const blob = await new Promise((resolve, reject) => {
         canvas.toBlob((result) => {
             if (result) {
@@ -17614,7 +17796,123 @@ async function downloadMessageScreenshot(startId, endId) {
 
     canvas.width = 0;
     canvas.height = 0;
-    download(blob, buildMessageScreenshotFilename(startId, endId), 'image/png');
+    return blob;
+}
+
+/**
+ * Shows the 'Creating screenshot' toast with its Cancel button.
+ * @param {AbortController} controller Aborted by Cancel.
+ */
+function showMessageScreenshotProgress(controller) {
+    const label = escapeHtml(t`Preparing messages...`);
+    const cancel = escapeHtml(t`Cancel`);
+    const toast = toastr.info(`<span class="neconyan-natural-choice-label">${label}</span><button type="button" class="menu_button neconyan-natural-choice-cancel">${cancel}</button>`,
+        t`Creating screenshot`, { timeOut: 0, extendedTimeOut: 0, showDuration: 0, escapeHtml: false, tapToDismiss: false, closeButton: false, toastClass: 'toast neconyan-natural-choice-toast' });
+    toast?.find?.('.neconyan-natural-choice-cancel').on('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        controller.abort(new DOMException('Cancelled', 'AbortError'));
+    });
+
+    return {
+        setStage: (text) => toast?.find?.('.neconyan-natural-choice-label').text(text),
+        // The Cancel button keeps focus after a click, and toastr leaves a focused toast open.
+        close: () => toast && toastr.clear(toast, { force: true }),
+    };
+}
+
+async function createMessageScreenshotBlobs({ startId, endId, split }, signal, setStage) {
+    const blobs = [];
+    // Let the toast appear before the copied messages exist; painting them as well makes the capture slower.
+    await delay(50);
+    signal.throwIfAborted();
+    await renderMessageScreenshotCanvas(startId, endId, {
+        split,
+        signal,
+        setStage,
+        onCanvas: async (canvas, isLast) => {
+            if (isLast) {
+                setStage(t`Saving...`);
+            }
+            blobs.push(await convertMessageScreenshotToBlob(canvas));
+            signal.throwIfAborted();
+        },
+    });
+    return blobs;
+}
+
+async function downloadMessageScreenshotArchive(files, { startId, endId }) {
+    await import('./lib/jszip.min.js');
+    const archive = new window.JSZip();
+    files.forEach(file => archive.file(file.name, file));
+    const blob = await archive.generateAsync({ type: 'blob', compression: 'STORE' });
+    download(blob, buildToolingCaptureArchiveName({ baseName: getMessageScreenshotBaseName(), startId, endId }), 'application/zip');
+    toastr.success(t`${files.length} screenshot images downloaded.`, t`Screenshot ready`);
+}
+
+async function showMessageScreenshotSharePopup(files, range) {
+    const content = document.createElement('p');
+    content.textContent = t`${files.length} images are ready.`;
+    const reportFailure = (error) => {
+        console.error('Failed to hand over message screenshots', error);
+        toastr.error(t`Could not save the images. Try the other button.`, t`Screenshot failed`);
+    };
+
+    const popup = new Popup(content, POPUP_TYPE.TEXT, '', {
+        okButton: t`Share images`,
+        cancelButton: t`Close`,
+        // Without a result this button keeps the popup open.
+        customButtons: [{
+            text: t`Download ZIP`,
+            icon: 'fa-file-zipper',
+            action: () => void downloadMessageScreenshotArchive(files, range).catch(reportFailure),
+        }],
+        // Sharing must start inside the tap itself, or the browser refuses it.
+        // A dismissed share sheet keeps the popup open, so the images are not lost.
+        onClosing: (closing) => closing.result !== POPUP_RESULT.AFFIRMATIVE
+            || navigator.share({ files }).then(() => true, error => {
+                if (!['AbortError', 'InvalidStateError'].includes(error?.name)) {
+                    reportFailure(error);
+                }
+                return false;
+            }),
+    });
+    popup.dlg.classList.add('message_screenshot_share_popup');
+    await popup.show();
+}
+
+/**
+ * Hands finished images to the user. How split screenshots are delivered is decided only here:
+ * separate PNG downloads on desktop, the share sheet or one ZIP on phones, where several
+ * downloads in a row are blocked or fail.
+ */
+async function deliverMessageScreenshots(blobs, range) {
+    const { startId, endId } = range;
+    const files = blobs.map((blob, index) => new File([blob], buildMessageScreenshotFilename(startId, endId, index, blobs.length), { type: 'image/png' }));
+
+    if (files.length === 1) {
+        download(files[0], files[0].name, 'image/png');
+        toastr.success(startId === endId
+            ? t`Message screenshot downloaded.`
+            : t`Message range screenshot downloaded.`, t`Screenshot ready`);
+        return;
+    }
+
+    if (isMobile()) {
+        if (navigator.canShare?.({ files })) {
+            await showMessageScreenshotSharePopup(files, range);
+        } else {
+            await downloadMessageScreenshotArchive(files, range);
+        }
+        return;
+    }
+
+    for (const file of files) {
+        download(file, file.name, 'image/png');
+        // Safari drops downloads that start at the same moment.
+        await delay(150);
+    }
+    toastr.success(t`${files.length} screenshot images downloaded.`, t`Screenshot ready`);
 }
 
 async function promptForMessageScreenshotRange(messageId) {
@@ -17646,6 +17944,13 @@ async function promptForMessageScreenshotRange(messageId) {
                 defaultState: String(messageId),
                 tooltip: `0-${maximumMessageId}`,
             },
+            {
+                id: MESSAGE_SCREENSHOT_INPUT_IDS.split,
+                label: t`Split long screenshots into several images`,
+                type: 'checkbox',
+                defaultState: power_user.message_screenshot_split,
+                tooltip: t`Cuts fall between messages, so each image stays sharp and easy to read.`,
+            },
         ],
         wider: true,
         onOpen: function () {
@@ -17675,7 +17980,14 @@ async function promptForMessageScreenshotRange(messageId) {
                 return false;
             }
 
-            selectedRange = range;
+            const splitInput = activePopup.dlg.querySelector(`#${MESSAGE_SCREENSHOT_INPUT_IDS.split}`);
+            const split = splitInput instanceof HTMLInputElement && splitInput.checked;
+            if (split !== Boolean(power_user.message_screenshot_split)) {
+                power_user.message_screenshot_split = split;
+                saveSettingsDebounced();
+            }
+
+            selectedRange = { ...range, split };
             return true;
         },
     });
@@ -17699,22 +18011,30 @@ async function openMessageScreenshotDialog(messageId) {
         return;
     }
 
+    const controller = new AbortController();
+    const { signal } = controller;
+    const progress = showMessageScreenshotProgress(controller);
+    const cancelled = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+
+    // Captures never overlap: html2canvas cannot be interrupted, so after Cancel the next
+    // one still waits for the abandoned pass to settle.
     const previousDownload = messageScreenshotDownloadQueue;
-    let releaseDownload;
-    messageScreenshotDownloadQueue = new Promise(resolve => releaseDownload = resolve);
-    await previousDownload;
+    const capture = previousDownload.then(() => {
+        signal.throwIfAborted();
+        return createMessageScreenshotBlobs(range, signal, progress.setStage);
+    });
+    messageScreenshotDownloadQueue = capture.then(() => undefined, () => undefined);
 
     try {
-        await downloadMessageScreenshot(range.startId, range.endId);
-        const successText = range.startId === range.endId
-            ? t`Message screenshot downloaded.`
-            : t`Message range screenshot downloaded.`;
-        toastr.success(successText, t`Screenshot ready`);
+        const blobs = await Promise.race([capture, cancelled]).finally(progress.close);
+        await deliverMessageScreenshots(blobs, range);
     } catch (error) {
+        if (signal.aborted) {
+            return;
+        }
+
         console.error('Failed to create message screenshot', error);
         toastr.error(t`Could not create the screenshot. Try again in a moment.`, t`Screenshot failed`);
-    } finally {
-        releaseDownload();
     }
 }
 
@@ -22367,7 +22687,8 @@ async function removeCharacterFromUI() {
  * @returns {Promise<void>} - A promise that resolves when the new assistant chat is created
  */
 export async function newAssistantChat({ temporary = false } = {}) {
-    await clearChat();
+    if (getStandaloneChat() && !await flushPendingChatSavesForNavigation()) return;
+    await clearChat({ clearData: Boolean(getStandaloneChat()) });
     if (!temporary) {
         return openPermanentAssistantChat();
     }
@@ -24563,7 +24884,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261207-story-studio-i', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-meownuscript-standalone', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

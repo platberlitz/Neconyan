@@ -25,9 +25,11 @@ export function normalizeSettings(value) {
         }
     }
     const depth = source.manualCachingAtDepth;
+    // The Token log was called the Token ledger; its saved tab and limit carry over.
+    const lastTab = source.lastTab === 'ledger' ? TAB.LOG : source.lastTab;
     return {
         schemaVersion: SETTINGS_VERSION,
-        lastTab: TAB_VALUES.has(source.lastTab) ? source.lastTab : DEFAULT_SETTINGS.lastTab,
+        lastTab: TAB_VALUES.has(lastTab) ? lastTab : DEFAULT_SETTINGS.lastTab,
         manualCachingAtDepth: Number.isInteger(depth) && depth >= 0
             ? depth
             : null,
@@ -43,7 +45,7 @@ export function normalizeSettings(value) {
         // The recording switch itself lives in accountStorage, per device:
         // extensionSettings syncs, and opting in on one device must not
         // silently start recording on every other one.
-        ledgerRetention: integer(source.ledgerRetention, DEFAULT_SETTINGS.ledgerRetention, 10, 2000),
+        logRetention: integer(source.logRetention ?? source.ledgerRetention, DEFAULT_SETTINGS.logRetention, 10, 2000),
     };
 }
 

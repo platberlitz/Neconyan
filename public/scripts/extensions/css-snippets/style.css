@@ -160,14 +160,14 @@
     font-weight: 700;
 }
 
-.csss-dialog .csss-manager .csss-primary:not(.disabled):not([disabled]) {
+.csss-dialog .csss-manager .menu_button_primary:not(.disabled):not([disabled]) {
     border-color: var(--csss-accent);
     background: var(--csss-accent);
     color: var(--csss-on-accent);
 }
 
-.csss-dialog .csss-manager .csss-primary:not(.disabled):not([disabled]):hover {
-    background: var(--neco-ginger-hover, var(--csss-accent));
+.csss-dialog .csss-manager .menu_button_primary:not(.disabled):not([disabled]):hover {
+    border-color: var(--neco-ginger-hover, var(--csss-accent));
 }
 
 .csss-manager .csss-danger:hover {

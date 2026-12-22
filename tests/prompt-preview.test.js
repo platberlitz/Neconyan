@@ -9,6 +9,11 @@ const promptManagerSource = readFileSync(path.join(repoRoot, 'public', 'scripts'
 const promptManagerCss = readFileSync(path.join(repoRoot, 'public', 'css', 'promptmanager.css'), 'utf8');
 
 describe('prompt list previews', () => {
+    test('does not show the prompt options markers as the blurb', () => {
+        expect(getPromptPreview('Write well.{{// nn-options}}\nBe funny.{{// /nn-options}}').text).not.toContain('nn-options');
+        expect(getPromptPreview('{{// nn-options}}Be funny.{{// /nn-options}}{{// House rules}}')).toEqual({ text: 'House rules', isComment: true });
+    });
+
     test('uses a {{// comment}} as the whole blurb', () => {
         const preview = getPromptPreview('{{// This prompt is for friction}}{{trim}}\nCreate friction between {{char}} and {{user}}.');
 
@@ -58,7 +63,7 @@ describe('prompt list previews', () => {
         expect(promptManagerSource).toContain('import { getPromptPreview } from \'./prompt-preview.js\';');
         expect(promptManagerSource).toContain('const promptPreview = prompt.marker ? null : getPromptPreview(prompt.content);');
         expect(promptManagerSource).toMatch(/prompt-manager-prompt-preview[^`]*\$\{escapeHtml\(promptPreview\.text\)\}<\/small>/);
-        expect(promptManagerSource).toMatch(/prompt_manager_prompt_tokens" data-pm-tokens="\$\{calculatedTokens\}">[^\n]*<\/span>\n\s*\$\{previewHtml\}\n\s*<\/li>/);
+        expect(promptManagerSource).toMatch(/prompt_manager_prompt_tokens" data-pm-tokens="\$\{calculatedTokens\}">[^\n]*<\/span>\n\s*\$\{previewHtml\}\n\s*\$\{this\.getPromptOptionsHtml\(prompt\)\}\n\s*<\/li>/);
     });
 
     test('phone rows place the preview between the name and the controls', () => {

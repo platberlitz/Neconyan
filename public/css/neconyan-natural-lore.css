@@ -33,6 +33,22 @@
     margin: 0;
 }
 
+#wiNaturalActivation [data-natural-key] > label {
+    display: flex;
+}
+
+#wiNaturalActivation .wi-natural-key-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#wiNaturalActivation .wi-natural-key-actions .menu_button {
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+}
+
 #wiNaturalActivation .wi-natural-modes {
     display: flex;
     flex-wrap: wrap;
@@ -374,6 +390,7 @@ body.neconyan #toast-container .neconyan-natural-choice-toast .toast-message .ne
 
 @media (max-width: 768px) {
     #wiNaturalActivation .wi-natural-mode,
+    #wiNaturalActivation .wi-natural-key-actions .menu_button,
     .character_world_exclusions .character_world_exclusions_button,
     body.neconyan #toast-container .neconyan-natural-choice-toast .toast-message .neconyan-natural-choice-cancel {
         min-height: 44px;

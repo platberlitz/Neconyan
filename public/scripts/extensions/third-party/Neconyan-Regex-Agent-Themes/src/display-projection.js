@@ -1,4 +1,5 @@
 import { replaceWithRegex } from '../../../../regex-utils.js';
+import { currentTemplateId } from '../../../in-chat-agents/template-renames.js';
 import { SETTINGS_KEY } from './constants.js';
 import { displayTextRanges, hasCaptionBoundaries, localizeDisplayLabel, mapDisplayLabels } from './display-labels.js';
 import { DEFAULT_DISPLAY_PROOF_IDS, DEFAULT_DISPLAY_PROOF_VERSION, DEFAULT_FIELD_ROW_PROOF, STOCK_DISPLAY_PROOF } from './stock-display-proof.js';
@@ -29,9 +30,10 @@ function canProject(script) {
         && !Number(script.substituteRegex) && !script.trimStrings?.length;
 }
 
-function isRecorded(script, templateIds, ledger) {
-    return Object.values(ledger ?? {}).some(entry => {
-        if (templateIds && !templateIds.includes(entry?.templateId)) return false;
+/** Reads the raw saved settings: with the themes extension off, nothing has renamed the old `ledger` key yet. */
+function isRecorded(script, templateIds, settings) {
+    return Object.values(settings?.applied ?? settings?.ledger ?? {}).some(entry => {
+        if (templateIds && !templateIds.includes(currentTemplateId(entry?.templateId))) return false;
         const recorded = entry?.scripts?.[script.id];
         return recorded?.findRegex === script.findRegex
             && (recorded.applied === script.replaceString
@@ -63,14 +65,14 @@ function identifyDisplayScript(script, preview, settings, digest) {
         if (candidates.some(candidate => candidate.stockHash === fingerprint.stockHash)) return true;
         if (script.id === fieldRowId && fieldDefaults.has(fingerprint.stockHash)) return true;
         const templateIds = candidates.filter(candidate => candidate.findHash === fingerprint.findHash).map(candidate => candidate.templateId);
-        if (templateIds.length && isRecorded(script, templateIds, settings?.ledger)) return true;
+        if (templateIds.length && isRecorded(script, templateIds, settings)) return true;
         const shard = proofShards.get(script.id);
         if (templateIds.length && shard) {
             fingerprint.defaultHash ??= digest(JSON.stringify([script.id, script.findRegex, script.replaceString]));
             if (shard.has(fingerprint.defaultHash)) return true;
         }
     }
-    if (script.id?.startsWith('rat:meter:') && isRecorded(script, null, settings?.ledger)) return true;
+    if (script.id?.startsWith('rat:meter:') && isRecorded(script, null, settings)) return true;
     return verifyGeneratedDisplay(script, preview, settings);
 }
 

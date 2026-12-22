@@ -4,7 +4,10 @@
  * what someone is typing. Saving is checked against the context the editor was
  * opened in, so a switched character or chat never receives the draft.
  */
-import { announce, announceError, button, el } from '../dom.js';
+import { announce, announceError, button, el, fillParts } from '../dom.js';
+import { hostT, shownError, translate } from '../localize.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 import {
     SCOPE_BROWSER,
     SCOPE_CHARACTER,
@@ -31,8 +34,18 @@ const SCOPE_LABELS = Object.freeze({
     [SCOPE_CHAT]: 'This chat',
 });
 
+/** The scope's name in the reader's language, for a slot in a sentence. */
 function scopeLabel(scope) {
-    return SCOPE_LABELS[scope] ?? 'that scope';
+    return SCOPE_LABELS[scope] ? translate(SCOPE_LABELS[scope]) : translate('that scope', 'scoped.macro_enhanced.that_scope');
+}
+
+/** A problem as the code reads it, in English, and as the person sees it. */
+function problem(text, shown = shownError(text)) {
+    return { text, shown };
+}
+
+function readProblem(scope, error) {
+    return hostT`Could not read ${scopeLabel(scope)} macros: ${shownError(error)}`;
 }
 
 function currentScopeIdentity(scope) {
@@ -115,9 +128,9 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
     form.noValidate = true;
 
     const head = el('div', 'me-editor-head');
-    const back = button('me-back', '← All macros', () => onClose?.({ saved: false }));
+    const back = button('me-back', translate('← All macros', 'scoped.macro_enhanced.all_macros'), () => onClose?.({ saved: false }));
     head.appendChild(back);
-    head.appendChild(el('h2', 'me-editor-title', draft.isNew ? 'New macro' : `Edit {{${def.name}}}`));
+    head.appendChild(el('h2', 'me-editor-title', draft.isNew ? 'New macro' : formatLocaleSlots(translate('Edit {{${0}}}'), def.name)));
     form.appendChild(head);
 
     const nameInput = createInput(def.name, 'greet');
@@ -132,7 +145,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
     templateInput.className = 'text_pole me-template-input';
     templateInput.rows = 5;
     templateInput.value = def.template ?? '';
-    templateInput.placeholder = 'What the macro expands to. Other macros work here, for example: Hello {{user}}, it is {{timeofday}}.';
+    templateInput.placeholder = uiText('What the macro expands to. Other macros work here, for example: Hello {{user}}, it is {{timeofday}}.');
 
     form.append(
         labeledField('Name', nameInput, { hint: 'Start with a letter; letters, numbers, hyphens and underscores are fine.' }),
@@ -144,7 +157,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
     const argsSection = el('section', 'me-editor-section');
     const argsHead = el('div', 'me-editor-section-head');
     argsHead.appendChild(el('h3', 'me-section-title', 'Arguments'));
-    argsHead.appendChild(el('p', 'me-section-note', 'Callers pass them as {{yourmacro::value1::value2}}. Inside the template they are {{argname}} or {{arg1}}.'));
+    argsHead.appendChild(el('p', 'me-section-note', uiText('Callers pass them as {{yourmacro::value1::value2}}. Inside the template they are {{argname}} or {{arg1}}.')));
     argsSection.appendChild(argsHead);
     const argsHost = el('div', 'me-arg-list');
     argsSection.appendChild(argsHost);
@@ -240,7 +253,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
     function showProblems(messages) {
         const list = messages.filter(Boolean);
         problems.hidden = list.length === 0;
-        problems.textContent = list.join(' ');
+        fillParts(problems, list, ' ');
     }
 
     function candidate() {
@@ -261,13 +274,14 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
         try {
             siblings = getDefsForScope(draft.scope).filter(other => other.id !== def.id);
         } catch (error) {
-            messages.push(`Could not read ${scopeLabel(draft.scope)} macros: ${error?.message ?? error}`);
+            const english = SCOPE_LABELS[draft.scope] ?? 'that scope';
+            messages.push(problem(`Could not read ${english} macros: ${error?.message ?? error}`, readProblem(draft.scope, error)));
         }
         messages.push(...validateDef(candidateDef, {
             siblings,
             registry: ctx.macros?.registry,
             customNames: getAllCustomNames(),
-        }));
+        }).map(message => problem(message)));
         if (saving) {
             const scopeProblem = validateScopeForSave({
                 scope: draft.scope,
@@ -276,7 +290,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
                 ctx,
             });
             if (scopeProblem) {
-                messages.push(scopeProblem);
+                messages.push(problem(scopeProblem));
             }
         }
         return messages;
@@ -290,7 +304,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
                 showProblems([]);
                 return;
             }
-            showProblems(validate());
+            showProblems(validate().map(message => message.shown));
         }, VALIDATE_DEBOUNCE_MS);
     }
 
@@ -317,7 +331,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
     function renderArgs() {
         argsHost.replaceChildren();
         if (!def.args.length) {
-            argsHost.appendChild(el('p', 'me-section-note', 'No arguments. The macro is called as {{name}}.'));
+            argsHost.appendChild(el('p', 'me-section-note', uiText('No arguments. The macro is called as {{name}}.')));
         } else {
             def.args.forEach((arg, index) => {
                 const card = el('div', 'me-arg-card');
@@ -351,7 +365,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
                 optionalRow.appendChild(el('span', 'me-check-label', 'Optional'));
                 card.appendChild(optionalRow);
 
-                const defaultValue = createInput(arg.defaultValue ?? '', 'used when the caller leaves it out');
+                const defaultValue = createInput(arg.defaultValue ?? '', uiText('used when the caller leaves it out'));
                 defaultValue.disabled = !arg.optional;
                 defaultValue.setAttribute('aria-label', `Argument ${index + 1} default value`);
                 defaultValue.addEventListener('input', () => {
@@ -359,7 +373,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
                 });
                 card.appendChild(labeledField('Default value', defaultValue, { hint: 'Only used for an optional argument.' }));
 
-                const argDescription = createInput(arg.description ?? '', 'what this argument is for');
+                const argDescription = createInput(arg.description ?? '', uiText('what this argument is for'));
                 argDescription.setAttribute('aria-label', `Argument ${index + 1} description`);
                 argDescription.addEventListener('input', () => {
                     arg.description = argDescription.value;
@@ -377,7 +391,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
             });
         }
 
-        const addArg = button('menu_button', '+ Add argument', () => {
+        const addArg = button('menu_button', translate('+ Add argument', 'scoped.macro_enhanced.add_argument'), () => {
             def.args.push({ name: '', optional: false, defaultValue: '', description: '' });
             renderArgs();
             updateSignature();
@@ -402,11 +416,12 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
 
         const messages = validate({ saving: true });
         if (messages.length) {
-            showProblems(messages);
-            announceError(messages.join(' '));
-            if (messages.some(message => message.toLowerCase().includes('name'))) {
+            const shown = messages.map(message => message.shown);
+            showProblems(shown);
+            announceError(shown.join(' '));
+            if (messages.some(message => message.text.toLowerCase().includes('name'))) {
                 nameInput.focus();
-            } else if (messages.some(message => message.toLowerCase().includes('template'))) {
+            } else if (messages.some(message => message.text.toLowerCase().includes('template'))) {
                 templateInput.focus();
             }
             return false;
@@ -425,7 +440,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
                 .filter(other => other.id !== savedDef.id)
                 .concat(savedDef);
         } catch (error) {
-            const message = `Could not read ${scopeLabel(targetScope)} macros: ${error?.message ?? error}`;
+            const message = readProblem(targetScope, error);
             showProblems([message]);
             announceError(message);
             updateScopeAvailability();
@@ -436,7 +451,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
                 ? getDefsForScope(movingFrom).filter(other => other.id !== savedDef.id)
                 : null;
         } catch (error) {
-            const message = `Could not read ${scopeLabel(movingFrom)} macros: ${error?.message ?? error}`;
+            const message = readProblem(movingFrom, error);
             showProblems([message]);
             announceError(message);
             updateScopeAvailability();
@@ -470,18 +485,19 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
             if (error instanceof MoveMacroError) {
                 const target = scopeLabel(targetScope);
                 const source = scopeLabel(movingFrom);
-                const message = error.rollback === 'not-written'
-                    ? `Move incomplete: the original {{${savedDef.name}}} is still in ${source}. No ${target} copy was written.`
+                const caption = error.rollback === 'not-written'
+                    ? translate('Move incomplete: the original {{${0}}} is still in ${1}. No ${2} copy was written.')
                     : error.rollback === 'done'
-                        ? `Move incomplete: the original {{${savedDef.name}}} is still in ${source}. The ${target} copy was removed.`
+                        ? translate('Move incomplete: the original {{${0}}} is still in ${1}. The ${2} copy was removed.')
                         : error.rollback === 'failed'
-                            ? `Move incomplete: the original {{${savedDef.name}}} is still in ${source}. A copy may also remain in ${target} because the rollback failed.`
-                            : `Move incomplete: the original {{${savedDef.name}}} is still in ${source}. A copy may also remain in ${target}.`;
+                            ? translate('Move incomplete: the original {{${0}}} is still in ${1}. A copy may also remain in ${2} because the rollback failed.')
+                            : translate('Move incomplete: the original {{${0}}} is still in ${1}. A copy may also remain in ${2}.');
+                const message = formatLocaleSlots(caption, savedDef.name, source, target);
                 showProblems([message]);
                 announceError(message);
                 return false;
             }
-            const message = `Saving failed: ${error?.message ?? error}`;
+            const message = hostT`Saving failed: ${shownError(error)}`;
             showProblems([message]);
             announceError(message);
             return false;
@@ -497,7 +513,7 @@ export function renderMacroEditor(container, draft, { onClose, onSaved } = {}) {
         draft.persistedScope = targetScope;
         draft.isNew = false;
         showProblems([]);
-        announce(`Saved {{${savedDef.name}}} for ${scopeLabel(targetScope)}.`);
+        announce(formatLocaleSlots(translate('Saved {{${0}}} for ${1}.'), savedDef.name, scopeLabel(targetScope)));
         onSaved?.(savedDef, targetScope, { tryAfter });
         return true;
     }

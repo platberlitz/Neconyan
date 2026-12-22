@@ -53,6 +53,7 @@ import {
     INJECTION_POSITION,
     Prompt,
     PromptManager,
+    promptManagerDefaultPromptOrder,
     promptManagerDefaultPromptOrders,
 } from './PromptManager.js';
 import { createVariablePreview } from './variable-preview.js';
@@ -112,12 +113,14 @@ import { getNanoGptServiceTiers, isNanoGptPayg, updateServiceTierOptions } from 
 import { hasTextOrArrayPayload, shouldRetainContextAtDepth, stripHtmlTagsFromContext, stripOocBlocksFromContext } from './ooc-blocks.js';
 import { checkPostInterceptChatBudget, shouldCheckPostInterceptChatBudget } from './openai-prompt-budget.js';
 import {
+    buildChatCompletionPreset,
     buildChatCompletionPresetForSave,
     buildChatCompletionSamplingProfileKey,
     buildChatCompletionSamplingSettingsSnapshot,
     buildCustomEndpointPresetForSave,
     buildReverseProxyPresetForSave,
     coerceNumericPresetSetting,
+    getChatCompletionSamplingPresetKeys,
     getChatCompletionSamplingProfileLookupKeys,
     getCustomEndpointFavoritesKey,
     migrateNanoGptProviderSettings,
@@ -129,12 +132,15 @@ import {
     isKimiK3Model, buildChatCompletionSamplerMetadata, getChatCompletionSamplerCapabilities,
     getNanoGptSamplerRoute, getNanoGptSamplerSnapshot, projectChatCompletionSamplerValue,
 } from './openai-model-capabilities.js';
+import { capabilityRecordFromEntry, describeCapabilitySource } from './model-capability-discovery.js';
+import { customCredentialsWithheld, nextCustomCredentialsOrigin } from './custom-credential-pairing.js';
 import { TOOL_CALL_RECURSE_LIMIT_DEFAULT, normalizeToolCallRecurseLimit } from './tool-call-recurse-limit.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
 import { recordRequestFailure, requestText } from './text-backend-failures.js';
 import { providerFailureText } from './provider-failure-wording.js';
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
+import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from './reasoning-step-down-notice.js';
 import { activeChatRequestConnectionPayload } from './chat-request-connection.js';
 
 export {
@@ -440,6 +446,8 @@ const sensitiveFields = [
     'workers_ai_account_id',
 ];
 
+const CLEAN_CHAT_PRESET_KEY = 'NeconyanCleanChatPreset';
+
 /**
  * preset_name -> [selector, setting_name, is_checkbox, is_connection, is_sampling]
  * The optional is_sampling flag marks fields for preset sampling binding and model sampling profiles.
@@ -519,6 +527,7 @@ const default_settings = {
     custom_model: '',
     custom_model_icon_detection: false,
     custom_url: '',
+    custom_credentials_origin: '',
     custom_include_body: '',
     custom_exclude_body: '',
     custom_include_headers: '',
@@ -3321,6 +3330,10 @@ function rebuildModelIdSearchControl(control, { preserveQuery = false } = {}) {
 
     if (selectedValue && select.querySelector(`option[value="${CSS.escape(selectedValue)}"]`)) {
         select.value = selectedValue;
+    } else if (!selectedValue) {
+        // With no model chosen, the first model in a freshly filled list must not look chosen.
+        select.value = '';
+        syncModelListSearchValue(select);
     }
 
     if (!preserveQuery) {
@@ -3648,22 +3661,6 @@ function createOpenAISettingsDrawer(id, title, description) {
     const $label = $('<div>', { class: 'flex-container flexFlowColumn' })
         .append($title);
 
-    if (id === 'sb-openai-sampling') {
-        const $helpLink = $('<a>', {
-            class: 'notes-link sb-sampling-docs-link',
-            href: 'https://platberlitz.github.io/neconyan-docs/workspace/model-settings/#sampling',
-            target: '_blank',
-            title: 'Documentation on sampling parameters.',
-            'data-i18n': '[title]Documentation on sampling parameters',
-        }).append($('<span>', {
-            name: 'samplerHelpButton',
-            class: 'note-link-span fa-solid fa-circle-question',
-        }));
-
-        $helpLink.on('click', event => event.stopPropagation());
-        $label.empty().append($('<div>', { class: 'sb-sampling-title-row' }).append($title, $helpLink));
-    }
-
     if (description) {
         $label.append($('<small>', { class: 'sb-group-meta' }).text(description));
     }
@@ -3709,8 +3706,8 @@ function groupOpenAISettingsIntoDrawers() {
     const groupConfigs = [
         {
             id: 'sb-openai-budget',
-            title: 'Token Budget',
-            description: 'Context, response limits, swipes, and costs',
+            title: 'Reply length and memory',
+            description: 'How much of the chat the model reads, and how long replies can be',
             selectors: [
                 '#range_block_openai > .range-block:has(#openai_max_context)',
                 '#range_block_openai > .range-block:has(#openai_max_tokens)',
@@ -3722,9 +3719,9 @@ function groupOpenAISettingsIntoDrawers() {
             ],
         },
         {
-            id: 'sb-openai-sampling',
-            title: 'Sampling',
-            description: 'Temperature, penalties, probability controls, seed, and logit bias',
+            // The Sampling page collects these controls, so Parameters only holds them out of sight.
+            id: 'sb-openai-sampling-source',
+            holder: true,
             selectors: [
                 '#range_block_openai > .flex-container.gap10h5v.justifyCenter:has([data-tg-samplers])',
                 '#range_block_openai > .range-block:has(#temp_openai)',
@@ -3743,8 +3740,8 @@ function groupOpenAISettingsIntoDrawers() {
         },
         {
             id: 'sb-openai-output',
-            title: 'Output',
-            description: 'Streaming, character names, and continue behavior',
+            title: 'How replies are sent',
+            description: 'Streaming, character names and continued replies',
             selectors: [
                 '#range_block_openai > .range-block:has(#stream_toggle)',
                 '#openai_settings > div > .inline-drawer:has(#character_names_none)',
@@ -3755,18 +3752,9 @@ function groupOpenAISettingsIntoDrawers() {
             ],
         },
         {
-            id: 'sb-openai-prompt-templates',
-            title: 'Prompt Templates',
-            description: 'Quick prompt edits, impersonation, formats, and nudges',
-            selectors: [
-                '#range_block_openai > .inline-drawer:has(#main_prompt_quick_edit_textarea)',
-                '#range_block_openai > .inline-drawer:has(#impersonation_prompt_textarea)',
-            ],
-        },
-        {
             id: 'sb-openai-advanced',
-            title: 'Advanced & Reasoning',
-            description: 'Tools, media, reasoning, and server config',
+            title: 'Thinking and tools',
+            description: 'Reasoning, web search, tools and images',
             selectors: [
                 '#openai_settings > div > .range-block:has(#openai_enable_web_search)',
                 '#openai_settings > div > .range-block:has(#openai_function_calling)',
@@ -3783,9 +3771,24 @@ function groupOpenAISettingsIntoDrawers() {
             ],
         },
         {
+            id: 'sb-openai-rarely-changed',
+            label: true,
+            title: 'Rarely changed',
+            selectors: [],
+        },
+        {
+            id: 'sb-openai-prompt-templates',
+            title: 'Built-in wording',
+            description: 'Text used for impersonation, new chats, nudges and lore',
+            selectors: [
+                '#range_block_openai > .inline-drawer:has(#main_prompt_quick_edit_textarea)',
+                '#range_block_openai > .inline-drawer:has(#impersonation_prompt_textarea)',
+            ],
+        },
+        {
             id: 'sb-openai-preset-linking',
             title: 'Switching Presets',
-            description: 'What loading a preset changes besides its prompts',
+            description: 'What changes besides the prompts when you load a preset',
             selectors: [
                 '#openai_settings > div > #openai_preset_linking',
             ],
@@ -3819,6 +3822,18 @@ function groupOpenAISettingsIntoDrawers() {
     $rangeBlock.empty();
 
     groupedBlocks.forEach(group => {
+        if (group.holder) {
+            const $holder = $('<div>', { id: group.id, hidden: true });
+            group.blocks.forEach($block => $holder.append($block));
+            $rangeBlock.append($holder);
+            return;
+        }
+
+        if (group.label) {
+            $rangeBlock.append($('<div>', { id: group.id, class: 'sb-openai-settings-group-label' }).append($('<b>').text(group.title)));
+            return;
+        }
+
         const $drawer = createOpenAISettingsDrawer(group.id, group.title, group.description);
         const $content = $drawer.children('.inline-drawer-content');
 
@@ -3958,8 +3973,30 @@ function updateChatCompletionReasoningAvailability() {
     }
 }
 
+function updateCustomCapabilitySourceHint() {
+    const hint = document.getElementById('custom_capability_source_hint');
+    if (!(hint instanceof HTMLElement)) return;
+    const model = String(oai_settings.custom_model || '');
+    const records = modelSamplerMetadataBySource.get(chat_completion_sources.CUSTOM);
+    const entry = oai_settings.chat_completion_source === chat_completion_sources.CUSTOM && model ? records?.get(model) : undefined;
+    if (!entry) {
+        hint.hidden = true;
+        hint.textContent = '';
+        return;
+    }
+    const sources = describeCapabilitySource(capabilityRecordFromEntry(entry));
+    const reasoning = sources.reasoning !== 'not-reported' && getChatReasoningRoute(oai_settings)?.customReportedLevels === true;
+    const samplers = sources.samplers === 'reported';
+    hint.textContent = reasoning && samplers ? t`Reasoning levels and samplers for this model come from the endpoint.`
+        : samplers ? t`This endpoint reports samplers for this model, not reasoning levels. Every level stays available.`
+            : reasoning ? t`This endpoint reports reasoning levels for this model, not samplers. The standard samplers are shown.`
+                : t`This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.`;
+    hint.hidden = false;
+}
+
 function updateChatCompletionSamplerControlVisibility() {
     updateChatCompletionReasoningAvailability();
+    updateCustomCapabilitySourceHint();
     const capabilities = getChatCompletionSamplerCapabilitiesForSettings(oai_settings);
     const supported = capabilities.supportedParameters;
     const nanoGpt = oai_settings.chat_completion_source === chat_completion_sources.NANOGPT;
@@ -4018,10 +4055,10 @@ function updateChatCompletionSamplerControlVisibility() {
     }
 
     const drawer = document.querySelector('#sb-sampling-openai')
-        ?? document.querySelector('#sb-openai-sampling .inline-drawer-content');
+        ?? document.querySelector('#sb-openai-sampling-source');
     if (drawer instanceof HTMLElement) {
         let hint = drawer.querySelector('.sb-chat-sampling-empty')
-            ?? document.querySelector('#sb-openai-sampling .sb-chat-sampling-empty');
+            ?? document.querySelector('#sb-openai-sampling-source .sb-chat-sampling-empty');
         const messages = [];
         if (!supported.size) {
             messages.push(nanoGpt ? t`No sampling controls are available for this selection.`
@@ -4815,7 +4852,7 @@ function saveSamplerRecords(rawModels, source, owner) {
     ));
 }
 
-function saveModelList(data, source = oai_settings.chat_completion_source, samplerOwner) {
+function saveModelList(data, source = oai_settings.chat_completion_source, samplerOwner, { keepModel = false } = {}) {
     const rawModels = data.map((model) => ({ ...model }));
     saveSamplerRecords(rawModels, source, samplerOwner);
     model_list = rawModels;
@@ -4859,7 +4896,7 @@ function saveModelList(data, source = oai_settings.chat_completion_source, sampl
             list.replaceChildren(options);
         }
 
-        if (!oai_settings.custom_model && model_list.length > 0) {
+        if (!keepModel && !oai_settings.custom_model && model_list.length > 0) {
             $('#model_custom_select').val(model_list[0].id).trigger('change');
         }
     }
@@ -5659,6 +5696,11 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         Object.assign(generate_data, memberConnection);
     }
 
+    if (generate_data.chat_completion_source === chat_completion_sources.CUSTOM) {
+        // Background work steps an unreported Reasoning Effort down; chats keep refusing it.
+        generate_data[REASONING_STEP_DOWN_REQUEST_FIELD] = type === 'quiet';
+    }
+
     console.log(`[OpenAI frontend] sendOpenAIRequest: type=${type} source=${generate_data.chat_completion_source} model=${generate_data.model} stream=${generate_data.stream}`);
 
     const failureSource = { provider: generate_data.chat_completion_source, model: generate_data.model, request: requestText(generate_data) };
@@ -5682,6 +5724,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         recordRequestFailure({ ...failureSource, status: response.status, message: response.statusText });
         throw new Error(`Got response status ${response.status}`);
     }
+    void noticeReasoningStepDown(readReasoningStepDownHeader(response));
     if (stream) {
         return readChatCompletionStream(response, { canMultiSwipe, expectedPrefill: Boolean(generate_data.structured_prefill), overrideShowThoughts: type === 'quiet' && streamOverride === true ? true : null, failure: failureSource, quiet: type === 'quiet' });
     } else {
@@ -7431,9 +7474,108 @@ function setAutoAppendReasoningTagControls() {
     $('#openai_reasoning_tag_style').prop('disabled', !oai_settings.auto_append_reasoning_tags);
 }
 
-async function getStatusOpen() {
+let customCatalogueController = null;
+let customCatalogueSignature = '';
+
+/**
+ * Makes an entered Custom address the one in use. Until then the field is a draft that is never saved or contacted.
+ * @param {string} url
+ * @param {{ paired?: boolean }} [options] paired: the saved key and extra headers are meant for this address.
+ */
+function commitCustomEndpointUrl(url, { paired = false } = {}) {
+    const next = String(url ?? '');
+    oai_settings.custom_credentials_origin = paired
+        ? ''
+        : nextCustomCredentialsOrigin(oai_settings.custom_credentials_origin, oai_settings.custom_url, next);
+    oai_settings.custom_url = next;
+}
+
+/** A person's Connect or Test Message uses the address on screen, even if the phone never left the field. */
+function pairCustomEndpointField() {
+    if (oai_settings.chat_completion_source !== chat_completion_sources.CUSTOM) return;
+    commitCustomEndpointUrl(String($('#custom_api_url_text').val() ?? ''), { paired: true });
+    refreshCustomEndpointPresetEditedState();
+    saveSettingsDebounced();
+}
+
+function getCustomCatalogueEndpoint() {
+    const url = String(oai_settings.custom_url ?? '').trim();
+    let parsed;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return null;
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) return null;
+    const secretId = selected_custom_endpoint_preset?.secretId
+        || secret_state[SECRET_KEYS.CUSTOM]?.find?.(secret => secret?.active)?.id || '';
+    const withheld = customCredentialsWithheld(oai_settings);
+    const signature = String(getStringHash(JSON.stringify([url, secretId, String(oai_settings.custom_include_headers ?? ''), withheld])));
+    return { url, secretId, signature, withheld };
+}
+
+function abortCustomCatalogueRefresh() {
+    customCatalogueController?.abort();
+    customCatalogueController = null;
+}
+
+/**
+ * Reads the Custom model list without connecting: no status line, no toast and no model change.
+ * @param {{ force?: boolean }} [options]
+ */
+async function refreshCustomModelCatalogue({ force = false } = {}) {
+    if (main_api !== 'openai' || oai_settings.chat_completion_source !== chat_completion_sources.CUSTOM) return false;
+    const endpoint = getCustomCatalogueEndpoint();
+    if (!endpoint || (!force && endpoint.signature === customCatalogueSignature)) return false;
+    abortCustomCatalogueRefresh();
+    const controller = new AbortController();
+    customCatalogueController = controller;
+    customCatalogueSignature = endpoint.signature;
+    const data = {
+        reverse_proxy: oai_settings.reverse_proxy,
+        proxy_password: oai_settings.proxy_password,
+        chat_completion_source: chat_completion_sources.CUSTOM,
+        custom_url: endpoint.url,
+        ...(endpoint.withheld ? { custom_anonymous: true } : { custom_include_headers: oai_settings.custom_include_headers }),
+    };
+    if (!endpoint.withheld && endpoint.secretId && selected_custom_endpoint_preset?.secretId) {
+        data.secret_id = endpoint.secretId;
+    }
+    const isCurrent = () => !controller.signal.aborted && main_api === 'openai'
+        && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM
+        && getCustomCatalogueEndpoint()?.signature === endpoint.signature;
+    try {
+        const response = await fetch('/api/backends/chat-completions/status', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(data),
+            signal: controller.signal,
+            cache: 'no-cache',
+        });
+        const responseData = response.ok ? await response.json() : null;
+        if (!isCurrent() || !Array.isArray(responseData?.data) || responseData.error) {
+            // Nothing was learnt, so entering the same address again tries again.
+            if (customCatalogueSignature === endpoint.signature) customCatalogueSignature = '';
+            return false;
+        }
+        saveModelList(responseData.data, chat_completion_sources.CUSTOM, undefined, { keepModel: true });
+        return true;
+    } catch (error) {
+        if (!controller.signal.aborted) console.debug('Custom model list could not be read yet:', error);
+        if (customCatalogueSignature === endpoint.signature) customCatalogueSignature = '';
+        return false;
+    } finally {
+        if (customCatalogueController === controller) customCatalogueController = null;
+    }
+}
+
+/**
+ * @param {{ refreshCapabilities?: boolean }} [options] refreshCapabilities: a person pressed Connect, so read what the endpoint reports again.
+ */
+async function getStatusOpen({ refreshCapabilities = false } = {}) {
     // Neconyan: only the latest connection attempt may update status or provider models.
     cancelStatusCheck('New Chat Completion status check');
+    abortCustomCatalogueRefresh();
     // Neconyan: the check owns the Connect/Cancel loading state so no early return can leave the buttons stuck.
     startStatusLoading();
     const { signal } = abortStatusCheck;
@@ -7502,6 +7644,13 @@ async function getStatusOpen() {
         if (selected_custom_endpoint_preset?.secretId) {
             data.secret_id = selected_custom_endpoint_preset.secretId;
         }
+        if (customCredentialsWithheld(oai_settings)) {
+            // An automatic reconnect, such as reopening the app, never takes a key to an address it was not connected to.
+            delete data.secret_id;
+            delete data.custom_include_headers;
+            data.custom_anonymous = true;
+        }
+        if (refreshCapabilities) data.refresh_capabilities = true;
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI) {
@@ -7566,6 +7715,9 @@ async function getStatusOpen() {
                 modelReasoningRouteBySource.set('makersuite', { apiVersion: responseData.reasoning_context.apiVersion });
             }
             saveModelList(responseData.data, requestedSource, samplerOwner);
+            if (requestedSource === chat_completion_sources.CUSTOM) {
+                customCatalogueSignature = getCustomCatalogueEndpoint()?.signature ?? '';
+            }
         }
         if (!('error' in responseData)) {
             setOnlineStatus(t`Valid`);
@@ -7701,6 +7853,7 @@ async function saveOpenAIPreset(name, presetBody, triggerUi = true) {
     });
 
     if (savePresetSettings.ok) {
+        accountStorage.removeItem(CLEAN_CHAT_PRESET_KEY);
         const data = await savePresetSettings.json();
 
         if (Object.keys(openai_setting_names).includes(data.name)) {
@@ -8107,6 +8260,7 @@ function onSettingsPresetChange() {
 
     const presetName = $('#settings_preset_openai').find(':selected').text();
     oai_settings.preset_settings_openai = presetName;
+    accountStorage.removeItem(CLEAN_CHAT_PRESET_KEY);
 
     const preset = structuredClone(openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]);
 
@@ -8190,6 +8344,7 @@ function onSettingsPresetChange() {
             maybeApplyModelSamplingProfile();
             updateChatCompletionSamplerControlVisibility();
 
+            await rememberCleanChatPreset();
             await saveSettings();
         } finally {
             // Release prompt controls even when applying or saving the preset throws.
@@ -9240,6 +9395,158 @@ async function onNewPresetClick() {
     await saveOpenAIPreset(name, preset);
 }
 
+/**
+ * Gathers what is needed to compare the live settings with the selected preset.
+ * @returns {{live: object, stored: object, options: object}|null} Null when the selected preset is not stored
+ */
+function getChatPresetComparison() {
+    const selected = openai_settings[openai_setting_names[oai_settings.preset_settings_openai]];
+    if (!selected) {
+        return null;
+    }
+
+    const stored = structuredClone(selected);
+    migrateChatCompletionSettings(stored);
+    const isOwnSampling = oai_settings.model_sampling_profiles_enabled || !shouldIncludeSamplingFieldsInPreset(oai_settings);
+    return {
+        live: getChatCompletionPreset(oai_settings),
+        stored,
+        options: {
+            // A new preset keeps the connection and context size, so those are never lost.
+            ignoredKeys: Object.entries(settingsToUpdate)
+                .filter(([, [, , , isConnection]]) => isConnection)
+                .map(([key]) => key)
+                .concat('openai_max_context', 'max_context_unlocked')
+                .concat(isOwnSampling ? getChatCompletionSamplingPresetKeys(settingsToUpdate) : []),
+            defaults: getChatCompletionPreset(default_settings),
+            defaultPrompts: chatCompletionDefaultPrompts.prompts,
+            defaultPromptOrder: promptManagerDefaultPromptOrder,
+            defaultBiasPresets: default_bias_presets,
+        },
+    };
+}
+
+/**
+ * Remembers settings that hold no edits, so a later change to the stored preset or the defaults does not make them look edited.
+ * @param {{isNewAccount?: boolean}} [options] A new account's settings are remembered as they are, because nobody has edited them yet
+ */
+export async function rememberCleanChatPreset({ isNewAccount = false } = {}) {
+    try {
+        const comparison = getChatPresetComparison();
+        if (!comparison) {
+            return;
+        }
+
+        const { createChatPresetRecord, getUnrecordedPresetStart, hasChatPresetChanges } = await import('./chat-preset-changes.js');
+        const { live, stored, options } = comparison;
+        const isClean = body => body && !hasChatPresetChanges(live, body, options);
+        if (isNewAccount || isClean(stored) || isClean(getUnrecordedPresetStart(live, stored, options.defaults))) {
+            accountStorage.setItem(CLEAN_CHAT_PRESET_KEY, JSON.stringify({
+                name: oai_settings.preset_settings_openai,
+                values: createChatPresetRecord(live, options.ignoredKeys),
+            }));
+        }
+    } catch (error) {
+        // Startup must go on without it. New then asks once about changes nobody made.
+        console.warn('Could not remember the unedited preset values', error);
+    }
+}
+
+/**
+ * Checks whether switching to a new preset would lose edits to the current one.
+ * @returns {Promise<boolean>} True when there are edits to lose
+ */
+async function hasUnsavedChatPresetChanges() {
+    const { getPresetManager } = await import('./preset-manager.js');
+    if (getPresetManager('openai')?.hasUnsavedChanges()) {
+        return true;
+    }
+
+    const comparison = getChatPresetComparison();
+    if (!comparison) {
+        return false;
+    }
+
+    const { live, stored, options } = comparison;
+    const { getUnrecordedPresetStart, hasChatPresetChanges, matchesChatPresetRecord } = await import('./chat-preset-changes.js');
+    if (!hasChatPresetChanges(live, stored, options)) {
+        return false;
+    }
+
+    const clean = JSON.parse(accountStorage.getItem(CLEAN_CHAT_PRESET_KEY) ?? 'null');
+    if (clean?.name === oai_settings.preset_settings_openai) {
+        return !matchesChatPresetRecord(live, clean.values, stored, options);
+    }
+
+    const start = getUnrecordedPresetStart(live, stored, options.defaults);
+    return !start || hasChatPresetChanges(live, start, options);
+}
+
+/**
+ * Builds a preset from the built-in defaults, without connection fields.
+ * @param {{mainPrompt: string|null, maxTokens: number, temperature: number}} start Starting values
+ * @returns {Record<string, any>} Preset body
+ */
+function buildFreshChatCompletionPreset(start) {
+    const settings = structuredClone(default_settings);
+    settings.openai_max_context = oai_settings.openai_max_context;
+    settings.max_context_unlocked = oai_settings.max_context_unlocked;
+    settings.openai_max_tokens = start.maxTokens;
+    settings.temp_openai = start.temperature;
+    if (start.mainPrompt) {
+        settings.prompts.find(prompt => prompt.identifier === 'main').content = start.mainPrompt;
+    }
+    return buildChatCompletionPreset(settings, settingsToUpdate, { includeConnection: false });
+}
+
+/**
+ * Saves a preset under a name nothing uses yet. The server refuses to replace an existing file.
+ * @param {string} name Preset name
+ * @param {Record<string, any>} preset Preset body
+ * @returns {Promise<{name?: string, error?: string}>} The saved name, or the reason it was refused
+ */
+async function saveNewChatCompletionPreset(name, preset) {
+    const response = await fetch('/api/presets/save', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ apiId: 'openai', name, preset, expected_preset: null }),
+    });
+
+    if (!response.ok) {
+        return { error: { 400: 'invalid', 409: 'taken' }[response.status] ?? 'failed' };
+    }
+
+    const data = await response.json();
+    openai_settings.push(preset);
+    openai_setting_names[data.name] = openai_settings.length - 1;
+    $('#settings_preset_openai').append(new Option(data.name, String(openai_settings.length - 1)));
+    return { name: data.name };
+}
+
+async function onCreatePresetClick() {
+    if (await hasUnsavedChatPresetChanges()) {
+        const confirm = await Popup.show.confirm(t`Unsaved changes`, t`You have unsaved changes to this preset. Discard them?`);
+        if (confirm !== POPUP_RESULT.AFFIRMATIVE) {
+            return;
+        }
+    }
+
+    const { openNewPresetDialog } = await import('./new-preset-dialog.js');
+    const normalize = name => name.trim().toLowerCase();
+    const createdName = await openNewPresetDialog({
+        isNameTaken: name => Object.keys(openai_setting_names).some(existing => normalize(existing) === normalize(name)),
+        createPreset: (name, start) => saveNewChatCompletionPreset(name, buildFreshChatCompletionPreset(start)),
+    });
+
+    if (!createdName) {
+        return;
+    }
+
+    const { getPresetManager } = await import('./preset-manager.js');
+    await getPresetManager('openai').selectPreset(String(openai_setting_names[createdName]));
+    toastr.success(t`Preset created`);
+}
+
 function onReverseProxyInput() {
     oai_settings.reverse_proxy = String($(this).val());
     invalidateMakerReasoningRoute();
@@ -9250,6 +9557,7 @@ function onReverseProxyInput() {
 
 async function onConnectButtonClick(e) {
     e.stopPropagation();
+    if (!e.isTrigger) pairCustomEndpointField();
 
     /** @type {Object.<string, {key: string, selector: string, proxy?: boolean, keyless?: boolean}>} */
     const apiSourceConfig = {
@@ -9335,7 +9643,7 @@ async function onConnectButtonClick(e) {
 
     startStatusLoading();
     saveSettingsDebounced();
-    await getStatusOpen();
+    await getStatusOpen({ refreshCapabilities: !e.isTrigger });
 }
 
 function toggleChatCompletionForms() {
@@ -9438,6 +9746,7 @@ async function testApiConnection() {
         line.dataset.state = state;
     };
 
+    pairCustomEndpointField();
     try {
         showResult(t`Sending a test message...`, 'pending');
         const reply = await sendOpenAIRequest('quiet', [{ 'role': 'user', 'content': 'Hi' }], new AbortController().signal);
@@ -9881,15 +10190,16 @@ function updateCustomEndpointPresetOption(preset) {
 
 /**
  * Marks the selected profile's option as '(edited)' when the live URL or model differ from what the profile saved.
+ * @param {{ url?: string }} [draft] url: an address still being typed
  */
-export function refreshCustomEndpointPresetEditedState() {
+export function refreshCustomEndpointPresetEditedState({ url = oai_settings.custom_url } = {}) {
     const preset = selected_custom_endpoint_preset;
     if (!preset || preset.name === 'None') {
         return;
     }
 
     const normalizedPreset = normalizeCustomEndpointPreset(preset);
-    const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url: oai_settings.custom_url }).url;
+    const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url }).url;
     const liveModel = String(oai_settings.custom_model ?? '');
     const edited = liveUrl !== normalizedPreset.url || liveModel !== normalizedPreset.model;
     getCustomEndpointPresetOption(preset.name).text(edited ? `${preset.name} (edited)` : preset.name);
@@ -10008,7 +10318,7 @@ async function setCustomEndpointPreset(name, url, key, model, { secretId = '', w
     $('#custom_endpoint_preset_name').val(normalizedPreset.name === 'None' ? '' : normalizedPreset.name);
     // Neconyan: applyFields false (load) keeps what the user last typed; only empty fields take the profile values.
     if (applyFields || !oai_settings.custom_url) {
-        oai_settings.custom_url = normalizedPreset.url;
+        commitCustomEndpointUrl(normalizedPreset.url, { paired: true });
     }
     $('#custom_api_url_text').val(oai_settings.custom_url);
     if (applyFields || !oai_settings.custom_model) {
@@ -11039,18 +11349,41 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
-    $('#custom_api_url_text').on('input', function () {
-        oai_settings.custom_url = String($(this).val());
+    $('#custom_api_url_text').on('input', function (event) {
+        const url = String($(this).val());
+        if (event.originalEvent) {
+            // Still being typed: a draft until the field is left, Enter is pressed or a person connects.
+            refreshCustomEndpointPresetEditedState({ url });
+            return;
+        }
+        // Set by a preset, a connection profile or /api-url, which bring the address together with its key.
+        commitCustomEndpointUrl(url, { paired: true });
         refreshCustomEndpointPresetEditedState();
         saveSettingsDebounced();
     });
 
-    $('#custom_api_url_text').on('change', function () {
-        oai_settings.custom_url = String($(this).val());
+    const enterCustomEndpointUrl = url => {
+        commitCustomEndpointUrl(url);
+        refreshCustomEndpointPresetEditedState();
         if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
             refreshModelIdSearchControlsForSource(chat_completion_sources.CUSTOM);
         }
         saveSettingsDebounced();
+        // Committed (blur or Enter), never per keystroke: a half-typed address can be a valid URL for another host.
+        void refreshCustomModelCatalogue();
+    };
+
+    $('#custom_api_url_text').on('change', function () {
+        enterCustomEndpointUrl(String($(this).val()));
+    });
+
+    $('#custom_api_url_text').on('paste', function (event) {
+        const pasted = String(event.originalEvent?.clipboardData?.getData('text') ?? '').trim();
+        const field = this;
+        setTimeout(() => {
+            if (!pasted || !(field instanceof HTMLInputElement) || field.value.trim() !== pasted) return;
+            enterCustomEndpointUrl(field.value);
+        }, 0);
     });
 
     let customModelControlsTimer = null;
@@ -11454,6 +11787,7 @@ export function initOpenAI() {
     $('#model_linkapi_select').on('change', onModelChange);
     $('#settings_preset_openai').on('change', onSettingsPresetChange);
     $('#new_oai_preset').on('click', onNewPresetClick);
+    $('#create_oai_preset').on('click', onCreatePresetClick);
     $('#delete_oai_preset').on('click', onDeletePresetClick);
     $('#openai_logit_bias_preset').on('change', onLogitBiasPresetChange);
     $('#openai_logit_bias_new_preset').on('click', createNewLogitBiasPreset);

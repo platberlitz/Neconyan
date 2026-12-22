@@ -47,10 +47,11 @@ async function expectAlignedFields(advanced, { narrow = false, recursion = false
             if (control.hidden) control = control.parentElement.querySelector('.sb-select-picker-button');
             return [name, control.getBoundingClientRect().toJSON()];
         }));
-        const flags = [...root.querySelectorAll('.neconyan-entry-flags input')].map(node => node.getBoundingClientRect().toJSON());
-        return { controls, flags, overflow: root.scrollWidth - root.clientWidth };
+        const [flags, sources] = [...root.querySelectorAll('.neconyan-entry-flags')]
+            .map(group => [...group.querySelectorAll('input')].map(node => node.getBoundingClientRect().toJSON()));
+        return { controls, flags, sources, overflow: root.scrollWidth - root.clientWidth };
     });
-    const { controls, flags } = geometry;
+    const { controls, flags, sources } = geometry;
     for (const [name, box] of Object.entries(controls)) {
         expect(box.width, `${name} width`).toBeCloseTo(controls.scanDepth.width, 0);
         expect(box.height, `${name} height`).toBeCloseTo(controls.scanDepth.height, 0);
@@ -66,15 +67,17 @@ async function expectAlignedFields(advanced, { narrow = false, recursion = false
             expect(controls[left].x, `${left} column`).toBeCloseTo(controls.scanDepth.x, 0);
             expect(controls[right].x, `${right} column`).toBeCloseTo(controls.caseSensitive.x, 0);
         }
-        for (let index = 0; index < 8; index += 2) {
-            expect(flags[index].x).toBeCloseTo(controls.scanDepth.x, 0);
-            expect(flags[index + 1].x).toBeCloseTo(controls.caseSensitive.x, 0);
-            expect(flags[index].y).toBeCloseTo(flags[index + 1].y, 0);
-        }
-        for (let index = 8; index < 11; index++) {
-            expect(flags[index].x).toBeCloseTo(controls.scanDepth.x, 0);
-            expect(flags[index + 3].x).toBeCloseTo(controls.caseSensitive.x, 0);
-            expect(flags[index].y).toBeCloseTo(flags[index + 3].y, 0);
+        // Activation rules fill the two columns row by row; matching sources list three per column.
+        expect(flags.length).toBeGreaterThanOrEqual(8);
+        flags.forEach((box, index) => {
+            expect(box.x, `activation flag ${index} column`).toBeCloseTo(index % 2 ? controls.caseSensitive.x : controls.scanDepth.x, 0);
+            if (index % 2) expect(box.y, `activation flag ${index} row`).toBeCloseTo(flags[index - 1].y, 0);
+        });
+        expect(sources).toHaveLength(6);
+        for (let index = 0; index < 3; index++) {
+            expect(sources[index].x).toBeCloseTo(controls.scanDepth.x, 0);
+            expect(sources[index + 3].x).toBeCloseTo(controls.caseSensitive.x, 0);
+            expect(sources[index].y).toBeCloseTo(sources[index + 3].y, 0);
         }
     }
     expect(geometry.overflow).toBeLessThanOrEqual(1);

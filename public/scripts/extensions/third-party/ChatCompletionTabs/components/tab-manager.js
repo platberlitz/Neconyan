@@ -12,10 +12,11 @@ export class TabManager {
             tabPrefix: config.tabPrefix || 'tab',
             activeTabStorageKey: config.activeTabStorageKey,
             defaultTab: config.defaultTab || Object.keys(config.tabs)[0],
-            tabs: config.tabs, // { id: { label, icon, contentSelector } }
+            tabs: config.tabs, // { id: { label, caption, icon, contentSelector } }
             checkCondition: config.checkCondition || (() => true),
             onTabSwitch: config.onTabSwitch,
             className: config.className || 'generic-tab',
+            groupLabel: config.groupLabel,
         };
 
         this.activeTab = this.config.defaultTab;
@@ -105,6 +106,7 @@ export class TabManager {
         // Remove tab buttons container
         const tabButtons = document.querySelectorAll(`.${this.config.className}-buttons`);
         tabButtons.forEach(el => el.remove());
+        document.querySelectorAll(`.${this.config.tabPrefix}-group-label`).forEach(el => el.remove());
         document.body.classList.remove(`has-${this.config.className}-buttons`);
 
         this.tabButtonsContainer = null;
@@ -155,17 +157,28 @@ export class TabManager {
             return;
         }
 
+        // The caption is a description, so each tab keeps its short name for screen readers.
+        const { tabPrefix, className, groupLabel } = this.config;
+        const captionAttributes = (id, tab) => tab.caption
+            ? `aria-labelledby="${tabPrefix}-label-${id}" aria-describedby="${tabPrefix}-caption-${id}"`
+            : '';
+        const groupLabelHTML = groupLabel
+            ? `<div id="${tabPrefix}-group-label" class="${className}-group-label" data-i18n="${groupLabel}">${groupLabel}</div>`
+            : '';
+
         // Generate tab buttons HTML
         const tabButtonsHTML = Object.entries(this.config.tabs)
             .map(([id, tab], index) => `
-                <button id="${this.config.tabPrefix}-btn-${id}" class="${this.config.className}-button ${index === 0 ? 'active' : ''}" role="tab" aria-selected="${index === 0 ? 'true' : 'false'}" aria-controls="${this.config.tabPrefix}-content-${id}" tabindex="${index === 0 ? '0' : '-1'}" type="button">
+                <button id="${this.config.tabPrefix}-btn-${id}" class="${this.config.className}-button ${index === 0 ? 'active' : ''}" role="tab" aria-selected="${index === 0 ? 'true' : 'false'}" aria-controls="${this.config.tabPrefix}-content-${id}" tabindex="${index === 0 ? '0' : '-1'}" type="button" ${captionAttributes(id, tab)}>
                     <i class="${tab.icon}"></i>
-                    <span data-i18n="${tab.label}">${tab.label}</span>
+                    <span id="${tabPrefix}-label-${id}" data-i18n="${tab.label}">${tab.label}</span>
+                    ${tab.caption ? `<small id="${tabPrefix}-caption-${id}" class="${className}-caption" data-i18n="${tab.caption}">${tab.caption}</small>` : ''}
                 </button>
             `).join('');
 
         insertElement.insertAdjacentHTML(insertMethod, `
-            <div class="${this.config.className}-buttons" role="tablist">
+            ${groupLabelHTML}
+            <div class="${this.config.className}-buttons" role="tablist" ${groupLabel ? `aria-labelledby="${tabPrefix}-group-label"` : ''}>
                 ${tabButtonsHTML}
             </div>
         `);

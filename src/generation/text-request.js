@@ -46,10 +46,23 @@ export async function encodeTextProfilePrompt(context, material, text, { signal,
     return result.ids;
 }
 
+/**
+ * Expand a saved profile's messages once, as the active connection does.
+ * A macro the server cannot run stays as written: the active connection refuses it before
+ * accepting a message, but a saved profile has no such check and must keep replying.
+ */
+export function expandSavedMessageMacros(messages, macroEnvironment, power) {
+    const substitute = value => macroEnvironment.evaluate(value, { legacy: !power?.experimental_macro_engine });
+    const [first, ...rest] = messages;
+    // The active connection takes the system prompt separately and expands it after the messages.
+    const system = first?.role === 'system' && typeof first.content === 'string' ? first.content : '';
+    return createRawPrompt(structuredClone(system ? rest : messages), 'openai', undefined, undefined, system, undefined, { substitute });
+}
+
 /** Prepare a named text request with saved settings and request-local dependencies. */
 export async function buildTextProfileRequest(context, material, messages, maxTokens, {
     macroEnvironment, userName = 'User', characterName = 'Character', groupNames = [],
-    ephemeralStops = [], signal, fetch: fetchImpl, modelOverride = '', overridePayload = {}, rawOptions = {}, captureCleanupStops, validateOnly = false, preparedText, cfgValues,
+    ephemeralStops = [], signal, fetch: fetchImpl, modelOverride = '', overridePayload = {}, rawOptions = {}, captureCleanupStops, validateOnly = false, preparedText, cfgValues, expandMacros = false,
 } = {}) {
     if ((!Array.isArray(messages) && typeof messages !== 'string') || !Number.isSafeInteger(maxTokens) || maxTokens < 1) fail('The generation input is invalid.', 400);
     const { active: settings, instruct, power, source, profile, secretId, contextLimit } = material;
@@ -79,6 +92,7 @@ export async function buildTextProfileRequest(context, material, messages, maxTo
     }
     const format = { name1: userName, name2: characterName, selectedGroup: groupNames.length > 0, substitute };
     const raw = material.kind === 'active';
+    if (expandMacros) messages = expandSavedMessageMacros(messages, macroEnvironment, power);
     if (raw && rawOptions.jsonSchema) fail('Structured JSON requests (a strict answer format) need a saved Chat Completion connection.', 409);
     if (raw && rawOptions.preserveReasoningBudget) fail('Preserving the active text reasoning budget is not available on the server.', 409);
     const prompt = preparedText ?? (raw ? createRawPrompt(structuredClone(messages), 'textgenerationwebui', rawOptions.instructOverride, rawOptions.quietToLoud,
@@ -90,12 +104,18 @@ export async function buildTextProfileRequest(context, material, messages, maxTo
     const strings = [];
     if (settings.send_banned_tokens) {
         const words = macroEnvironment?.extra?.bannedWords?.splice(0) || [];
-        const lines = [...new Set([...`${settings.banned_tokens || ''}\n${settings.global_banned_tokens || ''}`.split('\n'), ...words].filter(Boolean))].map(substitute);
-        for (const line of lines) {
-            if (line.startsWith('[') && line.endsWith(']')) {
-                ids.push(...parseTextTokenIds(line));
-            } else if (line.startsWith('"') && line.endsWith('"')) strings.push(line.slice(1, -1));
-            else ids.push(...await tokenize(line));
+        const own = [...new Set(`${settings.banned_tokens || ''}\n${settings.global_banned_tokens || ''}`.split('\n').filter(Boolean))];
+        const lines = [...new Set([...own, ...words.filter(Boolean)])].map(substitute);
+        for (const [index, line] of lines.entries()) {
+            try {
+                if (line.startsWith('[') && line.endsWith(']')) {
+                    ids.push(...parseTextTokenIds(line));
+                } else if (line.startsWith('"') && line.endsWith('"')) strings.push(line.slice(1, -1));
+                else ids.push(...await tokenize(line));
+            } catch (error) {
+                // A saved profile must keep replying when a word only a macro banned cannot be turned into tokens.
+                if (!expandMacros || index < own.length || signal?.aborted) throw error;
+            }
         }
     }
     const logitBias = {};

@@ -18,7 +18,7 @@ const worldInfo = {};
 const saveConversationThread = jest.fn();
 const commitCharacterReplyCommands = jest.fn();
 const revealUi = jest.fn();
-await jest.unstable_mockModule('../public/scripts/ui-motion.js', () => ({ revealUi }));
+await jest.unstable_mockModule('../public/scripts/ui-motion.js', () => ({ revealUi, prefersReducedUiMotion: () => false }));
 await jest.unstable_mockModule('../public/scripts/low-memory-mode.js', () => ({
     isLowMemoryModeActive: () => lowMemoryActive,
     subscribeLowMemoryState: () => () => {},

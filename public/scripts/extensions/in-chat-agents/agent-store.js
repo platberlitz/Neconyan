@@ -11,6 +11,7 @@ import {
     AGENT_REGEX_SUBSTITUTE,
     normalizeRegexScript,
 } from './regex-scripts.js';
+import { currentTemplateId } from './template-renames.js';
 import {
     cacheAgentRegexScripts,
     clearCachedAgentRegexScripts,
@@ -322,7 +323,7 @@ export function hasPendingAgentRecovery() {
 
 /**
  * Returns the global settings.
- * @returns {{ enabled: boolean, pathfinderEnabled: boolean, separateRecentChats: boolean, enabledAgentIdsByChatType: Record<string, string[]>, scopedEnabledAgentIdsInitialized: boolean, connectionProfile: string, companionConnectionProfile: string, connectionFallbacks: string[], companionConnectionFallbacks: string[], promptTransformShowNotifications: boolean, postMainInterceptShowMessageFirst: boolean, promptTransformRefusalGuard: boolean, appendAgentsExecutionMode: 'parallel'|'sequential', helperPrefillMessages: string, hiddenCompanionAgentIds: string[] }}
+ * @returns {{ enabled: boolean, pathfinderEnabled: boolean, separateRecentChats: boolean, enabledAgentIdsByChatType: Record<string, string[]>, scopedEnabledAgentIdsInitialized: boolean, connectionProfile: string, companionConnectionProfile: string, connectionFallbacks: string[], companionConnectionFallbacks: string[], promptTransformShowNotifications: boolean, postMainInterceptShowMessageFirst: boolean, promptTransformRefusalGuard: boolean, appendAgentsExecutionMode: 'parallel'|'sequential'|'single', companionExecutionMode: 'parallel'|'sequential'|'single', helperPrefillMessages: string, hiddenCompanionAgentIds: string[] }}
  */
 export function getGlobalSettings() {
     return globalSettings;
@@ -1522,7 +1523,7 @@ export function normalizeAgent(rawAgent = {}) {
         phase: ['pre', 'post', 'both'].includes(rawAgent.phase) ? rawAgent.phase : defaults.phase,
         connectionProfile: typeof rawAgent.connectionProfile === 'string' ? rawAgent.connectionProfile : defaults.connectionProfile,
         modelOverride: typeof rawAgent.modelOverride === 'string' ? rawAgent.modelOverride : defaults.modelOverride,
-        sourceTemplateId: typeof rawAgent.sourceTemplateId === 'string' ? rawAgent.sourceTemplateId : defaults.sourceTemplateId,
+        sourceTemplateId: typeof rawAgent.sourceTemplateId === 'string' ? currentTemplateId(rawAgent.sourceTemplateId) : defaults.sourceTemplateId,
         injection: {
             ...defaults.injection,
             ...(rawAgent.injection ?? {}),
@@ -2515,7 +2516,7 @@ function normalizeGroup(rawGroup = {}, { builtin = false } = {}) {
         name: String(rawGroup.name ?? '').trim(),
         description: String(rawGroup.description ?? '').trim(),
         agentTemplateIds: Array.isArray(rawGroup.agentTemplateIds)
-            ? rawGroup.agentTemplateIds.map(id => String(id ?? '').trim()).filter(Boolean)
+            ? [...new Set(rawGroup.agentTemplateIds.map(id => currentTemplateId(String(id ?? '').trim())).filter(Boolean))]
             : [],
         customAgents: Array.isArray(rawGroup.customAgents)
             ? rawGroup.customAgents.map((agent, index) => normalizeGroupAgentSnapshot({ ...agent, id: agent.id ?? `kit-agent-${index}` }))

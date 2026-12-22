@@ -91,7 +91,7 @@ export function inspectAgent(agent, settings = getSettings()) {
     const templateId = agent.sourceTemplateId ?? '';
     const themeSlug = resolveThemeSlug(templateId, settings);
     const theme = getTheme(themeSlug, settings.customThemes);
-    const ledger = settings.ledger[agent.id];
+    const appliedEntry = settings.applied[agent.id];
     const perScript = [];
     const options = { ...DEFAULT_OPTIONS, ...settings.options };
     const currentScripts = agent.regexScripts ?? [];
@@ -114,7 +114,7 @@ export function inspectAgent(agent, settings = getSettings()) {
                 expectedFindRegex: theme && target
                     ? buildCleanupFindRegex(target, theme, options)
                     : null,
-                ledgerEntry: ledger?.scripts?.[spec.scriptId],
+                appliedEntry: appliedEntry?.scripts?.[spec.scriptId],
             }),
         });
     }
@@ -127,14 +127,14 @@ export function inspectAgent(agent, settings = getSettings()) {
     );
     const ownedIds = new Set([
         ...currentScripts.filter(isOwnedScript).map(script => script.id),
-        ...(ledger?.added ?? []),
+        ...(appliedEntry?.added ?? []),
         ...desiredOwned.keys(),
     ]);
 
     for (const scriptId of ownedIds) {
         const script = byId.get(scriptId) ?? null;
         const expected = desiredOwned.get(scriptId) ?? null;
-        const recorded = ledger?.scripts?.[scriptId];
+        const recorded = appliedEntry?.scripts?.[scriptId];
         let status;
         if (!script) {
             status = STATUS.MISSING;
@@ -225,7 +225,7 @@ async function applyToAgentUnlocked(agent, {
     }
 
     // Capture genuine hand edits once, so revert can restore exactly what was there.
-    const previous = settings.ledger[agent.id];
+    const previous = settings.applied[agent.id];
     const originals = { ...(previous?.originals ?? {}) };
     for (const entry of report.perScript) {
         if (entry.owned || entry.status !== STATUS.FOREIGN || originals[entry.scriptId]) {
@@ -262,13 +262,13 @@ async function applyToAgentUnlocked(agent, {
         return saved;
     }
 
-    const scriptLedger = {};
+    const scriptRecords = {};
     const changedIds = new Set([...built.themed, ...built.added]);
     for (const script of agent.regexScripts) {
         if (!changedIds.has(script.id)) {
             continue;
         }
-        scriptLedger[script.id] = {
+        scriptRecords[script.id] = {
             applied: script.replaceString,
             findRegex: script.findRegex,
         };
@@ -276,8 +276,8 @@ async function applyToAgentUnlocked(agent, {
 
     const current = getSettings();
     updateSettings({
-        ledger: {
-            ...current.ledger,
+        applied: {
+            ...current.applied,
             [agent.id]: {
                 agentId: agent.id,
                 templateId,
@@ -286,7 +286,7 @@ async function applyToAgentUnlocked(agent, {
                 appliedAt: Date.now(),
                 versionBefore,
                 phaseLockedBefore,
-                scripts: scriptLedger,
+                scripts: scriptRecords,
                 originals,
                 added: built.added,
             },
@@ -330,7 +330,7 @@ async function revertAgentUnlocked(agent, {
     }
 
     const templateId = agent.sourceTemplateId ?? '';
-    const entry = settings.ledger[agent.id];
+    const entry = settings.applied[agent.id];
 
     if (!entry && !force) {
         return { ok: true, unchanged: true, reverted: 0, removed: 0, refreshed: false };
@@ -369,9 +369,9 @@ async function revertAgentUnlocked(agent, {
     }
 
     const current = getSettings();
-    const ledger = { ...current.ledger };
-    delete ledger[agent.id];
-    updateSettings({ ledger });
+    const applied = { ...current.applied };
+    delete applied[agent.id];
+    updateSettings({ applied });
 
     const change = {
         agentId: agent.id,
@@ -476,7 +476,7 @@ async function reconcileUnlocked({ settings, signal } = {}) {
         }
         const themeSlug = resolveThemeSlug(agent.sourceTemplateId ?? '', settings);
         if (themeSlug === STOCK_THEME) {
-            if (!settings.ledger[agent.id]) {
+            if (!settings.applied[agent.id]) {
                 continue;
             }
             const result = await revertAgentUnlocked(agent, {

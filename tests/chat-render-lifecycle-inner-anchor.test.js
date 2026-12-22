@@ -147,10 +147,10 @@ function buildLongReply() {
     const text = new FakeNode('div', { children: Array.from({ length: 12 }, (_, index) => paragraph(index + 1)) });
     const earlierCard = new FakeNode('section', { height: 40, text: 'Pending note' });
     const readerCard = new FakeNode('section', { children: [paragraph('card A'), paragraph('card B'), paragraph('card C')] });
-    const ledger = new FakeNode('div', { children: [earlierCard, readerCard] });
-    const reply = row(1, [text, ledger]);
+    const notes = new FakeNode('div', { children: [earlierCard, readerCard] });
+    const reply = row(1, [text, notes]);
     const scroller = new FakeScroller([row(0, [paragraph('older', 300)]), reply]);
-    return { scroller, reply, text, earlierCard, readerCard, ledger };
+    return { scroller, reply, text, earlierCard, readerCard, notes };
 }
 
 describe('content-aware message anchors', () => {
@@ -341,13 +341,13 @@ describe('content-aware message anchors', () => {
     });
 
     test('response controls added under the last reply keep a reader resting at the bottom there', () => {
-        const { scroller, reply, ledger } = buildLongReply();
+        const { scroller, reply, notes } = buildLongReply();
         const seen = [];
         setAnchorCorrectionListener(element => seen.push(element));
         try {
             // 300 + 720 + 40 + 180 = 1240 tall in a 400 viewport.
             scroller.scrollTop = 840;
-            changeRowsForReader(scroller, [reply], () => { ledger.append(new FakeNode('div', { height: 32, text: 'Response controls' })); }, { keepBottom: true });
+            changeRowsForReader(scroller, [reply], () => { notes.append(new FakeNode('div', { height: 32, text: 'Response controls' })); }, { keepBottom: true });
             expect(scroller.scrollTop).toBe(872);
             expect(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop).toBe(0);
             expect(seen).toEqual([scroller]);
@@ -357,9 +357,9 @@ describe('content-aware message anchors', () => {
     });
 
     test('a plain row change at the bottom still keeps the line being read', () => {
-        const { scroller, reply, ledger } = buildLongReply();
+        const { scroller, reply, notes } = buildLongReply();
         scroller.scrollTop = 840;
-        changeRowsForReader(scroller, [reply], () => { ledger.append(new FakeNode('div', { height: 32, text: 'Late note' })); });
+        changeRowsForReader(scroller, [reply], () => { notes.append(new FakeNode('div', { height: 32, text: 'Late note' })); });
         expect(scroller.scrollTop).toBe(840);
     });
 

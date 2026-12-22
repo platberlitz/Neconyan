@@ -1,5 +1,6 @@
 import { buildRegexScriptRefsForAgent, getRegexScriptRevision } from '../../public/scripts/extensions/in-chat-agents/regex-snapshot-store.js';
 import { getTrackerMetadataKey, inspectTrackerState, writeTrackerMetadataValue } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
+import { formerTrackerKey } from '../../public/scripts/extensions/in-chat-agents/template-renames.js';
 import { isNativeCompanion } from './agent-definition.js';
 import { roleplayError } from '../roleplay-store.js';
 
@@ -50,15 +51,19 @@ export function agentTransformHistory(history, currentText, { linkContinuation =
 }
 
 export function reconcileAgentTrackerMetadata(agents, records) {
-    const changes = {};
+    const changes = {}, saved = records[0]?.chat_metadata;
     for (const agent of agents) {
         if (isNativeCompanion(agent) || !agent.postProcess.enabled || agent.postProcess.type !== 'extract') continue;
         const key = getTrackerMetadataKey(agent);
         if (!key) continue;
         const candidate = [...records.slice(1)].reverse().filter(record => !record.is_user && !record.is_system)
             .map(record => inspectTrackerState(agent, text(record.mes))).find(state => state.status === 'valid');
-        writeTrackerMetadataValue(changes, key, candidate?.value || '');
-        if (!candidate) { changes[key] = null; changes.variables ??= {}; changes.variables[key] = null; }
+        writeTrackerMetadataValue(changes, key, candidate?.value || '', saved);
+        if (candidate) continue;
+        const former = formerTrackerKey(key);
+        const names = former && (Object.hasOwn(saved ?? {}, former) || Object.hasOwn(saved?.variables ?? {}, former)) ? [key, former] : [key];
+        changes.variables ??= {};
+        for (const name of names) changes[name] = changes.variables[name] = null;
     }
     return changes;
 }

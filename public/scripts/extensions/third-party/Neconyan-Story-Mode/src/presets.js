@@ -175,11 +175,8 @@ let stopDismiss = null;
 let listeners = null;
 let popover = null;
 let trigger = null;
-/** The phone header's icon button, when the Studio gives it a slot. */
-let phoneTrigger = null;
 /** The button the open popover hangs from. */
 let anchor = null;
-let stopPhoneSlot = null;
 let editPromptBlocks = null;
 let activePresetLabel = '';
 let liveMenu = null;
@@ -188,7 +185,7 @@ let subscriptions = [];
 let renderToken = 0;
 
 function triggers() {
-    return [trigger, phoneTrigger].filter((node) => node?.isConnected !== false && node);
+    return [trigger].filter((node) => node?.isConnected !== false && node);
 }
 
 /** Opens Prompts & Debug: the handler given to mount(), else an event the Studio listens for. */
@@ -509,7 +506,7 @@ function open(from = trigger, focusRole = '') {
     anchor = from;
     renderToken++;
     showFloat(popover);
-    from.setAttribute('aria-expanded', 'true');
+    if (triggers().includes(from)) from.setAttribute('aria-expanded', 'true');
     void renderPopover(focusRole);
     stopDismiss?.();
     stopDismiss = onDismiss(popover, close, { anchors: triggers() });
@@ -517,8 +514,13 @@ function open(from = trigger, focusRole = '') {
 
 /** Opens the same routing controls the header uses and focuses the requested role. */
 export function openRoleRouting(role) {
-    const visible = triggers().find(node => node.getClientRects().length);
-    if (visible) open(visible, role);
+    open(triggers().find(node => node.getClientRects().length) ?? document.getElementById('sbstory-more-button'), role);
+}
+
+/** Opens the Connection popover from another control, such as the More menu on phones. */
+export function openConnection(from) {
+    from?.focus({ preventScroll: true });
+    open(from);
 }
 
 function toggle(from) {
@@ -529,29 +531,6 @@ function toggle(from) {
     }
     if (!storyOwnsKey()) from.focus({ preventScroll: true });
     open(from);
-}
-
-/**
- * The phone header's connection button: an icon-only trigger for the same popover, at least 44px
- * square. Returns a function that removes it.
- */
-export function mountPhonePresetButton(container) {
-    if (!container) return () => {};
-    phoneTrigger?.remove();
-    const node = button('Connection', {
-        title: 'Pick the connection and presets Studio roles use',
-        className: 'sbstory-route-trigger sbstory-route-trigger-phone',
-        attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
-        onClick: () => toggle(node),
-    });
-    phoneTrigger = node;
-    container.append(node);
-    void snapshot().then(updateTrigger);
-    return () => {
-        if (anchor === node) close();
-        node.remove();
-        if (phoneTrigger === node) phoneTrigger = null;
-    };
 }
 
 function reposition() {
@@ -617,18 +596,6 @@ export function mount({ onEditPromptBlocks } = {}) {
             void snapshot().then(updateTrigger);
         },
     });
-    let stopPhoneButton = null;
-    const stopPhoneHeader = registerHeaderSlot('phonePresetSlot', {
-        render: (container) => {
-            stopPhoneButton?.();
-            stopPhoneButton = mountPhonePresetButton(container);
-        },
-    });
-    stopPhoneSlot = () => {
-        stopPhoneButton?.();
-        stopPhoneButton = null;
-        stopPhoneHeader();
-    };
 }
 
 /** Removes the switch and its popover. */
@@ -637,10 +604,6 @@ export function unmount() {
     renderToken++;
     stopSlot?.();
     stopSlot = null;
-    stopPhoneSlot?.();
-    stopPhoneSlot = null;
-    phoneTrigger?.remove();
-    phoneTrigger = null;
     anchor = null;
     const source = api.ctx()?.eventSource;
     for (const { type, onChange } of subscriptions.splice(0)) {

@@ -22,7 +22,7 @@ Hi, welcome in! Neconyan is my cat-themed fork of [SillyTavern](https://github.c
   <img src="docs/readme/banner-why.webp" alt="Why Neconyan?">
 </p>
 
-- **Four ways to chat:** classic Roleplay, messenger-style Conversation, a social feed called Meower, and Story Mode for continuous prose. Pick whichever suits the mood.
+- **Four ways to chat:** classic Roleplay, messenger-style Conversation, a social feed called Meower, and Meownuscript for continuous prose. Pick whichever suits the mood.
 - **A layout made for phones**, with labelled controls, a bottom chat bar and a sliding menu. No squinting at tiny desktop buttons on a small screen.
 - **[Simple Mode](#simple-mode)**, for when you just want to roleplay without a cockpit's worth of buttons. More on that one below, because I'm very proud of it.
 - **Mewmory** remembers story events and characters, so your partner doesn't forget the important bits. In group chats it follows the scene, so each character only remembers what they were there to hear. **Agents** can keep trackers, check a reply or write a separate Companion note.
@@ -164,7 +164,7 @@ Proofreader checks a reply after it arrives. It can tidy prose and formatting wi
 This staged example runs the real Agent workflow with a fixed sample response. Your connected model writes the edits in normal use, and each pass can cost another request. [Agents and Companions in the handbook](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>More screenshots: Conversation, Meower, Story Mode, Notebooks, Scratchpad and Device sync</b></summary>
+<summary><b>More screenshots: Conversation, Meower, Meownuscript, Notebooks, Scratchpad and Device sync</b></summary>
 
 ### Conversation
 
@@ -184,13 +184,13 @@ A social feed where your characters post, reply and run polls. It gets chaotic i
   <td width="28%"><img src="docs/readme/phone-meower.webp" alt="Meower on a phone"></td>
 </tr></table>
 
-### Story Mode
+### Meownuscript
 
 Read your chat as continuous prose, like a book you wrote together.
 
 <table><tr>
-  <td width="72%"><img src="docs/readme/desktop-story.webp" alt="Story Mode on desktop"></td>
-  <td width="28%"><img src="docs/readme/phone-story.webp" alt="Story Mode on a phone"></td>
+  <td width="72%"><img src="docs/readme/desktop-story.webp" alt="Meownuscript on desktop"></td>
+  <td width="28%"><img src="docs/readme/phone-story.webp" alt="Meownuscript on a phone"></td>
 </tr></table>
 
 ### Notebooks

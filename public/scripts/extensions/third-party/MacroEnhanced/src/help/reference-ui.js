@@ -4,22 +4,56 @@
  * including the user's own macros and any collision rename) and the written
  * guides in src/help/topics.js.
  */
-import { button, copyToClipboard, el, flashButtonText } from '../dom.js';
+import { asWritten, button, copyToClipboard, el, fillParts, flashButtonText } from '../dom.js';
+import { hostT, shownError, translate } from '../localize.js';
 import { getCommandDocs, getMacroCatalog, macroSignature } from '../catalog.js';
+import { CATEGORY_CUSTOM } from '../custom/compile.js';
 import { renderMacroText } from '../ui/macro-text.js';
 import { uiState } from '../ui/ui-state.js';
 import { TOPICS } from './topics.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
 import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
+
+/** What compile.js writes for a macro of the person's own that has no description. */
+const NO_DESCRIPTION = 'User-defined macro (Macro Enhanced).';
+
+/** A text of the reference in the reader's language, for the places where the page cannot translate it by itself. */
+const guideText = text => (text ? shownError(text) : '');
+
+/** The words between the `<code>` samples of a command's help. */
+const helpTexts = help => String(help ?? '').split(/<code>[\s\S]*?<\/code>/).map(part => part.replace(/<[^>]+>/g, '').trim());
+
+/** What the search looks through: the English, then what the person sees of the texts that are ours. */
+const searchText = (english, ours) => foldSearchText([...english, ...ours.map(guideText)].join(' '));
 
 function returnCaption(type) {
     if (!type) return '';
     const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
-    return formatLocaleSlots(translate('Returns ${0}', 'scoped.macro_enhanced.returns_type', { fallbackKey: 'Returns ${0}' }), type);
+    return formatLocaleSlots(translate('Returns ${0}', 'scoped.macro_enhanced.returns_type', { fallbackKey: 'Returns ${0}' }), guideText(type));
 }
 
 const GUIDES_KEY = 'guides';
 const COMMANDS_KEY = 'commands';
+
+const CATEGORY_TEXT = {
+    chatvar: () => translate('chat variables', 'scoped.macro_enhanced.category_chatvar'),
+    date: () => translate('date', 'scoped.macro_enhanced.category_date'),
+    list: () => translate('list', 'scoped.macro_enhanced.category_list'),
+    logic: () => translate('logic', 'scoped.macro_enhanced.category_logic'),
+    lorebook: () => translate('lorebook', 'scoped.macro_enhanced.category_lorebook'),
+    math: () => translate('math', 'scoped.macro_enhanced.category_math'),
+    pronoun: () => translate('pronoun', 'scoped.macro_enhanced.category_pronoun'),
+    state: () => translate('state', 'scoped.macro_enhanced.category_state'),
+    text: () => translate('text', 'scoped.macro_enhanced.category_text'),
+    compat: () => translate('compatibility', 'scoped.macro_enhanced.category_compat'),
+    custom: () => translate('custom', 'scoped.macro_enhanced.category_custom'),
+};
+
+const ARG_TYPE_TEXT = {
+    integer: () => translate('whole number', 'scoped.macro_enhanced.type_integer'),
+    number: () => translate('number', 'scoped.macro_enhanced.type_number'),
+};
 
 function chipLabel(key) {
     if (key === GUIDES_KEY) {
@@ -28,14 +62,38 @@ function chipLabel(key) {
     if (key === COMMANDS_KEY) {
         return 'Commands';
     }
-    return key.replace(/^enhanced-/, '');
+    const category = key.replace(/^enhanced-/, '');
+    return CATEGORY_TEXT[category]?.() ?? category;
+}
+
+/** Shortened words, in the languages of the app, whose full stop does not end a sentence. */
+const SHORTENED = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|bzw|ca|usw|p\. ?ex|ej|es|bijv|t\.d|o\.fl|напр|örn|vb|vd|\p{L}\. ?\p{L})\.$/iu;
+
+/** The stretches of a text between an opening bracket and its closing one. A bracket that never closes has none. */
+function bracketed(text) {
+    const open = [];
+    const ranges = [];
+    for (const { 0: sign, index } of text.matchAll(/[()（）]/g)) {
+        if ('(（'.includes(sign)) {
+            open.push(index);
+        } else if (open.length) {
+            ranges.push([open.pop(), index]);
+        }
+    }
+    return ranges;
 }
 
 function firstSentence(text) {
     const value = String(text ?? '').trim();
-    for (const match of value.matchAll(/[.!?](?=\s|$)/g)) {
+    const brackets = bracketed(value);
+    for (const match of value.matchAll(/[.!?؟](?=\s|$)|[。！？]/g)) {
         const sentence = value.slice(0, match.index + 1);
-        if (/\b(?:e\.g|i\.e|etc|vs)\.$/i.test(sentence)) {
+        const rest = value.slice(match.index + 1);
+        // Not the end: inside brackets, before a small letter, or after the first half of a pair such as "z. B.".
+        if (SHORTENED.test(sentence)
+            || brackets.some(([start, end]) => start < match.index && match.index < end)
+            || match[0] === '.' && /^\s+\p{Ll}/u.test(rest)
+            || /^ ?\p{L}\./u.test(rest) && /(?:^|[\s(])\p{L}\.$/u.test(sentence)) {
             continue;
         }
         return sentence;
@@ -58,17 +116,57 @@ function helpStringNodes(target, help) {
     });
 }
 
+function optionalText() {
+    return translate('optional', 'scoped.macro_enhanced.optional');
+}
+
+function hasDefault(arg) {
+    return arg.defaultValue !== undefined && arg.defaultValue !== '';
+}
+
+/** The notes before an argument's description, one part each. */
 function argNotes(arg) {
     const notes = [];
     if (arg.optional) {
-        notes.push(arg.defaultValue !== undefined && arg.defaultValue !== ''
-            ? `optional, defaults to ${arg.defaultValue}`
-            : 'optional');
+        notes.push(hasDefault(arg)
+            ? formatLocaleSlots(translate('optional, defaults to ${0}'), arg.defaultValue)
+            : optionalText());
     }
     if (arg.type) {
-        notes.push(String(arg.type));
+        notes.push(ARG_TYPE_TEXT[arg.type]?.() ?? String(arg.type));
     }
-    return notes.join(' · ');
+    return notes;
+}
+
+/** The same for a named argument of a slash command. */
+function namedArgNotes(arg) {
+    return [
+        arg.required ? translate('required', 'scoped.macro_enhanced.required') : optionalText(),
+        ...(hasDefault(arg) ? [formatLocaleSlots(translate('defaults to ${0}'), arg.defaultValue)] : []),
+        ...(arg.enums.length ? [asWritten(arg.enums.join(' | '))] : []),
+    ];
+}
+
+/** Whether the person wrote the description of this macro themselves; then it stays as typed. */
+function hasOwnDescription(entry) {
+    return entry.category === CATEGORY_CUSTOM && entry.description !== NO_DESCRIPTION;
+}
+
+function macroHaystack(entry) {
+    const args = entry.unnamedArgs ?? [];
+    return searchText([
+        entry.name,
+        entry.requested,
+        entry.description,
+        entry.returns,
+        ...(entry.aliases ?? []),
+        ...args.map(arg => `${arg.name} ${arg.description ?? ''}`),
+        ...(entry.exampleUsage ?? []),
+    ], [
+        hasOwnDescription(entry) ? '' : entry.description,
+        entry.returns,
+        ...(entry.category === CATEGORY_CUSTOM ? [] : args.map(arg => arg.description)),
+    ]);
 }
 
 /**
@@ -117,8 +215,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
                     id: `topic:${topic.id}`,
                     label: topic.title,
                     prose: true,
-                    summary: firstSentence(topic.body[0]),
-                    haystack: foldSearchText(`${topic.title} ${topic.body.join(' ')}`),
+                    summary: firstSentence(guideText(topic.body[0])),
+                    haystack: searchText([topic.title, ...topic.body], [topic.title, ...topic.body]),
                     render: body => renderTopic(body, topic),
                 })),
             });
@@ -139,16 +237,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
                     id: `macro:${entry.name.toLowerCase()}`,
                     label: macroSignature(entry),
                     prose: false,
-                    summary: firstSentence(entry.description),
-                    haystack: foldSearchText([
-                        entry.name,
-                        entry.requested,
-                        entry.description,
-                        entry.returns,
-                        ...(entry.aliases ?? []),
-                        ...(entry.unnamedArgs ?? []).map(arg => `${arg.name} ${arg.description ?? ''}`),
-                        ...(entry.exampleUsage ?? []),
-                    ].join(' ')),
+                    summary: firstSentence(hasOwnDescription(entry) ? entry.description : guideText(entry.description)),
+                    haystack: macroHaystack(entry),
                     render: body => renderMacro(body, entry),
                 })),
             });
@@ -163,8 +253,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
                     id: `command:${command.name.toLowerCase()}`,
                     label: `/${command.name}`,
                     prose: true,
-                    summary: firstSentence(command.helpString.replace(/<[^>]+>/g, '')),
-                    haystack: foldSearchText(`${command.name} ${command.helpString} ${command.returns}`),
+                    summary: firstSentence(guideText(helpTexts(command.helpString)[0])),
+                    haystack: searchText([command.name, command.helpString, command.returns], [...helpTexts(command.helpString), command.returns]),
                     render: body => renderCommand(body, command),
                 })),
             });
@@ -186,7 +276,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         }
     }
 
-    function renderArgs(body, args, named) {
+    /** `own` marks the arguments of the person's own macros: their descriptions stay as typed. */
+    function renderArgs(body, args, named, own = false) {
         if (!args?.length) {
             return;
         }
@@ -194,14 +285,18 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         for (const arg of args) {
             const row = el('div', 'me-ref-arg-row');
             const name = el('dt', 'me-ref-arg-name');
-            name.appendChild(renderMacroText(named ? `${arg.name}=` : (arg.name || 'text'), { tag: 'span', className: 'me-mt me-mt-plain' }));
+            name.appendChild(renderMacroText(named ? `${arg.name}=` : (arg.name || translate('text')), { tag: 'span', className: 'me-mt me-mt-plain' }));
             row.appendChild(name);
-            const notes = named
-                ? [arg.required ? 'required' : 'optional',
-                    ...(arg.defaultValue !== undefined && arg.defaultValue !== '' ? [`defaults to ${arg.defaultValue}`] : []),
-                    ...(arg.enums.length ? [arg.enums.join(' | ')] : [])].join(' · ')
-                : argNotes(arg);
-            row.appendChild(el('dd', 'me-ref-arg-desc', `${notes ? `${notes}. ` : ''}${arg.description ?? ''}`.trim()));
+            const notes = named ? namedArgNotes(arg) : argNotes(arg);
+            const description = String(arg.description ?? '').trim();
+            const detail = fillParts(el('dd', 'me-ref-arg-desc'), notes, ' · ');
+            if (notes.length) {
+                detail.appendChild(document.createTextNode(description ? '. ' : '.'));
+            }
+            if (description) {
+                detail.appendChild(own ? asWritten(description) : document.createTextNode(description));
+            }
+            row.appendChild(detail);
             list.appendChild(row);
         }
         body.appendChild(list);
@@ -238,20 +333,22 @@ export function renderReferenceTab(container, { onInsert } = {}) {
     }
 
     function renderMacro(body, entry) {
-        body.appendChild(el('p', 'me-ref-description', entry.description));
-        renderArgs(body, entry.unnamedArgs, false);
+        const description = el('p', 'me-ref-description');
+        description.appendChild(hasOwnDescription(entry) ? asWritten(entry.description) : document.createTextNode(entry.description));
+        body.appendChild(description);
+        renderArgs(body, entry.unnamedArgs, false, entry.category === CATEGORY_CUSTOM);
         renderBadges(body, [
             ['me-ref-returns', returnCaption(entry.returns)],
-            ['me-ref-badge', entry.list ? 'takes any number of values' : ''],
-            ['me-ref-badge', entry.delayArgResolution ? 'only the used branch is evaluated' : ''],
-            ['me-ref-badge', entry.aliases?.length ? `also {{${entry.aliases.join('}}, {{')}}}` : ''],
+            ['me-ref-badge', entry.list ? uiText('takes any number of values') : ''],
+            ['me-ref-badge', entry.delayArgResolution ? uiText('only the used branch is evaluated') : ''],
+            ['me-ref-badge', entry.aliases?.length ? formatLocaleSlots(translate('also {{${0}}}'), entry.aliases.join('}}, {{')) : ''],
         ]);
         for (const example of entry.exampleUsage ?? []) {
             body.appendChild(exampleRow(example));
         }
         if (entry.renamed) {
             body.appendChild(el('div', 'me-warning',
-                `{{${entry.requested}}} was already taken, so this macro is registered as {{${entry.name}}}.`));
+                formatLocaleSlots(translate('{{${0}}} was already taken, so this macro is registered as {{${1}}}.'), entry.requested, entry.name)));
         }
     }
 
@@ -281,7 +378,7 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         } else {
             head.appendChild(renderMacroText(item.label, { tag: 'span', className: 'me-mt me-ref-item-label' }));
         }
-        const summary = item.summary ? el('span', 'me-ref-item-summary', item.summary) : null;
+        const summary = item.summary ? asWritten(item.summary, 'me-ref-item-summary') : null;
         if (summary) {
             head.appendChild(summary);
         }
@@ -391,7 +488,7 @@ export function renderReferenceTab(container, { onInsert } = {}) {
 
         if (!shown) {
             results.appendChild(el('div', 'me-empty-state',
-                searching ? `Nothing matches "${search.value.trim()}".` : 'Nothing to show yet.'));
+                searching ? hostT`Nothing matches "${search.value.trim()}".` : 'Nothing to show yet.'));
         }
     }
 

@@ -69,6 +69,8 @@ describe('AI sort planning and error messages', () => {
         [{ status: 503 }, /provider failed/, false, { failed: true }],
         [{ message: 'The job is unavailable. Its saved Application record has been retained.', jobState: 'missing' }, /provider failed/, false, { failed: true }],
         [{ message: 'Application work is interrupted. Review it in Jobs before retrying.', jobState: 'interrupted' }, /provider failed/, false, { failed: true }],
+        [{ message: 'Application work was cancelled.' }, /^Sorting stopped\.$/, true],
+        [{ message: 'Application work did not finish. Some of it may already be done, so check before trying again.' }, /provider failed/, false, { failed: true }],
     ])('classifies %j without surfacing provider details', (error, message, fatal, extra = {}) => {
         expect(classifyAiSortError(error)).toEqual({ message: expect.stringMatching(message), fatal, ...extra });
     });

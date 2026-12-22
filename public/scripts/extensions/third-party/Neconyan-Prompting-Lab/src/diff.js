@@ -68,6 +68,9 @@ export function collapseUnchanged(parts, { context = 60 } = {}) {
         const hidden = part.text.length - head.length - tail.length;
         return {
             ...part,
+            head,
+            hidden,
+            tail,
             text: `${head}\n… ${hidden.toLocaleString()} unchanged characters …\n${tail}`,
             collapsed: true,
         };

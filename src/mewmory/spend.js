@@ -2,10 +2,10 @@ import path from 'node:path';
 import { withChatFileLocks } from '../chat-file-lock.js';
 import { readJson, writeJson } from './store.js';
 
-/** Days kept in the account-wide ledger; older days are dropped on the next write. */
+/** Days kept in the account-wide usage record; older days are dropped on the next write. */
 export const SPEND_DAYS = 31;
 
-function ledgerPath(directories) {
+function usagePath(directories) {
     return path.join(directories.root, 'mewmory', 'usage.json');
 }
 
@@ -19,9 +19,9 @@ function count(value) {
     return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
-function readLedger(directories) {
-    const ledger = readJson(ledgerPath(directories), null);
-    return ledger && typeof ledger === 'object' && ledger.days && typeof ledger.days === 'object' ? ledger : { days: {} };
+function readUsage(directories) {
+    const usage = readJson(usagePath(directories), null);
+    return usage && typeof usage === 'object' && usage.days && typeof usage.days === 'object' ? usage : { days: {} };
 }
 
 /** Adds one model call to today's total for the whole account. Cached replies cost nothing and are skipped. */
@@ -30,25 +30,25 @@ export function recordSpend(directories, usage, now = new Date()) {
     const input = count(usage.input);
     const output = count(usage.output);
     try {
-        const filename = ledgerPath(directories);
+        const filename = usagePath(directories);
         withChatFileLocks([filename], () => {
-            const ledger = readLedger(directories);
+            const saved = readUsage(directories);
             const key = dayKey(now);
-            const day = ledger.days[key] || { requests: 0, input: 0, output: 0 };
+            const day = saved.days[key] || { requests: 0, input: 0, output: 0 };
             const role = typeof usage.role === 'string' && usage.role ? usage.role : 'other';
             const roles = day.roles && typeof day.roles === 'object' ? day.roles : {};
             const share = roles[role] || {};
-            ledger.days[key] = {
+            saved.days[key] = {
                 requests: count(day.requests) + 1, input: count(day.input) + input, output: count(day.output) + output,
                 // Split by job so the settings can show which kind of call uses the most.
                 roles: { ...roles, [role]: { requests: count(share.requests) + 1, input: count(share.input) + input, output: count(share.output) + output } },
             };
-            const keep = Object.keys(ledger.days).sort().slice(-SPEND_DAYS);
-            ledger.days = Object.fromEntries(keep.map(name => [name, ledger.days[name]]));
-            writeJson(filename, ledger);
+            const keep = Object.keys(saved.days).sort().slice(-SPEND_DAYS);
+            saved.days = Object.fromEntries(keep.map(name => [name, saved.days[name]]));
+            writeJson(filename, saved);
         });
     } catch (error) {
-        // The model call already happened; a ledger problem must not throw its result away.
+        // The model call already happened; a usage record problem must not throw its result away.
         console.warn('Mewmory could not record today\'s model use:', error.message);
     }
 }
@@ -56,7 +56,7 @@ export function recordSpend(directories, usage, now = new Date()) {
 export function spendToday(directories, now = new Date()) {
     let day = null;
     if (directories?.root) try {
-        day = readLedger(directories).days[dayKey(now)];
+        day = readUsage(directories).days[dayKey(now)];
     } catch {
         day = null;
     }

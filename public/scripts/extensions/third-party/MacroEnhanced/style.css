@@ -569,17 +569,17 @@ body.neconyan :is(#left-nav-panel, #user-settings-block, #right-nav-panel) .neco
     overflow-wrap: anywhere;
 }
 
-.me-ledger {
+.me-changes {
     min-width: 0;
 }
 
-.me-ledger-rows {
+.me-changes-rows {
     display: grid;
     gap: 4px;
     min-width: 0;
 }
 
-.me-ledger-row {
+.me-changes-row {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr) max-content;
     align-items: baseline;
@@ -592,21 +592,21 @@ body.neconyan :is(#left-nav-panel, #user-settings-block, #right-nav-panel) .neco
     font-size: 12px;
 }
 
-.me-ledger-scope {
+.me-changes-scope {
     color: var(--me-muted);
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
 }
 
-.me-ledger-name {
+.me-changes-name {
     min-width: 0;
     color: var(--me-ink);
     font-family: var(--me-font-mono);
     overflow-wrap: anywhere;
 }
 
-.me-ledger-change {
+.me-changes-change {
     color: var(--me-ink);
     font-family: var(--me-font-mono);
     font-size: 12px;
@@ -1766,7 +1766,7 @@ body.neconyan :is(#left-nav-panel, #user-settings-block, #right-nav-panel) .neco
         overflow-x: visible;
     }
 
-    .me-ledger-row {
+    .me-changes-row {
         padding: 8px 10px;
     }
 }
@@ -1792,12 +1792,12 @@ body.neconyan :is(#left-nav-panel, #user-settings-block, #right-nav-panel) .neco
 }
 
 @container me-app (max-width: 420px) {
-    .me-ledger-row {
+    .me-changes-row {
         grid-template-columns: minmax(0, 1fr);
         gap: 2px;
     }
 
-    .me-ledger-change {
+    .me-changes-change {
         text-align: left;
     }
 
@@ -1840,6 +1840,18 @@ body.neconyan :is(#left-nav-panel, #user-settings-block, #right-nav-panel) .neco
     .me-app .me-check-row,
     .me-fallback .me-chip {
         min-height: 44px;
+    }
+
+    .me-ref-item-title,
+    .me-ref-item-label {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    .me-ref-item-summary {
+        flex-basis: 0;
     }
 
     .me-ref-item-body {

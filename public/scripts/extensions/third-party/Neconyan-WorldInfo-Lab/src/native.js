@@ -1,6 +1,7 @@
-import { getLabClient, mountLabRecovery } from '../../../../labs-client.js';
+import { getLabClient, labRecordCaption, mountLabRecovery } from '../../../../labs-client.js';
 import { getContext } from './host.js';
 import { entryId } from './constants.js';
+import { shownError, translate } from './ui/dom.js';
 
 export function savedChatLocator(context = getContext()) {
     const chat = context?.getCurrentChatId?.();
@@ -41,7 +42,7 @@ export async function applyWorldInfoLab(preview, { signal } = {}) {
     try {
         await context.reloadWorldInfoEditor?.(record.result.name, true);
         await context.updateWorldInfoList?.();
-    } catch (error) { refreshWarning = `The changes were saved. Reload the lorebook to see them. ${error.message}`; }
+    } catch (error) { refreshWarning = `${translate('The changes were saved. Reload the lorebook to see them.')} ${shownError(error)}`; }
     return { count: preview.count, message: 'Reviewed changes saved.', refreshWarning };
 }
 
@@ -71,7 +72,12 @@ export async function mountSavedWorldInfoResults(container, { kinds, onResult, s
         if (signal?.aborted) return;
         const selected = select.value;
         select.replaceChildren(new Option('Choose a saved result', ''));
-        for (const record of records) select.add(new Option(`${record.label} · ${record.book || ''} · ${new Date(record.createdAt).toLocaleString()} · ${record.state}`, record.key));
+        for (const record of records) {
+            const caption = labRecordCaption(record, translate);
+            const option = new Option(`${caption.label} · ${record.book || ''} · ${new Date(record.createdAt).toLocaleString()} · ${caption.state}`, record.key);
+            option.setAttribute('data-i18n-ignore', '');
+            select.add(option);
+        }
         if ([...select.options].some(option => option.value === selected)) select.value = selected;
     };
     select.addEventListener('focus', () => { void refresh().catch(onError); }, { signal });

@@ -64,6 +64,8 @@ const PERCHANCE_ALLOWED_HOSTS = new Set([
     'perchance.org',
     'www.perchance.org',
 ]);
+const WYVERN_HOST = 'app.wyvern.chat';
+const WYVERN_IMAGE_HOST = 'imagedelivery.net';
 
 function isHostInSetOrWhitelisted(host, allowedSet) {
     const clean = String(host || '').toLowerCase();
@@ -2282,6 +2284,84 @@ async function downloadBotbooruCharacter(parsed) {
 }
 
 /**
+ * Builds a character card from a Wyvern character page. Wyvern has no card file
+ * to download, so the card comes from BotSearcher's Wyvern source. That module
+ * opens BotSearcher's data folder when it loads, so it is imported on first use.
+ * @param {string} url Wyvern character page URL
+ * @returns {Promise<{buffer: Buffer, fileName: string, fileType: string} | null>} Null if the URL or character is not found
+ */
+async function downloadWyvernCharacter(url) {
+    const { parseWyvernUrl, wyvern } = await import('../../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/sources/wyvern.js');
+    const parsed = parseWyvernUrl(url);
+    if (!parsed) {
+        return null;
+    }
+
+    const { id } = parsed;
+    console.info('Downloading Wyvern character:', id);
+    const result = await safeFetchFollowRedirects(`https://${WYVERN_HOST}/api/characters/${encodeURIComponent(id)}`, {
+        headers: { 'Accept': 'application/json', 'User-Agent': USER_AGENT },
+        maxBytes: MAX_CONTENT_IMPORT_BYTES,
+        isAllowedHost: (host) => host === WYVERN_HOST,
+    });
+
+    if (result.status === 404) {
+        return null;
+    }
+    if (!result.ok) {
+        const text = await result.text();
+        console.error('Wyvern returned error', result.status, text);
+        throw new Error('Failed to download character');
+    }
+
+    /** @type {any} */
+    let characterData;
+    let card;
+    try {
+        characterData = await result.json();
+        card = await wyvern.buildCard({ fetchJson: async () => characterData }, id);
+    } catch (error) {
+        console.error('Wyvern returned invalid character data', error);
+        throw new Error('Failed to download character');
+    }
+
+    try {
+        const avatarUrl = (characterData.character ?? characterData).avatar;
+        if (!avatarUrl) {
+            throw new Error('Wyvern character does not have an avatar');
+        }
+
+        const avatarResult = await safeFetchFollowRedirects(avatarUrl, {
+            headers: { 'Accept': 'image/png,image/jpeg;q=0.8', 'User-Agent': USER_AGENT },
+            maxBytes: MAX_CONTENT_IMPORT_BYTES,
+            isAllowedHost: (host) => host === WYVERN_IMAGE_HOST,
+        });
+        if (!avatarResult.ok) {
+            throw new Error(`Failed to download avatar: ${avatarResult.status}`);
+        }
+
+        let avatarBuffer = Buffer.from(await avatarResult.arrayBuffer());
+        if (!isPngBuffer(avatarBuffer)) {
+            const image = await Jimp.read(avatarBuffer);
+            avatarBuffer = await image.getBuffer(JimpMime.png);
+        }
+
+        return {
+            buffer: write(avatarBuffer, JSON.stringify(card)),
+            fileName: `${sanitize(id)}.png`,
+            fileType: 'image/png',
+        };
+    } catch (error) {
+        console.error('Failed to download avatar, using JSON instead', error);
+        return {
+            buffer: Buffer.from(JSON.stringify(card)),
+            fileName: `${sanitize(id)}.json`,
+            fileType: 'application/json',
+        };
+    }
+}
+
+/**
  * Downloads a character card from the Pygsite.
  * @param {string} id UUID of the character
  * @returns {Promise<{buffer: Buffer, fileName: string, fileType: string}>}
@@ -2909,6 +2989,7 @@ router.post('/importURL', async (request, response) => {
         const isAICharacterCardsContent = host.includes('aicharactercards.com');
         const isRisu = host.includes('realm.risuai.net');
         const isPerchance = host.includes('perchance.org');
+        const isWyvern = host === WYVERN_HOST;
         const isGeneric = isHostWhitelisted(host);
 
         if (isPygmalionContent) {
@@ -2971,6 +3052,9 @@ router.post('/importURL', async (request, response) => {
             }
             type = 'character';
             result = await downloadPerchanceCharacter(perchanceSlug);
+        } else if (isWyvern) {
+            type = 'character';
+            result = await downloadWyvernCharacter(url);
         } else if (isGeneric) {
             console.info('Downloading from generic url:', url);
             type = 'character';

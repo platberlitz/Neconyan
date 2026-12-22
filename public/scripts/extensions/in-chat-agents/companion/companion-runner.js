@@ -100,6 +100,7 @@ import {
     resolveCompanionChatHistoryInjection,
     TRACKER_EMPTY_OUTPUT_INSTRUCTION,
 } from './companion-shared.js';
+import { companionBatchContent, groupByRequest } from '../single-prompt.js';
 import { resolveCompanionContentMacros } from './companion-macros.js';
 import { buildChatroomTemplateSettingsBlock } from './chatroom-styles.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
@@ -112,6 +113,7 @@ import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from '../request-con
 import { findTrackerBlocks, getCompanionTrackerAutoRepairPayload, inspectCompanionTrackerOutput, inspectTrackerState, normalizeCompanionTrackerRepairPayload, TRACKER_REPAIR_INSTRUCTION } from '../tracker-state.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getOwnedCompanionTrackerLineKeys, getVisibleCompanionTrackerLineKeys, stripTrackerLineEchoes } from './companion-tracker-context.js';
 import { installRoleplayPreviewCompanionProgress, trackCompanionRunProgress } from './companion-progress.js';
+import { groupSpeakerSubject } from '../agent-progress-toast.js';
 
 export { COMPANION_RESULTS_EXTRA_KEY };
 export const COMPANION_RESULTS_UPDATED_EVENT = 'in_chat_agent_companion_results_updated';
@@ -1598,7 +1600,7 @@ export async function buildCompanionPromptMessages(agent, messageIndex, generati
     ];
 }
 
-function getBatchKey(agent, messageIndex) {
+function getBatchKey(agent, messageIndex, single = false) {
     const companion = getCompanionConfig(agent);
     return JSON.stringify({
         profile: resolveAgentConnectionProfile(agent),
@@ -1611,8 +1613,7 @@ function getBatchKey(agent, messageIndex) {
         includeWorldInfo: companion.includeWorldInfo,
         includeAuthorsNote: companion.includeAuthorsNote,
         includeSystemPrompt: companion.includeSystemPrompt,
-        includeHistory: companion.includeHistory,
-        historyDepth: companion.historyDepth,
+        ...(single ? {} : { includeHistory: companion.includeHistory, historyDepth: companion.historyDepth }),
         messageIndex,
     });
 }
@@ -1842,6 +1843,11 @@ function collectConnectedCompanionRunAgents(runnableAgents = []) {
 
 function partitionCompanionRuns(agents, messageIndex, extraContextSectionsByAgentId = null) {
     agents = agents.filter(agent => !isLocalCompanionAgent(agent));
+    if (getGlobalSettings().companionExecutionMode === 'single') {
+        return groupByRequest(agents, agent => JSON.stringify([getBatchKey(agent, messageIndex, true),
+            getCompanionExtraContextSignature(agent, extraContextSectionsByAgentId)]))
+            .map(group => group.length === 1 ? { type: 'single', agent: group[0] } : { type: 'batch', agents: group });
+    }
     const singles = [];
     const agentById = new Map(agents.map(agent => [agent.id, agent]));
     const agentByReferenceId = buildCompanionReferenceMap(agents);
@@ -2154,21 +2160,22 @@ async function runSingleCompanionAgent(agent, messageIndex, generationType, canc
     } catch (error) { diagnosticOutcome = error?.name === 'AbortError' ? 'cancel' : 'error'; throw error; } finally { try { if (!diagnosticParent) globalThis.NeconyanCrashDiagnostics?.endAgent?.(diagnosticHandle, getAgentGenerationCancelRevision() !== cancelRevision ? 'cancel' : diagnosticOutcome); } catch { /* Optional diagnostics. */ } }
 }
 
-function buildBatchAgentTask(agent, messageIndex, generationType) {
+function buildBatchAgentTask(agent, messageIndex, generationType, single) {
     const companion = getCompanionConfig(agent);
     const formatLines = companion.rawPrompt ? [] : ['Output format:', getFormatInstruction(companion.format)];
     const previousNotes = getPreviousNotesSection(agent, messageIndex, companion);
-    return [
+    const content = [
         `<<<companion:${agent.id}>>>`,
         `Agent: ${String(agent.name ?? '').trim() || agent.id}`,
         COMPANION_GUARD_INSTRUCTION,
         'Instruction:',
         expandCompanionPrompt(agent, messageIndex, generationType),
-        ...(previousNotes ? [`[Your previous notes]\n${previousNotes}`] : []),
+        ...(previousNotes && !single ? [`[Your previous notes]\n${previousNotes}`] : []),
         ...formatLines,
         COMPANION_FINAL_BOUNDARY,
         `<<<end:${agent.id}>>>`,
     ].join('\n');
+    return { agentId: agent.id, content, notes: single ? previousNotes : '' };
 }
 
 async function buildBatchInputTokenUsage(promptMessages, taskPayloads) {
@@ -2179,7 +2186,7 @@ async function buildBatchInputTokenUsage(promptMessages, taskPayloads) {
 
     const taskTokenPairs = await Promise.all(taskPayloads.map(async payload => [
         payload.agentId,
-        await countCompanionTokens(payload.content),
+        await countCompanionTokens([payload.content, payload.notes].filter(Boolean).join('\n\n')),
     ]));
     const totalTaskTokens = taskTokenPairs.reduce((total, [, tokens]) => total + tokens, 0);
     const sharedTokens = Math.max(0, batchInputTokens - totalTaskTokens);
@@ -2194,11 +2201,8 @@ async function buildBatchInputTokenUsage(promptMessages, taskPayloads) {
 async function buildBatchPromptPayload(agents, messageIndex, generationType, { extraContextSections = [] } = {}) {
     const contextCapture = agents.some(agent => getCompanionReferenceIds(agent).includes(MEMORY_SHARD_TEMPLATE_ID)) ? {} : null;
     const contextSections = await buildCompanionContextSections(agents[0], messageIndex, { extraContextSections, includePreviousNotes: false, contextCapture, readers: agents });
-    const taskPayloads = agents.map(agent => ({
-        agentId: agent.id,
-        content: buildBatchAgentTask(agent, messageIndex, generationType),
-    }));
-    const tasks = taskPayloads.map(payload => payload.content).join('\n\n');
+    const single = getGlobalSettings().companionExecutionMode === 'single';
+    const taskPayloads = agents.map(agent => buildBatchAgentTask(agent, messageIndex, generationType, single));
     const promptMessages = [
         {
             role: 'system',
@@ -2206,7 +2210,7 @@ async function buildBatchPromptPayload(agents, messageIndex, generationType, { e
         },
         {
             role: 'user',
-            content: `${contextSections || '[Recent conversation]\nConversation context is empty.'}\n\n[Tasks]\n${tasks}\n\nPlace every result inside its markers now.\n${COMPANION_BATCH_FINAL_BOUNDARY}`,
+            content: companionBatchContent(taskPayloads, contextSections, COMPANION_BATCH_FINAL_BOUNDARY, single),
         },
     ];
 
@@ -2760,7 +2764,7 @@ export async function runCompanionStage({ messageIndex, message, generationType 
 
     const cancelRevision = getAgentGenerationCancelRevision();
     const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex, includeHidden: false });
-    const subject = progressSubject ?? (message?.original_avatar ? String(message.name || '') : '');
+    const subject = progressSubject ?? groupSpeakerSubject(message, Boolean(getContext()?.groupId));
     await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, () => (
         runCompanionAgentsWithDependencyDelay(agents, messageIndex, generationType, cancelRevision, { contextSourceAgents })
     ), subject);
@@ -3741,5 +3745,6 @@ export function initCompanionRunner() {
     recoverInterruptedCompanionRuns();
     installRoleplayPreviewCompanionProgress({
         isEnabled: () => Boolean(getGlobalSettings()?.promptTransformShowNotifications),
+        isGroupChat: () => Boolean(getContext()?.groupId),
     });
 }

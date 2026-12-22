@@ -75,15 +75,15 @@ test('Shorthand and frozen previews produce real results without leaving saved s
     });
     const before = await savedMacroState(page);
     // The initial character greeting can advance its counter after the Playground opens.
-    // Start this preview from the settled chat so its ledger measures the input below.
+    // Start this preview from the settled chat so its change list measures the input below.
     await workbench.getByRole('button', { name: 'Start fresh', exact: true }).click();
-    await expect(workbench.locator('.me-ledger .me-section-note')).toHaveText('Nothing would change.');
+    await expect(workbench.locator('.me-changes .me-section-note')).toHaveText('Nothing would change.');
     await expect.poll(() => savedMacroState(page)).toBe(before);
     const input = workbench.getByLabel('Macro text', { exact: true });
     await input.fill('{{.hp = 5}}{{.hp}} / {{$score = 7}}{{$score}} / {{freeze::trial::hello}}');
     await expect(workbench.locator('.me-result-output')).toHaveText('5 / 7 / hello');
-    await expect(workbench.locator('.me-ledger-name')).toHaveText(['hp', 'score', 'frozen:trial']);
-    await expect(workbench.locator('.me-ledger .me-section-note')).toHaveText('Values that would change: 3. Nothing is saved.');
+    await expect(workbench.locator('.me-changes-name')).toHaveText(['hp', 'score', 'frozen:trial']);
+    await expect(workbench.locator('.me-changes .me-section-note')).toHaveText('Values that would change: 3. Nothing is saved.');
     await expect.poll(() => savedMacroState(page)).toBe(before);
     await input.press('Control+Enter');
     await expect(workbench.locator('.me-result-output')).toHaveText('5 / 7 / hello');
@@ -117,7 +117,7 @@ test('Chat values and counters refresh after commands and generation events', as
         await ctx.eventSource.emit(ctx.eventTypes.GENERATION_STARTED, 'normal', {}, false);
         return before + 1;
     });
-    await expect(panel).toContainText(`${count} generations.`);
+    await expect(panel).toContainText(`Generations: ${count}.`);
     await workbench.getByRole('tab', { name: 'Setup', exact: true }).click();
     await page.evaluate(async () => {
         await window.SillyTavern.getContext().executeSlashCommandsWithOptions('/me-workbench');
@@ -178,6 +178,6 @@ test('Reopening a one-message chat does not recount the greeting or schedule a m
     expect(afterReopen.state).toBe(beforeReopen.state);
 
     await workbench.getByRole('tab', { name: 'This chat', exact: true }).click();
-    await expect(workbench.locator('#me-panel-chat')).toContainText('0 of your messages, 1 replies, 0 swipes, 0 generations.');
+    await expect(workbench.locator('#me-panel-chat')).toContainText('Your messages: 0. Replies: 1. Swipes: 0. Generations: 0.');
     expect(app.provider.calls).toHaveLength(0);
 });

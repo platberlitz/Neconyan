@@ -66,7 +66,7 @@ for (const [phone, stopAfterReturn] of [[true, false], [false, false], [true, tr
             const capture = () => page.screenshot({ path: `../screenshots/companion-return-${viewport}-${process.env.NECONYAN_SCREENSHOT_PHASE || 'after'}.png`, scale: 'css' });
             if (process.env.NECONYAN_SCREENSHOT_PHASE === 'before') await capture();
             await expect(preview.locator('.mes_timer')).not.toBeEmpty();
-            await expect(preview.locator('.ica--companion-ledger')).toContainText('The first Companion is already ready.');
+            await expect(preview.locator('.ica--companion-notes')).toContainText('The first Companion is already ready.');
             // While the reply is still a preview, its notes keep their actions in place but only Stop can be pressed.
             const actions = preview.locator('.ica--companion-action:not(.ica--companion-stop)');
             await expect.poll(() => actions.evaluateAll(buttons => buttons.length > 0 && buttons.every(button => button.disabled))).toBe(true);
@@ -84,7 +84,7 @@ for (const [phone, stopAfterReturn] of [[true, false], [false, false], [true, tr
             await page.reload({ waitUntil: 'domcontentloaded' });
             await page.getByRole('button', { name: /^Open Durable Nova: Durable Nova -/ }).click();
             if (phone) await applyIOSOnlyCss(page);
-            await expect(preview.locator('.ica--companion-ledger')).toContainText('The first Companion is already ready.', { timeout: 60000 });
+            await expect(preview.locator('.ica--companion-notes')).toContainText('The first Companion is already ready.', { timeout: 60000 });
             expect(app.provider.calls).toHaveLength(3);
             await preview.scrollIntoViewIfNeeded();
             await page.screenshot({ path: `../screenshots/roleplay-reopened-${viewport}-${process.env.NECONYAN_SCREENSHOT_PHASE || 'after'}.png`, scale: 'css' });

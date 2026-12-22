@@ -147,6 +147,17 @@ export function clearAllAgentProgressToasts({ kind } = {}) {
 }
 
 /**
+ * Names the group member a run is for. Solo chats leave the title alone, even though
+ * server Roleplay replies carry the character's avatar too.
+ * @param {object|null|undefined} message
+ * @param {boolean} inGroup
+ * @returns {string}
+ */
+export function groupSpeakerSubject(message, inGroup) {
+    return inGroup && message?.original_avatar && !message.is_user ? String(message.name || '') : '';
+}
+
+/**
  * Opens a progress toast. A second toast with the same key replaces the first.
  * @param {object} options
  * @param {string} options.key

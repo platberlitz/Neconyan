@@ -458,7 +458,9 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
             if (argDef?.description) {
                 const descSpan = document.createElement('span');
                 descSpan.classList.add('macro-ac-hint-desc');
-                descSpan.textContent = ` — ${argDef.description}`;
+                // What the person wrote about their own macro stays as typed.
+                if (this.#macro.category === 'enhanced-custom') descSpan.setAttribute('data-i18n-ignore', '');
+                descSpan.append(' — ', argDef.description);
                 hint.append(descSpan);
             }
 

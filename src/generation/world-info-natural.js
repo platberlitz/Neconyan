@@ -4,7 +4,7 @@ import { CHAT_COMPLETION_SOURCES } from '../constants.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { resolveModelProfile } from '../mewmory/connection-profiles.js';
 import { resolveDecisionUrl, validateDecisionModel, validateEndpoint } from '../mewmory/models.js';
-import { readSecret, SECRET_KEYS } from '../endpoints/secrets.js';
+import { readSecret, replaceSecret, SECRET_KEYS } from '../endpoints/secrets.js';
 import { requestDecisionBatches } from '../decision-batches.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { defaultDecisionThreshold, effectiveDecisionMode, JEV_DECISION_PRESETS } from '../../public/scripts/mewmory/jev-presets.js';
@@ -38,16 +38,41 @@ function decisionModel({ url, model, key, threshold }) {
     return { protocol: 'decision', url: resolved, model, key: key || '', threshold };
 }
 
+// Keys saved in Natural activation live in their own server-only slot, one per service, so
+// saving one never changes the key the account's main connection uses.
+function naturalKeySlot(hostname) {
+    return `natural_decision_${hostname.toLowerCase()}`;
+}
+
+function accountKey(directories, hostname) {
+    const match = DECISION_KEYS.find(([pattern]) => pattern.test(hostname));
+    return match ? readSecret(directories, match[1]) : '';
+}
+
 function presetKey(directories, endpoint) {
     const { hostname } = new URL(endpoint);
-    const match = DECISION_KEYS.find(([pattern]) => pattern.test(hostname));
-    if (match) {
-        const key = readSecret(directories, match[1]);
-        if (!key) throw unavailable(`Save an API key for ${hostname} before 'Let AI choose' can use this decision model.`);
-        return key;
-    }
     if (isLocalHost(hostname)) return '';
-    throw unavailable('This decision model needs its own key, which natural activation cannot use. Choose an OpenRouter, Nano-GPT or local decision model.');
+    const key = readSecret(directories, naturalKeySlot(hostname)) || accountKey(directories, hostname);
+    if (!key) throw unavailable(`Save an API key for ${hostname} under Decision preset in Natural activation before 'Let AI choose' can use this model.`);
+    return key;
+}
+
+/**
+ * Saves, removes or only reports the key a decision preset uses. The key itself is never returned.
+ * @param {object} directories
+ * @param {unknown} presetId
+ * @param {string} [key] A key to save, '' to remove the saved one, undefined to leave it alone.
+ * @returns {{ host: string, needed: boolean, source: 'own' | 'account' | '' } | null} null for an unknown preset.
+ */
+export function updateNaturalDecisionKey(directories, presetId, key) {
+    const preset = JEV_DECISION_PRESETS.find(item => item.id === presetId);
+    if (!preset) return null;
+    const { hostname } = new URL(preset.endpoint);
+    if (isLocalHost(hostname)) return { host: hostname, needed: false, source: '' };
+    const slot = naturalKeySlot(hostname);
+    if (key !== undefined) replaceSecret(directories, slot, key);
+    const source = readSecret(directories, slot) ? 'own' : accountKey(directories, hostname) ? 'account' : '';
+    return { host: hostname, needed: true, source };
 }
 
 /**

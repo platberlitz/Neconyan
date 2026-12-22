@@ -538,6 +538,7 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     await openStudioTab(page, 'stage-type', true);
     await press(page, page.locator(`${ROOT} .bk-studio-field[data-bk-field='type.flow'] .bk-studio-segment[data-bk-value='pages']`), true);
     await press(page, page.locator(`${ROOT} .bk-studio-back`), true);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'pages');
     // The setting changes before the table is redrawn, so wait for the page the choices move back to.
     await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveCount(1);

@@ -161,7 +161,7 @@ export function acceptedConversationOccurrenceOwner(store, key) {
     return store.automation?.acceptedOccurrences?.[digest(key)];
 }
 
-/** Upgrade ledger-only ownership before any new automatic selection. */
+/** Upgrade job-log-only ownership before any new automatic selection. */
 export async function backfillConversationAutomaticAcceptances(request, jobs) {
     const owner = request.user.profile.handle;
     holdJobPruning(owner);
@@ -360,7 +360,7 @@ export async function claimConversationPresentations(request, { target, messageI
 /**
  * Apply an autonomous occurrence's bookkeeping once. The claim marker lives on
  * the branch so a delivered occurrence stays consumed even after its job is
- * pruned from the bounded ledger, and so two sibling participants cannot both
+ * pruned from the bounded job log, and so two sibling participants cannot both
  * increment the same counter.
  */
 export function applyConversationBookkeeping(branch, store, patch, occurrenceKey, now = Date.now()) {

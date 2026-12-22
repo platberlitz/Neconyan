@@ -94,11 +94,14 @@ export function createWorkshopDeps(host) {
     return {
         getContext: () => api.ctx(),
         isStoryActive: () => api.isEnabled?.() !== false,
+        isBlankStory: () => api.isBlankStory?.() === true,
         buildRoleSystem: host.buildRoleSystem ?? api.buildRoleSystem,
-        getSpeakerRoute(assistant) {
+        async getSpeakerRoute(assistant) {
             const all = settings();
             const shared = api.getRoleBinding(ROLE_WORKSHOP);
-            return resolveWorkshopRoute({ ...all, roleBindings: { ...all.roleBindings, [ROLE_WORKSHOP]: shared } }, assistant);
+            const route = resolveWorkshopRoute({ ...all, roleBindings: { ...all.roleBindings, [ROLE_WORKSHOP]: shared } }, assistant);
+            await api.requireConnection?.(ROLE_WORKSHOP, { route });
+            return api.effectiveRoute?.(ROLE_WORKSHOP, route) ?? route;
         },
         validateSpeakerRoute(route) { assertRoleRoute(api.ctx(), route); },
         registerInspectorPanel: (name, panel) => studio.registerInspectorPanel(name, panel),
@@ -163,6 +166,7 @@ export function createWorkshopDeps(host) {
         getChapters: () => (provided.getChapters ? provided.getChapters() : []),
         getSummariesBefore: mesId => (provided.getSummariesBefore ? provided.getSummariesBefore(mesId) : []),
         getRoleBinding: role => api.getRoleBinding(role),
+        requireConnection: (role, options) => api.requireConnection(role, options),
         getRoleTemperature: role => (typeof api.getRoleTemperature === 'function' ? api.getRoleTemperature(role) : null),
         isBusy: () => api.isBusy(),
         openWorkshopTab: () => (typeof studio.openInspectorTab === 'function' ? studio.openInspectorTab('workshop') : undefined),

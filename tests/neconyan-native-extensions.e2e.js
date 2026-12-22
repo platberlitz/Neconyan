@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { isScopedSettingsRead, trackNavigationErrors } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
+import { finishStoryEntry } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(180000);
@@ -341,7 +342,7 @@ test('Built-in Extensions links bundled tools to their own settings pages', asyn
     const entries = page.locator('.sb-extension-master-item');
     // Dice Roller is a Companion agent now, so it is not an extension entry.
     await expect(entries).toHaveCount(7);
-    for (const name of ['BotSearcher', 'Dialogue Colors', 'Preset Tools', 'Prompt Tags', 'Time Machine', 'Meower', 'Story Mode', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regex', 'Dice Roller']) {
+    for (const name of ['BotSearcher', 'Dialogue Colors', 'Preset Tools', 'Prompt Tags', 'Time Machine', 'Meower', 'Meownuscript', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regex', 'Dice Roller']) {
         await expect(entries.filter({ hasText: new RegExp(`^${name}$`) })).toHaveCount(0);
     }
     for (const name of ['TTS', 'Quick Reply', 'Vectorization']) {
@@ -787,7 +788,7 @@ for (const width of [1280, 390, 320]) {
                 await expect(catalog.filter({ hasText: 'Meower' })).toHaveCount(1);
                 await expect(catalog.locator('.btn_update, .btn_sync, .btn_reinstall, .btn_delete, .btn_move, .btn_branch')).toHaveCount(0);
                 await expect(catalog.locator('.extension_missing')).toHaveCount(0);
-                await expect(catalog.filter({ hasText: 'Story Mode' }).locator('.extension_origin')).toContainText('platberlitz');
+                await expect(catalog.filter({ hasText: 'Meownuscript' }).locator('.extension_origin')).toContainText('platberlitz');
                 await page.screenshot({ path: info.outputPath('native-catalog.png') });
                 await page.locator('dialog.popup:visible .popup-button-ok').click();
                 await page.evaluate(() => window.NeconyanShell.closeWorkspace());
@@ -831,8 +832,9 @@ for (const width of [1280, 390, 320]) {
                 // Story Mode stays on from the previous width and sets its own Paper & Type font, so check the chat font outside it.
                 await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Nunito/);
                 await (await modeButton(page, width, 'story')).click();
-                await expect(page.locator('body')).toHaveClass(/sbstory/);
-                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Inter/);
+                // The first visit offers the start panel; later widths reopen the chat as a story.
+                await finishStoryEntry(page);
+                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /^"?Nunito"?,/);
                 await expect(page.locator('#sbstory-bar')).toBeVisible();
                 await dismissStoryHint(page);
                 await expect(page.locator('#send_textarea')).toHaveValue('Keep this draft while I explore the native tools.');
@@ -1302,6 +1304,7 @@ test.describe('Conversation and native view transitions', () => {
         await openCharacters();
         expect(await page.locator('#chat').evaluate(element => element.getClientRects().length)).toBe(0);
         await (await modeButton(page, 320, 'story')).click();
+        await finishStoryEntry(page);
         await expect(page.locator('#sbstory-bar')).toBeVisible();
         await expect(page.locator('#sb_conversation_stage')).toBeHidden();
         await checkDrafts();

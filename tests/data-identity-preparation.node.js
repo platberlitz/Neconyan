@@ -20,14 +20,14 @@ function prepare(lease, device) {
     return { checked, next, bytes: encodePreparedRoleplayState(lease, next) };
 }
 
-test('offline preparation projects identity without changing current files or ledger', t => {
+test('offline preparation projects identity without changing current files or account record', t => {
     const f = fixture(t);
     f.source();
-    const ledger = path.join(roleplayStoreDirectory(f.scope), 'state.json');
-    const before = fs.readFileSync(ledger);
+    const accountRecord = path.join(roleplayStoreDirectory(f.scope), 'state.json');
+    const before = fs.readFileSync(accountRecord);
     const chat = fs.readFileSync(f.filename);
     const result = withOfflineRoleplayAccount(f.scope, lease => prepare(lease, roleplayLease(lease).identityFile.physical.dev));
-    assert.deepEqual(fs.readFileSync(ledger), before);
+    assert.deepEqual(fs.readFileSync(accountRecord), before);
     assert.deepEqual(fs.readFileSync(f.filename), chat);
     assert.equal(result.next.accountId, f.scope.accountId);
     assert.equal(result.next.dataEpoch, f.scope.dataEpoch + 1);

@@ -204,6 +204,8 @@ test('a saved active Custom request runs through the real provider transport and
     const context = { job: getJob(f.scope.directories, jobId), directories: f.scope.directories, owner: f.scope.owner,
         signal: new AbortController().signal };
     const generate = options => runChatProfile({ ...options, fetch: async (url, request) => {
+        // A Custom job first reads the endpoint's model list, which carries no prompt. Only chat requests count here.
+        if (!request?.body) return new Response('{}', { status: 404 });
         calls++;
         assert.equal(url, 'http://127.0.0.1:6000/chat/completions');
         assert.equal(request.headers.Authorization, 'Bearer private-header');

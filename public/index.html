@@ -32,7 +32,7 @@
     <link href="webfonts/Figtree/stylesheet.css?v=20260422b" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="webfonts/NotoSans/stylesheet.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="webfonts/NotoSansMono/stylesheet.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
-    <link href="css/neconyan-icons-map.css?v=20261113-mewmory-readable" rel="stylesheet">
+    <link href="css/neconyan-icons-map.css?v=20261221-catline-masks" rel="stylesheet">
     <link href="css/neconyan-icons.css?v=20261113-mewmory-readable" rel="stylesheet">
     <link href="css/jquery-ui.min.css" rel="stylesheet">
     <link href="css/toastr.min.css" rel="stylesheet">
@@ -194,6 +194,7 @@
                                                 <input id="openai_preset_import_file" type="file" accept=".json,.settings" hidden />
                                                 <button type="button" id="update_oai_preset" class="menu_button" title="Update current preset" data-i18n="[title]Update current preset"><i class="fa-fw fa-solid fa-save" aria-hidden="true"></i><span data-i18n="Save">Save</span></button>
                                                 <button type="button" id="new_oai_preset" class="menu_button" title="Save preset as" data-i18n="[title]Save preset as"><i class="fa-fw fa-solid fa-file-circle-plus" aria-hidden="true"></i><span data-i18n="Save as">Save as</span></button>
+                                                <button type="button" id="create_oai_preset" class="menu_button" title="Create a new preset" data-i18n="[title]Create a new preset"><i class="fa-fw fa-solid fa-plus" aria-hidden="true"></i><span data-i18n="New">New</span></button>
                                                 <button type="button" data-preset-manager-rename="openai" class="menu_button" title="Rename current preset" data-i18n="[title]Rename current preset"><i class="fa-fw fa-solid fa-pencil" aria-hidden="true"></i><span data-i18n="Rename">Rename</span></button>
                                                 <button type="button" id="import_oai_preset" class="menu_button" title="Import preset" data-i18n="[title]Import preset"><i class="fa-fw fa-solid fa-file-import" aria-hidden="true"></i><span data-i18n="Import">Import</span></button>
                                                 <button type="button" id="export_oai_preset" class="menu_button" title="Export preset" data-i18n="[title]Export preset"><i class="fa-fw fa-solid fa-file-export" aria-hidden="true"></i><span data-i18n="Export">Export</span></button>
@@ -3854,8 +3855,9 @@
                             </div>
                             <h4><label for="model_custom_select_search" data-i18n="Available Models">Available Models</label></h4>
                             <div class="flex-container">
-                                <select id="model_custom_select" class="text_pole model_custom_select" aria-label="Available Models" data-i18n="[aria-label]Available Models"></select>
+                                <select id="model_custom_select" class="text_pole model_custom_select" aria-label="Available Models" data-i18n="[aria-label]Available Models" aria-describedby="custom_capability_source_hint"></select>
                             </div>
+                            <small id="custom_capability_source_hint" hidden></small>
                             <div class="range-block">
                                 <label class="checkbox_label widthFreeExpand" for="custom_model_icon_detection">
                                     <input id="custom_model_icon_detection" type="checkbox">
@@ -4823,30 +4825,21 @@
             </div>
             <div id="WorldInfo" class="drawer-content closedDrawer">
                 <div id="WorldInfoheader" class="fa-solid fa-grip drag-grabber"></div>
-                <div class="flex-container alignitemscenter gap10px">
-                    <div id="WI_panel_pin_div" title="Locked = World Editor will stay open" data-i18n="[title]Locked = World Editor will stay open">
-                        <input type="checkbox" id="WI_panel_pin">
-                        <label for="WI_panel_pin">
-                            <div class="unchecked fa-solid fa-unlock "></div>
-                            <div class="checked fa-solid fa-lock "></div>
-                        </label>
-                    </div>
-                    <h3 class="margin0">
-                        <span data-i18n="Lorebooks">Lorebooks</span>
-                        <a href="https://platberlitz.github.io/neconyan-docs/workspace/lorebooks/" class="notes-link" target="_blank">
-                            <span class="fa-solid fa-circle-question note-link-span"></span>
-                        </a>
-                    </h3>
-                </div>
                 <div id="wi-holder" class="margin5">
                     <div id="wiTopBlock" class="flex-container">
                         <div id="WIMultiSelector" class="flex1 flex alignSelfStart range-block">
                             <div class="range-block-title justifyLeft">
-                                <span>
-                                    <small data-i18n="Active World(s) for all chats">
-                                        Active World(s) for all chats
-                                    </small>
-                                </span>
+                                <div id="WI_panel_pin_div" title="Locked = World Editor will stay open" data-i18n="[title]Locked = World Editor will stay open">
+                                    <input type="checkbox" id="WI_panel_pin">
+                                    <label for="WI_panel_pin">
+                                        <div class="unchecked fa-solid fa-unlock "></div>
+                                        <div class="checked fa-solid fa-lock "></div>
+                                    </label>
+                                </div>
+                                <small data-i18n="Active World(s) for all chats">Active World(s) for all chats</small>
+                                <a href="https://platberlitz.github.io/neconyan-docs/workspace/lorebooks/" class="notes-link" target="_blank" aria-label="Lorebooks" data-i18n="[aria-label]Lorebooks">
+                                    <span class="fa-solid fa-circle-question note-link-span"></span>
+                                </a>
                             </div>
                             <div class="range-block-range">
                                 <select id="world_info" multiple data-i18n-ignore>
@@ -4855,14 +4848,9 @@
                             </div>
                         </div>
                         <div id="wiActivationCard" class="flex1 flex alignSelfStart range-block">
-                            <div class="range-block-title justifyLeft">
-                                <small data-i18n="Global Lorebook activation settings">
-                                    Global Lorebook activation settings
-                                </small>
-                            </div>
                             <div class="inline-drawer wide100p flexFlowColumn">
                                 <div class="standoutHeader inline-drawer-toggle inline-drawer-header">
-                                    <b><span data-i18n="Click to expand">Click to expand</span></b>
+                                    <b><span data-i18n="Global Lorebook activation settings">Global Lorebook activation settings</span></b>
                                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                 </div>
                                 <div class="inline-drawer-content" style="display:none">
@@ -5021,6 +5009,15 @@
                                                 <small data-i18n="Decision preset">Decision preset</small>
                                                 <select id="wi_natural_decision_preset" class="text_pole" data-natural-field="decisionPreset"></select>
                                             </label>
+                                            <div class="wi-natural-field" data-natural-key hidden>
+                                                <label for="wi_natural_decision_key"><small data-i18n="API key for this preset">API key for this preset</small></label>
+                                                <input id="wi_natural_decision_key" class="text_pole" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="wi_natural_decision_key_status">
+                                                <div class="wi-natural-key-actions">
+                                                    <button type="button" class="menu_button" data-natural-key-save data-i18n="Save API key">Save API key</button>
+                                                    <button type="button" class="menu_button" data-natural-key-clear data-i18n="Clear API key" hidden>Clear API key</button>
+                                                </div>
+                                                <p id="wi_natural_decision_key_status" class="wi-natural-intro" role="status" aria-live="polite" data-natural-key-status></p>
+                                            </div>
                                             <div class="wi-natural-field">
                                                 <small id="wi_natural_model_label" data-i18n="Model used">Model used</small>
                                                 <output class="wi-natural-model" aria-labelledby="wi_natural_model_label" data-natural-model data-i18n-ignore></output>
@@ -5260,7 +5257,7 @@
                         <i class="fa-solid fa-cookie-bite"></i>
                         <span>Clear cookies &amp; cache</span>
                     </button>
-                    <button id="clear_job_history_button" type="button" class="menu_button menu_button_icon sb-settings-utility-action" title="Remove finished and failed replies, images and memory tasks from the server's job list. Use this if messages fail with 'The job ledger for this account is full'.">
+                    <button id="clear_job_history_button" type="button" class="menu_button menu_button_icon sb-settings-utility-action" title="Remove finished and failed replies, images and memory tasks from the server's job list.">
                         <i class="fa-solid fa-list-check"></i>
                         <span>Clear job history</span>
                     </button>
@@ -7218,6 +7215,10 @@
                                                 <input id="persona_auto_lock" type="checkbox" />
                                                 <span data-i18n="Auto-lock a chosen persona to the chat">Auto-lock a chosen persona to the chat</span>
                                             </label>
+                                            <label for="persona_restore_last" class="checkbox_label">
+                                                <input id="persona_restore_last" type="checkbox" />
+                                                <span data-i18n="Reopen chats with the persona from my last message">Reopen chats with the persona from my last message</span>
+                                            </label>
                                         </div>
                                     </section>
                                 </div>
@@ -9004,6 +9005,10 @@
                             <label for="completion_prompt_manager_popup_entry_form_prompt">
                                 <span data-i18n="Prompt">Prompt</span>
                             </label>
+                            <button type="button" id="completion_prompt_manager_popup_entry_form_options_jump" class="menu_button prompt-options-jump">
+                                <span data-i18n="Options">Options</span>
+                                <span class="prompt-options-count" data-i18n-ignore></span>
+                            </button>
                             <i class="editor_maximize fa-solid fa-maximize right_menu_button completion_prompt_manager_editor_maximize" data-for="completion_prompt_manager_popup_entry_form_prompt" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
                         </div>
                         <div id="completion_prompt_manager_popup_entry_source_block">
@@ -9011,7 +9016,8 @@
                             <span>&nbsp;</span>
                             <span id="completion_prompt_manager_popup_entry_source"></span>
                         </div>
-                        <textarea id="completion_prompt_manager_popup_entry_form_prompt" class="text_pole" name="prompt" data-macros data-macros-autocomplete="always" data-macros-autocomplete-style="expanded" placeholder="The prompt to be sent." data-i18n="[placeholder]The prompt to be sent."></textarea>
+                        <textarea id="completion_prompt_manager_popup_entry_form_prompt" class="text_pole" name="prompt" data-macros data-macro-dialect="prompt-options" data-macros-autocomplete="always" data-macros-autocomplete-style="expanded" placeholder="The prompt to be sent." data-i18n="[placeholder]The prompt to be sent."></textarea>
+                        <small id="completion_prompt_manager_popup_entry_form_options_error" class="prompt-options-error" role="alert" hidden></small>
                         <div id="completion_prompt_manager_forbid_overrides_block">
                             <label class="checkbox_label" for="completion_prompt_manager_popup_entry_form_forbid_overrides" title="This prompt cannot be overridden by character cards, even if overrides are preferred." data-i18n="[title]This prompt cannot be overridden by character cards, even if overrides are preferred.">
                                 <input type="checkbox" id="completion_prompt_manager_popup_entry_form_forbid_overrides" name="forbid_overrides" />
@@ -9019,6 +9025,7 @@
                             </label>
                         </div>
                     </div>
+                    <div id="completion_prompt_manager_options_block" class="completion_prompt_manager_popup_entry_form_control prompt-options-editor"></div>
                     <div class="completion_prompt_manager_popup_entry_form_footer">
                         <button type="button" id="completion_prompt_manager_popup_entry_form_delete" class="menu_button completion_prompt_manager_popup_delete" style="display: none;">
                             <i class="fa-solid fa-trash-can" aria-hidden="true"></i>

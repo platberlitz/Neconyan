@@ -18,6 +18,7 @@ const ALLOWED_HOST_MODULES = new Set([
     'loaded-images.js',
     'neconyan-conversation/extension-capabilities.js',
     'extensions/in-chat-agents/companion/companion-shared.js',
+    'extensions/expressions/library-copy-ui.js',
     'popup.js',
 ]);
 

@@ -14,7 +14,7 @@ import { getContext, extension_settings } from '../../extensions.js';
 import { characterMatchesName, getCharacterChatName } from '../../character-names.js';
 import { system_message_types } from '../../../script.js';
 import { normalizeAgentExpressionLabel, parseAgentExpressionAnswer, resolveExpressionsAgentProfile as resolveProfile } from './expressions-agent-utils.js';
-import { DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
+import { DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, getExpressionSpritePose, getStandardExpressionSpritePrompt, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
 
 const EXPRESSIONS_AGENT_TEMPLATE_ID = 'tpl-expressions-agent';
 const CHARACTER_CARD_PROMPT_LIMIT = 2400;
@@ -224,7 +224,7 @@ function getExpressionSpriteFraming() {
 
 function getExpressionSpritePromptTemplate() {
     const prompt = String(extension_settings?.expressions?.agentSpritePrompt || '').trim();
-    return prompt || DEFAULT_EXPRESSION_SPRITE_PROMPT;
+    return prompt || getStandardExpressionSpritePrompt(extension_settings?.expressions?.spritePoseVariety);
 }
 
 export function getExpressionSpritePromptContext(characterName, characterAvatar) {
@@ -239,6 +239,7 @@ export function getExpressionSpritePromptContext(characterName, characterAvatar)
         characterCard: buildCharacterCardPrompt(fields),
         framing: getExpressionSpriteFraming(),
         background: getExpressionSpriteBackground(extension_settings?.expressions?.agentSpriteBackground),
+        pose: getExpressionSpritePose(extension_settings?.expressions?.spritePoseVariety),
         promptTemplate: getExpressionSpritePromptTemplate(),
     };
 }
@@ -249,6 +250,7 @@ export function getPersonaExpressionSpritePromptContext(name, description) {
         characterCard: buildCharacterCardPrompt({ name, description }),
         framing: getExpressionSpriteFraming(),
         background: getExpressionSpriteBackground(extension_settings?.expressions?.agentSpriteBackground),
+        pose: getExpressionSpritePose(extension_settings?.expressions?.spritePoseVariety),
         promptTemplate: getExpressionSpritePromptTemplate(),
     };
 }
@@ -377,36 +379,6 @@ export async function classifyPersonaExpression(target, allowedExpressions, desc
         cancelRevision, isCurrent: canRun,
     });
     return canRun() ? normalizeAgentExpressionLabel(response?.output, allowedExpressions) : null;
-}
-
-/**
- * Trigger Quick Image Gen to create a sprite for the given expression. This is best-effort:
- * failures are logged but never block the expression update. The caller is responsible for
- * saving the returned URL into the character's sprite folder via the existing upload path.
- *
- * @param {string} expression - The expression label to generate a sprite for.
- * @param {string} [characterName] - Optional character name to include in the image prompt.
- * @param {string} [characterAvatar] - Optional avatar filename used to resolve the character card.
- * @returns {Promise<string|null>} A URL/data-URI for the generated image, or null on failure.
- */
-export async function maybeGenerateExpressionSprite(expression, characterName = null, characterAvatar = null, promptContext = getExpressionSpritePromptContext(characterName, characterAvatar)) {
-    if (!expression) return null;
-
-    const qigBridge = await getQigBridge();
-    if (!qigBridge?.generateExpressionSprite) {
-        console.debug('[Expressions Agent] Quick Image Gen sprite generator is not available');
-        return null;
-    }
-
-    try {
-        console.debug(`[Expressions Agent] Requesting sprite for ${expression} from QIG`);
-        const imageUrl = await qigBridge.generateExpressionSprite(expression, promptContext);
-        return imageUrl || null;
-    } catch (error) {
-        if (error?.name === 'AbortError') throw error;
-        console.error('[Expressions Agent] Failed to generate sprite:', error);
-        return null;
-    }
 }
 
 /**

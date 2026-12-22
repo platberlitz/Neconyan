@@ -21,6 +21,7 @@ import {
     titleCaseText,
     uniqueList,
 } from './logic-impl.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const CATEGORY_LOGIC = 'enhanced-logic';
 
@@ -60,7 +61,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
                 { name: 'b', description: 'The right value.' },
             ],
             description: `True when a ${symbol} b. Numbers compare numerically, anything else as text. Composes with {{if}}.`,
-            returns: 'true or false',
+            returns: uiText('true or false'),
             returnType: 'boolean',
             exampleUsage: [`{{${name}::{{getvar::hp}}::10}}`],
             handler: ({ unnamedArgs: [a, b] }) => boolString(test(compareValues(a, b))),
@@ -80,8 +81,8 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'second', description: 'The second value.' },
         ],
         list: true,
-        description: 'True when every value is truthy (same rules as {{if}}: empty, "false", "off" and "0" are false).',
-        returns: 'true or false',
+        description: uiText('True when every value is truthy (same rules as {{if}}: empty, "false", "off" and "0" are false).'),
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{and::{{gt::{{getvar::hp}}::0}}::{{getvar::awake}}}}'],
         handler: (ctx) => boolString(conditionArgs(ctx).every(arg => argIsTrue(arg, ctx))),
@@ -94,8 +95,8 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'second', description: 'The second value.' },
         ],
         list: true,
-        description: 'True when at least one value is truthy (same rules as {{if}}).',
-        returns: 'true or false',
+        description: uiText('True when at least one value is truthy (same rules as {{if}}).'),
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{or::{{getvar::injured}}::{{getvar::tired}}}}'],
         handler: (ctx) => boolString(conditionArgs(ctx).some(arg => argIsTrue(arg, ctx))),
@@ -104,8 +105,8 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
     safeRegister('not', {
         category: CATEGORY_LOGIC,
         unnamedArgs: [{ name: 'value', description: 'The value to invert.' }],
-        description: 'Inverts a truthy/falsy value (same rules as {{if}}).',
-        returns: 'true or false',
+        description: uiText('Inverts a truthy/falsy value (same rules as {{if}}).'),
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{not::{{getvar::visible}}}}'],
         handler: ({ unnamedArgs: [value] }) => boolString(isFalsyText(value)),
@@ -116,7 +117,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
         category: CATEGORY_LOGIC,
         unnamedArgs: [{ name: 'value', description: 'The value to check.' }],
         description: 'True when the value is empty or only whitespace.',
-        returns: 'true or false',
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{isempty::{{getvar::quest}}}}', '{{blank::{{getchatvar::target}}}}'],
         handler: ({ unnamedArgs: [value] }) => boolString(!String(value ?? '').trim()),
@@ -128,7 +129,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
         unnamedArgs: [{ name: 'value', description: 'The value to match.' }],
         list: { min: 1 },
         description: 'Matches a value against case=result branches and returns the matching result. Only the winning branch\'s macros run. "default=result" catches everything else.',
-        returns: 'the matching branch\'s result',
+        returns: uiText('the matching branch\'s result'),
         exampleUsage: ['{{switch::{{getvar::mood}}::happy=She beams.::sad=She sighs.::default=She waits.}}'],
         handler: (ctx) => {
             const value = String(ctx.resolve(ctx.unnamedArgs[0] ?? ''));
@@ -161,7 +162,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
         description: 'Adds up the numbers in a list. Non-numeric items are skipped with a warning.',
-        returns: 'the total',
+        returns: uiText('the total'),
         returnType: 'number',
         exampleUsage: ['{{sum::3, 4, 5}}'],
         handler: ({ unnamedArgs: [list, separator], warn }) => {
@@ -180,7 +181,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
         description: 'Averages the numbers in a list. Non-numeric items are skipped with a warning.',
-        returns: 'the average',
+        returns: uiText('the average'),
         returnType: 'number',
         exampleUsage: ['{{avg::3, 4, 5}}'],
         handler: ({ unnamedArgs: [list, separator], warn }) => {
@@ -196,15 +197,15 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
         },
     });
 
-    const listExtreme = (name, better, word) => {
+    const listExtreme = (name, better, { description, returns }) => {
         safeRegister(name, {
             category: CATEGORY_MATH,
             unnamedArgs: [
                 { name: 'list', description: 'The values to compare.' },
                 { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
             ],
-            description: `The ${word} value in a list (numeric when possible).`,
-            returns: `the ${word} value`,
+            description,
+            returns,
             exampleUsage: [`{{${name}::3, 11, 7}}`],
             handler: ({ unnamedArgs: [list, separator], warn }) => {
                 const items = splitList(list, listSeparator(separator));
@@ -216,8 +217,14 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             },
         });
     };
-    listExtreme('listmin', -1, 'smallest');
-    listExtreme('listmax', 1, 'largest');
+    listExtreme('listmin', -1, {
+        description: uiText('The smallest value in a list (numeric when possible).'),
+        returns: uiText('the smallest value'),
+    });
+    listExtreme('listmax', 1, {
+        description: uiText('The largest value in a list (numeric when possible).'),
+        returns: uiText('the largest value'),
+    });
 
     // ---- list ops ----
 
@@ -228,7 +235,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
         description: 'Removes duplicate items, keeping the first occurrence.',
-        returns: 'the deduplicated list',
+        returns: uiText('the deduplicated list'),
         exampleUsage: ['{{listunique::a, b, a, c}}'],
         handler: ({ unnamedArgs: [list, separator] }) => {
             const sep = listSeparator(separator);
@@ -243,7 +250,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
         description: 'Reverses the order of the items.',
-        returns: 'the reversed list',
+        returns: uiText('the reversed list'),
         exampleUsage: ['{{listreverse::a, b, c}}'],
         handler: ({ unnamedArgs: [list, separator] }) => {
             const sep = listSeparator(separator);
@@ -260,7 +267,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
         description: 'Extracts part of a list by item positions.',
-        returns: 'the sliced list',
+        returns: uiText('the sliced list'),
         exampleUsage: ['{{listslice::a, b, c, d::0::2}}', '{{listslice::a, b, c::-1}}'],
         handler: ({ unnamedArgs: [list, start, end, separator], warn }) => {
             const sep = listSeparator(separator);
@@ -277,8 +284,8 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'item', description: 'The item to look for.' },
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
-        description: 'True when the list contains the item (numbers match numerically). Composes with {{if}}.',
-        returns: 'true or false',
+        description: uiText('True when the list contains the item (numbers match numerically). Composes with {{if}}.'),
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{listcontains::sword, shield::shield}}'],
         handler: ({ unnamedArgs: [list, item, separator] }) =>
@@ -293,7 +300,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
         description: 'Shuffles the items. Give it a seed to make the order deterministic and prompt-cache-friendly.',
-        returns: 'the shuffled list',
+        returns: uiText('the shuffled list'),
         exampleUsage: ['{{listshuffle::a, b, c::myseed}}'],
         handler: ({ unnamedArgs: [list, seed, separator] }) => {
             const sep = listSeparator(separator);
@@ -303,7 +310,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
 
     // ---- text ----
 
-    const padMacro = (name, side) => {
+    const padMacro = (name, side, description) => {
         safeRegister(name, {
             category: CATEGORY_TEXT,
             unnamedArgs: [
@@ -311,8 +318,8 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
                 { name: 'length', type: 'integer', description: 'The target length (max 500).' },
                 { name: 'pad', optional: true, defaultValue: ' ', description: 'The padding characters.' },
             ],
-            description: `Pads the ${side} of the text to a target length.`,
-            returns: 'the padded text',
+            description,
+            returns: uiText('the padded text'),
             exampleUsage: [`{{${name}::7::4::0}}`],
             handler: ({ unnamedArgs: [text, length, pad], warn }) => {
                 const target = parseIntArg(length, { warn, name: 'length', fallback: null });
@@ -320,14 +327,14 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             },
         });
     };
-    padMacro('padstart', 'start');
-    padMacro('padend', 'end');
+    padMacro('padstart', 'start', uiText('Pads the start of the text to a target length.'));
+    padMacro('padend', 'end', uiText('Pads the end of the text to a target length.'));
 
     safeRegister('titlecase', {
         category: CATEGORY_TEXT,
         unnamedArgs: [{ name: 'text', description: 'The text to convert.' }],
         description: 'Uppercases the first letter of every word.',
-        returns: 'the converted text',
+        returns: uiText('the converted text'),
         exampleUsage: ['{{titlecase::the winter market}}'],
         handler: ({ unnamedArgs: [text] }) => titleCaseText(text),
     });
@@ -336,7 +343,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
         category: CATEGORY_TEXT,
         unnamedArgs: [{ name: 'text', description: 'The text to count.' }],
         description: 'Counts the words in the text.',
-        returns: 'the number of words',
+        returns: uiText('the number of words'),
         returnType: 'integer',
         exampleUsage: ['{{wordcount::how many words is this}}'],
         handler: ({ unnamedArgs: [text] }) => String(countWords(text)),
@@ -351,7 +358,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'flags', optional: true, defaultValue: 'g', description: 'Regex flags (g, i, m, s, u).' },
         ],
         description: 'Regular-expression replace with guardrails. On any problem the original text is returned with a warning. Note: a complex pattern on long text can be slow.',
-        returns: 'the replaced text',
+        returns: uiText('the replaced text'),
         exampleUsage: ['{{regexreplace::a1b2c3::[0-9]+::#}}'],
         handler: ({ unnamedArgs: [text, pattern, replacement, flags], warn }) => {
             try {
@@ -375,7 +382,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'path', optional: true, defaultValue: '', description: 'A path like a.b[0]. Omit for the top level.' },
         ],
         description: 'The keys of a JSON object, comma-separated.',
-        returns: 'the keys',
+        returns: uiText('the keys'),
         exampleUsage: ['{{jsonkeys::{{getvar::inventory}}}}'],
         handler: ({ unnamedArgs: [json, path], warn }) => {
             try {
@@ -402,7 +409,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'path', optional: true, defaultValue: '', description: 'A path like a.b[0]. Omit for the top level.' },
         ],
         description: 'The length of a JSON value: array items, object keys, or string characters.',
-        returns: 'the length',
+        returns: uiText('the length'),
         returnType: 'integer',
         exampleUsage: ['{{jsonlength::{{getvar::party}}::members}}'],
         handler: ({ unnamedArgs: [json, path], warn }) => {
@@ -437,7 +444,7 @@ export function registerLogicMacros(safeRegister = defaultRegister) {
             { name: 'value', description: 'The value to store (as text).' },
             { name: 'scope', optional: true, defaultValue: 'local', description: 'local (this chat, default) or global.' },
         ],
-        description: 'Sets a value inside a JSON variable, creating missing levels. Returns nothing, like {{setvar}}.',
+        description: uiText('Sets a value inside a JSON variable, creating missing levels. Returns nothing, like {{setvar}}.'),
         returns: 'an empty string',
         exampleUsage: ['{{jsonset::inventory::weapons[0]::sword}}'],
         handler: ({ unnamedArgs: [variable, path, value, scope], warn, env }) => {

@@ -168,7 +168,8 @@
 
 :root[data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) .neconyan-home-actions > .neconyan-home-primary,
 :root[data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) .neconyan-home-actions > .neconyan-home-primary:is(:hover, :focus-visible) {
-    background: var(--hypr-edge);
+    color: var(--neco-on-accent);
+    background: linear-gradient(var(--neco-ginger), var(--neco-ginger)) padding-box, var(--hypr-edge) border-box;
     box-shadow: 0 0 16px color-mix(in srgb, var(--hypr-a) 45%, transparent), 0 0 28px color-mix(in srgb, var(--hypr-b) 25%, transparent);
 }
 

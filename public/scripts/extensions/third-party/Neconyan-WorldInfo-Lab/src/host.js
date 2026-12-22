@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
+
 const WORLD_INFO_URL = '/scripts/world-info.js';
 const SCAN_CORE_URL = '/scripts/world-info-scan-core.js';
 const CHARACTER_BOOK_URL = '/scripts/world-info-character-book.js';
@@ -116,7 +119,7 @@ export async function loadHost() {
 export async function countTokens(text) {
     const context = getContext();
     if (typeof context?.getTokenCountAsync !== 'function') {
-        throw new Error('The scan could not count lorebook tokens because no tokenizer is available. Load or select a model tokenizer, then try again.');
+        throw new Error(uiText('The scan could not count lorebook tokens because no tokenizer is available. Load or select a model tokenizer, then try again.'));
     }
     return context.getTokenCountAsync(String(text ?? ''));
 }
@@ -136,7 +139,7 @@ export function substitute(text, postProcessFn) {
 export async function loadWorldInfoFresh(name, { signal } = {}) {
     const context = getContext();
     if (typeof context?.getRequestHeaders !== 'function' || typeof globalThis.fetch !== 'function') {
-        throw new Error('World Info Lab could not verify the latest saved lorebook, so nothing was saved. Reload Neconyan and try again.');
+        throw new Error(uiText('World Info Lab could not verify the latest saved lorebook, so nothing was saved. Reload Neconyan and try again.'));
     }
     const response = await globalThis.fetch('/api/worldinfo/get', {
         method: 'POST',
@@ -146,11 +149,11 @@ export async function loadWorldInfoFresh(name, { signal } = {}) {
         signal,
     });
     if (!response.ok) {
-        throw new Error(`"${name}" could not be reloaded from the server (HTTP ${response.status}). Nothing was saved; check the server and preview again.`);
+        throw new Error(formatLocaleSlots(uiText('"${0}" could not be reloaded from the server (HTTP ${1}). Nothing was saved; check the server and preview again.'), name, response.status));
     }
     const revision = response.headers?.get?.('X-World-Info-Revision');
     if (!revision) {
-        throw new Error('World Info Lab could not verify this lorebook revision. Nothing was saved; reload Neconyan and try again.');
+        throw new Error(uiText('World Info Lab could not verify this lorebook revision. Nothing was saved; reload Neconyan and try again.'));
     }
     const data = await response.json();
     freshWorldInfoRevisions.set(data, revision);
@@ -159,7 +162,7 @@ export async function loadWorldInfoFresh(name, { signal } = {}) {
 
 function checkAbort(signal) {
     if (signal?.aborted) {
-        throw new DOMException('Lorebook update canceled. Nothing was saved.', 'AbortError');
+        throw new DOMException(uiText('Lorebook update canceled. Nothing was saved.'), 'AbortError');
     }
 }
 
@@ -170,7 +173,7 @@ function sameBook(left, right) {
 async function mutateWorldInfoNow(name, mutation, signal) {
     const context = getContext();
     if (typeof context?.loadWorldInfo !== 'function' || typeof context?.saveWorldInfo !== 'function') {
-        throw new Error('Neconyan cannot save lorebooks in this session. Nothing was saved.');
+        throw new Error(uiText('Neconyan cannot save lorebooks in this session. Nothing was saved.'));
     }
     checkAbort(signal);
     const [cached, fresh] = await Promise.all([
@@ -179,7 +182,7 @@ async function mutateWorldInfoNow(name, mutation, signal) {
     ]);
     checkAbort(signal);
     if (!sameBook(cached, fresh)) {
-        throw new Error(`"${name}" has unsaved or newer changes. Nothing was saved; reload it and try again.`);
+        throw new Error(formatLocaleSlots(uiText('"${0}" has unsaved or newer changes. Nothing was saved; reload it and try again.'), name));
     }
 
     const baseline = JSON.stringify(fresh);
@@ -196,7 +199,7 @@ async function mutateWorldInfoNow(name, mutation, signal) {
     ]);
     checkAbort(signal);
     if (JSON.stringify(cachedAgain) !== baseline || JSON.stringify(freshAgain) !== baseline) {
-        throw new Error(`"${name}" changed while the update was being checked. Nothing was saved; reload it and try again.`);
+        throw new Error(formatLocaleSlots(uiText('"${0}" changed while the update was being checked. Nothing was saved; reload it and try again.'), name));
     }
     await context.saveWorldInfo(name, next, true, { revision: freshWorldInfoRevisions.get(fresh) });
     return result;

@@ -1,5 +1,5 @@
-import { CAVEAT_TEXT, STATUS, STATUS_LABEL } from '../constants.js';
-import { button, element, emptyState, errorMessage, formatTokens, replace, statusRegion } from '../dom.js';
+import { CAVEAT_TEXT, SECTION_LABEL, STATUS, STATUS_LABEL } from '../constants.js';
+import { button, checkMessage, element, emptyState, errorMessage, formatTokens, hostT, joined, replace, shownError, shownReason, statusRegion, translate, written } from '../dom.js';
 import { loadHost } from '../host.js';
 import * as lab from '../lab.js';
 import { willCreateChatFile } from '../apply-state.js';
@@ -8,8 +8,19 @@ import { dismissWarning, isWarningDismissed } from '../settings.js';
 import { registerActiveTask } from '../operations.js';
 import * as storage from '../storage.js';
 import { mountSavedPromptingResults } from '../native.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 
 const CHAT_FILE_WARNING = 'chat-file-creation';
+
+/** STATUS_LABEL in small letters, behind a number. */
+const STATUS_COUNT = {
+    [STATUS.PASS]: () => translate('${0} passed', 'scoped.prompting_lab.passed'),
+    [STATUS.CHANGED]: () => translate('${0} changed', 'scoped.prompting_lab.changed'),
+    [STATUS.UNCHECKED]: () => translate('${0} needs review', 'scoped.prompting_lab.needs_review'),
+    [STATUS.FAIL]: () => translate('${0} failed', 'scoped.prompting_lab.failed'),
+    [STATUS.ERROR]: () => translate('${0} could not run', 'scoped.prompting_lab.could_not_run'),
+    [STATUS.SKIPPED]: () => translate('${0} skipped'),
+};
 
 /** Status chips carry a word as well as a colour, never colour alone. */
 function statusChip(status) {
@@ -19,19 +30,63 @@ function statusChip(status) {
     });
 }
 
+/** What a saved comparison found, in the reader's language. Its stored summary is English. */
+function comparisonText(diff) {
+    const lists = [diff.changedSections, diff.addedSections, diff.removedSections];
+    if (!lists.every(Array.isArray) || !Number.isFinite(diff.totalDelta)) {
+        return diff.summary ? shownError(diff.summary) : 'This prompt differs from the baseline.';
+    }
+    const [changed, added, removed] = lists.map(list => list.length);
+    const parts = [];
+    if (changed) {
+        parts.push(changed === 1
+            ? translate('1 section changed', 'scoped.prompting_lab.sections_changed_one')
+            : formatLocaleSlots(translate('${0} sections changed', 'scoped.prompting_lab.sections_changed_many'), changed));
+    }
+    if (added) {
+        parts.push(added === 1
+            ? translate('1 section added', 'scoped.prompting_lab.sections_added_one')
+            : formatLocaleSlots(translate('${0} sections added', 'scoped.prompting_lab.sections_added_many'), added));
+    }
+    if (removed) {
+        parts.push(removed === 1
+            ? translate('1 section removed', 'scoped.prompting_lab.sections_removed_one')
+            : formatLocaleSlots(translate('${0} sections removed', 'scoped.prompting_lab.sections_removed_many'), removed));
+    }
+    if (diff.sectionOrderChanged) {
+        parts.push(translate('section order changed'));
+    }
+    if (diff.outboundChanged && !changed && !added && !removed) {
+        parts.push(translate('the final outbound prompt changed'));
+    }
+    if (!parts.length) {
+        return 'This prompt is the same as the baseline.';
+    }
+    const tokens = Math.abs(diff.totalDelta).toLocaleString();
+    if (diff.totalDelta === 0) {
+        parts.push(translate('using the same number of tokens'));
+    } else {
+        parts.push(formatLocaleSlots(diff.totalDelta > 0
+            ? translate('using ${0} more tokens')
+            : translate('using ${0} fewer tokens'), tokens));
+    }
+    return written(`${parts.join(', ')}.`);
+}
+
+/** @returns {(string|Node)[]} a node per sentence, with a space between */
 export function describeRun(run) {
     if (run.status === STATUS.ERROR) {
-        return run.error?.message ?? 'Something went wrong.';
+        return [run.error?.message ? shownReason(run.error) : 'Something went wrong.'];
     }
     if (run.status === STATUS.SKIPPED) {
-        return 'Skipped because the run was stopped.';
+        return ['Skipped because the run was stopped.'];
     }
+    const labels = Object.values(SECTION_LABEL);
+    const checks = results => results.filter(result => result.message).map(result => written(checkMessage(result, labels)));
     const failed = (run.assertionResults ?? []).filter(result => result.pass === false);
     const unchecked = (run.assertionResults ?? []).filter(result => result.pass === null);
     const details = [];
-    if (failed.length) {
-        details.push(failed.map(result => result.message).join(' '));
-    }
+    details.push(...checks(failed));
 
     const diff = run.diffVsBaseline;
     const changed = Boolean(diff && (
@@ -40,7 +95,7 @@ export function describeRun(run) {
         || diff.removedSections?.length
     ));
     if (diff && (changed || run.status === STATUS.CHANGED)) {
-        details.push(diff.summary ?? 'This prompt differs from the baseline.');
+        details.push(comparisonText(diff));
     } else if (diff) {
         details.push('Matches the baseline.');
     } else if (!diff) {
@@ -48,10 +103,11 @@ export function describeRun(run) {
     }
 
     if (unchecked.length) {
-        const label = `${unchecked.length} check${unchecked.length === 1 ? ' was' : 's were'} unchecked:`;
-        details.push(`${label} ${unchecked.map(result => result.message).join(' ')}`);
+        details.push(unchecked.length === 1
+            ? translate('1 check was unchecked:')
+            : formatLocaleSlots(translate('${0} checks were unchecked:'), unchecked.length), ...checks(unchecked));
     }
-    return details.filter(Boolean).join(' ') || 'Matches the baseline.';
+    return joined(details);
 }
 
 export function createRunTab({ onRunFinished = null } = {}) {
@@ -104,7 +160,7 @@ export function createRunTab({ onRunFinished = null } = {}) {
         lastResult = storedResult;
         replace(suiteSelect, ...nextSuites.map(suite => element('option', {
             text: `${suite.name} (${suite.caseIds.length})`,
-            attributes: { value: suite.id },
+            attributes: { value: suite.id, 'data-i18n-ignore': '' },
         })));
         if (nextSuite) {
             suiteSelect.value = nextSuite.id;
@@ -249,14 +305,16 @@ export function createRunTab({ onRunFinished = null } = {}) {
             if (avatar) {
                 characterCell.append(avatarThumbnail(avatar, characterName, 'sbpl-row-avatar'));
             }
-            characterCell.append(element('span', { text: characterName }));
+            characterCell.append(avatar ? written(characterName) : element('span', { text: characterName }));
             const row = element('tr');
             row.append(
-                element('td', { text: testCase.name || 'Untitled test case' }),
+                testCase.name
+                    ? element('td', { text: testCase.name, attributes: { 'data-i18n-ignore': '' } })
+                    : element('td', { text: 'Untitled test case' }),
                 characterCell,
                 element('td', { className: 'sbpl-number', text: String(testCase.assertions?.length ?? 0) }),
                 element('td', { text: suite.baselines?.[testCase.id] ? 'Set' : 'None yet' }),
-                element('td', { text: blockedReason ?? 'Ready' }),
+                element('td', { text: blockedReason ? shownReason(blockedReason) : 'Ready' }),
             );
             body.append(row);
         }
@@ -292,12 +350,13 @@ export function createRunTab({ onRunFinished = null } = {}) {
         renderQueue(report, suite);
 
         for (const blocked of report.blocked) {
-            warningsHost.append(warning(`One test case cannot run: ${blocked.reason}`));
+            warningsHost.append(warning(hostT`One test case cannot run: ${shownError(blocked.reason)}`));
         }
         if (report.charactersWithoutChats.length && !isWarningDismissed(CHAT_FILE_WARNING)) {
-            const note = warning(
-                `${report.charactersWithoutChats.length === 1 ? 'One character has' : `${report.charactersWithoutChats.length} characters have`} no chat yet. Running these tests will open them, which creates a chat for each.`,
-            );
+            const note = warning(report.charactersWithoutChats.length === 1
+                ? 'One character has no chat yet. Running these tests will open this character and create a chat.'
+                : formatLocaleSlots(translate('${0} characters have no chat yet. Running these tests will open them, which creates a chat for each.'),
+                    report.charactersWithoutChats.length));
             note.append(button('Do not show this again', async () => {
                 const task = registerActiveTask('warning dismissal');
                 try {
@@ -354,15 +413,15 @@ export function createRunTab({ onRunFinished = null } = {}) {
         const parts = [];
         for (const status of [STATUS.PASS, STATUS.CHANGED, STATUS.UNCHECKED, STATUS.FAIL, STATUS.ERROR, STATUS.SKIPPED]) {
             if (summary[status]) {
-                parts.push(`${summary[status]} ${STATUS_LABEL[status].toLowerCase()}`);
+                parts.push(formatLocaleSlots(STATUS_COUNT[status](), summary[status]));
             }
         }
-        counts.textContent = parts.length ? parts.join(', ') : 'Nothing ran.';
+        counts.append(parts.length ? written(parts.join(', ')) : 'Nothing ran.');
         resultsHost.append(counts);
 
         if (restoreProblems?.length) {
             resultsHost.append(warning(
-                `Your settings and original character/group chat could not be fully put back: ${restoreProblems.join('; ')}. Check your character, group chat, persona, preset and connection profile.`,
+                hostT`Your settings and original character/group chat could not be fully put back: ${restoreProblems.join('; ')}. Check your character, group chat, persona, preset and connection profile.`,
             ));
         }
 
@@ -386,7 +445,7 @@ export function createRunTab({ onRunFinished = null } = {}) {
                     'sbpl-row-avatar',
                 ));
             }
-            nameCell.append(element('span', { text: run.caseName || 'Untitled test case' }));
+            nameCell.append(run.caseName ? written(run.caseName) : element('span', { text: 'Untitled test case' }));
             row.append(nameCell);
             const statusCell = element('td');
             statusCell.append(statusChip(run.status));
@@ -395,7 +454,9 @@ export function createRunTab({ onRunFinished = null } = {}) {
                 className: 'sbpl-number',
                 text: run.capture?.tokenTable?.total ? formatTokens(run.capture.tokenTable.total) : '—',
             }));
-            row.append(element('td', { text: describeRun(run) }));
+            const what = element('td');
+            what.append(...describeRun(run));
+            row.append(what);
             body.append(row);
         }
         table.append(head, body);
@@ -452,7 +513,7 @@ export function createRunTab({ onRunFinished = null } = {}) {
                     }
                     progressBar.max = event.total;
                     if (event.status === 'running') {
-                        progressLabel.textContent = `Testing ${event.caseName} (${event.index + 1} of ${event.total})`;
+                        progressLabel.textContent = hostT`Testing ${event.caseName} (${event.index + 1} of ${event.total})`;
                         statusLine.textContent = progressLabel.textContent;
                     } else {
                         progressBar.value = event.index + 1;

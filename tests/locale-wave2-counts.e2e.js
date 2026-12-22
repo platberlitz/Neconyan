@@ -120,7 +120,7 @@ test('MacroEnhanced preserves the slash pipe and forgets only saved results afte
     expect(metadata.variables).toEqual({ ordinary: 'keep' });
 });
 
-test('MacroEnhanced uses readable English for a single missing book in the shipped German locale', async ({ page }) => {
+test('MacroEnhanced names a single missing book literally in the shipped German locale', async ({ page }) => {
     await preview(page, {}, 'de-de');
     const diagnostic = await page.evaluate(async () => {
         const ctx = window.SillyTavern.getContext();
@@ -138,8 +138,10 @@ test('MacroEnhanced uses readable English for a single missing book in the shipp
         };
     });
     expect(diagnostic).toEqual({
-        language: 'de-de', scoped: '', ordinary: 'Lorebook(s) laden noch: ${0}. Versuche es erneut.',
-        pipe: 'Still loading: Buch $&. Try again when the lorebooks have loaded.',
+        language: 'de-de',
+        scoped: 'Wird noch geladen: ${0}. Versuche es erneut, sobald die Lorebooks geladen sind.',
+        ordinary: 'Lorebook(s) laden noch: ${0}. Versuche es erneut.',
+        pipe: 'Wird noch geladen: Buch $&. Versuche es erneut, sobald die Lorebooks geladen sind.',
     });
 });
 

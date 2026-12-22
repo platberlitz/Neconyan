@@ -5,6 +5,7 @@ import { read as readCard } from './character-card-parser.js';
 import { getCharacterNickname } from './character-names.js';
 import { readRoleplayFile, roleplayAccountStamp, roleplayHash, roleplayLease, roleplayPathKey, withRoleplayAccount } from './roleplay-store.js';
 import { listNotebookIdsLocked, prepareNotebook, loadNotebookLocked } from './notebooks/store.js';
+import { isManuscriptId, manuscriptSearchText } from './story-studio/manuscripts.js';
 import { createSearchMatcher, searchSnippet } from '../public/scripts/util/fuzzy-search.js';
 
 const FILE_LIMIT = 64 * 1024 * 1024;
@@ -155,6 +156,17 @@ export async function searchAccount(base, query, { offset = 0, signal } = {}) {
         if (directory.isDirectory()) await scanChats(path.join(dirs.chats, directory.name), `${directory.name}.png`);
     }
     await scanChats(dirs.groupChats, null, true);
+    const manuscripts = path.join(dirs.root, 'story-studio', 'manuscripts');
+    for (const folder of list(manuscripts, 'Meownuscript stories')) {
+        if (!folder.isDirectory() || !isManuscriptId(folder.name)) continue;
+        await step('Meownuscript stories', () => {
+            const directory = path.join(manuscripts, folder.name);
+            const text = manuscriptSearchText(read(path.join(directory, 'manuscript.jsonl'))?.toString('utf8'), folder.name);
+            if (text === null) unavailable.add('Some Meownuscript stories');
+            const title = json(path.join(directory, 'meta.json')).title || 'Untitled story';
+            add('manuscript', `manuscript:${folder.name}`, title, text ?? '', { id: folder.name }, 'Meownuscript');
+        });
+    }
     for (const file of list(dirs.worlds, 'Lorebooks')) {
         if (!file.isFile() || !file.name.endsWith('.json')) continue;
         await step('Lorebooks', () => {

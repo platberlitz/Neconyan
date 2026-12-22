@@ -300,7 +300,7 @@ function getResultSortValue(result = {}) {
     return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-const OFF_LEDGER_DISPLAY_MODES = new Set(['hidden', 'panel']);
+const OFF_NOTES_DISPLAY_MODES = new Set(['hidden', 'panel']);
 
 export function isHiddenCompanionResult(agentId, result = {}) {
     if (isSuppressedCompanionResult(agentId, result)) {
@@ -308,7 +308,7 @@ export function isHiddenCompanionResult(agentId, result = {}) {
     }
 
     const agent = getAgentById(agentId);
-    return OFF_LEDGER_DISPLAY_MODES.has(agent ? getCompanionConfig(agent).displayMode : result.displayMode);
+    return OFF_NOTES_DISPLAY_MODES.has(agent ? getCompanionConfig(agent).displayMode : result.displayMode);
 }
 
 export function isSilentCompanionAgent(agent = {}) {
@@ -857,9 +857,9 @@ export function pruneDiceCardsExcept(keepMessageIndex) {
         for (const card of row.querySelectorAll?.('.ica--companion-card--dice') ?? []) {
             card.remove();
         }
-        const ledger = row.querySelector?.('.ica--companion-ledger');
-        if (ledger && !ledger.querySelector('.ica--companion-card')) {
-            ledger.remove();
+        const notes = row.querySelector?.('.ica--companion-notes');
+        if (notes && !notes.querySelector('.ica--companion-card')) {
+            notes.remove();
         }
     }
 }
@@ -883,20 +883,20 @@ function renderCompanionResultsForRow(message, messageElement, messageIndex, pre
         // With no card-mode Dice Roller, remove every stale host.
         pruneDiceCardsForReader(diceState.keepMessageIndex);
     }
-    let ledger = messageElement.find('.ica--companion-ledger');
+    let notes = messageElement.find('.ica--companion-notes');
 
     if (entries.length === 0 && diceAgents.length === 0) {
-        ledger.remove();
+        notes.remove();
         notifyDiceCompanionHostsChanged();
         return;
     }
 
-    if (!ledger.length) {
-        ledger = $('<div class="ica--companion-ledger" aria-label="Companion notes"></div>');
+    if (!notes.length) {
+        notes = $('<div class="ica--companion-notes" aria-label="Companion notes"></div>');
         if (textElement.length) {
-            textElement.after(ledger);
+            textElement.after(notes);
         } else {
-            messageElement.find('.mes_block').first().append(ledger);
+            messageElement.find('.mes_block').first().append(notes);
         }
     }
 
@@ -908,11 +908,11 @@ function renderCompanionResultsForRow(message, messageElement, messageIndex, pre
     }));
     cards.push(...diceAgents.map(agent => buildDiceCompanionCardHtml(agent, { messageIndex })));
     const target = captureMessageTargetState(message);
-    const liveDice = preview ? null : captureDiceCompanionWidget(ledger[0]);
-    patchCompanionView(ledger, cards.join(''),
+    const liveDice = preview ? null : captureDiceCompanionWidget(notes[0]);
+    patchCompanionView(notes, cards.join(''),
         () => preview ? preview.element.isConnected : isMessageTargetCurrent(message, target, messageIndex, { text: false, revision: false }));
     if (liveDice) {
-        restoreDiceCompanionWidget(ledger[0], liveDice);
+        restoreDiceCompanionWidget(notes[0], liveDice);
     }
     notifyDiceCompanionHostsChanged();
 }

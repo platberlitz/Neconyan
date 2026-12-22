@@ -1,5 +1,6 @@
 import { escapeRegex } from '../../util/escape-regex.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList, normalizeRegexScript } from './regex-scripts.js';
+import { formerTrackerKey, trackerTagSpellings } from './template-renames.js';
 
 function normalizeText(value = '') {
     return String(value ?? '').replaceAll(/\r\n?/g, '\n');
@@ -23,7 +24,8 @@ function getTrackerTag(agent = {}, text = '') {
 
 /**
  * Finds complete and malformed blocks for one tracker tag. Variant openers such
- * as [NPC:MAJOR|...] share the base tag's [/NPC] closer.
+ * as [NPC:MAJOR|...] share the base tag's [/NPC] closer. Blocks written before a
+ * bundled tag was renamed count as the current tag.
  * @param {string} text
  * @param {string} tag
  * @param {{ isInlineBlock?: (header: string) => boolean }} options
@@ -33,7 +35,7 @@ export function findTrackerBlocks(text, tag, { isInlineBlock = () => false } = {
     const source = normalizeText(text);
     if (!tag) return [];
 
-    const escapedTag = escapeRegex(String(tag));
+    const escapedTag = `(?:${trackerTagSpellings(tag).map(escapeRegex).join('|')})`;
     const opener = new RegExp(`\\[${escapedTag}(?=[:|\\]])`, 'ig');
     const closer = new RegExp(`\\[\\/${escapedTag}\\]`, 'ig');
     const openers = [...source.matchAll(opener)];
@@ -187,10 +189,17 @@ export function getTrackerMetadataKey(agent = {}) {
  * @param {object} metadata chat metadata object
  * @param {string} key metadata key from getTrackerMetadataKey
  * @param {string} value extracted text, or '' to clear
+ * @param {object} [existing] saved metadata, when `metadata` only collects changes. A chat that already has the
+ *   value under a tracker's former name keeps both copies current, so prompts that read the old name still work.
  * @returns {boolean} true when anything changed
  */
-export function writeTrackerMetadataValue(metadata, key, value = '') {
+export function writeTrackerMetadataValue(metadata, key, value = '', existing = metadata) {
     if (!metadata || typeof metadata !== 'object' || !key) return false;
+    const former = formerTrackerKey(key);
+    if (former && (Object.hasOwn(existing ?? {}, former) || Object.hasOwn(existing?.variables ?? {}, former))) {
+        const changed = writeTrackerMetadataValue(metadata, former, value);
+        return writeTrackerMetadataValue(metadata, key, value, {}) || changed;
+    }
     if (!metadata.variables || typeof metadata.variables !== 'object') {
         metadata.variables = {};
     }
@@ -204,6 +213,15 @@ export function writeTrackerMetadataValue(metadata, key, value = '') {
     delete metadata[key];
     delete metadata.variables[key];
     return existed;
+}
+
+/** Reads the saved value, falling back to the name it was saved under before a rename. */
+export function readTrackerMetadataValue(metadata, key) {
+    for (const name of [key, formerTrackerKey(key)].filter(Boolean)) {
+        const value = metadata?.variables?.[name] ?? metadata?.[name];
+        if (value !== undefined && value !== null) return value;
+    }
+    return undefined;
 }
 
 /**

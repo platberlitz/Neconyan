@@ -13,6 +13,12 @@ Every screen is built around the thing the user came to work with, and everythin
 - Cut what nobody works with. A control that is rarely used and duplicated elsewhere goes; an empty state that only says 'nothing here' gains the one action that fills it.
 - Phones first. The owner and most users are on a phone, so check the phone layout before calling a change done, and never ship a phone layout that is a squeezed desktop one.
 
+## Drawers and buttons
+
+- **All drawers MUST have a visible arrow** on the control you use to open and close them. The arrow MUST change direction when the drawer opens and change back when it closes. For a section that opens downwards, point down when closed and up when open. Keep the arrow visible in both states, even when the heading wraps.
+- **All buttons MUST look like buttons** before you tap or hover over them. Give the whole tap target a visible fill or border and padding around the label or icon. This includes icon-only buttons. A pointer cursor or a colour change on hover won't help anyone on a phone.
+- Check both rules on phones and desktop in every Shell Style. Open and close each drawer and check that you can see the arrow both ways.
+
 ## Colour tokens (`--neco-*`)
 
 All colours flow from a small token set on `body.neconyan`. Themes only change SmartTheme colours; the tokens follow.
@@ -59,6 +65,7 @@ The accent is the user's choice, not ginger. `--neco-ginger` reads the theme's q
 - Display: `--sb-font-display: 'Fredoka One', var(--mainFontFamily)`. Headings h1 to h6, the top bar title, the rail brand, settings tab labels.
 - Fredoka One lacks ğ Ğ ş Ş İ, so a small second face ('Neconyan Heading Letters', in `public/webfonts/FredokaOne/heading-letters`) supplies them. Fredoka One has no Vietnamese letters beyond Latin-1 either, so Vietnamese headings and other display text (brand, rail, settings tabs) use the bundled Nunito at weight 900 as 'Nunito Heading'. A font picked in the drawer still wins.
 - A font picked in the Google Font drawer lands inline on `:root` and then applies everywhere, headings included. 'Default (Nunito + Fredoka One)' restores the pairing.
+- The Meownuscript page is the one exception: its text starts on Nunito and follows the font picked under **Paper & Type**, which can be a book serif. The start page keeps Nunito and Fredoka One.
 - Sizes: 15px body, 13px controls, 12px labels and pills, 11px metadata. Weights: 500 controls, 600 titles, 700 toast titles.
 
 ## Shape and spacing

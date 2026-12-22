@@ -5,6 +5,7 @@
  * account storage or message extras; when the sidecar cannot save, nothing is removed.
  */
 
+import { escapeHtml } from '../../../../scratchpad/escape-html.js';
 import * as api from './api.js';
 import { CHAT_KEY, countWords, isManuscriptBlock, textRevision } from './core.js';
 import { h } from './dom.js';
@@ -369,10 +370,11 @@ function entryNode(entry, { onChange, source }) {
     ]);
 }
 
+/** Asks with plain text: names in the text show as written. */
 export async function confirmPopup(text) {
     const context = api.ctx();
     if (typeof context?.callGenericPopup !== 'function') return globalThis.confirm?.(text) ?? false;
-    const result = await context.callGenericPopup(text, context.POPUP_TYPE?.CONFIRM ?? 2);
+    const result = await context.callGenericPopup(escapeHtml(text), context.POPUP_TYPE?.CONFIRM ?? 2);
     return Boolean(result) && result !== (context.POPUP_RESULT?.NEGATIVE ?? 0);
 }
 
@@ -401,7 +403,7 @@ export async function renderArchive(panel, { onChange } = {}) {
     if (!state) {
         const retry = h('button', 'menu_button sbstory-archive-action', 'Refresh', { type: 'button',
             onclick: () => { if (current(source)) void renderArchive(panel, { onChange }); } });
-        panel.append(h('p', 'sbstory-empty', failure?.message || 'The archive needs the Story Studio server. Passages stay in the story until it is available.'), retry);
+        panel.append(h('p', 'sbstory-empty', failure?.message || 'The archive needs the Meownuscript server. Passages stay in the story until it is available.'), retry);
         return;
     }
     if (!list.length) {

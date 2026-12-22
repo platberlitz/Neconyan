@@ -118,6 +118,29 @@ describe('Chat Completion sampler capabilities', () => {
         expect(supported('custom', 'local-model', { source: 'custom', model: 'local-model', supported_parameters: [] })).toEqual([]);
     });
 
+    test('a Custom model list with an empty sampler list keeps the standard samplers', () => {
+        const metadata = buildChatCompletionSamplerMetadata('custom', 'local-model', { id: 'local-model', supported_parameters: [] });
+        expect(metadata).toEqual({ source: 'custom', model: 'local-model' });
+        expect(supported('custom', 'local-model', metadata)).toEqual(['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'seed']);
+    });
+
+    test('a Custom capability record supplies samplers and reported reasoning levels', () => {
+        const metadata = buildChatCompletionSamplerMetadata('custom', 'served-model', {
+            id: 'served-model',
+            neconyan_capabilities: {
+                version: 1,
+                id: 'served-model',
+                reasoning: { efforts: ['low', 'high'], mandatory: false, defaultEffort: null, unrecognised: [], source: 'litellm-model-info' },
+                samplers: { parameters: ['temperature', 'min_p', 'seed'], source: 'litellm-model-info' },
+                fetchedAt: 1,
+            },
+        });
+        expect(metadata.supported_parameters).toEqual(['temperature', 'min_p', 'seed']);
+        expect(metadata.reported_reasoning).toEqual({ efforts: ['low', 'high'], mandatory: false, source: 'litellm-model-info' });
+        expect(metadata.capability_sources).toEqual({ reasoning: 'reported', samplers: 'reported' });
+        expect(supported('custom', 'served-model', metadata)).toEqual(['temperature', 'seed', 'min_p']);
+    });
+
     test('never enables OpenRouter Typical P through model metadata', () => {
         const metadata = { source: 'openrouter', model: 'vendor/model', supported_parameters: ['temperature', 'top_p', 'typical_p', 'top_k'] };
         expect(supported('openrouter', 'vendor/model', metadata)).toEqual(['temperature', 'top_p', 'top_k']);

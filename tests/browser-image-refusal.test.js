@@ -141,7 +141,7 @@ describe('browser image refusal notice', () => {
         hideSwipeButtons: jest.fn(),
         power_user: { continue_on_send: false },
         hasPendingFileAttachment: () => false,
-        selected_group: null,
+        getStandaloneChat: () => null, selected_group: null,
         chat: [],
         this_chid: 0,
         name2: 'User',

@@ -174,6 +174,7 @@ export function createStoryPages({
         const pages = [];
         const allBeats = [];
         const wasOnChoices = isOnChoicesPage();
+        const place = pager.track.children[pager.index()]?.scrollTop;
         const pageLimit = currentPaginationLimit();
         let contentKey = '';
         let baseKey = '';
@@ -277,9 +278,7 @@ export function createStoryPages({
         warmPortraitUrls(urls);
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
-        // A late piece of the table draws the same story again: a page that comes out alike stays as it is, and one that
-        // does not keeps the reader's place.
-        const place = sameContent ? pager.track.childNodes[prevIndex]?.scrollTop : 0;
+        // A late piece of the table draws the same story again: a page that comes out alike stays as it is.
         const next = pages.map(({ kind, node }) => ({ node, html: kind === 'beat' && !liveBuilt && node.outerHTML }));
         const kept = [choicesPage];
         if (sameContent) {
@@ -302,21 +301,18 @@ export function createStoryPages({
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
         }
-        let jumpTo = 0;
-        if (sameContent) {
-            jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
-        } else if (sameTurn && hasChoices && (returnToChoices || wasOnChoices)) {
+        let jumpTo = sameContent || sameBase ? prevIndex : 0;
+        if (!sameContent && sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
             jumpTo = choicesPageIndex;
             returnToChoices = false;
-        } else if (sameBase) {
-            jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
         }
         lastContentKey = contentKey;
         lastBaseKey = baseKey;
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
-        if (place) pager.track.childNodes[jumpTo].scrollTop = place;
+        // Redraws keep the scroll place.
+        if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton(pager.index());
         const current = pager.current();
         if (!sameContent && current?.kind === 'choices') {

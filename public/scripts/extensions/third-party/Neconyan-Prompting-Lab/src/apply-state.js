@@ -1,6 +1,8 @@
 import { ctxOf, getContext } from './host.js';
 import { isPromptTagsAvailable, readPromptTags, readPromptTagsGlobalState } from './integrations/prompttags.js';
 import { PRESET_API_IDS as WORKSHOP_API_IDS, describePresetRef, modeOf } from './presets.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 /**
  * Applies a test case's pinned configuration, and puts the user's own
@@ -430,7 +432,7 @@ async function applyCharacter(hostRef, avatar, { signal } = {}) {
     }
     const index = findCharacterIndex(hostRef, avatar);
     if (index < 0) {
-        throw new Error(`This test case uses a character that is not installed any more (${avatar}). Choose a different character or reinstall that card.`);
+        throw new Error(formatLocaleSlots(uiText('This test case uses a character that is not installed any more (${0}). Choose a different character or reinstall that card.'), avatar));
     }
     if (getCharacterAvatar(hostRef) === avatar) {
         return;
@@ -438,11 +440,11 @@ async function applyCharacter(hostRef, avatar, { signal } = {}) {
     const settled = waitForEvent(hostRef, ctxOf(hostRef)?.eventTypes?.CHAT_CHANGED);
     const ok = await ctxOf(hostRef).selectCharacterById(index, { switchMenu: false });
     if (ok === false) {
-        throw new Error('Neconyan would not switch character, usually because a reply is still being generated. Wait for it to finish and run the tests again.');
+        throw new Error(uiText('Neconyan would not switch character, usually because a reply is still being generated. Wait for it to finish and run the tests again.'));
     }
     // null: a chat opened after this switch started took over, so the character is not on screen.
     if (ok === null) {
-        throw new Error('Another chat was opened while Neconyan was switching to this test case\'s character. Run the tests again.');
+        throw new Error(uiText('Another chat was opened while Neconyan was switching to this test case\'s character. Run the tests again.'));
     }
     await settled;
     // Let Neconyan's own reactions to the chat change finish before the
@@ -458,7 +460,7 @@ async function applyPersona(hostRef, personaKey) {
         await runSlash(hostRef, `/persona-set mode=lookup ${quoteSlashArg(personaKey)}`);
     }
     if (ctxOf(hostRef)?.userAvatar !== personaKey) {
-        throw new Error(`Neconyan did not apply the pinned persona (${personaKey}).`);
+        throw new Error(formatLocaleSlots(uiText('Neconyan did not apply the pinned persona (${0}).'), personaKey));
     }
 }
 
@@ -468,7 +470,7 @@ async function applyProfile(hostRef, profileId) {
     }
     const profile = resolveProfile(hostRef, profileId);
     if (!profile) {
-        throw new Error('This test case uses a connection profile that no longer exists. Choose a different profile for the test case.');
+        throw new Error(uiText('This test case uses a connection profile that no longer exists. Choose a different profile for the test case.'));
     }
     if (getSelectedProfileId(hostRef) !== profile.id) {
         const loaded = waitForEvent(hostRef, ctxOf(hostRef)?.eventTypes?.CONNECTION_PROFILE_LOADED);
@@ -476,12 +478,12 @@ async function applyProfile(hostRef, profileId) {
         await loaded;
     }
     if (getSelectedProfileId(hostRef) !== profile.id) {
-        throw new Error(`Neconyan did not apply the pinned connection profile (${profile.name}).`);
+        throw new Error(formatLocaleSlots(uiText('Neconyan did not apply the pinned connection profile (${0}).'), String(profile.name)));
     }
     const mainApi = String(ctxOf(hostRef)?.mainApi ?? '');
     if ((profile.mode === 'cc' && mainApi !== 'openai')
         || (profile.mode === 'tc' && mainApi === 'openai')) {
-        throw new Error(`Neconyan selected connection profile "${profile.name}" but did not apply its ${profile.mode === 'cc' ? 'Chat' : 'Text'} Completion mode.`);
+        throw new Error(formatLocaleSlots(uiText('Neconyan selected connection profile "${0}" but did not apply its ${1} Completion mode.'), String(profile.name), profile.mode === 'cc' ? 'Chat' : 'Text'));
     }
 }
 
@@ -491,16 +493,16 @@ async function applyPromptTagsProfile(hostRef, promptTags) {
     }
     const available = ctxOf(hostRef)?.extensionSettings?.promptTags?.profiles;
     if (!available || !isPromptTagsAvailable(hostRef)) {
-        throw new Error('This test case pins a Prompt Tags profile, but Prompt Tags is not installed or enabled.');
+        throw new Error(uiText('This test case pins a Prompt Tags profile, but Prompt Tags is not installed or enabled.'));
     }
     if (ctxOf(hostRef)?.extensionSettings?.promptTags?.enabled === false) {
-        throw new Error('This test case pins a Prompt Tags profile, but Prompt Tags is disabled. Enable it before running this test.');
+        throw new Error(uiText('This test case pins a Prompt Tags profile, but Prompt Tags is disabled. Enable it before running this test.'));
     }
     const name = promptTags.profileName && available[promptTags.profileName]
         ? promptTags.profileName
         : Object.keys(available).find(key => available[key]?.id === promptTags.profileId);
     if (!name) {
-        throw new Error('This test case uses a Prompt Tags profile that no longer exists. Choose a different profile for the test case.');
+        throw new Error(uiText('This test case uses a Prompt Tags profile that no longer exists. Choose a different profile for the test case.'));
     }
     const expectedId = String(available[name]?.id ?? promptTags.profileId ?? '');
     const current = readPromptTags(hostRef);
@@ -510,7 +512,7 @@ async function applyPromptTagsProfile(hostRef, promptTags) {
     const effective = readPromptTags(hostRef);
     if (!effective?.enabled
         || (expectedId ? effective.profileId !== expectedId : effective.profileName !== name)) {
-        throw new Error(`Prompt Tags profile "${name}" is not effective for this chat. A chat, character, or preset profile assignment may be overriding the global profile.`);
+        throw new Error(formatLocaleSlots(uiText('Prompt Tags profile "${0}" is not effective for this chat. A chat, character, or preset profile assignment may be overriding the global profile.'), name));
     }
 }
 
@@ -531,13 +533,13 @@ async function applyPresets(hostRef, refs) {
     for (const ref of refs) {
         const applied = await selectPreset(hostRef, ref.apiId, ref.name);
         if (!applied) {
-            throw new Error(`This test case uses a preset that is not available any more (${describePresetRef(ref)}). Choose a different preset for the test case.`);
+            throw new Error(formatLocaleSlots(uiText('This test case uses a preset that is not available any more (${0}). Choose a different preset for the test case.'), describePresetRef(ref)));
         }
     }
     for (const ref of refs) {
         const selected = getPresetName(hostRef, ref.apiId);
         if (selected !== ref.name) {
-            throw new Error(`Neconyan replaced the pinned preset ${describePresetRef(ref)} with "${selected}" while applying the other presets in this test case. Templates that are linked to each other cannot be pinned separately.`);
+            throw new Error(formatLocaleSlots(uiText('Neconyan replaced the pinned preset ${0} with "${1}" while applying the other presets in this test case. Templates that are linked to each other cannot be pinned separately.'), describePresetRef(ref), String(selected)));
         }
     }
 }
@@ -545,10 +547,10 @@ async function applyPresets(hostRef, refs) {
 async function verifyProfileFields(hostRef, profileId, refs = []) {
     const profile = resolveProfile(hostRef, profileId);
     if (!profile || getSelectedProfileId(hostRef) !== profile.id) {
-        throw new Error('The pinned connection profile is no longer selected.');
+        throw new Error(uiText('The pinned connection profile is no longer selected.'));
     }
     if (generationMode(hostRef) !== profile.mode) {
-        throw new Error(`The pinned connection profile requires ${modeLabel(profile.mode)}, but Neconyan is using ${modeLabel(generationMode(hostRef))}.`);
+        throw new Error(formatLocaleSlots(uiText('The pinned connection profile requires ${0}, but Neconyan is using ${1}.'), modeLabel(profile.mode), modeLabel(generationMode(hostRef))));
     }
     const pinnedPresetApiIds = new Set(refs.map(ref => normalizeApiId(hostRef, ref.apiId)));
     for (const [field, expected] of Object.entries(profileFieldValues(profile))) {
@@ -559,10 +561,10 @@ async function verifyProfileFields(hostRef, profileId, refs = []) {
         try {
             actual = await connectionField(hostRef, field);
         } catch {
-            throw new Error(`Neconyan cannot verify the pinned connection profile field /${field}.`);
+            throw new Error(formatLocaleSlots(uiText('Neconyan cannot verify the pinned connection profile field /${0}.'), field));
         }
         if (actual !== expected) {
-            throw new Error(`The pinned presets conflict with connection profile "${profile.name}": /${field} is "${actual}", not "${expected}".`);
+            throw new Error(formatLocaleSlots(uiText('The pinned presets conflict with connection profile "${0}": /${1} is "${2}", not "${3}".'), String(profile.name), field, String(actual), String(expected)));
         }
     }
 }
@@ -577,7 +579,7 @@ export async function applyCase(hostRef = getContext, pins = null, { signal = nu
         && getCharacterAvatar(hostRef) !== pins.characterAvatar;
     const originalPersona = originalState?.personaKey ?? String(ctxOf(hostRef)?.userAvatar ?? '');
     if (originalPersona === '' && (pins?.personaKey || switchesConversation)) {
-        throw new Error('This test case may change the empty persona while switching conversations, but Neconyan cannot restore an exact empty persona through its supported APIs. Select a persona before running it.');
+        throw new Error(uiText('This test case may change the empty persona while switching conversations, but Neconyan cannot restore an exact empty persona through its supported APIs. Select a persona before running it.'));
     }
     const modeProblem = presetModeProblem(hostRef, pins);
     if (modeProblem) {
@@ -587,21 +589,21 @@ export async function applyCase(hostRef = getContext, pins = null, { signal = nu
         ? resolveProfile(hostRef, pins.connectionProfileId)
         : null;
     if (pins?.connectionProfileId && !pinnedProfile) {
-        throw new Error('This test case uses a connection profile that no longer exists. Choose a different profile for the test case.');
+        throw new Error(uiText('This test case uses a connection profile that no longer exists. Choose a different profile for the test case.'));
     }
     if (pinnedProfile) {
         originalState ??= await snapshotState(hostRef);
         const profileIsSelected = getSelectedProfileId(hostRef) === pinnedProfile.id;
         if ((profileIsSelected && !profileMatchesConnectionState(hostRef, pinnedProfile.id, originalState))
             || (!profileIsSelected && !canRestoreProfileOverride(hostRef, pinnedProfile.id, originalState))) {
-            throw new Error('This test case changes connection settings that cannot be restored exactly from the live host state. Select a complete profile of the same completion mode first.');
+            throw new Error(uiText('This test case changes connection settings that cannot be restored exactly from the live host state. Select a complete profile of the same completion mode first.'));
         }
     }
     if (pins?.promptTags && originalState
         && (!originalState.promptTags
             || originalState.promptTags.valid === false
             || (!originalState.promptTags.profileId && !originalState.promptTags.profileName))) {
-        throw new Error('This test case changes Prompt Tags, but its original global profile cannot be restored through the supported command.');
+        throw new Error(uiText('This test case changes Prompt Tags, but its original global profile cannot be restored through the supported command.'));
     }
     await applyCharacter(hostRef, pins?.characterAvatar, { signal });
     if (signal?.aborted) {

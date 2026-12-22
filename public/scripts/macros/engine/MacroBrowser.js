@@ -552,7 +552,9 @@ export function renderMacroDetails(macro, options = {}) {
             if (argDef?.description) {
                 const argDesc = document.createElement('span');
                 argDesc.classList.add('macro-arg-desc');
-                argDesc.textContent = ` — ${argDef.description}`;
+                // What the person wrote about their own macro stays as typed.
+                if (macro.category === 'enhanced-custom') argDesc.setAttribute('data-i18n-ignore', '');
+                argDesc.append(' — ', argDef.description);
                 argItem.appendChild(argDesc);
             }
 

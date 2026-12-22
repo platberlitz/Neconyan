@@ -12,6 +12,7 @@
  * load under Node.
  */
 import { captureSource, sourceIsCurrent } from './state-contract.js';
+import { button, h, styleUrl } from './dom.js';
 import { ROLE_WORKSHOP } from './routing.js';
 import * as api from '../../../../scratchpad/api.js';
 import { MAX_MANUSCRIPT_BYTES, applyStoryStudioRevisions, parseStoryStudioRevisions } from '../../../../scratchpad/story-studio.js';
@@ -1041,22 +1042,8 @@ function rememberChip(prompt, chip) {
 // DOM helpers
 // ---------------------------------------------------------------------------
 
-function h(tag, className = '', text = '', attrs = {}) {
-    const element = document.createElement(tag);
-    if (className) element.className = className;
-    if (text) element.textContent = text;
-    for (const [key, value] of Object.entries(attrs)) {
-        if (value === null || value === undefined || value === false) continue;
-        element.setAttribute(key, value === true ? '' : String(value));
-    }
-    return element;
-}
-
 function iconButton(icon, label, className = '', attrs = {}) {
-    const button = h('button', `menu_button sbstory-workshop-button ${className}`.trim(), '', { type: 'button', 'aria-label': label, title: label, ...attrs });
-    button.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }), h('span', 'sbstory-workshop-button-label', label));
-    button.addEventListener('mousedown', event => event.preventDefault());
-    return button;
+    return button(label, { icon, base: 'sbstory-workshop-button', labelClass: 'sbstory-workshop-button-label', className, attrs });
 }
 
 function portrait(persona, className = 'sbstory-workshop-portrait') {
@@ -1213,6 +1200,13 @@ function buildSkeleton() {
 
 function render(container) {
     if (!container) return;
+    if (state.deps.isBlankStory?.()) {
+        // Workshop sessions are kept with a character's chat, so there is nowhere to keep one here.
+        state.container = null;
+        state.ui = null;
+        container.replaceChildren(h('p', 'sbstory-workshop-needs-character', 'Workshop needs a story with a character for now.'));
+        return;
+    }
     if (state.container === container && state.ui?.root?.parentNode === container) {
         if (!scopeCurrent(state.scope)) void refreshBucket();
         return;
@@ -1833,7 +1827,7 @@ async function readSelection() {
  */
 export async function sendSelectionToWorkshop(payload) {
     const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
-    if (!text) return false;
+    if (!text || state.deps.isBlankStory?.()) return false;
     state.sentSelection = { text, mesId: Number.isInteger(payload.mesId) ? payload.mesId : null };
     try {
         state.deps.openWorkshopTab?.();
@@ -2345,6 +2339,7 @@ function characterChat() {
         getSummariesBefore: pick('getSummariesBefore'),
         getCharacters: pick('getStoryCharacters'),
         getRoleBinding: pick('getRoleBinding'),
+        requireConnection: pick('requireConnection'),
         getRoleTemperature: pick('getRoleTemperature'),
         isBusy: pick('isBusy'),
         ...extra,
@@ -2370,7 +2365,7 @@ async function mountCharacterChat(scope = currentScope()) {
 /** Switches to Character Chat locked at a passage (or the latest one with `null`). */
 export async function openCharacterChat(mesId = null) {
     const scope = currentScope();
-    if (!scope) return null;
+    if (!scope || state.deps.isBlankStory?.()) return null;
     try {
         state.deps.openWorkshopTab?.();
     } catch (error) {
@@ -2454,7 +2449,7 @@ function injectStyle() {
     if (typeof document === 'undefined') return;
     if (document.getElementById(STYLE_ID)) return;
     const link = h('link', '', '', { rel: 'stylesheet', id: STYLE_ID });
-    link.href = new URL('../workshop.css', import.meta.url).href;
+    link.href = styleUrl('workshop.css');
     (document.head ?? document.documentElement).append(link);
 }
 

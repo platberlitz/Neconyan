@@ -14,6 +14,7 @@ import { captureSource, sourceIsCurrent } from './state-contract.js';
 import { createScopedSlice } from './scoped-slice.js';
 import { captureRoleRoute } from './routing.js';
 import { textRevision } from './core.js';
+import { styleUrl } from './dom.js';
 
 export { STATE_GET_URL, STATE_SAVE_URL, fetchStudioState, saveStudioState, stateLocator as stateIdentity } from './state-contract.js';
 export const ROLE_LIBRARIAN = 'librarian';
@@ -464,7 +465,7 @@ export async function sendRoleRequest({ guard = () => true, context, getContext 
             } catch (error) {
                 if (signal?.aborted) throw error;
                 const message = String(error?.message ?? error);
-                if (/^Profile not found/iu.test(message)) throw new Error(`The connection profile saved for the ${role} role is gone. Pick another in Story Studio settings.`);
+                if (/^Profile not found/iu.test(message)) throw new Error(`The connection profile saved for the ${role} role is gone. Pick another in Meownuscript settings.`);
                 throw error;
             }
         }
@@ -561,6 +562,7 @@ function passageLabel(mesId) {
  * The Librarian controller. Hooks (all optional):
  * - `getContext()`, `document`, `fetch`, `getRequestHeaders()`, `getStateIdentity()`
  * - `getSettings()`, `updateSettings(patch)` for `librarianAutoRun` / `librarianAutoApplyLore` (both default off)
+ * - `requireConnection(role, { ask })` rejects when the writer has not agreed to the connection
  * - `getRoleBinding(role)`, `getRoleTemperature(role)`, `loadConnectionService()`
  * - `isBusy()`, `getPassages()`, `getLoreEntries()`, `getMemoryText()`, `getSummariesBefore(mesId)`, `getTargetBook()`
  * - `loadWorldInfo()` (resolves to `{ loadWorldInfo, saveWorldInfo, createWorldInfoEntry }`), `saveToMewmory(record)`
@@ -669,7 +671,7 @@ export function createLibrarian(deps = {}) {
         return (Array.isArray(chat) ? chat : []).map((message, mesId) => ({ mesId, text: message && !message.is_system ? String(message.mes ?? '') : '' }));
     }
 
-    async function check({ signal, all = false } = {}) {
+    async function check({ signal, all = false, background = false } = {}) {
         if (!isActive()) return null;
         const pending = load();
         const slot = record;
@@ -696,6 +698,8 @@ export function createLibrarian(deps = {}) {
         let passages = [];
         let last = null;
         try {
+            await deps.requireConnection?.(ROLE_LIBRARIAN, { ask: !background });
+            guard();
             const rows = await readPassages();
             guard();
             const revisions = revisionsOf(rows);
@@ -1088,7 +1092,7 @@ function injectPanelStyle(doc) {
     const link = doc.createElement('link');
     link.setAttribute('rel', 'stylesheet');
     link.setAttribute('id', PANEL_STYLE_ID);
-    link.href = new URL('../workshop.css', import.meta.url).href;
+    link.href = styleUrl('workshop.css');
     (doc.head ?? doc.documentElement)?.append(link);
 }
 
@@ -1104,7 +1108,7 @@ export function installLibrarian(deps = {}) {
     let scheduled = null;
     const isActive = () => deps.isStoryActive?.() !== false;
     scheduler = createLibrarianScheduler({
-        run: ({ signal }) => isActive() && sourceIsCurrent(scheduled, ctx()) && librarian.settings().librarianAutoRun && librarian.check({ signal }),
+        run: ({ signal }) => isActive() && sourceIsCurrent(scheduled, ctx()) && librarian.settings().librarianAutoRun && librarian.check({ signal, background: true }),
         isIdle: () => hostIsIdle({ doc: deps.document ?? globalThis.document, isBusy: deps.isBusy ?? null }),
         delayMs: deps.delayMs ?? DEFAULT_DELAY_MS,
         setTimer: deps.setTimer,

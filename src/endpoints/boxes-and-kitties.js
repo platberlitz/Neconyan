@@ -3,10 +3,9 @@
 // a turn. The play service does the work; these handlers only check and reply.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import archiver from 'archiver';
-import path from 'node:path';
-
 import express from 'express';
 import { observeResponseDisconnect } from '../resumable-generations.js';
 
@@ -1226,6 +1225,12 @@ router.delete('/audio/packs/:chapter', route(QUERIES.none, async (request, respo
     response.json(await bk.deleteAudioPack(accountRoot(request), chapter));
 }));
 
+// Serve from the file's own folder so the dotfile guard checks only the file name,
+// not install paths such as ~/.local/share.
+function sendAudioBytes(response, filePath) {
+    response.sendFile(path.basename(filePath), { root: path.dirname(filePath), acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+}
+
 function sendAudioFile(response, filePath) {
     if (!filePath) throw new RequestError(404, 'unknown_audio', 'No such sound.');
     response.set('Content-Type', 'audio/mpeg');
@@ -1233,8 +1238,7 @@ function sendAudioFile(response, filePath) {
     // File names carry their version, so a day of caching never serves stale audio.
     response.set('Cache-Control', 'private, max-age=86400');
     response.set('X-Content-Type-Options', 'nosniff');
-    // Only the file's own name is judged, so an app or account kept below a folder such as ~/.local still plays.
-    response.sendFile(path.basename(filePath), { root: path.dirname(filePath), acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+    sendAudioBytes(response, filePath);
 }
 
 router.get('/audio/core/:kind/:file', route(QUERIES.none, async (request, response) => {
@@ -1273,7 +1277,7 @@ function sendStoredAudio(response, { file, mime }, cacheControl) {
     response.set('Cache-Control', cacheControl);
     response.set('X-Content-Type-Options', 'nosniff');
     response.set('Content-Security-Policy', 'default-src \'none\'; media-src \'self\'; sandbox');
-    response.sendFile(path.basename(file), { root: path.dirname(file), acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+    sendAudioBytes(response, file);
 }
 
 router.get('/audio/library', route(QUERIES.none, async (request, response) => {

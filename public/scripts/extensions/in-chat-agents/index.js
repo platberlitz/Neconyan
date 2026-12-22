@@ -354,6 +354,33 @@ async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgent
     return { ids: uniqueIds, undo, createdCount: createdIds.length };
 }
 
+function applyTaroExecutionModes(mode) {
+    const normalized = mode === 'single' || mode === 'sequential' ? mode : 'parallel';
+    const current = getGlobalSettings();
+    const previousModes = {
+        appendAgentsExecutionMode: current.appendAgentsExecutionMode || 'parallel',
+        companionExecutionMode: current.companionExecutionMode || 'parallel',
+    };
+    setGlobalSettings({
+        appendAgentsExecutionMode: normalized,
+        companionExecutionMode: normalized,
+    });
+    populateGlobalExecutionModeDropdown();
+    persistExtensionState();
+    return {
+        previousModes,
+        appliedMode: normalized,
+        undo: async () => {
+            setGlobalSettings({
+                appendAgentsExecutionMode: previousModes.appendAgentsExecutionMode,
+                companionExecutionMode: previousModes.companionExecutionMode,
+            });
+            populateGlobalExecutionModeDropdown();
+            persistExtensionState();
+        },
+    };
+}
+
 async function openTaroGuide() {
     const settingsRoot = document.getElementById('ica--settings');
     const onLibraryView = settingsRoot?.dataset?.workspaceView === 'library';
@@ -395,6 +422,11 @@ async function openTaroGuide() {
                     getWorkspaceIdentity: getAgentWorkspaceIdentity,
                     loadAnswers: () => accountStorage.getItem(TARO_GUIDE_STORAGE_KEY),
                     saveAnswers: value => accountStorage.setItem(TARO_GUIDE_STORAGE_KEY, JSON.stringify(value)),
+                    getExecutionModes: () => ({
+                        appendAgentsExecutionMode: getGlobalSettings().appendAgentsExecutionMode || 'parallel',
+                        companionExecutionMode: getGlobalSettings().companionExecutionMode || 'parallel',
+                    }),
+                    setExecutionModes: applyTaroExecutionModes,
                     onApplied: notifyTaroGuide,
                 },
             });

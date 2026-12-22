@@ -7,7 +7,7 @@ import { contrastRatio } from '../public/scripts/theme-contrast.js';
 import { buildAgentScripts } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/build.js';
 import { THEMES } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/themes/index.js';
 
-async function configureThemePage(page, { disabled = false, ledger } = {}) {
+async function configureThemePage(page, { disabled = false, applied } = {}) {
     await page.route('**/api/characters/all', route => route.fulfill({ json: [] }));
     await page.route('**/api/settings/get', async route => {
         if (isScopedSettingsRead(route.request())) return route.continue();
@@ -21,7 +21,7 @@ async function configureThemePage(page, { disabled = false, ledger } = {}) {
         if (disabled) disabledExtensions.add('third-party/Neconyan-Regex-Agent-Themes');
         else disabledExtensions.delete('third-party/Neconyan-Regex-Agent-Themes');
         settings.extension_settings.disabledExtensions = [...disabledExtensions];
-        if (ledger) settings.extension_settings['Neconyan-Regex-Agent-Themes'] = { ledger };
+        if (applied) settings.extension_settings['Neconyan-Regex-Agent-Themes'] = { applied };
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', WelcomePage_PanelMode: 'full' };
         await route.fulfill({ response, json: { ...data, settings: JSON.stringify(settings) } });
     });
@@ -217,13 +217,13 @@ test('disabled Regex Agent Themes renders pristine stock, recorded captions and 
     const bundles = JSON.parse(await readFile(new URL('../public/scripts/extensions/in-chat-agents/templates/regex-bundles.json', import.meta.url), 'utf8'));
     const stock = bundles[templateId];
     const { scripts: themed } = buildAgentScripts(templateId, stock, THEMES[0], {}, agentId);
-    const ledger = { [agentId]: { templateId, scripts: Object.fromEntries(themed.map(script =>
+    const applied = { [agentId]: { templateId, scripts: Object.fromEntries(themed.map(script =>
         [script.id, { applied: script.replaceString, findRegex: script.findRegex }])) } };
     const handEdited = themed.map(script => script.replaceString.includes('Choose your next action')
         ? { ...script, replaceString: script.replaceString.replace('color:', 'outline:0;color:') } : script);
     const memory = JSON.parse(await readFile(new URL('../public/scripts/extensions/in-chat-agents/templates/memory-shard-companion.json', import.meta.url), 'utf8'));
     const themedMemory = buildAgentScripts(memory.id, memory.regexScripts, THEMES[0]).scripts;
-    await configureThemePage(page, { disabled: true, ledger });
+    await configureThemePage(page, { disabled: true, applied });
     await page.goto('/');
     await page.waitForFunction(() => window.NeconyanShell && !document.querySelector('#preloader'));
     const result = await page.evaluate(async ({ agentId, stock, themed, handEdited, themedMemory }) => {

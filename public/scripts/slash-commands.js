@@ -1490,7 +1490,6 @@ export function initDefaultSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'single',
         callback: setStoryModeCallback,
-        aliases: ['story'],
         helpString: t`Sets the message style to single document mode without names or avatars visible.`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

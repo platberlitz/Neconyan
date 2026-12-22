@@ -51,7 +51,7 @@ export function restorePendingReviewVisibility(directories, locator, state) {
     if (!base) return;
     return withRoleplayAccount(base, null, lease => {
         // Let the owner of an admitted chat write settle it. The held sources
-        // stay in the ledger for the next visibility pass.
+        // stay in the job log for the next visibility pass.
         if (roleplayLease(lease).state.pending) return;
         const current = loadCurrentStateSync(directories, locator);
         if (current.branchId !== state.branchId || !current.reviewBatches?.length) return;

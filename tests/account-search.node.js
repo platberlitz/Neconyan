@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -6,6 +7,7 @@ import { fixture } from './roleplay-transactions-fixture.js';
 import { withRoleplayAccount, roleplayLease, saveRoleplayAccount } from '../src/roleplay-store.js';
 import { ensureDefaultNotebookLocked, createNoteLocked } from '../src/notebooks/store.js';
 import { searchAccount } from '../src/account-search.js';
+import { createManuscript, saveManuscript } from '../src/story-studio/manuscripts.js';
 
 function setup(t, owner = 'search-owner') {
     const f = fixture(t, false, owner);
@@ -94,4 +96,23 @@ test('saved chat targets preserve identity, story mode and group ownership', asy
     const ambiguous = await searchAccount(group.scope, 'other');
     assert.ok(ambiguous.results.find(item => item.kind === 'chat').target.orphan);
     assert.ok(ambiguous.unavailable.includes('Ambiguous group chats'));
+});
+
+test('search finds a blank Meownuscript story by its prose and its title, for its own account only', async t => {
+    const first = setup(t, 'writer');
+    const second = setup(t, 'neighbour');
+    const story = createManuscript(first.scope.directories, { title: 'The Lamplighter' });
+    const chat = structuredClone(story.chat);
+    chat[0].manuscript.revision = crypto.randomUUID();
+    chat.push({ name: 'Narrator', is_user: false, is_system: false, mes: 'The harbour smelled of quicksilver.' });
+    saveManuscript(first.scope.directories, { id: story.id, revision: story.revision, chat });
+
+    for (const query of ['quicksilver', 'lamplighter']) {
+        const found = (await searchAccount(first.scope, query)).results.filter(result => result.kind === 'manuscript');
+        assert.deepEqual(found.map(result => [result.title, result.target]), [['The Lamplighter', { id: story.id }]], query);
+        assert.equal((await searchAccount(second.scope, query)).total, 0);
+    }
+
+    fs.writeFileSync(path.join(first.scope.directories.root, 'story-studio', 'manuscripts', story.id, 'manuscript.jsonl'), '{broken');
+    assert.ok((await searchAccount(first.scope, 'quicksilver')).unavailable.includes('Some Meownuscript stories'));
 });

@@ -55,7 +55,7 @@ async function renderPendingNote(page) {
         await context.eventSource.emit(EVENT, { messageIndex: index });
         return index;
     }, { EVENT, pending: companionNote('pending') });
-    await expect(page.locator(`.mes[mesid="${id}"] .ica--companion-ledger`)).toHaveCount(1);
+    await expect(page.locator(`.mes[mesid="${id}"] .ica--companion-notes`)).toHaveCount(1);
     await waitForAnimationFrames(page, 6);
     return id;
 }
@@ -99,22 +99,22 @@ for (const phone of [false, true]) {
             await waitForAnimationFrames(page, 4);
 
             const textBefore = await markerTop(page, `.mes[mesid="${id}"] .mes_text`);
-            const ledgerBefore = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-ledger`);
+            const notesBefore = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-notes`);
             await recordScrollFrames(page);
             await finishNote(page, id);
             const frames = await stopScrollFrames(page);
 
             const after = await getChatScrollSnapshot(page);
             const textAfter = await markerTop(page, `.mes[mesid="${id}"] .mes_text`);
-            const ledgerAfter = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-ledger`);
-            const ledgerHeight = await page.evaluate(index => {
-                const ledger = document.querySelector(`.mes[mesid="${index}"] .ica--companion-ledger`);
-                return ledger ? Math.round(ledger.getBoundingClientRect().height) : 0;
+            const notesAfter = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-notes`);
+            const notesHeight = await page.evaluate(index => {
+                const notes = document.querySelector(`.mes[mesid="${index}"] .ica--companion-notes`);
+                return notes ? Math.round(notes.getBoundingClientRect().height) : 0;
             }, id);
 
             expect(Math.abs(textAfter - textBefore)).toBeLessThanOrEqual(3);
-            expect(Math.abs(ledgerAfter - ledgerBefore)).toBeLessThanOrEqual(3);
-            expect(ledgerHeight).toBeGreaterThan(200);
+            expect(Math.abs(notesAfter - notesBefore)).toBeLessThanOrEqual(3);
+            expect(notesHeight).toBeGreaterThan(200);
             expect(after.bottomDelta).toBeGreaterThan(120);
             expect(forwardJumps(frames)).toEqual([]);
         });
@@ -142,22 +142,22 @@ for (const phone of [false, true]) {
 
             const before = await getChatScrollSnapshot(page);
             const textBefore = await markerTop(page, `.mes[mesid="${id}"] .mes_text`);
-            const ledgerBefore = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-ledger`);
+            const notesBefore = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-notes`);
             await recordScrollFrames(page);
             await finishNote(page, id);
             const frames = await stopScrollFrames(page);
 
             const after = await getChatScrollSnapshot(page);
             const textAfter = await markerTop(page, `.mes[mesid="${id}"] .mes_text`);
-            const ledgerAfter = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-ledger`);
-            const ledgerHeight = await page.evaluate(index => {
-                const ledger = document.querySelector(`.mes[mesid="${index}"] .ica--companion-ledger`);
-                return ledger ? Math.round(ledger.getBoundingClientRect().height) : 0;
+            const notesAfter = await markerTop(page, `.mes[mesid="${id}"] .ica--companion-notes`);
+            const notesHeight = await page.evaluate(index => {
+                const notes = document.querySelector(`.mes[mesid="${index}"] .ica--companion-notes`);
+                return notes ? Math.round(notes.getBoundingClientRect().height) : 0;
             }, id);
 
             expect(Math.abs(textAfter - textBefore)).toBeLessThanOrEqual(3);
-            expect(Math.abs(ledgerAfter - ledgerBefore)).toBeLessThanOrEqual(3);
-            expect(ledgerHeight).toBeGreaterThan(200);
+            expect(Math.abs(notesAfter - notesBefore)).toBeLessThanOrEqual(3);
+            expect(notesHeight).toBeGreaterThan(200);
             expect(Math.abs(after.scrollTop - before.scrollTop)).toBeLessThanOrEqual(3);
             expect(forwardJumps(frames)).toEqual([]);
         });
@@ -173,8 +173,8 @@ for (const phone of [false, true]) {
                 await context.eventSource.emit(EVENT, { messageIndex: index });
                 return index;
             }, { EVENT, done: companionNote('done', 30) });
-            const olderLedger = page.locator(`.mes[mesid="${olderId}"] .ica--companion-ledger`);
-            await expect(olderLedger).toHaveCount(1);
+            const olderNotes = page.locator(`.mes[mesid="${olderId}"] .ica--companion-notes`);
+            await expect(olderNotes).toHaveCount(1);
             const readingId = olderId + 3;
             await page.evaluate(index => {
                 const chat = document.querySelector('#chat');
@@ -194,11 +194,11 @@ for (const phone of [false, true]) {
             }, { EVENT, index: olderId });
             // eslint-disable-next-line playwright/no-wait-for-timeout
             await page.waitForTimeout(600);
-            await expect(olderLedger).toHaveCount(1);
+            await expect(olderNotes).toHaveCount(1);
             expect(Math.abs(await markerTop(page, `.mes[mesid="${readingId}"] .mes_text`) - textBefore)).toBeLessThanOrEqual(3);
 
             await page.evaluate(() => document.querySelector('#chat').dispatchEvent(new Event('touchend', { bubbles: true })));
-            await expect(olderLedger).toHaveCount(0);
+            await expect(olderNotes).toHaveCount(0);
             await waitForAnimationFrames(page, 6);
             expect(Math.abs(await markerTop(page, `.mes[mesid="${readingId}"] .mes_text`) - textBefore)).toBeLessThanOrEqual(3);
         });
@@ -219,7 +219,7 @@ for (const phone of [false, true]) {
             // eslint-disable-next-line playwright/no-wait-for-timeout
             await page.waitForTimeout(3000);
 
-            await expect(page.locator(`.mes[mesid="${lastId}"] .ica--companion-ledger`)).toHaveCount(1);
+            await expect(page.locator(`.mes[mesid="${lastId}"] .ica--companion-notes`)).toHaveCount(1);
             const after = await getChatScrollSnapshot(page);
             expect(after.lastMesId).toBe(String(lastId));
             expect(after.bottomDelta).toBeLessThanOrEqual(16);
@@ -465,7 +465,7 @@ test.describe('iPhone standalone PWA saved Companion notes', () => {
             await context.eventSource.emit(EVENT, { messageIndex: index });
             return index;
         }, { EVENT, done: companionNote('done', 14) });
-        await expect(page.locator(`.mes[mesid="${olderId}"] .ica--companion-ledger`)).toHaveCount(1);
+        await expect(page.locator(`.mes[mesid="${olderId}"] .ica--companion-notes`)).toHaveCount(1);
 
         const readingId = await page.evaluate(() => document.querySelectorAll('#chat > .mes[mesid]').length - 1);
         await page.evaluate(index => {
@@ -488,10 +488,10 @@ test.describe('iPhone standalone PWA saved Companion notes', () => {
             await context.eventSource.emit(EVENT, {});
         }, { EVENT, index: olderId });
 
-        const ledgerRightAfterTouchend = await page.locator(`.mes[mesid="${olderId}"] .ica--companion-ledger`).count();
-        expect(ledgerRightAfterTouchend).toBe(1);
+        const notesRightAfterTouchend = await page.locator(`.mes[mesid="${olderId}"] .ica--companion-notes`).count();
+        expect(notesRightAfterTouchend).toBe(1);
 
-        await expect(page.locator(`.mes[mesid="${olderId}"] .ica--companion-ledger`)).toHaveCount(0);
+        await expect(page.locator(`.mes[mesid="${olderId}"] .ica--companion-notes`)).toHaveCount(0);
         await waitForAnimationFrames(page, 6);
         expect(Math.abs(await markerTop(page, `.mes[mesid="${readingId}"] .mes_text`) - textBefore)).toBeLessThanOrEqual(3);
     });

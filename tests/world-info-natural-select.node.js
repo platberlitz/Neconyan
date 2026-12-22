@@ -9,8 +9,9 @@ import express from 'express';
 import { fixture } from './roleplay-transactions-fixture.js';
 
 const { router } = await import('../src/endpoints/worldinfo.js');
-const { chooseNaturalLoreForJob, isValidNaturalChooserRequest, NATURAL_CHOICE_ARTIFACT, requestNaturalChoice, resolveNaturalModel } = await import('../src/generation/world-info-natural.js');
+const { chooseNaturalLoreForJob, isValidNaturalChooserRequest, NATURAL_CHOICE_ARTIFACT, requestNaturalChoice, resolveNaturalModel, updateNaturalDecisionKey } = await import('../src/generation/world-info-natural.js');
 const { buildNaturalChooserRequest } = await import('../public/scripts/world-info-natural-chooser.js');
+const { JEV_DECISION_PRESETS } = await import('../public/scripts/mewmory/jev-presets.js');
 const { collectNaturalPool, normalizeNaturalSettings, NATURAL_REPLY_EXTRA_KEY } = await import('../public/scripts/world-info-natural.js');
 const { captureRoleplayWorldInfo } = await import('../src/generation/world-info.js');
 const { captureRoleplaySource, readRoleplayChat } = await import('../src/generation/roleplay-source.js');
@@ -18,6 +19,7 @@ const { admitRoleplayJob } = await import('../src/roleplay-jobs.js');
 const { getJob, releaseJob } = await import('../src/jobs/store.js');
 const { readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
+const { readSecret, SECRET_KEYS, writeSecret } = await import('../src/endpoints/secrets.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
 
 const defaultChatPreset = JSON.parse(fs.readFileSync(new URL('./fixtures/openai-default-preset.json', import.meta.url), 'utf8'));
@@ -77,8 +79,8 @@ async function app(f) {
     await once(listener, 'listening');
     closers.push(() => new Promise(resolve => { listener.closeAllConnections?.(); listener.close(() => resolve()); }));
     const base = `http://127.0.0.1:${listener.address().port}`;
-    return async body => {
-        const response = await fetch(`${base}/api/worldinfo/natural-select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return async (body, route = 'natural-select') => {
+        const response = await fetch(`${base}/api/worldinfo/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         return { status: response.status, data: await response.json() };
     };
 }
@@ -169,6 +171,38 @@ test('the browser keeps connections the server cannot call, and missing choices 
     assert.match(answer.message, /no longer exists/);
     const preset = normalizeNaturalSettings({ ...profileSettings, modelSource: 'decision', decisionPreset: '' });
     assert.equal((await post({ settings: preset, request: chooserRequest(preset) })).data.reason, 'unavailable');
+});
+
+test('each decision preset can use a key saved in Natural activation, without touching the main connection key', async t => {
+    const f = account(t, {});
+    const { directories } = f.scope;
+    const post = await app(f);
+    const key = body => post(body, 'natural-key');
+    const settings = decisionPreset => normalizeNaturalSettings({ ...profileSettings, modelSource: 'decision', decisionPreset });
+
+    for (const [preset, host] of [['jev-latest', 'api.typesafe.ai'], ['jev-1.14', 'openrouter.ai'], ['nanogpt-jev-1.14', 'api.nano-gpt.com']]) {
+        assert.deepEqual((await key({ preset })).data, { host, needed: true, source: '' });
+        assert.throws(() => resolveNaturalModel(directories, settings(preset)), new RegExp(`Save an API key for ${host}`));
+        const saved = await key({ preset, key: `  key-for-${host} ` });
+        assert.deepEqual(saved.data, { host, needed: true, source: 'own' }, 'the key is never sent back');
+        const model = resolveNaturalModel(directories, settings(preset));
+        assert.equal(model.key, `key-for-${host}`);
+        assert.equal(new URL(model.url).hostname, host);
+    }
+    assert.equal(readSecret(directories, SECRET_KEYS.OPENROUTER), '');
+
+    writeSecret(directories, SECRET_KEYS.OPENROUTER, 'main-key');
+    assert.equal(resolveNaturalModel(directories, settings('jev-1.14')).key, 'key-for-openrouter.ai');
+    assert.equal((await key({ preset: 'jev-1.14', key: '' })).data.source, 'account');
+    assert.equal(resolveNaturalModel(directories, settings('jev-1.14')).key, 'main-key');
+    assert.equal(readSecret(directories, SECRET_KEYS.OPENROUTER), 'main-key');
+
+    const local = JEV_DECISION_PRESETS.find(item => item.endpoint.startsWith('http://127.0.0.1'));
+    assert.equal(updateNaturalDecisionKey(directories, local.id).needed, false);
+    assert.equal(resolveNaturalModel(directories, settings(local.id)).key, '');
+    assert.equal((await key({ preset: 'nope', key: 'x' })).status, 400);
+    for (const bad of [5, null, 'a\nb', 'x'.repeat(5000)]) assert.equal((await key({ preset: 'jev-latest', key: bad })).status, 400);
+    assert.equal((await key({ preset: 'jev-latest' })).data.source, 'own');
 });
 
 test('requests that break the bounds are refused before anything is paid for', async t => {

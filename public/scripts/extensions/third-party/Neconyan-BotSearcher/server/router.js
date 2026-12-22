@@ -749,6 +749,12 @@ export function createRouter(router, state) {
                     const handle = accountProfileHandle(request);
                     sourceRequest = saucepanAccounts.cardRequest(handle, { signal: request.sbbsSignal });
                     card = await adapter.buildCard(sourceRequest.context, parsed.id);
+                } else if (adapter.getImportTarget?.(parsed.id)?.kind === 'inline' && typeof adapter.buildCard === 'function') {
+                    card = await callAdapter(
+                        adapter,
+                        () => adapter.buildCard(contextFor(adapter, { signal: request.sbbsSignal }), parsed.id),
+                        { trackHealth: false, signal: request.sbbsSignal },
+                    );
                 } else {
                     fail(response, 400, 'url_import_unsupported');
                     return;

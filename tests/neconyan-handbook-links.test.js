@@ -61,7 +61,6 @@ describe('in-app documentation links', () => {
     });
 
     test('script-built and extension help links point at the handbook', () => {
-        expect(read('scripts/openai.js')).toContain(`href: '${HANDBOOK}workspace/model-settings/#sampling'`);
         expect(read('scripts/textgen-settings.js')).toContain(`href: '${HANDBOOK}workspace/model-settings/#sampling'`);
         expect(read('scripts/macros/engine/MacroDiagnostics.js')).toContain(`${HANDBOOK}macros/`);
         expect(read('scripts/neconyan-tabs.js')).toContain(`${HANDBOOK}workspace/lorebooks/`);

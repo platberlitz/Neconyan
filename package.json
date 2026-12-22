@@ -139,6 +139,7 @@
         "start:no-csrf:node": "node --no-warnings server.js --disableCsrf",
         "build:frontend": "node scripts/build-frontend-assets.js",
         "test:mewmory": "node tests/mewmory.node.js",
+        "test:bk-balance": "node --test --test-concurrency=1 tests/boxes-and-kitties-balance.sim.js tests/boxes-and-kitties-battle-balance.sim.js",
         "compare:mewmory": "node scripts/compare-mewmory-contexts.js",
         "perf:frontend": "node scripts/measure-frontend-performance.js",
         "init": "node src/server-init.js || bun src/server-init.js",

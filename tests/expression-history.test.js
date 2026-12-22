@@ -2,7 +2,7 @@ import { describe, expect, test, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { isExpressionSource, readMessageExpression, showLoadedMessageExpressions, writeMessageExpression } from '../public/scripts/expression-history.js';
-import { expressionLabelFromFilename, isExpressionLabel, nextExpressionSpriteName } from '../public/scripts/extensions/expressions/expression-labels.js';
+import { expressionLabelFromFilename, isExpressionLabel } from '../public/scripts/extensions/expressions/expression-labels.js';
 import { applyExpressionMemberPrompt, readExpressionSets, resolveExpressionMember } from '../public/scripts/extensions/expressions/expression-sets.js';
 import { EventEmitter } from '../public/lib/eventemitter.js';
 import { isLocalCompanionAgent } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
@@ -294,23 +294,28 @@ describe('expression asset snapshots', () => {
         let context = { characters: [character], characterId: 0 };
         let release;
         const generation = new Promise(resolve => { release = resolve; });
-        const generate = jest.fn(() => generation);
-        const upload = jest.fn(async () => 'joy');
+        const build = jest.fn(() => ({}));
+        const draw = jest.fn(() => generation);
+        const refresh = jest.fn(async () => {});
         const runtime = vm.createContext({ getContext: () => context, getLastCharacterMessage: () => ({ name: 'Mira and Sol', original_avatar: 'cast.png' }),
             getExpressionCharacter: () => context.characters[context.characterId],
             readExpressionSets, applyExpressionMemberPrompt, getExpressionSpritePromptContext: () => ({ characterName: 'Mira and Sol', characterCard: 'Shared history' }), defaultSpriteFolderName, getCharacterChatName,
-            spriteCache: {}, extension_settings: { expressions: {}, expressionOverrides: [] }, personaTargets: new Map(), nextExpressionSpriteName, maybeGenerateExpressionSprite: generate, uploadSpriteCommand: upload,
-            throwIfExpressionGenerationStopped: () => {}, setExpressionGenerationBusy: () => {}, shouldRemoveSpriteBackground: () => false, inSpriteGeneration: true,
+            spriteCache: {}, extension_settings: { expressions: {}, expressionOverrides: [] }, personaTargets: new Map(), buildDrawRequest: build, drawAndWait: draw, refreshSpriteFolder: refresh,
+            throwIfExpressionGenerationStopped: () => {},
         });
-        vm.runInContext(['getExpressionFolderCharacter', 'getExpressionGenerationTarget', 'generateUniqueSpriteName', 'generateAndUploadExpressionSprite'].map(name => extract(expressions, name)).join('\n'), runtime);
-        const pending = runtime.generateAndUploadExpressionSprite('joy', member.folder, { showToast: false });
+        vm.runInContext(['getExpressionFolderCharacter', 'getExpressionGenerationTarget', 'generateAndUploadExpressionSprite'].map(name => extract(expressions, name)).join('\n'), runtime);
+        const pending = runtime.generateAndUploadExpressionSprite('joy', member.folder);
         context = { characters: [{ name: 'Another character', avatar: 'other.png' }], characterId: 0 };
         member.description = 'Changed during generation';
-        release('/generated/mira.png');
+        release(true);
         expect(await pending).toBe(true);
-        expect(generate.mock.calls[0][3].characterName).toBe('Mira');
-        expect(generate.mock.calls[0][3].characterCard).toContain('Silver hair.');
-        expect(upload).toHaveBeenCalledWith({ name: 'cast.png', label: 'joy', folder: 'cast/mira', spriteName: 'joy' }, '/generated/mira.png');
+        expect(build).toHaveBeenCalledTimes(1);
+        const [, folder, target, faces] = build.mock.calls[0];
+        expect(folder).toBe('cast/mira');
+        expect(target.promptContext.characterName).toBe('Mira');
+        expect(target.promptContext.characterCard).toContain('Silver hair.');
+        expect(faces).toEqual([{ label: 'joy' }]);
+        expect(refresh).toHaveBeenCalledWith('cast/mira');
     });
 });
 
@@ -327,6 +332,7 @@ describe('sprite upload failures are not reported as success', () => {
             t: (strings, ...values) => String.raw({ raw: strings }, ...values),
             MODULE_NAME: 'expressions',
             spriteCache,
+            failedSpriteFolders: new Set(),
             getChatGeneration: () => 1,
             getCurrentChatId: () => 'chat',
             $: () => ({ data: () => 'Cat' }),
@@ -449,6 +455,7 @@ describe('unchanged expression pictures stay on screen', () => {
             HTMLImageElement,
             document: { getElementById: id => id === 'expression-image' ? sprite : null },
             spriteCache: cache,
+            failedSpriteFolders: new Set(),
             lastExpression: {},
             getLastCharacterMessage: () => reply,
             getSavedMessageExpression: message => message.saved,
@@ -463,6 +470,7 @@ describe('unchanged expression pictures stay on screen', () => {
             updateVisualNovelModeDebounced: jest.fn(),
             requestExpressionUpdate: jest.fn(),
             restoreExpressionHistory: jest.fn(),
+            updateMobileExpressionDisplay: jest.fn(),
         });
         vm.runInContext(handlerSource, runtime);
         const changed = handlers.get('chat_changed');

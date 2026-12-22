@@ -2,15 +2,15 @@ import { listComparableProfiles } from '../ab.js';
 import { hasUnsavedPresetEdits } from '../apply-state.js';
 import { mountSavedPromptingResults } from '../native.js';
 import { CAVEAT_TEXT } from '../constants.js';
-import { button, element, errorMessage, field, formatTokens, promptField, replace, statusRegion } from '../dom.js';
+import { button, element, errorMessage, field, formatTokens, hostT, promptField, replace, statusRegion, translate, written } from '../dom.js';
 import { getContext, loadHost } from '../host.js';
 import { createCharacterPicker, createPersonaPicker } from './character-picker.js';
+import { greetingOption, profileOption } from './options.js';
 import { readCharacterCard, greetingChoices } from '../experiment.js';
 import * as lab from '../lab.js';
 import { acquireHostOperation } from '../operations.js';
 import { CC_API_ID, labelForApiId, MODE_LABEL, modeOf, PRESET_API_IDS } from '../presets.js';
 import {
-    describeDuration,
     describeEstimate,
     estimateScene,
     formatScene,
@@ -24,6 +24,40 @@ import {
 import { renderScenePreview, currentPersona } from './scene-preview.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { downloadExport } from '../transfer.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+
+/** describeDuration() of scenes.js in the reader's language; the exported files keep the English one. */
+function shownDuration(ms) {
+    const inSeconds = number => formatLocaleSlots(translate('${0} seconds', 'scoped.prompting_lab.seconds_many'), number);
+    const seconds = Math.max(0, Number(ms) || 0) / 1000;
+    if (seconds < 10) {
+        return inSeconds(seconds.toFixed(1));
+    }
+    const rounded = Math.round(seconds);
+    if (seconds < 60) {
+        return inSeconds(rounded);
+    }
+    const minutes = Math.floor(rounded / 60);
+    const rest = rounded % 60;
+    return [
+        minutes === 1
+            ? translate('1 minute', 'scoped.prompting_lab.minutes_one')
+            : formatLocaleSlots(translate('${0} minutes', 'scoped.prompting_lab.minutes_many'), minutes),
+        rest === 1 ? translate('1 second', 'scoped.prompting_lab.seconds_one') : inSeconds(rest),
+    ].join(' ');
+}
+
+/** What the server says it is doing: that the comparison is saved, or which preset is at which turn. */
+function shownStage(stage) {
+    if (!stage) {
+        return translate('Comparing scenes');
+    }
+    const turn = /^(.*): turn (\d+)$/s.exec(stage);
+    if (turn) {
+        return formatLocaleSlots(translate('${0}: turn ${1}', 'scoped.prompting_lab.preset_turn'), turn[1], turn[2]);
+    }
+    return stage === 'Scene comparison saved' ? translate('Scene comparison saved') : stage;
+}
 
 /**
  * Plays one scene under several presets and shows what each one wrote.
@@ -110,16 +144,7 @@ export function createScenesTab() {
 
         const previousProfile = profileSelect.value;
         profiles = listComparableProfiles(getContext());
-        replace(profileSelect, ...profiles.map((profile) => {
-            const option = element('option', {
-                text: profile.usable
-                    ? `${profile.name}${profile.model ? ` · ${profile.model}` : ''}`
-                    : `${profile.name} (cannot be used here)`,
-                attributes: { value: profile.id },
-            });
-            option.disabled = !profile.usable;
-            return option;
-        }));
+        replace(profileSelect, ...profiles.map(profileOption));
         const usable = profiles.filter(profile => profile.usable);
         profileSelect.value = usable.some(profile => profile.id === previousProfile)
             ? previousProfile
@@ -155,10 +180,7 @@ export function createScenesTab() {
             // Named, so that opening with the card's first message is a choice
             // on screen rather than something that quietly happens.
             element('option', { text: 'No opening', attributes: { value: '' } }),
-            ...greetings.map(choice => element('option', {
-                text: choice.snippet ? `${choice.label}: ${choice.snippet}` : choice.label,
-                attributes: { value: String(choice.index) },
-            })),
+            ...greetings.map(greetingOption),
         );
         // Until someone picks, a card opens the way it says it does. After
         // that the choice is theirs and a refresh must not undo it.
@@ -213,11 +235,13 @@ export function createScenesTab() {
             personaKey: persona.key,
             personaName: persona.name,
             lines: [
-                { from: 'character', text: chosenGreeting(), note: 'opens the scene' },
+                { from: 'character', text: chosenGreeting(), note: translate('opens the scene', 'scoped.prompting_lab.note_opens') },
                 ...writtenTurns().map((text, index) => ({
                     from: 'persona',
                     text,
-                    note: currentMode() === SCENE_MODE.SCRIPTED ? `turn ${index + 1}` : 'opening message',
+                    note: currentMode() === SCENE_MODE.SCRIPTED
+                        ? formatLocaleSlots(translate('turn ${0}', 'scoped.prompting_lab.note_turn'), index + 1)
+                        : translate('opening message', 'scoped.prompting_lab.note_opening'),
                 })),
             ],
         });
@@ -243,7 +267,7 @@ export function createScenesTab() {
         if (!names.length) {
             presetHost.append(element('p', {
                 className: 'sbpl-settings-note',
-                text: `Neconyan has no ${labelForApiId(kindSelect.value).toLowerCase()} presets installed.`,
+                text: `Neconyan has no ${labelForApiId(kindSelect.value)} presets installed.`,
             }));
             updateControls();
             return;
@@ -262,7 +286,7 @@ export function createScenesTab() {
                 }
                 updateControls();
             });
-            label.append(input, element('span', { text: name }));
+            label.append(input, written(name));
             presetHost.append(label);
             presetChecks.push({ name, input });
         }
@@ -336,7 +360,7 @@ export function createScenesTab() {
         });
         const profile = profiles.find(item => item.id === profileSelect.value);
         const modeProblem = presets.length ? profileProblem(profile, presets) : '';
-        estimateLine.textContent = `${describeEstimate(estimate)}${modeProblem ? ` ${modeProblem}` : ''}`;
+        estimateLine.replaceChildren(describeEstimate(estimate), ...(modeProblem ? [' ', modeProblem] : []));
         const avatar = characterSelect.value;
         const chatFileReady = Boolean(avatar) && chatFileCheck?.avatar === avatar && !chatFileCheck.pending;
         const ready = estimate.presets >= 2 && estimate.turns >= 1
@@ -479,7 +503,7 @@ export function createScenesTab() {
                 },
                 onProgress: (event) => {
                     if (epoch === actionEpoch) {
-                        status.textContent = `${event.stage || 'Comparing scenes'} (${event.completed || 0}/${event.total || 0})`;
+                        status.textContent = `${shownStage(event.stage)} (${event.completed || 0}/${event.total || 0})`;
                     }
                 },
             });
@@ -548,7 +572,7 @@ export function createScenesTab() {
         let lease = null;
         retrying = index;
         updateControls();
-        status.textContent = `Trying ${target.label} again. This uses tokens.`;
+        status.textContent = hostT`Trying ${target.label} again. This uses tokens.`;
 
         try {
             lease = acquireHostOperation('a scene retry', { signal: requestController.signal });
@@ -578,7 +602,7 @@ export function createScenesTab() {
             lastResult.columns[index] = mergeSavedSceneReplacement(lastResult.columns[index] ?? target, result.columns[0]);
             recomputeCompletion(result.aborted);
             renderColumns(lastResult);
-            status.textContent = result.aborted ? 'Stopped.' : `Saved the new reply for ${target.label}.`;
+            status.textContent = result.aborted ? 'Stopped.' : hostT`Saved the new reply for ${target.label}.`;
         } catch (error) {
             if (epoch === actionEpoch) {
                 status.textContent = error?.code === 'SBPL_BUSY'
@@ -635,7 +659,7 @@ export function createScenesTab() {
         let lease = null;
         retrying = columnIndex;
         updateControls();
-        status.textContent = `Playing ${target.label} again from turn ${turnNumber}. This uses tokens.`;
+        status.textContent = hostT`Playing ${target.label} again from turn ${turnNumber}. This uses tokens.`;
 
         const merge = (fresh) => {
             const merged = (lastResult?.columns ?? baseResult.columns).slice();
@@ -669,7 +693,7 @@ export function createScenesTab() {
             lastResult.columns = merge(result.columns[0]);
             recomputeCompletion(result.aborted);
             renderColumns(lastResult);
-            status.textContent = result.aborted ? 'Stopped.' : `Saved ${target.label} from turn ${turnNumber}.`;
+            status.textContent = result.aborted ? 'Stopped.' : hostT`Saved ${target.label} from turn ${turnNumber}.`;
         } catch (error) {
             if (epoch === actionEpoch) {
                 status.textContent = error?.code === 'SBPL_BUSY'
@@ -696,9 +720,9 @@ export function createScenesTab() {
             ? Math.max(Number(turn.durationMs) || 0, Date.now() - waitingSince.get(turn))
             : turn.durationMs;
         const timing = turn.waiting
-            ? `waiting ${describeDuration(durationMs)}`
-            : describeDuration(durationMs);
-        return `Turn ${turn.index} · ${timing} · prompt ${formatTokens(turn.promptTokens)} tokens`;
+            ? formatLocaleSlots(translate('waiting ${0}', 'scoped.prompting_lab.waiting'), shownDuration(durationMs))
+            : shownDuration(durationMs);
+        return hostT`Turn ${turn.index} · ${timing} · prompt ${formatTokens(turn.promptTokens)} tokens`;
     }
 
     /** True when a column stopped early and is worth another attempt. */
@@ -716,7 +740,11 @@ export function createScenesTab() {
         const grid = element('div', { className: 'sbpl-ab-grid' });
         for (const [index, column] of result.columns.entries()) {
             const panel = element('section', { className: 'sbpl-ab-panel' });
-            panel.append(element('h4', { className: 'sbpl-ab-title', text: column.label }));
+            panel.append(element('h4', {
+                className: 'sbpl-ab-title',
+                text: column.label,
+                attributes: { 'data-i18n-ignore': '' },
+            }));
             if (column.error) {
                 panel.append(element('pre', { className: 'sbpl-ab-body sbpl-ab-error', text: column.error }));
             }
@@ -727,7 +755,11 @@ export function createScenesTab() {
                     text: turn.error ?? turn.text,
                 });
                 panel.append(label);
-                panel.append(element('p', { className: 'sbpl-scene-said', text: turn.userText }));
+                panel.append(element('p', {
+                    className: 'sbpl-scene-said',
+                    text: turn.userText,
+                    attributes: { 'data-i18n-ignore': '' },
+                }));
                 panel.append(body);
                 turnNodes.set(turn, { label, body });
 
@@ -746,7 +778,7 @@ export function createScenesTab() {
             if (columnFailed(column) && column.done) {
                 panel.append(button('Play the whole scene again', () => { void retryColumn(index); }, {
                     className: 'menu_button sbpl-button sbpl-scene-retry',
-                    title: `Plays every turn again for ${column.label}, from the first. This uses tokens.`,
+                    title: hostT`Plays every turn again for ${column.label}, from the first. This uses tokens.`,
                 }));
             }
             grid.append(panel);

@@ -473,6 +473,7 @@ export const power_user = {
     },
     markdown_escape_strings: '',
     chat_truncation: 100,
+    message_screenshot_split: false,
     ooc_context_depth: -1,
     html_context_depth: -1,
     streaming_fps: 30,
@@ -669,6 +670,7 @@ export const power_user = {
     persona_description_depth: 2,
     persona_description_lorebook: '',
     persona_show_notifications: true,
+    persona_restore_last: false,
     persona_sort_order: 'asc',
 
     custom_stopping_strings: '',
@@ -2479,7 +2481,8 @@ function applyCustomCSS() {
         style.setAttribute('id', styleId);
         document.head.appendChild(style);
     }
-    style.innerHTML = power_user.custom_css;
+    // Custom CSS written before the Companion notes class was renamed still applies; the saved text stays as written.
+    style.innerHTML = String(power_user.custom_css ?? '').replaceAll('ica--companion-ledger', 'ica--companion-notes');
     applyCustomThemeStyleEntries();
 }
 
@@ -3444,6 +3447,7 @@ export async function loadPowerUserSettings(settings, data) {
     $('#persona_show_notifications').prop('checked', power_user.persona_show_notifications);
     $('#persona_allow_multi_connections').prop('checked', power_user.persona_allow_multi_connections);
     $('#persona_auto_lock').prop('checked', power_user.persona_auto_lock);
+    $('#persona_restore_last').prop('checked', power_user.persona_restore_last);
     $('#encode_tags').prop('checked', power_user.encode_tags);
     $('#experimental_macro_engine').prop('checked', power_user.experimental_macro_engine);
     $('#example_messages_behavior').val(getExampleMessagesBehavior());
@@ -6042,6 +6046,11 @@ jQuery(async () => {
 
     $('#persona_auto_lock').on('input', function () {
         power_user.persona_auto_lock = !!$(this).prop('checked');
+        saveSettingsDebounced();
+    });
+
+    $('#persona_restore_last').on('input', function () {
+        power_user.persona_restore_last = this.checked;
         saveSettingsDebounced();
     });
 

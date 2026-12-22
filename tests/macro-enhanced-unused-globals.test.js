@@ -53,7 +53,9 @@ describe('MacroEnhanced unused global variables', () => {
     });
 
     test('summarises what was checked in plain words', () => {
-        expect(describeChecked({ Preset: 210, Character: 1, Settings: 1, Agent: 0 })).toBe('210 presets, 1 character, 1 settings file');
-        expect(describeChecked({})).toBe('nothing');
+        expect(describeChecked({ Preset: 210, Character: 1, Settings: 1, Agent: 0 })).toEqual([
+            { caption: 'Presets', count: 210 }, { caption: 'Characters', count: 1 }, { caption: 'Settings files', count: 1 },
+        ]);
+        expect(describeChecked({})).toEqual([]);
     });
 });

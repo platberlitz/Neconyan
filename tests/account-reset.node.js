@@ -137,7 +137,7 @@ test('replacement content rejects paths outside the account and file-directory c
     assert.deepEqual(fs.readdirSync(f.base.directories.root), []);
 });
 
-test('native reset completion remains readable after its own job ledger is retired and never repeats', async t => {
+test('native reset completion remains readable after its own job log is retired and never repeats', async t => {
     const f = fixture(t);
     fs.writeFileSync(f.filename, 'old account');
     const account = { accountId: f.account.accountId, dataEpoch: f.account.dataEpoch };

@@ -1,6 +1,7 @@
 /* global document, window, Element */
 import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 const modules = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 test.use({ serviceWorkers: 'block' });
@@ -60,7 +61,7 @@ async function measureBinderDraws(page) {
         const opened = window.SillyTavern.getContext();
         if (opened.getCurrentChatId() !== name || opened.chat.length !== passages.length) throw new Error('The saved Binder stress chat did not open.');
     });
-    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+    await openStoryManuscript(page);
     const sample = await page.evaluate(async base => {
         const { renderAll } = await import(base + 'manuscript.js');
         const { refreshBar } = await import(base + 'ui.js');

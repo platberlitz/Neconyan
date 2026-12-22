@@ -13,8 +13,8 @@ test('Playground isolates writes, times expansions and keeps the send shortcut l
     const input = workbench.getByLabel('Macro text', { exact: true });
     await input.fill('{{setvar::sandboxOnly::7}}{{getvar::sandboxOnly}} / {{setchatvar::trialOnly::9}}{{getchatvar::trialOnly}}');
     await expect(workbench.locator('.me-result-output')).toHaveText('7 / 9');
-    await expect(workbench.locator('.me-ledger')).toContainText('sandboxOnly');
-    await expect(workbench.locator('.me-ledger')).toContainText('trialOnly');
+    await expect(workbench.locator('.me-changes')).toContainText('sandboxOnly');
+    await expect(workbench.locator('.me-changes')).toContainText('trialOnly');
     await expect.poll(() => savedMacroState(page)).toBe(before);
     await input.press('Control+Enter');
     await expect(workbench.locator('.me-result-output')).toHaveText('7 / 9');

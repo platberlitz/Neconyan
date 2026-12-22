@@ -5,6 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 import { write as writeCard } from '../src/character-card-parser.js';
+import { compilePromptOptions } from '../public/scripts/prompt-options.js';
+import { createMacroEnvironment } from '../src/macros/index.js';
 
 const { captureRoleplayWorldInfo } = await import('../src/generation/world-info.js');
 const { admitRoleplayJob } = await import('../src/roleplay-jobs.js');
@@ -187,6 +189,8 @@ test('provider-formatting mutations survive a completed provider retry and rejec
         let calls = 0;
         await assert.rejects(job.run(async options => {
             await runChatProfile({ ...options, fetch: async (_url, init) => {
+                // A Custom job first reads the endpoint's model list, which carries no prompt. Only chat requests count here.
+                if (!init?.body) return new Response('{}', { status: 404 });
                 calls++;
                 const payload = JSON.parse(init.body);
                 assert.deepEqual(payload.stop, ['1STOP']);
@@ -1021,4 +1025,30 @@ test('assembleRoleplayChatPrompt transforms each setter once and updates capture
         result.presetPrompts.find(item => item.name === 'Formatting'),
         { name: 'Formatting', content: 'Rule: Write for user / MainVal' },
     );
+});
+
+test('assembleRoleplayChatPrompt sends only the switched-on prompt options', async () => {
+    const compiled = (template, pick) => compilePromptOptions(template, { sets: [{ id: 'genre1', name: 'Genre', pick, options: [
+        { id: 'comedy', name: 'Comedy', text: 'Lean into comedy.', on: true },
+        { id: 'horror', name: 'Horror', text: 'Lean into horror.', on: false },
+    ] }] });
+    const framed = compiled('{{setvar::rules::Rules: {{options}}}}', 'one');
+    const plain = compiled('Write well.', 'any');
+    const preset = {
+        prompts: [
+            { identifier: 'main', name: 'Main', role: 'system', system_prompt: true, content: framed.content, neconyan_options: framed.options },
+            { identifier: 'style', name: 'Style', role: 'system', content: plain.content, neconyan_options: plain.options },
+            { identifier: 'reader', name: 'Reader', role: 'system', content: 'Follow [{{getvar::rules}}]' },
+            { identifier: 'chatHistory', marker: true, system_prompt: true },
+        ],
+        prompt_order: [{ character_id: 100001, order: ['main', 'style', 'reader', 'chatHistory'].map(identifier => ({ identifier, enabled: true })) }],
+    };
+    const environment = createMacroEnvironment({ names: { char: 'Nova', user: 'User' } });
+    const result = await assembleRoleplayChatPrompt([{ role: 'user', content: 'Hello' }], { global: {} }, { active: preset },
+        { worldInfoBefore: '', worldInfoAfter: '', EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], WIDepthEntries: [] },
+        { userName: 'User', characterName: 'Nova', substitute: value => environment.evaluate(value, { strictCapabilities: true }) });
+    const sent = JSON.stringify(result.messages);
+    assert.match(sent, /Write well\.\\nLean into comedy\./);
+    assert.match(sent, /Follow \[Rules: Lean into comedy\.\]/);
+    assert.doesNotMatch(sent, /horror|nn-options|\{\{/);
 });

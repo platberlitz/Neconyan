@@ -233,12 +233,14 @@
                 <details id="ica--execution-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="execution">
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></span>
-                        <div class="ica--settings-fold-heading"><h4 id="ica--execution-group-title">Execution rhythm</h4><p>Run agents together for speed, or one at a time for strict rate limits.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--execution-group-title">Execution rhythm</h4><p>Run agents together, one at a time or in one prompt.</p></div>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </summary>
                     <div class="ica--settings-fold-body">
-                        <label class="ica--profile-label"><span>After-reply agents</span><select id="ica--appendAgentsExecutionMode" class="text_pole" title="Choose how automatic after-reply agents and the Rerun agents button run. Running a single agent by hand still runs one at a time."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
-                        <label class="ica--profile-label"><span>Companion agents</span><select id="ica--companionExecutionMode" class="text_pole" title="Run companion agents in parallel or sequentially."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
+                        <label class="ica--profile-label"><span>After-reply agents</span><select id="ica--appendAgentsExecutionMode" class="text_pole" title="Choose how automatic after-reply agents and the Rerun agents button run. Running a single agent by hand still runs one at a time."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option><option value="single">One prompt</option></select></label>
+                        <label class="ica--profile-label"><span>Companion agents</span><select id="ica--companionExecutionMode" class="text_pole"><option value="parallel">Run together</option><option value="sequential">Run one at a time</option><option value="single">One prompt</option></select></label>
                         <small class="ica--profile-help">Run together gives every agent the same reply and combines separate rewrites. Run one at a time follows each agent's order.</small>
+                        <small class="ica--profile-help">One prompt sends compatible agents in each group together. Instructions come first so your provider can reuse cached text.</small>
                         <label class="checkbox_label" title="Run companion agents at the same time as after-reply agents instead of after them."><input type="checkbox" id="ica--companionConcurrent" /><span>Run companions at the same time as after-reply agents</span></label>
                     </div>
                 </details>
@@ -247,6 +249,7 @@
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-broom" aria-hidden="true"></i></span>
                         <div class="ica--settings-fold-heading"><h4 id="ica--cleanup-group-title">Companion note clean-up</h4><p>Automatically trim older notes in this chat after each Companion run.</p></div>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </summary>
                     <div class="ica--settings-fold-body">
                         <label class="checkbox_label"><input type="checkbox" id="ica--companionAutoCleanupEnabled" aria-describedby="ica--cleanup-help" /><span>Automatically clean up old Companion notes</span></label>
@@ -259,6 +262,7 @@
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i></span>
                         <div class="ica--settings-fold-heading"><h4 id="ica--prefill-group-title">Agent prefills</h4><p>Add extra starting messages or a Kimi partial prefill to agent requests.</p></div>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </summary>
                     <div class="ica--settings-fold-body">
                         <label for="ica--helperPrefillMessages">Extra messages</label>
@@ -274,6 +278,7 @@
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span>
                         <div class="ica--settings-fold-heading"><h4 id="ica--context-group-title">Context &amp; notifications</h4><p>Control chat scopes, refusal handling, notices and the Companion panel button.</p></div>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </summary>
                     <div class="ica--settings-fold-body">
                         <label class="checkbox_label" title="Keep enabled In-Chat Agents separate between Individual chats and Group chats."><input type="checkbox" id="ica--separateRecentChats" /><span>Keep individual and group chat switches separate</span></label>
@@ -288,6 +293,7 @@
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-route" aria-hidden="true"></i></span>
                         <div class="ica--settings-fold-heading"><h4 id="ica--pathfinder-group-title">Pawthfinder</h4><p>Turn lorebook search tools on or off and open Pawthfinder settings.</p></div>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </summary>
                     <div class="ica--settings-fold-body">
                         <label class="checkbox_label" title="Turns Pawthfinder on or off and loads or unloads its lorebook tools. Your other agents keep working."><input type="checkbox" id="ica--pathfinderSubmoduleEnabled" aria-describedby="ica--pathfinderStatus" /><span>Enable Pawthfinder</span></label>

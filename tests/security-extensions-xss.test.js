@@ -270,6 +270,7 @@ describe('TTS provider option labels', () => {
         jest.resetModules();
         jest.unstable_mockModule('../public/scripts/utils.js', () => ({ debounce: (fn) => fn, escapeHtml }));
         jest.unstable_mockModule('../public/scripts/extensions/tts/index.js', () => ({ saveTtsProviderSettings: jest.fn() }));
+        jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
         const { AllTalkTtsProvider } = await import('../public/scripts/extensions/tts/alltalk.js');
 
         global.document = fakeDocument;

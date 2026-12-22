@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { fixture } from './roleplay-transactions-fixture.js';
 
 const { nativeAgentDefinition } = await import('../src/generation/agent-definition.js');
+const { reconcileAgentTrackerMetadata } = await import('../src/generation/agent-message-state.js');
 const { recentCompanionContext } = await import('../src/generation/companion-context.js');
 const { captureRoleplayAgents, readRoleplayAgents, readRoleplayAgentsLocked } = await import('../src/generation/roleplay-agents-source.js');
 const { readRoleplaySettingsJson } = await import('../src/generation/settings-cache.js');
@@ -19,7 +20,7 @@ const { writeAgentRecordLocked } = await import('../src/in-chat-agent-storage.js
 const { roleplayAccountStamp, roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { captureChatProfile } = await import('../src/generation/profiles.js');
 const { createProviderScope, providerStep, readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
-const { acceptJob, getJob, recoverJobs, updateJob } = await import('../src/jobs/store.js');
+const { acceptJob, explicitRetryRecovery, getJob, recoverJobs, updateJob } = await import('../src/jobs/store.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
 after(() => cancelAutoSaves());
 
@@ -168,11 +169,11 @@ test('identical parallel Agent requests retain distinct provider receipts and ne
     assert.equal(requests, 2);
 });
 
-function tokenLimitStep(t, companion = true) {
+function tokenLimitStep(t, options = { companion: true }) {
     const f = prepared(t);
     const limits = [];
     const run = interruption => runAgentModelStep({ ...f.context, providerScope: createProviderScope(f.context) }, {
-        base: f.scope, account: f.account, binding: f.binding, name: 'note', identity: roleplayHash('note'), companion,
+        base: f.scope, account: f.account, binding: f.binding, name: 'note', identity: roleplayHash('note'), ...options,
         maxTokens: 64000, fallbackContext: 128000, macros: {}, buildMessages: () => [{ role: 'user', content: 'Write a note' }],
         generate: async args => {
             const result = await runChatProfile({ ...args, onProviderStep(step) {
@@ -228,10 +229,23 @@ test('Companion token limit never repeats a reduced call with an uncertain outco
     assert.deepEqual(limits, [64000, 37918]);
 });
 
-test('Companion token limit leaves inline Agent requests alone', async t => {
-    const { run, limits } = tokenLimitStep(t, false);
+test('Agent token limit retries an inline Agent once and then reports the provider error', async t => {
+    const { run, limits } = tokenLimitStep(t, {});
     await assert.rejects(run(), { providerStatus: 400 });
-    assert.deepEqual(limits, [64000]);
+    assert.deepEqual(limits, [64000, 37918]);
+});
+
+for (const beforeReply of [true, false]) test(`Agent token limit after an explicit Retry of an uncertain reduced call (before the reply: ${beforeReply})`, async t => {
+    const { f, run, limits } = tokenLimitStep(t, { beforeReply });
+    updateJob(f.directories, f.job.id, { type: 'roleplay.reply' });
+    f.context.job = getJob(f.directories, f.job.id);
+    await assert.rejects(run('drop'));
+    await assert.rejects(run(), { code: 'ROLEPLAY_AGENT_RECOVERY' });
+    assert.deepEqual(limits, [64000, 37918]);
+    updateJob(f.directories, f.job.id, current => explicitRetryRecovery(current));
+    // The automatic pass after a reply clears uncertain steps the same way, so only an Agent before the reply may send again.
+    await assert.rejects(run(), beforeReply ? { providerStatus: 400 } : { code: 'ROLEPLAY_AGENT_RECOVERY' });
+    assert.deepEqual(limits, beforeReply ? [64000, 37918, 37918] : [64000, 37918]);
 });
 
 test('parallel append passes share one baseline, retain tracker state and freeze rendered regex scripts', async t => {
@@ -446,6 +460,22 @@ test('a chat interceptor cannot inject unbound media or an incomplete tool excha
         await assert.rejects(runRoleplayAgentInterceptors(f.context, { ...options, value: [{ role: 'user', content: 'Original' }], format: 'chat',
             generate: modelResponse(() => ({ text: JSON.stringify(content) })) }));
     }
+});
+
+test('Owed to the Strange reads what chats saved under its former tag, key and template id', () => {
+    const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/the-tally.json', import.meta.url), 'utf8'));
+    const agent = nativeAgentDefinition({ ...template, id: 'installed', sourceTemplateId: 'tpl-the-ledger' });
+    assert.equal(agent.sourceTemplateId, 'tpl-the-tally');
+    const block = '[LEDGER|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/LEDGER]';
+    const chat = metadata => [{ chat_metadata: metadata }, { mes: `Rain.\n\n${block}`, is_user: false }];
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], chat({})), { variables: { agent_tally_data: block }, agent_tally_data: block });
+    const older = { agent_ledger_data: 'old', variables: { agent_ledger_data: 'old' } };
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], chat(older)), {
+        variables: { agent_ledger_data: block, agent_tally_data: block }, agent_ledger_data: block, agent_tally_data: block });
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: older }, { mes: 'Nothing owed.', is_user: false }]), {
+        variables: { agent_ledger_data: null, agent_tally_data: null }, agent_ledger_data: null, agent_tally_data: null });
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: {} }, { mes: 'Nothing owed.', is_user: false }]), {
+        variables: { agent_tally_data: null }, agent_tally_data: null });
 });
 
 test('native Agent defaults retain explicit regex identities and unbounded saved history choices', () => {

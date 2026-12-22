@@ -141,6 +141,33 @@
 - **Text to Speech** now shows one error notice when a character's chosen voice cannot be found, instead of stacking a second technical **Unable to attain voiceId** pop-up on top of it or repeating the notice for every part of the same message.
 - **Companions** now try once with a shorter reply when your provider says the requested reply would exceed its context window.
 - Added **Boxes & Kitties**, a new tabletop adventure mode where you play through interactive stories led by **Beau**, **Bella**, **Mecha-Kris** or your own character card.
+- When a reply in **Conversation** spans several lines, each bubble slides into view with a short pause between lines.
+- In **Persona → More → Settings**, you can now reopen each chat with the persona you last sent a message as, without locking it to the chat.
+- I slimmed down the buttons on **Compact Home** for desktop, added clearer arrows to **Fine-tuning** and **Switching Presets**, fixed the **New snippet** accent and brought back the reasoning picker beside your persona for **OpenAI (Responses)**.
+- Choose **One prompt** for **After-reply agents** or **Companion agents** to send compatible tasks in one request and still see each agent in the progress toast.
+- **Quick Image Gen** now accepts proxy URLs ending in `/v1` for **Nanobanana** without adding a second version to the URL and getting a 404.
+- In **Quick Image Gen**, **Generating...** keeps your accent colour and PixAI's **Add LoRA** has a plus icon and a coloured background so it's easier to spot.
+- The five drawers in **Agents** under **Connections & defaults** now have arrows that point down to open and up to close.
+- I fixed the missing icons in Safari, matched the **Switching Presets** arrow to the others in **Parameters** and cut the wasted space in **Lorebook settings**.
+- The **Agents** tour and Taro's **Help me choose** guide now compare **One prompt** (the most cache-friendly option), **Run together** and **Run one at a time**, and **Help me choose** lets you apply your chosen **Execution rhythm** with an **Undo** button.
+- A prompt in **Presets** can now hold **Options**: named pieces such as genres or pacing that you switch on and off with chips right in the prompt list and in **Pinned prompts** beside the desktop chat, in **Any of these** or **Only one** sets, and only the ones switched on are sent.
+- Message screenshots now tell you what they're doing, with a **Cancel** button for when you change your mind, and **Split long screenshots into several images** cuts a long chat between messages instead of handing you one endless strip.
+- **Boxes & Kitties** now draws both figures in a two-person scene at the same head size, plays its sounds when Neconyan is installed under a hidden folder such as `~/.local/share`, keeps **Storyteller Fallbacks** right under **Models**, shows the provider's own error when a scenario **Generate** fails, never shows a new speaker with the previous character's picture while their art loads, keeps a character on stage while their next expression loads on a slow connection, no longer flashes a page-tall Beau in the Hall before the tour styles load, keeps **New game** in one place when the Hall opens, no longer jumps back to the top of a story page while you're reading it, and opens **Table Studio** fully styled every time; **Agents** progress toasts in one-to-one chats no longer add the character's name to the title.
+- **Custom (OpenAI-compatible)** connections now fill their model list as soon as you finish entering the URL, without pressing **Connect** or sending your saved key to a new address, and **Reasoning Effort** and the sampler sliders follow what the endpoint says each model accepts; Agents and background work step a saved level the model does not report down to the nearest one it does and tell you once, while chat still refuses it.
+- **Character Expressions** now makes sprites the Boxes & Kitties way: draw a base, then every expression from that base so your character stays the same, with livelier poses, **Extra art cues**, a queue you can pause, retry or walk away from, copying to and from the Workshop Library, and phone sprites that sit beside the text at the size you like.
+- **Story Mode** is now **Meownuscript**. It opens on its own start page instead of taking over the roleplay chat you had open, and a chat you've turned into a story stays one until you say otherwise. Miso's waiting there too, and **Show me around** gets you a quick tour out of him. The header and buttons are calmer, with the rarer tools tucked under one **More** menu, and they're easier to hit on a phone. The page is mostly prose now, with one text box and one row of buttons under it - **Show chat tools** in **More** brings the usual chat buttons back. On a computer, **Outline** and **Inspector** start open beside the page, and you can close either one. Prompting Lab's **Token ledger** is now the **Token log**, and what you'd saved under the old names comes with you.
+- In a translated Neconyan, the names you gave things in **Macro Enhanced**, **Prompting Lab**, **World Info Lab** and **Time Machine** now stay as you typed them.
+- Opening one of Neconyan's own settings backups in **Time Machine** works again; it could fail with "That backup could not be read."
+- **Meower**, **Prompt Tags** and **Meownuscript** now show the names of timelines, profiles and presets exactly as they are when they ask before removing or resetting them.
+- **Macro Enhanced** now shows the names of variables and macros exactly as they are when it asks before removing them.
+- **Macro Enhanced**, **Prompting Lab**, **World Info Lab** and **Time Machine** now appear translated in all 17 languages. Macro Enhanced's long guides and slash commands are still in English.
+- Paste a Wyvern character link into **BotSearcher** or **Import from URL** and the card comes in with its lorebook. Links from a creator's profile work too, and **Import from URL** keeps the portrait.
+- You can now enter an API key for a **Decision preset** when **Let AI choose** picks your lore, right under the preset in **Natural activation**. The TypeSafe preset works there now too.
+- On a computer, **Connections** now uses the full width: your saved connections sit along the top, with the provider on the left and its models on the right. **Presets** is easier to read too, with plainer section names and Import, Export, Rename and Delete tucked under **More**. **New** starts a fresh Chat Completion preset without touching your connection, and Miso can set it up from three quick questions.
+- **Agents** now try once with a smaller output limit when your provider says the request would exceed its context window, as **Companions** already did, and both recognise that error from more providers.
+- In Conversation, characters with their own connection profile now get macros such as {{user}} and {{char}} filled in, as they already were on the active connection.
+- **Macro Enhanced**'s guides, macro descriptions and slash command help now appear in all 17 languages, and the Reference search finds words in your language. Its guides now say which macros work in prompts built on the server.
+- **Meownuscript** can start from a blank page now, no character needed - **Start a blank story**, type, press **Add**. Half-typed text comes back after a reload, and a blank story asks before it uses your connection for the first time.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -308,6 +335,34 @@
 - PR #1282 (2026-12-20) `fix(build): preserve spaces inside CSS quoted strings when minifying`
 - PR #1283 (2026-12-20) `fix(css): use --sb-font-display on Extensions and Notes canvas headings`
 - PR #1284 (2026-12-21) `fix(agents): retry companion requests with a smaller output limit`
+- PR #1285 (2026-12-21) `fix(ui): slim desktop Home buttons and restore drawer and chat controls`
+- PR #1286 (2026-12-21) `feat(conversation): stagger incoming reply bubbles`
+- PR #1287 (2026-12-21) `feat(agents): add one prompt for Companions and after-reply agents`
+- PR #1288 (2026-12-21) `feat(personas): reopen chats with the persona from your last message`
+- PR #1289 (2026-12-21) `fix(qig): replace the proxy v1 suffix for Nanobanana requests`
+- PR #1290 (2026-12-21) `fix(qig): use accent colours for Generating and PixAI Add LoRA`
+- PR #1291 (2026-12-21) `fix(ui): match preset arrows and trim Lorebook settings`
+- PR #1292 (2026-12-21) `fix(agents): show arrows on settings drawers`
+- PR #1293 (2026-12-21) `feat(agents): explain execution rhythm in tour and Help me choose`
+- PR #1294 (2026-12-22) `fix: resolve nightly browser check failures and flakes`
+- PR #1295 (2026-12-22) `feat(custom): follow what each Custom endpoint model accepts`
+- PR #1296 (2026-12-22) `feat(chat): show screenshot progress and split long captures`
+- PR #1297 (2026-12-22) `feat(presets): add switchable options inside a prompt`
+- PR #1298 (2026-12-22) `feat(story): rename Story Mode to Meownuscript and give it a start page`
+- PR #1299 (2026-12-22) `feat(expressions): make sprites the Boxes & Kitties Workshop way`
+- PR #1300 (2026-12-22) `fix(i18n): keep names as typed in the labs, macros and Time Machine`
+- PR #1301 (2026-12-22) `fix(time-machine): open settings backups that include Quick Reply`
+- PR #1302 (2026-12-22) `fix(macros): show variable names as plain text`
+- PR #1303 (2026-12-22) `fix(extensions): show profile and timeline names as plain text`
+- PR #1304 (2026-12-22) `fix(i18n): translate macros, labs and Time Machine in all 17 languages`
+- PR #1305 (2026-12-22) `ci(tests): gate Boxes & Kitties balance simulations to balance-affecting PRs`
+- PR #1306 (2026-12-22) `feat(botsearcher): import Wyvern cards from a pasted link`
+- PR #1307 (2026-12-22) `fix(lorebooks): add an API key field for decision presets`
+- PR #1308 (2026-12-22) `fix(agents): fit every agent output limit to the context window`
+- PR #1309 (2026-12-22) `feat(model-pages): declutter Connections and Presets`
+- PR #1310 (2026-12-22) `fix(conversation): fill in macros on saved connection profiles`
+- PR #1311 (2026-12-22) `fix(i18n): translate Macro Enhanced's guides in all 17 languages`
+- PR #1312 (2026-12-22) `feat(meownuscript): write blank stories without a character or model`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

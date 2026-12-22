@@ -298,7 +298,7 @@ async function tick() {
                 candidates = selectJobs(directories, job => job.owner === owner && job.state === 'queued' && !job.cancellation?.requested)
                     .sort((left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0));
             } catch {
-                // A damaged ledger fails closed for that owner and must not stop
+                // A damaged job log fails closed for that owner and must not stop
                 // the dispatcher for everyone else.
                 continue;
             }

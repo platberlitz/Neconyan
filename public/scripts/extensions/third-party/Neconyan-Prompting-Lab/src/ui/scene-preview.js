@@ -1,4 +1,4 @@
-import { element, replace } from '../dom.js';
+import { element, replace, written } from '../dom.js';
 import { avatarThumbnail } from './character-picker.js';
 
 /**
@@ -40,13 +40,16 @@ export function renderScenePreview(host, {
         ));
         const copy = element('div', { className: 'sbpl-preview-copy' });
         const who = element('p', { className: 'sbpl-preview-who' });
-        who.append(element('span', {
-            text: (fromCharacter ? characterName : personaName) || (fromCharacter ? 'The character' : 'You'),
-        }));
+        const name = fromCharacter ? characterName : personaName;
+        who.append(name ? written(name) : element('span', { text: fromCharacter ? 'The character' : 'You' }));
         if (line.note) {
             who.append(element('span', { className: 'sbpl-preview-note', text: line.note }));
         }
-        copy.append(who, element('p', { className: 'sbpl-preview-text', text: line.text }));
+        copy.append(who, element('p', {
+            className: 'sbpl-preview-text',
+            text: line.text,
+            attributes: { 'data-i18n-ignore': '' },
+        }));
         row.append(copy);
         list.append(row);
     }

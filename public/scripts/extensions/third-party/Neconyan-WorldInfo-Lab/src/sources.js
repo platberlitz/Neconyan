@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import {
     DEFAULT_SCAN_SETTINGS,
     POSITION,
@@ -46,14 +48,16 @@ export function normalizeScanSettings(raw = {}) {
         const parsed = value ?? fallback;
         const normalized = Number(parsed);
         if (!Number.isFinite(normalized) || (integer && !Number.isInteger(normalized)) || normalized < min || normalized > max) {
-            throw new TypeError(`Lorebook setting "${name}" must be ${integer ? 'an integer' : 'a number'} from ${min} to ${max}.`);
+            throw new TypeError(formatLocaleSlots(integer
+                ? uiText('Lorebook setting "${0}" must be an integer from ${1} to ${2}.')
+                : uiText('Lorebook setting "${0}" must be a number from ${1} to ${2}.'), name, min, max));
         }
         return normalized;
     };
     const boolean = (value, fallback, name) => {
         const normalized = value ?? fallback;
         if (typeof normalized !== 'boolean') {
-            throw new TypeError(`Lorebook setting "${name}" must be true or false.`);
+            throw new TypeError(formatLocaleSlots(uiText('Lorebook setting "${0}" must be true or false.'), name));
         }
         return normalized;
     };
@@ -190,7 +194,7 @@ export async function snapshotLorebooks({
     settings: settingsOverride = null,
 } = {}) {
     if (!context || typeof context.loadWorldInfo !== 'function') {
-        throw new Error("Neconyan's lorebook loader is unavailable. Reload and try again.");
+        throw new Error(uiText('Neconyan\'s lorebook loader is unavailable. Reload and try again.'));
     }
     const host = await loadHost();
     if (!host.ok) {

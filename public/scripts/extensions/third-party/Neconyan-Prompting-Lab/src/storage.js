@@ -1,6 +1,7 @@
 import { LEGACY_DB_NAME } from './constants.js';
 import { createPromptingStorage } from './storage-core.js';
 import { getLabClient } from '../../../../labs-client.js';
+import { uiText } from '../../../../ui-text.js';
 
 let injected = null;
 let queue = Promise.resolve();
@@ -15,7 +16,7 @@ async function ready() {
     if (!migrated.has(owner)) {
         const migration = (async () => {
             const legacy = globalThis.localforage?.createInstance?.({ name: LEGACY_DB_NAME });
-            if (!legacy) throw new Error('The browser record store is not ready. Its records have been retained.');
+            if (!legacy) throw new Error(uiText('The browser record store is not ready. Its records have been retained.'));
             const ownershipKey = 'prompting-legacy-owner';
             const claimed = localStorage.getItem(ownershipKey);
             if (claimed && claimed !== owner) return;
@@ -27,7 +28,7 @@ async function ready() {
             const marker = `prompting-server-import:${owner}`;
             if (localStorage.getItem(marker) === 'complete') return;
             if (localStorage.getItem(ownershipKey) !== owner || getCurrentUserHandle() !== owner) {
-                throw new Error('The account changed while reading the retained browser records.');
+                throw new Error(uiText('The account changed while reading the retained browser records.'));
             }
             await client.run('prompting.storage', { method: 'importLegacy', args: [entries] }, { scope: 'prompting:importLegacy' });
             localStorage.setItem(marker, 'complete');
@@ -63,8 +64,8 @@ export const getDraft = (...args) => read('getDraft', args);
 export const listDrafts = (...args) => read('listDrafts', args);
 export const getPromptDraft = (...args) => read('getPromptDraft', args);
 export const listPromptDrafts = (...args) => read('listPromptDrafts', args);
-export const listLedger = (...args) => read('listLedger', args);
-export const countLedger = (...args) => read('countLedger', args);
+export const listLog = (...args) => read('listLog', args);
+export const countLog = (...args) => read('countLog', args);
 export const getCase = (...args) => read('getCase', args);
 export const listCases = (...args) => read('listCases', args);
 export const getSuite = (...args) => read('getSuite', args);
@@ -78,9 +79,9 @@ export const saveDraft = (...args) => write('saveDraft', args);
 export const deleteDraft = (...args) => write('deleteDraft', args);
 export const savePromptDraft = (...args) => write('savePromptDraft', args);
 export const deletePromptDraft = (...args) => write('deletePromptDraft', args);
-export const saveLedgerEntry = (...args) => write('saveLedgerEntry', args);
-export const pruneLedger = (...args) => write('pruneLedger', args);
-export const clearLedger = (...args) => write('clearLedger', args);
+export const saveLogEntry = (...args) => write('saveLogEntry', args);
+export const pruneLog = (...args) => write('pruneLog', args);
+export const clearLog = (...args) => write('clearLog', args);
 export const saveCase = (...args) => write('saveCase', args);
 export const deleteCase = (...args) => write('deleteCase', args);
 export const saveSuite = (...args) => write('saveSuite', args);
@@ -94,7 +95,7 @@ export async function updateSuite(id, updater) {
     if (injected) return injected.updateSuite(id, updater);
     if (typeof updater !== 'function') throw new TypeError('A suite updater function is required.');
     const before = await getSuite(id);
-    if (!before) throw new Error('That suite no longer exists.');
+    if (!before) throw new Error(uiText('That suite no longer exists.'));
     const draft = structuredClone(before);
     const next = await updater(draft);
     return write('updateSuite', [id, before, next === undefined ? draft : next]);

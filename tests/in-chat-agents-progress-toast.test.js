@@ -592,13 +592,21 @@ describe('Companion progress', () => {
         });
         expect(turn.toast.element.querySelector('.ica--progress-title').textContent).toBe('Companion agents · whole turn');
 
-        const uninstall = installRoleplayPreviewCompanionProgress({ documentRef, toastOptions: { toastrApi: toastr.api, documentRef } });
+        let inGroup = true;
+        const uninstall = installRoleplayPreviewCompanionProgress({ documentRef, isGroupChat: () => inGroup, toastOptions: { toastrApi: toastr.api, documentRef } });
         documentRef.dispatch('neconyan:roleplay-preview-rendered', {
             jobId: 'group',
             element: new FakeElement('div'),
             message: { name: 'Juniper', original_avatar: 'juniper.png', extra: { inChatAgentCompanionResults: { mood: { agentName: 'Mood', status: 'pending' } } } },
         });
         expect(getAgentProgressToast('companion:job:group').element.querySelector('.ica--progress-title').textContent).toBe('Companion agents · Juniper');
+        inGroup = false;
+        documentRef.dispatch('neconyan:roleplay-preview-rendered', {
+            jobId: 'solo',
+            element: new FakeElement('div'),
+            message: { name: 'Juniper', original_avatar: 'juniper.png', extra: { inChatAgentCompanionResults: { mood: { agentName: 'Mood', status: 'pending' } } } },
+        });
+        expect(getAgentProgressToast('companion:job:solo').element.querySelector('.ica--progress-title').textContent).toBe('Companion agents');
         uninstall();
     });
 
@@ -867,13 +875,24 @@ describe('Server Post-Gen progress', () => {
     });
 
     test('names the group member whose server reply it is working on', () => {
-        const uninstall = install();
+        const uninstall = install({ isGroupChat: () => true });
         documentRef.dispatch('neconyan:roleplay-preview-rendered', {
             jobId: 'group',
             element: null,
             message: { name: 'Bram', original_avatar: 'bram.png', extra: { inChatAgentPostProgress: { phase: 'running', agents: agents(['polish', 'pending']) } } },
         });
         expect(getAgentProgressToast('post-gen:job:group').element.querySelector('.ica--progress-title').textContent).toBe('Agent changes · Bram');
+        uninstall();
+    });
+
+    test('keeps the plain title for a solo server reply, which also carries the character avatar', () => {
+        const uninstall = install();
+        documentRef.dispatch('neconyan:roleplay-preview-rendered', {
+            jobId: 'solo',
+            element: null,
+            message: { name: 'Nova', original_avatar: 'nova.png', extra: { inChatAgentPostProgress: { phase: 'running', agents: agents(['polish', 'pending']) } } },
+        });
+        expect(getAgentProgressToast('post-gen:job:solo').element.querySelector('.ica--progress-title').textContent).toBe('Agent changes');
         uninstall();
     });
 

@@ -302,6 +302,7 @@ describe('Story Studio passage menu', () => {
         expect(passageMenuLabels()).toEqual(['Branch timeline from here', 'Archive passage']);
         registerPassageCallbacks({ onIllustrate: () => {}, onSetCutoff: () => {} });
         expect(passageMenuLabels()).toEqual(['Branch timeline from here', 'Illustrate passage', 'Set Character Chat cutoff here', 'Archive passage']);
+        expect(passageMenuLabels({ blank: true })).toEqual(['Illustrate passage', 'Archive passage']);
     });
 });
 
@@ -343,6 +344,6 @@ describe('Story Studio Focused Passage Editor', () => {
         expect(ui).toContain('attachPassageEditor(textarea, mesid)');
         expect(ui).toContain('recordManualEditSnapshot(');
         expect(ui).toContain('export const PREWRITE_TRAY_ID = \'sbstory-prewrite-tray\'');
-        expect(ui).toContain('prewriteTray.nextElementSibling !== bar');
+        expect(ui).toContain('prewriteTray.nextElementSibling !== below');
     });
 });

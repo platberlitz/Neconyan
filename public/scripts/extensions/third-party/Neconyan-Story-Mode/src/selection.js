@@ -617,7 +617,7 @@ function renderToolbar() {
         node.setAttribute('aria-describedby', toolbarStatus.id);
     }
     if (toolbarWorkshop) {
-        toolbarWorkshop.hidden = !sendToWorkshop;
+        toolbarWorkshop.hidden = !sendToWorkshop || api.isBlankStory();
         toolbarWorkshop.disabled = running;
     }
     if (extraKey !== (opener ?? '')) {

@@ -10,6 +10,7 @@ import {
     CONNECT_API_MAP,
     create_save,
     deactivateSendButtons,
+    doNewChat,
     event_types,
     eventSource,
     extension_prompts,
@@ -32,6 +33,7 @@ import {
     name2,
     online_status,
     openCharacterChat,
+    openStandaloneChat,
     reloadCurrentChat,
     renameChat,
     saveChatConditional,
@@ -98,6 +100,7 @@ import {
 } from './extensions.js';
 import { groups, openGroupChat, selected_group, unshallowGroupMembers } from './group-chats.js';
 import { addLocaleData, getCurrentLocale, t, translate } from './i18n.js';
+import { shownError } from './shown-error.js';
 import { hideLoader, showLoader } from './loader.js';
 import { loader } from './action-loader.js';
 import { MacrosParser } from './macros.js';
@@ -125,6 +128,7 @@ import { ChatCompletionService, TextCompletionService } from './custom-request.j
 import { ConnectionManagerRequestService } from './extensions/shared.js';
 import { updateReasoningUI, parseReasoningFromString, getReasoningTemplateByName } from './reasoning.js';
 import { IGNORE_SYMBOL } from './constants.js';
+import { getStandaloneChat } from './standalone-chat-source.js';
 import { macros } from './macros/macro-system.js';
 import { activeConnectionTakesTemperature } from './generation-temperature.js';
 
@@ -146,7 +150,9 @@ export function getContext() {
         groupId: selected_group,
         chatId: selected_group
             ? groups.find(x => x.id == selected_group)?.chat_id
-            : (characters[this_chid]?.chat),
+            : (this_chid === undefined ? getStandaloneChat()?.id : characters[this_chid]?.chat),
+        /** Neconyan: the open chat that belongs to no character and no group (a blank Meownuscript story), or null. */
+        standaloneStory: getStandaloneChat(),
         getCurrentChatId,
         getRequestHeaders,
         reloadCurrentChat,
@@ -207,7 +213,10 @@ export function getContext() {
          * @returns {() => void}
          */
         holdServerWrites,
+        /** Starts a new chat with the open character or group, as the Start new chat menu item does. */
+        doNewChat,
         openCharacterChat,
+        openStandaloneChat,
         openGroupChat,
         saveMetadata,
         sendSystemMessage,
@@ -275,6 +284,7 @@ export function getContext() {
         isMobile,
         t,
         translate,
+        shownError,
         getCurrentLocale,
         addLocaleData,
         tags,

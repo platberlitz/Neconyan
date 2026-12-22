@@ -99,7 +99,11 @@ test.describe('frontend performance smoke', () => {
         // 1.7.0 splits out small startup helpers for character cast editing, tool reply groups, assistant prefill,
         // quote contrast, chat server writes, agent/companion progress, trope guard controls and cast colour sync
         // (1084 files on an initialised profile; 1090 on a first-run profile with template seeding and tour images).
-        expect(snapshot.assetCount).toBeLessThan(1110);
+        // Group chat turns and member cards, natural lorebook activation, card exclusions, the reply recovery route,
+        // PixAI editing support, single-prompt Agents and accent gradient contrast add startup modules; the PixAI
+        // edit dialog loads only when opened (1108 to 1112 files on an initialised profile; 1115 on a first-run profile,
+        // measured against a local preview).
+        expect(snapshot.assetCount).toBeLessThan(1120);
         expect(snapshot.optionalSpeechRequests).toBe(0);
         expect(snapshot.extensionPrefetches).toBe(0);
         expect(snapshot.jsBytes).toBeGreaterThan(0);
@@ -120,13 +124,16 @@ test.describe('frontend performance smoke', () => {
         // Story Mode's entry (mode button, settings drawer shell, /story) is at startup; the writing tools are not.
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/index.js'))).toBe(true);
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/src/shell.js'))).toBe(true);
-        for (const lazy of ['/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/workshop.css']) {
+        for (const lazy of [
+            '/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/src/start-panel.js',
+            '/Neconyan-Story-Mode/src/standalone.js', '/Neconyan-Story-Mode/src/unsaved.js', '/Neconyan-Story-Mode/src/drafts.js', '/Neconyan-Story-Mode/workshop.css',
+        ]) {
             expect(startupResourceNames.some(name => name.includes(lazy)), `${lazy} loads only when Story Mode is used`).toBe(false);
         }
 
         const activeTabSelector = [
             '.sbpl-cases-tab', '.sbpl-presets-tab', '.sbpl-prompts-tab', '.sbpl-run-tab',
-            '.sbpl-ledger-tab', '.sbpl-diff-tab', '.sbpl-experiment-tab', '.sbpl-ab-tab',
+            '.sbpl-log-tab', '.sbpl-diff-tab', '.sbpl-experiment-tab', '.sbpl-ab-tab',
             '.sbpl-scenes-tab', '.sbpl-settings-tab',
         ].join(', ');
 
@@ -177,15 +184,15 @@ test.describe('frontend performance smoke', () => {
         // First-use Story Mode through its settings page: the writing tools load once and fill the drawer.
         await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
         await page.locator('[data-extensions-scope="built-in"]').click();
-        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Meownuscript' }).click();
         const storyDrawer = page.locator('.neconyan-included-tool-content #sbstory-settings');
-        await expect(storyDrawer).toContainText('Story Mode in this chat');
+        await expect(storyDrawer).toContainText(/Turn this chat into a story|Stop treating this chat as a story/);
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .some(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')))).toBe(true);
         await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
         await page.locator('[data-extensions-scope="built-in"]').click();
-        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
-        await expect(storyDrawer).toContainText('Story Mode in this chat');
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Meownuscript' }).click();
+        await expect(storyDrawer).toContainText(/Turn this chat into a story|Stop treating this chat as a story/);
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .filter(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')).length)).toBe(1);
     });

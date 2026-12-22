@@ -550,7 +550,7 @@ describe('Neconyan Conversation REST API', () => {
         await expect(acceptConversationAutonomousReply(request, { ...occurrence, key: 'stale-active-auto' })).rejects.toThrow(/acknowledged|changed|stale/i);
     });
 
-    test('ownership backfills old failed reminders, send chimes and persona-specific summaries before ledger pruning', async () => {
+    test('ownership backfills old failed reminders, send chimes and persona-specific summaries before old records are pruned', async () => {
         const { acceptJob, updateJob, listJobs, mutateJobs } = await import('../src/jobs/store.js');
         const { writeArtifact } = await import('../src/jobs/artifacts.js');
         const { backfillConversationAutomaticAcceptances, wasConversationAutomaticOccurrenceAccepted } = await import('../src/generation/conversation-effects.js');

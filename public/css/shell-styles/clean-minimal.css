@@ -126,6 +126,7 @@
 
 :root[data-sb-theme='clean-minimal'] body.neconyan:not(.sbterm) .neconyan-home-actions > .neconyan-home-primary,
 :root[data-sb-theme='clean-minimal'] body.neconyan:not(.sbterm) .neconyan-home-actions > .neconyan-home-primary:is(:hover, :focus-visible) {
+    color: var(--neco-on-accent);
     background: var(--neco-ginger);
     border: 1px solid var(--neco-ginger);
     box-shadow: none;

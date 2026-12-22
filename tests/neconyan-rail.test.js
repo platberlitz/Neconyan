@@ -124,6 +124,23 @@ describe('Neconyan workspace rail behavior', () => {
         expect(current()).toEqual(['home']);
     });
 
+    test('a search result inside a hidden tab panel opens its tab', () => {
+        class HTMLElement {}
+        class HTMLDetailsElement {}
+        const clicks = [];
+        const tab = Object.assign(new HTMLElement(), { click: () => clicks.push('picking') });
+        const panel = { id: 'expression_panel_picking', hidden: true, parentElement: null,
+            classList: { contains: () => false }, getAttribute: name => name === 'role' ? 'tabpanel' : null };
+        const runtime = vm.createContext({ HTMLElement, HTMLDetailsElement, CSS: { escape: value => value }, getComputedStyle: () => ({ display: 'block' }),
+            document: { querySelector: selector => selector === '[role="tab"][aria-controls="expression_panel_picking"]' ? tab : null } });
+        vm.runInContext(tabsSource.match(/^function expandHiddenAccordions\([\s\S]*?^}/m)[0], runtime);
+        runtime.expandHiddenAccordions({ parentElement: panel });
+        expect(clicks).toEqual(['picking']);
+        panel.hidden = false;
+        runtime.expandHiddenAccordions({ parentElement: panel });
+        expect(clicks).toEqual(['picking']);
+    });
+
     test('Fine-tuning waits for loaded controls and sends disabled tools to Manage extensions', async () => {
         class HTMLElement {}
         const element = new HTMLElement();
@@ -139,7 +156,7 @@ describe('Neconyan workspace rail behavior', () => {
         await runtime.openExtensionSettings('regex');
         await runtime.openExtensionSettings('expressions');
         expect(actions).toEqual(['close', '#open_regex_editor', ['right', 'extensions', element],
-            'close', '#expression_api', ['right', 'extensions', element]]);
+            'close', '#expression_tab_sprites', ['right', 'extensions', element]]);
         actions.length = 0;
         enabled = false;
         await runtime.openExtensionSettings('expressions');
@@ -423,7 +440,7 @@ describe('Neconyan workspace rail behavior', () => {
             'Preset Tools', 'Chat Completion Tabs', 'Dialogue Colors', 'Termeownal UI', 'BotSearcher',
             'Prompt Tags', 'Regex Agent Themes', 'Macro Enhanced', 'World Info Lab', 'Prompting Lab',
             'Debugger', 'Chat Archive', 'CSS Snippets', 'Lorebook Distiller', 'Card & Lorebook Time Machine',
-            'Deep Swipe', 'Story Mode', 'Meower', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regexes',
+            'Deep Swipe', 'Meownuscript', 'Meower', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regexes',
         ]);
         expect(welcomeSource).toContain('[\'extensions\', \'Extensions\', \'fa-cubes\']');
         expect(welcomeSource).toContain('class="neconyan-rail-advanced"');
@@ -529,14 +546,14 @@ describe('Neconyan workspace rail behavior', () => {
         expect(context.getWelcomeUiPreference('hidden')).toBeNull();
     });
 
-    test('Story accepts chats without an avatar and aborts stale or busy transitions', async () => {
+    test('Story accepts chats without an avatar, opens its start panel without a chat and aborts stale or busy transitions', async () => {
         const opened = [];
         let navigationOpen = true;
         let workspaceOpen = true;
         const context = vm.createContext({
             normalizeNeconyanMode: value => value, neconyanModeTask: null,
             chat: [{ mes: 'Temporary chat' }], getCurrentChatId: () => '',
-            getNeconyanModeDefinition: () => ({ label: 'Story Mode' }), getActualNeconyanMode: () => 'roleplay',
+            getNeconyanModeDefinition: () => ({ label: 'Meownuscript' }), getActualNeconyanMode: () => 'roleplay',
             getNeconyanModeContext: () => ({}), isNeconyanModeContextCurrent: () => true,
             isNeconyanModeExtensionEnabled: () => true, getActiveNeconyanAvatar: () => '',
             hasActiveCharacterChat: () => true,
@@ -563,8 +580,17 @@ describe('Neconyan workspace rail behavior', () => {
         expect(await pending).toBe(true);
         expect(navigationOpen).toBe(true);
         expect(workspaceOpen).toBe(true);
+        // Without a chat Story opens its start panel through the lifecycle, and leaving
+        // the covering mode only changes what is shown.
+        const closes = [];
+        context.closeActiveNeconyanMode = async (target, expected, options) => { closes.push(options); return true; };
         context.chat = [];
-        expect(await context.activateNeconyanMode('story')).toBe(false);
+        context.getNeconyanModeLifecycle = () => ({
+            open: async () => { opened.push('start'); return true; },
+            setEnabled: async () => { throw new Error('Opening Story must not turn the chat into a story.'); },
+        });
+        expect(await context.activateNeconyanMode('story')).toBe(true);
+        expect(closes).toEqual([{ presentationOnly: true }]);
         context.getNeconyanModeLifecycle = () => ({ open: async () => true });
         expect(await context.activateNeconyanMode('meower')).toBe(true);
         context.chat = [{ mes: 'Temporary chat' }];
@@ -573,7 +599,7 @@ describe('Neconyan workspace rail behavior', () => {
         context.isNeconyanModeContextCurrent = () => true;
         context.isNeconyanModeBusy = () => true;
         expect(await context.activateNeconyanMode('story')).toBe(false);
-        expect(opened).toEqual([true]);
+        expect(opened).toEqual([true, 'start']);
         context.isNeconyanModeBusy = () => false;
         context.hasActiveCharacterChat = () => false;
         context.getActualNeconyanMode = () => 'roleplay';

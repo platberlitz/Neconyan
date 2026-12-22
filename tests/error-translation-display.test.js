@@ -363,8 +363,9 @@ describe('the changed lines are in the source as planned', () => {
         ]) {
             expect(futureTabs).not.toContain(old);
         }
-        // The saved-tests reload line keeps its own use of this form (it is not changed here).
-        expect(futureTabs.match(/`\$\{warning\} Try again\.`/g)).toHaveLength(1);
+        // The saved-tests reload line gives each sentence a text node of its own, so the page translates both.
+        expect(futureTabs).not.toContain('`${warning} Try again.`');
+        expect(futureTabs).toContain('status.replaceChildren(warning, \' \', \'Try again.\');');
     });
 
     test('the nine server tools notes no longer fall back to a \'Failed to\' wording', () => {

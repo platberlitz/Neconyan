@@ -1,4 +1,4 @@
-import { CORE_HEADS, coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
+import { CORE_HEADS, coreHeadFor, estimateHeadBox, fitPair, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
@@ -62,6 +62,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         const duo = present.length > 1;
+        // A pair shares one head size: a placed figure holds still while its partner's picture loads.
+        const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
+        const jobs = [];
         for (const slot of slots) {
             const img = slot.querySelector('img');
             const d = slot.dataset;
@@ -69,32 +72,40 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
                 if (d.bkFit) d.bkFit = 'pending';
                 continue;
             }
+            const url = img.src;
+            const speaker = d.bkSpeaker || '';
             if (!ready(img)) {
-                d.bkFit = 'pending';
+                // The last picture stays painted until the next one arrives, so the same character keeps their place.
+                const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
+                if (!placed) d.bkFit = 'pending';
                 continue;
             }
             if (!d.bkFit) d.bkFit = 'pending';
-            const url = img.src;
             const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
-            const speaker = d.bkSpeaker || '';
+            if (waiting && d.bkFit === 'head' && d.bkFitSig?.includes(`|${url}|${speaker}|`)) continue;
             const r = slot.getBoundingClientRect();
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
-            const sig = [layout, phone, duo, index, bias, size, Math.round(r.width), Math.round(r.height), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
-            if (d.bkFitSig === sig && d.bkFit === 'head') continue;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
-            const fit = fitFigure({ layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate });
-            if (!fit) continue;
+            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate });
+        }
+        fitPair(jobs).forEach((fit, i) => {
+            if (!fit) return;
+            const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
+            const d = slot.dataset;
+            // The pair's shared head size rides on the duo flag: it changes only when a partner comes, goes or differs.
+            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
+            if (d.bkFitSig === sig && d.bkFit === 'head') return;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
-            [fit.left, fit.top, fit.width, fit.height].forEach((v, i) => slot.style.setProperty(VARS[i], `${v}px`));
+            [fit.left, fit.top, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
             // Where the head sits, so mood marks land beside it.
             const at = fit.cutout && head ? [fit.left + head.cx * fit.width, fit.top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, fit.top + fit.height * 0.08, fit.width * 0.4];
-            at.forEach((v, i) => slot.style.setProperty(HEAD_VARS[i], `${Math.round(v)}px`));
+            at.forEach((v, n) => slot.style.setProperty(HEAD_VARS[n], `${Math.round(v)}px`));
             d.bkCutout = String(fit.cutout);
             d.bkFitSig = sig;
             d.bkFit = 'head';
-        }
+        });
     };
     const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure);
