@@ -30,7 +30,7 @@ const SHEET = {
 const OTHER_SHEET = {
     ...SHEET,
     skillLabels: { melee: 'Prize Fighting' },
-    perks: [{ name: 'Iron Jaw', sentence: 'Takes a punch.', effectId: 'harm-alone' }, ...SHEET.perks.slice(1).map((perk, index) => ({ ...perk, name: `Dock Trick ${index + 1}` }))],
+    perks: ['Iron Jaw', 'Dock Trick', 'Ring Craft'].map((name, index) => ({ ...SHEET.perks[index], name, sentence: 'Learned on the docks.' })),
 };
 
 function configureSettings(saved) {
