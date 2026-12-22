@@ -2,7 +2,7 @@
 
 @import url(css/animations.css);
 @import url(css/popup.css?v=20260911v);
-@import url(css/promptmanager.css?v=20261222-prompt-options);
+@import url(css/promptmanager.css?v=20261222-screenshot-split);
 @import url(css/loader.css?v=20260913g);
 @import url(css/character-group-overlay.css?v=20261018b-desktop-css);
 @import url(css/file-form.css);
@@ -4927,6 +4927,11 @@ input[type="range"]::-webkit-slider-thumb {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+}
+
+.message_screenshot_popup .popup-inputs > .checkbox_label {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
 }
 
 .message_screenshot_popup label.text_label {
