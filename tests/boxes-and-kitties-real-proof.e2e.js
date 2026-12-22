@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, MutationObserver */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';

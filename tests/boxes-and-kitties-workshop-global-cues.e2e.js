@@ -1,4 +1,4 @@
-/* global document, fetch */
+/* global document */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -94,7 +94,6 @@ for (const phone of [true, false]) {
         const globalCard = ws.locator('.bk-ws-global-cues-card');
         const globalInput = ws.locator('.bk-ws-global-cues');
         const saveBtn = ws.locator('.bk-ws-global-cues-save');
-        const clearBtn = ws.locator('.bk-ws-global-cues-clear');
         const status = ws.locator('.bk-ws-global-cues-status');
 
         await expect(details).toBeVisible({ timeout: 15000 });

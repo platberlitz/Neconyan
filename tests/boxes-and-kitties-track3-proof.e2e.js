@@ -1,4 +1,4 @@
-/* global document, fetch, performance, setTimeout, window */
+/* global document, getComputedStyle, window */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -465,13 +465,13 @@ for (const phone of [true, false]) {
 
     test(`Track 3C (${device}): Battle Retry narration visible after failure, reload, stale/double/fail/success & final round`, async ({ app }) => {
         test.setTimeout(180000);
-            const providerCalls = [];
-            const provider = await startMockProvider(async body => {
-                providerCalls.push(body.model);
-                const prompt = JSON.stringify(body);
-                if (prompt.includes('FAIL_NOW')) return { status: 500, error: 'temporary outage' };
-                return { content: '@narrate: Pip drives a solid strike into Dock Thug for 4 harm, knocking him back against the damp mooring post. Dock Thug drops to 6 of 10 while Pip holds steady at 10 of 12.' };
-            });
+        const providerCalls = [];
+        const provider = await startMockProvider(async body => {
+            providerCalls.push(body.model);
+            const prompt = JSON.stringify(body);
+            if (prompt.includes('FAIL_NOW')) return { status: 500, error: 'temporary outage' };
+            return { content: '@narrate: Pip drives a solid strike into Dock Thug for 4 harm, knocking him back against the damp mooring post. Dock Thug drops to 6 of 10 while Pip holds steady at 10 of 12.' };
+        });
         try {
             const camp = seedBattleCampaign(app, {
                 title: `Battle Retry ${device}`,

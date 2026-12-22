@@ -320,7 +320,6 @@ test('BK01: account import and reset fence art revisions, audio jobs and worksho
     const { invalidateAccountRevisions, markWritten, revisionTick, slotKey, writtenSince } = await import('../src/boxes-and-kitties/art/revisions.js');
     const { cancelAccountAudioJobs, listAudioJobs, startAudioJob } = await import('../src/boxes-and-kitties/audio/jobs.js');
     const { setAudioProviderTestHooks } = await import('../src/boxes-and-kitties/audio/providers.js');
-    const { isCampaignFenced } = await import('../src/boxes-and-kitties/service.js');
     const http = await import('node:http');
 
     const rootA = fs.mkdtempSync(path.join(os.tmpdir(), 'bk01-a-'));
