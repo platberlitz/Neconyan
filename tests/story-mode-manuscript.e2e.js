@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
-import { openStoryManuscript } from './story-mode-e2e-helpers.js';
+import { openConnection, openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -418,7 +418,7 @@ for (const width of [393, 1280]) {
                 .toBe('The lamp was still turning when the boat came in.');
 
             // The connection switch binds one role in the extension settings and releases it again.
-            await page.locator('.sbstory-route-trigger:visible').click();
+            await openConnection(page, width === 393);
             const routes = page.locator('.sbstory-route');
             await expect(routes).toBeVisible();
             const selectionRole = routes.locator('.sbstory-route-role[data-sbstory-role="selection"]');

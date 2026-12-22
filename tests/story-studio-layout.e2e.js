@@ -2,7 +2,7 @@
 // Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, isScopedSettingsRead, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
-import { finishStoryEntry, openStoryManuscript } from './story-mode-e2e-helpers.js';
+import { finishStoryEntry, openConnection, openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -15,12 +15,6 @@ async function openPane(page, side) {
     const pane = page.locator(`#sbstory-${side}`);
     if (!await pane.isVisible()) await page.locator(`#sbstory-${side}-toggle`).click();
     await expect(pane).toBeVisible();
-}
-/** Opens Connection: from the header on desktop, from the More menu on phones. */
-async function openConnection(page, phone) {
-    if (!phone) return page.locator('.sbstory-route-trigger:visible').first().click();
-    await page.locator('#sbstory-more-button').tap();
-    await page.locator('#sbstory-studio-menu button', { hasText: 'Connection' }).tap();
 }
 
 const studioRoots = '#sbstory-studio-header, #sbstory-binder, #sbstory-inspector, [data-sbstory-resize], #sbstory-scrim';

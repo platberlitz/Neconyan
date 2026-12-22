@@ -32,3 +32,13 @@ export async function finishStoryEntry(page, { timeout = 15000 } = {}) {
     await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/, { timeout });
     await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
 }
+
+/**
+ * Opens Connection: from the header on desktop, from the More menu on phones.
+ * The menu item is found by its icon, because its caption follows the app language.
+ */
+export async function openConnection(page, phone) {
+    if (!phone) return page.locator('.sbstory-route-trigger:visible').first().click();
+    await page.locator('#sbstory-more-button').tap();
+    await page.locator('#sbstory-studio-menu button:has(.fa-plug)').tap();
+}
