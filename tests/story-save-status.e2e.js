@@ -143,6 +143,46 @@ test('a damaged story opens read-only from its previous copy and can carry on as
     expect(fs.readFileSync(file, 'utf8')).toBe(broken);
 });
 
+test('Japanese and emoji are counted in the same bytes here, on the server and on disk', async ({ app }) => {
+    const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
+    const page = await openPage(account);
+    await openStart(page);
+    await startBlank(page, '灯台守 🕯️');
+    const text = '灯台の灯りは三晩も消えたままだった。👩‍👩‍👧‍👦 マーラは階段を上った 🕯️';
+    const [response] = await Promise.all([
+        page.waitForResponse(answer => answer.url().includes('/manuscripts/save') && Boolean(answer.request().postData()?.includes('灯台の灯り'))),
+        add(page, text),
+    ]);
+    const sent = response.request().postDataJSON().chat.map(line => JSON.stringify(line)).join('\n');
+    const bytes = Buffer.byteLength(sent);
+    expect(bytes).toBeGreaterThan(sent.length);
+    expect((await response.json()).story.bytes).toBe(bytes);
+    const [folder] = storyFolders(app);
+    expect(fs.statSync(path.join(folder, 'manuscript.jsonl')).size).toBe(bytes);
+    expect(savedPassages(folder)).toEqual([text]);
+    const words = await page.locator('#sbstory-words').textContent();
+
+    await reload(page);
+    await openStart(page);
+    await openStory(page, '灯台守 🕯️');
+    expect(await passages(page)).toEqual([text]);
+    await expect(page.locator('#sbstory-words')).toHaveText(words);
+
+    // The one place a size is shown: a limit just above this story's bytes makes the warning speak.
+    let used = null;
+    await page.route(SAVE, async (route) => {
+        const answer = await route.fetch();
+        const body = await answer.json();
+        body.story.limit = Math.ceil(body.story.bytes / 0.85);
+        used = Math.floor((body.story.bytes / body.story.limit) * 100);
+        await route.fulfill({ response: answer, json: body });
+    }, { times: 1 });
+    await add(page, '次の朝、海は静かだった 🌊');
+    await expect(notice(page, 'size')).toContainText(`This story has used ${used}% of its size limit.`);
+    expect(used).toBeGreaterThanOrEqual(84);
+    expect(fs.statSync(path.join(folder, 'manuscript.jsonl')).size).toBeGreaterThan(bytes);
+});
+
 test('Add and the notices work from the keyboard, and focus is never dropped', async ({ app }) => {
     const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
     const page = await openPage(account);
