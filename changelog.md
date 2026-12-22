@@ -156,6 +156,7 @@
 - **Custom (OpenAI-compatible)** connections now fill their model list as soon as you finish entering the URL, without pressing **Connect** or sending your saved key to a new address, and **Reasoning Effort** and the sampler sliders follow what the endpoint says each model accepts; Agents and background work step a saved level the model does not report down to the nearest one it does and tell you once, while chat still refuses it.
 - **Character Expressions** now makes sprites the Boxes & Kitties way: draw a base, then every expression from that base so your character stays the same, with livelier poses, **Extra art cues**, a queue you can pause, retry or walk away from, copying to and from the Workshop Library, and phone sprites that sit beside the text at the size you like.
 - **Story Mode** is now **Meownuscript**. It opens on its own start page instead of taking over the roleplay chat you had open, and a chat you've turned into a story stays one until you say otherwise. Miso's waiting there too, and **Show me around** gets you a quick tour out of him. The header and buttons are calmer, with the rarer tools tucked under one **More** menu, and they're easier to hit on a phone. The page is mostly prose now, with one text box and one row of buttons under it - **Show chat tools** in **More** brings the usual chat buttons back. On a computer, **Outline** and **Inspector** start open beside the page, and you can close either one. Prompting Lab's **Token ledger** is now the **Token log**, and what you'd saved under the old names comes with you.
+- In a translated Neconyan, the names you gave things in **Macro Enhanced**, **Prompting Lab**, **World Info Lab** and **Time Machine** now stay as you typed them.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -338,6 +339,7 @@
 - PR #1297 (2026-12-22) `feat(presets): add switchable options inside a prompt`
 - PR #1298 (2026-12-22) `feat(story): rename Story Mode to Meownuscript and give it a start page`
 - PR #1299 (2026-12-22) `feat(expressions): make sprites the Boxes & Kitties Workshop way`
+- PR #1300 (2026-12-22) `fix(i18n): keep names as typed in the labs, macros and Time Machine`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
