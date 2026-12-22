@@ -1130,4 +1130,7 @@ export const refreshedKnowledgeCases = [
     ['How do I allow or re-ban individual names in the 90 banned names list in Boxes & Kitties?', 'bk.prose-trope-panels', 'searchable 90-name global banned-name list'],
     ['Can I edit the Grounded Prose (inline) instructions in Boxes & Kitties?', 'bk.prose-trope-panels', 'Edit, Save, Cancel and Restore default'],
     ['Where do I set Global extra art cues for all Workshop sprites in Boxes & Kitties?', 'bk.prompt-drafts', 'Global extra art cues (optional)'],
+    ['How do I take a screenshot of several messages?', 'chat.screenshot', 'set the first and last message, then Download PNG'],
+    ['Can I split a long screenshot into several images?', 'chat.screenshot', 'cuts only between messages'],
+    ['Where do split screenshot images go on my phone?', 'chat.screenshot', 'Download ZIP saves every image in one file'],
 ];
