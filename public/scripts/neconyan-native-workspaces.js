@@ -422,6 +422,12 @@ function ensureModelConnectionWorkspace(apiRoot) {
             selector.prepend(label);
             selector.querySelector('#main_api')?.setAttribute('aria-label', 'Reply format');
         }
+        if (!selector.querySelector(':scope > .neconyan-reply-format-help')) {
+            const help = element('small', 'neconyan-reply-format-help', t`Most services use Chat Completion. Pick Text Completion for local backends such as KoboldCpp.`);
+            help.id = 'neconyan-reply-format-help';
+            selector.append(help);
+            selector.querySelector('#main_api')?.setAttribute('aria-describedby', help.id);
+        }
     }
     const provider = page.querySelector('#chat_completion_source');
     const providerLabel = provider?.previousElementSibling;
@@ -432,7 +438,7 @@ function ensureModelConnectionWorkspace(apiRoot) {
     }
     const customForm = page.querySelector('#custom_form');
     if (customForm) ensureCustomConnectionWorkflow(customForm);
-    for (const form of page.querySelectorAll('form')) organizeProviderFields(form);
+    for (const form of page.querySelectorAll('form, #openai_api > div[data-source][id$="_form"]:not(#prompt_post_processing_form), #openai_api > #azure_openai_settings')) organizeProviderFields(form);
     organizeConnectionActions(api);
     syncSimpleConnections(api);
     watchSimpleConnections();

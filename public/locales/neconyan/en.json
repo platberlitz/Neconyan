@@ -21664,6 +21664,7 @@
   "Fewer connection options": "Fewer connection options",
   "Model connections": "Model connections",
   "Reply format": "Reply format",
+  "Most services use Chat Completion. Pick Text Completion for local backends such as KoboldCpp.": "Most services use Chat Completion. Pick Text Completion for local backends such as KoboldCpp.",
   "Lorebook folders could not be saved.": "Lorebook folders could not be saved.",
   "Library": "Library",
   "Choose a book to edit its entries.": "Choose a book to edit its entries.",
