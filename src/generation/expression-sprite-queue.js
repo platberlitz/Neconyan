@@ -6,7 +6,7 @@ import { acceptJob, dismissJob, setJobState } from '../jobs/store.js';
 import { decodeServerImage, encodeServerImage } from '../media-codecs.js';
 import { initialiseRoleplayAccount, roleplayAccountBase, roleplayAccountStamp } from '../roleplay-store.js';
 import { cleanSpriteImage, hasMeaningfulAlpha } from '../boxes-and-kitties/art/sprite-cleanup.js';
-import { cleanSpriteBitmap } from '../../public/scripts/extensions/expressions/sprite-pixels.js';
+import { cleanSpriteBitmap, clearBackdropGlow, spriteBackdropColour } from '../../public/scripts/extensions/expressions/sprite-pixels.js';
 import {
     EXPRESSION_ART_CUES_LIMIT,
     EXPRESSION_SPRITE_BACKGROUNDS,
@@ -182,6 +182,8 @@ async function finishSprite(bytes, { background, pose }, { removeBackground, mat
         if (!cleaned.cutoutApplied && !hasMeaningfulAlpha(bitmap)) {
             cleanSpriteBitmap(bitmap, { removeBackground: true, flatKey: background, centre, check });
             if (!hasMeaningfulAlpha(bitmap)) refuse(SPRITE_QUEUE_KEY_LEFT, { status: 502, code: 'SPRITE_BACKDROP_LEFT' });
+        } else if (cleaned.cutoutApplied) {
+            clearBackdropGlow(bitmap, spriteBackdropColour(await decodeServerImage(bytes)), background, check);
         }
     } else {
         bitmap = await decodeServerImage(bytes);

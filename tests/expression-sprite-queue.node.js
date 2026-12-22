@@ -237,6 +237,26 @@ test('a flat dull green backdrop is removed, gaps included', async t => {
     assert.deepEqual([alpha(2, 2), alpha(237, 357), alpha(110, 170), alpha(140, 200)], [0, 0, 0, 255]);
 });
 
+test('a soft glow painted around the figure is removed, and green clothing stays', async t => {
+    const backdrop = [2, 136, 48];
+    const glow = backdrop.map(value => Math.round(value + (255 - value) * 0.15));
+    const image = { width: 240, height: 360, data: new Uint8ClampedArray(240 * 360 * 4) };
+    const inside = (x, y, edge) => x >= 80 - edge && x < 160 + edge && y >= 60 - edge && y < 330 + edge;
+    for (let y = 0; y < 360; y++) for (let x = 0; x < 240; x++) {
+        const colour = inside(x, y, 0) ? (y > 150 && y < 260 ? [30, 90, 45] : [200, 90, 60]) : inside(x, y, 5) ? glow : backdrop;
+        image.data.set([...colour, 255], (y * 240 + x) * 4);
+    }
+    const bytes = Buffer.from(await encodeServerImage(image));
+    const f = await setup(t, { run: () => bytes });
+    f.draw();
+    await f.idle();
+    assert.equal(f.statuses().joy, 'done');
+    const saved = await decodeServerImage(fs.readFileSync(path.join(f.folder, 'joy.png')));
+    const alpha = (x, y) => saved.data[(y * saved.width + x) * 4 + 3];
+    assert.deepEqual([alpha(77, 200), alpha(162, 100), alpha(120, 57)], [0, 0, 0]);
+    assert.deepEqual([alpha(83, 200), alpha(156, 200), alpha(120, 100)], [255, 255, 255]);
+});
+
 test('a picture that is still opaque after the cutout is refused', async t => {
     const bytes = Buffer.from(await encodeServerImage(dullBackdrop((x, y) => [40 + x % 160, 60 + y % 160, 90])));
     const f = await setup(t, { run: () => bytes });

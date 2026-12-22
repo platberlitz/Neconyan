@@ -290,6 +290,51 @@ export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly
     return bitmap;
 }
 
+/** The usual opaque colour along the top and bottom of a picture, read before its backdrop is cut away. */
+export function spriteBackdropColour({ data, width, height }) {
+    const border = [];
+    for (let x = 0; x < width; x++) {
+        for (const pixel of [x, (height - 1) * width + x]) if (data[pixel * 4 + 3] >= 250) border.push(pixel * 4);
+    }
+    return border.length < width ? null
+        : [0, 1, 2].map(channel => border.map(i => data[i + channel]).sort((a, b) => a - b)[border.length >> 1]);
+}
+
+/**
+ * Clear the soft light some providers paint between the figure and a key backdrop.
+ * It only works inwards from the cut edge, a short way, through backdrop colour mixed with white, so clothing in the key colour stays.
+ */
+export function clearBackdropGlow(bitmap, backdrop, key, check = () => {}) {
+    validateBitmap(bitmap);
+    if (!backdrop) return bitmap;
+    const { data, width, height } = bitmap;
+    const line = backdrop.map(value => 255 - value);
+    const length = line.reduce((sum, value) => sum + value * value, 0);
+    if (!length) return bitmap;
+    const isGlow = i => {
+        if (keyStrength(data[i], data[i + 1], data[i + 2], key) < 40) return false;
+        const along = line.reduce((sum, value, channel) => sum + (data[i + channel] - backdrop[channel]) * value, 0) / length;
+        const lightness = Math.max(0, Math.min(0.6, along));
+        return colourDistance(data, i, backdrop.map((value, channel) => value + line[channel] * lightness)) <= 28 ** 2;
+    };
+    let edge = [];
+    for (let pixel = 0; pixel < width * height; pixel++) if (data[pixel * 4 + 3] < 8) edge.push(pixel);
+    for (let step = Math.round(Math.min(width, height) * 0.03); step > 0 && edge.length; step--) {
+        check();
+        const next = [];
+        for (const pixel of edge) {
+            const x = pixel % width;
+            for (const near of [x ? pixel - 1 : -1, x < width - 1 ? pixel + 1 : -1, pixel - width, pixel + width]) {
+                if (near < 0 || near >= width * height || data[near * 4 + 3] < 8 || !isGlow(near * 4)) continue;
+                data[near * 4 + 3] = 0;
+                next.push(near);
+            }
+        }
+        edge = next;
+    }
+    return bitmap;
+}
+
 export function spriteForegroundBounds(bitmap) {
     validateBitmap(bitmap);
     const { data, width, height } = bitmap;
