@@ -4,6 +4,7 @@
  * opening no live state and the read-only host guard around every evaluation.
  */
 import { formatInterfaceSlots, formatLocaleSlots } from '../../../../../localization-format.js';
+import { escapeHtml } from '../../../../../scratchpad/escape-html.js';
 import { uiText } from '../../../../../ui-text.js';
 import { announce as defaultAnnounce, announceError, asWritten, button, copyToClipboard, el, fillParts, flashButtonText } from '../dom.js';
 import { hostT, shownError, translate } from '../localize.js';
@@ -234,7 +235,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
     function confirmRemoval(ctx, text, detail) {
         const confirmFn = ctx.Popup?.show?.confirm;
         if (confirmFn) {
-            return Promise.resolve(confirmFn(text, detail)).then(Boolean);
+            return Promise.resolve(confirmFn(text, escapeHtml(detail))).then(Boolean);
         }
         return Promise.resolve(globalThis.confirm(`${text}\n\n${detail}`));
     }

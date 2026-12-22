@@ -6,6 +6,7 @@
 import { announce as defaultAnnounce, announceError, button, el } from '../dom.js';
 import { hostT, shownError, translate } from '../localize.js';
 import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { escapeHtml } from '../../../../../scratchpad/escape-html.js';
 import { createEditorDraft, renderMacroEditor } from '../custom/editor-ui.js';
 import { renderTemplateGallery } from '../custom/gallery-ui.js';
 import { syncRegistrations } from '../custom/registrar.js';
@@ -208,7 +209,7 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
         const confirmFn = ctx.Popup?.show?.confirm;
         const question = formatLocaleSlots(translate('Delete {{${0}}}?'), def.name);
         const confirmed = confirmFn
-            ? !!(await confirmFn('Delete custom macro', question))
+            ? !!(await confirmFn('Delete custom macro', escapeHtml(question)))
             : globalThis.confirm(question);
         if (!confirmed) {
             return;
