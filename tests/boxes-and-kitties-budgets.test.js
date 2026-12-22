@@ -143,7 +143,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,583.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,586.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -229,7 +229,9 @@ describe('Boxes & Kitties budgets', () => {
         // Setup's switch and terms (views/setup.js) and the cast picker without roles. Startup is unchanged.
         // Raised 1564.5 -> 1583.5 KiB (1,621,106 B measured) for the Chatroom's style editor: the lazy views/room-styles.js, fetched when
         // 'Edit styles' is pressed, and that button for the room and the builder. Startup is unchanged.
-        expect(total).toBeLessThanOrEqual(1583.5 * KIB);
+        // Raised 1583.5 -> 1586.5 KiB (1,624,514 B measured) for staging's own additions above, counted together with the
+        // Campaign Builder, character sheets and Chatroom. Startup, the table and the builder's opening graph are unchanged.
+        expect(total).toBeLessThanOrEqual(1586.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
