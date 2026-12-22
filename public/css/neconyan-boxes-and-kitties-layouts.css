@@ -188,10 +188,10 @@
 
 #bk-root[data-bk-flow='pages'] .bk-story-pager .bk-pages { align-items: end; }
 
-#bk-root .bk-table-view .bk-menu { max-height: calc(var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))) - 3.75rem); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#bk-root .bk-table-view .bk-menu { max-height: calc(var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))) - 3.75rem - var(--bk-menu-below, 0px)); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 @media (max-width: 768px) {
  #bk-root[data-bk-view='table'] { height: var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))); max-height: var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))); padding-bottom: 0; overflow: hidden; }
- #bk-root .bk-table-view { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
+ #bk-root .bk-table-view { --bk-menu-below: calc(var(--bk-tab-height) + env(safe-area-inset-bottom, 0px)); position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
  #bk-root .bk-table-view > .bk-topbar { min-height: 44px; padding: 0.25rem 0.5rem; z-index: 6; }
  #bk-root .bk-table-view > .bk-strip { display: none; }
  #bk-root .bk-table-view:has(> .bk-strip [data-bk-surface='true']) { grid-template-rows: auto auto minmax(0, 1fr) auto; }

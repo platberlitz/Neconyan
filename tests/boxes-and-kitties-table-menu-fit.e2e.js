@@ -3,8 +3,8 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 
-// The desktop table menu with the Chatroom's rows in it: as tall as its rows in an ordinary window, and scrolling inside
-// a window too short for it, so the last row can always be reached.
+// The table menu, on desktop with the Chatroom's rows in it: as tall as its rows in an ordinary window, and scrolling
+// inside a window too short for it, so the last row can always be reached. On a phone the tab bar stays below it.
 
 test('the desktop table menu scrolls only when the window is too short for it', async ({ app }, info) => {
     test.setTimeout(240000);
@@ -45,4 +45,35 @@ test('the desktop table menu scrolls only when the window is too short for it', 
     });
     expect(reached).toBe(true);
     await screenshot(page, info, 'desktop-table-menu-600-end');
+});
+
+test('the phone table menu ends above the tab bar, so its last row can be pressed', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true, activeConnection: true });
+    await openMode(page);
+    await beginCampaign(page, { phone: true });
+    const menu = page.locator(`${ROOT} .bk-menu`);
+    await press(page, page.locator(`${ROOT} .bk-menu-button`), true);
+    const measure = () => menu.evaluate(node => ({
+        bottom: node.getBoundingClientRect().bottom, tabs: document.querySelector('#bk-root .bk-tabs').getBoundingClientRect().top,
+        content: node.scrollHeight, shown: node.clientHeight,
+    }));
+    await settle(page);
+    const tall = await measure();
+    expect(tall.content).toBe(tall.shown);
+    expect(tall.bottom).toBeLessThanOrEqual(tall.tabs);
+
+    await page.setViewportSize({ width: 393, height: 700 });
+    await settle(page);
+    const short = await measure();
+    if (process.env.BK_FIT_LOG) console.log(JSON.stringify([tall, short]));
+    expect(short.content).toBeGreaterThan(short.shown);
+    expect(short.bottom).toBeLessThanOrEqual(short.tabs);
+    const last = menu.locator('.bk-menu-item:visible').last();
+    await last.focus();
+    expect(await last.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom - 4));
+    })).toBe(true);
+    await screenshot(page, info, 'phone-table-menu-700-end');
 });
