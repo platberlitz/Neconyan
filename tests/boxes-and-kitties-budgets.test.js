@@ -268,6 +268,16 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8')).not.toMatch(/-chatroom\.css/);
     });
 
+    test('fetches the Chatroom\'s style editor only when Edit styles is pressed', () => {
+        const editor = path.join(modeRoot, 'views', 'room-styles.js');
+        for (const entry of ['index.js', path.join('views', 'table.js'), path.join('views', 'table-chatroom.js'), path.join('components', 'room-feed.js'), path.join('builder', 'index.js'), path.join('builder', 'parts.js'), path.join('builder', 'room.js')]) {
+            expect({ entry, eager: graphFiles(entry).has(editor) }).toEqual({ entry, eager: false });
+        }
+        const asking = walk(modeRoot).filter(file => file.endsWith('.js') && /room-styles\.js/.test(fs.readFileSync(file, 'utf8')));
+        expect(asking.map(file => path.relative(modeRoot, file))).toEqual([path.join('components', 'room-feed.js')]);
+        expect(fs.readFileSync(path.join(modeRoot, 'components', 'room-feed.js'), 'utf8')).toMatch(/onclick: async \(\) => \{[^}]*const \{ openRoomStyles \} = await import\('\.\.\/views\/room-styles\.js'\)/);
+    });
+
     test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {
         const size = file => fs.statSync(path.join(modeRoot, file)).size;
         expect(size(path.join('components', 'leads.js'))).toBeLessThanOrEqual(5 * KIB);

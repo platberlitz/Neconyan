@@ -556,16 +556,17 @@ export default [
     },
     {
         id: 'bk.chatroom',
-        title: 'Boxes & Kitties: the Chatroom, its styles and extra characters',
-        keys: ['Boxes & Kitties Chatroom', 'Boxes and Kitties Chatroom', 'campaign Chatroom', 'Turn on the Chatroom', 'Chatroom on', 'Chatroom style', 'Chatroom styles', 'Respond to the chatroom', 'Extra characters'],
+        title: 'Boxes & Kitties: the Chatroom, its styles, custom styles and platform prompts',
+        keys: ['Boxes & Kitties Chatroom', 'Boxes and Kitties Chatroom', 'campaign Chatroom', 'Turn on the Chatroom', 'Chatroom on', 'Chatroom style', 'Chatroom styles', 'Edit styles', 'custom Chatroom style', 'platform prompt', 'platform prompts', 'Save prompt', 'Reset to stock', 'Reset all nine', 'Respond to the chatroom', 'Extra characters'],
         sources: [
             bk + 'views/setup.js',
             bk + 'views/table-chatroom.js',
+            bk + 'views/room-styles.js',
             bk + 'builder/parts.js',
             bk + 'builder/room.js',
         ],
-        anchors: ['Turn on the Chatroom', 'Chatroom (optional)', 'Chatroom on', 'Respond to the chatroom', 'Extra characters'],
-        content: 'The Chatroom is an optional page beside a Boxes & Kitties story where people react to each turn once it is told. It is off by default, costs one more model call a turn, and nothing said there changes the story. Turn on the Chatroom in Setup under Chatroom (optional), or later from the table menu. Pick one of nine styles at the top of the page; each has its own look and keeps it for what was already said. Respond to the chatroom posts as you. In a Campaign Builder build, Party has a Chatroom row with Chatroom on, the style and up to 12 Extra characters from your library who comment but never join the story. A character missing from your library is left out and named, and never stops Play. Simple Mode hides the Setup switch and the Party row.',
+        anchors: ['Turn on the Chatroom', 'Chatroom (optional)', 'Chatroom on', 'Edit styles', 'Your styles', 'Save style', 'Save prompt', 'Reset to stock', 'Reset all nine', 'Respond to the chatroom', 'Extra characters', 'Use in this build'],
+        content: 'The Chatroom is an optional page beside a Boxes & Kitties story where people react to each turn once it is told. It is off by default, costs one more model call a turn, and nothing said there changes the story. Turn on the Chatroom in Setup under Chatroom (optional), or later from the table menu. Pick a style at the top of the page; Respond to the chatroom posts as you. Edit styles opens the editor. Your styles holds custom styles: a name, instructions and the look of one of nine platforms, kept with Save style. The platform prompts are the instructions each stock platform gives the room: change one and Save prompt, Reset to stock for that one, or Reset all nine. Styles belong to your account and to Boxes & Kitties only; the Chatroom Agent keeps its own. In a Campaign Builder build, Party has a Chatroom row with Chatroom on, the style and up to 12 Extra characters from your library who comment but never join the story. An exported build leaves out custom styles and changed prompts. If a style was deleted the room uses In-World, and a missing character is left out; neither stops Play. Simple Mode hides the Setup switch and the Party row.',
     },
     {
         id: 'bk.sheet-older-campaigns',

@@ -1,7 +1,7 @@
 import { ROOT, beginCampaign, openAccount, openMode } from './boxes-and-kitties-e2e-helpers.js';
 
 // A begun campaign with its Chatroom at hand, and one feed for each of the nine looks: posts, a reply, a poll, an event
-// and the player's own post. For the Chatroom's browser tests.
+// and the player's own post. For the browser tests of the looks and of the style editor.
 
 export const STORY = 'Wren stepped along the slick stone pier, heard the harbour bell ring twice, and spotted the chalk cipher beside the mooring ring.';
 const YOU = 'chatroom-you|Wren Ashdown|I only touched the bell once.';
@@ -18,10 +18,10 @@ export const FEEDS = {
     'infomercial': ['chatroom|Billy Pitch|HOST|92|TIRED OF BELLS THAT RING THEMSELVES?!', 'chatroom-reply|Brenda|CALLER|315|Billy Pitch|Billy, I have not slept since Tuesday!', 'chatroom-event|ONLY 3 EASY PAYMENTS OF $19.99', ...poll('Studio Announcer', 'How many will you take?', ['Two', 10], ['The whole pallet', 90]), YOU, 'chatroom|Greg|FINE PRINT|18|BellHush is not a bell. Gulls sold separately.'],
 };
 
-export async function openRoom(app, phone) {
+export async function openRoom(app, phone, length = 'short') {
     const { account, page } = await openAccount(app, { phone, activeConnection: true });
     await openMode(page);
-    await beginCampaign(page, { phone });
+    await beginCampaign(page, { phone, length });
     const id = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active[0].id);
     const call = async (method, tail, data) => (await account.context.request.fetch(`/api/boxes-and-kitties${tail}`, { method, headers: account.headers, ...(data ? { data } : {}) })).json();
     const tab = page.locator(`${ROOT} ${phone ? '.bk-tab' : '.bk-room-tab'}[data-bk-tab='chatroom']`);

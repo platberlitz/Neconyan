@@ -1,5 +1,5 @@
 import { button, h, icon } from '../ui.js';
-import { loadRoomStyles, roomFeed, styleOptions } from '../components/room-feed.js';
+import { editStylesButton, loadRoomStyles, roomFeed, styleOptions } from '../components/room-feed.js';
 import { reasonClause } from '../components/storyteller.js';
 
 /* The optional Chatroom page (plan 10): loaded the first time it is opened. The server has already checked every line. */
@@ -24,7 +24,8 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     const state = h('div', { class: 'bk-room-state', role: 'status', 'aria-live': 'polite' });
     const live = h('span', { class: 'bk-room-live', text: 'Live' });
     const style = h('select', { class: 'text_pole bk-input bk-room-style', 'aria-label': 'Chatroom style', onchange: () => void change({ style: style.value }) });
-    const head = h('div', { class: 'bk-room-head' }, [live, style]);
+    const edit = editStylesButton('bk-room-edit', () => ({ api, current: room.styleMissing ? '' : room.style, useLabel: 'Use in this room', onUse: id => change({ style: id }), onChange: refresh }), text => show(text));
+    const head = h('div', { class: 'bk-room-head' }, [live, style, edit]);
     const missing = h('p', { class: 'bk-quiet bk-room-missing', hidden: true, text: 'The style this room used was deleted, so it uses In-World until you pick another.' });
     const box = h('textarea', { class: 'text_pole bk-input bk-room-input', id: 'bk-room-input', rows: '2', maxlength: '2000', oninput: sync, onkeydown: event => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); void send(); }
@@ -109,7 +110,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
             style.replaceChildren(...styleOptions(room.styles, room.styleMissing));
         }
         style.value = room.styleMissing ? '' : room.style;
-        style.hidden = room.readOnly || !room.enabled || simple();
+        style.hidden = edit.hidden = room.readOnly || !room.enabled || simple();
         missing.hidden = style.hidden || !room.styleMissing;
         live.hidden = room.readOnly || !room.enabled;
         reply.hidden = room.readOnly || !room.enabled || room.latestTurn === null;
