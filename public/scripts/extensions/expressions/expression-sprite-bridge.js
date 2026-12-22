@@ -126,7 +126,7 @@ export async function generateExpressionSprite(expression, promptContext) {
         return await runWithQigCapability(async (qig, signal) => {
             const qigSettings = qig.getSettingsSnapshot();
             const prompt = buildExpressionSpritePrompt(expression, promptContext);
-            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background)].filter(Boolean).join(', ');
+            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background, promptContext?.pose)].filter(Boolean).join(', ');
             const entry = await qig.generateImage(prompt, negative, { signal });
             return entry?.url || null;
         });
@@ -160,7 +160,7 @@ export async function generateExpressionSpriteSheet(expressions, promptContext) 
             const qigSettings = qig.getSettingsSnapshot();
             const grid = getExpressionSpriteSheetGrid(labels.length);
             const prompt = buildExpressionSpriteSheetPrompt(labels, promptContext, grid);
-            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background)].filter(Boolean).join(', ');
+            const negative = [qigSettings?.negativePrompt, getExpressionSpriteNegative(promptContext?.background, promptContext?.pose)].filter(Boolean).join(', ');
             const entry = await qig.generateImage(prompt, negative, { signal });
             return entry?.url ? { imageUrl: entry.url, grid } : null;
         });

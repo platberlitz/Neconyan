@@ -14,7 +14,7 @@ import { getContext, extension_settings } from '../../extensions.js';
 import { characterMatchesName, getCharacterChatName } from '../../character-names.js';
 import { system_message_types } from '../../../script.js';
 import { normalizeAgentExpressionLabel, parseAgentExpressionAnswer, resolveExpressionsAgentProfile as resolveProfile } from './expressions-agent-utils.js';
-import { DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
+import { DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, getExpressionSpritePose, getStandardExpressionSpritePrompt, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
 
 const EXPRESSIONS_AGENT_TEMPLATE_ID = 'tpl-expressions-agent';
 const CHARACTER_CARD_PROMPT_LIMIT = 2400;
@@ -224,7 +224,7 @@ function getExpressionSpriteFraming() {
 
 function getExpressionSpritePromptTemplate() {
     const prompt = String(extension_settings?.expressions?.agentSpritePrompt || '').trim();
-    return prompt || DEFAULT_EXPRESSION_SPRITE_PROMPT;
+    return prompt || getStandardExpressionSpritePrompt(extension_settings?.expressions?.spritePoseVariety);
 }
 
 export function getExpressionSpritePromptContext(characterName, characterAvatar) {
@@ -239,6 +239,7 @@ export function getExpressionSpritePromptContext(characterName, characterAvatar)
         characterCard: buildCharacterCardPrompt(fields),
         framing: getExpressionSpriteFraming(),
         background: getExpressionSpriteBackground(extension_settings?.expressions?.agentSpriteBackground),
+        pose: getExpressionSpritePose(extension_settings?.expressions?.spritePoseVariety),
         promptTemplate: getExpressionSpritePromptTemplate(),
     };
 }
@@ -249,6 +250,7 @@ export function getPersonaExpressionSpritePromptContext(name, description) {
         characterCard: buildCharacterCardPrompt({ name, description }),
         framing: getExpressionSpriteFraming(),
         background: getExpressionSpriteBackground(extension_settings?.expressions?.agentSpriteBackground),
+        pose: getExpressionSpritePose(extension_settings?.expressions?.spritePoseVariety),
         promptTemplate: getExpressionSpritePromptTemplate(),
     };
 }

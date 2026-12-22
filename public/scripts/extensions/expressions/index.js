@@ -25,7 +25,8 @@ import { shownError } from '../../shown-error.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { isExpressionLabel, isExpressionSpriteName, parseExpressionLabels, expressionLabelFromFilename, nextExpressionSpriteName } from './expression-labels.js';
 import { splitSpriteBitmap } from './sprite-pixels.js';
-import { getExpressionSpriteBackground, getExpressionSpriteSheetGrid, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
+import { getExpressionSpriteBackground, getExpressionSpriteSheetGrid, getStandardExpressionSpritePrompt, LIVELY_DEFAULT_EXPRESSION_SPRITE_PROMPT,
+    STEADY_DEFAULT_EXPRESSION_SPRITE_PROMPT, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
 import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPrompt } from './expression-sets.js';
 import { defaultSpriteFolderName } from './sprite-folder.js';
 import { getCharacterChatName } from '../../character-names.js';
@@ -33,7 +34,6 @@ import { bindExpressionSets, renderExpressionSets } from './expression-sets-ui.j
 import { personaExpressionFolder, personaExpressionSelection } from './persona-expressions.js';
 import { isAgentWorkPending } from '../in-chat-agents/agent-work-state.js';
 import {
-    DEFAULT_EXPRESSION_SPRITE_PROMPT,
     LEGACY_DEFAULT_EXPRESSION_SPRITE_PROMPT,
     getAgentExpressionLabel,
     getAgentExpressionState,
@@ -3175,12 +3175,16 @@ function migrateSettings() {
         'transparent background.',
     );
     const previousPlainBackgroundDefaultSpritePrompt = previousDefaultSpritePrompt.replace('transparent background.', 'plain white or transparent background.');
-    if (extension_settings.expressions.agentSpritePrompt === undefined
-        || extension_settings.expressions.agentSpritePrompt === LEGACY_DEFAULT_EXPRESSION_SPRITE_PROMPT
-        || extension_settings.expressions.agentSpritePrompt === TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT
-        || extension_settings.expressions.agentSpritePrompt === previousDefaultSpritePrompt
-        || extension_settings.expressions.agentSpritePrompt === previousPlainBackgroundDefaultSpritePrompt) {
-        extension_settings.expressions.agentSpritePrompt = DEFAULT_EXPRESSION_SPRITE_PROMPT;
+    // An empty prompt means 'the standard text for the chosen pose', so later wording changes need no migration.
+    const standardSpritePrompts = [undefined, LEGACY_DEFAULT_EXPRESSION_SPRITE_PROMPT, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT,
+        previousDefaultSpritePrompt, previousPlainBackgroundDefaultSpritePrompt,
+        STEADY_DEFAULT_EXPRESSION_SPRITE_PROMPT, LIVELY_DEFAULT_EXPRESSION_SPRITE_PROMPT];
+    if (standardSpritePrompts.includes(extension_settings.expressions.agentSpritePrompt)) {
+        extension_settings.expressions.agentSpritePrompt = '';
+        saveSettingsDebounced();
+    }
+    if (!['lively', 'steady'].includes(extension_settings.expressions.spritePoseVariety)) {
+        extension_settings.expressions.spritePoseVariety = String(extension_settings.expressions.agentSpritePrompt).trim() ? 'steady' : 'lively';
         saveSettingsDebounced();
     }
 }
@@ -3447,13 +3451,17 @@ export async function init() {
                 saveSettingsDebounced();
             });
         $('#expressions_agent_sprite_prompt')
-            .val(extension_settings.expressions.agentSpritePrompt || DEFAULT_EXPRESSION_SPRITE_PROMPT)
+            .val(extension_settings.expressions.agentSpritePrompt || getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety))
             .on('input', function () {
-                extension_settings.expressions.agentSpritePrompt = String($(this).val());
+                const prompt = String($(this).val());
+                const standard = getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety);
+                extension_settings.expressions.agentSpritePrompt = prompt === standard ? '' : prompt;
                 saveSettingsDebounced();
             });
         $('#expressions_agent_sprite_prompt_restore').on('click', function () {
-            $('#expressions_agent_sprite_prompt').val(DEFAULT_EXPRESSION_SPRITE_PROMPT).trigger('input');
+            extension_settings.expressions.agentSpritePrompt = '';
+            $('#expressions_agent_sprite_prompt').val(getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety));
+            saveSettingsDebounced();
         });
         updateExpressionsAgentStatus();
         $('#expression_llm_prompt').val(extension_settings.expressions.llmPrompt ?? '');
