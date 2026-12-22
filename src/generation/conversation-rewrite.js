@@ -7,6 +7,7 @@ import { imageInputFields } from '../../public/scripts/prompt-media-policy.js';
 import { splitConversationReplyLines } from '../../public/scripts/neconyan-conversation/reply-delivery.js';
 import { MAX_THREAD_MESSAGES } from '../../public/scripts/neconyan-conversation/constants.js';
 import { runChatProfile, validateActiveGenerationContext } from './service.js';
+import { expandsConversationMacros } from './conversation-context.js';
 import { resolveGenerationProfile } from './profiles.js';
 import {
     normalizeBindingRequest,
@@ -79,6 +80,7 @@ function generationOptions(snapshot) {
         messages: snapshot.messages,
         maxTokens: snapshot.maxTokens,
         macroEnvironment: createMacroEnvironment(snapshot.macros || {}),
+        expandMacros: expandsConversationMacros(snapshot),
         userName: snapshot.userName || 'User',
         characterName: snapshot.characterName || 'Character',
         groupNames: snapshot.groupNames || [],
