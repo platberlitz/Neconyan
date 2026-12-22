@@ -599,9 +599,8 @@ function menuItem(label, onPick) {
     });
 }
 
-/** The entries of a passage's `...` menu, for the registered actions only. */
-export function passageMenuLabels() {
-    const blank = api.isBlankStory();
+/** The entries of a passage's `...` menu, for the registered actions only. A blank story has no timelines or Character Chat. */
+export function passageMenuLabels({ blank = false } = {}) {
     return [
         !blank && actions.onBranch && 'Branch timeline from here',
         callbacks.onIllustrate && 'Illustrate passage',
@@ -617,7 +616,7 @@ function passageMenuItems(mesId) {
         'Set Character Chat cutoff here': () => callbacks.onSetCutoff?.(mesId),
         'Archive passage': () => actions.onArchive?.(mesId),
     };
-    return passageMenuLabels().map((label) => menuItem(label, run[label]));
+    return passageMenuLabels({ blank: api.isBlankStory() }).map((label) => menuItem(label, run[label]));
 }
 
 function togglePassageMenu(mesId, anchor) {

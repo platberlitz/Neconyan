@@ -258,7 +258,7 @@ describe('Story Studio Codex wiring', () => {
         const wiring = source('src/studio-wiring.js');
         expect(wiring).toContain('renderMemory: container => codex.renderMemoryPanel(container)');
         expect(tools).toContain('codex.mount()');
-        expect(tools).toContain('wiring.installStudioWiring({ getWorkshop })');
+        expect(tools).toContain('wiring.installStudioWiring({ getWorkshop, showStories })');
     });
 
     it('marks a redrawn passage again without waiting for the next data refresh', () => {
