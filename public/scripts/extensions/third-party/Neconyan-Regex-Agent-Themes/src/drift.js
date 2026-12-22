@@ -10,6 +10,7 @@
  * Pure functions only, so the whole table is unit-testable without a DOM.
  */
 
+import { withCurrentStock } from './former-stock.js';
 import { getStock } from './stock.js';
 
 export const STATUS = Object.freeze({
@@ -43,10 +44,12 @@ function hasOwnershipMarker(value, spec) {
  * @param {object} [params.appliedEntry] What we recorded when we last wrote it.
  * @returns {string} A STATUS value.
  */
-export function classifyScript({ script, spec, expected, expectedFindRegex, appliedEntry }) {
-    if (!script) {
+export function classifyScript({ script: saved, spec, expected, expectedFindRegex, appliedEntry }) {
+    if (!saved) {
         return STATUS.MISSING;
     }
+
+    const script = withCurrentStock(spec.templateId, saved);
 
     const stock = getStock(spec.templateId, spec.scriptId);
 
@@ -75,7 +78,8 @@ export function classifyScript({ script, spec, expected, expectedFindRegex, appl
     const current = script.replaceString ?? '';
 
     if (expected !== null && current === expected) {
-        return STATUS.PRISTINE;
+        // The markup is current, but a former pattern still has to be replaced.
+        return script === saved ? STATUS.PRISTINE : STATUS.OUTDATED;
     }
 
     if (stock && current === stock.replaceString) {

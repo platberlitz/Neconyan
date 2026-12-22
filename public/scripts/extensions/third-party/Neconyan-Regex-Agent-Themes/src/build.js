@@ -5,6 +5,7 @@
  */
 
 import { ARCHETYPES, getSpec } from './specs.js';
+import { withCurrentStock } from './former-stock.js';
 import { getStock } from './stock.js';
 import {
     DEFAULT_OPTIONS, buildCleanupFindRegex, buildExtraCleanupScript,
@@ -44,7 +45,8 @@ export function buildAgentScripts(templateId, stockScripts, theme, options = {},
     const cleanupSpecs = [];
     let wantsMeter = false;
 
-    for (const script of stockScripts) {
+    for (const saved of stockScripts) {
+        const script = withCurrentStock(templateId, saved);
         // Scripts we appended on a previous apply are rebuilt from scratch below.
         if (isOwnedScript(script)) {
             continue;
@@ -131,7 +133,7 @@ function matchesRecordedState(templateId, script, recorded) {
 
     const spec = getSpec(templateId, script.id);
     const stock = getStock(templateId, script.id);
-    return !spec?.regenerateFindRegex && (!stock || stock.findRegex === script.findRegex);
+    return !spec?.regenerateFindRegex && (!stock || stock.findRegex === withCurrentStock(templateId, script).findRegex);
 }
 
 function restoreTarget(templateId, scriptId, appliedEntry) {

@@ -1127,6 +1127,81 @@ describe('Memory Shard companion theming', () => {
             expect(bag[SETTINGS_KEY]).not.toHaveProperty('ledger');
         });
 
+        describe.each([
+            ['tpl-the-tally', 'e1a1f5ca-9f2b-418d-a13c-d259b746507a'],
+            ['tpl-doors', '2499f4e2-2e16-4b5b-b00f-d1a19879cd33'],
+            ['tpl-doors-fate-checks', '2499f4e2-2e16-4b5b-b00f-d1a19879cd33-fate'],
+            ['tpl-almanac-generator', '2d65af99-f6f0-4a30-a956-0a2866e4e753'],
+            ['tpl-the-turning', 'bef7746f-e03f-46a5-acd9-8e49a6697ac7'],
+        ])('a copy of %s installed before the tag was renamed', (templateId, scriptId) => {
+            const formerPattern = value => value.replaceAll('(?:TALLY|LEDGER)', 'LEDGER').replace('LEDGER|TALLY|RUMOR', 'LEDGER|RUMOR');
+            const formerStyle = value => value.replaceAll('tally-phase', 'ledger-phase').replaceAll('tally-ink', 'ledger-ink');
+            const target = () => agents[0].regexScripts.find(script => script.id === scriptId);
+            const stock = getStock(templateId, scriptId);
+
+            beforeEach(() => {
+                agents[0] = agentFor(templateId);
+                target().findRegex = formerPattern(target().findRegex);
+                target().replaceString = formerStyle(target().replaceString);
+                expect(target().findRegex).not.toBe(stock.findRegex);
+            });
+
+            async function themeFormerCopy({ recordPattern }) {
+                const former = target().findRegex;
+                agents[0] = agentFor(templateId);
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: true });
+                target().findRegex = former;
+                const record = context.extensionSettings[SETTINGS_KEY].applied[agents[0].id].scripts[scriptId];
+                if (recordPattern) record.findRegex = former;
+                else delete record.findRegex;
+            }
+
+            test('is recognised as stock and can be themed', async () => {
+                expect(inspectAgent(agents[0]).status).toBe('stock');
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: true });
+                expect(target().findRegex).toBe(stock.findRegex);
+                expect(inspectAgent(agents[0]).status).toBe('pristine');
+                expect(await revertAgent(agents[0])).toMatchObject({ ok: true });
+                expect(agents[0].regexScripts).toEqual(scriptsFor(templateId));
+            });
+
+            test('switches theme when it was themed before', async () => {
+                await themeFormerCopy({ recordPattern: true });
+                const before = target().replaceString;
+                expect(inspectAgent(agents[0]).status).toBe('outdated');
+                updateSettings({ overrides: { [templateId]: 'delft-porcelain' } });
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: true });
+                expect(target().replaceString).not.toBe(before);
+                expect(target().findRegex).toBe(stock.findRegex);
+                expect(await revertAgent(agents[0])).toMatchObject({ ok: true });
+                expect(agents[0].regexScripts).toEqual(scriptsFor(templateId));
+            });
+
+            test('goes back to stock even when its record holds no pattern', async () => {
+                await themeFormerCopy({ recordPattern: false });
+                expect(await revertAgent(agents[0])).toMatchObject({ ok: true });
+                expect(agents[0].regexScripts).toEqual(scriptsFor(templateId));
+            });
+
+            test('stays protected when its pattern or its markup was edited by hand', async () => {
+                const former = structuredClone(agents[0]);
+                target().findRegex = target().findRegex.replace('AFFLICT|', '').replace('[ \\t]*', '[ ]*');
+                expect(target().findRegex).not.toBe(former.regexScripts.find(script => script.id === scriptId).findRegex);
+                const editedPattern = structuredClone(agents[0]);
+                expect(inspectAgent(agents[0]).perScript.find(row => row.scriptId === scriptId).status).toBe('upstream-changed');
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: false });
+                expect(agents[0]).toEqual(editedPattern);
+
+                agents[0] = former;
+                target().replaceString += '<!-- mine -->';
+                const editedMarkup = structuredClone(agents[0]);
+                expect(inspectAgent(agents[0]).perScript.find(row => row.scriptId === scriptId).status).toBe('foreign');
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: false });
+                expect(agents[0]).toEqual(editedMarkup);
+                expect(saveAgent).not.toHaveBeenCalled();
+            });
+        });
+
         test('a hand-edited field matcher remains upstream-changed and cannot be projected or overwritten', async () => {
             const field = agents[0].regexScripts.find(script => script.id === fieldRowId);
             field.findRegex = field.findRegex.replace('{1,26}', '{1,25}');
