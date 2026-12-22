@@ -16,6 +16,8 @@ export function createChatWidgets({ getState, events = eventSource, types = even
     const host = doc.getElementById('sheld');
     const link = doc.getElementById('neconyan-chat-widgets-stylesheet');
     const rows = new Map();
+    // Long option sets opened here; the prompt list keeps its own.
+    const openSets = new Set();
     let aside, section, heading, summary, preset, collapse, list;
     let disposed = false, scheduled = false, switching = false, stylesReady = false;
     let collapsed = false, storageRead = false;
@@ -36,6 +38,67 @@ export function createChatWidgets({ getState, events = eventSource, types = even
         if (scheduled || disposed) return;
         scheduled = true;
         win.queueMicrotask(() => { scheduled = false; refresh(); });
+    }
+
+    function canAct(item, scope) {
+        const current = getState();
+        return Boolean(aside && scope && item.parentElement === list && !switching && desktop.matches && current.mode === 'roleplay' && current.hasChat && current.api === 'openai' && current.manager === scope.manager &&
+            doc.body.classList.contains('neconyan') && !doc.body.classList.contains('neconyan-home-visible') && !doc.body.classList.contains('sbterm') &&
+            current.name === scope.name && current.manager.isPromptScopeCurrent(scope));
+    }
+
+    function createRow(identifier) {
+        const item = doc.createElement('div');
+        item.className = 'nn-pinned-item';
+        item.dataset.pmIdentifier = identifier;
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.className = 'nn-pinned-switch';
+        button.setAttribute('role', 'switch');
+        button.setAttribute('data-i18n-ignore', '');
+        button.dataset.promptIdentifier = identifier;
+        const name = doc.createElement('span');
+        name.className = 'nn-pinned-name';
+        name.setAttribute('data-i18n-ignore', '');
+        const status = doc.createElement('span');
+        status.className = 'nn-pinned-state';
+        status.setAttribute('aria-hidden', 'true');
+        button.append(name, status);
+        button.addEventListener('click', () => {
+            const scope = button.promptScope;
+            if (canAct(item, scope)) scope.manager.setPromptEnabled(scope.prompt.identifier, !scope.entry.enabled);
+        });
+        const options = doc.createElement('div');
+        options.className = 'nn-pinned-options';
+        options.setAttribute('role', 'group');
+        options.setAttribute('data-i18n-ignore', '');
+        options.hidden = true;
+        options.addEventListener('click', event => {
+            if (canAct(item, button.promptScope)) return;
+            event.preventDefault();
+            event.stopPropagation();
+        }, true);
+        item.append(button, options);
+        return { item, button, options, html: '' };
+    }
+
+    function refreshOptions(entry, scope, previous) {
+        const { item, options } = entry;
+        const { manager } = scope;
+        const html = manager.getPromptOptionsHtml(scope.prompt, openSets);
+        // The chips act on the prompt they were bound to, so an equal-looking replacement needs new ones.
+        const rebound = previous && (previous.manager !== manager || previous.name !== scope.name || previous.prompt !== scope.prompt ||
+            previous.entry !== scope.entry || String(previous.character?.id) !== String(scope.character?.id));
+        if (html !== entry.html || (html && rebound)) {
+            const focus = manager.getPromptOptionFocus(options);
+            options.innerHTML = html;
+            options.hidden = !html;
+            item.classList.toggle('has-options', Boolean(html));
+            entry.html = html;
+            manager.bindPromptOptionControls(options, { openSets, refresh: schedule });
+            if (focus) manager.focusPromptOption(options, focus);
+        }
+        if (html) setAttribute(options, 'aria-label', scope.prompt.name);
     }
 
     function mount() {
@@ -104,47 +167,28 @@ export function createChatWidgets({ getState, events = eventSource, types = even
         setAttribute(collapse, 'aria-label', action);
         setText(collapse, collapsed ? '⌄' : '⌃');
         const wanted = new Set(projected.map(row => row.identifier));
-        for (const [identifier, button] of rows) {
-            if (!wanted.has(identifier)) { button.remove(); rows.delete(identifier); }
+        for (const [identifier, { item }] of rows) {
+            if (!wanted.has(identifier)) { item.remove(); rows.delete(identifier); }
         }
         projected.forEach((row, index) => {
-            let button = rows.get(row.identifier);
-            if (!button) {
-                button = doc.createElement('button');
-                button.type = 'button';
-                button.className = 'nn-pinned-switch';
-                button.setAttribute('role', 'switch');
-                button.setAttribute('data-i18n-ignore', '');
-                button.dataset.promptIdentifier = row.identifier;
-                const name = doc.createElement('span');
-                name.className = 'nn-pinned-name';
-                name.setAttribute('data-i18n-ignore', '');
-                const status = doc.createElement('span');
-                status.className = 'nn-pinned-state';
-                status.setAttribute('aria-hidden', 'true');
-                button.append(name, status);
-                button.addEventListener('click', () => {
-                    const current = getState();
-                    const scope = button.promptScope;
-                    if (!aside || button.parentElement !== list || switching || !desktop.matches || current.mode !== 'roleplay' || !current.hasChat || current.api !== 'openai' || current.manager !== scope.manager ||
-                        !doc.body.classList.contains('neconyan') || doc.body.classList.contains('neconyan-home-visible') || doc.body.classList.contains('sbterm') ||
-                        current.name !== scope.name || !current.manager.isPromptScopeCurrent(scope)) return;
-                    current.manager.setPromptEnabled(scope.prompt.identifier, !scope.entry.enabled);
-                });
-                rows.set(row.identifier, button);
-            }
+            let entry = rows.get(row.identifier);
+            if (!entry) rows.set(row.identifier, entry = createRow(row.identifier));
+            const { item, button } = entry;
+            const previous = button.promptScope;
             button.promptScope = { manager: state.manager, name: state.name, character: state.manager.activeCharacter, prompt: row.prompt, entry: row.entry };
             if (button.getAttribute('aria-checked') !== String(row.enabled)) button.setAttribute('aria-checked', String(row.enabled));
             setAttribute(button, 'aria-label', row.name);
             setAttribute(button, 'title', row.name);
             setText(button.firstElementChild, row.name);
             setText(button.lastElementChild, row.enabled ? t`On` : t`Off`);
-            if (list.children[index] !== button) list.insertBefore(button, list.children[index] ?? null);
+            if (item.classList.contains('is-off') === Boolean(row.enabled)) item.classList.toggle('is-off', !row.enabled);
+            refreshOptions(entry, button.promptScope, previous);
+            if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
         });
         if (aside.hidden) aside.hidden = false;
     }
 
-    const beforePreset = () => { switching = true; remove(); };
+    const beforePreset = () => { switching = true; openSets.clear(); remove(); };
     const afterPreset = () => { switching = false; schedule(); };
     for (const key of ['PROMPT_MANAGER_UPDATED', 'CHAT_CHANGED', 'CHAT_LOADED', 'CHATCOMPLETION_SOURCE_CHANGED', 'CHATCOMPLETION_MODEL_CHANGED', 'MAIN_API_CHANGED',
         'SETTINGS_LOADED_AFTER', 'SETTINGS_UPDATED', 'PRESET_RENAMED', 'PRESET_DELETED', 'APP_READY']) {
