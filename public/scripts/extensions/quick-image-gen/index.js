@@ -2,6 +2,7 @@ import { conversationState } from '../../neconyan-conversation/state.js';
 import { generatedImageInputPreference } from '../../prompt-media-policy.js';
 import { effectiveBrowserPromptMediaContext, generatedImagePromptPolicy, preflightImageInput } from '../../prompt-media-client.js';
 import { assistantPrefillWasSkipped } from '../../assistant-prefill.js';
+import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from '../../reasoning-step-down-notice.js';
 import {
     MAX_IMAGE_BYTES,
     MAX_PROVIDER_RESPONSE_BYTES,
@@ -2063,6 +2064,9 @@ async function callDirectMainChatRawRequest(instruction, {
     const { generate_data } = await createGenerationParameters(settings, model, "quiet", prompt);
     delete generate_data.tools;
     delete generate_data.tool_choice;
+    if (generate_data.chat_completion_source === "custom") {
+        generate_data[REASONING_STEP_DOWN_REQUEST_FIELD] = true;
+    }
 
     const response = await runAbortableTask(async () => {
         const result = await fetch("/api/backends/chat-completions/generate", {
@@ -2077,6 +2081,7 @@ async function callDirectMainChatRawRequest(instruction, {
             const message = await readResponseText(result, 1024 * 1024).catch(() => "");
             throw new Error(message || `chat-completions request failed with status ${result.status}`);
         }
+        void noticeReasoningStepDown(readReasoningStepDownHeader(result));
 
         const data = await readResponseJson(result, MAX_PROVIDER_RESPONSE_BYTES);
         if (data?.error) {

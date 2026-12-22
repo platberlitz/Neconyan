@@ -114,8 +114,10 @@ export function reconcileConversationJob(directories, job, { now } = {}) {
     else if (children.some(child => child.state === 'failed')) state = 'failed';
     else if (children.some(child => child.state === 'cancelled')) state = 'cancelled';
     const blocked = children.find(child => child.error?.code === 'GENERATION_BLOCKED' || child.result?.generationOutcome);
+    const stopped = blocked?.error?.code === 'GENERATION_BLOCKED' ? blocked
+        : children.find(child => child.error?.code === 'UNSUPPORTED_REASONING_EFFORT');
     updateJob(directories, job.id, {
-        ...(blocked?.error?.code === 'GENERATION_BLOCKED' ? { error: blocked.error } : {}),
+        ...(stopped ? { error: stopped.error } : {}),
         state, stage: null, result: { participants, ...(blocked?.result?.generationOutcome ? { generationOutcome: blocked.result.generationOutcome } : {}) }, progress: { completed: children.length, total: children.length },
         finishedAt: now, recoverability: state === 'completed' ? 'terminal' : 'needs-retry',
     });

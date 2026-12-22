@@ -129,12 +129,15 @@ import {
     isKimiK3Model, buildChatCompletionSamplerMetadata, getChatCompletionSamplerCapabilities,
     getNanoGptSamplerRoute, getNanoGptSamplerSnapshot, projectChatCompletionSamplerValue,
 } from './openai-model-capabilities.js';
+import { capabilityRecordFromEntry, describeCapabilitySource } from './model-capability-discovery.js';
+import { customCredentialsWithheld, nextCustomCredentialsOrigin } from './custom-credential-pairing.js';
 import { TOOL_CALL_RECURSE_LIMIT_DEFAULT, normalizeToolCallRecurseLimit } from './tool-call-recurse-limit.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
 import { recordRequestFailure, requestText } from './text-backend-failures.js';
 import { providerFailureText } from './provider-failure-wording.js';
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
+import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from './reasoning-step-down-notice.js';
 import { activeChatRequestConnectionPayload } from './chat-request-connection.js';
 
 export {
@@ -519,6 +522,7 @@ const default_settings = {
     custom_model: '',
     custom_model_icon_detection: false,
     custom_url: '',
+    custom_credentials_origin: '',
     custom_include_body: '',
     custom_exclude_body: '',
     custom_include_headers: '',
@@ -3321,6 +3325,10 @@ function rebuildModelIdSearchControl(control, { preserveQuery = false } = {}) {
 
     if (selectedValue && select.querySelector(`option[value="${CSS.escape(selectedValue)}"]`)) {
         select.value = selectedValue;
+    } else if (!selectedValue) {
+        // With no model chosen, the first model in a freshly filled list must not look chosen.
+        select.value = '';
+        syncModelListSearchValue(select);
     }
 
     if (!preserveQuery) {
@@ -3958,8 +3966,30 @@ function updateChatCompletionReasoningAvailability() {
     }
 }
 
+function updateCustomCapabilitySourceHint() {
+    const hint = document.getElementById('custom_capability_source_hint');
+    if (!(hint instanceof HTMLElement)) return;
+    const model = String(oai_settings.custom_model || '');
+    const records = modelSamplerMetadataBySource.get(chat_completion_sources.CUSTOM);
+    const entry = oai_settings.chat_completion_source === chat_completion_sources.CUSTOM && model ? records?.get(model) : undefined;
+    if (!entry) {
+        hint.hidden = true;
+        hint.textContent = '';
+        return;
+    }
+    const sources = describeCapabilitySource(capabilityRecordFromEntry(entry));
+    const reasoning = sources.reasoning !== 'not-reported' && getChatReasoningRoute(oai_settings)?.customReportedLevels === true;
+    const samplers = sources.samplers === 'reported';
+    hint.textContent = reasoning && samplers ? t`Reasoning levels and samplers for this model come from the endpoint.`
+        : samplers ? t`This endpoint reports samplers for this model, not reasoning levels. Every level stays available.`
+            : reasoning ? t`This endpoint reports reasoning levels for this model, not samplers. The standard samplers are shown.`
+                : t`This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.`;
+    hint.hidden = false;
+}
+
 function updateChatCompletionSamplerControlVisibility() {
     updateChatCompletionReasoningAvailability();
+    updateCustomCapabilitySourceHint();
     const capabilities = getChatCompletionSamplerCapabilitiesForSettings(oai_settings);
     const supported = capabilities.supportedParameters;
     const nanoGpt = oai_settings.chat_completion_source === chat_completion_sources.NANOGPT;
@@ -4815,7 +4845,7 @@ function saveSamplerRecords(rawModels, source, owner) {
     ));
 }
 
-function saveModelList(data, source = oai_settings.chat_completion_source, samplerOwner) {
+function saveModelList(data, source = oai_settings.chat_completion_source, samplerOwner, { keepModel = false } = {}) {
     const rawModels = data.map((model) => ({ ...model }));
     saveSamplerRecords(rawModels, source, samplerOwner);
     model_list = rawModels;
@@ -4859,7 +4889,7 @@ function saveModelList(data, source = oai_settings.chat_completion_source, sampl
             list.replaceChildren(options);
         }
 
-        if (!oai_settings.custom_model && model_list.length > 0) {
+        if (!keepModel && !oai_settings.custom_model && model_list.length > 0) {
             $('#model_custom_select').val(model_list[0].id).trigger('change');
         }
     }
@@ -5659,6 +5689,11 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         Object.assign(generate_data, memberConnection);
     }
 
+    if (generate_data.chat_completion_source === chat_completion_sources.CUSTOM) {
+        // Background work steps an unreported Reasoning Effort down; chats keep refusing it.
+        generate_data[REASONING_STEP_DOWN_REQUEST_FIELD] = type === 'quiet';
+    }
+
     console.log(`[OpenAI frontend] sendOpenAIRequest: type=${type} source=${generate_data.chat_completion_source} model=${generate_data.model} stream=${generate_data.stream}`);
 
     const failureSource = { provider: generate_data.chat_completion_source, model: generate_data.model, request: requestText(generate_data) };
@@ -5682,6 +5717,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         recordRequestFailure({ ...failureSource, status: response.status, message: response.statusText });
         throw new Error(`Got response status ${response.status}`);
     }
+    void noticeReasoningStepDown(readReasoningStepDownHeader(response));
     if (stream) {
         return readChatCompletionStream(response, { canMultiSwipe, expectedPrefill: Boolean(generate_data.structured_prefill), overrideShowThoughts: type === 'quiet' && streamOverride === true ? true : null, failure: failureSource, quiet: type === 'quiet' });
     } else {
@@ -7431,9 +7467,108 @@ function setAutoAppendReasoningTagControls() {
     $('#openai_reasoning_tag_style').prop('disabled', !oai_settings.auto_append_reasoning_tags);
 }
 
-async function getStatusOpen() {
+let customCatalogueController = null;
+let customCatalogueSignature = '';
+
+/**
+ * Makes an entered Custom address the one in use. Until then the field is a draft that is never saved or contacted.
+ * @param {string} url
+ * @param {{ paired?: boolean }} [options] paired: the saved key and extra headers are meant for this address.
+ */
+function commitCustomEndpointUrl(url, { paired = false } = {}) {
+    const next = String(url ?? '');
+    oai_settings.custom_credentials_origin = paired
+        ? ''
+        : nextCustomCredentialsOrigin(oai_settings.custom_credentials_origin, oai_settings.custom_url, next);
+    oai_settings.custom_url = next;
+}
+
+/** A person's Connect or Test Message uses the address on screen, even if the phone never left the field. */
+function pairCustomEndpointField() {
+    if (oai_settings.chat_completion_source !== chat_completion_sources.CUSTOM) return;
+    commitCustomEndpointUrl(String($('#custom_api_url_text').val() ?? ''), { paired: true });
+    refreshCustomEndpointPresetEditedState();
+    saveSettingsDebounced();
+}
+
+function getCustomCatalogueEndpoint() {
+    const url = String(oai_settings.custom_url ?? '').trim();
+    let parsed;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return null;
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) return null;
+    const secretId = selected_custom_endpoint_preset?.secretId
+        || secret_state[SECRET_KEYS.CUSTOM]?.find?.(secret => secret?.active)?.id || '';
+    const withheld = customCredentialsWithheld(oai_settings);
+    const signature = String(getStringHash(JSON.stringify([url, secretId, String(oai_settings.custom_include_headers ?? ''), withheld])));
+    return { url, secretId, signature, withheld };
+}
+
+function abortCustomCatalogueRefresh() {
+    customCatalogueController?.abort();
+    customCatalogueController = null;
+}
+
+/**
+ * Reads the Custom model list without connecting: no status line, no toast and no model change.
+ * @param {{ force?: boolean }} [options]
+ */
+async function refreshCustomModelCatalogue({ force = false } = {}) {
+    if (main_api !== 'openai' || oai_settings.chat_completion_source !== chat_completion_sources.CUSTOM) return false;
+    const endpoint = getCustomCatalogueEndpoint();
+    if (!endpoint || (!force && endpoint.signature === customCatalogueSignature)) return false;
+    abortCustomCatalogueRefresh();
+    const controller = new AbortController();
+    customCatalogueController = controller;
+    customCatalogueSignature = endpoint.signature;
+    const data = {
+        reverse_proxy: oai_settings.reverse_proxy,
+        proxy_password: oai_settings.proxy_password,
+        chat_completion_source: chat_completion_sources.CUSTOM,
+        custom_url: endpoint.url,
+        ...(endpoint.withheld ? { custom_anonymous: true } : { custom_include_headers: oai_settings.custom_include_headers }),
+    };
+    if (!endpoint.withheld && endpoint.secretId && selected_custom_endpoint_preset?.secretId) {
+        data.secret_id = endpoint.secretId;
+    }
+    const isCurrent = () => !controller.signal.aborted && main_api === 'openai'
+        && oai_settings.chat_completion_source === chat_completion_sources.CUSTOM
+        && getCustomCatalogueEndpoint()?.signature === endpoint.signature;
+    try {
+        const response = await fetch('/api/backends/chat-completions/status', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(data),
+            signal: controller.signal,
+            cache: 'no-cache',
+        });
+        const responseData = response.ok ? await response.json() : null;
+        if (!isCurrent() || !Array.isArray(responseData?.data) || responseData.error) {
+            // Nothing was learnt, so entering the same address again tries again.
+            if (customCatalogueSignature === endpoint.signature) customCatalogueSignature = '';
+            return false;
+        }
+        saveModelList(responseData.data, chat_completion_sources.CUSTOM, undefined, { keepModel: true });
+        return true;
+    } catch (error) {
+        if (!controller.signal.aborted) console.debug('Custom model list could not be read yet:', error);
+        if (customCatalogueSignature === endpoint.signature) customCatalogueSignature = '';
+        return false;
+    } finally {
+        if (customCatalogueController === controller) customCatalogueController = null;
+    }
+}
+
+/**
+ * @param {{ refreshCapabilities?: boolean }} [options] refreshCapabilities: a person pressed Connect, so read what the endpoint reports again.
+ */
+async function getStatusOpen({ refreshCapabilities = false } = {}) {
     // Neconyan: only the latest connection attempt may update status or provider models.
     cancelStatusCheck('New Chat Completion status check');
+    abortCustomCatalogueRefresh();
     // Neconyan: the check owns the Connect/Cancel loading state so no early return can leave the buttons stuck.
     startStatusLoading();
     const { signal } = abortStatusCheck;
@@ -7502,6 +7637,13 @@ async function getStatusOpen() {
         if (selected_custom_endpoint_preset?.secretId) {
             data.secret_id = selected_custom_endpoint_preset.secretId;
         }
+        if (customCredentialsWithheld(oai_settings)) {
+            // An automatic reconnect, such as reopening the app, never takes a key to an address it was not connected to.
+            delete data.secret_id;
+            delete data.custom_include_headers;
+            data.custom_anonymous = true;
+        }
+        if (refreshCapabilities) data.refresh_capabilities = true;
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.AZURE_OPENAI) {
@@ -7566,6 +7708,9 @@ async function getStatusOpen() {
                 modelReasoningRouteBySource.set('makersuite', { apiVersion: responseData.reasoning_context.apiVersion });
             }
             saveModelList(responseData.data, requestedSource, samplerOwner);
+            if (requestedSource === chat_completion_sources.CUSTOM) {
+                customCatalogueSignature = getCustomCatalogueEndpoint()?.signature ?? '';
+            }
         }
         if (!('error' in responseData)) {
             setOnlineStatus(t`Valid`);
@@ -9250,6 +9395,7 @@ function onReverseProxyInput() {
 
 async function onConnectButtonClick(e) {
     e.stopPropagation();
+    if (!e.isTrigger) pairCustomEndpointField();
 
     /** @type {Object.<string, {key: string, selector: string, proxy?: boolean, keyless?: boolean}>} */
     const apiSourceConfig = {
@@ -9335,7 +9481,7 @@ async function onConnectButtonClick(e) {
 
     startStatusLoading();
     saveSettingsDebounced();
-    await getStatusOpen();
+    await getStatusOpen({ refreshCapabilities: !e.isTrigger });
 }
 
 function toggleChatCompletionForms() {
@@ -9438,6 +9584,7 @@ async function testApiConnection() {
         line.dataset.state = state;
     };
 
+    pairCustomEndpointField();
     try {
         showResult(t`Sending a test message...`, 'pending');
         const reply = await sendOpenAIRequest('quiet', [{ 'role': 'user', 'content': 'Hi' }], new AbortController().signal);
@@ -9881,15 +10028,16 @@ function updateCustomEndpointPresetOption(preset) {
 
 /**
  * Marks the selected profile's option as '(edited)' when the live URL or model differ from what the profile saved.
+ * @param {{ url?: string }} [draft] url: an address still being typed
  */
-export function refreshCustomEndpointPresetEditedState() {
+export function refreshCustomEndpointPresetEditedState({ url = oai_settings.custom_url } = {}) {
     const preset = selected_custom_endpoint_preset;
     if (!preset || preset.name === 'None') {
         return;
     }
 
     const normalizedPreset = normalizeCustomEndpointPreset(preset);
-    const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url: oai_settings.custom_url }).url;
+    const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url }).url;
     const liveModel = String(oai_settings.custom_model ?? '');
     const edited = liveUrl !== normalizedPreset.url || liveModel !== normalizedPreset.model;
     getCustomEndpointPresetOption(preset.name).text(edited ? `${preset.name} (edited)` : preset.name);
@@ -10008,7 +10156,7 @@ async function setCustomEndpointPreset(name, url, key, model, { secretId = '', w
     $('#custom_endpoint_preset_name').val(normalizedPreset.name === 'None' ? '' : normalizedPreset.name);
     // Neconyan: applyFields false (load) keeps what the user last typed; only empty fields take the profile values.
     if (applyFields || !oai_settings.custom_url) {
-        oai_settings.custom_url = normalizedPreset.url;
+        commitCustomEndpointUrl(normalizedPreset.url, { paired: true });
     }
     $('#custom_api_url_text').val(oai_settings.custom_url);
     if (applyFields || !oai_settings.custom_model) {
@@ -11039,18 +11187,41 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
-    $('#custom_api_url_text').on('input', function () {
-        oai_settings.custom_url = String($(this).val());
+    $('#custom_api_url_text').on('input', function (event) {
+        const url = String($(this).val());
+        if (event.originalEvent) {
+            // Still being typed: a draft until the field is left, Enter is pressed or a person connects.
+            refreshCustomEndpointPresetEditedState({ url });
+            return;
+        }
+        // Set by a preset, a connection profile or /api-url, which bring the address together with its key.
+        commitCustomEndpointUrl(url, { paired: true });
         refreshCustomEndpointPresetEditedState();
         saveSettingsDebounced();
     });
 
-    $('#custom_api_url_text').on('change', function () {
-        oai_settings.custom_url = String($(this).val());
+    const enterCustomEndpointUrl = url => {
+        commitCustomEndpointUrl(url);
+        refreshCustomEndpointPresetEditedState();
         if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
             refreshModelIdSearchControlsForSource(chat_completion_sources.CUSTOM);
         }
         saveSettingsDebounced();
+        // Committed (blur or Enter), never per keystroke: a half-typed address can be a valid URL for another host.
+        void refreshCustomModelCatalogue();
+    };
+
+    $('#custom_api_url_text').on('change', function () {
+        enterCustomEndpointUrl(String($(this).val()));
+    });
+
+    $('#custom_api_url_text').on('paste', function (event) {
+        const pasted = String(event.originalEvent?.clipboardData?.getData('text') ?? '').trim();
+        const field = this;
+        setTimeout(() => {
+            if (!pasted || !(field instanceof HTMLInputElement) || field.value.trim() !== pasted) return;
+            enterCustomEndpointUrl(field.value);
+        }, 0);
     });
 
     let customModelControlsTimer = null;

@@ -186,7 +186,7 @@ describe('OpenAI proxy preset wiring', () => {
 
     test('applies Custom endpoint profile values before reconnecting', () => {
         const setCustomEndpointSource = getFunctionSource('setCustomEndpointPreset');
-        const urlUpdateIndex = setCustomEndpointSource.indexOf('oai_settings.custom_url = normalizedPreset.url;');
+        const urlUpdateIndex = setCustomEndpointSource.indexOf('commitCustomEndpointUrl(normalizedPreset.url, { paired: true });');
         const modelUpdateIndex = setCustomEndpointSource.indexOf('oai_settings.custom_model = normalizedPreset.model;');
         const secretActivateIndex = setCustomEndpointSource.indexOf('await activateCustomEndpointPresetSecret(selected_custom_endpoint_preset);');
         const keyInputIndex = setCustomEndpointSource.indexOf('updateCustomEndpointKeyInput(selected_custom_endpoint_preset, normalizedPreset.key);');

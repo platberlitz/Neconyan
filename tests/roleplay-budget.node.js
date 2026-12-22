@@ -135,7 +135,9 @@ test('the final custom body is budgeted after saved overrides and before the pro
     await assert.rejects(runChatProfile({ context: f.scope, binding, maxTokens: 16, jobContext,
         messages: [{ role: 'user', content: 'Small' }], macroEnvironment: createMacroEnvironment(),
         validatePrompt: async payload => { if (await count(payload.messages) > 100) throw new Error('Prompt budget exceeded'); },
-        fetch: async () => {
+        fetch: async (_url, request) => {
+            // A Custom job first reads the endpoint's model list, which carries no prompt. Only chat requests count here.
+            if (!request?.body) return new Response('{}', { status: 404 });
             calls++;
             return new Response(JSON.stringify({ choices: [{ message: { content: 'Should not run' } }] }));
         },

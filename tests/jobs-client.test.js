@@ -114,6 +114,30 @@ describe('browser jobs observer snapshot callbacks', () => {
         expect(snapshots[snapshots.length - 1]).toBe('completed');
     });
 
+    test('a job that stepped Reasoning Effort down shows its notice once across polls', async () => {
+        jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
+            translate: text => text,
+        }));
+        const info = jest.fn();
+        globalThis.toastr = { info };
+        let call = 0;
+        const reasoningStepDowns = [{ model: 'acme/reasoner-large', requested: 'xhigh', sent: 'high' }];
+        globalThis.fetch = jest.fn(async url => {
+            if (url.endsWith('/events')) return jsonResponse(null, 404);
+            call += 1;
+            return jsonResponse({ job: { id: 'job-1', state: call < 3 ? 'running' : 'completed', reasoningStepDowns } });
+        });
+        const { observeJob } = await import('../public/scripts/jobs.js');
+        try {
+            observeJob('job-1', { intervalMs: 1, onSnapshot: () => {} });
+            await wait(60);
+            expect(call).toBeGreaterThanOrEqual(3);
+            expect(info).toHaveBeenCalledTimes(1);
+            expect(info.mock.calls[0][0]).toBe('Reasoning Effort Extra High is not available for acme/reasoner-large, so background work used High instead.');
+        } finally { delete globalThis.toastr; }
+    });
+
     test('an already-aborted signal starts no polling', async () => {
         globalThis.fetch = jest.fn(async () => jsonResponse({ job: { id: 'job-1', state: 'queued' } }));
         const { observeJob } = await import('../public/scripts/jobs.js');

@@ -1,7 +1,10 @@
 /* global globalThis */
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings.join('') }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
+    translate: text => text,
+}));
 
 let account = 'alice';
 const observers = new Map();
@@ -256,4 +259,29 @@ test('the origin is the job\'s own: a job watched under another account carries 
     await observers.get('bare').onSnapshot(refusedReply({ id: 'bare' }));
     expect(events().map(event => event.detail.origin?.account)).toEqual(['bob', undefined]);
     expect(events()[1].detail).not.toHaveProperty('origin');
+});
+
+test('a reply refused for its Reasoning Effort says why once', async () => {
+    refresh.mockResolvedValue({ conflict: false });
+    const message = 'Extra High is not available for this model. Choose Low or High in Reasoning Effort, then try again.';
+    native.observeNativeConversationJob('refused-effort');
+    const failed = { type: 'conversation.reply', state: 'failed', error: { code: 'UNSUPPORTED_REASONING_EFFORT', message } };
+    await observers.get('refused-effort').onSnapshot(failed);
+    await observers.get('refused-effort').onSnapshot(failed);
+    expect(toastr.error.mock.calls).toEqual([[message, 'Reply not sent']]);
+});
+
+test('background work that finished between two looks still says it stepped Reasoning Effort down, once', async () => {
+    account = 'step-down';
+    refresh.mockResolvedValue({ conflict: false });
+    const job = (id, model, state = 'completed') => ({ id, type: 'creator.reply', state, reasoningStepDowns: [{ model, requested: 'xhigh', sent: 'high' }] });
+    list.mockResolvedValue([job('old', 'acme/old')]);
+    await native.resumeNativeConversationObservation();
+    await tick();
+    expect(toastr.info).not.toHaveBeenCalled();
+    list.mockResolvedValue([job('old', 'acme/old'), job('new', 'acme/new')]);
+    await native.resumeNativeConversationObservation();
+    await native.resumeNativeConversationObservation();
+    await tick();
+    expect(toastr.info.mock.calls.map(([text]) => text)).toEqual(['Reasoning Effort Extra High is not available for acme/new, so background work used High instead.']);
 });

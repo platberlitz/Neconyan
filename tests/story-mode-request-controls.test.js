@@ -172,6 +172,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         extractMessageBias: () => '', getEffectivePromptBias: () => '',
         PREFILL_SKIPPED_FIELD: 'assistant_prefill_skipped', PREFILL_SKIPPED_EVENT: 'neconyan_assistant_prefill_skipped',
         showAssistantPrefillSkippedToast: jest.fn(),
+        REASONING_STEP_DOWN_REQUEST_FIELD: 'reasoning_effort_step_down', noticeReasoningStepDown: jest.fn(), readReasoningStepDownHeader: () => null,
         shiftDownByOne: value => value - 1, shiftUpByOne: value => value + 1,
         adjustNovelInstructionPrompt: value => value,
         getAllExtensionPrompts: async () => '', getFriendlyTokenizerName: () => ({ tokenizerName: 'test' }),
