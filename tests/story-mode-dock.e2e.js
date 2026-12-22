@@ -16,7 +16,7 @@ const ORDINARY_CONTROLS = '#sb-bottom-chat-bar, #sb-bottom-chat-secondary-row, #
 const SEND_ON_ENTER = { disabled: -1, automatic: 0, enabled: 1 };
 
 /** Opens a saved story whose replies come from a local model, so Continue and Enter really run. */
-async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic } = {}) {
+async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic, title = '' } = {}) {
     const client = page.request;
     const headers = { 'X-CSRF-Token': (await (await client.get('/csrf-token')).json()).token };
     const post = async (path, data) => {
@@ -51,7 +51,7 @@ async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic }
         ...fields,
         roleplay: { account, vacancy, operationKey: randomUUID() },
         chat: [
-            { user_name: 'Writer', character_name: name, chat_metadata: { story_mode: { enabled: true } } },
+            { user_name: 'Writer', character_name: name, chat_metadata: { story_mode: { enabled: true, ...(title && { title }) } } },
             { name, is_user: false, mes: 'The harbour lantern dimmed at dusk.', extra: {} },
         ],
     });
@@ -211,6 +211,21 @@ for (const [size, options] of Object.entries(SIZES)) {
                 }
             });
         });
+
+        for (const title of ['The Twelfth Lantern', '']) {
+            test(`the header names ${title ? 'the saved story title' : 'the character while the story has no title'}`, async ({ page }) => {
+                await withStoryProviders(async ({ active }) => {
+                    const close = await openStory(page, active, { title });
+                    try {
+                        await openStoryManuscript(page);
+                        const name = await page.evaluate(() => window.SillyTavern.getContext().name2);
+                        await expect(page.locator('.sbstory-title')).toHaveText(title || name);
+                    } finally {
+                        await close();
+                    }
+                });
+            });
+        }
 
         test('Stop stays in reach and typed text is kept while a passage is written', async ({ page }) => {
             await withStoryProviders(async ({ active }) => {

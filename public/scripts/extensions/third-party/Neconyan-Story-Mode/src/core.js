@@ -560,3 +560,8 @@ export function parseStoryArg(arg, current) {
     }
     return null;
 }
+
+/** The title the writer gave this chat's story, or ''. */
+export function savedStoryTitle(context) {
+    return String(context?.chatMetadata?.[CHAT_KEY]?.title ?? '').replace(/\s+/gu, ' ').trim();
+}

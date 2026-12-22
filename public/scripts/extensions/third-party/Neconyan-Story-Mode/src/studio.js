@@ -12,7 +12,7 @@
  * here needs to change for that.
  */
 import * as api from './api.js';
-import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
+import { BODY_CLASS, FONT_SIZE_BOUNDS, savedStoryTitle } from './core.js';
 import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
 import { button as menuButton, floatRoot, h, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
 import {
@@ -211,7 +211,7 @@ function buildHeader() {
     end.append(paperToggle, inspectorToggle, moreButton);
     center.append(
         h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }),
-        h('span', 'sbstory-title', 'Meownuscript'),
+        h('span', 'sbstory-title', 'Meownuscript', { 'data-i18n-ignore': '' }),
         h('span', 'sbstory-words-slot', '', { id: STUDIO_MOUNTS.words }),
     );
     header.append(start, center, end);
@@ -1105,7 +1105,7 @@ export function refreshStudio(context) {
         const who = context?.groupId
             ? context.groups?.find((group) => group?.id === context.groupId)?.name
             : context?.name2;
-        const text = who ? `${who}` : 'Meownuscript';
+        const text = savedStoryTitle(context) || (who ? `${who}` : 'Meownuscript');
         if (title.textContent !== text) title.textContent = text;
     }
 }

@@ -29,6 +29,7 @@ import {
     toHtml,
     toMarkdown,
     toPlainText,
+    defaultStoryTitle,
 } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/export.js';
 import { buildManuscript } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
 import { FONT_STACKS, PAPERS, contrast } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/papers.js';
@@ -388,4 +389,12 @@ describe('Story Studio export dialog', () => {
         expect(code).not.toMatch(/\u2014/u);
         expect(code).not.toMatch(/\$\{[^}]+\}\s*\$\{/u);
     });
+});
+
+test('an export is named after the saved story title, then the group or character', () => {
+    const titled = title => ({ name2: 'Mara', chatMetadata: { story_mode: { title } } });
+    expect(defaultStoryTitle(titled('  The Twelfth\n Lantern '))).toBe('The Twelfth Lantern');
+    expect(defaultStoryTitle(titled(''))).toBe('Mara');
+    expect(defaultStoryTitle({ groupId: '1', groups: [{ id: '1', name: 'Harbour crew' }], name2: 'Mara' })).toBe('Harbour crew');
+    expect(defaultStoryTitle({})).toBe('Story');
 });

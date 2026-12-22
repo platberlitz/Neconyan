@@ -8,7 +8,7 @@
  * api.js only) and is covered by tests/story-studio-export.test.js.
  */
 import * as api from './api.js';
-import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBlock } from './core.js';
+import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBlock, savedStoryTitle } from './core.js';
 import { normalizeOutline } from './binder.js';
 import { normalizeBeats } from './beats.js';
 import { FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, resolvePaper } from './papers.js';
@@ -101,12 +101,12 @@ export function escapeHtml(value) {
         .replace(/'/gu, '&#39;');
 }
 
-/** The story's name: the group's name, the character's name, or 'Story'. */
+/** The story's name: its saved title, the group's name, the character's name, or 'Story'. */
 export function defaultStoryTitle(context) {
     const who = context?.groupId != null
         ? context?.groups?.find((group) => String(group?.id) === String(context.groupId))?.name
         : context?.name2;
-    return cleanTitle(who) || 'Story';
+    return cleanTitle(savedStoryTitle(context)) || cleanTitle(who) || 'Story';
 }
 
 /** A file name base built from the title: no path or reserved characters, no leading or trailing dots, at most 80 characters. */
