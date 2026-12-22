@@ -83,7 +83,7 @@ test('Echo preserves native structure, cutoff exemptions, tablet paint and actua
         renderCompanionResultsForMessage(1);
     }, longName);
     await message.locator('.mes_reasoning_details').evaluate(el => el.open = true);
-    await expect(message.locator('.ica--companion-ledger')).toContainText('ECHO FINAL NOTES MARKER');
+    await expect(message.locator('.ica--companion-notes')).toContainText('ECHO FINAL NOTES MARKER');
     await expect(message.locator('.name_text')).toContainText('entire name');
     await expect(message.locator('.nn-response-controls')).toHaveClass(/nn-echo-overlay-footer/);
     await page.evaluate(() => {
@@ -115,7 +115,7 @@ test('Echo preserves native structure, cutoff exemptions, tablet paint and actua
         const cat = row.querySelector('.neconyan-message-sleeper'), text = row.querySelector('.mes_text');
         const name = row.querySelector('.name_text'), range = document.createRange(); range.selectNodeContents(name);
         const box = element => element.getBoundingClientRect().toJSON();
-        const finalPanel = row.querySelector('.ica--companion-ledger') || text;
+        const finalPanel = row.querySelector('.ica--companion-notes') || text;
         return { row: box(row), plate: box(plate), reasoning: box(reasoning), cat: box(cat), text: box(text),
             name: name.textContent, lines: [...range.getClientRects()].map(rect => rect.toJSON()),
             copiedGeometry: [...plate.style, ...cat.style].filter(property => property.startsWith('--nn-echo-')),

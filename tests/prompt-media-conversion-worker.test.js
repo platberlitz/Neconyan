@@ -4,7 +4,7 @@ import { loadDialog, scanIssue, scanResult } from './prompt-media-dialog-harness
 import { buttonsNamed, byTag, settle } from './prompt-media-dom-stub.js';
 
 // The still-image conversion worker (public/scripts/prompt-image-conversion-worker.js) run in Node with small stand-ins for the browser's image
-// functions. Each failure is posted as an error code, and the page maps the code to its ledger sentence (C-5). The worker's image parsing runs
+// functions. Each failure is posted as an error code, and the page maps the code to its agreed sentence (C-5). The worker's image parsing runs
 // for real; only decoding and drawing are replaced.
 
 let env;
@@ -131,7 +131,7 @@ describe('a browser error with a numeric code is posted as failed (W-1)', () => 
 });
 
 describe('the page picks the sentence', () => {
-    test('every code the worker posted above maps to a different, final-ready ledger sentence', async () => {
+    test('every code the worker posted above maps to a different, final-ready agreed sentence', async () => {
         const codes = ['too-large', 'animated', 'png-incomplete', 'webp-incomplete', 'jpeg-damaged', 'jpeg-incomplete', 'unsupported', 'too-many-pixels', 'still-too-large', 'result-too-large', 'failed'];
         const sentences = codes.map(code => env.labels.workerErrorMessage(code));
         expect(new Set(sentences).size).toBe(codes.length);

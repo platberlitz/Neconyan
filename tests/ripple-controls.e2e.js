@@ -186,12 +186,12 @@ test('Ripple edge placement preserves the previous inside flow and cleans every 
                         const rect = node => { const r = node.getBoundingClientRect(); return { left: r.left - el.getBoundingClientRect().left, top: r.top - el.getBoundingClientRect().top, width: r.width, height: r.height }; };
                         const geometry = () => ({ cardHeight: el.getBoundingClientRect().height, block: rect(block), header: rect(block.querySelector('.ch_name')),
                             text: rect(block.querySelector('.mes_text')), portrait: rect(el.querySelector('.avatar img')), avatar: rect(el.querySelector('.mesAvatarWrapper')),
-                            notes: block.querySelector('.ica--companion-ledger') ? rect(block.querySelector('.ica--companion-ledger')) : null,
+                            notes: block.querySelector('.ica--companion-notes') ? rect(block.querySelector('.ica--companion-notes')) : null,
                             npc: block.querySelector('.mes_text details') ? rect(block.querySelector('.mes_text details')) : null });
                         const after = geometry(), footerBox = footer.getBoundingClientRect(), nameGap = block.querySelector('.name_text').getBoundingClientRect().top - el.getBoundingClientRect().top;
                         const controlGap = el.getBoundingClientRect().bottom - footerBox.bottom;
                         let contentBottom = -Infinity, paintedTextRects = 0;
-                        for (const content of block.querySelectorAll('.mes_text, .ica--companion-ledger')) {
+                        for (const content of block.querySelectorAll('.mes_text, .ica--companion-notes')) {
                             const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
                             for (let text; (text = walker.nextNode());) {
                                 if (!text.textContent.trim()) continue;

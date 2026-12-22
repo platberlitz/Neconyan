@@ -35,12 +35,12 @@ function blankReply(row) {
     for (const node of hidden) node.hidden = true;
     // The notes belong to the reply being replaced. Their stylesheet sets a display, so the hidden
     // attribute would not hide them: take them out and put them back where they were.
-    const notes = [...row.querySelectorAll('.ica--companion-ledger')]
+    const notes = [...row.querySelectorAll('.ica--companion-notes')]
         .map(node => ({ node, parent: node.parentNode, next: node.nextSibling }));
     for (const { node } of notes) node.remove();
     return () => {
         for (const node of hidden) node.hidden = false;
-        if (!row.querySelector('.ica--companion-ledger')) {
+        if (!row.querySelector('.ica--companion-notes')) {
             for (const { node, parent, next } of notes) parent?.insertBefore(node, next?.parentNode === parent ? next : null);
         }
         if (text.childNodes.length === 1 && text.firstChild === placeholder) text.replaceChildren(...kept);

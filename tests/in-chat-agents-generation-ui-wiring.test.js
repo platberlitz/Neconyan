@@ -135,7 +135,7 @@ describe('in-chat agents generation UI wiring', () => {
     test('wires companion message cards and actions into chat rendering', () => {
         expect(publicIndexSource).toContain('mes_run_companions');
         expect(companionUiSource).toContain('renderCompanionResultsForMessage');
-        expect(companionUiSource).toContain('ica--companion-ledger');
+        expect(companionUiSource).toContain('ica--companion-notes');
         expect(companionUiSource).toContain('data-action="regenerate"');
         expect(companionUiSource).toContain('updateCompanionResult(message, agentId');
         expect(extensionStyleSource).toContain('.ica--companion-card');

@@ -336,8 +336,8 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
                 window.buildCompanionCardControls = () => '';
                 window.holdsReadableCompanionResults = message => Boolean(message);
                 window.getCompanionResults = message => message.extra.inChatAgentCompanionResults;
-                document.getElementById('root').innerHTML = '<div id="chat"><div class="mes" mesid="0"><div class="ica--companion-ledger"></div></div></div>';
-                window.renderCompanionResultsForMessage = () => window.replaceCompanionView(window.$('.ica--companion-ledger'),
+                document.getElementById('root').innerHTML = '<div id="chat"><div class="mes" mesid="0"><div class="ica--companion-notes"></div></div></div>';
+                window.renderCompanionResultsForMessage = () => window.replaceCompanionView(window.$('.ica--companion-notes'),
                     window.buildCompanionCard('tracker', window.getCompanionResults(window.chat[0]).tracker, window.chat[0]), () => true);
                 window.renderCompanionResultsForMessage();
                 window.repairCalls = [];

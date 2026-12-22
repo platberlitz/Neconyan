@@ -78,7 +78,7 @@ function measureEchoFooter(message, text, windowRef, enabled) {
         clearEchoFooter(message); return;
     }
     footer.classList.add('nn-echo-reading-footer');
-    const notes = text.nextElementSibling?.matches('.ica--companion-ledger') ? text.nextElementSibling : null;
+    const notes = text.nextElementSibling?.matches('.ica--companion-notes') ? text.nextElementSibling : null;
     const end = notes?.getBoundingClientRect().height ? notes : text;
     let adjacent = true;
     for (let element = end.nextElementSibling; element && element !== footer; element = element.nextElementSibling) {
@@ -188,7 +188,7 @@ export function resolveEchoSurface(row, y, windowRef = window) {
     if (windowRef.innerWidth <= 1000) return { box: row.getBoundingClientRect(), paint: row, radius: row, targets: [row] };
     const text = row.querySelector(':scope > .mes_block > .mes_text');
     if (!text) return null;
-    const notes = text.nextElementSibling?.matches('.ica--companion-ledger') ? text.nextElementSibling : null;
+    const notes = text.nextElementSibling?.matches('.ica--companion-notes') ? text.nextElementSibling : null;
     const first = text.getBoundingClientRect(), last = notes?.getBoundingClientRect() || first;
     const candidate = row.querySelector(':scope > .mes_block > .nn-response-controls.nn-echo-reading-footer');
     const footer = candidate?.matches?.('.nn-echo-reading-footer') && !candidate.classList.contains('nn-echo-overlay-footer') ? candidate : null;

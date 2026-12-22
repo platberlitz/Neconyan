@@ -3622,7 +3622,7 @@ body.neconyan:is(.whisperstyle, .hushstyle)[data-neconyan-chat-mode='roleplay']:
     body.neconyan.echostyle:not(.sbterm) #chat .mes.nn-echo-layout[is_user='true']:not(.selected) { background-color: var(--moonlit-sb-user-message-bg); }
     body.neconyan.echostyle:not(.sbterm) #chat .mes.nn-echo-layout::before { display: none; }
     body.neconyan.echostyle:not(.sbterm) #chat .mes.nn-echo-layout .mes_text { background: transparent; border: 0; box-shadow: none; }
-    body.neconyan.echostyle:not(.sbterm) #chat .mes.nn-echo-layout .mes_text + .ica--companion-ledger { background: transparent; box-shadow: none; }
+    body.neconyan.echostyle:not(.sbterm) #chat .mes.nn-echo-layout .mes_text + .ica--companion-notes { background: transparent; box-shadow: none; }
 }
 @media (min-width: 1001px) {
     body.neconyan.echostyle:not(.sbterm) #chat .mes.nn-echo-layout {

@@ -552,7 +552,7 @@ test('Tide bubbles stay per paragraph on tablet while the header, body blocks an
 
     // AC9: the Notes card wears the same bubble paint and lines up with the stack.
     const notes = await assistant.locator('.ica--companion-card').evaluate(card => {
-        const ledger = card.closest('.ica--companion-ledger');
+        const ledger = card.closest('.ica--companion-notes');
         return { box: card.getBoundingClientRect().toJSON(), radius: getComputedStyle(card).borderTopLeftRadius, border: getComputedStyle(card).borderTopWidth, background: getComputedStyle(card).backgroundColor, ledger: ledger.getBoundingClientRect().toJSON() };
     });
     expect(notes.radius).toBe('18px');

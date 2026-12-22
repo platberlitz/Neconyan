@@ -35,7 +35,7 @@ test('Echo inside controls join reading paint and native editors retain the real
         });
     };
     const join = () => footer.evaluate(element => {
-        const block = element.parentElement, notes = block.querySelector('.ica--companion-ledger'), text = block.querySelector('.mes_text');
+        const block = element.parentElement, notes = block.querySelector('.ica--companion-notes'), text = block.querySelector('.mes_text');
         const previous = notes || text;
         return { gap: element.getBoundingClientRect().top - previous.getBoundingClientRect().bottom,
             finalChild: element === block.lastElementChild, inText: !!element.closest('.mes_text'),
@@ -80,7 +80,7 @@ test('Echo inside controls join reading paint and native editors retain the real
     });
     // The app holds a Companion note render until the chat stops scrolling, so wait for the note to
     // exist before measuring the joined footer under it.
-    await expect(row.locator('.mes_block > .ica--companion-ledger')).toHaveCount(1);
+    await expect(row.locator('.mes_block > .ica--companion-notes')).toHaveCount(1);
     await assertInside();
     await atCutoff('.nn-response-controls'); await expect(cap).toBeVisible();
     await page.locator('#desktop_response_controls').selectOption('below', { force: true });
@@ -136,7 +136,7 @@ test('Echo inside controls join reading paint and native editors retain the real
     const containedFooter = async () => {
         await expect(footer).toHaveClass(/nn-echo-overlay-footer/);
         const geometry = await footer.evaluate(element => {
-            const block = element.parentElement, panel = block.querySelector('.ica--companion-ledger') || block.querySelector('.mes_text');
+            const block = element.parentElement, panel = block.querySelector('.ica--companion-notes') || block.querySelector('.mes_text');
             const box = panel.getBoundingClientRect(), control = element.getBoundingClientRect();
             return { top: control.top - box.top, bottom: box.bottom - control.bottom,
                 left: control.left - box.left, right: box.right - control.right,
@@ -159,7 +159,7 @@ test('Echo inside controls join reading paint and native editors retain the real
         for (const swipe of context.chat[0].swipe_info || []) delete swipe.extra?.[COMPANION_RESULTS_EXTRA_KEY];
         await context.saveChat(); await context.reloadCurrentChat();
     });
-    await expect(row.locator('.ica--companion-ledger')).toHaveCount(0);
+    await expect(row.locator('.ica--companion-notes')).toHaveCount(0);
     await containedFooter();
     await atCutoff('.mes_file_wrapper'); await expect(cap).toBeHidden();
     await row.locator('.mes_reasoning_details').evaluate(element => element.open = true);

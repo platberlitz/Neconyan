@@ -153,10 +153,10 @@ async function installScreenshotMessage(page, messageText) {
         }
         messageTextElement.append(overlapProbe, reflowProbe);
 
-        const companionLedger = document.createElement('div');
-        companionLedger.className = 'ica--companion-ledger';
-        companionLedger.style.cssText = 'width:520px;max-width:100%;';
-        companionLedger.innerHTML = `
+        const companionNotes = document.createElement('div');
+        companionNotes.className = 'ica--companion-notes';
+        companionNotes.style.cssText = 'width:520px;max-width:100%;';
+        companionNotes.innerHTML = `
             <details class="ica--companion-card ica--companion-card--done" open>
                 <summary class="ica--companion-summary">
                     <span class="ica--companion-title"><i class="fa-solid fa-user-astronaut"></i><span class="message-screenshot-card-width-probe" style="background:rgb(0 180 140)">World Details</span></span>
@@ -170,7 +170,7 @@ async function installScreenshotMessage(page, messageText) {
                 <div class="ica--companion-body">Companion content must remain visible.</div>
             </details>
         `;
-        messageBlock.appendChild(companionLedger);
+        messageBlock.appendChild(companionNotes);
 
         const captureEndMarker = document.createElement('div');
         captureEndMarker.style.cssText = 'width:200px;height:12px;background:rgb(255 0 255);';

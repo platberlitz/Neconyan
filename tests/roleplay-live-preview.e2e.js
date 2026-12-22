@@ -112,7 +112,7 @@ for (const phone of [true, false]) {
             await window.SillyTavern.getContext().eventSource.emit('in_chat_agent_companion_results_updated', { messageIndex: 11 });
         });
         await expect(page.locator('#chat .mes[mesid="11"] .mes_text')).toContainText('The previous long reply.');
-        const notes = page.locator('#chat .mes[mesid="11"] .ica--companion-ledger');
+        const notes = page.locator('#chat .mes[mesid="11"] .ica--companion-notes');
         await expect(notes).toContainText('The note for the previous reply.');
         // eslint-disable-next-line playwright/no-wait-for-timeout
         await page.waitForTimeout(2800);
