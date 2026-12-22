@@ -70,7 +70,7 @@ const TEMPLATE_SELECTS = {
 
 /** Selects that hold no name a person chose. */
 const BUILT_IN_SELECTS = [
-    'expressions_agent_sprite_generation_mode', 'expressions_agent_sprite_framing', 'expressions_agent_sprite_background',
+    'expressions_agent_sprite_generation_mode', 'expressions_agent_sprite_framing', 'expressions_agent_sprite_pose', 'expressions_agent_sprite_background',
     'expressions_agent_sprite_upscale', 'ica--editor-chatroom-style', 'pf--decision-preset', 'wi_natural_decision_preset',
     'ica--appendAgentsExecutionMode', 'neco-lore-delimiter-scope', 'neco-lore-delimiter-style',
     'neco-lore-delimiter-level', 'neco-lore-delimiter-source', 'tag_view_create_folder', 'openai_reasoning_tag_style',

@@ -6,7 +6,12 @@
         </div>
 
         <div class="inline-drawer-content">
-            <section class="expression_section expression_section_sprites" aria-labelledby="expression_images_title">
+            <div class="expression_tabs" role="tablist" aria-label="Character Expressions" data-i18n="[aria-label]Character Expressions">
+                <button type="button" id="expression_tab_sprites" class="expression_choice" role="tab" data-expression-tab="sprites" aria-controls="expression_panel_sprites" aria-selected="true" data-i18n="Sprites">Sprites</button>
+                <button type="button" id="expression_tab_picking" class="expression_choice" role="tab" data-expression-tab="picking" aria-controls="expression_panel_picking" aria-selected="false" tabindex="-1" data-i18n="Picking">Picking</button>
+                <button type="button" id="expression_tab_display" class="expression_choice" role="tab" data-expression-tab="display" aria-controls="expression_panel_display" aria-selected="false" tabindex="-1" data-i18n="Display">Display</button>
+            </div>
+            <section id="expression_panel_sprites" class="expression_section expression_section_sprites" role="tabpanel" aria-labelledby="expression_tab_sprites">
                 <header class="expression_section_header">
                     <h3 id="expression_images_title" class="expression_section_title" data-i18n="Expression images">Expression images</h3>
                     <p id="image_list_header" class="expression_set_name" title="Image set" data-i18n="[title]Image set">
@@ -14,10 +19,12 @@
                         <span id="image_list_header_name"></span>
                     </p>
                 </header>
-                <div class="expression_owner_block">
-                    <label for="expression_owner" data-i18n="Create expressions for">Create expressions for</label>
-                    <select id="expression_owner"><option value="" data-i18n="Chat character">Chat character</option></select>
+                <p class="expression_section_intro" data-i18n="Pictures of your character that change with the mood of each reply.">Pictures of your character that change with the mood of each reply.</p>
+                <div class="expression_people_row">
+                    <div id="expression_people" role="tablist" aria-label="Create expressions for" data-i18n="[aria-label]Create expressions for"></div>
+                    <button type="button" id="expression_member_add" class="menu_button"><i class="fa-solid fa-plus" aria-hidden="true"></i><span data-i18n="Add character">Add character</span></button>
                 </div>
+                <select id="expression_owner" aria-label="Create expressions for" data-i18n="[aria-label]Create expressions for" hidden><option value="" data-i18n="Chat character">Chat character</option></select>
                 <div id="expression_persona_hint" hidden>
                     <small data-i18n="Generate from this persona's name and description. Choose an image for their latest message and future messages. Older messages keep their saved expression.">Generate from this persona's name and description. Choose an image for their latest message and future messages. Older messages keep their saved expression.</small>
                     <button type="button" id="expression_persona_clear" class="menu_button" data-i18n="Clear persona expression">Clear persona expression</button>
@@ -27,12 +34,25 @@
                     <span data-i18n="Open a chat to see the character expressions.">Open a chat to see the character expressions.</span>
                 </div>
                 <div id="open_chat_expressions">
-                    <div id="expression_member_controls">
-                        <label for="expression_member" data-i18n="Character in this card">Character in this card</label>
-                        <div class="expression_member_row">
-                            <select id="expression_member"><option value="" data-i18n="Whole card">Whole card</option></select>
-                            <button type="button" id="expression_member_add" class="menu_button" data-i18n="Add character">Add character</button>
+                    <div id="expression_load_error" class="expression_load_error" role="alert" hidden>
+                        <span data-i18n="Could not load this character's pictures. Check your connection, then try again.">Could not load this character's pictures. Check your connection, then try again.</span>
+                        <button type="button" id="expression_load_retry" class="menu_button">
+                            <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                            <span data-i18n="Try again">Try again</span>
+                        </button>
+                    </div>
+                    <header class="expression_person">
+                        <span id="expression_person_picture" class="expression_person_picture" aria-hidden="true"></span>
+                        <div class="expression_person_text">
+                            <h2 id="expression_person_name" data-i18n-ignore></h2>
+                            <p><span id="expression_person_kind"></span> <span aria-hidden="true">&middot;</span> <span id="expression_progress_label"></span></p>
                         </div>
+                        <div id="expression_progress_bar" class="expression_progress_bar" role="progressbar" aria-labelledby="expression_progress_label" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                            <span class="expression_progress_fill"></span>
+                        </div>
+                    </header>
+                    <div id="expression_member_controls">
+                        <select id="expression_member" aria-label="Character in this card" data-i18n="[aria-label]Character in this card" hidden><option value="" data-i18n="Whole card">Whole card</option></select>
                         <label id="expression_member_follow" class="checkbox_label" hidden>
                             <input type="checkbox" id="expression_member_auto">
                             <span data-i18n="Follow the first named speaker in each reply">Follow the first named speaker in each reply</span>
@@ -47,105 +67,249 @@
                             </div>
                         </details>
                     </div>
-                    <div class="expression_progress">
-                        <div class="expression_progress_text">
-                            <strong id="expression_progress_label"></strong>
-                            <span id="expression_progress_hint"></span>
-                        </div>
-                        <div id="expression_progress_bar" class="expression_progress_bar" role="progressbar" aria-labelledby="expression_progress_label" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-                            <span class="expression_progress_fill"></span>
-                        </div>
-                    </div>
-                    <div class="expression_primary_actions">
-                        <button type="button" id="expressions_generate_missing_sprites" class="menu_button menu_button_primary" title="Generate every missing image in this set with Quick Image Gen" data-i18n="[title]Generate every missing image in this set with Quick Image Gen">
-                            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-                            <span data-i18n="Generate missing">Generate missing</span>
-                        </button>
-                        <button type="button" id="expressions_stop_sprite_generation" class="menu_button" title="Stop the current Quick Image Gen run" data-i18n="[title]Stop the current Quick Image Gen run" aria-disabled="true">
-                            <i class="fa-solid fa-stop" aria-hidden="true"></i>
-                            <span data-i18n="Stop">Stop</span>
-                        </button>
-                        <button type="button" id="expression_add_many" class="menu_button" title="Add your own expression names" data-i18n="[title]Add your own expression names">
-                            <i class="fa-solid fa-plus" aria-hidden="true"></i>
-                            <span data-i18n="Add expressions">Add expressions</span>
-                        </button>
-                        <button type="button" id="expressions_export_sprites" class="menu_button" title="Download every image in this set as a ZIP file" data-i18n="[title]Download every image in this set as a ZIP file">
-                            <i class="fa-solid fa-file-export" aria-hidden="true"></i>
-                            <span data-i18n="Export ZIP">Export ZIP</span>
-                        </button>
-                    </div>
-                    <div class="expression_library_toolbar">
-                        <div class="expression_search_field">
-                            <label for="expression_search" class="sr-only" data-i18n="Find an expression">Find an expression</label>
-                            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                            <input id="expression_search" class="text_pole" type="search" autocomplete="off" placeholder="Find an expression" data-i18n="[placeholder]Find an expression">
-                        </div>
-                        <div id="expression_visibility" class="expression_filter" role="group" aria-label="Show expressions" data-i18n="[aria-label]Show expressions">
-                            <button type="button" class="expression_filter_option" data-value="all" aria-pressed="true">
-                                <span data-i18n="All">All</span>
-                                <span class="expression_filter_count" data-count="all"></span>
-                            </button>
-                            <button type="button" class="expression_filter_option" data-value="ready" aria-pressed="false">
-                                <span data-i18n="Ready">Ready</span>
-                                <span class="expression_filter_count" data-count="ready"></span>
-                            </button>
-                            <button type="button" class="expression_filter_option" data-value="missing" aria-pressed="false">
-                                <span data-i18n="Missing">Missing</span>
-                                <span class="expression_filter_count" data-count="missing"></span>
-                            </button>
-                        </div>
-                    </div>
-                    <p class="offline_mode">
-                        <i class="fa-solid fa-hand-pointer" aria-hidden="true"></i>
-                        <span data-i18n="No classifier is on. Tap an image to show it in chat now.">No classifier is on. Tap an image to show it in chat now.</span>
-                    </p>
-                    <p id="expression_count" role="status" aria-live="polite"></p>
-                    <div id="image_list"></div>
-                    <details class="expression_set_tools">
-                        <summary data-i18n="More image tools">More image tools</summary>
-                        <div class="expression_tool_group">
-                            <h4 data-i18n="Add images">Add images</h4>
-                            <div class="expression_buttons">
-                                <button type="button" id="expressions_upload_sprite_sheet" class="menu_button" title="Upload a character sheet and split it into the missing images" data-i18n="[title]Upload a character sheet and split it into the missing images">
-                                    <i class="fa-solid fa-table-cells-large" aria-hidden="true"></i>
-                                    <span data-i18n="Upload character sheet">Upload character sheet</span>
-                                </button>
-                                <button type="button" id="expression_upload_pack_button" class="menu_button" title="Upload a ZIP of images named after expressions, such as joy.png" data-i18n="[title]Upload a ZIP of images named after expressions, such as joy.png">
-                                    <i class="fa-solid fa-file-zipper" aria-hidden="true"></i>
-                                    <span data-i18n="Upload ZIP">Upload ZIP</span>
-                                </button>
+                    <div class="expression_workshop">
+                        <div class="expression_base">
+                            <figure class="expression_stand">
+                                <div id="expression_stand_picture" class="expression_stand_picture"></div>
+                                <figcaption id="expression_stand_caption"></figcaption>
+                            </figure>
+                            <div class="expression_base_controls">
+                                <div class="expression_pair">
+                                    <button type="button" id="expression_base_generate" class="menu_button menu_button_primary"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span data-i18n="Generate base">Generate base</span></button>
+                                    <button type="button" id="expression_base_upload" class="menu_button"><i class="fa-solid fa-upload" aria-hidden="true"></i><span data-i18n="Upload">Upload</span></button>
+                                </div>
+                                <div class="expression_choice_block">
+                                    <strong id="expression_framing_title" data-i18n="Sprite framing">Sprite framing</strong>
+                                    <div id="expression_framing" class="expression_pair" role="group" aria-labelledby="expression_framing_title">
+                                        <button type="button" class="expression_choice" data-value="bust" aria-pressed="true" data-i18n="Bust">Bust</button>
+                                        <button type="button" class="expression_choice" data-value="full_body" aria-pressed="false" data-i18n="Full body">Full body</button>
+                                    </div>
+                                </div>
+                                <div class="expression_choice_block">
+                                    <strong id="expression_pose_title" data-i18n="Pose">Pose</strong>
+                                    <div id="expression_pose" class="expression_pair" role="group" aria-labelledby="expression_pose_title" aria-describedby="expression_pose_hint">
+                                        <button type="button" class="expression_choice" data-value="lively" aria-pressed="true" data-i18n="Lively">Lively</button>
+                                        <button type="button" class="expression_choice" data-value="steady" aria-pressed="false" data-i18n="Steady">Steady</button>
+                                    </div>
+                                    <small id="expression_pose_hint"></small>
+                                    <small id="expression_pose_note" hidden></small>
+                                </div>
+                                <small data-i18n="Every other face is drawn from this base, so the character stays the same.">Every other face is drawn from this base, so the character stays the same.</small>
                             </div>
                         </div>
-                        <div class="expression_tool_group">
-                            <h4 data-i18n="Tidy up">Tidy up</h4>
-                            <div class="expression_buttons">
-                                <button type="button" id="expressions_redo_sprite_cleanup" class="menu_button" title="Crop and clear the background of every image in this set again" data-i18n="[title]Crop and clear the background of every image in this set again">
-                                    <i class="fa-solid fa-broom" aria-hidden="true"></i>
-                                    <span data-i18n="Redo cleanup">Redo cleanup</span>
+                        <div class="expression_faces">
+                            <h3 class="expression_section_title" data-i18n="Expressions">Expressions</h3>
+                            <div class="expression_library_toolbar">
+                                <div class="expression_search_field">
+                                    <label for="expression_search" class="sr-only" data-i18n="Find an expression">Find an expression</label>
+                                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                                    <input id="expression_search" class="text_pole" type="search" autocomplete="off" placeholder="Find an expression" data-i18n="[placeholder]Find an expression">
+                                </div>
+                                <div id="expression_visibility" class="expression_filter" role="group" aria-label="Show expressions" data-i18n="[aria-label]Show expressions">
+                                    <button type="button" class="expression_filter_option" data-value="all" aria-pressed="true">
+                                        <span data-i18n="All">All</span>
+                                        <span class="expression_filter_count" data-count="all"></span>
+                                    </button>
+                                    <button type="button" class="expression_filter_option" data-value="ready" aria-pressed="false">
+                                        <span data-i18n="Ready">Ready</span>
+                                        <span class="expression_filter_count" data-count="ready"></span>
+                                    </button>
+                                    <button type="button" class="expression_filter_option" data-value="missing" aria-pressed="false">
+                                        <span data-i18n="Missing">Missing</span>
+                                        <span class="expression_filter_count" data-count="missing"></span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="expression_buttons expression_library_actions">
+                                <button type="button" id="expression_select" class="menu_button" aria-pressed="false">
+                                    <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+                                    <span data-i18n="Select...">Select...</span>
                                 </button>
-                                <button type="button" id="expressions_remove_all_sprites" class="menu_button expression_danger_button" title="Delete every image in this set" data-i18n="[title]Delete every image in this set">
-                                    <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
-                                    <span data-i18n="Delete all images">Delete all images</span>
+                                <button type="button" id="expression_add_many" class="menu_button" title="Add your own expression names" data-i18n="[title]Add your own expression names">
+                                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                                    <span data-i18n="Add expressions">Add expressions</span>
                                 </button>
-                                <button type="button" id="expression_override_cleanup_button" class="menu_button expression_danger_button" title="Forget the image folder chosen for every character" data-i18n="[title]Forget the image folder chosen for every character">
-                                    <i class="fa-solid fa-eraser" aria-hidden="true"></i>
-                                    <span data-i18n="Reset all folders">Reset all folders</span>
+                                <button type="button" id="expressions_export_sprites" class="menu_button" title="Download every image in this set as a ZIP file" data-i18n="[title]Download every image in this set as a ZIP file">
+                                    <i class="fa-solid fa-file-export" aria-hidden="true"></i>
+                                    <span data-i18n="Export ZIP">Export ZIP</span>
                                 </button>
                             </div>
-                        </div>
-                        <div class="expression_tool_group">
-                            <h4 class="expression_override_label"><label for="expression_override" data-i18n="Image folder">Image folder</label></h4>
-                            <small class="expression_override_label"><span data-i18n="Use another folder of images for this character, for example _space">Use another folder of images for this character, for example </span><code>Bob/formal</code></small>
-                            <div class="expression_override_controls">
-                                <input id="expression_override" type="text" class="text_pole" placeholder="Folder name" data-i18n="[placeholder]Folder name" />
-                                <button id="expression_override_button" class="menu_button" type="button" data-i18n="Use folder">Use folder</button>
+                            <p id="expression_count" role="status" aria-live="polite"></p>
+                            <div id="image_list"></div>
+                            <div id="expression_face_actions" class="expression_face_actions" hidden>
+                                <p><span id="expression_face_selected"></span></p>
+                                <div class="expression_pair">
+                                    <button type="button" id="expression_face_generate" class="menu_button"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span></span></button>
+                                    <button type="button" id="expression_face_another" class="menu_button" hidden><i class="fa-solid fa-plus" aria-hidden="true"></i><span data-i18n="Generate another">Generate another</span></button>
+                                    <button type="button" id="expression_face_upload" class="menu_button"><i class="fa-solid fa-upload" aria-hidden="true"></i><span data-i18n="Upload">Upload</span></button>
+                                    <button type="button" id="expression_face_show" class="menu_button"><i class="fa-solid fa-eye" aria-hidden="true"></i><span data-i18n="Show in chat">Show in chat</span></button>
+                                    <button type="button" id="expression_face_delete" class="menu_button expression_danger_button"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span data-i18n="Delete">Delete</span></button>
+                                </div>
+                                <small id="expression_face_note" hidden></small>
                             </div>
-                            <small class="expression_naming_hint"><span data-i18n="Image files are named after the expression. Add a suffix for extra images: _space">Image files are named after the expression. Add a suffix for extra images: </span><code>joy.png</code>, <code>joy-2.png</code></small>
+                            <div id="expression_selection_actions" class="expression_face_actions" hidden>
+                                <p id="expression_selection_count" role="status" aria-live="polite"></p>
+                                <div class="expression_pair">
+                                    <button type="button" id="expression_selection_redo" class="menu_button"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span data-i18n="Redo selected">Redo selected</span></button>
+                                    <button type="button" id="expression_selection_delete" class="menu_button expression_danger_button"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span data-i18n="Delete selected">Delete selected</span></button>
+                                </div>
+                            </div>
+                            <div class="expression_batch">
+                                <strong id="expression_batch_title" data-i18n="Batch size">Batch size</strong>
+                                <div id="expression_batch_scope" class="expression_pair" role="group" aria-labelledby="expression_batch_title">
+                                    <button type="button" class="expression_choice" data-value="core" aria-pressed="true"></button>
+                                    <button type="button" class="expression_choice" data-value="all" aria-pressed="false"></button>
+                                </div>
+                                <button type="button" id="expressions_generate_missing_sprites" class="menu_button menu_button_primary" aria-describedby="expression_batch_note">
+                                    <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                                    <span></span>
+                                </button>
+                                <small id="expression_batch_note"></small>
+                                <small id="expression_denoise_note" hidden data-i18n="Poses follow your Denoising Strength in Quick Image Gen. Around 0.7 or higher lets the pose change.">Poses follow your Denoising Strength in Quick Image Gen. Around 0.7 or higher lets the pose change.</small>
+                                <label id="expression_pixai_reference_row" class="checkbox_label" hidden>
+                                    <input type="checkbox" id="expression_pixai_reference" aria-describedby="expression_pixai_reference_hint">
+                                    <span data-i18n="Draw faces from the base picture">Draw faces from the base picture</span>
+                                </label>
+                                <small id="expression_pixai_reference_hint" hidden data-i18n="PixAI then leaves out LoRAs, the negative prompt and the size. Off draws each face from the description alone.">PixAI then leaves out LoRAs, the negative prompt and the size. Off draws each face from the description alone.</small>
+                                <small id="expression_steady_note" hidden data-i18n="Your existing pictures were drawn in the steady pose. Use Select... and Redo selected to redraw them to match.">Your existing pictures were drawn in the steady pose. Use Select... and Redo selected to redraw them to match.</small>
+                            </div>
+                            <div id="expression_queue" class="expression_queue" hidden>
+                                <p id="expression_queue_status" role="status" aria-live="polite"></p>
+                                <p id="expression_queue_error" hidden data-i18n-ignore></p>
+                                <small id="expression_queue_note" hidden></small>
+                                <div class="expression_pair">
+                                    <button type="button" id="expression_queue_pause" class="menu_button"><i class="fa-solid fa-pause" aria-hidden="true"></i><span data-i18n="Pause">Pause</span></button>
+                                    <button type="button" id="expressions_stop_sprite_generation" class="menu_button"><i class="fa-solid fa-xmark" aria-hidden="true"></i><span data-i18n="Cancel">Cancel</span></button>
+                                    <button type="button" id="expression_queue_retry" class="menu_button" hidden><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span></span></button>
+                                </div>
+                            </div>
+                            <div class="expression_cues">
+                                <label for="expression_cues" data-i18n="Extra art cues (optional)">Extra art cues (optional)</label>
+                                <textarea id="expression_cues" class="text_pole" rows="2" maxlength="400" placeholder="Optional cues, such as a scarf, a scar or a colour palette..." data-i18n="[placeholder]Optional cues, such as a scarf, a scar or a colour palette..." aria-describedby="expression_cues_count"></textarea>
+                                <small id="expression_cues_count" class="expression_cue_count"></small>
+                                <label for="expression_global_cues" data-i18n="Art cues for every character (optional)">Art cues for every character (optional)</label>
+                                <textarea id="expression_global_cues" class="text_pole" rows="2" maxlength="400" aria-describedby="expression_global_cues_hint expression_global_cues_count"></textarea>
+                                <small id="expression_global_cues_count" class="expression_cue_count"></small>
+                                <small id="expression_global_cues_hint" data-i18n="Added to every sprite you draw here. Does not change ordinary Quick Image Gen pictures.">Added to every sprite you draw here. Does not change ordinary Quick Image Gen pictures.</small>
+                            </div>
+                            <details class="expression_generation_options">
+                                <summary data-i18n="Image generation and cleanup">Image generation and cleanup</summary>
+                                <div class="expression_agent_generation_controls">
+                                    <label for="expressions_agent_sprite_generation_mode" data-i18n="Sprite generation mode">Sprite generation mode</label>
+                                    <small data-i18n="Character sheet mode is used by Batch generate expressions, then split into transparent PNGs for each expression.">Character sheet mode is used by Batch generate expressions, then split into transparent PNGs for each expression.</small>
+                                    <select id="expressions_agent_sprite_generation_mode" class="flex1 margin0">
+                                        <option value="individual" data-i18n="Separate images">Separate images</option>
+                                        <option value="sheet" data-i18n="Character sheet (auto-split)">Character sheet (auto-split)</option>
+                                    </select>
+                                    <label for="expressions_agent_sprite_framing" data-i18n="Sprite framing">Sprite framing</label>
+                                    <small data-i18n="Keeps every picture in a set at the same crop.">Keeps every picture in a set at the same crop.</small>
+                                    <select id="expressions_agent_sprite_framing" class="flex1 margin0">
+                                        <option value="bust" data-i18n="Bust portrait">Bust portrait</option>
+                                        <option value="full_body" data-i18n="Full body">Full body</option>
+                                    </select>
+                                    <label for="expressions_agent_sprite_pose" data-i18n="Sprite pose">Sprite pose</label>
+                                    <select id="expressions_agent_sprite_pose" class="flex1 margin0">
+                                        <option value="lively" data-i18n="Lively">Lively</option>
+                                        <option value="steady" data-i18n="Steady">Steady</option>
+                                    </select>
+                                    <label for="expressions_agent_sprite_background" data-i18n="Generation background">Generation background</label>
+                                    <select id="expressions_agent_sprite_background" aria-describedby="expressions_background_hint">
+                                        <option value="green" data-i18n="Green (recommended)">Green (recommended)</option>
+                                        <option value="magenta" data-i18n="Magenta (for green characters)">Magenta (for green characters)</option>
+                                        <option value="white" data-i18n="White or transparent">White or transparent</option>
+                                    </select>
+                                    <small id="expressions_background_hint" data-i18n="Green and magenta backgrounds are removed automatically. Choose a colour absent from the character. Separate images retain more detail than a large sheet. Image size follows Quick Image Gen settings.">Green and magenta backgrounds are removed automatically. Choose a colour absent from the character. Separate images retain more detail than a large sheet. Image size follows Quick Image Gen settings.</small>
+                                    <label class="checkbox_label" for="expressions_agent_sprite_remove_background">
+                                        <input id="expressions_agent_sprite_remove_background" type="checkbox">
+                                        <span data-i18n="Also remove white or other plain backgrounds">Also remove white or other plain backgrounds</span>
+                                    </label>
+                                    <label class="checkbox_label" for="expressions_agent_sprite_matting">
+                                        <input id="expressions_agent_sprite_matting" type="checkbox" aria-describedby="expressions_matting_hint">
+                                        <span data-i18n="AI background removal (optional)">AI background removal (optional)</span>
+                                    </label>
+                                    <small id="expressions_matting_hint" data-i18n="Downloads a 176 MB anime cut-out model once. Runs locally on the server, around 1 GB RAM and 20 seconds per image on a small server. It can remove interior background gaps, but may also remove fine details. Export your set before redoing cleanup.">Downloads a 176 MB anime cut-out model once. Runs locally on the server, around 1 GB RAM and 20 seconds per image on a small server. It can remove interior background gaps, but may also remove fine details. Export your set before redoing cleanup.</small>
+                                    <label for="expressions_agent_sprite_upscale" data-i18n="Enlarge after cleanup (optional)">Enlarge after cleanup (optional)</label>
+                                    <select id="expressions_agent_sprite_upscale" aria-describedby="expressions_upscale_hint">
+                                        <option value="0" data-i18n="Off">Off</option>
+                                        <option value="2" data-i18n="2x larger">2x larger</option>
+                                        <option value="4" data-i18n="4x larger">4x larger</option>
+                                    </select>
+                                    <small id="expressions_upscale_hint" data-i18n="Downloads a 2.5 MB anime upscaler once. Processes small sections to limit memory use and keeps transparency. Runs after cleanup. Enlarging an image again makes it larger again.">Downloads a 2.5 MB anime upscaler once. Processes small sections to limit memory use and keeps transparency. Runs after cleanup. Enlarging an image again makes it larger again.</small>
+                                    <small id="expressions_model_status" role="status" aria-live="polite"></small>
+                                </div>
+                                <div class="expression_agent_prompt_block">
+                                    <label for="expressions_agent_sprite_prompt" class="title_restorable">
+                                        <span data-i18n="Quick Image Gen Prompt">Quick Image Gen Prompt</span>
+                                        <button type="button" id="expressions_agent_sprite_prompt_restore" title="Restore default value" aria-label="Restore default value" data-i18n="[title]Restore default value;[aria-label]Restore default value" class="right_menu_button">
+                                            <i class="fa-solid fa-clock-rotate-left fa-sm" aria-hidden="true"></i>
+                                        </button>
+                                    </label>
+                                    <small data-i18n="Sent to Quick Image Gen before generating or regenerating expression sprites. Macros: {{generationInstructions}}, {{characterName}}, {{expression}}, {{expressions}}, {{characterCard}}, {{framingInstructions}}, {{sheetInstructions}}, {{backgroundInstructions}}.">Sent to Quick Image Gen before generating or regenerating expression sprites. Macros: {{generationInstructions}}, {{characterName}}, {{expression}}, {{expressions}}, {{characterCard}}, {{framingInstructions}}, {{sheetInstructions}}, {{backgroundInstructions}}.</small>
+                                    <textarea id="expressions_agent_sprite_prompt" class="text_pole textarea_compact autoSetHeight" rows="8" placeholder="Use &lcub;&lcub;generationInstructions&rcub;&rcub;, &lcub;&lcub;characterCard&rcub;&rcub;, &lcub;&lcub;framingInstructions&rcub;&rcub;, and &lcub;&lcub;sheetInstructions&rcub;&rcub; macros."></textarea>
+                                </div>
+                            </details>
+                            <details class="expression_set_tools">
+                                <summary data-i18n="More image tools">More image tools</summary>
+                                <div class="expression_tool_group">
+                                    <h4 data-i18n="Add images">Add images</h4>
+                                    <div class="expression_buttons">
+                                        <button type="button" id="expressions_upload_sprite_sheet" class="menu_button" title="Upload a character sheet and split it into the missing images" data-i18n="[title]Upload a character sheet and split it into the missing images">
+                                            <i class="fa-solid fa-table-cells-large" aria-hidden="true"></i>
+                                            <span data-i18n="Upload character sheet">Upload character sheet</span>
+                                        </button>
+                                        <button type="button" id="expression_upload_pack_button" class="menu_button" title="Upload a ZIP of images named after expressions, such as joy.png" data-i18n="[title]Upload a ZIP of images named after expressions, such as joy.png">
+                                            <i class="fa-solid fa-file-zipper" aria-hidden="true"></i>
+                                            <span data-i18n="Upload ZIP">Upload ZIP</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="expression_tool_group">
+                                    <h4 data-i18n="Tidy up">Tidy up</h4>
+                                    <div class="expression_buttons">
+                                        <button type="button" id="expressions_redo_sprite_cleanup" class="menu_button" title="Crop and clear the background of every image in this set again" data-i18n="[title]Crop and clear the background of every image in this set again">
+                                            <i class="fa-solid fa-broom" aria-hidden="true"></i>
+                                            <span data-i18n="Redo cleanup">Redo cleanup</span>
+                                        </button>
+                                        <button type="button" id="expressions_remove_all_sprites" class="menu_button expression_danger_button" title="Delete every image in this set" data-i18n="[title]Delete every image in this set">
+                                            <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                                            <span data-i18n="Delete all images">Delete all images</span>
+                                        </button>
+                                        <button type="button" id="expression_override_cleanup_button" class="menu_button expression_danger_button" title="Forget the image folder chosen for every character" data-i18n="[title]Forget the image folder chosen for every character">
+                                            <i class="fa-solid fa-eraser" aria-hidden="true"></i>
+                                            <span data-i18n="Reset all folders">Reset all folders</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="expression_tool_group">
+                                    <h4 data-i18n="Boxes & Kitties">Boxes &amp; Kitties</h4>
+                                    <small data-i18n="Share this set with your tabletop adventures, or bring a Workshop set into chat.">Share this set with your tabletop adventures, or bring a Workshop set into chat.</small>
+                                    <div class="expression_buttons">
+                                        <button type="button" id="expression_library_to" class="menu_button">
+                                            <i class="fa-solid fa-upload" aria-hidden="true"></i>
+                                            <span data-i18n="Copy to Library">Copy to Library</span>
+                                        </button>
+                                        <button type="button" id="expression_library_from" class="menu_button">
+                                            <i class="fa-solid fa-download" aria-hidden="true"></i>
+                                            <span data-i18n="Copy from Library">Copy from Library</span>
+                                        </button>
+                                    </div>
+                                    <small id="expression_library_note" role="status" hidden></small>
+                                </div>
+                                <div class="expression_tool_group">
+                                    <h4 class="expression_override_label"><label for="expression_override" data-i18n="Image folder">Image folder</label></h4>
+                                    <small class="expression_override_label"><span data-i18n="Use another folder of images for this character, for example _space">Use another folder of images for this character, for example </span><code>Bob/formal</code></small>
+                                    <div class="expression_override_controls">
+                                        <input id="expression_override" type="text" class="text_pole" placeholder="Folder name" data-i18n="[placeholder]Folder name" />
+                                        <button id="expression_override_button" class="menu_button" type="button" data-i18n="Use folder">Use folder</button>
+                                    </div>
+                                    <small class="expression_naming_hint"><span data-i18n="Image files are named after the expression. Add a suffix for extra images: _space">Image files are named after the expression. Add a suffix for extra images: </span><code>joy.png</code>, <code>joy-2.png</code></small>
+                                </div>
+                            </details>
                         </div>
-                    </details>
+                    </div>
                 </div>
             </section>
-            <section class="expression_section expression_section_classifier" aria-labelledby="expression_classifier_title">
+            <section id="expression_panel_picking" class="expression_section expression_section_classifier" role="tabpanel" aria-labelledby="expression_tab_picking" hidden>
                 <h3 id="expression_classifier_title" class="expression_section_title" data-i18n="How expressions are picked">How expressions are picked</h3>
                 <div class="expression_api_block">
                     <label for="expression_api" data-i18n="Classifier API">Classifier API</label>
@@ -158,6 +322,10 @@
                         <option value="4" data-i18n="In-Chat Agent">In-Chat Agent</option>
                     </select>
                 </div>
+                    <p class="offline_mode">
+                        <i class="fa-solid fa-hand-pointer" aria-hidden="true"></i>
+                        <span data-i18n="No classifier is on. Select a picture and use Show in chat.">No classifier is on. Select a picture and use Show in chat.</span>
+                    </p>
                 <div class="expression_agent_block">
                     <div class="expression_agent_status">
                         <span class="expression_agent_status_title" data-i18n="Agent Auto-Generation">Agent Auto-Generation</span>
@@ -174,57 +342,6 @@
                     </label>
                     <p class="expression_agent_hint hint" data-i18n="Turning on auto-generation switches Classifier API to In-Chat Agent. Enable the bundled Expressions Agent companion in In-Chat Agents if the status says it is not ready.">Turning on auto-generation switches Classifier API to In-Chat Agent. Enable the bundled Expressions Agent companion in In-Chat Agents if the status says it is not ready.</p>
                 </div>
-                <details class="expression_generation_options">
-                    <summary data-i18n="Image generation and cleanup">Image generation and cleanup</summary>
-                    <div class="expression_agent_generation_controls">
-                        <label for="expressions_agent_sprite_generation_mode" data-i18n="Sprite generation mode">Sprite generation mode</label>
-                        <small data-i18n="Character sheet mode is used by Generate missing sprites, then split into transparent PNGs for each expression.">Character sheet mode is used by Generate missing sprites, then split into transparent PNGs for each expression.</small>
-                        <select id="expressions_agent_sprite_generation_mode" class="flex1 margin0">
-                            <option value="individual" data-i18n="Separate images">Separate images</option>
-                            <option value="sheet" data-i18n="Character sheet (auto-split)">Character sheet (auto-split)</option>
-                        </select>
-                        <label for="expressions_agent_sprite_framing" data-i18n="Sprite framing">Sprite framing</label>
-                        <small data-i18n="Keeps generated expressions at a consistent front-facing camera angle and crop.">Keeps generated expressions at a consistent front-facing camera angle and crop.</small>
-                        <select id="expressions_agent_sprite_framing" class="flex1 margin0">
-                            <option value="bust" data-i18n="Bust portrait (consistent close-up)">Bust portrait (consistent close-up)</option>
-                            <option value="full_body" data-i18n="Full body (consistent standing pose)">Full body (consistent standing pose)</option>
-                        </select>
-                        <label for="expressions_agent_sprite_background" data-i18n="Generation background">Generation background</label>
-                        <select id="expressions_agent_sprite_background" aria-describedby="expressions_background_hint">
-                            <option value="green" data-i18n="Green (recommended)">Green (recommended)</option>
-                            <option value="magenta" data-i18n="Magenta (for green characters)">Magenta (for green characters)</option>
-                            <option value="white" data-i18n="White or transparent">White or transparent</option>
-                        </select>
-                        <small id="expressions_background_hint" data-i18n="Green and magenta backgrounds are removed automatically. Choose a colour absent from the character. Separate images retain more detail than a large sheet. Image size follows Quick Image Gen settings.">Green and magenta backgrounds are removed automatically. Choose a colour absent from the character. Separate images retain more detail than a large sheet. Image size follows Quick Image Gen settings.</small>
-                        <label class="checkbox_label" for="expressions_agent_sprite_remove_background">
-                            <input id="expressions_agent_sprite_remove_background" type="checkbox">
-                            <span data-i18n="Also remove white or other plain backgrounds">Also remove white or other plain backgrounds</span>
-                        </label>
-                        <label class="checkbox_label" for="expressions_agent_sprite_matting">
-                            <input id="expressions_agent_sprite_matting" type="checkbox" aria-describedby="expressions_matting_hint">
-                            <span data-i18n="AI background removal (optional)">AI background removal (optional)</span>
-                        </label>
-                        <small id="expressions_matting_hint" data-i18n="Downloads a 176 MB anime cut-out model once. Runs locally on the server, around 1 GB RAM and 20 seconds per image on a small server. It can remove interior background gaps, but may also remove fine details. Export your set before redoing cleanup.">Downloads a 176 MB anime cut-out model once. Runs locally on the server, around 1 GB RAM and 20 seconds per image on a small server. It can remove interior background gaps, but may also remove fine details. Export your set before redoing cleanup.</small>
-                        <label for="expressions_agent_sprite_upscale" data-i18n="Enlarge after cleanup (optional)">Enlarge after cleanup (optional)</label>
-                        <select id="expressions_agent_sprite_upscale" aria-describedby="expressions_upscale_hint">
-                            <option value="0" data-i18n="Off">Off</option>
-                            <option value="2" data-i18n="2x larger">2x larger</option>
-                            <option value="4" data-i18n="4x larger">4x larger</option>
-                        </select>
-                        <small id="expressions_upscale_hint" data-i18n="Downloads a 2.5 MB anime upscaler once. Processes small sections to limit memory use and keeps transparency. Runs after cleanup. Enlarging an image again makes it larger again.">Downloads a 2.5 MB anime upscaler once. Processes small sections to limit memory use and keeps transparency. Runs after cleanup. Enlarging an image again makes it larger again.</small>
-                        <small id="expressions_model_status" role="status" aria-live="polite"></small>
-                    </div>
-                    <div class="expression_agent_prompt_block">
-                        <label for="expressions_agent_sprite_prompt" class="title_restorable">
-                            <span data-i18n="Quick Image Gen Prompt">Quick Image Gen Prompt</span>
-                            <button type="button" id="expressions_agent_sprite_prompt_restore" title="Restore default value" aria-label="Restore default value" data-i18n="[title]Restore default value;[aria-label]Restore default value" class="right_menu_button">
-                                <i class="fa-solid fa-clock-rotate-left fa-sm" aria-hidden="true"></i>
-                            </button>
-                        </label>
-                        <small data-i18n="Sent to Quick Image Gen before generating or regenerating expression sprites. Macros: {{generationInstructions}}, {{characterName}}, {{expression}}, {{expressions}}, {{characterCard}}, {{framingInstructions}}, {{sheetInstructions}}, {{backgroundInstructions}}.">Sent to Quick Image Gen before generating or regenerating expression sprites. Macros: {{generationInstructions}}, {{characterName}}, {{expression}}, {{expressions}}, {{characterCard}}, {{framingInstructions}}, {{sheetInstructions}}, {{backgroundInstructions}}.</small>
-                        <textarea id="expressions_agent_sprite_prompt" class="text_pole textarea_compact autoSetHeight" rows="8" placeholder="Use &lcub;&lcub;generationInstructions&rcub;&rcub;, &lcub;&lcub;characterCard&rcub;&rcub;, &lcub;&lcub;framingInstructions&rcub;&rcub;, and &lcub;&lcub;sheetInstructions&rcub;&rcub; macros."></textarea>
-                    </div>
-                </details>
                 <div class="expression_llm_prompt_block">
                     <label class="checkbox_label" for="expressions_filter_available" title="When using LLM or WebLLM classifier, only show and use expressions that have sprites assigned to them." data-i18n="[title]When using LLM or WebLLM classifier, only show and use expressions that have sprites assigned to them.">
                         <input id="expressions_filter_available" type="checkbox">
@@ -255,13 +372,26 @@
                     <span data-i18n="Translate text to English before classification">Translate text to English before classification</span>
                 </label>
             </section>
-            <section class="expression_section expression_section_behaviour" aria-labelledby="expression_behaviour_title">
+            <section id="expression_panel_display" class="expression_section expression_section_behaviour" role="tabpanel" aria-labelledby="expression_tab_display" hidden>
                 <h3 id="expression_behaviour_title" class="expression_section_title" data-i18n="Display and choices">Display and choices</h3>
                 <label class="checkbox_label" for="expressions_mobile_portraits">
                     <input id="expressions_mobile_portraits" type="checkbox" aria-describedby="expressions_mobile_portraits_hint">
                     <span data-i18n="Show expressions in phone chat">Show expressions in phone chat</span>
                 </label>
-                <small id="expressions_mobile_portraits_hint" data-i18n="Show each reply's saved expression above its text in any chat style. Ripple keeps its side portrait.">Show each reply's saved expression above its text in any chat style. Ripple keeps its side portrait.</small>
+                <small id="expressions_mobile_portraits_hint" data-i18n="Show each reply's saved expression beside its text in any chat style. Tap a picture to resize it or move it to the other side. Ripple keeps its own portrait.">Show each reply's saved expression beside its text in any chat style. Tap a picture to resize it or move it to the other side. Ripple keeps its own portrait.</small>
+                <small id="expressions_mobile_portraits_auto" data-i18n="On by itself for characters with sprites, until you change it here." hidden>On by itself for characters with sprites, until you change it here.</small>
+                <div class="expression_phone_sprite">
+                    <label for="expression_phone_size"><span data-i18n="Phone sprite size">Phone sprite size</span> <output id="expression_phone_size_value" for="expression_phone_size">28%</output></label>
+                    <input id="expression_phone_size" class="neo-range-slider" type="range" min="16" max="45" step="1" value="28">
+                    <div class="expression_choice_block">
+                        <span id="expression_phone_side_label" data-i18n="Sprite side">Sprite side</span>
+                        <div id="expression_phone_side" class="expression_pair" role="group" aria-labelledby="expression_phone_side_label">
+                            <button type="button" class="expression_choice" data-value="left" aria-pressed="true" data-i18n="Left">Left</button>
+                            <button type="button" class="expression_choice" data-value="right" aria-pressed="false" data-i18n="Right">Right</button>
+                        </div>
+                    </div>
+                    <small data-i18n="Ripple shows the mood picture as each message's portrait, so these two settings do not apply there.">Ripple shows the mood picture as each message's portrait, so these two settings do not apply there.</small>
+                </div>
                 <label class="checkbox_label" for="expressions_allow_multiple" title="A single expression can have multiple sprites. Whenever the expression is chosen, a random sprite for this expression will be selected." data-i18n="[title]A single expression can have multiple sprites. Whenever the expression is chosen, a random sprite for this expression will be selected.">
                     <input id="expressions_allow_multiple" type="checkbox">
                     <span data-i18n="Allow multiple sprites per expression">Allow multiple sprites per expression</span>

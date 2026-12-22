@@ -124,6 +124,23 @@ describe('Neconyan workspace rail behavior', () => {
         expect(current()).toEqual(['home']);
     });
 
+    test('a search result inside a hidden tab panel opens its tab', () => {
+        class HTMLElement {}
+        class HTMLDetailsElement {}
+        const clicks = [];
+        const tab = Object.assign(new HTMLElement(), { click: () => clicks.push('picking') });
+        const panel = { id: 'expression_panel_picking', hidden: true, parentElement: null,
+            classList: { contains: () => false }, getAttribute: name => name === 'role' ? 'tabpanel' : null };
+        const runtime = vm.createContext({ HTMLElement, HTMLDetailsElement, CSS: { escape: value => value }, getComputedStyle: () => ({ display: 'block' }),
+            document: { querySelector: selector => selector === '[role="tab"][aria-controls="expression_panel_picking"]' ? tab : null } });
+        vm.runInContext(tabsSource.match(/^function expandHiddenAccordions\([\s\S]*?^}/m)[0], runtime);
+        runtime.expandHiddenAccordions({ parentElement: panel });
+        expect(clicks).toEqual(['picking']);
+        panel.hidden = false;
+        runtime.expandHiddenAccordions({ parentElement: panel });
+        expect(clicks).toEqual(['picking']);
+    });
+
     test('Fine-tuning waits for loaded controls and sends disabled tools to Manage extensions', async () => {
         class HTMLElement {}
         const element = new HTMLElement();
@@ -139,7 +156,7 @@ describe('Neconyan workspace rail behavior', () => {
         await runtime.openExtensionSettings('regex');
         await runtime.openExtensionSettings('expressions');
         expect(actions).toEqual(['close', '#open_regex_editor', ['right', 'extensions', element],
-            'close', '#expression_api', ['right', 'extensions', element]]);
+            'close', '#expression_tab_sprites', ['right', 'extensions', element]]);
         actions.length = 0;
         enabled = false;
         await runtime.openExtensionSettings('expressions');

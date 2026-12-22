@@ -179,10 +179,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261222-screenshot-split';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261222-expression-workshop';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261222-screenshot-split', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261222-expression-workshop', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -212,7 +212,7 @@ const NN_PANEL_STYLESHEETS = Object.freeze({
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
     ],
     'right:extensions': [
-        { href: 'css/extensions-panel.css?v=20261222-screenshot-split', id: 'deferred-extensions-panel-css' },
+        { href: 'css/extensions-panel.css?v=20261222-expression-workshop', id: 'deferred-extensions-panel-css' },
     ],
     'right:background': [
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
@@ -19651,6 +19651,9 @@ function expandHiddenAccordions(target) {
         if (current.classList.contains('inline-drawer-content') && getComputedStyle(current).display === 'none') {
             hiddenContents.push(current);
         }
+        if (current.hidden && current.getAttribute('role') === 'tabpanel') {
+            document.querySelector(`[role="tab"][aria-controls="${CSS.escape(current.id)}"]`)?.click();
+        }
 
         current = current.parentElement;
     }
@@ -19781,7 +19784,7 @@ function revealSettingsCategoryFor(target) {
 }
 
 async function openExtensionSettings(id) {
-    const selector = { regex: '#open_regex_editor', expressions: '#expression_api' }[id];
+    const selector = { regex: '#open_regex_editor', expressions: '#expression_tab_sprites' }[id];
     if (!selector) return false;
     closeMobileNav();
     const extension = findExtension(id);

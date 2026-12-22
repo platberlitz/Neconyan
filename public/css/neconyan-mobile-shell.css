@@ -199,30 +199,101 @@
         background-clip: text;
     }
 
-    body.neconyan.neconyan-mobile-expressions #chat .mes .mes_block > .neconyan-mobile-expression {
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression {
         display: none;
-        clear: both;
+        float: left;
         box-sizing: border-box;
-        width: min(100%, 280px);
-        height: clamp(180px, 32svh, 320px);
-        margin: 6px auto 12px;
-        padding: 8px 8px 0;
-        overflow: hidden;
-        border: 1px solid color-mix(in srgb, var(--neco-ginger) 18%, var(--neco-border));
-        border-radius: 12px;
-        background: radial-gradient(ellipse 70% 55% at 50% 100%, color-mix(in srgb, var(--neco-ginger) 16%, transparent), transparent 70%), color-mix(in srgb, var(--neco-ginger) 5%, var(--neco-surface));
+        width: min(var(--nn-phone-sprite-width, 28vw), 100% - 152px);
+        min-width: 44px;
+        min-height: 44px;
+        margin: 0 12px 6px 0;
+        border-radius: 8px;
+        /* Above the text box beside it, so a tap reaches the picture. */
+        position: relative;
+        z-index: 1;
     }
-    body.neconyan.neconyan-mobile-expressions #chat .mes .mes_block > .neconyan-mobile-expression.has-expression { display: block; }
-    body.neconyan.neconyan-mobile-expressions #chat .neconyan-mobile-expression > img {
+    /* Echo keeps its avatar on the far side of the text, so the picture leaves room for both. */
+    body.neconyan.neconyan-mobile-expressions.echostyle #sheld #chat .mes .mes_block > .neconyan-mobile-expression {
+        width: min(var(--nn-phone-sprite-width, 28vw), 100% - 190px);
+    }
+    body.neconyan.neconyan-mobile-expressions.neconyan-mobile-expressions-right:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression {
+        float: right;
+        margin: 0 0 6px 12px;
+    }
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression.has-expression { display: block; }
+    /* Tide draws each paragraph as its own bubble, so a short one has to reach past the picture. */
+    body.neconyan.neconyan-mobile-expressions.tidestyle:not(.neconyan-mobile-expressions-right) #sheld #chat .mes .neconyan-mobile-expression.has-expression ~ .mes_text > p {
+        box-sizing: border-box;
+        min-width: 100%;
+    }
+
+    /* The reply is at least as tall as its picture, and its text wraps beside it in every style. */
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block:has(> .neconyan-mobile-expression.has-expression) { display: flow-root; }
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #sheld #chat .mes .mes_block > .neconyan-mobile-expression.has-expression ~ .mes_text { display: block; width: auto; clear: none; float: none; overflow: visible; }
+
+    /* Whisper and Hush line their name, portrait and actions up on one grid, so the picture gets a column beside the text. */
+    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .sbstory) #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
+        > .mes_reasoning_details { grid-row: 4; }
+        > .neconyan-mobile-expression { grid-row: 5; justify-self: start; align-self: start; }
+        > .mes_text { grid-row: 5; box-sizing: border-box; border: 0 solid transparent; border-inline-start-width: calc(min(var(--nn-phone-sprite-width, 28vw), 100vw - 206px) + 12px); }
+    }
+    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .sbstory).neconyan-mobile-expressions-right #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
+        > .neconyan-mobile-expression { justify-self: end; }
+        > .mes_text { border-inline-start-width: 0; border-inline-end-width: calc(min(var(--nn-phone-sprite-width, 28vw), 100vw - 206px) + 12px); }
+    }
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression.has-expression ~ :is(.mes_media_wrapper, .mes_file_wrapper, .ica--companion-ledger, .mes_bias) { clear: both; }
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .neconyan-mobile-expression > img {
         display: block;
         width: 100%;
-        height: 100%;
+        height: auto;
+        max-height: 40svh;
         object-fit: contain;
         object-position: 50% 100%;
         border: 0;
         border-radius: 0;
         box-shadow: none;
     }
+    body.neconyan #chat .neconyan-mobile-expression:focus-visible,
+    body.neconyan #chat .neconyan-mobile-expression.is-resizing { outline: 2px solid var(--neco-ginger); outline-offset: -2px; }
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression.is-resizing { margin-bottom: 70px; }
+    body.neconyan #chat .neconyan-sprite-handle,
+    body.neconyan #chat .neconyan-sprite-bar > button {
+        min-height: 44px;
+        border: 1px solid var(--neco-ginger);
+        background: var(--neco-surface);
+        color: var(--neco-ink);
+        font: 600 14px/1 var(--mainFontFamily, sans-serif);
+    }
+    body.neconyan #chat .neconyan-sprite-handle {
+        position: absolute;
+        right: -14px;
+        bottom: -14px;
+        z-index: 3;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border-radius: 50%;
+        touch-action: none;
+    }
+    body.neconyan #chat .neconyan-sprite-handle > i { rotate: 90deg; }
+    body.neconyan.neconyan-mobile-expressions-right #chat .neconyan-sprite-handle { right: auto; left: -14px; }
+    body.neconyan.neconyan-mobile-expressions-right #chat .neconyan-sprite-handle > i { rotate: none; }
+    body.neconyan #chat .neconyan-sprite-bar {
+        position: absolute;
+        top: calc(100% + 18px);
+        left: 0;
+        z-index: 2;
+        display: flex;
+        gap: 6px;
+        width: max-content;
+    }
+    body.neconyan.neconyan-mobile-expressions-right #chat .neconyan-sprite-bar { right: 0; left: auto; }
+    body.neconyan #chat .neconyan-sprite-bar > button { min-width: 60px; padding: 0 10px; border-radius: 8px; }
+    body.neconyan #chat .neconyan-sprite-bar > button[aria-pressed='true'] { background: var(--neco-ginger); color: var(--neco-on-accent); }
+    body.neconyan #chat :is(.neconyan-sprite-handle, .neconyan-sprite-bar > button):active { background: var(--neco-ginger); color: var(--neco-on-accent); }
+    body.neconyan #chat :is(.neconyan-sprite-handle, .neconyan-sprite-bar > button):focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
     body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-actions > .menu_button { flex: 1 1 auto; min-height: 44px; padding: 0 10px; }
     body.neconyan #completion_prompt_manager #completion_prompt_manager_list li.completion_prompt_manager_prompt > span:nth-child(3) { touch-action: pan-x; }
     body.neconyan #completion_prompt_manager #completion_prompt_manager_list li.completion_prompt_manager_prompt .prompt_manager_prompt_controls > .prompt-manager-pin-action {

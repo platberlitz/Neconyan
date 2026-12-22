@@ -19,7 +19,8 @@ import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPromp
 import { defaultSpriteFolderName } from '../../public/scripts/extensions/expressions/sprite-folder.js';
 import { processSpriteModel } from './sprite-models.js';
 import { buildCharacterCardSpritePrompt, buildExpressionSpritePrompt, buildExpressionSpriteSheetPrompt,
-    DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, getExpressionSpriteNegative, getExpressionSpriteSheetGrid } from '../../public/scripts/extensions/expressions/sprite-prompts.js';
+    getExpressionSpriteBackground, getExpressionSpriteNegative, getExpressionSpritePose, getExpressionSpriteSheetGrid,
+    getStandardExpressionSpritePrompt } from '../../public/scripts/extensions/expressions/sprite-prompts.js';
 import { admitNativeMediaJob, ensureNativeMediaDirectory, finishNativeMediaJob, mediaDirectoryEvidence, mediaFileEvidence,
     publishNativeMediaFile, removeReplacedMediaFile, withNativeMediaReceipt } from './media-jobs.js';
 import { getCharacterChatName } from '../character-names.js';
@@ -133,8 +134,8 @@ export function captureSpriteRequest(base, account, source, { avatar, labels, fo
         const context = applyExpressionMemberPrompt({ characterName: getCharacterChatName(card) || stem, characterCard: buildCharacterCardSpritePrompt({
             description: card.description, creatorNotes: card.creator_notes || saved.data.creatorcomment,
             personality: card.personality, scenario: card.scenario, charDepthPrompt: card.extensions?.depth_prompt?.prompt,
-        }), framing: options.agentSpriteFraming || 'bust', promptTemplate: options.agentSpritePrompt || DEFAULT_EXPRESSION_SPRITE_PROMPT,
-        background: getExpressionSpriteBackground(options.agentSpriteBackground) }, member);
+        }), framing: options.agentSpriteFraming || 'bust', promptTemplate: options.agentSpritePrompt || getStandardExpressionSpritePrompt(options.spritePoseVariety),
+        background: getExpressionSpriteBackground(options.agentSpriteBackground), pose: getExpressionSpritePose(options.spritePoseVariety) }, member);
         if (!['bust', 'full_body'].includes(context.framing) || typeof context.promptTemplate !== 'string' || context.promptTemplate.length > 64 * 1024) throw fail('The saved sprite prompt controls are invalid.');
         const grid = ['sheet', 'split'].includes(mode) && targets.length ? getExpressionSpriteSheetGrid(targets.length) : null;
         const prompts = mode === 'sheet' ? [buildExpressionSpriteSheetPrompt(targets.map(item => item.label), context, grid)]
@@ -143,7 +144,7 @@ export function captureSpriteRequest(base, account, source, { avatar, labels, fo
             referenceSources: ['individual', 'sheet'].includes(mode) ? captureQuickImageReferenceSources(base.directories, qig) : [],
             removeBackground: Boolean(options.agentSpriteRemoveBackground) || context.background !== 'white', keyOnly: !options.agentSpriteRemoveBackground, targets, parents, sheet, grid, prompts,
             matting: options.agentSpriteMatting === true, upscale: [2, 4].includes(Number(options.agentSpriteUpscale)) ? Number(options.agentSpriteUpscale) : 0,
-            negative: [qig.negativePrompt, getExpressionSpriteNegative(context.background)].filter(Boolean).join(', ') };
+            negative: [qig.negativePrompt, getExpressionSpriteNegative(context.background, context.pose)].filter(Boolean).join(', ') };
     });
 }
 

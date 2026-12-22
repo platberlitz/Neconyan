@@ -1,0 +1,1 @@
+**Character Expressions** now makes sprites the Boxes & Kitties way: draw a base, then every expression from that base so your character stays the same, with livelier poses, **Extra art cues**, a queue you can pause, retry or walk away from, copying to and from the Workshop Library, and phone sprites that sit beside the text at the size you like.
