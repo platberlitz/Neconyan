@@ -158,6 +158,8 @@
 - **Story Mode** is now **Meownuscript**. It opens on its own start page instead of taking over the roleplay chat you had open, and a chat you've turned into a story stays one until you say otherwise. Miso's waiting there too, and **Show me around** gets you a quick tour out of him. The header and buttons are calmer, with the rarer tools tucked under one **More** menu, and they're easier to hit on a phone. The page is mostly prose now, with one text box and one row of buttons under it - **Show chat tools** in **More** brings the usual chat buttons back. On a computer, **Outline** and **Inspector** start open beside the page, and you can close either one. Prompting Lab's **Token ledger** is now the **Token log**, and what you'd saved under the old names comes with you.
 - In a translated Neconyan, the names you gave things in **Macro Enhanced**, **Prompting Lab**, **World Info Lab** and **Time Machine** now stay as you typed them.
 - Opening one of Neconyan's own settings backups in **Time Machine** works again; it could fail with "That backup could not be read."
+- **Meower**, **Prompt Tags** and **Meownuscript** now show the names of timelines, profiles and presets exactly as they are when they ask before removing or resetting them.
+- **Macro Enhanced** now shows the names of variables and macros exactly as they are when it asks before removing them.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -342,6 +344,8 @@
 - PR #1299 (2026-12-22) `feat(expressions): make sprites the Boxes & Kitties Workshop way`
 - PR #1300 (2026-12-22) `fix(i18n): keep names as typed in the labs, macros and Time Machine`
 - PR #1301 (2026-12-22) `fix(time-machine): open settings backups that include Quick Reply`
+- PR #1302 (2026-12-22) `fix(macros): show variable names as plain text`
+- PR #1303 (2026-12-22) `fix(extensions): show profile and timeline names as plain text`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
