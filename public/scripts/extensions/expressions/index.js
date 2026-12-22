@@ -1574,7 +1574,8 @@ async function deleteExpressionSpriteFile(name, label, spriteName) {
     });
 
     if (!result.ok) {
-        throw new Error(`Sprite delete failed with status ${result.status}`);
+        const refusal = await result.json().catch(() => null);
+        throw Object.assign(new Error(`Sprite delete failed with status ${result.status}`), { reason: refusal?.error });
     }
 }
 
@@ -2204,6 +2205,13 @@ function showSpriteLoadError(folder) {
     $('#no_chat_expressions').hide();
     $('#open_chat_expressions').addClass('expression_unloaded').show();
     $('#expression_load_error').prop('hidden', false).data('folder', folder);
+    // Name the person whose pictures failed, not whoever was listed before.
+    const persona = getManagedPersona();
+    const character = persona ? null : getExpressionFolderCharacter(folder);
+    $('#image_list').empty().data('name', folder).data('avatar', persona?.avatar || character?.avatar || '');
+    $('#image_list_header_name').text(persona?.name || folder);
+    if (!persona) renderExpressionSets(character, folder);
+    void spriteWorkshop.renderPeople();
 }
 
 function hideSpriteLoadError() {
@@ -2843,7 +2851,8 @@ async function handleFileUpload(url, formData) {
         });
 
         if (!result.ok) {
-            throw new Error(`Upload failed with status ${result.status}`);
+            const refusal = await result.json().catch(() => null);
+            throw Object.assign(new Error(`Upload failed with status ${result.status}`), { reason: refusal?.error });
         }
 
         const data = await result.json();
@@ -2859,7 +2868,7 @@ async function handleFileUpload(url, formData) {
         return data ?? {};
     } catch (error) {
         console.error('Error uploading image:', error);
-        toastr.error(t`Could not upload the image. Try again.`);
+        toastr.error(error.reason || t`Could not upload the image. Try again.`);
         // null tells callers the upload did not happen; {} used to look like success.
         return null;
     }
@@ -2977,7 +2986,7 @@ async function onClickExpressionOverrideButton() {
     // If the avatar name couldn't be found, abort.
     if (!avatarFileName) {
         console.debug(`Could not find filename for character with name ${currentLastMessage.name} and ID ${context.characterId}`);
-
+        toastr.warning(t`There is no character here to use that folder. Open a chat with a character, then try again.`, t`Image folder`);
         return;
     }
 
@@ -3021,7 +3030,8 @@ async function onClickExpressionOverrideButton() {
         await sendExpressionCall(name, expression, { force: true, target });
         forceUpdateVisualNovelMode();
     } catch (error) {
-        console.debug(`Setting expression override for ${avatarFileName} failed with error: ${error}`);
+        console.warn(`Setting expression override for ${avatarFileName} failed:`, error);
+        toastr.error(t`The folder was saved, but its picture could not be shown. Check the folder name, then press Use folder again.`, t`Image folder`);
     } finally {
         inApiCall = false;
     }
@@ -3052,7 +3062,8 @@ async function onClickExpressionOverrideRemoveAllButton() {
 
         console.debug(extension_settings.expressionOverrides);
     } catch (error) {
-        console.debug(`The current expression could not be set because of error: ${error}`);
+        console.warn('The current expression could not be set:', error);
+        toastr.error(t`The folders were reset, but the picture could not be refreshed. Open the chat again to refresh it.`, t`Image folder`);
     }
 }
 
@@ -3072,11 +3083,14 @@ async function onClickExpressionUploadPackButton() {
 
         const uploadToast = toastr.info(t`Please wait...`, t`Upload is processing`, { timeOut: 0, extendedTimeOut: 0 });
         try {
-            const { count } = (await handleFileUpload('/api/sprites/upload-zip', formData)) ?? {};
+            const result = await handleFileUpload('/api/sprites/upload-zip', formData);
+            const count = result?.count;
 
             // Only show success message if at least one image was uploaded
             if (count) {
                 toastr.success(t`Uploaded ${count} image(s) for ${name}`);
+            } else if (result) {
+                toastr.warning(t`That ZIP has no pictures that can be used. Name each picture after its expression, such as joy.png, then upload the ZIP again.`, t`Upload ZIP`);
             }
         } finally {
             toastr.clear(uploadToast);
@@ -3100,15 +3114,17 @@ async function confirmDeleteExpression(expression, fileName) {
 
 async function deleteExpressionFaces(name, faces) {
     let failed = 0;
+    let reason = '';
     for (const { label, fileName } of faces) {
         try {
             await deleteExpressionSpriteFile(name, label, withoutExtension(fileName));
         } catch (error) {
             console.error('[Expressions] Could not delete a picture:', error);
             failed++;
+            reason ||= error.reason;
         }
     }
-    if (failed) toastr.error(faces.length === 1 ? t`Could not delete the image. Try again in a moment.` : t`${failed} pictures could not be deleted. Try again in a moment.`);
+    if (failed) toastr.error(faces.length === 1 ? reason || t`Could not delete the image. Try again in a moment.` : t`${failed} pictures could not be deleted. Try again in a moment.`);
     await refreshSpriteFolder(name);
 }
 
