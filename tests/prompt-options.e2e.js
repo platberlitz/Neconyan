@@ -25,7 +25,9 @@ async function seededAccount(app, phone) {
     let preset;
     const account = await app.account({ phone, activeConnection: true, configureSettings: settings => {
         const own = (identifier, name, content) => ({ identifier, name, role: 'system', system_prompt: false, content, injection_position: 0 });
-        const remaining = settings.oai_settings.prompts.filter(prompt => prompt.identifier === 'chatHistory' || prompt.system_prompt);
+        // The default preset ships options on one of these rows; this preset starts with none.
+        const remaining = settings.oai_settings.prompts.filter(prompt => prompt.identifier === 'chatHistory' || prompt.system_prompt)
+            .map(prompt => ({ ...prompt, neconyan_options: undefined }));
         const prompts = [
             own('style', 'Optional User Instructions', '{{// Extra instructions for this story.}}{{setvar::style::STYLE_START STYLE_END}}{{trim}}'),
             own('reader', 'Reader', 'READER[{{getvar::style}}]'),

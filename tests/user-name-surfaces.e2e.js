@@ -1240,7 +1240,10 @@ test('L10N-31: the favourite connection profiles heading is translated', async (
 
 test('AC 17: a reset Nsfw and Jailbreak prompt keep their translated names in the Prompt Manager', async ({ app }, info) => {
     info.setTimeout(10 * 60 * 1000);
-    const account = await app.account({});
+    // Pura's own rows come back with Pura's names, so the built-in names need a preset outside that family.
+    const account = await app.account({ configureSettings: settings => {
+        delete settings.oai_settings.extensions.neconyan_preset_origin;
+    } });
     await account.post('/api/characters/create', { ch_name: TOKENS.character, description: 'A character.', first_mes: 'Hello.', mes_example: '' }).catch(() => {});
     const page = await openPlain(account, 'pt-br');
     const pt = await mergedDictionary('pt-br');
