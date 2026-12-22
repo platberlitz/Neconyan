@@ -1133,6 +1133,9 @@ export function intakeErrorMessage(error, sourceId) {
             }
             return 'Neconyan could not download this card from the source.';
         case 'bad_import_url':
+            if (sourceId === 'wyvern') {
+                return 'That URL is not a supported Wyvern character address.';
+            }
             return 'That URL is not a supported Saucepan.ai or JannyAI character address.';
         case 'saucepan_login_required':
             return 'This Saucepan.ai card requires a login.';

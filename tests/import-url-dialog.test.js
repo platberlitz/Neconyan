@@ -23,7 +23,7 @@ describe('Import Characters from URL dialog', () => {
         expect(template).not.toMatch(/<details[^>]*class="neconyan-import-url-sources"[^>]*\bopen\b/);
     });
 
-    test('preserves existing translation keys and documents all supported URL sources including Botbooru', () => {
+    test('preserves existing translation keys and documents all supported URL sources including Botbooru and Wyvern', () => {
         const requiredKeys = [
             'Import Characters',
             'Enter the URL of the content to import',
@@ -36,6 +36,7 @@ describe('Import Characters from URL dialog', () => {
             'char_import_4',
             'char_import_5',
             'Botbooru Character URL',
+            'Wyvern Character URL',
             'char_import_6',
             'char_import_9',
             'char_import_10',
@@ -50,9 +51,12 @@ describe('Import Characters from URL dialog', () => {
         }
 
         expect(template).toContain('https://botbooru.com/character/12345');
+        expect(template).toContain('https://app.wyvern.chat/characters/_1McBhggC3MXLTmACMxPFD');
+        expect(template).toMatch(/sources-preview" data-i18n-ignore>[^<]*\bWyvern\b/);
         expect(enLocale['URLs or IDs']).toBe('URLs or IDs');
         expect(enLocale['One per line']).toBe('One per line');
         expect(enLocale['Botbooru Character URL']).toBe('Botbooru Character URL');
+        expect(enLocale['Wyvern Character URL']).toBe('Wyvern Character URL');
     });
 
     test('mounts Popup.mainInput into the template slot before showing the dialog', () => {

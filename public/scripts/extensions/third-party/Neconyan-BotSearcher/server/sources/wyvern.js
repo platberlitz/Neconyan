@@ -27,6 +27,7 @@ const API = 'https://app.wyvern.chat';
 const IMAGE_HOST = 'imagedelivery.net';
 
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
+const HANDLE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /** Cloudflare Images path: /<accountHash>/<imageId>/<variant> */
 const CF_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
@@ -36,6 +37,40 @@ const MAX_SOURCE_TAGS = 128;
 const MAX_LOREBOOKS = 16;
 const MAX_LOREBOOK_ENTRIES = 128;
 const MAX_REGEX_SCRIPTS = 32;
+
+/** Parses a character page address, on its own or under its creator's profile. */
+export function parseWyvernUrl(raw) {
+    if (typeof raw !== 'string' || raw.length > 512) {
+        return null;
+    }
+    const address = raw.trim();
+    let url;
+    try {
+        url = new URL(address);
+    } catch {
+        return null;
+    }
+    if (url.protocol !== 'https:' || url.hostname !== 'app.wyvern.chat'
+        || (url.port !== '' && url.port !== '443')
+        || url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+        return null;
+    }
+    // URL resolves '.' and '..' segments, which would turn
+    // /profiles/../characters/<id> into an accepted path, so the path must be
+    // written exactly as it was parsed.
+    if (address.replace(/^https:\/\/[^/]+/i, '') !== url.pathname) {
+        return null;
+    }
+    const match = url.pathname.match(/^(?:\/profiles\/([^/]+))?\/characters\/([^/]+)\/?$/);
+    if (!match || !ID.test(match[2])) {
+        return null;
+    }
+    const handle = match[1];
+    if (handle !== undefined && (!HANDLE.test(handle) || handle === '.' || handle === '..')) {
+        return null;
+    }
+    return { id: match[2], url: `${API}/characters/${match[2]}` };
+}
 
 function idOf(character) {
     const id = own(character, 'id') ?? own(character, '_id');
@@ -309,6 +344,7 @@ export const wyvern = Object.freeze({
         sorts: Object.freeze(['default']),
         sfwToggle: false,
         detail: true,
+        urlImport: true,
     }),
 
     async search(ctx, { query, cursor, limit }) {
@@ -354,6 +390,10 @@ export const wyvern = Object.freeze({
 
     getImportTarget() {
         return { kind: 'inline', expect: 'json' };
+    },
+
+    parseImportUrl(raw) {
+        return parseWyvernUrl(raw);
     },
 
     /**

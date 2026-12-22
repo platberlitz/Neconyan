@@ -123,7 +123,7 @@ test.describe('Import Characters from URL dialog', () => {
             await page.locator('.neconyan-import-url-sources-summary').click();
             const expanded = await measureDialogLayout(page);
             expect(expanded.detailsOpen).toBe(true);
-            expect(expanded.sourceCardCount).toBe(9);
+            expect(expanded.sourceCardCount).toBe(10);
             expect(expanded.contentOverflowX).toBe(false);
 
             const postedUrls = [];
@@ -174,7 +174,7 @@ test.describe('Import Characters from URL dialog', () => {
             await page.locator('.neconyan-import-url-sources-summary').click();
             const expanded = await measureDialogLayout(page);
             expect(expanded.detailsOpen).toBe(true);
-            expect(expanded.sourceCardCount).toBe(9);
+            expect(expanded.sourceCardCount).toBe(10);
             expect(expanded.contentOverflowX).toBe(false);
         } finally {
             await context.close();
