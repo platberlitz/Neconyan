@@ -274,12 +274,13 @@ async function modelRun(context, options, agent, text, name, intercept = false, 
     const postTransform = !intercept && !options.thinkingRecovery;
     const batch = options.postBatch;
     const isRefusal = output => snapshot.agents.refusalGuard !== false && isLikelyPromptTransformRefusal(unwrap(output), text);
-    const send = () => runAgentModelStep(context, { base, account: snapshot.account, name,
+    const beforeReply = intercept && agent.preProcess.interceptTiming !== 'post-main-generation';
+    const send = () => runAgentModelStep(context, { base, account: snapshot.account, name, beforeReply,
         // A refused attempt moves to the next fallback connection in every Agent phase; the last refusal keeps the original text.
         fallbackOnRefusal: true, acceptOutput: output => batch ? batch.accepts(unwrap(output), isRefusal) : !isRefusal(output),
         ...(postTransform ? { isEmptyOutput: output => !unwrap(output) } : {}),
         diagnostic: { id: agent.id, sourceTemplateId: agent.sourceTemplateId, synthesis: Boolean(options.synthesisMessages),
-            phase: options.synthesisMessages ? 'synthesis' : name.includes(':repair:') ? 'repair' : intercept && agent.preProcess.interceptTiming !== 'post-main-generation' ? 'pre' : 'post' },
+            phase: options.synthesisMessages ? 'synthesis' : name.includes(':repair:') ? 'repair' : beforeReply ? 'pre' : 'post' },
         identity: roleplayHash({ intent: context.job.intent, agent: snapshot.agents.agents.find(item => item.id === agent.id), text, intercept, format, generationType,
             ...(batch ? { batch: batch.agents.map(member => snapshot.agents.agents.find(item => item.id === member.id)) } : {}),
             ...(options.synthesisMessages ? { synthesisMessages: options.synthesisMessages } : {}), ...(options.thinkingRecovery ? { thinkingRecovery: true } : {}) }),

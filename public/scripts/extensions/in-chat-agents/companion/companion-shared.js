@@ -981,12 +981,26 @@ export const COMPANION_FAILURE_KINDS = Object.freeze([...Object.keys(COMPANION_F
 // Failures that another attempt can fix without the user changing anything first.
 export const RETRYABLE_COMPANION_FAILURE_KINDS = Object.freeze(['api', 'empty', 'interrupted', 'dependency']);
 
-/** Only an explicit prompt-plus-output rejection gives us a safe smaller allowance. */
-export function companionTokenRetryLimit(message, requested, chatLimit) {
+// Each wording states the prompt and context sizes, so the room left for a reply is known.
+const CONTEXT_OVERFLOW_PATTERNS = [
+    /request exceeds the context window: prompt \((?<prompt>\d+) tokens\) \+ max tokens \(\d+\) exceeds the context \((?<context>\d+)\)/i,
+    /maximum context length is (?<context>\d+) tokens and your request has (?<prompt>\d+) input tokens/i,
+    /maximum context length is (?<context>\d+) tokens[.,] however,? you requested (?:about )?\d+ tokens \((?<prompt>\d+) (?:in the messages|in your prompt|of text input)[,;] \d+ (?:in|for) the (?:completion|output)\)/i,
+    /input length and `?max_tokens`? exceed context limit: (?<prompt>\d+) \+ \d+ > (?<context>\d+)/i,
+];
+const CONTEXT_OVERFLOW_MARGIN = 64;
+
+/**
+ * Only an explicit prompt-plus-output rejection gives a safe smaller allowance.
+ * The provider's own suggestion wins; otherwise it is the context minus the prompt.
+ */
+export function outputTokenRetryLimit(message, requested, chatLimit) {
     if (!Number.isSafeInteger(requested) || typeof message !== 'string') return null;
-    if (!/request exceeds the context window: prompt \(\d+ tokens\) \+ max tokens \(\d+\) exceeds the context \(\d+\)/i.test(message)) return null;
-    const suggestion = /send a smaller max_tokens \(at most (\d+) here\)/i.exec(message);
-    const maximum = Number(suggestion?.[1]);
+    const sizes = CONTEXT_OVERFLOW_PATTERNS.map(pattern => pattern.exec(message)?.groups).find(Boolean);
+    if (!sizes) return null;
+    const maximum = /send a smaller max_tokens/i.test(message)
+        ? Number(/send a smaller max_tokens \(at most (\d+) here\)/i.exec(message)?.[1])
+        : Number(sizes.context) - Number(sizes.prompt) - CONTEXT_OVERFLOW_MARGIN;
     if (!Number.isSafeInteger(maximum) || maximum <= 0 || maximum >= requested) return null;
     const chat = typeof chatLimit === 'string' && /^\d+$/.test(chatLimit) ? Number(chatLimit) : chatLimit;
     return Number.isSafeInteger(chat) && chat > 0 ? Math.min(chat, maximum) : maximum;

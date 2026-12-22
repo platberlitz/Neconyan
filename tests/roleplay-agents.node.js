@@ -20,7 +20,7 @@ const { writeAgentRecordLocked } = await import('../src/in-chat-agent-storage.js
 const { roleplayAccountStamp, roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { captureChatProfile } = await import('../src/generation/profiles.js');
 const { createProviderScope, providerStep, readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
-const { acceptJob, getJob, recoverJobs, updateJob } = await import('../src/jobs/store.js');
+const { acceptJob, explicitRetryRecovery, getJob, recoverJobs, updateJob } = await import('../src/jobs/store.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
 after(() => cancelAutoSaves());
 
@@ -169,11 +169,11 @@ test('identical parallel Agent requests retain distinct provider receipts and ne
     assert.equal(requests, 2);
 });
 
-function tokenLimitStep(t, companion = true) {
+function tokenLimitStep(t, options = { companion: true }) {
     const f = prepared(t);
     const limits = [];
     const run = interruption => runAgentModelStep({ ...f.context, providerScope: createProviderScope(f.context) }, {
-        base: f.scope, account: f.account, binding: f.binding, name: 'note', identity: roleplayHash('note'), companion,
+        base: f.scope, account: f.account, binding: f.binding, name: 'note', identity: roleplayHash('note'), ...options,
         maxTokens: 64000, fallbackContext: 128000, macros: {}, buildMessages: () => [{ role: 'user', content: 'Write a note' }],
         generate: async args => {
             const result = await runChatProfile({ ...args, onProviderStep(step) {
@@ -229,10 +229,23 @@ test('Companion token limit never repeats a reduced call with an uncertain outco
     assert.deepEqual(limits, [64000, 37918]);
 });
 
-test('Companion token limit leaves inline Agent requests alone', async t => {
-    const { run, limits } = tokenLimitStep(t, false);
+test('Agent token limit retries an inline Agent once and then reports the provider error', async t => {
+    const { run, limits } = tokenLimitStep(t, {});
     await assert.rejects(run(), { providerStatus: 400 });
-    assert.deepEqual(limits, [64000]);
+    assert.deepEqual(limits, [64000, 37918]);
+});
+
+for (const beforeReply of [true, false]) test(`Agent token limit after an explicit Retry of an uncertain reduced call (before the reply: ${beforeReply})`, async t => {
+    const { f, run, limits } = tokenLimitStep(t, { beforeReply });
+    updateJob(f.directories, f.job.id, { type: 'roleplay.reply' });
+    f.context.job = getJob(f.directories, f.job.id);
+    await assert.rejects(run('drop'));
+    await assert.rejects(run(), { code: 'ROLEPLAY_AGENT_RECOVERY' });
+    assert.deepEqual(limits, [64000, 37918]);
+    updateJob(f.directories, f.job.id, current => explicitRetryRecovery(current));
+    // The automatic pass after a reply clears uncertain steps the same way, so only an Agent before the reply may send again.
+    await assert.rejects(run(), beforeReply ? { providerStatus: 400 } : { code: 'ROLEPLAY_AGENT_RECOVERY' });
+    assert.deepEqual(limits, beforeReply ? [64000, 37918, 37918] : [64000, 37918]);
 });
 
 test('parallel append passes share one baseline, retain tracker state and freeze rendered regex scripts', async t => {
