@@ -713,14 +713,14 @@ globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
     async open(options = {}) {
         const module = await loadBoxesAndKitties();
         boxesAndKittiesChatId = String(getCurrentChatId() || '');
-        const opened = await module.open({ ...options, activeProof: activeGenerationProof });
-        if (opened !== false) {
-            void import('./neconyan-bk-tour.js').then(tour => {
-                boxesAndKittiesTour = tour;
-                if (document.body?.classList.contains('bk-open')) tour.mountBkTour();
-            }).catch(() => {});
-        }
-        return opened;
+        const opening = module.open({ ...options, activeProof: activeGenerationProof });
+        // The tour loads while the mode opens. Hall controls added later would move New game under a tap.
+        void import('./neconyan-bk-tour.js').then(async tour => {
+            boxesAndKittiesTour = tour;
+            if (document.documentElement.dataset.sbTourButtonsHidden !== 'true') await tour.ensureBkTourStylesheet().catch(() => {});
+            if (document.body?.classList.contains('bk-open')) tour.mountBkTour();
+        }).catch(() => {});
+        return opening;
     },
     async close() {
         boxesAndKittiesTour?.unmountBkTour?.();
