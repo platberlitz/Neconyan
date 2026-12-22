@@ -110,6 +110,7 @@ export function createStoryPages({
         onclick: () => goToChoices(),
     });
 
+    const choicesPage = h('div', { class: 'bk-page-inner bk-page-choices' });
     let lastPage = 0;
     const pager = createPager({
         label: 'Story pages',
@@ -262,23 +263,27 @@ export function createStoryPages({
         choicesPageIndex = -1;
         if (hasChoices) {
             choicesPageIndex = pages.length;
+            if (choicesBox.parentNode !== choicesPage) choicesPage.append(choicesBox);
             pages.push({
                 kind: 'choices',
                 label: battle ? 'Your move' : 'Choices',
                 className: 'bk-page--choices',
-                node: h('div', { class: 'bk-page-inner bk-page-choices' }, [choicesBox]),
+                node: choicesPage,
             });
         }
 
         const urls = collectPortraitUrls(allBeats, view);
         warmPortraitUrls(urls);
-        keepLoadedImages(pager.track, pages.map((page) => page.node));
+        keepLoadedImages([...pager.track.childNodes].filter(slide => !slide.contains(choicesPage)), pages.map(page => page.node).filter(node => node !== choicesPage));
         setDockWorking(dockWorking ? workingNode : null, dockWorking);
 
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
         const sameBase = Boolean(baseKey) && baseKey === lastBaseKey;
-        if (!sameBase) {
+        // Turning the device pages the same turn afresh.
+        const turnOf = key => key.replace(/:\d+$/, '');
+        const sameTurn = baseKey && turnOf(baseKey) === turnOf(lastBaseKey);
+        if (!sameTurn) {
             returnToChoices = false;
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
@@ -286,7 +291,7 @@ export function createStoryPages({
         let jumpTo = 0;
         if (sameContent) {
             jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
-        } else if (sameBase && hasChoices && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
+        } else if (sameTurn && hasChoices && (returnToChoices || wasOnChoices)) {
             jumpTo = choicesPageIndex;
             returnToChoices = false;
         } else if (sameBase) {
