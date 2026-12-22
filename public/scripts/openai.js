@@ -3656,22 +3656,6 @@ function createOpenAISettingsDrawer(id, title, description) {
     const $label = $('<div>', { class: 'flex-container flexFlowColumn' })
         .append($title);
 
-    if (id === 'sb-openai-sampling') {
-        const $helpLink = $('<a>', {
-            class: 'notes-link sb-sampling-docs-link',
-            href: 'https://platberlitz.github.io/neconyan-docs/workspace/model-settings/#sampling',
-            target: '_blank',
-            title: 'Documentation on sampling parameters.',
-            'data-i18n': '[title]Documentation on sampling parameters',
-        }).append($('<span>', {
-            name: 'samplerHelpButton',
-            class: 'note-link-span fa-solid fa-circle-question',
-        }));
-
-        $helpLink.on('click', event => event.stopPropagation());
-        $label.empty().append($('<div>', { class: 'sb-sampling-title-row' }).append($title, $helpLink));
-    }
-
     if (description) {
         $label.append($('<small>', { class: 'sb-group-meta' }).text(description));
     }
@@ -3730,9 +3714,9 @@ function groupOpenAISettingsIntoDrawers() {
             ],
         },
         {
-            id: 'sb-openai-sampling',
-            title: 'Sampling',
-            description: 'Temperature, penalties, probability controls, seed, and logit bias',
+            // The Sampling page collects these controls, so Parameters only holds them out of sight.
+            id: 'sb-openai-sampling-source',
+            holder: true,
             selectors: [
                 '#range_block_openai > .flex-container.gap10h5v.justifyCenter:has([data-tg-samplers])',
                 '#range_block_openai > .range-block:has(#temp_openai)',
@@ -3827,6 +3811,13 @@ function groupOpenAISettingsIntoDrawers() {
     $rangeBlock.empty();
 
     groupedBlocks.forEach(group => {
+        if (group.holder) {
+            const $holder = $('<div>', { id: group.id, hidden: true });
+            group.blocks.forEach($block => $holder.append($block));
+            $rangeBlock.append($holder);
+            return;
+        }
+
         const $drawer = createOpenAISettingsDrawer(group.id, group.title, group.description);
         const $content = $drawer.children('.inline-drawer-content');
 
@@ -4048,10 +4039,10 @@ function updateChatCompletionSamplerControlVisibility() {
     }
 
     const drawer = document.querySelector('#sb-sampling-openai')
-        ?? document.querySelector('#sb-openai-sampling .inline-drawer-content');
+        ?? document.querySelector('#sb-openai-sampling-source');
     if (drawer instanceof HTMLElement) {
         let hint = drawer.querySelector('.sb-chat-sampling-empty')
-            ?? document.querySelector('#sb-openai-sampling .sb-chat-sampling-empty');
+            ?? document.querySelector('#sb-openai-sampling-source .sb-chat-sampling-empty');
         const messages = [];
         if (!supported.size) {
             messages.push(nanoGpt ? t`No sampling controls are available for this selection.`

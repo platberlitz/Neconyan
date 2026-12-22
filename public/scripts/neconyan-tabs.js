@@ -13568,7 +13568,7 @@ function syncSamplingPanelControls(root) {
 
         section.querySelector('.sb-sampling-note')?.remove();
         if (backend.id === 'openai') {
-            const hint = document.querySelector('#sb-openai-sampling .sb-chat-sampling-empty');
+            const hint = document.querySelector('#sb-openai-sampling-source .sb-chat-sampling-empty');
             if (hint && !section.querySelector('.sb-chat-sampling-empty')) section.appendChild(hint);
         }
 
