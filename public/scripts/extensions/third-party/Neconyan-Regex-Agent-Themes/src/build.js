@@ -5,7 +5,7 @@
  */
 
 import { ARCHETYPES, getSpec } from './specs.js';
-import { withCurrentStock } from './former-stock.js';
+import { withCurrentStock } from './drift.js';
 import { getStock } from './stock.js';
 import {
     DEFAULT_OPTIONS, buildCleanupFindRegex, buildExtraCleanupScript,

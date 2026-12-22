@@ -1,5 +1,5 @@
 import { setGeneratedRegexDisplayVerifier } from './display-projection.js';
-import { withCurrentStock } from './former-stock.js';
+import { withCurrentStock } from './drift.js';
 import { DEFAULT_OPTIONS, buildMeterScript, buildReplaceString } from './render/index.js';
 import { ARCHETYPES, SPECS } from './specs.js';
 import { getStock } from './stock.js';
