@@ -350,11 +350,22 @@ export function layoutProblems(page) {
             const pageEl = node.closest('.bk-page');
             return Boolean(pageEl && pageEl.dataset.bkActive !== 'true');
         };
+        // A compact control can still take a full 44px tap through a touch hit area (the tour
+        // pill's coarse-pointer ::before), so probe the points a 44px target must own.
+        const ownsTapArea = (node, rect) => {
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const reach = 21.5;
+            return [[x, y - reach], [x, y + reach], [x - reach, y], [x + reach, y]].every(([px, py]) => {
+                const hit = document.elementFromPoint(px, py);
+                return Boolean(hit && (hit === node || node.contains(hit)));
+            });
+        };
         for (const node of root.querySelectorAll('button, a.menu_button, [role=tab]')) {
             if (offPage(node)) continue;
             const rect = node.getBoundingClientRect();
             if (!rect.width || !rect.height) continue;
-            if (phone && (rect.height < 44 || rect.width < 44)) problems.push(`small target ${node.className} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+            if (phone && (rect.height < 44 || rect.width < 44) && !ownsTapArea(node, rect)) problems.push(`small target ${node.className} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
             if (node.scrollWidth > node.clientWidth + 1) problems.push(`clipped text in ${node.className}`);
             if (!rail(node) && rect.right > innerWidth + 1) problems.push(`offscreen ${node.className}`);
         }
