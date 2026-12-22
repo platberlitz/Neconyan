@@ -529,6 +529,9 @@ export function start() {
                 ui.reportGenerationResult(action);
                 scheduleStamp();
             },
+            passagesAdded: () => {
+                if (active) wiring.redrawBudget();
+            },
             busyChanged: (busy) => {
                 if (!active) return;
                 ui.setBusy(busy);

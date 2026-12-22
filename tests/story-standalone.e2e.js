@@ -26,6 +26,7 @@ for (const phone of [false, true]) {
         await add(page, SECOND);
         expect(await passages(page)).toEqual([FIRST, SECOND]);
         await expect(page.locator('#sbstory-empty-page')).toHaveCount(0);
+        if (!phone) await expect(page.getByText('18 words in the prompt', { exact: true })).toBeVisible();
 
         await reload(page);
         await openStart(page);
@@ -258,5 +259,39 @@ test('a story with a character still continues, saves and reopens without a cons
     const written = await passages(page);
     await reload(page);
     await openCardStory();
+    expect(await passages(page)).toEqual(written);
+});
+
+test('a group story still continues, saves and reopens without a consent question', async ({ app }) => {
+    const account = await app.account({ activeConnection: true, seedConversation: false });
+    const group = await account.post('/api/groups/create', { name: 'Night watch', members: [account.avatar] });
+    const page = await openPage(account);
+    const openGroupStory = async () => {
+        await page.evaluate(async (id) => {
+            const groups = await import('/scripts/group-chats.js');
+            await groups.getGroups();
+            await groups.openGroupById(id, { switchMenu: false });
+            await window.NeconyanModeLifecycle.story.setEnabled(true);
+        }, group.id);
+        await expectStoryOpen(page);
+    };
+    const groupChats = () => {
+        const chats = path.join(app.dataRoot, 'default-user', 'group chats');
+        return fs.readdirSync(chats, { recursive: true }).map(String).filter(name => name.endsWith('.jsonl'))
+            .map(name => fs.readFileSync(path.join(chats, name), 'utf8')).join('\n');
+    };
+    await openGroupStory();
+    app.provider.mode.reply = { choices: [{ message: { content: ' The door creaked and never closed again.' } }] };
+    await page.locator('#sbstory-continue').click();
+    await expect(page.locator('#chat .mes_text').last()).toContainText('The door creaked and never closed again.');
+    await idle(page);
+    await expect(consentQuestion(page)).toHaveCount(0);
+    expect(app.provider.calls).toHaveLength(1);
+    await expect.poll(groupChats).toContain('The door creaked and never closed again.');
+    expect(storyFolders(app)).toEqual([]);
+
+    const written = await passages(page);
+    await reload(page);
+    await openGroupStory();
     expect(await passages(page)).toEqual(written);
 });

@@ -762,7 +762,7 @@ export function onMessageEdited(index) {
 // ---------------------------------------------------------------- generation lifecycle
 
 let inflight = null;
-const hooks = { beforeGeneration: null, afterGeneration: null, busyChanged: null, passageUnsaved: null, chatSaved: null, consentChanged: null };
+const hooks = { beforeGeneration: null, afterGeneration: null, busyChanged: null, passageUnsaved: null, chatSaved: null, consentChanged: null, passagesAdded: null };
 
 export function setHooks(partial) {
     Object.assign(hooks, partial);
@@ -1054,6 +1054,7 @@ export function addOwnPassage(value) {
         clearRedo();
         context.addOneMessage(message);
         context.swipe?.refresh?.();
+        hooks.passagesAdded?.();
         return true;
     }).then(added => ({ added, error: failure }));
 }
@@ -1103,6 +1104,7 @@ export function putBackPassages(passages) {
         for (const [message] of replaced) await renderMessage(action, chat.indexOf(message), message);
         for (const message of chat.slice(before)) context.addOneMessage(message);
         context.swipe?.refresh?.();
+        hooks.passagesAdded?.();
         return true;
     });
 }

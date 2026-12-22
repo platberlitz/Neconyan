@@ -253,7 +253,8 @@ function mountBudget() {
     state.budgetCleanup = compaction.renderContextBudgetFooter(slot, { toast });
 }
 
-function redrawBudget() {
+/** The words the next prompt would send, counted again. */
+export function redrawBudget() {
     state.budgetCleanup?.();
     state.budgetCleanup = null;
     state.budgetHost = null;
