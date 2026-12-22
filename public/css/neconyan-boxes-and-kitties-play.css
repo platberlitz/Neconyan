@@ -285,6 +285,9 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
   #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
   #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-manuscript > .bk-table-notice:has([data-bk-notice='no_connection']) { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
   #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
+  /* Over a full-bleed scene a tall page shrinks and scrolls, so the row below it stays clear of the tabs. */
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-manuscript > .bk-story { display: flex; flex-direction: column; min-height: 0; }
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; align-content: safe end; min-height: 0; }
   #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
   #bk-root[data-bk-layout='tactical-minimal'] { --bk-stage-h: 32dvh; }
   #bk-root .bk-aside-box { width: 100%; }
