@@ -1,1 +1,1 @@
-On a computer, **Connections** now uses the full width: your saved connections sit along the top, with the provider on the left and its models on the right.
+On a computer, **Connections** now uses the full width: your saved connections sit along the top, with the provider on the left and its models on the right. **Presets** is easier to read too, with plainer section names and Import, Export, Rename and Delete tucked under **More**.

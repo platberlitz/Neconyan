@@ -65,7 +65,7 @@ async function expectNoSamplingDrawer(page) {
     // Outlast the delayed refresh passes that used to bring the drawer back.
     await page.waitForTimeout(1200);
     const drawers = await presetDrawers(page);
-    expect(drawers).toContain('Output');
+    expect(drawers).toContain('How replies are sent');
     expect(drawers).not.toContain('Sampling');
     await expect(page.locator('#sb-shell-panel-left-presets #temp_openai')).toHaveCount(0);
 }

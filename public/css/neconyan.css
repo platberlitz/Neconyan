@@ -3240,8 +3240,34 @@ body.neconyan #left-nav-panel .sb-preset-actions > .menu_button {
     border-radius: 6px; font-size: 13px; font-weight: 500; line-height: 1.15; white-space: nowrap;
 }
 body.neconyan #left-nav-panel .sb-preset-actions > .menu_button > i { font-size: 12px; }
+body.neconyan #left-nav-panel .sb-preset-bar { container: presetbar / inline-size; }
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-actions { flex-wrap: nowrap; }
+body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-bar-row > .sb-preset-actions > .menu_button { flex: 1 1 0; }
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions[hidden] { display: none; }
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions:not([hidden]) {
+    display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    padding: 8px; border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-surface);
+}
+body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions > .menu_button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@container presetbar (min-width: 700px) {
+    body.neconyan #left-nav-panel .sb-preset-bar-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-bar-row > .sb-preset-actions > .menu_button { flex: 0 0 auto; min-height: 44px; padding: 0 14px; }
+    body.neconyan #left-nav-panel .sb-preset-bar-row > .sb-preset-more-actions:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-end; padding: 0; border: 0; background: none; }
+}
+body.neconyan #left-nav-panel .openai-tab-group-label { margin: 16px 0 8px; font-size: 12px; font-weight: 600; color: var(--neco-muted); }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button {
+    display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+    gap: 0 8px; min-height: 52px; padding: 6px 10px;
+}
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button > i { grid-row: 1 / span 2; }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button > span { justify-self: start; line-height: 1.2; }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-caption { grid-column: 2; justify-self: start; font-size: 11px; font-weight: 500; line-height: 1.2; color: var(--neco-muted); opacity: 1; }
+body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button[aria-selected='false'] > .openai-tab-caption { color: inherit; }
+body.neconyan #left-nav-panel .sb-openai-settings-group-label { margin: 18px 0 8px; }
+body.neconyan #left-nav-panel .sb-openai-settings-group-label > b { font-size: 12px; font-weight: 600; color: var(--neco-muted); }
 /* Parameters tab: each group is a card, and every row reads label, help, then control. */
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer { margin: 0 0 8px; border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-surface); }
+body.neconyan #openai-tab-content-parameters > .sb-openai-settings-group-label ~ .sb-openai-settings-drawer { background: transparent; }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer > .inline-drawer-header { min-height: 44px; padding: 10px 14px; border: 0; gap: 12px; }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer > .inline-drawer-header b { font-size: 15px; font-weight: 600; }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer > .inline-drawer-header > .flex-container { gap: 2px; }

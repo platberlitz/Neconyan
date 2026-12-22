@@ -3701,8 +3701,8 @@ function groupOpenAISettingsIntoDrawers() {
     const groupConfigs = [
         {
             id: 'sb-openai-budget',
-            title: 'Token Budget',
-            description: 'Context, response limits, swipes, and costs',
+            title: 'Reply length and memory',
+            description: 'How much of the chat the model reads, and how long replies can be',
             selectors: [
                 '#range_block_openai > .range-block:has(#openai_max_context)',
                 '#range_block_openai > .range-block:has(#openai_max_tokens)',
@@ -3735,8 +3735,8 @@ function groupOpenAISettingsIntoDrawers() {
         },
         {
             id: 'sb-openai-output',
-            title: 'Output',
-            description: 'Streaming, character names, and continue behavior',
+            title: 'How replies are sent',
+            description: 'Streaming, character names and continued replies',
             selectors: [
                 '#range_block_openai > .range-block:has(#stream_toggle)',
                 '#openai_settings > div > .inline-drawer:has(#character_names_none)',
@@ -3747,18 +3747,9 @@ function groupOpenAISettingsIntoDrawers() {
             ],
         },
         {
-            id: 'sb-openai-prompt-templates',
-            title: 'Prompt Templates',
-            description: 'Quick prompt edits, impersonation, formats, and nudges',
-            selectors: [
-                '#range_block_openai > .inline-drawer:has(#main_prompt_quick_edit_textarea)',
-                '#range_block_openai > .inline-drawer:has(#impersonation_prompt_textarea)',
-            ],
-        },
-        {
             id: 'sb-openai-advanced',
-            title: 'Advanced & Reasoning',
-            description: 'Tools, media, reasoning, and server config',
+            title: 'Thinking and tools',
+            description: 'Reasoning, web search, tools and images',
             selectors: [
                 '#openai_settings > div > .range-block:has(#openai_enable_web_search)',
                 '#openai_settings > div > .range-block:has(#openai_function_calling)',
@@ -3775,9 +3766,24 @@ function groupOpenAISettingsIntoDrawers() {
             ],
         },
         {
+            id: 'sb-openai-rarely-changed',
+            label: true,
+            title: 'Rarely changed',
+            selectors: [],
+        },
+        {
+            id: 'sb-openai-prompt-templates',
+            title: 'Built-in wording',
+            description: 'Text used for impersonation, new chats, nudges and lore',
+            selectors: [
+                '#range_block_openai > .inline-drawer:has(#main_prompt_quick_edit_textarea)',
+                '#range_block_openai > .inline-drawer:has(#impersonation_prompt_textarea)',
+            ],
+        },
+        {
             id: 'sb-openai-preset-linking',
             title: 'Switching Presets',
-            description: 'What loading a preset changes besides its prompts',
+            description: 'What changes besides the prompts when you load a preset',
             selectors: [
                 '#openai_settings > div > #openai_preset_linking',
             ],
@@ -3815,6 +3821,11 @@ function groupOpenAISettingsIntoDrawers() {
             const $holder = $('<div>', { id: group.id, hidden: true });
             group.blocks.forEach($block => $holder.append($block));
             $rangeBlock.append($holder);
+            return;
+        }
+
+        if (group.label) {
+            $rangeBlock.append($('<div>', { id: group.id, class: 'sb-openai-settings-group-label' }).append($('<b>').text(group.title)));
             return;
         }
 

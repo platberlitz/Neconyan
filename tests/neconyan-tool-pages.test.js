@@ -396,7 +396,7 @@ describe('settings pages open as Neconyan pages with an assistant tour', () => {
         expect(steps.find(step => step.id === 'prompts').tab).toBe('#openai-tab-btn-prompts');
         expect(steps.find(step => step.id === 'parameters').tab).toBe('#openai-tab-btn-parameters');
         expect(steps.find(step => step.id === 'linking')).toMatchObject({ targets: ['#sb-openai-preset-linking'], tab: '#openai-tab-btn-parameters' });
-        expect(steps.every(step => !step.open)).toBe(true);
+        expect(steps.filter(step => step.open).map(step => [step.id, step.open])).toEqual([['files', '#respective-presets-block .sb-preset-more-toggle']]);
         expect(steps[0].body).toContain('won\'t change, save or delete');
         expect(steps.find(step => step.id === 'copy').body).toContain('keep the original preset unchanged');
         expect(steps.find(step => step.id === 'linking').body).toContain('Leave it off');

@@ -79,7 +79,7 @@ function getInlineDrawerLabel(icon) {
     }
 
     const labelSource = header.cloneNode(true);
-    labelSource.querySelectorAll('.inline-drawer-icon, .inline-drawer-maximize').forEach(node => node.remove());
+    labelSource.querySelectorAll('.inline-drawer-icon, .inline-drawer-maximize, .sb-group-meta').forEach(node => node.remove());
     const label = labelSource.textContent?.replace(/\s+/g, ' ').trim();
     return label || 'section';
 }
