@@ -592,6 +592,16 @@ test('Prompting Lab storage refuses concurrent stale writes and retains legacy i
     assert.equal((await readPromptingStorage(f.base, f.account, 'getSuite', ['suite'])).value.name, 'First');
 });
 
+test('Prompting Lab side rail can read its saved counts', async () => {
+    const f = fixture();
+    await savedSuite(f);
+    const inventory = (await readPromptingStorage(f.base, f.account, 'getInventory', [])).value;
+    assert.equal(inventory.cases, 1);
+    assert.equal(inventory.suites, 1);
+    assert.equal(inventory.runs, 0);
+    assert.equal((await readPromptingStorage(f.base, f.account, 'countRuns', [])).value, 0);
+});
+
 test('saved scan tests use retained server evidence, reviewed metadata writes and frozen native replay batches', async () => {
     const f = fixture();
     const scan = await acceptLabJob(f.request, { key: 'scan', kind: 'world-info.scan', book: 'Garden', mode: 'text', text: 'Earth' });

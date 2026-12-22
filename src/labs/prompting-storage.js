@@ -6,7 +6,7 @@ import { labError, withLabRecord } from './store.js';
 
 const LIMIT = 64 * 1024 * 1024;
 const READS = new Set(['getDraft', 'listDrafts', 'getPromptDraft', 'listPromptDrafts', 'listLedger', 'countLedger',
-    'getCase', 'listCases', 'getSuite', 'listSuites', 'getRun', 'listRuns', 'getLatestRun']);
+    'getCase', 'listCases', 'getSuite', 'listSuites', 'getRun', 'listRuns', 'countRuns', 'getLatestRun', 'getInventory']);
 const WRITES = new Set(['saveDraft', 'deleteDraft', 'savePromptDraft', 'deletePromptDraft', 'saveLedgerEntry', 'pruneLedger',
     'clearLedger', 'saveCase', 'deleteCase', 'saveSuite', 'deleteSuite', 'updateSuite', 'saveRun', 'deleteRun', 'pruneRuns',
     'saveImportBatch', 'clearAll', 'importLegacy', 'clearRuns']);
