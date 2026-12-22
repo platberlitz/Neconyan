@@ -72,14 +72,16 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
                 if (d.bkFit) d.bkFit = 'pending';
                 continue;
             }
+            const url = img.src;
+            const speaker = d.bkSpeaker || '';
             if (!ready(img)) {
-                d.bkFit = 'pending';
+                // The last picture stays painted until the next one arrives, so the same character keeps their place.
+                const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
+                if (!placed) d.bkFit = 'pending';
                 continue;
             }
             if (!d.bkFit) d.bkFit = 'pending';
-            const url = img.src;
             const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
-            const speaker = d.bkSpeaker || '';
             if (waiting && d.bkFit === 'head' && d.bkFitSig?.includes(`|${url}|${speaker}|`)) continue;
             const r = slot.getBoundingClientRect();
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;

@@ -473,6 +473,50 @@ test('playtest polish: swipe/bias keeps sprites visible on desktop', async ({ ap
     await runSwipeVisibilityCheck(app, info, { phone: false, tag: 'desktop' });
 });
 
+async function runSlowExpressionCheck(app, info, { phone, tag }) {
+    const { account, page } = await openAccount(app, { phone });
+    let release = () => {};
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+        await openMode(page);
+        await page.route(STREAM, route => route.abort());
+        await page.route('**/img/boxes-and-kitties/core/*.webp?slow*', async (route) => {
+            await held;
+            await route.continue();
+        });
+        await beginCampaign(page, { phone, name: 'Kris', length: 'short' });
+        await waitForChoices(page);
+        const slot = page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot[data-bk-speaker="gm"]:not([hidden])`);
+        await expect(slot).toHaveAttribute('data-bk-fit', 'head');
+        await expect(slot).toHaveCSS('opacity', '1');
+
+        // The same Game Master changes expression while the new picture is still on its way.
+        await slot.locator('img').evaluate((img) => { img.src = '/img/boxes-and-kitties/core/gm-beau-pleased.webp?slow'; });
+        await settleFrames(page, 4);
+        expect(await slot.locator('img').evaluate(img => img.complete), `${tag}: the new picture is still loading`).toBe(false);
+        await expect(slot).toHaveAttribute('data-bk-fit', 'head');
+        await expect(slot).toHaveCSS('opacity', '1');
+        await screenshot(page, info, `slow-expression-${tag}`);
+
+        release();
+        await expect.poll(() => slot.evaluate(el => el.querySelector('img').complete && el.dataset.bkFit === 'head' && el.dataset.bkFitSig.includes('?slow|'))).toBe(true);
+        await expect(slot).toHaveCSS('opacity', '1');
+    } finally {
+        release();
+        await account.context.close();
+    }
+}
+
+test('playtest polish: a character stays on stage while a new expression loads on phone', async ({ app }, info) => {
+    test.setTimeout(120000);
+    await runSlowExpressionCheck(app, info, { phone: true, tag: 'phone' });
+});
+
+test('playtest polish: a character stays on stage while a new expression loads on desktop', async ({ app }, info) => {
+    test.setTimeout(120000);
+    await runSlowExpressionCheck(app, info, { phone: false, tag: 'desktop' });
+});
+
 test('playtest polish: battle portraits centered and choices compact on phone', async ({ app }, info) => {
     test.setTimeout(120000);
     await runBattlePortraitsAndChoicesCheck(app, info, { phone: true, tag: 'phone' });
