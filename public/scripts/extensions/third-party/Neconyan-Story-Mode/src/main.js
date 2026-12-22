@@ -277,16 +277,27 @@ function chooseCharacter() {
 
 async function openStory(item) {
     const context = ctx();
-    if (!item?.id || api.isBusy()) return false;
+    if (!active || !starting || !item?.id || api.isBusy()) return false;
+    holdStart += 1;
     try {
         if (context.groupId != null) await context.openGroupChat(context.groupId, item.id);
         else await context.openCharacterChat(item.id);
-        return true;
     } catch (error) {
         console.error('[Story Mode] the story could not be opened', error);
+    } finally {
+        holdStart -= 1;
+    }
+    if (!active || (!starting && !presented)) return false;
+    if ((ctx().getCurrentChatId?.() ?? ctx().chatId) !== item.id) {
         api.toast('error', 'That story could not be opened. Try again.');
+        if (starting) showStart();
         return false;
     }
+    if (presented && api.getChatFlag() === true) return true;
+    // Older versions saved `false` whenever the mode was left, so choosing the story here is what marks it again.
+    if (await setEnabled(true, { renderDrawer: true })) return true;
+    if (!presented) showStart();
+    return false;
 }
 
 /**

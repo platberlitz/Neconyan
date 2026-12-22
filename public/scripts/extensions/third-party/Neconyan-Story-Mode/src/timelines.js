@@ -69,6 +69,7 @@ export function forkStoryState(storyState, mesId, timeline, counts = null) {
     if (Array.isArray(source.outline)) source.outline = source.outline.filter(upTo);
     if (Array.isArray(source.beats)) source.beats = source.beats.filter(upTo);
     delete source.archive;
+    delete source.optedOut;
     source.timeline = { ...timeline };
     const previous = source.counts && typeof source.counts === 'object' ? source.counts : {};
     source.counts = { ...previous, ...(counts ?? {}), archived: 0 };
@@ -215,6 +216,36 @@ export async function listTimelines() {
     return buildTimelineTree(sources, id);
 }
 
+function hasContent(value) {
+    if (typeof value === 'string') return value.trim() !== '';
+    return Boolean(value) && typeof value === 'object' && Object.values(value).some(item => typeof item === 'object' ? hasContent(item) : Boolean(item));
+}
+
+/**
+ * Whether saved story state holds writing work, not only preferences: the paper,
+ * context budget, badge counts and the record a renamed parent stamps on its
+ * branches say nothing about the chat being a story.
+ */
+export function hasStoryWork(state) {
+    if (!state || typeof state !== 'object') return false;
+    const { outline, beats, summaries, archive, title, timeline, prewriter, promptConfig, wizard } = state;
+    return [outline, beats, summaries, archive].some(list => Array.isArray(list) && list.length > 0)
+        || [title, timeline?.title, timeline?.createdAt, prewriter?.activeBrief].some(text => typeof text === 'string' && hasContent(text))
+        || Number.isInteger(timeline?.forkMesId)
+        || [promptConfig?.templates, promptConfig?.roleOverrides, promptConfig?.customBlocks].some(hasContent)
+        || [wizard?.checklist, wizard?.answers, wizard?.log, wizard?.opening].some(hasContent);
+}
+
+/**
+ * Whether 'Continue a story' offers a saved chat. Leaving the mode used to save
+ * `enabled: false`, so an unmarked chat with writing work in it still counts;
+ * one its writer deliberately stopped treating as a story does not.
+ */
+export function canContinueStory(state) {
+    if (state?.enabled === true) return true;
+    return state?.optedOut !== true && hasStoryWork(state);
+}
+
 function lastActivity(info) {
     const value = info?.last_mes;
     const time = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
@@ -236,7 +267,7 @@ export async function listStoryChats({ limit = 6 } = {}) {
     if (!sourceIsCurrent(source, api.ctx())) return [];
     const open = currentChatId(context);
     return infos
-        .filter(info => info?.chat_metadata?.[CHAT_KEY]?.enabled === true)
+        .filter(info => canContinueStory(info?.chat_metadata?.[CHAT_KEY]))
         .map(info => ({ ...timelineSource(info), lastActivity: lastActivity(info) }))
         .filter(item => item.id && item.id !== open)
         .sort((a, b) => b.lastActivity - a.lastActivity || a.title.localeCompare(b.title))

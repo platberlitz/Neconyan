@@ -130,6 +130,9 @@ export async function setChatFlag(enabled) {
     const current = meta[CHAT_KEY] && typeof meta[CHAT_KEY] === 'object' ? meta[CHAT_KEY] : {};
     const previous = meta[CHAT_KEY];
     const next = { ...current, enabled: Boolean(enabled) };
+    // Older versions also saved `false` on every mode switch, so a deliberate choice carries its own mark.
+    if (enabled) delete next.optedOut;
+    else next.optedOut = true;
     meta[CHAT_KEY] = next;
     try {
         if (await context.saveMetadata({ throwOnError: true }) !== true) {

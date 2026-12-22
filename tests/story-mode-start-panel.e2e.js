@@ -16,10 +16,19 @@ async function openChat(page, options = {}) {
     await page.evaluate(async (withCharacter) => {
         const getContext = window.SillyTavern.getContext;
         window.storyOpened = [];
+        window.storyMetadata = {};
+        let open = {};
         window.SillyTavern.getContext = () => ({
             ...getContext(),
             saveMetadata: async () => true,
-            openCharacterChat: async (id) => { window.storyOpened.push(id); },
+            openCharacterChat: async (id) => {
+                window.storyOpened.push(id);
+                if (!window.storyMetadata[id]) return;
+                open = { chatId: id, getCurrentChatId: () => id, chatMetadata: structuredClone(window.storyMetadata[id]) };
+                const { eventSource, eventTypes } = getContext();
+                await eventSource.emit(eventTypes.CHAT_CHANGED, id);
+            },
+            ...open,
         });
         if (withCharacter) await window.NeconyanShell.activateMode('roleplay');
     }, options.selectCharacter !== false);
@@ -42,6 +51,7 @@ function surface(page) {
         ownSurface: document.body.classList.contains('neco-own-surface'),
         chatVisible: Boolean(document.getElementById('chat')?.getClientRects().length),
         flag: window.SillyTavern.getContext().chatMetadata?.story_mode?.enabled,
+        optedOut: window.SillyTavern.getContext().chatMetadata?.story_mode?.optedOut,
     }));
 }
 
@@ -115,29 +125,63 @@ for (const [size, options] of Object.entries(SIZES)) {
             const settingsButton = page.locator('#sbstory-opt-chat');
             await expect(settingsButton).toHaveText('Stop treating this chat as a story');
             await settingsButton.evaluate(button => button.click());
-            await expect.poll(() => surface(page)).toMatchObject({ manuscript: false, flag: false });
+            await expect.poll(() => surface(page)).toMatchObject({ manuscript: false, flag: false, optedOut: true });
             await expect(settingsButton).toHaveText('Turn this chat into a story');
+            await settingsButton.evaluate(button => button.click());
+            await expect.poll(() => surface(page)).toMatchObject({ manuscript: true, flag: true, optedOut: undefined });
         });
 
         test('Continue a story lists only saved stories and opens the chosen one', async ({ page }) => {
             const phone = size === 'phone';
+            const metadata = {
+                'Plain chat': {},
+                'Harbour story': { story_mode: { enabled: true, counts: { words: 1200, passages: 9 } } },
+                'Lantern story': { story_mode: { enabled: true, timeline: { title: 'The lantern boat' }, counts: { words: 340, passages: 3 } } },
+                // Older versions saved `false` whenever the mode was left.
+                'Old  draft': { story_mode: { enabled: false, beats: [{ id: 'b1', text: 'Light the lamp' }], counts: { words: 90, passages: 2 } } },
+                'Left chat': { story_mode: { enabled: false, paper: 'sage', counts: { words: 50, passages: 1 } } },
+                'Closed story': { story_mode: { enabled: false, optedOut: true, beats: [{ id: 'b2', text: 'Row home' }] } },
+            };
             await page.route('**/api/characters/chats', async (route) => {
                 const body = route.request().postDataJSON();
                 if (!body?.metadata) return route.continue();
-                await route.fulfill({ json: [
-                    { file_name: 'Plain chat.jsonl', last_mes: 3000, chat_items: 4, chat_metadata: {} },
-                    { file_name: 'Harbour story.jsonl', last_mes: 1000, chat_metadata: { story_mode: { enabled: true, counts: { words: 1200, passages: 9 } } } },
-                    { file_name: 'Lantern story.jsonl', last_mes: 2000, chat_metadata: { story_mode: { enabled: true, timeline: { title: 'The lantern boat' }, counts: { words: 340, passages: 3 } } } },
-                ] });
+                const times = { 'Harbour story': 1000, 'Lantern story': 2000, 'Old  draft': 500 };
+                await route.fulfill({ json: Object.entries(metadata).map(([name, chat_metadata]) => (
+                    { file_name: `${name}.jsonl`, last_mes: times[name] ?? 3000, chat_items: 4, chat_metadata })) });
             });
             await openChat(page);
+            await page.evaluate(saved => { window.storyMetadata = saved; }, metadata);
             await openRailMode(page, phone, 'story');
             const stories = page.locator('#sbstory-start-panel .sbstory-start-story');
-            await expect(stories).toHaveCount(2);
-            await expect(stories.locator('.sbstory-start-story-title')).toHaveText(['The lantern boat', 'Harbour story']);
+            await expect(stories).toHaveCount(3);
+            await expect(stories.locator('.sbstory-start-story-title')).toHaveText(['The lantern boat', 'Harbour story', 'Old  draft']);
             await expect(stories.first().locator('.sbstory-start-story-meta')).toHaveText('340 words');
             await stories.first().click();
             await expect.poll(() => page.evaluate(() => window.storyOpened)).toEqual(['Lantern story']);
+            await expect.poll(() => surface(page)).toMatchObject({ panel: false, manuscript: true, flag: true });
+        });
+
+        test('a story an older version marked as left resumes only when it is chosen', async ({ page }) => {
+            const phone = size === 'phone';
+            const saved = { story_mode: { enabled: false, beats: [{ id: 'b1', text: 'Light the lamp' }] } };
+            await page.route('**/api/characters/chats', async (route) => {
+                if (!route.request().postDataJSON()?.metadata) return route.continue();
+                await route.fulfill({ json: ['Old  draft', 'Missing draft'].map(name => ({ file_name: `${name}.jsonl`, last_mes: 1000, chat_metadata: saved })) });
+            });
+            await openChat(page);
+            await page.evaluate(metadata => { window.storyMetadata = { 'Old  draft': metadata }; }, saved);
+            await openRailMode(page, phone, 'story');
+            const story = id => page.locator(`#sbstory-start-panel [data-sbstory-story="${id}"]`);
+
+            // The chat that opens has to be the one chosen; anything else keeps the start page and saves nothing.
+            await story('Missing draft').click();
+            await expect.poll(() => page.evaluate(() => window.storyOpened)).toEqual(['Missing draft']);
+            await expect(story('Old  draft')).toBeEnabled();
+            expect(await surface(page)).toMatchObject({ panel: true, manuscript: false, flag: undefined });
+
+            await story('Old  draft').click();
+            await expect.poll(() => surface(page)).toMatchObject({ panel: false, manuscript: true, flag: true });
+            expect(await page.evaluate(() => window.SillyTavern.getContext().getCurrentChatId())).toBe('Old  draft');
         });
 
         test('Start a new story opens a fresh chat as a story', async ({ page }) => {
@@ -164,8 +208,6 @@ for (const [size, options] of Object.entries(SIZES)) {
             await panel.locator('#sbstory-start-choose').click();
             await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
         });
-    });
-}
 
         for (const mode of ['story', 'meower', 'boxes-and-kitties']) {
             test(`one choice leaves Conversation for ${mode} without a Roleplay character`, async ({ page }) => {
@@ -179,3 +221,5 @@ for (const [size, options] of Object.entries(SIZES)) {
                 await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', mode);
             });
         }
+    });
+}
