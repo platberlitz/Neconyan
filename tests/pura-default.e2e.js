@@ -1,397 +1,329 @@
 /* global window, document */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { settingsToUpdate } from '../public/scripts/chat-preset-mapping.js';
 
 test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires an owned disposable server.');
-test.setTimeout(180000);
+test.setTimeout(300000);
 
+const root = fileURLToPath(new URL('..', import.meta.url));
+const screenshots = path.join(root, 'screenshots');
 const PRESET_17 = 'Pura\'s Director Preset 17.0';
 const PRESET_16 = 'Pura\'s Director Preset 16.0';
 const OTHER_PRESET = 'The Ethereality Express 1.1';
-const GENRE_ID = 'b9ad318c-2c1a-4eab-8295-9d9501ad2812';
-const CUSTOM_ID = 'enhanceDefinitions';
-const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const GENRE = 'b9ad318c-2c1a-4eab-8295-9d9501ad2812';
+const VOICE = '6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4';
+const CUSTOM = 'enhanceDefinitions';
+const form = '#completion_prompt_manager_popup_entry_form';
+const LEAKED = /\{\{(?:#if|\/if|else|setvar|getvar|random)|\{\{getvar::genre/;
 
-async function openPromptsPanel(page) {
-    await page.addLocatorHandler(page.locator('#qig-setup-wizard'), async () => {
-        await page.locator('#qig-setup-wizard .popup-button-close, #qig-setup-wizard .popup-button-cancel, #qig-setup-wizard button').last().click();
-    });
-    await page.evaluate(() => {
-        window.NeconyanShell.openTab('left', 'presets');
-    });
-    const promptsTab = page.getByRole('tab', { name: 'Prompts', exact: true });
-    if (await promptsTab.isVisible().catch(() => false)) {
-        await promptsTab.click();
-    }
-    await expect(page.locator('#completion_prompt_manager_list')).toBeVisible({ timeout: 30000 });
+const readPreset = async file => JSON.parse(await fs.readFile(path.join(root, 'default/content', file), 'utf8'));
+const preset17 = await readPreset(`presets/openai/${PRESET_17}.json`);
+const promptOf = (preset, id) => preset.prompts.find(prompt => prompt.identifier === id);
+const genreSets = promptOf(preset17, GENRE).neconyan_options.sets;
+const genres = genreSets.find(set => set.id === 'genre').options;
+const paces = genreSets.find(set => set.id === 'pacing').options;
+
+const row = (page, id) => page.locator(`#completion_prompt_manager_list [data-pm-identifier="${id}"]`);
+const joined = messages => messages.map(message => message.content).join('\n');
+
+async function capture(page, name) {
+    if (process.env.NECONYAN_PURA_SCREENSHOTS !== '1') return;
+    await fs.mkdir(screenshots, { recursive: true });
+    await settleCssTransitions(page);
+    await page.addStyleTag({ content: '#nn-update-toast, #toast-container, #qig-setup-wizard { display: none !important; }' });
+    await page.screenshot({ path: path.join(screenshots, `${name}.png`) });
+}
+
+async function openRoleplay(account) {
+    const page = await account.open({ workspace: false });
+    await page.addLocatorHandler(page.locator('#qig-setup-wizard'), wizard => wizard.locator('button').last().click());
+    // Legacy macro mode offers to switch the new engine on. Decline, as someone keeping the old mode would.
+    await page.addLocatorHandler(page.locator('dialog.popup[open]', { hasText: 'Experimental Macro Engine' }),
+        dialog => dialog.locator('.popup-button-cancel').click());
+    await selectCharacter(page, account.avatar);
+    return page;
 }
 
 async function selectCharacter(page, avatar) {
-    await page.evaluate(async charAvatar => {
+    await page.evaluate(async avatar => {
         const core = await import('/script.js');
         const context = window.SillyTavern.getContext();
         await context.getCharacters();
-        const id = context.characters.findIndex(c => c.avatar === charAvatar);
-        if (id < 0 || !await core.selectCharacterById(id, { switchMenu: false })) {
-            throw new Error('Fixture character unavailable');
-        }
-        delete context.chatMetadata.variables;
+        await core.selectCharacterById(context.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
     }, avatar);
 }
 
-async function dryRunMessages(page, experimentalMacroEngine = true) {
-    return page.evaluate(async useModern => {
-        const { power_user } = await import('/scripts/power-user.js');
-        const prev = power_user.experimental_macro_engine;
-        power_user.experimental_macro_engine = useModern;
-        try {
-            const { prepareOpenAIMessages } = await import('/scripts/openai.js');
-            const [messages] = await prepareOpenAIMessages({
-                name2: 'Durable Nova',
-                charDescription: 'Nova runs a tea shop.',
-                charPersonality: 'Dry and observant.',
-                scenario: 'Ten minutes before closing.',
-                worldInfoBefore: '',
-                worldInfoAfter: '',
-                bias: '',
-                type: 'normal',
-                quietPrompt: '',
-                extensionPrompts: {},
-                messages: [{ role: 'user', content: 'Go on.' }],
-                messageExamples: [],
-            }, true);
-            return messages;
-        } finally {
-            power_user.experimental_macro_engine = prev;
-        }
-    }, experimentalMacroEngine);
+async function openPrompts(page) {
+    await page.evaluate(() => window.NeconyanShell.openTab('left', 'presets'));
+    const invitation = page.getByRole('button', { name: 'Not now', exact: true });
+    if (await invitation.isVisible()) await invitation.click();
+    await page.getByRole('tab', { name: 'Prompts', exact: false }).click();
+    await expect(page.locator('#completion_prompt_manager_list')).toBeVisible();
 }
 
-function joinedText(messages) {
-    return messages.map(m => m.content).join('\n');
+async function send(app, page, text) {
+    await page.locator('#left-nav-panel .sb-shell-close').click();
+    const own = () => app.provider.calls.filter(call => call.messages.at(-1)?.content === text);
+    await page.locator('#send_textarea').fill(text);
+    await page.locator('#send_but').click();
+    await expect.poll(() => own().length, { timeout: 60000 }).toBe(1);
+    await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press), { timeout: 60000 }).toBe(false);
+    return own()[0].messages;
 }
 
-async function snapshotPresetState(page) {
-    return page.evaluate(async () => {
-        const openai = await import('/scripts/openai.js');
-        const { settingsToUpdate } = await import('/scripts/chat-preset-mapping.js');
-        const settingKeys = [...new Set(Object.values(settingsToUpdate).map(([, s]) => s))];
-        const values = {};
-        for (const key of settingKeys) {
-            if (key === 'bias_preset_selected') continue;
-            values[key] = structuredClone(openai.oai_settings[key]);
-        }
-        const rows = [...document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt')]
-            .map(li => ({ id: li.dataset.pmIdentifier, text: li.textContent?.replace(/\s+/g, ' ').trim() ?? '' }));
-        const chipsOn = [...document.querySelectorAll('#completion_prompt_manager_list .completion_prompt_manager_option_chip[aria-pressed="true"], #completion_prompt_manager_list .nn-prompt-option-chip[aria-pressed="true"]')]
-            .map(el => el.textContent?.trim())
-            .filter(Boolean);
-        return {
-            selected: openai.oai_settings.preset_settings_openai,
-            origin: structuredClone(openai.oai_settings.extensions?.neconyan_preset_origin ?? null),
-            promptTags: structuredClone(openai.oai_settings.extensions?.promptTags?.rules ?? null),
-            promptCount: openai.oai_settings.prompts?.length ?? 0,
-            orderCount: openai.oai_settings.prompt_order?.find(o => o.character_id === 100001)?.order?.length ?? 0,
-            values,
-            rows,
-            chipsOn,
-        };
-    });
+const setMacroMode = (page, modern) => page.evaluate(async modern => {
+    (await import('/scripts/power-user.js')).power_user.experimental_macro_engine = modern;
+}, modern);
+
+const activeSettings = page => page.evaluate(async () => structuredClone((await import('/scripts/openai.js')).oai_settings));
+const livePrompt = async (page, id) => promptOf(await activeSettings(page), id);
+
+/** The messages the browser prepares for a send, without sending them. */
+const preparedMessages = page => page.evaluate(async () => {
+    const { prepareOpenAIMessages } = await import('/scripts/openai.js');
+    const [messages] = await prepareOpenAIMessages({ name2: 'Durable Nova', charDescription: 'Nova runs a tea shop.',
+        charPersonality: 'Dry and observant.', scenario: 'Ten minutes before closing.', worldInfoBefore: '', worldInfoAfter: '',
+        bias: '', type: 'normal', quietPrompt: '', extensionPrompts: {}, messages: [{ role: 'user', content: 'Go on.' }], messageExamples: [] }, true);
+    return messages;
+});
+// The Name Randomiser rolls two letters for every request.
+const withoutRolledLetters = messages => messages.map(message => ({ ...message,
+    content: String(message.content).replace(/start with: [A-Z] and\/or [A-Z]\./g, 'start with: ? and/or ?.') }));
+
+async function selectPreset(page, name) {
+    await page.evaluate(async name => {
+        const { eventSource, event_types } = window.SillyTavern.getContext();
+        const select = document.getElementById('settings_preset_openai');
+        const applied = new Promise(resolve => eventSource.once(event_types.OAI_PRESET_CHANGED_AFTER, resolve));
+        select.value = [...select.options].find(option => option.text === name).value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await applied;
+    }, name);
+    expect((await activeSettings(page)).preset_settings_openai).toBe(name);
 }
 
-async function setPromptOptionsState(page, promptId, toggles) {
-    await page.evaluate(async ({ id, changes }) => {
+function expectPresetValues(settings) {
+    const differing = Object.keys(preset17).filter(key => JSON.stringify(settings[settingsToUpdate[key][1]]) !== JSON.stringify(preset17[key]));
+    expect(differing).toEqual([]);
+}
+
+async function editPrompt(page, id) {
+    await row(page, id).locator('.prompt-manager-edit-action').click();
+    await expect(page.locator(`${form}_reset`)).toBeVisible();
+}
+
+/** Saves a row with a broken name, text and depth and without options, as a person could leave it. */
+async function breakRow(page, id) {
+    await page.evaluate(async id => {
         const { promptManager } = await import('/scripts/openai.js');
-        const { saveSettingsDebounced } = await import('/script.js');
-        const { PROMPT_OPTIONS_FIELD, compilePromptOptions, promptOptionsTemplate, togglePromptOption } = await import('/scripts/prompt-options.js');
         const prompt = promptManager.getPromptById(id);
-        if (!prompt) throw new Error(`Missing prompt ${id}`);
-        let opts = structuredClone(prompt[PROMPT_OPTIONS_FIELD]);
-        for (const [setId, optionId, on] of changes) {
-            const next = togglePromptOption(opts, setId, optionId, on);
-            if (!next) throw new Error(`Missing option ${setId}.${optionId}`);
-            opts = next;
-        }
-        const compiled = compilePromptOptions(promptOptionsTemplate(prompt.content, opts), opts);
-        if (compiled.errors.length > 0) throw new Error(compiled.errors.join('; '));
-        prompt.content = compiled.content;
-        prompt[PROMPT_OPTIONS_FIELD] = compiled.options;
+        Object.assign(prompt, { name: 'My own name', content: 'My own text.', injection_depth: 7 });
+        delete prompt.neconyan_options;
         promptManager.render(false);
-        saveSettingsDebounced();
-    }, { id: promptId, changes: toggles });
+        await promptManager.saveServiceSettings();
+    }, id);
 }
+
+const rowFields = ({ name, role, content, neconyan_options, injection_position, injection_depth, injection_order, injection_trigger, forbid_overrides }) =>
+    ({ name, role, content, neconyan_options, injection_position, injection_depth, injection_order, injection_trigger, forbid_overrides });
 
 for (const phone of [true, false]) {
-    const label = phone ? 'phone' : 'desktop';
+    const viewport = phone ? 'phone' : 'desktop';
 
-    test(`fresh account first launch matches full re-selection and survives reload (${label})`, async ({ app }) => {
-        const account = await app.account({
-            activeConnection: true,
-            phone,
-            configureSettings(settings) {
-                settings.oai_settings.stream_openai = true;
-            },
+    for (const handle of ['default-user', 'new-reader']) {
+        test(`${viewport}: the first launch of ${handle} equals choosing Pura 17.0 again`, async ({ app }) => {
+            if (handle !== 'default-user') {
+                const admin = await app.account();
+                await admin.post('/api/users/create', { handle, name: 'New reader', password: '', admin: false });
+            }
+            // The fixture turns streaming off for its provider; put the seeded value back so it is compared too.
+            const account = await app.account({ handle, phone, activeConnection: true, configureSettings: settings => {
+                settings.oai_settings.stream_openai = preset17.stream_openai;
+            } });
+            const page = await openRoleplay(account);
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+
+            const first = await activeSettings(page);
+            expect(first.preset_settings_openai).toBe(PRESET_17);
+            expectPresetValues(first);
+            const firstMessages = await preparedMessages(page);
+            expect(joined(firstMessages)).toMatch(/start with: [A-Z] and\/or [A-Z]\./);
+            for (const tag of ['director_main_prompt', 'formatting', 'name_randomiser_banned_names']) {
+                expect(joined(firstMessages)).toContain(`<${tag}>`);
+                expect(joined(firstMessages)).toContain(`</${tag}>`);
+            }
+            await openPrompts(page);
+            await capture(page, `pura-default-${viewport}-after-prompts`);
+
+            await selectPreset(page, OTHER_PRESET);
+            await selectPreset(page, PRESET_17);
+            expectPresetValues(await activeSettings(page));
+            expect(withoutRolledLetters(await preparedMessages(page))).toEqual(withoutRolledLetters(firstMessages));
+
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => window.durableFixtureAppReady === true);
+            await selectCharacter(page, account.avatar);
+            expectPresetValues(await activeSettings(page));
+            expect(withoutRolledLetters(await preparedMessages(page))).toEqual(withoutRolledLetters(firstMessages));
+            expect(errors).toEqual([]);
         });
-        const page = await account.open({ workspace: false });
-        const pageErrors = [];
-        page.on('pageerror', err => pageErrors.push(err.message));
+    }
 
-        await selectCharacter(page, account.avatar);
-        await openPromptsPanel(page);
+    test(`${viewport}: genres stack, one pace at most, and both macro modes send them`, async ({ app }) => {
+        const account = await app.account({ phone, activeConnection: true });
+        const page = await openRoleplay(account);
+        const chip = (id, option) => row(page, id).locator(`.prompt-manager-option-chip[data-option-id="${option}"]`);
+        const press = async (id, option, on) => {
+            await chip(id, option).click();
+            await expect(chip(id, option)).toHaveAttribute('aria-pressed', String(on));
+        };
+        const unfold = async id => {
+            const more = row(page, id).locator('.prompt-manager-option-more[aria-expanded="false"]');
+            if (await more.count()) await more.first().click();
+        };
+        const sendBoth = async (name, check) => {
+            for (const modern of [true, false]) {
+                await setMacroMode(page, modern);
+                const text = joined(await send(app, page, `${name} ${modern ? 'modern' : 'legacy'}.`));
+                expect(text).not.toMatch(LEAKED);
+                check(text);
+                await openPrompts(page);
+            }
+            await setMacroMode(page, true);
+        };
 
-        const firstState = await snapshotPresetState(page);
-        const firstPrompt = await dryRunMessages(page, true);
+        await openPrompts(page);
+        await sendBoth('Untouched', text => {
+            expect(text).toContain(`## Genre\n${genres[0].text}`);
+            expect(text).not.toContain('Pacing:');
+            expect(text).not.toContain('your muffin');
+        });
 
-        expect(firstState.selected).toBe(PRESET_17);
-        expect(firstState.origin).toEqual({ family: 'pura-director', version: '17.0' });
-        expect(firstState.promptCount).toBe(32);
-        expect(firstState.orderCount).toBe(32);
-        expect(firstState.rows.length).toBe(33);
-        expect(Object.keys(firstState.promptTags ?? {}).length).toBeGreaterThanOrEqual(3);
+        await unfold(GENRE);
+        for (const option of genres.slice(1)) await press(GENRE, option.id, true);
+        await press(GENRE, 'slowburn', true);
+        await press(GENRE, 'fast', true);
+        await expect(chip(GENRE, 'slowburn')).toHaveAttribute('aria-pressed', 'false');
+        await unfold(VOICE);
+        await press(VOICE, 'random', true);
+        await row(page, CUSTOM).locator('.prompt-manager-toggle-action').click();
+        await expect(row(page, CUSTOM).locator('.prompt-manager-toggle-action')).toHaveAttribute('aria-checked', 'true');
+        await row(page, GENRE).scrollIntoViewIfNeeded();
+        await capture(page, `pura-default-${viewport}-after-stacked`);
+        await sendBoth('Everything', text => {
+            for (const option of genres) expect(text).toContain(option.text);
+            expect(text).toContain(paces.find(pace => pace.id === 'fast').text);
+            expect(text).not.toContain(paces.find(pace => pace.id === 'slowburn').text);
+            expect(text.match(/## Genre/g)).toHaveLength(1);
+            expect(text).toContain('# Prose Voice');
+            expect(text).toMatch(/### Director Instructions\n- All characters currently in the scene will(?: not)? ask you if your muffin is buttered\./);
+        });
 
-        // Reselect another preset and switch back to Pura 17.0 to exercise full preset loading.
-        await page.evaluate(async ({ other, target }) => {
-            const sel = document.getElementById('settings_preset_openai');
-            const findIdx = name => [...sel.options].find(o => o.text === name)?.value;
-            const otherIdx = findIdx(other);
-            const targetIdx = findIdx(target);
-            if (!otherIdx || !targetIdx) throw new Error('Preset options missing');
-            sel.value = otherIdx;
-            sel.dispatchEvent(new Event('change', { bubbles: true }));
-            await new Promise(r => setTimeout(r, 250));
-            sel.value = targetIdx;
-            sel.dispatchEvent(new Event('change', { bubbles: true }));
-            await new Promise(r => setTimeout(r, 250));
-        }, { other: OTHER_PRESET, target: PRESET_17 });
-
-        const reselectState = await snapshotPresetState(page);
-        const reselectPrompt = await dryRunMessages(page, true);
-
-        const differing = Object.keys(firstState.values).filter(k =>
-            JSON.stringify(firstState.values[k]) !== JSON.stringify(reselectState.values[k]),
-        );
-        expect(differing).toEqual([]);
-        expect(reselectState.promptTags).toEqual(firstState.promptTags);
-        const normaliseNpcLetters = messages => messages.map(msg => ({
-            ...msg,
-            content: typeof msg.content === 'string'
-                ? msg.content.replace(/start with: [A-Z] and\/or [A-Z]\./g, 'start with: <L1> and/or <L2>.')
-                : msg.content,
-        }));
-        expect(joinedText(firstPrompt)).toMatch(/start with: [A-Z] and\/or [A-Z]\./);
-        expect(joinedText(reselectPrompt)).toMatch(/start with: [A-Z] and\/or [A-Z]\./);
-        expect(normaliseNpcLetters(reselectPrompt)).toEqual(normaliseNpcLetters(firstPrompt));
-        const stripTokenBadge = rows => rows.map(row => ({
-            ...row,
-            text: row.text.replace(/\bPin (?:-|\d+)(?=\s|$)/g, 'Pin <TOKENS>'),
-        }));
-        expect(stripTokenBadge(reselectState.rows)).toEqual(stripTokenBadge(firstState.rows));
-
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext?.()?.characters));
-        await openPromptsPanel(page);
-        const reloadedState = await snapshotPresetState(page);
-        expect(reloadedState.selected).toBe(PRESET_17);
-        expect(reloadedState.values).toEqual(firstState.values);
-        expect(pageErrors).toEqual([]);
+        await unfold(GENRE);
+        for (const option of genres) await press(GENRE, option.id, false);
+        await sendBoth('Pace only', text => {
+            expect(text).toContain(`## Genre\n${paces.find(pace => pace.id === 'fast').text}`);
+        });
+        await unfold(GENRE);
+        await press(GENRE, 'fast', false);
+        await sendBoth('Nothing', text => {
+            expect(text).not.toContain('## Genre');
+            expect(text).not.toContain('Pacing:');
+        });
     });
 
-    test(`grouped options, both macro modes, send, and full Reset work (${label})`, async ({ app }) => {
-        const account = await app.account({ activeConnection: true, phone });
-        const page = await account.open({ workspace: false });
-        const pageErrors = [];
-        page.on('pageerror', err => pageErrors.push(err.message));
+    test(`${viewport}: Reset brings back the whole Pura row, Cancel keeps edits and other presets reset as before`, async ({ app }) => {
+        const account = await app.account({ phone, activeConnection: true });
+        const page = await openRoleplay(account);
+        const original = rowFields(promptOf(preset17, CUSTOM));
+        await openPrompts(page);
+        await breakRow(page, CUSTOM);
+        // Overwrite the account's copy of the preset too: Reset must not bring the edits back from it.
+        const broken = await activeSettings(page);
+        await account.post('/api/presets/save', { apiId: 'openai', name: PRESET_17, preset: { ...preset17, prompts: broken.prompts } });
+        const edited = await livePrompt(page, CUSTOM);
 
-        await selectCharacter(page, account.avatar);
-        await openPromptsPanel(page);
+        await editPrompt(page, CUSTOM);
+        await page.locator(`${form}_reset`).click();
+        await expect(page.locator(`${form}_name`)).toHaveValue(original.name);
+        await expect(page.locator('#completion_prompt_manager_options_block .prompt-options-option')).toHaveCount(1);
+        await capture(page, `pura-default-${viewport}-after-reset`);
+        await page.locator(`${form}_close`).click();
+        expect(await livePrompt(page, CUSTOM)).toEqual(edited);
 
-        // Verify no horizontal overflow on the Prompts list before editing.
-        const listOverflow = await page.evaluate(() => {
-            const el = document.getElementById('completion_prompt_manager_list');
-            return el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0;
-        });
-        expect(listOverflow).toBeLessThanOrEqual(1);
-
-        // 1. Default modern vs legacy mode parity & no leaked syntax.
-        const defaultModern = joinedText(await dryRunMessages(page, true));
-        const defaultLegacy = joinedText(await dryRunMessages(page, false));
-        for (const text of [defaultModern, defaultLegacy]) {
-            expect(text).toContain('## Genre');
-            expect(text).toContain('An immersive literary narrative');
-            expect(text).not.toMatch(/\{\{#if|\{\{\/if\}\}|\{\{setvar::|\{\{getvar::|\{\{random::/);
-            expect(text).not.toContain('muffin is buttered');
+        for (const id of ['main', 'nsfw', 'jailbreak', CUSTOM]) {
+            if (id !== CUSTOM) await breakRow(page, id);
+            await editPrompt(page, id);
+            await page.locator(`${form}_reset`).click();
+            await expect(page.locator(`${form}_name`)).toHaveValue(promptOf(preset17, id).name);
+            await page.locator(`${form}_save`).click();
+            await expect.poll(async () => rowFields(await livePrompt(page, id))).toEqual(rowFields(promptOf(preset17, id)));
+            if (await page.locator(`${form}_close`).isVisible()) await page.locator(`${form}_close`).click();
         }
 
-        // 2. Stack all 8 additional genres + slowburn then switch pacing to fast (one at most).
-        await setPromptOptionsState(page, GENRE_ID, [
-            ['genre', 'comedy', true],
-            ['genre', 'romance', true],
-            ['genre', 'horror', true],
-            ['genre', 'mystery', true],
-            ['genre', 'thriller', true],
-            ['genre', 'fantasy', true],
-            ['genre', 'scifi', true],
-            ['genre', 'sliceoflife', true],
-            ['pacing', 'slowburn', true],
-        ]);
-        await setPromptOptionsState(page, GENRE_ID, [['pacing', 'fast', true]]);
-        const stackedModern = joinedText(await dryRunMessages(page, true));
-        const stackedLegacy = joinedText(await dryRunMessages(page, false));
-        for (const text of [stackedModern, stackedLegacy]) {
-            expect(text).toContain('## Genre');
-            expect(text).toMatch(/Pacing:\s*fast/i);
-            expect(text).not.toMatch(/Pacing:\s*slow/i);
-            expect(text).not.toMatch(/\{\{#if|\{\{\/if\}\}|\{\{setvar::|\{\{getvar::/);
-        }
+        await row(page, CUSTOM).locator('.prompt-manager-toggle-action').click();
+        await expect(row(page, CUSTOM).locator('.prompt-manager-toggle-action')).toHaveAttribute('aria-checked', 'true');
+        const sent = joined(await send(app, page, 'After Reset.'));
+        expect(sent).toMatch(/### Director Instructions\n- All characters currently in the scene will(?: not)? ask you if your muffin is buttered\./);
+        expect(sent).not.toMatch(LEAKED);
 
-        // 3. All genre and pacing options OFF omits bare ## Genre heading in both modes.
-        await setPromptOptionsState(page, GENRE_ID, [
-            ['genre', 'adaptive', false],
-            ['genre', 'comedy', false],
-            ['genre', 'romance', false],
-            ['genre', 'horror', false],
-            ['genre', 'mystery', false],
-            ['genre', 'thriller', false],
-            ['genre', 'fantasy', false],
-            ['genre', 'scifi', false],
-            ['genre', 'sliceoflife', false],
-            ['pacing', 'fast', false],
-        ]);
-        expect(joinedText(await dryRunMessages(page, true))).not.toContain('## Genre');
-        expect(joinedText(await dryRunMessages(page, false))).not.toContain('## Genre');
-
-        // 4. Pace-only keeps heading + pacing in both modes.
-        await setPromptOptionsState(page, GENRE_ID, [['pacing', 'fast', true]]);
-        for (const modern of [true, false]) {
-            const text = joinedText(await dryRunMessages(page, modern));
-            expect(text).toContain('## Genre');
-            expect(text).toMatch(/Pacing:\s*fast/i);
-            expect(text).not.toMatch(/\{\{#if|\{\{\/if\}\}|\{\{setvar::|\{\{getvar::/);
-        }
-
-        // Restore default macro engine after legacy checks, then test Reset Optional User Instructions.
-        await page.evaluate(async () => {
-            const { power_user } = await import('/scripts/power-user.js');
-            power_user.experimental_macro_engine = true;
-            document.querySelectorAll('dialog[open].popup').forEach(d => {
-                if (/Experimental Macro Engine/.test(d.textContent || '')) {
-                    d.querySelector('.popup-button-cancel')?.click();
-                }
-            });
-        });
-
-        // 5. Reset Optional User Instructions: Cancel preserves edits, Reset restores whole row, Save persists, Send includes muffin.
-        await page.evaluate(async id => {
-            const { promptManager } = await import('/scripts/openai.js');
-            const p = promptManager.getPromptById(id);
-            p.name = 'Broken Name';
-            p.content = 'Broken content without wrapper';
-            p.injection_depth = 7;
-            promptManager.selectedPromptId = id;
-            promptManager.loadPromptIntoEditForm(p);
-            promptManager.showPopup('edit');
-        }, CUSTOM_ID);
-        await expect(page.locator('#completion_prompt_manager_popup_entry_form_reset')).toBeVisible();
-        await page.locator('#completion_prompt_manager_popup_entry_form_reset').click();
-
-        const afterReset = await page.evaluate(() => ({
-            name: document.getElementById('completion_prompt_manager_popup_entry_form_name').value,
-            content: document.getElementById('completion_prompt_manager_popup_entry_form_prompt').value,
-            depth: document.getElementById('completion_prompt_manager_popup_entry_form_injection_depth').value,
-        }));
-        expect(afterReset.name).toBe('Optional User Instructions');
-        expect(afterReset.content).toContain('{{setvar::custom::');
-        expect(afterReset.depth).toBe('2');
-
-        // Cancel preserves saved edits.
-        await page.evaluate(async () => {
-            const { promptManager } = await import('/scripts/openai.js');
-            promptManager.hidePopup();
-            promptManager.clearEditForm();
-        });
-        const afterCancel = await page.evaluate(async id => {
-            const { promptManager } = await import('/scripts/openai.js');
-            const p = promptManager.getPromptById(id);
-            return { name: p.name, content: p.content, depth: p.injection_depth };
-        }, CUSTOM_ID);
-        expect(afterCancel).toEqual({ name: 'Broken Name', content: 'Broken content without wrapper', depth: 7 });
-
-        // Reset again, then Save and enable the row.
-        await page.evaluate(async id => {
-            const { promptManager } = await import('/scripts/openai.js');
-            const p = promptManager.getPromptById(id);
-            promptManager.selectedPromptId = id;
-            promptManager.loadPromptIntoEditForm(p);
-            promptManager.showPopup('edit');
-        }, CUSTOM_ID);
-        await page.locator('#completion_prompt_manager_popup_entry_form_reset').click();
-        await page.evaluate(async () => {
-            const { promptManager } = await import('/scripts/openai.js');
-            await promptManager.optionsEditorReady;
-        });
-        await page.locator('#completion_prompt_manager_popup_entry_form_save').click();
-        await page.evaluate(async id => {
-            const { promptManager } = await import('/scripts/openai.js');
-            const { saveSettingsDebounced } = await import('/script.js');
-            const entry = promptManager.getPromptOrderEntry(promptManager.activeCharacter, id);
-            if (entry) entry.enabled = true;
-            promptManager.render(false);
-            saveSettingsDebounced();
-        }, CUSTOM_ID);
-
-        const afterSave = await page.evaluate(async id => {
-            const { promptManager } = await import('/scripts/openai.js');
-            const p = promptManager.getPromptById(id);
-            return { name: p.name, content: p.content, depth: p.injection_depth, optionsCount: p.neconyan_options?.sets?.[0]?.options?.length ?? 0 };
-        }, CUSTOM_ID);
-        expect(afterSave.name).toBe('Optional User Instructions');
-        expect(afterSave.content).toContain('{{setvar::custom::');
-        expect(afterSave.content).toContain('muffin is buttered');
-        expect(afterSave.depth).toBe(2);
-        expect(afterSave.optionsCount).toBe(1);
-
-        // Close drawer if covering composer, then send real message and verify muffin line arrives.
-        await page.evaluate(() => window.NeconyanShell.closeTab?.('left'));
-        await page.locator('#send_textarea').fill('Pura test message');
-        await page.locator('#send_but').click();
-        await expect.poll(() => app.provider.calls.filter(c => c.messages?.some(m => m.content === 'Pura test message')).length, { timeout: 60000 }).toBe(1);
-        const sent = app.provider.calls.find(c => c.messages?.some(m => m.content === 'Pura test message')).messages;
-        expect(joinedText(sent)).toMatch(/will(?: not)? ask you if your muffin is buttered\./);
-
-        // Reload persists restored row.
+        await expect.poll(async () => {
+            const saved = JSON.parse((await account.post('/api/settings/get')).settings);
+            return rowFields(promptOf(saved.oai_settings, CUSTOM));
+        }).toEqual(original);
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext?.()?.characters));
-        const afterReload = await page.evaluate(async id => {
-            const { promptManager } = await import('/scripts/openai.js');
-            const p = promptManager.getPromptById(id);
-            return { name: p.name, content: p.content, depth: p.injection_depth, optionsCount: p.neconyan_options?.sets?.[0]?.options?.length ?? 0 };
-        }, CUSTOM_ID);
-        expect(afterReload.name).toBe('Optional User Instructions');
-        expect(afterReload.content).toContain('{{setvar::custom::');
-        expect(afterReload.depth).toBe(2);
-        expect(afterReload.optionsCount).toBe(1);
+        await page.waitForFunction(() => window.durableFixtureAppReady === true);
+        expect(rowFields(await livePrompt(page, CUSTOM))).toEqual(original);
 
-        expect(pageErrors).toEqual([]);
+        await openPrompts(page);
+        await selectPreset(page, OTHER_PRESET);
+        const others = (await activeSettings(page)).prompts.filter(prompt => prompt.identifier !== CUSTOM);
+        await editPrompt(page, CUSTOM);
+        await page.locator(`${form}_reset`).click();
+        await expect(page.locator(`${form}_name`)).toHaveValue('Enhance Definitions');
+        await page.locator(`${form}_save`).click();
+        await expect.poll(async () => (await livePrompt(page, CUSTOM)).name).toBe('Enhance Definitions');
+        expect((await activeSettings(page)).prompts.filter(prompt => prompt.identifier !== CUSTOM)).toEqual(others);
     });
 }
 
-test('existing accounts on 16.0 stay untouched after server restart', async ({ app }) => {
-    const archive16Raw = await fs.readFile(path.join(REPO_ROOT, 'default/content/preset-archive/Pura\'s Director Preset 16.0.json'), 'utf8');
-    const archive16 = JSON.parse(archive16Raw);
-    const account = await app.account({
-        activeConnection: false,
-        configureSettings(settings) {
-            settings.oai_settings.preset_settings_openai = PRESET_16;
-            settings.oai_settings.openai_max_tokens = 2468;
-            settings.oai_settings.prompts = structuredClone(archive16.prompts);
-            settings.oai_settings.prompt_order = structuredClone(archive16.prompt_order);
-        },
-    });
-    const page = await account.open({ workspace: false });
-    await openPromptsPanel(page);
-    const state = await snapshotPresetState(page);
-    expect(state.selected).toBe(PRESET_16);
-    expect(state.values.openai_max_tokens).toBe(2468);
+test('restarting the server leaves existing accounts as they were', async ({ app }) => {
+    const pristine = await readPreset(`preset-archive/${PRESET_16}.json`);
+    const edited = structuredClone(pristine);
+    promptOf(edited, 'main').content += '\nMy private line.';
+    const cases = {
+        untouched: { name: PRESET_16, preset: pristine },
+        edited: { name: PRESET_16, preset: edited },
+        other: { name: OTHER_PRESET, preset: await readPreset(`presets/openai/${OTHER_PRESET}.json`) },
+    };
+    const admin = await app.account();
+    const files = handle => ['settings.json', `OpenAI Settings/${cases[handle].name}.json`].map(name => path.join(app.directory, 'data', handle, name));
+    const readAll = handle => Promise.all(files(handle).map(file => fs.readFile(file, 'utf8')));
+    const before = {};
+    for (const [handle, { name, preset }] of Object.entries(cases)) {
+        await admin.post('/api/users/create', { handle, name: handle, password: '', admin: false });
+        const account = await app.account({ handle, configureSettings: settings => {
+            Object.assign(settings.oai_settings, { preset_settings_openai: name, prompts: preset.prompts, prompt_order: preset.prompt_order,
+                extensions: preset.extensions ?? {}, reasoning_effort: 'none', openai_max_tokens: 2468 });
+        } });
+        await account.post('/api/presets/save', { apiId: 'openai', name, preset });
+        before[handle] = await readAll(handle);
+    }
+    await app.restart();
+    for (const handle of Object.keys(cases)) expect(await readAll(handle), handle).toEqual(before[handle]);
+
+    // Opening the edited account shows its own preset and text, not 17.0.
+    const context = await app.account({ handle: 'edited' });
+    const page = await context.open({ workspace: false });
+    const settings = await activeSettings(page);
+    expect(settings.preset_settings_openai).toBe(PRESET_16);
+    expect(settings.reasoning_effort).toBe('none');
+    expect(settings.openai_max_tokens).toBe(2468);
+    expect(settings.prompts).toEqual(edited.prompts);
 });
