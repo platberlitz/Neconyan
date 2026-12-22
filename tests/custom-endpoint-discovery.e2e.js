@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { test as disposableTest } from './neconyan-conversation-durable-fixture.js';
+import { acknowledgeActiveSettings, test as disposableTest } from './neconyan-conversation-durable-fixture.js';
 import { dismissOnboardingIfPresent, dismissOpenDialogIfPresent } from './chat-scroll-regression-helpers.js';
 import { createCustomCapabilityProvider } from './custom-capability-provider.js';
 
@@ -406,6 +406,8 @@ for (const mobile of [true, false]) {
             const account = await makeAccount({ custom_url: provider.url('openrouter'), custom_model: 'acme/reasoner-large', reasoning_effort: 'xhigh' },
                 { seedConversation: true, activeConnection: true });
             const page = await account.open({ workspace: true, waitForFirstStart: false });
+            // A new account's first start is still adding settings; the server drops a reply accepted before they settle.
+            await acknowledgeActiveSettings(page);
             await page.locator('#sb_conversation_input').fill('Hello there.');
             const submitted = page.waitForResponse(response => response.url().endsWith('/api/neconyan-conversation/reply/submit'));
             await page.locator('#sb_conversation_input').press('Enter');
