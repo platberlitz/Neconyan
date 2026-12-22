@@ -17231,6 +17231,8 @@ async function inlineMessageScreenshotImages(container) {
             ...Array.from(container.querySelectorAll('img')).map(async (image) => {
                 // The copies sit off-screen, where Safari never loads a lazy image and its decode() never settles.
                 image.loading = 'eager';
+                // Safari paints the exported SVG without waiting for images that decode in the background.
+                image.decoding = 'sync';
                 const source = image.currentSrc || image.src;
                 if (!source || isDataURL(source)) {
                     return;

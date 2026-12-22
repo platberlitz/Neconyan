@@ -259,7 +259,11 @@ async function readScreenshotPixelStats(page, download) {
         let endMarkerPixels = 0;
         let endMarkerWidth = 0;
         let markerPixels = 0;
-        let overlappingColorRows = 0;
+        // A line covers the one above when that line's colour appears level with or below its own pixels in the same column.
+        // Sharing a row is fine: a descender can reach the height of the next line's tall letters without touching them.
+        const markerColumns = new Uint8Array(canvas.width);
+        const overlappingColumns = new Set();
+        let lastMarkerRow = -1;
         let reasoningLeft = canvas.width;
         let reasoningRight = -1;
         let reasoningIconPixels = 0;
@@ -271,8 +275,11 @@ async function readScreenshotPixelStats(page, download) {
         let companionTitleWidth = 0;
 
         for (let y = 0; y < canvas.height; y++) {
-            let hasGradient = false;
             let hasMarker = false;
+            if (lastMarkerRow >= 0 && y - lastMarkerRow > 4) {
+                markerColumns.fill(0);
+                lastMarkerRow = -1;
+            }
             let hasReasoningHeader = false;
             let hasReasoningTitle = false;
             let markerRun = 0;
@@ -289,14 +296,15 @@ async function readScreenshotPixelStats(page, download) {
                 }
                 if (alpha > 200 && red > 170 && red > green * 1.4 && red > blue * 1.4) {
                     redPixels++;
-                    hasGradient = true;
+                    if (markerColumns[x]) overlappingColumns.add(x);
                 }
                 if (alpha > 200 && blue > 120 && blue > red * 1.4 && blue > green * 1.4) {
                     bluePixels++;
-                    hasGradient = true;
+                    if (markerColumns[x]) overlappingColumns.add(x);
                 }
                 if (alpha > 200 && red > 180 && green > 180 && blue < 100) {
                     markerPixels++;
+                    markerColumns[x] = 1;
                     hasMarker = true;
                 }
                 if (alpha > 200 && red > 220 && green < 30 && blue > 220) {
@@ -335,12 +343,12 @@ async function readScreenshotPixelStats(page, download) {
                 reasoningTitleTop = Math.min(reasoningTitleTop, y);
                 reasoningTitleBottom = Math.max(reasoningTitleBottom, y);
             }
-            if (hasGradient && hasMarker) overlappingColorRows++;
+            if (hasMarker) lastMarkerRow = y;
         }
 
         const reasoningWidth = reasoningRight >= reasoningLeft ? reasoningRight - reasoningLeft + 1 : 0;
         const reasoningTitleHeight = reasoningTitleBottom >= reasoningTitleTop ? reasoningTitleBottom - reasoningTitleTop + 1 : 0;
-        return { bluePixels, companionMetaWidth, companionTitleWidth, darkPixels, endMarkerPixels, endMarkerWidth, markerPixels, overlappingColorRows, reasoningIconPixels, reasoningTitleHeight, reasoningWidth, redPixels, totalPixels: canvas.width * canvas.height, width: canvas.width };
+        return { bluePixels, companionMetaWidth, companionTitleWidth, darkPixels, endMarkerPixels, endMarkerWidth, markerPixels, overlappingColumns: overlappingColumns.size, reasoningIconPixels, reasoningTitleHeight, reasoningWidth, redPixels, totalPixels: canvas.width * canvas.height, width: canvas.width };
     }, `data:image/png;base64,${imageData.toString('base64')}`);
 }
 
@@ -421,14 +429,14 @@ test.describe('desktop message screenshots', () => {
         const singleDownload = await exportScreenshotFromMessage(page, 0, 0, 0);
         await singleDownload.saveAs(info.outputPath('exported-message.png'));
         expect(singleDownload.suggestedFilename()).toContain('message-0.png');
-        const { bluePixels, companionMetaWidth, companionTitleWidth, darkPixels, endMarkerPixels, endMarkerWidth, markerPixels, overlappingColorRows, reasoningIconPixels, reasoningTitleHeight, reasoningWidth, redPixels, totalPixels, width } = await readScreenshotPixelStats(page, singleDownload);
+        const { bluePixels, companionMetaWidth, companionTitleWidth, darkPixels, endMarkerPixels, endMarkerWidth, markerPixels, overlappingColumns, reasoningIconPixels, reasoningTitleHeight, reasoningWidth, redPixels, totalPixels, width } = await readScreenshotPixelStats(page, singleDownload);
         expect(darkPixels).toBeGreaterThan(totalPixels * 0.2);
         expect(redPixels).toBeGreaterThan(10);
         expect(bluePixels).toBeGreaterThan(10);
         expect(endMarkerPixels).toBeGreaterThan(1000);
         expect(endMarkerWidth).toBeGreaterThan(width * 0.15);
         expect(markerPixels).toBeGreaterThan(10);
-        expect(overlappingColorRows).toBe(0);
+        expect(overlappingColumns).toBe(0);
         expect(reasoningIconPixels).toBeGreaterThan(0);
         expect(reasoningTitleHeight).toBeGreaterThan(0);
         expect(reasoningTitleHeight).toBeLessThan(20);
@@ -752,6 +760,28 @@ function registerMobileScreenshotTests(profileName, targetBrowserName, useOption
 
             const download = await exportScreenshotFromMessage(page, 0, 0, 1);
             expect((await readScreenshotDimensions(download)).height).toBeGreaterThan(6000);
+        });
+
+        test('draws avatars in the first capture', async ({ page }) => {
+            await openPlainChat(page, 2);
+            await page.locator('#chat .mes .avatar img').evaluateAll(async images => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 1024;
+                canvas.height = 1024;
+                const context = canvas.getContext('2d');
+                context.fillStyle = '#ff00ff';
+                context.fillRect(0, 0, 1024, 1024);
+                const avatar = URL.createObjectURL(await new Promise(resolve => canvas.toBlob(resolve, 'image/png')));
+                for (const image of images) {
+                    image.src = avatar;
+                    await image.decode();
+                }
+            });
+
+            const download = await exportScreenshotFromMessage(page, 0, 0, 1);
+            const { endMarkerPixels } = await readScreenshotPixelStats(page, download);
+            // Two round avatars about 50 pixels across.
+            expect(endMarkerPixels).toBeGreaterThan(2000);
         });
 
         test('offers split images for sharing, with a ZIP as the other way out', async ({ page }) => {

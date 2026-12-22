@@ -147,6 +147,7 @@ describe('tooling UI hydration wiring', () => {
     test('inlines screenshot images for foreign-object rendering', () => {
         const source = getFunctionSource('inlineMessageScreenshotImages');
         expect(source).toContain('image.loading = \'eager\'');
+        expect(source).toContain('image.decoding = \'sync\'');
 
         expect(source).toContain('container.querySelectorAll(\'img\')');
         expect(source).toContain('setTimeout(() => abortController.abort(), 2000)');
