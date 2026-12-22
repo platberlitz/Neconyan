@@ -1878,8 +1878,6 @@ body.neconyan:not(.sbterm) #right-nav-panel #sb_character_import_panel #sb_chara
     font-size: 12px;
     line-height: 1.35;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 #neconyan_import_url_dialog .neconyan-import-url-sources-chevron {
@@ -2015,7 +2013,6 @@ body.neconyan:not(.sbterm) #right-nav-panel #sb_character_import_panel #sb_chara
     }
 
     #neconyan_import_url_dialog .neconyan-import-url-sources-preview {
-        white-space: normal;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
