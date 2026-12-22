@@ -213,6 +213,8 @@ for (const device of ['phone', 'desktop']) {
             await press(page, page.locator(`${ROOT} .bk-studio-field[data-bk-field='type.flow'] .bk-studio-segment[data-bk-value='pages']`), phone);
             await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
             await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'pages');
+            // The setting changes before the table is redrawn, so wait for the page the choices move back to.
+            await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveCount(1);
 
             // Play to end with writeForPlayer now off, then verify Chronicle book & 'mixed' colophon.
             await playToEnd(page, { phone });
