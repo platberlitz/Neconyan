@@ -114,7 +114,7 @@ describe('OpenAI custom favorites wiring', () => {
 
     test('refreshes Custom model ID favorites after endpoint profile changes', () => {
         const setCustomEndpointSource = getFunctionSource('setCustomEndpointPreset');
-        const urlUpdateIndex = setCustomEndpointSource.indexOf('oai_settings.custom_url = normalizedPreset.url;');
+        const urlUpdateIndex = setCustomEndpointSource.indexOf('commitCustomEndpointUrl(normalizedPreset.url, { paired: true });');
         const modelSelectIndex = setCustomEndpointSource.indexOf('$(\'#model_custom_select\').val(oai_settings.custom_model);');
         const refreshIndex = setCustomEndpointSource.indexOf('refreshModelIdSearchControlsForSource(chat_completion_sources.CUSTOM);');
         const reconnectIndex = setCustomEndpointSource.indexOf('reconnectOpenAi();');
@@ -127,7 +127,8 @@ describe('OpenAI custom favorites wiring', () => {
 
     test('refreshes Custom model ID favorites when manually changing the endpoint URL', () => {
         expect(openAiSource).toContain('$(\'#custom_api_url_text\').on(\'change\', function () {');
-        expect(openAiSource).toMatch(/\$\('#custom_api_url_text'\)\.on\('change', function \(\) \{[\s\S]*if \(oai_settings\.chat_completion_source === chat_completion_sources\.CUSTOM\) \{[\s\S]*refreshModelIdSearchControlsForSource\(chat_completion_sources\.CUSTOM\);[\s\S]*\}\);/);
+        expect(openAiSource).toMatch(/\$\('#custom_api_url_text'\)\.on\('change', function \(\) \{\s*enterCustomEndpointUrl\(/);
+        expect(openAiSource).toMatch(/const enterCustomEndpointUrl = url => \{[\s\S]*if \(oai_settings\.chat_completion_source === chat_completion_sources\.CUSTOM\) \{[\s\S]*refreshModelIdSearchControlsForSource\(chat_completion_sources\.CUSTOM\);[\s\S]*\};/);
     });
 
     test('waits for a typing pause before rebuilding the Custom model lists', () => {

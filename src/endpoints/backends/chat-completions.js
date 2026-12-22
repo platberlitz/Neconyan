@@ -342,6 +342,25 @@ function stepDownCustomReasoningEffort(request, identity, support, background) {
     return { model: String(identity.model), requested, sent };
 }
 
+/** What a person reads when a chat asks for a Reasoning Effort the model does not take. */
+export function unsupportedReasoningMessage(support, effort) {
+    const labels = { none: 'None', min: 'Minimum', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Maximum' };
+    const choices = support.supportedEfforts.map(value => labels[value]).join(' or ');
+    const canonical = effort === 'minimal' ? 'min' : effort;
+    const selected = labels[canonical] ?? 'This reasoning level';
+    const aliasTarget = support.effortAliases?.[canonical];
+    if (aliasTarget && labels[aliasTarget]) {
+        return `${selected} acts as ${labels[aliasTarget]} on this model. Choose ${choices} in Reasoning Effort, then try again.`;
+    }
+    if (support.state === 'no-selector') {
+        return 'This model does not expose an effort setting. Remove the effort override or choose another model.';
+    }
+    if (support.state === 'unknown' && support.forbidden) {
+        return 'Reasoning cannot be disabled for this model. Choose another model to turn it off.';
+    }
+    return `${selected} is not available for this model. Choose ${choices} in Reasoning Effort, then try again.`;
+}
+
 /**
  * Neconyan: endpoint profiles pin a Custom secret by id. A deleted or foreign id must fail loudly
  * instead of sending an empty bearer token to the endpoint.
@@ -2165,6 +2184,12 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             headers = {};
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
             apiUrl = request.body.custom_url;
+            if (coerceRequestBoolean(request.body.custom_anonymous) === true) {
+                // An address nobody has connected to yet: the saved key and extra headers belong to another one.
+                request.anonymousCustom = true;
+                delete request.body.secret_id;
+                delete request.body.custom_include_headers;
+            }
             const staleSecretError = getCustomSecretIdError(request);
             if (staleSecretError) {
                 console.warn(staleSecretError);
@@ -3324,7 +3349,10 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         if (request.body.custom_reasoning_documented_levels !== undefined) {
             request.body.custom_reasoning_documented_levels = coerceRequestBoolean(request.body.custom_reasoning_documented_levels);
         }
-        const backgroundReasoning = coerceRequestBoolean(request.body.reasoning_effort_step_down) === true;
+        // A chat says false and is refused; background work says true. A caller that says nothing and sent no
+        // model details is background work too.
+        const backgroundReasoning = request.body.reasoning_effort_step_down === undefined ? null
+            : coerceRequestBoolean(request.body.reasoning_effort_step_down) === true;
         delete request.body.reasoning_effort_step_down;
         if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM && !request.body.model_sampler_metadata) {
             const record = peekCustomRequestCapabilities(request);
@@ -3346,7 +3374,7 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         }
         let reasoningSupport = checkChatReasoningEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort });
         const stepDown = reasoningSupport.supported ? null
-            : stepDownCustomReasoningEffort(request, reasoningIdentity, reasoningSupport, backgroundReasoning || request.customCapabilitiesBackfilled === true);
+            : stepDownCustomReasoningEffort(request, reasoningIdentity, reasoningSupport, backgroundReasoning ?? request.customCapabilitiesBackfilled === true);
         if (stepDown) {
             request.body.reasoning_effort = stepDown.sent;
             reasoningSupport = checkChatReasoningEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort });
@@ -3354,21 +3382,9 @@ async function handleChatCompletionsGenerateOnce(request, response) {
             if (!response.headersSent) response.setHeader(REASONING_STEP_DOWN_HEADER, encodeURIComponent(JSON.stringify(stepDown)));
         }
         if (!reasoningSupport.supported) {
-            const labels = { none: 'None', min: 'Minimum', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Maximum' };
-            const choices = reasoningSupport.supportedEfforts.map(value => labels[value]).join(' or ');
-            const canonical = request.body.reasoning_effort === 'minimal' ? 'min' : request.body.reasoning_effort;
-            const selected = labels[canonical] ?? 'This reasoning level';
-            const aliasTarget = reasoningSupport.effortAliases?.[canonical];
-            const message = aliasTarget && labels[aliasTarget]
-                ? `${selected} acts as ${labels[aliasTarget]} on this model. Choose ${choices} in Reasoning Effort, then try again.`
-                : reasoningSupport.state === 'no-selector'
-                    ? 'This model does not expose an effort setting. Remove the effort override or choose another model.'
-                    : reasoningSupport.state === 'unknown' && reasoningSupport.forbidden
-                        ? 'Reasoning cannot be disabled for this model. Choose another model to turn it off.'
-                        : `${selected} is not available for this model. Choose ${choices} in Reasoning Effort, then try again.`;
             return response.status(400).json({ error: {
                 code: 'UNSUPPORTED_REASONING_EFFORT',
-                message,
+                message: unsupportedReasoningMessage(reasoningSupport, request.body.reasoning_effort),
                 supported_reasoning_efforts: reasoningSupport.supportedEfforts,
             } });
         }

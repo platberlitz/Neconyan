@@ -44,6 +44,7 @@ function createHarness() {
         SECRET_KEYS: new Proxy({}, { get: (_, key) => key }),
         selected_custom_endpoint_preset: null,
         abortCustomCatalogueRefresh: jest.fn(),
+        pairCustomEndpointField: jest.fn(),
         getCustomCatalogueEndpoint: () => null,
         customCatalogueSignature: '',
         abortStatusCheck: new AbortController(),

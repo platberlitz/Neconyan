@@ -130,6 +130,7 @@ import {
     getNanoGptSamplerRoute, getNanoGptSamplerSnapshot, projectChatCompletionSamplerValue,
 } from './openai-model-capabilities.js';
 import { capabilityRecordFromEntry, describeCapabilitySource } from './model-capability-discovery.js';
+import { customCredentialsWithheld, nextCustomCredentialsOrigin } from './custom-credential-pairing.js';
 import { TOOL_CALL_RECURSE_LIMIT_DEFAULT, normalizeToolCallRecurseLimit } from './tool-call-recurse-limit.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
@@ -521,6 +522,7 @@ const default_settings = {
     custom_model: '',
     custom_model_icon_detection: false,
     custom_url: '',
+    custom_credentials_origin: '',
     custom_include_body: '',
     custom_exclude_body: '',
     custom_include_headers: '',
@@ -5687,9 +5689,9 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         Object.assign(generate_data, memberConnection);
     }
 
-    if (type === 'quiet' && generate_data.chat_completion_source === chat_completion_sources.CUSTOM) {
+    if (generate_data.chat_completion_source === chat_completion_sources.CUSTOM) {
         // Background work steps an unreported Reasoning Effort down; chats keep refusing it.
-        generate_data[REASONING_STEP_DOWN_REQUEST_FIELD] = true;
+        generate_data[REASONING_STEP_DOWN_REQUEST_FIELD] = type === 'quiet';
     }
 
     console.log(`[OpenAI frontend] sendOpenAIRequest: type=${type} source=${generate_data.chat_completion_source} model=${generate_data.model} stream=${generate_data.stream}`);
@@ -7468,6 +7470,27 @@ function setAutoAppendReasoningTagControls() {
 let customCatalogueController = null;
 let customCatalogueSignature = '';
 
+/**
+ * Makes an entered Custom address the one in use. Until then the field is a draft that is never saved or contacted.
+ * @param {string} url
+ * @param {{ paired?: boolean }} [options] paired: the saved key and extra headers are meant for this address.
+ */
+function commitCustomEndpointUrl(url, { paired = false } = {}) {
+    const next = String(url ?? '');
+    oai_settings.custom_credentials_origin = paired
+        ? ''
+        : nextCustomCredentialsOrigin(oai_settings.custom_credentials_origin, oai_settings.custom_url, next);
+    oai_settings.custom_url = next;
+}
+
+/** A person's Connect or Test Message uses the address on screen, even if the phone never left the field. */
+function pairCustomEndpointField() {
+    if (oai_settings.chat_completion_source !== chat_completion_sources.CUSTOM) return;
+    commitCustomEndpointUrl(String($('#custom_api_url_text').val() ?? ''), { paired: true });
+    refreshCustomEndpointPresetEditedState();
+    saveSettingsDebounced();
+}
+
 function getCustomCatalogueEndpoint() {
     const url = String(oai_settings.custom_url ?? '').trim();
     let parsed;
@@ -7479,8 +7502,9 @@ function getCustomCatalogueEndpoint() {
     if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) return null;
     const secretId = selected_custom_endpoint_preset?.secretId
         || secret_state[SECRET_KEYS.CUSTOM]?.find?.(secret => secret?.active)?.id || '';
-    const signature = String(getStringHash(JSON.stringify([url, secretId, String(oai_settings.custom_include_headers ?? '')])));
-    return { url, secretId, signature };
+    const withheld = customCredentialsWithheld(oai_settings);
+    const signature = String(getStringHash(JSON.stringify([url, secretId, String(oai_settings.custom_include_headers ?? ''), withheld])));
+    return { url, secretId, signature, withheld };
 }
 
 function abortCustomCatalogueRefresh() {
@@ -7505,9 +7529,9 @@ async function refreshCustomModelCatalogue({ force = false } = {}) {
         proxy_password: oai_settings.proxy_password,
         chat_completion_source: chat_completion_sources.CUSTOM,
         custom_url: endpoint.url,
-        custom_include_headers: oai_settings.custom_include_headers,
+        ...(endpoint.withheld ? { custom_anonymous: true } : { custom_include_headers: oai_settings.custom_include_headers }),
     };
-    if (endpoint.secretId && selected_custom_endpoint_preset?.secretId) {
+    if (!endpoint.withheld && endpoint.secretId && selected_custom_endpoint_preset?.secretId) {
         data.secret_id = endpoint.secretId;
     }
     const isCurrent = () => !controller.signal.aborted && main_api === 'openai'
@@ -7612,6 +7636,12 @@ async function getStatusOpen({ refreshCapabilities = false } = {}) {
         data.custom_include_headers = oai_settings.custom_include_headers;
         if (selected_custom_endpoint_preset?.secretId) {
             data.secret_id = selected_custom_endpoint_preset.secretId;
+        }
+        if (customCredentialsWithheld(oai_settings)) {
+            // An automatic reconnect, such as reopening the app, never takes a key to an address it was not connected to.
+            delete data.secret_id;
+            delete data.custom_include_headers;
+            data.custom_anonymous = true;
         }
         if (refreshCapabilities) data.refresh_capabilities = true;
     }
@@ -9365,6 +9395,7 @@ function onReverseProxyInput() {
 
 async function onConnectButtonClick(e) {
     e.stopPropagation();
+    if (!e.isTrigger) pairCustomEndpointField();
 
     /** @type {Object.<string, {key: string, selector: string, proxy?: boolean, keyless?: boolean}>} */
     const apiSourceConfig = {
@@ -9553,6 +9584,7 @@ async function testApiConnection() {
         line.dataset.state = state;
     };
 
+    pairCustomEndpointField();
     try {
         showResult(t`Sending a test message...`, 'pending');
         const reply = await sendOpenAIRequest('quiet', [{ 'role': 'user', 'content': 'Hi' }], new AbortController().signal);
@@ -9996,15 +10028,16 @@ function updateCustomEndpointPresetOption(preset) {
 
 /**
  * Marks the selected profile's option as '(edited)' when the live URL or model differ from what the profile saved.
+ * @param {{ url?: string }} [draft] url: an address still being typed
  */
-export function refreshCustomEndpointPresetEditedState() {
+export function refreshCustomEndpointPresetEditedState({ url = oai_settings.custom_url } = {}) {
     const preset = selected_custom_endpoint_preset;
     if (!preset || preset.name === 'None') {
         return;
     }
 
     const normalizedPreset = normalizeCustomEndpointPreset(preset);
-    const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url: oai_settings.custom_url }).url;
+    const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url }).url;
     const liveModel = String(oai_settings.custom_model ?? '');
     const edited = liveUrl !== normalizedPreset.url || liveModel !== normalizedPreset.model;
     getCustomEndpointPresetOption(preset.name).text(edited ? `${preset.name} (edited)` : preset.name);
@@ -10123,7 +10156,7 @@ async function setCustomEndpointPreset(name, url, key, model, { secretId = '', w
     $('#custom_endpoint_preset_name').val(normalizedPreset.name === 'None' ? '' : normalizedPreset.name);
     // Neconyan: applyFields false (load) keeps what the user last typed; only empty fields take the profile values.
     if (applyFields || !oai_settings.custom_url) {
-        oai_settings.custom_url = normalizedPreset.url;
+        commitCustomEndpointUrl(normalizedPreset.url, { paired: true });
     }
     $('#custom_api_url_text').val(oai_settings.custom_url);
     if (applyFields || !oai_settings.custom_model) {
@@ -11154,20 +11187,32 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
-    $('#custom_api_url_text').on('input', function () {
-        oai_settings.custom_url = String($(this).val());
+    $('#custom_api_url_text').on('input', function (event) {
+        const url = String($(this).val());
+        if (event.originalEvent) {
+            // Still being typed: a draft until the field is left, Enter is pressed or a person connects.
+            refreshCustomEndpointPresetEditedState({ url });
+            return;
+        }
+        // Set by a preset, a connection profile or /api-url, which bring the address together with its key.
+        commitCustomEndpointUrl(url, { paired: true });
         refreshCustomEndpointPresetEditedState();
         saveSettingsDebounced();
     });
 
-    $('#custom_api_url_text').on('change', function () {
-        oai_settings.custom_url = String($(this).val());
+    const enterCustomEndpointUrl = url => {
+        commitCustomEndpointUrl(url);
+        refreshCustomEndpointPresetEditedState();
         if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
             refreshModelIdSearchControlsForSource(chat_completion_sources.CUSTOM);
         }
         saveSettingsDebounced();
         // Committed (blur or Enter), never per keystroke: a half-typed address can be a valid URL for another host.
         void refreshCustomModelCatalogue();
+    };
+
+    $('#custom_api_url_text').on('change', function () {
+        enterCustomEndpointUrl(String($(this).val()));
     });
 
     $('#custom_api_url_text').on('paste', function (event) {
@@ -11175,8 +11220,7 @@ export function initOpenAI() {
         const field = this;
         setTimeout(() => {
             if (!pasted || !(field instanceof HTMLInputElement) || field.value.trim() !== pasted) return;
-            oai_settings.custom_url = field.value;
-            void refreshCustomModelCatalogue();
+            enterCustomEndpointUrl(field.value);
         }, 0);
     });
 

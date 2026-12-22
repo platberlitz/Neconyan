@@ -43,6 +43,19 @@ export const CUSTOM_CAPABILITY_FIXTURES = {
             'llama3:8b': { capabilities: ['completion'], thinking: { values: [false] } },
         },
     },
+    // One upstream model behind several routing prefixes, each with its own limits. The bare name reports nothing.
+    kimi: {
+        models: [
+            { id: 'kimi/kimi-k3', supported_parameters: ['temperature', 'top_k', 'seed', 'reasoning'],
+                reasoning: { supported_efforts: ['low', 'high'], mandatory: false } },
+            { id: '[kimi]kimi-k3', supported_parameters: ['min_p', 'reasoning'],
+                reasoning: { supported_efforts: ['medium', 'max'], mandatory: false } },
+            { id: '[kimi] kimi-k3', supported_parameters: ['repetition_penalty', 'reasoning'],
+                reasoning: { supported_efforts: ['minimal', 'low'], mandatory: true } },
+            { id: 'kimi-k3' },
+        ],
+    },
+    kimiplain: { models: [{ id: 'kimi/kimi-k3' }, { id: '[kimi]kimi-k3' }, { id: '[kimi] kimi-k3' }] },
     plain: { models: [{ id: 'plain-model' }, { id: 'plain-other' }] },
     redirect: { models: [{ id: 'redirected-model' }] },
 };
@@ -82,7 +95,7 @@ export async function createCustomCapabilityProvider(port = 0) {
             requests.length = 0;
             return json(response, 200, { ok: true });
         }
-        requests.push({ method: request.method, path: url.pathname + url.search, authorization: request.headers.authorization ?? null, body });
+        requests.push({ method: request.method, path: url.pathname + url.search, authorization: request.headers.authorization ?? null, headers: request.headers, body });
 
         const [, family, ...rest] = url.pathname.split('/');
         const fixture = CUSTOM_CAPABILITY_FIXTURES[family];

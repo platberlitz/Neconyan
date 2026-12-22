@@ -3,6 +3,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { buildCustomEndpointPresetForSave, normalizeCustomEndpointPreset } from '../public/scripts/openai-preset-utils.js';
+import { nextCustomCredentialsOrigin } from '../public/scripts/custom-credential-pairing.js';
 import { generationSettingsSnapshot } from '../public/scripts/generation-settings.js';
 
 const source = readFileSync(new URL('../public/scripts/openai.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -14,10 +15,12 @@ const saveSource = source.match(/\$\('#save_custom_endpoint'\)\.on\('click', asy
 const deleteSource = source.match(/\$\('#delete_custom_endpoint'\)\.on\('click', async function \(\) \{[\s\S]*?\n\}\);/)[0];
 const changeSource = source.match(/async function onCustomEndpointPresetChange\([\s\S]*?\n\}/)[0];
 const optionSource = source.match(/function getCustomEndpointPresetOption\(name\) \{[\s\S]*?\n\}/)[0];
-const editedSource = source.match(/export function refreshCustomEndpointPresetEditedState\(\) \{[\s\S]*?\n\}/)[0].replace(/^export /, '');
+const editedSource = source.match(/export function refreshCustomEndpointPresetEditedState\([^\n]*\) \{[\s\S]*?\n\}/)[0].replace(/^export /, '');
 const pruneSource = source.match(/export function pruneStaleCustomEndpointSecretBindings\(\) \{[\s\S]*?\n\}/)[0].replace(/^export /, '');
 const renameSource = source.match(/function renameCustomEndpointPreset\(oldName, newName\) \{[\s\S]*?\n\}/)[0];
 const syncSource = source.match(/export function syncCustomEndpointPresetSelectionBySecretId\(secretId\) \{[\s\S]*?\n\}/)[0].replace(/^export /, '');
+const commitSource = source.match(/function commitCustomEndpointUrl\([\s\S]*?\n\}/)[0];
+const pairSource = source.match(/function pairCustomEndpointField\(\) \{[\s\S]*?\n\}/)[0];
 const POPUP_TYPE = { CONFIRM: 'confirm' };
 const POPUP_RESULT = { AFFIRMATIVE: 1, CANCEL: 0 };
 const scriptSource = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -63,6 +66,7 @@ function createHarness({ profile = normalizeCustomEndpointPreset({ name: 'Saved 
         settingsMutationRevision: 0,
         downloadedSettings: null,
         generationSettingsSnapshot,
+        nextCustomCredentialsOrigin,
         chatSettingsForSave: settings => settings,
         getPresetManager: () => null,
         settingsReady: true,
@@ -167,7 +171,7 @@ function createHarness({ profile = normalizeCustomEndpointPreset({ name: 'Saved 
         saveSettingsDebounced: jest.fn(),
         getStatusOpen: jest.fn(async () => context.selected_custom_endpoint_preset?.secretId),
     };
-    runInNewContext(`${saverSource}\n${keyInputSource}\n${connectSource}\n${activateSource}\n${setPresetSource}\n${changeSource}\n${saveSource}\n${deleteSource}\n${optionSource}\n${editedSource}\n${pruneSource}\n${renameSource}\n${syncSource}`, context);
+    runInNewContext(`${saverSource}\n${keyInputSource}\n${connectSource}\n${activateSource}\n${setPresetSource}\n${changeSource}\n${saveSource}\n${deleteSource}\n${optionSource}\n${editedSource}\n${commitSource}\n${pairSource}\n${pruneSource}\n${renameSource}\n${syncSource}`, context);
     return {
         context,
         profile,

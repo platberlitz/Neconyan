@@ -9,6 +9,7 @@ import { createCustomCapabilityProvider } from './custom-capability-provider.js'
 const BOTH = 'Reasoning levels and samplers for this model come from the endpoint.';
 const NOTHING = 'This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.';
 const TOAST = 'Reasoning Effort Extra High is not available for acme/reasoner-large, so background work used High instead.';
+const REFUSED = 'Extra High is not available for this model. Choose Low or Medium or High in Reasoning Effort, then try again.';
 const STATUS_PATH = '/api/backends/chat-completions/status';
 
 let provider;
@@ -18,11 +19,11 @@ const test = disposableTest.extend({
     // Each test builds its own account so it can choose what was saved before the page opens.
     makeAccount: async ({ app, hasTouch }, use) => {
         const contexts = [];
-        await use(async (oai = {}) => {
-            const account = await app.account({ phone: hasTouch, seedConversation: false, configureSettings(saved) {
+        await use(async (oai = {}, { replyLocation = 'browser', ...options } = {}) => {
+            const account = await app.account({ phone: hasTouch, seedConversation: false, ...options, configureSettings(saved) {
                 saved.extension_settings.lockedExtensionsUnlockApplied = true;
                 saved.extension_settings.disabledExtensions.push('in-chat-agents', 'guided-generations', 'quick-image-gen');
-                saved.power_user.reply_generation_location = 'browser';
+                saved.power_user.reply_generation_location = replyLocation;
                 saved.power_user.auto_connect = false;
                 saved.main_api = 'openai';
                 saved.oai_settings = { ...saved.oai_settings, chat_completion_source: 'custom', custom_url: '', custom_model: '',
@@ -119,6 +120,9 @@ async function pickModel(page, id, mobile) {
     else await row.click();
     await expect.poll(() => customModel(page)).toBe(id);
 }
+
+const savedOai = account => account.post('/api/settings/get', {}).then(body => JSON.parse(body.settings).oai_settings);
+const chatRequests = () => provider.requests.filter(request => request.path.endsWith('/chat/completions'));
 
 for (const mobile of [true, false]) {
     const size = mobile ? 'phone' : 'desktop';
@@ -288,6 +292,125 @@ for (const mobile of [true, false]) {
                 expect(chat.body).not.toHaveProperty('frequency_penalty');
                 expect(chat.body).not.toHaveProperty('reasoning_effort_step_down');
             }
+            await page.close();
+        });
+
+        test('a half-typed address is a draft, and a saved key only follows an address a person connected', async ({ makeAccount, baseURL }) => {
+            const other = await createCustomCapabilityProvider();
+            try {
+                const saved = provider.url('openrouter');
+                const account = await makeAccount({ custom_url: saved, custom_include_headers: 'X-Team: "blue"' });
+                await account.post('/api/secrets/write', { key: 'api_key_custom', value: 'sk-saved', label: 'Saved' });
+                const credentials = requests => [...new Set(requests.map(request => [request.authorization?.replace(/^Bearer\s*$/, '') || null, request.headers['x-team'] ?? null].join(' ')))];
+                const { page } = await openApp(account, baseURL);
+                await expect.poll(() => providerCalls()).toEqual(['GET /openrouter/v1/models']);
+                expect(credentials(provider.requests)).toEqual(['Bearer sk-saved blue']);
+
+                // The draft survives neither a save made for something else nor a reload, and nothing contacts it.
+                await openConnections(page);
+                await commitUrl(page, other.url('plain').slice(0, -1));
+                await page.evaluate(async () => {
+                    const core = await import('/script.js');
+                    (await import('/scripts/openai.js')).oai_settings.seed = 4321;
+                    await core.saveSettings();
+                });
+                expect(await savedOai(account)).toMatchObject({ seed: 4321, custom_url: saved });
+                await load(page, baseURL, true);
+                await expect(page.locator('#custom_api_url_text')).toHaveValue(saved);
+                await expect.poll(() => provider.requests.length).toBe(2);
+                expect(other.requests).toHaveLength(0);
+
+                // Entering a different address reads its list without the key or the extra headers, now and after a reload.
+                await openConnections(page);
+                await (await commitUrl(page, other.url('plain'))).press('Enter');
+                await expect(modelRow(page, 'plain-model')).toBeVisible();
+                await expect.poll(() => savedOai(account).then(oai => oai.custom_url), { timeout: 15000 }).toBe(other.url('plain'));
+                await load(page, baseURL, true);
+                await expect.poll(() => other.requests.filter(request => request.path === '/plain/v1/models').length, { timeout: 20000 }).toBe(2);
+                expect(credentials(other.requests)).toEqual([' ']);
+
+                // Connect is the person's choice to use them there, and it lasts.
+                other.reset();
+                await openConnections(page);
+                await page.locator('#api_button_openai').scrollIntoViewIfNeeded();
+                await page.locator('#api_button_openai').click();
+                await expect.poll(() => other.requests.length).toBeGreaterThan(0);
+                await expect.poll(() => savedOai(account).then(oai => oai.custom_credentials_origin), { timeout: 15000 }).toBe('');
+                await load(page, baseURL, true);
+                await expect.poll(() => other.requests.filter(request => request.path === '/plain/v1/models').length, { timeout: 20000 }).toBe(2);
+                expect(credentials(other.requests)).toEqual(['Bearer sk-saved blue']);
+
+                // Another path on the connected host keeps them; going to a new host does not.
+                other.reset();
+                await openConnections(page);
+                await (await commitUrl(page, other.url('kimi'))).press('Enter');
+                await expect(modelRow(page, 'kimi/kimi-k3')).toBeVisible();
+                expect(credentials(other.requests)).toEqual(['Bearer sk-saved blue']);
+                await page.close();
+            } finally {
+                await other.close();
+            }
+        });
+
+        test('prefixed models that share a name keep their own controls and are sent by their literal ID', async ({ makeAccount, baseURL }) => {
+            const account = await makeAccount({ custom_url: provider.url('kimi'), reasoning_effort: 'xhigh',
+                top_k_openai: 40, min_p_openai: 0.1, repetition_penalty_openai: 1.2, seed: 7 });
+            const { page } = await openApp(account, baseURL);
+            const rows = { top_k: '#top_k_openai', min_p: '#min_p_openai', repetition_penalty: '#repetition_penalty_openai', seed: '#seed_openai' };
+            const expected = {
+                'kimi/kimi-k3': { efforts: ['auto', 'none', 'low', 'high'], sent: 'high', samplers: { top_k: 40, seed: 7 } },
+                '[kimi]kimi-k3': { efforts: ['auto', 'none', 'medium', 'max'], sent: 'medium', samplers: { min_p: 0.1 } },
+                '[kimi] kimi-k3': { efforts: ['auto', 'min', 'low'], sent: 'low', samplers: { repetition_penalty: 1.2 } },
+            };
+            for (const [model, wanted] of Object.entries(expected)) {
+                await openConnections(page);
+                await pickModel(page, model, mobile);
+                await expect(page.locator('#custom_capability_source_hint')).toHaveText(BOTH);
+                for (const [key, selector] of Object.entries(rows)) expect(await samplerRowHidden(page, selector), `${model} ${key}`).toBe(!(key in wanted.samplers));
+                const select = await openEffortSelect(page);
+                expect(await enabledEfforts(select)).toEqual(wanted.efforts);
+
+                provider.reset();
+                await page.evaluate(async () => (await import('/script.js')).generateRaw({ prompt: [{ role: 'user', content: 'Say hi.' }] }));
+                const [{ body }] = chatRequests();
+                expect(body.model).toBe(model);
+                expect(body.reasoning_effort).toBe(wanted.sent);
+                expect(Object.fromEntries(Object.keys(rows).filter(key => key in body).map(key => [key, body[key]]))).toEqual(wanted.samplers);
+            }
+            await page.close();
+        });
+
+        for (const replyLocation of ['browser', 'server']) {
+            test(`a Roleplay reply written in the ${replyLocation} refuses an unreported level`, async ({ makeAccount, baseURL }, testInfo) => {
+                const account = await makeAccount({ custom_url: provider.url('openrouter'), custom_model: 'acme/reasoner-large', reasoning_effort: 'xhigh' }, { replyLocation });
+                const { page } = await openApp(account, baseURL);
+                await expect.poll(() => onlineStatus(page), { timeout: 20000 }).toBe('Valid');
+                await page.evaluate(async avatar => {
+                    const core = await import('/script.js');
+                    await core.getCharacters();
+                    await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+                }, account.avatar);
+                const submissions = [];
+                page.on('request', request => submissions.push(new URL(request.url()).pathname));
+                await page.locator('#send_textarea').fill('Hello there.');
+                await page.locator('#send_textarea').press('Enter');
+                await expect(page.locator('#toast-container .toast-error', { hasText: REFUSED })).toHaveCount(1, { timeout: 30000 });
+                expect(submissions.includes('/api/roleplay/workflow/submit')).toBe(replyLocation === 'server');
+                expect(chatRequests()).toHaveLength(0);
+                await shot(page, testInfo, size, `refused-${replyLocation}`, { keepToasts: true });
+                await page.close();
+            });
+        }
+
+        test('a Conversation reply refuses an unreported level and says why', async ({ makeAccount }, testInfo) => {
+            const account = await makeAccount({ custom_url: provider.url('openrouter'), custom_model: 'acme/reasoner-large', reasoning_effort: 'xhigh' },
+                { seedConversation: true, activeConnection: true });
+            const page = await account.open({ workspace: true, waitForFirstStart: false });
+            await page.locator('#sb_conversation_input').fill('Hello there.');
+            await page.locator('#sb_conversation_input').press('Enter');
+            await expect(page.locator('#toast-container .toast-error', { hasText: REFUSED })).toHaveCount(1, { timeout: 40000 });
+            expect(chatRequests()).toHaveLength(0);
+            await shot(page, testInfo, size, 'refused-conversation', { keepToasts: true });
             await page.close();
         });
     });

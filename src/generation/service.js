@@ -10,9 +10,10 @@ import {
     runBackendGeneration,
     runBackendRequest,
 } from '../endpoints/conversation-generation.js';
-import { handleChatCompletionsBias, handleChatCompletionsStatus, peekCustomRequestCapabilities } from '../endpoints/backends/chat-completions.js';
+import { handleChatCompletionsBias, handleChatCompletionsStatus, peekCustomRequestCapabilities, unsupportedReasoningMessage } from '../endpoints/backends/chat-completions.js';
 import { updateJob } from '../jobs/store.js';
 import { CAPABILITY_RECORD_KEY, resolveBackgroundReasoningEffort } from '../../public/scripts/model-capability-discovery.js';
+import { customCredentialsWithheld } from '../../public/scripts/custom-credential-pairing.js';
 import { fail, hash } from '../mewmory/core.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { isDefiniteProviderRefusal, providerRefused, providerStep, providerNotDispatched, readArtifact, writeArtifact } from '../jobs/artifacts.js';
@@ -158,6 +159,10 @@ function customStatusBody(material) {
     const body = { chat_completion_source: material.source, secret_id: material.profile?.['secret-id'] };
     if (material.source !== 'custom') return body;
     const { custom_url, custom_include_headers, reverse_proxy } = restoreTransport(body, material);
+    // The active connection may hold an address nobody has pressed Connect for; its saved key and headers stay home.
+    if (material.kind === 'active' && customCredentialsWithheld({ ...material.active, custom_url })) {
+        return { chat_completion_source: material.source, custom_url, custom_anonymous: true };
+    }
     return { ...body, custom_url, custom_include_headers, reverse_proxy };
 }
 
@@ -217,14 +222,18 @@ async function readCustomCapabilityRecord({ context, material, model, signal, fe
 /**
  * Background work keeps going on a Custom model that rejects the saved Reasoning
  * Effort by sending the nearest level it reports. Returns what changed, or null.
+ * A chat reply refuses instead, wherever it is generated.
  */
-function stepDownCustomReasoning(payload) {
+function stepDownCustomReasoning(payload, refuse = false) {
     if (payload.chat_completion_source !== 'custom' || !Object.hasOwn(payload, 'reasoning_effort')) return null;
     const model = payload.model;
     const requested = normalizeReasoningEffort(payload.reasoning_effort);
     if (!requested || requested === 'auto') return null;
     const decision = checkChatReasoningEffort({ source: 'custom', model, metadata: payload.model_sampler_metadata, route: getNativeReasoningRoute(payload), effort: requested });
     if (decision.supported || decision.reason !== 'endpoint-reported-efforts') return null;
+    if (refuse) {
+        throw Object.assign(new Error(unsupportedReasoningMessage(decision, requested)), { status: 400, code: 'UNSUPPORTED_REASONING_EFFORT' });
+    }
     const sent = resolveBackgroundReasoningEffort(requested, decision.supportedEfforts);
     if (!sent || sent === requested) return null;
     payload.reasoning_effort = sent;
@@ -251,6 +260,10 @@ function noteJobReasoningStepDown(directories, job, fact) {
     }
 }
 
+/** Tells the endpoint this Custom request is a chat reply, so it refuses a level rather than lowering it. */
+const withoutStepDown = payload => payload.chat_completion_source === 'custom'
+    ? { ...payload, reasoning_effort_step_down: false } : payload;
+
 const takeReasoningStepDown = (payload, directories, jobContext) => {
     const fact = payload[REASONING_STEP_DOWN_FIELD];
     delete payload[REASONING_STEP_DOWN_FIELD];
@@ -261,6 +274,7 @@ const takeReasoningStepDown = (payload, directories, jobContext) => {
 export async function runChatProfile({ context, binding, messages, maxTokens, macroEnvironment, samplerMetadata,
     ephemeralStops = [], userName = 'User', characterName = 'Character', groupNames = [], fetchReasoningModels,
     signal, fetch: fetchImpl, jobContext, modelOverride = '', overridePayload = {}, rawOptions = {}, beforeDispatch, validatePrompt, stream = false, preparedText, cfgValues, preparedMessages = false, onProviderStep, onStream, functionTools = [], generationType = 'quiet', lastAssistant = null, stepNamespace = '', captureMacroState = false, parseInlineReasoning = false, onPromptReady,
+    refuseUnsupportedReasoning = false,
 } = {}) {
     if (!context?.directories) fail('A generation context is required.', 400);
     if (typeof stepNamespace !== 'string' || stepNamespace.length > 512) fail('The saved generation step identity is invalid.', 400);
@@ -292,7 +306,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('Structured request controls require a Chat Completion connection.', 409);
     }
     if (binding?.backend === 'text' || raw) {
-        const options = { context, binding, samplerMetadata, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant };
+        const options = { context, binding, samplerMetadata, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning };
         const key = hash({ binding, messages, maxTokens, ephemeralStops, userName, characterName, groupNames, modelOverride, overridePayload, ...(generationType !== 'quiet' ? { generationType } : {}),
             ...(stream ? { stream: true } : {}), ...(raw || Object.keys(rawOptions).length ? { rawOptions } : {}), ...(preparedText !== undefined ? { preparedText } : {}), ...(cfgValues ? { cfgValues } : {}),
             ...(preparedMessages ? { preparedMessages: true } : {}), ...(functionTools.length ? { functionTools } : {}), ...(lastAssistant !== null ? { lastAssistant } : {}), ...(stepNamespace ? { stepNamespace } : {}) });
@@ -377,7 +391,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             }
             const requestPayload = payload;
             notifyPromptReady(onPromptReady, requestPayload, current, binding);
-            const result = separateConfiguredReasoning(await runTextGeneration({ context, backend: binding.backend, payload: requestPayload, signal, fetch: fetchImpl, validatePrompt,
+            const result = separateConfiguredReasoning(await runTextGeneration({ context, backend: binding.backend, payload: refuseUnsupportedReasoning ? withoutStepDown(requestPayload) : requestPayload, signal, fetch: fetchImpl, validatePrompt,
                 beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
                 onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, material.source), generation })),
                 anonymousCustom: binding.backend === 'text' ? !material.secretId : payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true }), reasoningSettings, material.source);
@@ -411,7 +425,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     if (prepared && captureMacroState && !macroState) fail('The saved request has lost its macro state. Recover this Roleplay job before retrying.', 409);
     if (!payload) {
         payload = await prepareChatRequest({ context, binding, messages, maxTokens, macroEnvironment, ephemeralStops,
-            userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, functionTools, generationType, lastAssistant }, material);
+            userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning }, material);
         if (captureMacroState) macroState = macroEnvironment.captureState();
         if (jobContext) writeArtifact(context.directories, jobContext.job.id, preparedName, captureMacroState
             ? { payload: withoutTransport(payload), macroState } : withoutTransport(payload));
@@ -430,7 +444,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             try { await beforeDispatch?.(); } catch (error) { throw providerNotDispatched(error); }
         }
         notifyPromptReady(onPromptReady, payload, material, binding);
-        return runTextGeneration({ context, backend: 'chat', payload, signal, fetch: fetchImpl, validatePrompt,
+        return runTextGeneration({ context, backend: 'chat', payload: refuseUnsupportedReasoning ? withoutStepDown(payload) : payload, signal, fetch: fetchImpl, validatePrompt,
             beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
             onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, material.source), generation })),
             anonymousCustom: payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true })
@@ -445,7 +459,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
 }
 
 async function prepareChatRequest({ context, binding, samplerMetadata, messages, maxTokens, macroEnvironment, ephemeralStops,
-    userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops }, material) {
+    userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops, refuseUnsupportedReasoning = false }, material) {
     const saved = readJsonShared(path.join(context.directories.root, 'settings.json'), {});
     const power = { ...saved.power_user, ...material?.power };
     const capturedStops = rawOptions.resolvedStoppingStrings;
@@ -611,7 +625,7 @@ async function prepareChatRequest({ context, binding, samplerMetadata, messages,
         if (effort !== 'auto' && constrained.reasoning_effort) payload.reasoning_effort = constrained.reasoning_effort;
         else delete payload.reasoning_effort;
     }
-    const stepDown = stepDownCustomReasoning(payload);
+    const stepDown = stepDownCustomReasoning(payload, refuseUnsupportedReasoning);
     if (stepDown) payload[REASONING_STEP_DOWN_FIELD] = stepDown;
     return payload;
 }
