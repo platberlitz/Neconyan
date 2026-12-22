@@ -758,3 +758,103 @@ test.describe('phone › drawing queue', () => {
         await expect(page.locator('#expression_people [aria-selected="true"] small')).toContainText('2 of 28');
     });
 });
+
+for (const [name, phone] of [['desktop', false], ['phone', true]]) {
+    test.describe(`${name} › Boxes & Kitties Library copy`, () => {
+        test.use({ serviceWorkers: 'block', viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, hasTouch: phone, isMobile: phone });
+        test.setTimeout(120000);
+
+        async function openCopy(page, button, { chat, faces, result }) {
+            const sent = [];
+            const picture = '/img/No-Image-Placeholder.png';
+            await page.route('**/api/sprites/library/preview', route => route.fulfill({ json: {
+                expressions: chat.map(item => ({ path: picture, copyable: true, reason: '', ...item })),
+                faces: faces.map(face => ({ face, url: picture, width: 512, height: 768 })),
+                allFaces: [], toLibrary: [], fromLibrary: [],
+            } }));
+            await page.route('**/api/sprites/library/copy', route => {
+                sent.push(requestJson(route.request()));
+                return route.fulfill({ json: result });
+            });
+            await page.locator('.expression_set_tools > summary').click();
+            await page.locator(button).click();
+            const dialog = page.locator('dialog.expression_copy_dialog[open]');
+            await expect(dialog.locator('.expression_copy_submit')).toBeVisible();
+            await settleCssTransitions(page);
+            for (const control of await dialog.locator('.expression_copy_picker, .expression_copy_check, .expression_copy_actions button').all()) {
+                expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
+            }
+            if (phone) {
+                const box = await dialog.boundingBox();
+                expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 393, 852]);
+            }
+            const submit = dialog.locator('.expression_copy_submit');
+            await submit.scrollIntoViewIfNeeded();
+            // A disabled button takes no pointer, so only an enabled one can be tested for something lying over it.
+            if (await submit.isEnabled()) {
+                expect(await submit.evaluate(element => {
+                    const { x, y, width, height } = element.getBoundingClientRect();
+                    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+                })).toBe(true);
+            }
+            return { sent, dialog, submit, row: face => dialog.locator('.expression_copy_row').filter({ has: page.locator('.expression_copy_name').getByText(face, { exact: true }) }) };
+        }
+
+        test('copies into the Library and asks before replacing', async ({ page }) => {
+            await fixture(page);
+            const { sent, dialog, submit, row } = await openCopy(page, '#expression_library_to', {
+                chat: [{ label: 'neutral' }, { label: 'surprise' }, { label: 'joy' }, { label: 'fear', copyable: false, reason: 'file is larger than 6 MiB' }],
+                faces: ['neutral'], result: { copied: 4, kept: 0, unchanged: 0, skipped: [{ face: 'worried', label: 'fear', reason: 'file is larger than 6 MiB' }] },
+            });
+            await expect(dialog.locator('.expression_copy_row')).toHaveCount(14);
+            await expect(dialog).toContainText('fear (file is larger than 6 MiB)');
+            await expect(row('neutral').locator('.expression_copy_badge')).toHaveText('Kept');
+            await expect(row('shocked').locator('.expression_copy_badge')).toHaveText('New');
+            await expect(row('smug').locator('.expression_copy_badge')).toHaveText('Not copied');
+            const count = async () => Number((await submit.textContent()).match(/\d+/)[0]);
+            const before = await count();
+            await row('smug').locator('select').selectOption('joy');
+            await expect(row('smug').locator('.expression_copy_badge')).toHaveText('New');
+            expect(await count()).toBe(before + 1);
+            await dialog.locator('.expression_copy_check input').first().check();
+            await expect(row('neutral').locator('.expression_copy_badge')).toHaveText('Replaces a picture');
+            expect(await count()).toBe(before + 2);
+            await expect(dialog.locator('.expression_copy_summary')).toContainText(`Copies ${before + 2} pictures.`);
+            await submit.click();
+            const question = page.locator('dialog.popup[open]').last();
+            await expect(question).toContainText('Replace 1 picture of');
+            await question.locator('.popup-button-cancel').click();
+            expect(sent).toEqual([]);
+            await submit.click();
+            await page.locator('dialog.popup[open]').last().locator('.popup-button-ok').click();
+            await expect(dialog).toHaveCount(0);
+            expect(sent).toHaveLength(1);
+            expect(sent[0]).toMatchObject({ direction: 'to-library', replace: true, fillSimilar: false });
+            expect(sent[0].map).toContainEqual({ face: 'smug', label: 'joy' });
+            expect(sent[0].map.every(item => item.label)).toBe(true);
+            await expect(page.locator('#expression_library_note')).toHaveText('Copied 4 pictures to your Boxes & Kitties Library. 1 could not be copied: fear (file is larger than 6 MiB).');
+        });
+
+        test('copies out of the Library, with a new custom expression', async ({ page }) => {
+            const state = await fixture(page);
+            const { sent, dialog, submit, row } = await openCopy(page, '#expression_library_from', {
+                chat: [{ label: 'neutral' }], faces: ['neutral', 'smug'], result: { copied: 1, kept: 1, unchanged: 0, skipped: [] },
+            });
+            await expect(dialog.locator('.expression_copy_row')).toHaveCount(2);
+            const smug = row('smug').locator('select');
+            await expect(smug).toHaveValue('');
+            await expect(submit).toBeDisabled();
+            await smug.selectOption('neutral');
+            await expect(row('neutral').locator('select')).toHaveValue('');
+            await smug.selectOption({ label: 'New custom expression \'smug\'' });
+            await row('neutral').locator('select').selectOption('neutral');
+            await expect(submit).toHaveText('Copy 1 picture');
+            await submit.click();
+            await expect(dialog).toHaveCount(0);
+            expect(sent[0]).toMatchObject({ direction: 'from-library', replace: false, map: [{ face: 'neutral', label: 'neutral' }, { face: 'smug', label: 'smug' }] });
+            await expect(page.locator('#expression_library_note')).toHaveText('Copied 1 picture to Character Expressions. 1 already there and left alone.');
+            await expect(page.locator('#image_list [data-expression="smug"]')).toHaveCount(1);
+            await expect.poll(() => state.savedSettings?.extension_settings.expressions.custom).toContain('smug');
+        });
+    });
+}

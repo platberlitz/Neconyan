@@ -146,8 +146,8 @@ export async function openLibraryCopy({ direction, kind, avatar, name, folder, p
     actions.append(cancel, submit);
 
     root.append(heading, intro, who);
-    if (toLibrary && settings.agentSpriteFraming !== 'full_body' && copyable.length) {
-        root.append(el('p', 'expression_copy_note', t`These are bust pictures. Boxes & Kitties tables are drawn for full figures, so they will show from the chest up.`));
+    if (toLibrary && copyable.length) {
+        root.append(el('p', 'expression_copy_note', t`Boxes & Kitties tables are drawn for full figures, so a bust picture will show from the chest up.`));
     }
     if (rows.length) root.append(list, replaceBox.label);
     if (!toLibrary && rows.length) root.append(similarBox.label);
