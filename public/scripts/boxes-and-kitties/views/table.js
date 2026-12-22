@@ -499,12 +499,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const changed = stanceChanges();
         if (changed) body.stances = changed;
         choosing = true;
-        // A note written behind the scenes can move the count on under a press: the very same choice is sent once more.
+        // A background note can move the count on mid-press: the same choice is sent again.
         const result = await intent(() => api.choose(view.id, body).catch(error => {
             const now = error?.code === 'stale_seq' && error.body?.state;
-            const { offered = [], leads = [], talks = [], encounter } = now?.choices || {};
-            const stands = [...offered, ...leads, ...talks, encounter].some(item => JSON.stringify(item) === JSON.stringify(choice));
-            if (now?.phase !== 'awaiting-choice' || !stands) throw error;
+            if (now?.phase !== 'awaiting-choice' || !JSON.stringify(now.choices).includes(JSON.stringify(choice))) throw error;
             return api.choose(view.id, { ...body, seq: now.seq });
         })).finally(() => { choosing = false; });
         if (!result) {
@@ -854,7 +852,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0 });
     }
 
-    // A late piece of the table draws the same choices again, once a press under way has landed.
+    // A late piece of the table redraws the same choices, once a press under way lands.
     let pressed = false;
     let owed = false;
     choicesBox.addEventListener('pointerdown', () => {
@@ -876,7 +874,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const dealt = offered.length > 0 && state.mode !== 'dialogue';
         const setKey = JSON.stringify([state.turn, state.choices?.set, offered]);
         const sameSet = dealt && setKey === lastSetKey;
-        // Choices that come back after a talk or a telling are dealt afresh.
+        // Choices back after a talk or a telling are dealt afresh.
         if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
@@ -1405,15 +1403,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         checkLevel();
     }
 
-    // A fast reply can arrive before the choice returns or while its dice still cover the table.
+    // A fast reply can land before the choice returns or while its dice still roll.
     function checkLevel() {
-        if (destroyed || choosing || rolling) return;
         const up = view.state.levels?.latest;
-        if (up && up.key !== seenLevel && !isStoryWaiting()) {
-            seenLevel = up.key;
-            cue('level-up');
-            if (!up.atActEnd) import('../components/level-up-card.js').then(m => destroyed || m.showLevelUp(element, up, say), () => {});
-        }
+        if (destroyed || choosing || rolling || !up || up.key === seenLevel || isStoryWaiting()) return;
+        seenLevel = up.key;
+        cue('level-up');
+        if (!up.atActEnd) import('../components/level-up-card.js').then(m => destroyed || m.showLevelUp(element, up, say), () => {});
     }
 
     function setLayout({ layout, device } = {}) {
