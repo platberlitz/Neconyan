@@ -2491,7 +2491,7 @@ function renderCustomExpressions() {
     }
 
     if (customExpressions.length === 0) {
-        $('#expression_custom').append('<option value="" disabled selected>[ No custom expressions ]</option>');
+        $('#expression_custom').append($('<option value="" disabled selected></option>').text(t`[ No custom expressions ]`));
     }
 }
 

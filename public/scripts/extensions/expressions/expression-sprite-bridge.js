@@ -6,6 +6,7 @@
  * This avoids loading a disabled or second URL identity of the QIG entrypoint.
  */
 
+import { t } from '../../i18n.js';
 import { getExtensionCapability } from '../../neconyan-conversation/extension-capabilities.js';
 import { buildExpressionSpriteSheetPrompt, getExpressionSpriteNegative, getExpressionSpriteSheetGrid } from './sprite-prompts.js';
 
@@ -83,7 +84,7 @@ function getSpinner() {
         spinner = document.createElement('div');
         spinner.id = SPINNER_ID;
         spinner.className = 'expression_agent_spinner';
-        spinner.title = 'Generating missing sprite…';
+        spinner.title = t`Generating missing sprite…`;
         holder.appendChild(spinner);
     }
     return spinner;

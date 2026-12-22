@@ -86,3 +86,16 @@ describe('Expressions says what went wrong', () => {
         expect(runtime.toastr.error).toHaveBeenLastCalledWith('Could not upload the image. Try again.');
     });
 });
+
+describe('Expressions captions go through the translator', () => {
+    const bridge = readFileSync(new URL('../public/scripts/extensions/expressions/expression-sprite-bridge.js', import.meta.url), 'utf8');
+    const catalogue = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
+
+    test.each([
+        ['[ No custom expressions ]', source],
+        ['Generating missing sprite…', bridge],
+    ])('%s', (caption, code) => {
+        expect(code).toContain(`t\`${caption}\``);
+        expect(catalogue[caption]).toBe(caption);
+    });
+});
