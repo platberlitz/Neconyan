@@ -2244,7 +2244,8 @@ html body.sbstory.sbstory-studio #sbstory-binder {
         gap: 4px;
     }
 
-    .sbstory-header .sbstory-chip {
+    .sbstory-header .sbstory-chip,
+    .sbstory-header #sbstory-more-button {
         min-height: 44px;
         min-width: 44px;
         justify-content: center;
