@@ -563,8 +563,7 @@ body.bk-open .bk-confirm h3 { margin: 0; padding: 0; border: 0; background: none
 :root[data-sb-theme='windows-98'] #bk-root { --bk-radius-page: 0; --bk-radius-plaque: 0; --bk-ink-quiet: color-mix(in oklch, var(--neco-ink) 94%, var(--bk-page)); --bk-accent-line: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); --bk-accent-ink: color-mix(in oklch, var(--neco-ginger) 20%, var(--neco-ink)); }
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-crest-disc, .bk-token, .bk-wax, .bk-hall-mark, .bk-badge, .bk-chip, .bk-menu, .bk-die, .bk-caption, .bk-bar, .bk-spine, .bk-option, .bk-menu-item, .bk-plaque, .bk-card, .bk-stamp, .bk-skeleton-bar, .bk-skeleton-card, .bk-gm-card, .bk-scn-card, .bk-hard-rules-badge) { border-radius: 0; }
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-plaque, .bk-card, .bk-option, .bk-spine, .bk-menu-item, .bk-tab) { --neconyan-control-radius: 0; }
-/* Win98 critical edge */
-:root[data-sb-theme='windows-98'] #bk-root .bk-stamp[data-bk-outcome='critical-success'] { border-color: var(--bk-accent-line); }
+:root[data-sb-theme='windows-98'] #bk-root .bk-stamp { --bk-accent-line: var(--bk-accent-ink); --bk-accent-ink: var(--bk-ink); }
 /* Table Studio options */
 #bk-root[data-bk-ornaments='off'] .bk-ornament, #bk-root[data-bk-ornaments='off'] .bk-stage::before { display: none; }
 #bk-root[data-bk-ornaments='off'] .bk-opening > p:first-child::first-letter { float: none; margin: 0; color: inherit; font-family: inherit; font-size: inherit; line-height: inherit; }

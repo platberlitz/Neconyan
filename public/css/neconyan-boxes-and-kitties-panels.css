@@ -308,19 +308,15 @@
 }
 
 #bk-root .bk-vt-track {
-    height: 8px;
-    border-radius: 999px;
     background: color-mix(in oklab, var(--neco-ink) 10%, var(--neco-raised));
-    overflow: hidden;
+}
+
+:root[data-sb-surface-tone='dark'] #bk-root:is([data-sb-theme='windows-98'] *, [data-sb-theme='windows-xp'] *) .bk-vt-track {
+    background: var(--bk-dark);
 }
 
 #bk-root .bk-vital.bk-vt-bar .bk-bar.bk-vt-track > span {
-    display: block;
-    height: 100%;
-    width: var(--bk-fill, 0%);
-    border-radius: inherit;
     background: var(--bk-vt-tone, var(--neco-ink));
-    transition: width 220ms ease;
 }
 
 #bk-root :is(.bk-vt-bar, .bk-vt-card, .bk-npc-card, .bk-jr-card, .bk-vm-sheet, .bk-vm-card) .bk-quiet {

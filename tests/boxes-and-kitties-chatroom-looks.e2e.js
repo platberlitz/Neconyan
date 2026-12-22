@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, layoutProblems, press, screenshot, settle, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, layoutProblems, press, screenshot, settle, useAccent, useStyle, useTheme } from './boxes-and-kitties-e2e-helpers.js';
 import { FEEDS, STORY, openRoom } from './boxes-and-kitties-chatroom-e2e-fixture.js';
 import { CHATROOM_BUILTIN_STYLES } from '../public/scripts/extensions/in-chat-agents/companion/chatroom-styles.js';
 import { emptyRoom, writeRoom } from '../src/boxes-and-kitties/store/chatroom.js';
@@ -75,6 +75,13 @@ for (const device of ['phone', 'desktop']) {
                     await screenshot(page, info, `after-${device}-chatroom-look-${name}-${accent}-${theme.endsWith('Dark') ? 'dark' : 'light'}`);
                 }
             }
+        }
+        await useStyle(page, 'windows-98');
+        for (const theme of ['Neconyan Calico', 'Neconyan Calico Dark']) {
+            await useTheme(page, theme);
+            await settle(page);
+            const text = names.flatMap(name => TEXT.map(part => `[data-bk-room-style='${name}'] ${part}`));
+            expect(await contrastProblems(page, { text }), `Windows 98, ${theme}`).toEqual([]);
         }
     });
 

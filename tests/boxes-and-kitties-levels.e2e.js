@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, chooseBest, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle, tableState, takeAdvance, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, chooseBest, contrastProblems, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle, tableState, takeAdvance, useAccent, useStyle, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, listLiveCampaignIds, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 
@@ -109,6 +109,20 @@ for (const device of ['phone', 'desktop']) {
         expect(box.overflow).toBe(false);
         await settle(page);
         await screenshot(page, info, `after-${device}-level-up-card`);
+        if (!phone) {
+            // The desktop sheet and the last roll are visible behind the level card.
+            for (const [style, theme] of [['windows-98', 'Neconyan Calico'], ['windows-98', 'Neconyan Calico Dark'], ['windows-xp', 'Neconyan Calico Dark']]) {
+                await useStyle(page, style);
+                await useTheme(page, theme);
+                await useAccent(page, 'rgba(110,231,183,1)');
+                await settle(page);
+                await expect(page.locator(`${ROOT} .bk-vt-track`).first()).toBeVisible();
+                expect(await contrastProblems(page), `${style}, ${theme}`).toEqual([]);
+            }
+            await useStyle(page, 'calico');
+            await useTheme(page, 'Neconyan Calico');
+            await settle(page);
+        }
         await page.keyboard.press('Escape');
         await expect(card).toHaveCount(0);
 
