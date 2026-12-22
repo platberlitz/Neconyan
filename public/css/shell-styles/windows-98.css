@@ -78,8 +78,8 @@
     --neco-muted: color-mix(in srgb, var(--neco-ink) 78%, var(--w98-face));
 }
 
-/* Muted ink on silver is too faint for the small prompt option labels. */
-:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.prompt-manager-options, .prompt-options-pick) {
+/* Muted ink on silver is too faint for the small prompt option labels and hints. */
+:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.prompt-manager-options, .prompt-options-pick, .prompt-options-editor .text_muted) {
     --neco-muted: color-mix(in srgb, var(--neco-ink) 100%, var(--w98-face));
 }
 

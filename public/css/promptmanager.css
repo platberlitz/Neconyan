@@ -865,6 +865,7 @@
 
 #completion_prompt_manager_popup .prompt-options-editor .text_muted {
     color: var(--neco-muted);
+    opacity: 1;
     font-size: 12px;
     line-height: 1.4;
 }
