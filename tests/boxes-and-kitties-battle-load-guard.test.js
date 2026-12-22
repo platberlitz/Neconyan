@@ -55,12 +55,12 @@ const battleView = () => ({
     },
 });
 
-function mountTable(ensureBattleStyles) {
+function mountTable(ensureBattleStyles, { view = battleView(), actions = {}, api: more = {} } = {}) {
     const root = document.getElementById('bk-root') || page.mount(Object.assign(document.createElement('div'), { id: 'bk-root' }));
     root.dataset.bkDevice = 'desktop';
     const sent = [];
-    const api = { choose: async (id, body) => { sent.push(body.choiceId); return { battle: {} }; } };
-    const table = createTable({ api, view: battleView(), setBusy() {}, actions: { ensureBattleStyles, back() {}, sealed() {} } });
+    const api = { choose: async (id, body) => { sent.push(body.choiceId); return { battle: {} }; }, ...more };
+    const table = createTable({ api, view, setBusy() {}, actions: { ensureBattleStyles, back() {}, sealed() {}, ...actions } });
     root.replaceChildren(table.element);
     const plaques = () => table.element.querySelectorAll('.bk-choices .bk-plaque');
     const press = key => table.element.querySelector('.bk-choices').dispatchEvent(new MiniEvent('keydown', { key }));
@@ -129,12 +129,15 @@ describe('Boxes & Kitties table menu', () => {
         expect(menuButton.getAttribute('aria-expanded')).toBe('true');
         const items = () => menu.querySelectorAll('.bk-menu-item');
         const labels = items().map(node => node.textContent);
-        expect(labels).toEqual(['Models & profiles', 'Create scene art', 'Story log', 'Save once', 'Load save', 'Turn on adventure rules', 'Turn on shops and trading', 'Forfeit this campaign']);
+        expect(labels).toEqual(['Models & profiles', 'Create scene art', 'Story log', 'Save once', 'Load save', 'Turn on adventure rules', 'Turn on shops and trading', 'Add traits, perks and weaknesses', 'Turn on levelling', 'Turn on the Chatroom', 'Turn off the Chatroom', 'Forfeit this campaign']);
         expect(items().every(node => node.getAttribute('role') === 'menuitem')).toBe(true);
         expect(menu.querySelector('.bk-menu-save-once').hidden).toBe(true);
         expect(menu.querySelector('.bk-menu-load-save').hidden).toBe(true);
         expect(menu.querySelector('.bk-menu-adventure').hidden).toBe(true);
         expect(menu.querySelector('.bk-menu-trade').hidden).toBe(true);
+        // This view names no open upgrade, and this table cannot ask or call, so none of the later rows shows either.
+        for (const row of ['opt-in-sheet', 'opt-in-levels', 'chatroom-on', 'chatroom-off']) expect(menu.querySelector(`.bk-menu-${row}`).hidden).toBe(true);
+        expect(items().filter(node => !node.hidden).map(node => node.textContent)).toEqual(['Models & profiles', 'Create scene art', 'Story log', 'Forfeit this campaign']);
         menuButton.click();
         expect(menu.hidden).toBe(true);
         expect(menuButton.getAttribute('aria-expanded')).toBe('false');
@@ -142,6 +145,23 @@ describe('Boxes & Kitties table menu', () => {
         menuButton.click();
         expect(menu.hidden).toBe(false);
         expect(items()[0]).toBe(first);
+        table.destroy();
+    });
+
+    test.each([
+        ['an older campaign that never had a room', undefined, { sheet: null, levels: null }, ['opt-in-sheet', 'opt-in-levels', 'chatroom-on']],
+        ['a campaign with the Chatroom on', { enabled: true, revision: 2 }, {}, ['chatroom-off']],
+        ['a campaign with the Chatroom turned off again', { enabled: false, revision: 3 }, { levels: 'Ironcat campaigns keep the rules they began with.' }, ['opt-in-levels', 'chatroom-on']],
+    ])('shows only the upgrades and the Chatroom switch that fit %s', async (_name, chatroom, optIns, shown) => {
+        const view = battleView();
+        view.state.optIns = optIns;
+        if (chatroom) view.chatroom = chatroom;
+        const { table } = mountTable(() => Promise.resolve(), { view, actions: { confirm: async () => false }, api: { call: async () => ({}) } });
+        const menu = table.element.querySelector('.bk-menu');
+        table.element.querySelector('.bk-menu-button').click();
+        await waitFor(() => !menu.hidden);
+        const visible = ['opt-in-sheet', 'opt-in-levels', 'chatroom-on', 'chatroom-off'].filter(row => !menu.querySelector(`.bk-menu-${row}`).hidden);
+        expect(visible).toEqual(shown);
         table.destroy();
     });
 });
