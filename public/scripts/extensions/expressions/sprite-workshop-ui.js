@@ -187,7 +187,7 @@ export function createSpriteWorkshop(host) {
             if (revision !== peopleRevision) return;
             const ready = (sprites ?? []).filter(sprite => sprite.files?.length);
             const total = new Set([...view.labels, ...ready.map(sprite => sprite.label)]).size;
-            setText(chips[index].querySelector('small'), total ? t`${person.kind} · ${ready.length} of ${total}` : person.kind);
+            setText(chips[index].querySelector('small'), sprites && total ? t`${person.kind} · ${ready.length} of ${total}` : person.kind);
             const files = ready.find(sprite => sprite.label === BASE_LABEL)?.files ?? ready[0]?.files;
             renderFace(chips[index].querySelector('.expression_person_picture'), files?.[0]?.imageSrc || person.picture, person.name);
         }));

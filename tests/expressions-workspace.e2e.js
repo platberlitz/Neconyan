@@ -23,7 +23,7 @@ async function fixture(page, palette = theme, preferences = {}) {
     const character = { name: 'Mira and Sol', avatar: 'mira-and-sol.png', chat: 'expressions-workspace', first_mes: 'Mira: Hello!',
         mes_example: '', shallow: false, tags: [], data: { name: 'Mira and Sol', first_mes: 'Mira: Hello!',
             description: 'Mira has silver hair. Sol has red hair.', extensions: {} } };
-    const state = { character, errors: [], folders: [], failSave: false, spriteNames: ['joy.png', 'neutral.png'], uploads: [], uploadFolders: [], uploadSizes: [], exports: [], draws: [], savedSettings: null };
+    const state = { character, errors: [], folders: [], failSave: false, spriteNames: ['joy.png', 'neutral.png'], uploads: [], uploadFolders: [], uploadSizes: [], exports: [], draws: [], hold: false, jobs: [], controls: [], savedSettings: null };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/api/settings/get', async route => {
         if (isScopedSettingsRead(route.request())) return route.continue();
@@ -79,13 +79,22 @@ async function fixture(page, palette = theme, preferences = {}) {
         return route.fulfill({ json: {} });
     });
     const qig = { available: true, reason: '', provider: 'proxy', edit: true, pixai: false };
-    await page.route('**/api/sprites/draw/jobs?**', route => route.fulfill({ json: { jobs: [], pending: 0, qig } }));
+    await page.route('**/api/sprites/draw/jobs?**', route => route.fulfill({ json: { jobs: state.jobs, pending: 0, qig } }));
+    await page.route('**/api/sprites/draw/control', route => {
+        const { action } = requestJson(route.request());
+        state.controls.push(action);
+        if (action === 'cancel') state.jobs = [];
+        else if (action === 'retry') state.jobs = state.jobs.map(job => job.status === 'failed' ? { ...job, status: 'queued', error: '' } : job);
+        else state.jobs = state.jobs.map(job => ({ ...job, paused: action === 'pause' }));
+        return route.fulfill({ json: { jobs: state.jobs, pending: 0, qig } });
+    });
     await page.route('**/api/sprites/draw', route => {
         const body = requestJson(route.request());
         state.draws.push(body);
         const names = body.targets?.map(target => target.spriteName) ?? body.labels;
-        for (const name of names) if (!state.spriteNames.includes(`${name}.png`)) state.spriteNames.push(`${name}.png`);
+        if (!state.hold) for (const name of names) if (!state.spriteNames.includes(`${name}.png`)) state.spriteNames.push(`${name}.png`);
         const jobs = body.labels.map((label, index) => ({ jobId: `job-${state.draws.length}-${index}`, groupId: 'group', label, spriteName: names[index], status: 'queued', paused: false, error: '', isBase: false, baseJobId: null, replace: Boolean(body.replace), createdAt: Date.now() }));
+        if (state.hold) state.jobs = [...state.jobs, ...jobs];
         return route.fulfill({ status: 202, json: { groupId: 'group', jobs, requests: jobs.length, reference: 'base' } });
     });
     await page.route('**/api/sprites/export', route => {
@@ -643,3 +652,109 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
         }
     });
 }
+
+test.describe('phone › drawing queue', () => {
+    test.use({ serviceWorkers: 'block', viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+    test.setTimeout(120000);
+    const confirm = page => page.locator('dialog.popup[open] .popup-button-ok').click();
+
+    test('the queue card, busy faces and failures follow the drawing queue', async ({ page }) => {
+        const state = await fixture(page);
+        state.hold = true;
+        const queue = page.locator('#expression_queue');
+        const cancel = page.locator('#expressions_stop_sprite_generation');
+        const batch = page.locator('#expressions_generate_missing_sprites');
+        await page.locator('#expression_batch_scope [data-value="all"]').click();
+        await expect(batch).toContainText('(26)');
+        await page.locator('#expression_batch_scope [data-value="core"]').click();
+        await expect(batch).toContainText('(4)');
+        await expect(cancel).toBeHidden();
+        await selectFace(page, '[data-filename="joy.png"]');
+        const face = name => page.locator(`#expression_face_${name}`);
+        for (const control of [batch, ...await page.locator('#expression_face_actions button:visible').all(), page.locator('#image_list [data-filename="joy.png"]')]) {
+            const box = await control.boundingBox();
+            expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        }
+
+        await batch.click();
+        await expect(page.locator('#expression_queue_status')).toHaveText('Drawing: 0 of 4 ready.');
+        expect([...state.draws[0].labels].sort()).toEqual(['anger', 'embarrassment', 'sadness', 'surprise']);
+        expect(state.draws[0].replace).toBe(false);
+        await expect(cancel).toBeVisible();
+        await expect(batch).toBeDisabled();
+
+        await face('generate').click();
+        await confirm(page);
+        await expect.poll(() => state.draws.length).toBe(2);
+        expect(state.draws[1]).toMatchObject({ labels: ['joy'], replace: true });
+        for (const name of ['generate', 'upload', 'delete']) await expect(face(name)).toBeDisabled();
+        await expect(face('show')).toBeEnabled();
+        await selectFace(page, '[data-filename="neutral.png"]');
+        for (const name of ['generate', 'upload', 'delete']) await expect(face(name)).toBeEnabled();
+
+        const pause = page.locator('#expression_queue_pause');
+        await pause.click();
+        await expect(page.locator('#expression_queue_status')).toContainText('Paused:');
+        await expect(pause).toContainText('Resume');
+        await pause.click();
+        await expect(pause).toContainText('Pause');
+
+        state.spriteNames.push('sadness.png', 'surprise.png', 'embarrassment.png');
+        state.jobs = state.jobs.map(job => job.label === 'anger' ? { ...job, status: 'failed', error: 'No credit left.' } : { ...job, status: 'done' });
+        await expect(page.locator('#image_list [data-filename="sadness.png"]')).toBeVisible({ timeout: 20000 });
+        const anger = page.locator('#image_list [data-expression="anger"]');
+        await expect(anger).toHaveAttribute('data-state', 'failed');
+        await expect(page.locator('#expression_queue_error')).toHaveText('No credit left.');
+        await selectFace(page, '[data-expression="anger"]');
+        await expect(face('note')).toHaveText('No credit left.');
+        await page.locator('#expression_queue_retry').click();
+        await expect(anger).toHaveAttribute('data-state', 'queued');
+        await cancel.click();
+        await expect(queue).toBeHidden();
+        expect(state.controls).toEqual(['pause', 'resume', 'retry', 'cancel']);
+        expect(state.errors).toEqual([]);
+    });
+
+    test('tabs, cues, pose and several faces at once', async ({ page }) => {
+        const state = await fixture(page);
+        await page.locator('#expression_tab_sprites').press('ArrowRight');
+        await expect(page.locator('#expression_tab_picking')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#expression_api')).toBeVisible();
+        await expect(page.locator('#expression_panel_sprites')).toBeHidden();
+        await page.locator('#expression_tab_sprites').click();
+
+        await page.locator('#expression_cues').fill('red scarf');
+        await page.locator('#expression_pose [data-value="steady"]').click();
+        await selectFace(page, '[data-expression="anger"]');
+        await page.locator('#expression_face_generate').click();
+        await expect.poll(() => state.draws.length).toBe(1);
+        expect(state.draws[0]).toMatchObject({ labels: ['anger'], cues: 'red scarf', options: { pose: 'steady' } });
+        await page.locator('#expression_pose [data-value="lively"]').click();
+
+        await page.locator('#expression_select').click();
+        await page.locator('#image_list [data-filename="joy.png"]').click();
+        await page.locator('#image_list [data-filename="neutral.png"]').click();
+        await expect(page.locator('#expression_selection_count')).toHaveText('2 selected');
+        await page.locator('#expression_selection_redo').click();
+        await confirm(page);
+        await expect.poll(() => state.draws.length).toBe(2);
+        expect([...state.draws[1].labels].sort()).toEqual(['joy', 'neutral']);
+        expect(state.draws[1]).toMatchObject({ replace: true, options: { pose: 'lively' } });
+        expect(state.errors).toEqual([]);
+    });
+
+    test('a set that cannot be read is not shown as empty', async ({ page }) => {
+        await fixture(page);
+        const refuse = route => route.fulfill({ status: 500, json: { error: 'No.' } });
+        await page.route('**/api/sprites/get?**', refuse);
+        await chooseOwner(page, 'robin.png');
+        const retry = page.locator('#expression_load_retry');
+        await expect(retry).toBeVisible();
+        await expect(page.locator('#expressions_generate_missing_sprites')).toBeHidden();
+        await expect(page.locator('#expression_people [aria-selected="true"] small')).toHaveText('Persona');
+        await page.unroute('**/api/sprites/get?**', refuse);
+        await retry.click();
+        await expect(retry).toBeHidden();
+        await expect(page.locator('#expression_people [aria-selected="true"] small')).toContainText('2 of 28');
+    });
+});
