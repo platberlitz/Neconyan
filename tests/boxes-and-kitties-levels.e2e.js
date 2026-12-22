@@ -60,10 +60,26 @@ for (const device of ['phone', 'desktop']) {
         await waitForChoices(page);
         await expect(page.locator(`${ROOT} .bk-levelup`)).toHaveCount(0);
 
-        // The next choice completes the level; the card waits for the told turn.
+        // A fast reply can finish while the dice still cover the table.
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await page.evaluate(() => {
+            document.body.classList.remove('reduced-motion');
+            const root = document.getElementById('bk-root');
+            root.dataset.bkPerf = 'balanced';
+            const observer = new window.MutationObserver(() => {
+                if (root.querySelector('.bk-theatre')) root.dataset.sawDice = 'true';
+                if (root.querySelector('.bk-levelup')) {
+                    root.dataset.cardBehindDice = String(Boolean(root.querySelector('.bk-theatre')));
+                    observer.disconnect();
+                }
+            });
+            observer.observe(root, { childList: true, subtree: true });
+        });
         await chooseBest(page, phone);
         const card = page.locator(`${ROOT} .bk-levelup`);
         await expect(card).toBeVisible({ timeout: 30000 });
+        await expect(page.locator(ROOT)).toHaveAttribute('data-saw-dice', 'true');
+        await expect(page.locator(ROOT)).toHaveAttribute('data-card-behind-dice', 'false');
         expect((await tableState(page)).phase).not.toBe('narrating');
         await expect(card.locator('#bk-levelup-title')).toHaveText('Level 2');
         await expect(card).toContainText('You solved a mystery');

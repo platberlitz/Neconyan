@@ -68,10 +68,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     const bkRoot = document.getElementById('bk-root');
     let rollHeld = 0;
+    let rolling = 0;
     let rolls = null;
     const grand = () => bkRoot?.dataset.bkDice === 'grand-roll';
     const loadRolls = () => import('./roll-gate.js').then(m => (rolls = m));
-    const roll = (ruling, extra) => loadRolls().then(m => m.playRoll(bkRoot, ruling, { ensureStyles: actions?.ensurePlayStyles, names: namesFor(view), kittyless, cue, ...extra })).catch(() => false);
+    const roll = (ruling, extra) => {
+        rolling++;
+        return loadRolls().then(m => m.playRoll(bkRoot, ruling, { ensureStyles: actions?.ensurePlayStyles, names: namesFor(view), kittyless, cue, ...extra }))
+            .catch(() => false).finally(() => { rolling--; checkLevel(); });
+    };
     let composer = null;
     let composerLoading = null;
     let talk = null;
@@ -465,7 +470,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
     }
 
-    async function choose(choice, { confirmed = false } = {}) {
+    const choose = (...args) => sendChoice(...args).finally(checkLevel);
+
+    async function sendChoice(choice, { confirmed = false } = {}) {
         if (view.state.phase !== 'awaiting-choice' || (inBattle(view.state) && !confirmed)) return;
         if (choice.risk === 'deadly' && !confirmed && confirmId !== choice.id) {
             confirmId = choice.id;
@@ -1395,7 +1402,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStory();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
-        // A level gained mid-act shows its card once the reply is told (plan 9.6); an act end shows it on the act break.
+        checkLevel();
+    }
+
+    // A fast reply can arrive before the choice returns or while its dice still cover the table.
+    function checkLevel() {
+        if (destroyed || choosing || rolling) return;
         const up = view.state.levels?.latest;
         if (up && up.key !== seenLevel && !isStoryWaiting()) {
             seenLevel = up.key;
