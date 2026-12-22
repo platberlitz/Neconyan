@@ -225,6 +225,20 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         story.destroy();
     });
 
+    test('drawing the same page again keeps the reader\'s place on it', () => {
+        const { ctrl, story, render } = setup();
+        ctrl.apply({ type: 'story-start' });
+        streamLine(ctrl, 0, { tag: 'narrate' }, 'The bell tolls.');
+        render();
+        const page = () => story.element.querySelector('.bk-page');
+        const before = page();
+        before.scrollTop = 60;
+        render();
+        expect(page()).not.toBe(before);
+        expect(page().scrollTop).toBe(60);
+        story.destroy();
+    });
+
     test('Scroll publishes the newest live line, the last settled line, or nothing', () => {
         const args = { scroller: ui.h('div'), names: {}, speaker: null, battleView: null, pendingRuling: null, rolledShown: 0, setRolledShown() {}, clearPending() {}, isOpeningWaiting: false };
         const settled = makeView({ phase: 'awaiting-choice', opening: null, turns: [turnOf(1, [{ tag: 'narrate', text: 'Dusk.' }, { tag: 'say', speaker: 'npc-mira', text: '"Late."' }])] });

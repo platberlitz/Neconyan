@@ -21,7 +21,8 @@ function storyReply(seen) {
         let content = '{}';
         if (/Open the story\./.test(prompt)) {
             seen.opening += 1;
-            content = `${OPENING_LINE} Pippa Briar hears the gate click shut behind her.`;
+            // The opening brings in the scenario's main character, or it earns a rewrite request.
+            content = `${OPENING_LINE} Sir Hesketh Marr lowers his lantern as Pippa Briar hears the gate click shut behind her.`;
         } else if (/Narrate this turn:/.test(prompt)) {
             seen.turn += 1;
             content = `${TURN_LINE} A whisper passes down the stone gallery.`;

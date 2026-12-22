@@ -5,7 +5,7 @@ import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 
 // Scratchpad's hidden status line (role="status") announces "<name> replied." and "<name> could not finish the reply." already translated, with
 // the name put in unchanged by t. The page localiser can still rewrite such a line when the name is a dictionary word (User becomes Пользователь in
-// Russian, Persona 5 becomes 人设5 in Chinese), so announceReplyChange marks the line as written. The real announceReply, announceReplyChange and
+// Russian, Custom agent 1 becomes 自定义智能体 1 in Chinese), so announceReplyChange marks the line as written. The real announceReply, announceReplyChange and
 // ui-localization.js run here; no server is needed (the same technique as label-name-captions.e2e.js).
 
 const root = new URL('../', import.meta.url);
@@ -23,7 +23,7 @@ function cut(text, name) {
 // Each pair is a name the localiser changes in the unprotected caption of that language (measured on the shipped dictionaries).
 const cases = [
     { language: 'ru-ru', name: 'User', changed: [FAILED] },
-    { language: 'zh-cn', name: 'Persona 5', changed: [FAILED, REPLIED] },
+    { language: 'zh-cn', name: 'Custom agent 1', changed: [FAILED, REPLIED] },
 ];
 
 for (const { language, name, changed } of cases) {

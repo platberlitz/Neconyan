@@ -1,19 +1,20 @@
 /* global window, document, globalThis */
 import { jest } from '@jest/globals';
-import { installMiniDom, MiniEvent } from './boxes-and-kitties-mini-dom.js';
+import { installMiniDom, MiniEvent, settle } from './boxes-and-kitties-mini-dom.js';
 
 const storageMap = new Map();
 const loadedStyles = [];
 
 jest.unstable_mockModule('../public/scripts/dynamic-styles.js', () => ({
-    loadStylesheetAsync: jest.fn(async href => {
+    loadStylesheetAsync: jest.fn(async (href, { id } = {}) => {
         loadedStyles.push(href);
-        return {
-            tagName: 'LINK',
-            dataset: { loaded: 'true' },
-            sheet: { cssRules: [{ cssText: '#bk-tour { display: block; }' }] },
-            remove() {},
-        };
+        // Like the real loader, the ready sheet sits in <head> under its id.
+        const link = document.createElement('link');
+        link.id = id;
+        link.dataset.loaded = 'true';
+        link.sheet = { cssRules: [{ cssText: '#bk-tour { display: block; }' }] };
+        document.head.append(link);
+        return link;
     }),
 }));
 
@@ -163,6 +164,12 @@ describe('Beau\'s Boxes & Kitties guided tour', () => {
     let dom;
     let windowListeners;
 
+    /** Lets the tour stylesheet load, then runs the queued Hall sync. */
+    async function settleTourStyles() {
+        await settle();
+        dom.runFrames();
+    }
+
     beforeEach(() => {
         dom = installMiniDom();
         windowListeners = new Map();
@@ -218,9 +225,10 @@ describe('Beau\'s Boxes & Kitties guided tour', () => {
         ]]);
     });
 
-    test('mounts Hall replay chip and gentle invitation without moving .bk-optional-prompt', () => {
+    test('mounts Hall replay chip and gentle invitation without moving .bk-optional-prompt', async () => {
         const { root, hallHead } = buildHallRoot({ withOptionalPrompt: true });
         expect(mountBkTour(root)).toBe(true);
+        await settleTourStyles();
 
         const replayBtn = hallHead.querySelector('.bk-hall-titles > .neconyan-bk-tour-button');
         expect(replayBtn).not.toBeNull();
@@ -231,6 +239,29 @@ describe('Beau\'s Boxes & Kitties guided tour', () => {
         expect(optionalPrompt.previousSibling).toBe(hallHead);
         expect(invite.previousSibling).toBe(optionalPrompt);
         expect(loadedStyles.some(href => href.includes('neconyan-bk-tour.css'))).toBe(true);
+    });
+
+    test('keeps the Hall tour controls out until their styles load', async () => {
+        const { root, hallHead } = buildHallRoot();
+        expect(mountBkTour(root)).toBe(true);
+        expect(hallHead.querySelector('.neconyan-bk-tour-button')).toBeNull();
+        expect(root.querySelector('.neconyan-bk-tour-invite')).toBeNull();
+
+        await settleTourStyles();
+        expect(hallHead.querySelector('.neconyan-bk-tour-button')).not.toBeNull();
+        expect(root.querySelector('.neconyan-bk-tour-invite')).not.toBeNull();
+    });
+
+    test('still shows the Hall invitation when the tour styles fail, so it can retry', async () => {
+        const { loadStylesheetAsync } = await import('../public/scripts/dynamic-styles.js');
+        loadStylesheetAsync.mockImplementationOnce(async () => { throw new Error('blocked'); });
+        const { root, hallHead } = buildHallRoot();
+        expect(mountBkTour(root)).toBe(true);
+        expect(root.querySelector('.neconyan-bk-tour-invite')).toBeNull();
+
+        await settleTourStyles();
+        expect(hallHead.querySelector('.neconyan-bk-tour-button')).not.toBeNull();
+        expect(root.querySelector('.neconyan-bk-tour-invite')).not.toBeNull();
     });
 
     test('does not load tour CSS when tour buttons are hidden in Settings', () => {
@@ -313,6 +344,7 @@ describe('Beau\'s Boxes & Kitties guided tour', () => {
     test('closes cleanly on Escape and tears down on B&K exit', async () => {
         const { root } = buildHallRoot();
         mountBkTour(root);
+        await settleTourStyles();
         const trigger = root.querySelector('.neconyan-bk-tour-button');
         trigger.rect = { width: 120, height: 44 };
         const card = await startBkTour({ trigger });

@@ -113,8 +113,9 @@ for (const phone of [true, false]) {
         // Empty state: the name suggests a cast, and both buttons keep a full tap target.
         await expect(cast.locator('.nn-cast-suggest')).toContainText('Kaveh, Alhaitham');
         await expect(cast.locator('.nn-cast-member')).toHaveCount(0);
+        // Opening a card can draw the section twice, so measure the buttons on screen now.
         for (const selector of ['.nn-cast-setup', '.nn-cast-add']) {
-            expect((await cast.locator(selector).boundingBox()).height).toBeGreaterThanOrEqual(44);
+            await expect.poll(async () => (await cast.locator(selector).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
         }
         await cast.locator('.nn-cast-foot').evaluate(node => node.scrollIntoView({ block: 'center' }));
         await page.screenshot({ path: shot('empty') });

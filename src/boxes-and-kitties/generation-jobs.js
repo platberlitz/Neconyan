@@ -19,6 +19,7 @@ import {
     terminalPatch,
     writeGenerationRecord,
 } from './generation-records.js';
+import { failureDetail } from './llm-dispatch.js';
 
 // Durable generation tickets for Boxes & Kitties. A long command is accepted
 // once into the host job store, then the in-process story runner does the
@@ -152,9 +153,17 @@ function outcomeOf(job, kind) {
         state: 'failed',
         reason: job.timedOut ? 'provider_timeout' : (typeof job.error?.code === 'string' ? job.error.code.slice(0, 64) : 'model_error'),
         retryable: retryableKind(kind),
-        // Only the feature's own refusals carry copy meant for people.
-        message: job.error?.status >= 400 && job.error?.status < 500 ? job.error.message : null,
+        message: peopleMessage(job.error),
     };
+}
+
+// Only the feature's own refusals carry copy meant for people. A provider that failed
+// upstream keeps its own words, sanitised, as the waiting route says them.
+function peopleMessage(error) {
+    const status = error?.status;
+    if (status >= 400 && status < 500) return error.message;
+    const upstream = status >= 502 && status <= 504 && error?.name === 'StoreError' ? failureDetail(error.message) : '';
+    return upstream ? `The provider returned an error: ${upstream}` : null;
 }
 
 function mirror(link, job) {

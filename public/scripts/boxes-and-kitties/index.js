@@ -41,13 +41,11 @@ function isKittyless() {
     return document.documentElement.dataset.sbKittyless === 'true';
 }
 
-function placeBeforeCustomStyle(node) {
-    const custom = document.getElementById('custom-style');
-    if (custom?.parentNode) {
-        if (node.nextSibling !== custom) custom.before(node);
-    } else if (!node.isConnected) {
-        document.head.append(node);
-    }
+// Moving a loaded sheet makes the browser fetch it again, so one already in order stays put.
+function placeBefore(node, mark) {
+    if (!mark) {
+        if (!node.isConnected) document.head.append(node);
+    } else if (!node.isConnected || mark.compareDocumentPosition(node) & 4) mark.before(node);
 }
 
 const loadSheet = (href, id) => loadStylesheetAsync(href, { id, priority: 'high' }).catch((error) => {
@@ -57,11 +55,13 @@ const loadSheet = (href, id) => loadStylesheetAsync(href, { id, priority: 'high'
 
 function ensureStyles() {
     const loads = BASE_STYLESHEETS.map(([id, href]) => loadSheet(href, id));
-    for (const [id] of [...BASE_STYLESHEETS, ['bk-studio-stylesheet']]) {
-        const link = document.getElementById(id);
-        if (link) placeBeforeCustomStyle(link);
+    let mark = document.getElementById('custom-style');
+    for (const id of [...BASE_STYLESHEETS.map(([id]) => id), 'bk-studio-stylesheet', 'bk-ui-vars', 'bk-look-custom', 'bk-dialogue-colours'].reverse()) {
+        const node = document.getElementById(id) || (/sheet/.test(id) ? null : h('style', { id }));
+        if (!node) continue;
+        placeBefore(node, mark);
+        mark = node;
     }
-    for (const id of ['bk-ui-vars', 'bk-look-custom', 'bk-dialogue-colours']) placeBeforeCustomStyle(document.getElementById(id) || h('style', { id }));
     return Promise.all(loads);
 }
 
@@ -69,14 +69,7 @@ function ensureLazyStyles(key) {
     const id = `bk-${key}-stylesheet`;
     const loading = loadSheet(`css/neconyan-boxes-and-kitties-${key}.css?v=${STYLESHEET_VERSION}`, id);
     const link = document.getElementById(id);
-    const vars = document.getElementById('bk-ui-vars');
-    if (link) {
-        if (vars?.parentNode) {
-            if (link.nextSibling !== vars) vars.before(link);
-        } else {
-            placeBeforeCustomStyle(link);
-        }
-    }
+    if (link) placeBefore(link, document.getElementById('bk-ui-vars'));
     return loading;
 }
 

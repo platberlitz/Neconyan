@@ -1,13 +1,9 @@
 /* global document, getComputedStyle, MutationObserver */
 import { expect } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToSetupStep, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { readSourceAtCommit } from './git-history-source.js';
 
 const LAYOUTS = [
     'phantom-stage',
@@ -143,8 +139,8 @@ for (const device of ['phone', 'desktop']) {
     test(`real campaign speaker names compare true pre-fix vs current across all 9 layouts and accents on ${device}`, async ({ app }, info) => {
         test.setTimeout(300000);
         const phone = device === 'phone';
-        const oldLookRuntime = execFileSync('git', ['-c', `safe.directory=${REPO_ROOT}`, 'show', 'd18e41909:public/scripts/boxes-and-kitties/look-runtime.js'], { cwd: REPO_ROOT, encoding: 'utf8' });
-        const oldEffectsCss = execFileSync('git', ['-c', `safe.directory=${REPO_ROOT}`, 'show', 'd18e41909:public/css/neconyan-boxes-and-kitties-effects.css'], { cwd: REPO_ROOT, encoding: 'utf8' });
+        const oldLookRuntime = readSourceAtCommit('d18e4190994243b9b98b6b5dd1beb392e0075cf1', 'public/scripts/boxes-and-kitties/look-runtime.js');
+        const oldEffectsCss = readSourceAtCommit('d18e4190994243b9b98b6b5dd1beb392e0075cf1', 'public/css/neconyan-boxes-and-kitties-effects.css');
 
         // BEFORE: real pre-fix code (no syncRenderedSpeakerContrast), real campaign opening, Beau saved light blue #8ecae6.
         const beforeAcct = await openAccount(app, { phone, contextOptions: phone ? { deviceScaleFactor: 3 } : {} });
