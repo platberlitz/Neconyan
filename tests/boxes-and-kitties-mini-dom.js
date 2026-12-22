@@ -29,6 +29,15 @@ export class MiniNode {
         return node === globalThis.document?.documentElement;
     }
 
+    // Tree order only: 2 when the other node comes before this one, 4 when it comes after.
+    compareDocumentPosition(other) {
+        const root = globalThis.document.documentElement;
+        const order = [root];
+        for (const node of order) order.splice(order.indexOf(node) + 1, 0, ...node.childNodes);
+        const at = order.indexOf(this) - order.indexOf(other);
+        return at > 0 ? 2 : at < 0 ? 4 : 0;
+    }
+
     siblingAt(step) {
         const list = this.parentNode?.childNodes ?? [];
         const at = list.indexOf(this);
