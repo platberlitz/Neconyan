@@ -21,7 +21,7 @@ body.bk-open.neconyan #sheld, body.bk-open #sheld { display: none; }
 #bk-root .bk-button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; box-sizing: border-box; font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; }
 #bk-root .bk-button > i { flex: none; width: 1em; text-align: center; }
 #bk-root .bk-button-quiet { --neconyan-control-radius: 10px; min-width: 44px; margin: 0; padding: 0.4375rem 0.875rem; border: 1px solid var(--neco-border); border-radius: 10px; background: var(--neco-raised); color: var(--neco-ink); cursor: pointer; }
-#bk-root .bk-button-quiet:is(:hover, :active):not(:disabled) { border-color: var(--neco-ginger); background: color-mix(in oklch, var(--neco-ginger) 15%, var(--neco-raised)); color: var(--neco-ink); }
+#bk-root .bk-button-quiet:is(:hover, :active):not(:disabled) { border-color: var(--neco-ginger); background: color-mix(in oklch, var(--neco-ginger) var(--bk-hover, 15%), var(--neco-raised)); color: var(--neco-ink); }
 #bk-root .bk-button-quiet:disabled { color: var(--bk-ink-quiet); opacity: 0.58; cursor: not-allowed; }
 #bk-root .bk-button.menu_button:not(.menu_button_primary):is(:hover, :active):not(:disabled):not(.disabled) { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
 #bk-root .bk-button.menu_button.menu_button_primary, body.bk-open #bk-delete-confirm .menu_button.popup-button-ok { border: 1px solid var(--neco-ginger-hover); background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; filter: none; }
@@ -560,7 +560,7 @@ body.bk-open .bk-confirm h3 { margin: 0; padding: 0; border: 0; background: none
 #bk-root[data-bk-craft='system'] .bk-ornament { display: none; }
 #bk-root[data-bk-craft='system'] .bk-crest-disc { box-shadow: var(--bk-bevel-raised); }
 #bk-root[data-bk-craft='system'] .bk-opening > p:first-child::first-letter { float: none; margin: 0; color: inherit; font-family: inherit; font-size: inherit; line-height: inherit; }
-:root[data-sb-theme='windows-98'] #bk-root { --bk-radius-page: 0; --bk-radius-plaque: 0; --bk-ink-quiet: color-mix(in oklch, var(--neco-ink) 94%, var(--bk-page)); --bk-accent-line: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); --bk-accent-ink: color-mix(in oklch, var(--neco-ginger) 20%, var(--neco-ink)); }
+:root[data-sb-theme='windows-98'] #bk-root { --bk-hover: 8%; --bk-radius-page: 0; --bk-radius-plaque: 0; --bk-ink-quiet: color-mix(in oklch, var(--neco-ink) 94%, var(--bk-page)); --bk-accent-line: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); --bk-accent-ink: color-mix(in oklch, var(--neco-ginger) 20%, var(--neco-ink)); }
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-crest-disc, .bk-token, .bk-wax, .bk-hall-mark, .bk-badge, .bk-chip, .bk-menu, .bk-die, .bk-caption, .bk-bar, .bk-spine, .bk-option, .bk-menu-item, .bk-plaque, .bk-card, .bk-stamp, .bk-skeleton-bar, .bk-skeleton-card, .bk-gm-card, .bk-scn-card, .bk-hard-rules-badge) { border-radius: 0; }
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-plaque, .bk-card, .bk-option, .bk-spine, .bk-menu-item, .bk-tab) { --neconyan-control-radius: 0; }
 :root[data-sb-theme='windows-98'] #bk-root .bk-stamp { --bk-accent-line: var(--bk-accent-ink); --bk-accent-ink: var(--bk-ink); }

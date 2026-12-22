@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, chooseBest, contrastProblems, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle, tableState, takeAdvance, useAccent, useStyle, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { commitEvents, listLiveCampaignIds, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 
@@ -133,6 +134,17 @@ for (const device of ['phone', 'desktop']) {
         await settle(page);
         await page.keyboard.press('Escape');
         await expect(card).toHaveCount(0);
+        if (!phone) {
+            // Windows 98 fills a quiet button under the pointer with some of the accent; its label stays readable.
+            await useStyle(page, 'windows-98');
+            await useAccent(page, 'rgba(110,231,183,1)');
+            await page.locator(`${ROOT} .bk-storyteller-settings`).hover();
+            await settleCssTransitions(page);
+            expect(await contrastProblems(page, { text: ['.bk-storyteller-settings'] }), 'windows-98 quiet button').toEqual([]);
+            await useStyle(page, 'calico');
+            await useTheme(page, 'Neconyan Calico Dark');
+            await settle(page);
+        }
 
         // The sheet shows the new level and the marks towards the next.
         await showTab(page, phone, 'sheet');
