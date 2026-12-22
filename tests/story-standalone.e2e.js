@@ -28,6 +28,12 @@ for (const phone of [false, true]) {
         await expect(page.locator('#sbstory-empty-page')).toHaveCount(0);
         if (!phone) await expect(page.getByText('18 words in the prompt', { exact: true })).toBeVisible();
 
+        expect(await page.evaluate(async () => {
+            const { updateStoryMeta } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js');
+            return updateStoryMeta({ outline: [{ id: 'harbour', kind: 'chapter', title: 'The Harbour', anchor: 0 }], paper: 'espresso' });
+        })).toBe(true);
+        await expect(page.locator('#sbstory-save')).toHaveText('Saved');
+
         await reload(page);
         await openStart(page);
         const story = page.locator('[data-sbstory-blank]');
@@ -38,6 +44,10 @@ for (const phone of [false, true]) {
         await expectStoryOpen(page);
         expect(await passages(page)).toEqual([FIRST, SECOND]);
         await expect(page.locator('#sbstory-words')).toContainText('18');
+        await expect(page.locator('body')).toHaveAttribute('data-sbstory-paper', 'espresso');
+        const { outline, paper } = await page.evaluate(async () => (await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js')).getStoryMeta());
+        expect(outline).toMatchObject([{ kind: 'chapter', title: 'The Harbour', anchor: 0 }]);
+        expect(paper).toBe('espresso');
 
         expect(ownedFiles(app)).toEqual(before);
         expect(app.provider.calls).toEqual([]);
