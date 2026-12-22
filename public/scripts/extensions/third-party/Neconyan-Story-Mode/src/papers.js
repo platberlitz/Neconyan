@@ -80,10 +80,17 @@ export const PAPERS = Object.freeze({
     },
 });
 
+/**
+ * The page's fonts. Nunito is bundled with the app; the others use what the device has.
+ * 'Clean sans' used to be the default under the id 'clean-sans', and every settings save wrote
+ * that default out. A saved 'clean-sans' is therefore no choice: it is unknown here and follows
+ * the default, while picking Clean sans now saves 'plain-sans'.
+ */
 export const FONT_STACKS = Object.freeze({
+    nunito: { id: 'nunito', name: 'Nunito', stack: '"Nunito", "Figtree", system-ui, "Segoe UI", "Noto Sans", sans-serif' },
     'book-serif': { id: 'book-serif', name: 'Book serif', stack: '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Georgia, "Liberation Serif", serif' },
     'editorial-serif': { id: 'editorial-serif', name: 'Editorial serif', stack: '"Source Serif 4", "Source Serif Pro", "Literata", "PT Serif", "Libre Baskerville", "Times New Roman", "Liberation Serif", serif' },
-    'clean-sans': { id: 'clean-sans', name: 'Clean sans', stack: '"Inter", "Segoe UI", "Helvetica Neue", "Noto Sans", Arial, sans-serif' },
+    'plain-sans': { id: 'plain-sans', name: 'Clean sans', stack: '"Inter", "Segoe UI", "Helvetica Neue", "Noto Sans", Arial, sans-serif' },
     'typewriter-mono': { id: 'typewriter-mono', name: 'Typewriter mono', stack: '"JetBrains Mono", "IBM Plex Mono", "Courier New", "Noto Sans Mono", monospace' },
 });
 
@@ -111,7 +118,7 @@ export const DEFAULT_PAPER_SETTINGS = Object.freeze({
     lightPaper: 'parchment',
     darkPaper: 'midnight',
     grain: true,
-    font: 'clean-sans',
+    font: 'nunito',
     width: 'trade',
     lineHeight: 'book',
     paragraph: 'block',

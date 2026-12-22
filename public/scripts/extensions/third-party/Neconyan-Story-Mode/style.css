@@ -981,7 +981,7 @@ dialog.sbstory-dialog[open]::backdrop {
 /* Typography defaults sit at a lower weight than the paper sheet's
    body.sbstory[data-sbstory-*] rules, which load first and must win. */
 body.sbstory {
-    --sbst-font: 'Inter', 'Segoe UI', 'Noto Sans', Arial, sans-serif;
+    --sbst-font: 'Nunito', 'Figtree', system-ui, 'Segoe UI', 'Noto Sans', sans-serif;
     --sbst-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'Noto Serif', Georgia, serif;
     --sbst-measure: 70ch;
     --sbst-leading: 1.75;

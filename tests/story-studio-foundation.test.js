@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { PAPERS, DEFAULT_PAPER_SETTINGS, contrast, normalizePaperSettings, paperCss, pickPaper, resolvePaper } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/papers.js';
+import { FONT_STACKS, PAPERS, DEFAULT_PAPER_SETTINGS, contrast, normalizePaperSettings, paperCss, pickPaper, resolvePaper } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/papers.js';
 import { addEntry, anchorRevision, buildOutlineTree, normalizeOutline, removeEntry, renameEntry, syncOutline } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/binder.js';
 import { acceptBeat, addBeat, beatDirection, beatPosition, dismissBeat, markWritten, moveBeat, normalizeBeats, pendingBeatAt, reopenBeat, setBeatStatus } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/beats.js';
 import { BODY_CLASS, DEFAULT_SETTINGS, countWords, normalizeSettings } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
@@ -51,6 +51,13 @@ describe('Story Studio paper stocks', () => {
         expect(normalizePaperSettings({})).toEqual({ ...DEFAULT_PAPER_SETTINGS });
         expect(normalizePaperSettings(null)).toEqual({ ...DEFAULT_PAPER_SETTINGS });
         expect(normalizePaperSettings({ serif: true }).font).toBe('book-serif');
+        expect(normalizePaperSettings({}).font).toBe('nunito');
+        expect(FONT_STACKS.nunito.stack).toMatch(/^"Nunito",/);
+        // Every settings save used to write the old default out, so it is not a choice.
+        expect(normalizePaperSettings({ font: 'clean-sans', serif: false }).font).toBe('nunito');
+        for (const font of ['book-serif', 'editorial-serif', 'plain-sans', 'typewriter-mono', 'nunito']) {
+            expect(normalizePaperSettings({ font }).font).toBe(font);
+        }
         expect(normalizePaperSettings({ paper: 'nope', width: 'huge', grain: false })).toMatchObject({ paper: 'auto', width: 'trade', grain: false });
     });
 

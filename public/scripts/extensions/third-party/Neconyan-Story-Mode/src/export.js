@@ -36,7 +36,7 @@ export const BUNDLE_EXTENSION = '.neconyan-story.json';
 export const MAX_BUNDLE_BYTES = 24 * 1024 * 1024;
 export const EXPORT_FORMATS = Object.freeze(['markdown', 'html', 'text', 'bundle']);
 export const FORMAT_EXTENSIONS = Object.freeze({ markdown: '.md', html: '.html', text: '.txt', bundle: BUNDLE_EXTENSION, zip: '.zip' });
-export const TYPEFACES = Object.freeze({ serif: 'book-serif', sans: 'clean-sans' });
+export const TYPEFACES = Object.freeze({ serif: 'book-serif', sans: 'plain-sans' });
 
 const LIMITS = Object.freeze({
     title: 120,

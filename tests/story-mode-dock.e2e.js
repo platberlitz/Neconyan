@@ -13,10 +13,26 @@ const SIZES = {
     desktop: { viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' },
 };
 const ORDINARY_CONTROLS = '#sb-bottom-chat-bar, #sb-bottom-chat-secondary-row, #qr--bar, #gg-action-button-container, #options_button, #extensionsMenuButton, #send_but';
+const STORY_SETTINGS_KEY = 'Neconyan-Story-Mode';
 const SEND_ON_ENTER = { disabled: -1, automatic: 0, enabled: 1 };
 
+/** Loads the page afresh and opens the saved story. */
+async function openSavedStory(page, avatar, chatName) {
+    await openQuietChatForSmoke(page, { selectCharacter: false, realChatSaves: true });
+    await page.addStyleTag({ content: '#toast-container { display: none !important; }' });
+    await page.evaluate(async ({ cardAvatar, targetChat }) => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(card => card.avatar === cardAvatar), { switchMenu: false });
+        if (core.getCurrentChatId() !== targetChat) await core.openCharacterChat(targetChat);
+        core.setOnlineStatus('Story fixture connection');
+    }, { cardAvatar: avatar, targetChat: chatName });
+    // A saved story opens as a manuscript by itself once its tools have loaded.
+    await expect(page.locator('body')).toHaveClass(/\bsbstory\b/, { timeout: 30000 });
+}
+
 /** Opens a saved story whose replies come from a local model, so Continue and Enter really run. */
-async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic, title = '' } = {}) {
+async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic, title = '', storySettings = null } = {}) {
     const client = page.request;
     const headers = { 'X-CSRF-Token': (await (await client.get('/csrf-token')).json()).token };
     const post = async (path, data) => {
@@ -42,6 +58,7 @@ async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic, 
             reply_generation_location: 'browser',
             send_on_enter: sendOnEnter,
         };
+        if (storySettings) settings.extension_settings[STORY_SETTINGS_KEY] ??= storySettings;
     });
     await page.route('**/api/notebooks/reply-requirements', route => route.fulfill({ json: { required: false } }));
     const avatar = await (await post('characters/create', { ch_name: name, first_mes: 'A harbour lantern.' })).text();
@@ -55,21 +72,32 @@ async function openStory(page, active, { sendOnEnter = SEND_ON_ENTER.automatic, 
             { name, is_user: false, mes: 'The harbour lantern dimmed at dusk.', extra: {} },
         ],
     });
-    await openQuietChatForSmoke(page, { selectCharacter: false, realChatSaves: true });
-    await page.addStyleTag({ content: '#toast-container { display: none !important; }' });
-    await page.evaluate(async ({ cardAvatar, targetChat }) => {
-        const core = await import('/script.js');
-        await core.getCharacters();
-        await core.selectCharacterById(core.characters.findIndex(card => card.avatar === cardAvatar), { switchMenu: false });
-        if (core.getCurrentChatId() !== targetChat) await core.openCharacterChat(targetChat);
-        core.setOnlineStatus('Story fixture connection');
-    }, { cardAvatar: avatar, targetChat: chatName });
-    // A saved story opens as a manuscript by itself once its tools have loaded.
-    await expect(page.locator('body')).toHaveClass(/\bsbstory\b/, { timeout: 30000 });
-    return async () => {
+    const reopen = () => openSavedStory(page, avatar, chatName);
+    await reopen();
+    const leave = async () => {
         await page.close().catch(() => {});
         await client.post('/api/characters/delete', { headers, data: { avatar_url: avatar, delete_chats: true } }).catch(() => {});
     };
+    return Object.assign(leave, { reopen });
+}
+
+/** The variable font file is named after its lightest weight; CSS picks the weight that is drawn. */
+const BUNDLED_NUNITO = 'Nunito ExtraLight (bundled)';
+
+/** The font files that really drew an element's letters, as Chromium reports them. */
+async function drawnFonts(page, selector) {
+    await page.evaluate(() => document.fonts.ready);
+    const client = await page.context().newCDPSession(page);
+    try {
+        await client.send('DOM.enable');
+        await client.send('CSS.enable');
+        const { root } = await client.send('DOM.getDocument', { depth: 0 });
+        const { nodeId } = await client.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+        const { fonts } = await client.send('CSS.getPlatformFontsForNode', { nodeId });
+        return fonts.map(font => `${font.familyName}${font.isCustomFont ? ' (bundled)' : ''}`);
+    } finally {
+        await client.detach();
+    }
 }
 
 /** Everything the manuscript may change about the host's composer. */
@@ -98,6 +126,47 @@ for (const [size, options] of Object.entries(SIZES)) {
     test.describe(`${size} writing dock`, () => {
         test.use(options);
         const phone = size === 'phone';
+
+        test('the page is drawn in the bundled Nunito until another font is picked', async ({ page }) => {
+            await withStoryProviders(async ({ active }) => {
+                // An older version wrote its default out with every save, so this is not a choice.
+                const leave = await openStory(page, active, { storySettings: { font: 'clean-sans', serif: false } });
+                try {
+                    const prose = '#chat .mes:not(.smallSysMes) .mes_text p';
+                    await expect.poll(() => drawnFonts(page, prose)).toEqual([BUNDLED_NUNITO]);
+                    expect(await page.locator(prose).first().evaluate(node => getComputedStyle(node).fontWeight)).toMatch(/^[45]00$/);
+                    await page.locator(prose).first().click();
+                    await expect(page.locator('#chat .edit_textarea')).toBeVisible();
+                    await expect.poll(() => page.locator('#chat .edit_textarea').evaluate(node => getComputedStyle(node).fontFamily)).toMatch(/^"?Nunito"?,/);
+                    await page.keyboard.press('Escape');
+                    await expect(page.locator('#chat .edit_textarea')).toHaveCount(0);
+
+                    const pickFont = async (font, current) => {
+                        await page.evaluate(() => {
+                            const toggle = document.getElementById('sbstory-paper-toggle');
+                            if (toggle.getClientRects().length) toggle.click();
+                            else document.getElementById('sbstory-more-button').click();
+                        });
+                        const item = page.locator('#sbstory-studio-menu').getByText('Paper & Type', { exact: true });
+                        if (size === 'phone') await item.click();
+                        await expect(page.locator('#sbstory-pop-font')).toBeVisible();
+                        await expect(page.locator('#sbstory-pop-font')).toHaveValue(current);
+                        await page.locator('#sbstory-pop-font').selectOption(font);
+                    };
+                    const saved = page.waitForRequest(request => request.url().includes('/api/settings/save')
+                        && request.postDataJSON()?.extension_settings?.[STORY_SETTINGS_KEY]?.font === 'book-serif');
+                    await pickFont('book-serif', 'nunito');
+                    await expect.poll(() => drawnFonts(page, prose)).not.toContain(BUNDLED_NUNITO);
+                    // Settings are saved after a short pause; the picked font must outlive a reload.
+                    await saved;
+                    await leave.reopen();
+                    await expect(page.locator('body')).toHaveAttribute('data-sbstory-font', 'book-serif');
+                    await expect.poll(() => drawnFonts(page, prose)).not.toContain(BUNDLED_NUNITO);
+                } finally {
+                    await leave();
+                }
+            });
+        });
 
         test('gives the page the room, and Show chat tools and leaving both hand the ordinary controls back', async ({ page }) => {
             await withStoryProviders(async ({ active }) => {

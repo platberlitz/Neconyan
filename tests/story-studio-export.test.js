@@ -190,12 +190,12 @@ describe('Story Studio export formats', () => {
         const light = toHtml(model, { paper: { ...PAPERS.sage, mode: 'auto' }, font: 'sans' });
         expect(light).toContain(`background: ${PAPERS.sage.sheet}`);
         expect(light).toContain('color-scheme: light');
-        expect(light).toContain(FONT_STACKS['clean-sans'].stack);
+        expect(light).toContain(FONT_STACKS['plain-sans'].stack);
         expect(light).not.toContain(FONT_STACKS['book-serif'].stack);
         expect(exportPalette({ id: 'linen', ink: 'red; } body { background: url(x)', sheet: '#ffffff' })).toMatchObject({ ink: PAPERS.linen.ink, sheet: '#ffffff' });
         expect(exportPalette('nonsense')).toBe(PAPERS.parchment);
         expect(exportFont('typewriter-mono')).toBe(FONT_STACKS['typewriter-mono']);
-        expect(exportFont('comic')).toBe(FONT_STACKS['clean-sans']);
+        expect(exportFont('comic')).toBe(FONT_STACKS['plain-sans']);
         for (const paper of Object.values(PAPERS)) {
             expect(contrast(paper.ink, paper.sheet)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(paper.muted, paper.sheet)).toBeGreaterThanOrEqual(4.5);
