@@ -26,6 +26,7 @@ import { reduce } from './reducer.js';
 import { countActive, readRegister } from './register.js';
 import { inspectSaveSlot, readFamily, withFamilyLock } from './saves.js';
 import { CAMPAIGN_SCHEMA, CAST_SCHEMA, PERSONA_SCHEMA, POWERS_SCHEMA, WORLD_SCHEMA } from './schemas.js';
+import { CHATROOM_FILE, readRoom, roomAtTurn } from './chatroom.js';
 import { crashPoint } from './crash-points.js';
 import { verifyArchive } from './seal.js';
 import { createSecret } from './secret.js';
@@ -315,6 +316,9 @@ export async function restartArchivedCampaign(root, {
             if (source.powers) writeFileAtomic(campaignFile(staging, 'powers.json'), jsonText(source.powers));
             if (source.cast) writeFileAtomic(campaignFile(staging, 'cast.json'), jsonText(source.cast));
             copySlotAssets(source.dir, staging);
+            // From the save the room comes along as it stood; from the beginning the story is new, and so is the room.
+            const room = from === 'save' ? roomAtTurn(readRoom(source.dir), source.savedTurn) : null;
+            if (room) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(room));
 
             const initialState = resetForPlay(source.state, id);
             const batch = buildBatch({

@@ -99,7 +99,7 @@ async function verifyWave1SetupAndStudio(page, { phone, info, takeShots = false 
     const rolesDetails = page.locator(`${ROOT} [data-bk-storyteller='roles']`);
     await press(page, rolesDetails.locator('summary'), phone);
     await expect(rolesDetails).toHaveJSProperty('open', true);
-    for (const roleKey of ['adjudicator', 'turnChecks', 'proofreader', 'humaniser', 'preparation', 'tropeGuardRoute']) {
+    for (const roleKey of ['adjudicator', 'turnChecks', 'proofreader', 'humaniser', 'preparation', 'tropeGuardRoute', 'chatroom']) {
         await expect(page.locator(`${ROOT} [data-bk-role-select='${roleKey}-primary']`)).toBeVisible();
     }
 

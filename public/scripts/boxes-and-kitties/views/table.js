@@ -1334,6 +1334,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             next.save?.canLoad ? 'canload' : 'noload',
             next.state.castPriority || '',
             next.state.adventure?.writing,
+            next.chatroom?.enabled,
         ].join(':');
         const sameState = stateKey === renderedStateKey;
         view = next;

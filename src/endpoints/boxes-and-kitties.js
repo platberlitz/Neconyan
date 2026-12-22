@@ -53,6 +53,8 @@ import {
     validateFallbackList,
 } from '../boxes-and-kitties/model-routing.js';
 import { ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
+import { ROOM_LIMITS, isRoomStyle } from '../boxes-and-kitties/modules/chatroom.js';
+import { isRoomCard } from '../boxes-and-kitties/store/chatroom.js';
 
 export const router = express.Router();
 
@@ -188,6 +190,7 @@ const settingsPatch = closed({
     preparation: { check: value => validateEditorRole(value).ok, code: 'bad_preparation' },
     tropeGuardRoute: { check: value => validateEditorRole(value).ok, code: 'bad_trope_guard_route' },
     summary: { check: value => validateEditorRole(value).ok, code: 'bad_summary_route' },
+    chatroom: { check: value => validateEditorRole(value).ok, code: 'bad_chatroom_route' },
     storyLanguage: {
         check: value => isPlainObject(value)
             && STORY_LANGUAGE_MODES.includes(value.mode)
@@ -428,6 +431,8 @@ const gmOutfitChoiceShape = closed({
     groupId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,48}$/.test(value)), code: 'bad_gm_outfit_choice' },
 });
 
+const ROOM_REVISION = { required: true, check: isSeq, code: 'bad_revision' };
+
 export const SCHEMAS = Object.freeze({
     draft: closed({
         scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
@@ -534,6 +539,18 @@ export const SCHEMAS = Object.freeze({
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
         kind: { required: true, check: value => value === 'sheet' || value === 'levels', code: 'bad_opt_in' },
     }),
+    // The Chatroom beside the story: its own revision, never the campaign's.
+    chatroom: closed({
+        revision: ROOM_REVISION,
+        enabled: { check: value => typeof value === 'boolean' },
+        style: { check: isRoomStyle, code: 'bad_chatroom_style' },
+        extraCards: { check: value => Array.isArray(value) && value.length <= ROOM_LIMITS.extraCards && value.every(isRoomCard), code: 'bad_extra_cards' },
+    }),
+    chatroomReply: closed({
+        revision: ROOM_REVISION,
+        text: { required: true, check: value => isString(ROOM_LIMITS.viewerPost)(value) && value.trim() !== '', code: 'bad_reply' },
+    }),
+    chatroomRetry: closed({ revision: ROOM_REVISION }),
     powerUpgrade: closed({
         seq: SEQ,
         cardId: { required: true, check: isString(80), code: 'bad_upgrade' },
@@ -939,6 +956,7 @@ function sendError(response, error) {
     if (Array.isArray(error.active)) body.active = error.active;
     if (error.save !== undefined) body.save = error.save;
     if (error.job !== undefined) body.job = error.job;
+    if (error.chatroom !== undefined) body.chatroom = error.chatroom;
     if (error.disk !== undefined) body.disk = error.disk;
     if (error.generation !== undefined) body.generation = error.generation;
     if (!response.headersSent) response.status(status).json(body);
@@ -1830,6 +1848,14 @@ router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
 router.post('/campaigns/:id/power-upgrade', playRoute(SCHEMAS.powerUpgrade, bk.upgradePower));
 router.post('/campaigns/:id/opt-in', playRoute(SCHEMAS.optIn, bk.optIn));
 
+// The optional Chatroom: talk about the story, never part of it.
+router.get('/campaigns/:id/chatroom', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getChatroom(accountRoot(request), request.params.id));
+}));
+router.put('/campaigns/:id/chatroom', playRoute(SCHEMAS.chatroom, bk.putChatroom));
+router.post('/campaigns/:id/chatroom/reply', playRoute(SCHEMAS.chatroomReply, bk.replyInChatroom));
+router.post('/campaigns/:id/chatroom/retry', playRoute(SCHEMAS.chatroomRetry, bk.retryChatroom));
+
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
     const id = request.params.id;
@@ -2237,6 +2263,10 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/trade',
     'POST /campaigns/:id/power-upgrade',
     'POST /campaigns/:id/opt-in',
+    'GET /campaigns/:id/chatroom',
+    'PUT /campaigns/:id/chatroom',
+    'POST /campaigns/:id/chatroom/reply',
+    'POST /campaigns/:id/chatroom/retry',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/jobs',

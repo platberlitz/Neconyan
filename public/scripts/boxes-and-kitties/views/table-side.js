@@ -427,13 +427,16 @@ export function createTableSide({
     }
 
     function syncSaveMenuItems() {
-        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem } = menuItems;
+        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem } = menuItems;
         const view = getView();
         const save = view.save || null;
         if (adventureItem) adventureItem.hidden = Boolean(view.state?.adventure) || view.state?.status !== 'active' || !actions.confirm;
         // Shown until taken; a refusal says why when pressed.
         if (sheetItem) sheetItem.hidden = !view.state?.optIns || !('sheet' in view.state.optIns);
         if (levelsItem) levelsItem.hidden = !view.state?.optIns || !('levels' in view.state.optIns);
+        const canChat = view.state?.status === 'active' && api.call && actions.confirm;
+        if (chatOnItem) chatOnItem.hidden = !canChat || view.chatroom?.enabled === true;
+        if (chatOffItem) chatOffItem.hidden = !canChat || !view.chatroom?.enabled;
         if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {

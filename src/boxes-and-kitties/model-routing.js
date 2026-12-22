@@ -18,6 +18,7 @@ export const ROLE_IDS = Object.freeze([
     'preparation',
     'tropeGuardRoute',
     'summary',
+    'chatroom',
 ]);
 export const SPECIALIST_ROLE_IDS = Object.freeze([
     'proofreader',
@@ -27,6 +28,7 @@ export const SPECIALIST_ROLE_IDS = Object.freeze([
     'preparation',
     'tropeGuardRoute',
     'summary',
+    'chatroom',
 ]);
 
 export const DEFAULT_NARRATOR = Object.freeze({ kind: 'active' });
@@ -55,6 +57,7 @@ const ROLE_MODULE_MAP = Object.freeze({
     'trope-check': 'tropeGuardRoute',
     'trope-rewrite': 'tropeGuardRoute',
     summary: 'summary',
+    chatroom: 'chatroom',
 });
 
 function isPlainObject(value) {

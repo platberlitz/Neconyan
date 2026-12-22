@@ -117,6 +117,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/battle',
         'GET /campaigns/:id/cast',
         'GET /campaigns/:id/cast/:guestId/portrait',
+        'GET /campaigns/:id/chatroom',
         'GET /campaigns/:id/colours',
         'GET /campaigns/:id/look',
         'GET /campaigns/:id/portrait',
@@ -184,6 +185,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/assets/jobs/:jobId/cancel',
         'POST /campaigns/:id/assets/upload',
         'POST /campaigns/:id/battle/retry-narration',
+        'POST /campaigns/:id/chatroom/reply',
+        'POST /campaigns/:id/chatroom/retry',
         'POST /campaigns/:id/choose',
         'POST /campaigns/:id/forfeit',
         'POST /campaigns/:id/hint',
@@ -243,6 +246,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'PUT /audio/providers/:providerId/key',
         'PUT /campaigns/:id/audio',
         'PUT /campaigns/:id/cast/priority',
+        'PUT /campaigns/:id/chatroom',
         'PUT /campaigns/:id/colours',
         'PUT /campaigns/:id/look',
         'PUT /campaigns/:id/table',
@@ -266,7 +270,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'priority', 'remove', 'reroll', 'resume', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
@@ -282,6 +286,10 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
     assert.deepEqual([...SCHEMAS.item.fields].sort(), ['itemKey', 'npc', 'object', 'requestId', 'seq', 'verb', 'withKey']);
     assert.throws(() => SCHEMAS.item({ seq: 1, requestId: 'r1', verb: 'eat', itemKey: 'i1' }), error => error.code === 'bad_verb');
     assert.deepEqual([...SCHEMAS.hint.fields].sort(), ['puzzleId', 'requestId', 'seq']);
+    // The Chatroom takes free text, but carries the room's own revision and nothing of the campaign's.
+    assert.deepEqual([...SCHEMAS.chatroom.fields].sort(), ['enabled', 'extraCards', 'revision', 'style']);
+    assert.deepEqual([...SCHEMAS.chatroomReply.fields].sort(), ['revision', 'text']);
+    assert.deepEqual([...SCHEMAS.chatroomRetry.fields], ['revision']);
 });
 
 test('P0-05: the Generate genre outfit body passes the real route validator with empty and written cues', () => {

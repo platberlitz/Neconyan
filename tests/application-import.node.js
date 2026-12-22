@@ -274,6 +274,7 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Boxe
         ['boxes-and-kitties/register.json', '{"schema":"bk.register/1","revision":3,"campaigns":{}}'],
         ['boxes-and-kitties/campaigns/abcdefghijklmnopqrst/events.jsonl', '{"schema":"bk.event/1","seq":1}\n'],
         ['boxes-and-kitties/campaigns/abcdefghijklmnopqrst/secret.json', '{"schema":"bk.secret/1"}'],
+        ['boxes-and-kitties/campaigns/abcdefghijklmnopqrst/chatroom.json', '{"schema":"bk.chatroom/1","enabled":true,"style":"in-world","extraCards":[],"revision":3,"feeds":[]}'],
         ['boxes-and-kitties/archive/bcdefghijklmnopqrsta/seal.json', '{"schema":"bk.seal/1"}'],
         ['boxes-and-kitties/archive/bcdefghijklmnopqrsta/chronicle.json', '{"schema":"bk.chronicle/1"}'],
     ];

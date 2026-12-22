@@ -432,7 +432,8 @@ function cardLines(card, haystack) {
     ];
 }
 
-function guestSheet(member, label, haystack = '') {
+/** One character's whole card as prompt text; a large lorebook sends what the scene calls for. */
+export function guestSheet(member, label, haystack = '') {
     const desc = sanitiseText(member.description, { max: Infinity });
     const pers = sanitiseText(member.personality, { max: Infinity });
     // A frozen card brings its whole example dialogue, so the short sample

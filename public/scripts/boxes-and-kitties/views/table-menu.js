@@ -69,6 +69,25 @@ export function fillTableMenu(menu, ctx) {
     const levelsItem = optInItem('levels', 'Turn on levelling', 'fa-arrow-up', 'Turn on levelling?',
         'You start at level 1; nothing is awarded for what already happened. This is one way.',
         'Levelling is on.');
+    // Not a rule, so it goes both ways (10.8); the room's own revision is read first, as feeds arrive in the background.
+    const chatroomItem = on => mi(on ? 'Turn on the Chatroom' : 'Turn off the Chatroom', 'fa-comments', `bk-menu-chatroom-${on ? 'on' : 'off'}`, async () => {
+        if (on && !await actions.confirm({
+            title: 'Turn on the Chatroom?',
+            text: 'The people of your story react to each turn once it is told. That is one more model call a turn, and nothing they say changes the story. You can turn it off again at any time.',
+            ok: 'Turn on',
+        })) return;
+        const path = `/campaigns/${getView().id}/chatroom`;
+        try {
+            const { revision } = await api.call('GET', path);
+            await api.call('PUT', path, { revision, enabled: on });
+            say(on ? 'The Chatroom is on. It starts with your next turn.' : 'The Chatroom is off. What was said is kept.');
+        } catch (error) {
+            say(error?.message || 'The Chatroom could not be changed. Try again.');
+        }
+        await refetch();
+    });
+    const chatOnItem = chatroomItem(true);
+    const chatOffItem = chatroomItem(false);
     // A running campaign is kept sealed, and only its beginning: never its progress or its save (plan 2.7).
     const keepItem = mi('Keep as a build', 'fa-cubes-stacked', 'bk-menu-keep-build', async () => {
         try {
@@ -93,9 +112,11 @@ export function fillTableMenu(menu, ctx) {
         tradeItem,
         sheetItem,
         levelsItem,
+        chatOnItem,
+        chatOffItem,
         api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ].filter(Boolean));
-    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem };
+    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem };
 }

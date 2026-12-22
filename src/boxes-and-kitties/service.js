@@ -219,12 +219,14 @@ import {
 import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
+    readSafeCastCard,
 } from './cast-library.js';
 import {
     buildFrozenCast,
     createCastSelection,
     deleteCastSelection,
     getCastSelection,
+    guestSheet,
     pageCampaignCast,
     readCampaignCast,
     updateCastSelection,
@@ -388,6 +390,7 @@ import { drawSurprise, isSurpriseProfile, normaliseSurpriseProfile, surpriseOpti
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { createCampaignStreamHub } from './story-stream.js';
+import { createChatroom } from './chatroom.js';
 import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
 import { stockWorld } from './worldgen/stock.js';
 
@@ -806,6 +809,7 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
     );
     // A campaign build's keepsakes, shown on the character sheet as story notes (builder/notes.js).
     if (loaded.campaign?.keepsakes?.length) view.keepsakes = clone(loaded.campaign.keepsakes);
+    if (loaded.dir) Object.assign(view, chatroom.summary(loaded.dir));
     const liveJob = runner.liveFor(streamKey(root, id));
     const job = liveJob && needsJob(loaded.state) ? liveJob : null;
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
@@ -930,6 +934,7 @@ function ensureJob(root, id, state) {
         attempt: state.pending?.attempt ?? 1,
     });
     if (!job) return null;
+    chatroom.beforeTurn(root, id);
     if (state.pending) {
         state.pending.jobId = job.id;
         saveVolatileState(root, id, state);
@@ -1549,7 +1554,10 @@ function finishJob(root, id, loaded, world, events, at) {
         }
         crashPoint('job:after-commit');
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
-        if (state.status === 'active') scheduleAutoArtCheck(root, id);
+        if (state.status === 'active') {
+            scheduleAutoArtCheck(root, id);
+            chatroom.afterCommit(root, id, loaded.dir, state, events);
+        }
     } else {
         clearCheckpoint(root, id);
     }
@@ -1652,6 +1660,7 @@ async function executeJob(job) {
     if (job.kind === 'power-compile') return executePowerCompile(job);
     if (job.kind === 'sheet-draft') return sheetJobs.execute(job);
     if (job.kind === 'build') return buildJobs.execute(job);
+    if (job.kind === 'chatroom' || job.kind === 'chatroom-reply') return chatroom.execute(job);
     const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
@@ -2560,6 +2569,7 @@ async function handleJobFailure(job, error) {
     if (job.kind === 'pc-card' || job.kind === 'aux' || job.kind === 'build') return;
     // A failed sheet draft leaves the archetype route for Begin and says why.
     if (job.kind === 'sheet-draft') return sheetJobs.fail(job, error);
+    if (job.kind === 'chatroom' || job.kind === 'chatroom-reply') return chatroom.fail(job, error);
     if (job.kind === 'opening') {
         // The opening is saved; only the optional card refinement failed.
         if (job.openingCommitted) return;
@@ -3838,6 +3848,33 @@ const sheetJobs = createSheetJobs({
     genreLabel: id => (id && hasGenre(id) ? genreFor(id).label : ''),
     now,
 });
+
+// The optional Chatroom (chatroom.js): one background call after a narrated turn, never part of it.
+const chatroom = createChatroom({
+    runner,
+    ready,
+    withLock,
+    campaignLockKey,
+    campaignJobKey,
+    openLive,
+    readCampaign: loadCampaign,
+    publicView: (root, loaded) => publicCampaign(loaded.campaign, readWorld(loaded.dir), loaded.state, readPersona(loaded.dir)),
+    readCast: readCampaignCast,
+    readCard: readSafeCastCard,
+    cardText: guestSheet,
+    directoriesOf: root => accountDirectories.get(root) ?? null,
+    resolveNarrator,
+    stepContext,
+    isFenced: isCampaignFenced,
+    isSingleSlot: root => (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot',
+    publish,
+    now,
+});
+
+export const getChatroom = (accountRoot, id) => chatroom.get(accountRoot, id);
+export const putChatroom = (accountRoot, id, body) => chatroom.put(accountRoot, id, body);
+export const replyInChatroom = (accountRoot, id, body) => chatroom.reply(accountRoot, id, body);
+export const retryChatroom = (accountRoot, id, body) => chatroom.retry(accountRoot, id, body);
 
 export function draftSheet(accountRoot, id, body) {
     return sheetJobs.start(accountRoot, id, body);
@@ -6255,6 +6292,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     preparation: DEFAULT_EDITOR_ROLE,
     tropeGuardRoute: DEFAULT_EDITOR_ROLE,
     summary: DEFAULT_EDITOR_ROLE,
+    chatroom: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,

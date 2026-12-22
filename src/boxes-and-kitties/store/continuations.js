@@ -38,6 +38,7 @@ import {
     POWERS_SCHEMA,
     WORLD_SCHEMA,
 } from './schemas.js';
+import { CHATROOM_FILE, readRoom, roomAtTurn } from './chatroom.js';
 import { crashPoint } from './crash-points.js';
 import { sealCampaign } from './seal.js';
 import { createSecret } from './secret.js';
@@ -291,6 +292,8 @@ export async function loadFromOneTimeSave(root, {
             if (slotPowers) writeFileAtomic(campaignFile(staging, 'powers.json'), jsonText(slotPowers));
             if (slotCast) writeFileAtomic(campaignFile(staging, 'cast.json'), jsonText(slotCast));
             copySlotAssets(slotDir, staging);
+            const slotRoom = roomAtTurn(readRoom(slotDir), manifest.turn);
+            if (slotRoom) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(slotRoom));
 
             const initialState = clone(slotState);
             initialState.status = 'active';

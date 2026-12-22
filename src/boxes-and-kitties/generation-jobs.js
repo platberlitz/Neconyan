@@ -105,7 +105,8 @@ const RUNNER_KINDS = Object.freeze({
 });
 
 function matches(scope, job) {
-    if (job.kind === 'pc-card') return false;
+    // Card refinement and the Chatroom follow a request; no ticket ever waits for them.
+    if (['pc-card', 'chatroom', 'chatroom-reply'].includes(job.kind)) return false;
     const kinds = RUNNER_KINDS[scope.kind];
     if (kinds && !kinds.includes(job.kind)) return false;
     if (scope.target.campaignId && job.campaignId !== scope.target.campaignId) return false;
