@@ -38,6 +38,12 @@ In the prompt editor:
 
 Each placeholder can be used once. One may sit inside another macro, such as `{{setvar::style::{{options}}}}`.
 
+### Macros inside macros
+
+Plain option text works inside `{{setvar::...}}` with either macro reader, because Neconyan puts its comments around the whole outer macro, never inside it.
+
+If the option text, or anything else inside the outer macro, contains a macro of its own, such as `{{setvar::style::Write for {{user}}.}}`, keep **New macro engine** switched on in the settings. It is on by default. The older reader ends `{{setvar::...}}` at the first `}`, so it stores a cut-off value and leaves a stray `}}` in the prompt. This applies to any prompt with nested macros, with or without options.
+
 ## Beside the chat
 
 On desktop, a prompt pinned to **Pinned prompts** shows its options under its switch. They are the same options as in the prompt list, and phones switch them in the prompt list only.

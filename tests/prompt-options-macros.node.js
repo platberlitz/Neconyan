@@ -23,3 +23,31 @@ for (const legacy of [true, false]) {
         assert.match(evaluate(compile('Base', true), legacy), /^Base\n- Lean into comedy for /);
     });
 }
+
+const plainSets = on => ({ sets: [
+    { id: 'genre1', name: 'Genre', pick: 'any', options: [
+        { id: 'comedy', name: 'Comedy', text: 'Lean into comedy: warm, not cruel.', on },
+        { id: 'romanc', name: 'Romance', text: 'Let feelings grow.\nSlowly.', on },
+        { id: 'horror', name: 'Horror', text: 'Never sent', on: false },
+    ] },
+    { id: 'pacing', name: 'Pace', pick: 'one', options: [{ id: 'slow01', name: 'Slow', text: 'Keep it a slow burn.', on }] },
+] });
+const genre = 'Lean into comedy: warm, not cruel.\nLet feelings grow.\nSlowly.';
+const pace = 'Keep it a slow burn.';
+const nested = [
+    ['{{setvar::rules::{{options}}}}', '{{getvar::rules}}', `${genre}\n${pace}`],
+    ['{{setvar::rules::Rules:\n{{options::Genre}}\nend}}{{setvar::pace::{{options::Pace}}}}', '{{getvar::rules}}|{{getvar::pace}}', `Rules:\n${genre}\nend|${pace}`],
+    ['{{setglobalvar::rules::{{options}}}}', '{{getglobalvar::rules}}', `${genre}\n${pace}`],
+];
+
+for (const legacy of [true, false]) {
+    test(`option markers never break plain text inside a variable macro (${legacy ? 'old' : 'new'} evaluator)`, () => {
+        for (const [template, read, expected] of nested) {
+            const content = compilePromptOptions(template, plainSets(true)).content;
+            assert.doesNotMatch(content, /\{\{set(?:global)?var::(?:(?!\}\})[\s\S])*nn-options/, template);
+            assert.equal(evaluate(`${content}[${read}]`, legacy), `[${expected}]`, template);
+        }
+        const off = compilePromptOptions('{{setvar::rules::Rules: {{options}}}}', plainSets(false)).content;
+        assert.equal(evaluate(`${off}[{{getvar::rules}}]`, legacy).replace(/\s+\]/, ']'), '[Rules:]');
+    });
+}
