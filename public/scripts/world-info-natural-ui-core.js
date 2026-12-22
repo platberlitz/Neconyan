@@ -308,6 +308,14 @@ export function getNaturalFormValues(settings) {
 }
 
 /**
+ * Whether a decision preset calls an online service, which needs an API key. Local ones do not.
+ * @param {{ endpoint: string }|null|undefined} preset
+ */
+export function decisionPresetNeedsKey(preset) {
+    return Boolean(preset) && !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(preset.endpoint).hostname);
+}
+
+/**
  * What the read-only model line says for these settings, before translation.
  * @param {unknown} settings
  * @param {{ profiles?: { id: string, name?: string, model?: string }[], presets?: { id: string, shortLabel?: string, label?: string, model?: string }[], mainModel?: string }} [sources]

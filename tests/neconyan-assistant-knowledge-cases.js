@@ -716,6 +716,7 @@ export const refreshedKnowledgeCases = [
     ['What does Let AI choose do in natural activation?', 'lorebooks.natural-activation', 'once per reply a small model reads the last few messages'],
     ['What happens if Let AI choose takes too long or fails?', 'lorebooks.natural-activation', 'the reply goes ahead without it'],
     ['What does Use natural activation instead do to keywords?', 'lorebooks.natural-activation', 'stop triggering on keywords'],
+    ['Where do I enter the decision preset key for lorebooks?', 'lorebooks.natural-decision-key', 'press Save API key'],
     ['How do I cancel Choosing lore for this reply?', 'lorebooks.natural-activation', 'with Cancel'],
     ['How do I stop natural activation picking one particular entry?', 'lorebooks.exclude-natural', 'Exclude from natural activation'],
     ['Does Exclude from natural activation stop the entry triggering on its keywords?', 'lorebooks.exclude-natural', 'still activates through its own keywords'],

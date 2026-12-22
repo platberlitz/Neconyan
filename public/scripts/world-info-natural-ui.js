@@ -1,7 +1,7 @@
 // Neconyan: the natural activation settings and the per-card excluded entries picker.
 // Loaded with import() the first time either is opened, never at startup.
 
-import { characters } from '../script.js';
+import { characters, getRequestHeaders } from '../script.js';
 import { getContext } from './extensions.js';
 import { t } from './i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
@@ -23,6 +23,7 @@ import {
     buildExclusionPickerRows,
     buildExclusionSelection,
     buildPickerSuggestions,
+    decisionPresetNeedsKey,
     describeNaturalModel,
     filterExclusionPickerRows,
     getNaturalControlVisibility,
@@ -104,12 +105,95 @@ function fillProfiles(select, selectedValue) {
     populateConnectionProfileSelect(select, { emptyLabel: t`Choose a saved profile`, selectedValue });
 }
 
+/** @type {WeakMap<HTMLElement, { preset: string, request: number, busy: boolean }>} */
+const naturalKeyStates = new WeakMap();
+
+function describeKeyStatus({ host, source }) {
+    if (source === 'own') return t`API key saved for ${host}.`;
+    if (source === 'account') return t`Using your saved ${host} key from Connections. Save a key here to use a different one.`;
+    return t`No API key saved for ${host}. Paste one here to use this preset.`;
+}
+
+/**
+ * Reports, saves or clears the key for the chosen decision preset. The server never sends a key back.
+ * @param {HTMLElement} panel
+ * @param {string} [key] A key to save or '' to clear; leave out to only read the state.
+ */
+async function syncNaturalKey(panel, key) {
+    const state = naturalKeyStates.get(panel);
+    const request = ++state.request;
+    const input = panel.querySelector('input');
+    const status = panel.querySelector('[data-natural-key-status]');
+    const clear = panel.querySelector('[data-natural-key-clear]');
+    const changing = key !== undefined;
+    state.busy = changing;
+    try {
+        const response = await fetch('/api/worldinfo/natural-key', { method: 'POST', headers: getRequestHeaders(),
+            body: JSON.stringify({ preset: state.preset, ...(changing ? { key } : {}) }) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = await response.json();
+        if (state.request !== request) return;
+        if (changing) input.value = '';
+        clear.hidden = result.source !== 'own';
+        status.textContent = describeKeyStatus(result);
+    } catch (error) {
+        console.warn('[WI] Natural activation API key request failed', error);
+        if (state.request === request) {
+            status.textContent = changing ? t`Could not save the API key change. Try again.` : t`Could not check for a saved API key.`;
+        }
+    } finally {
+        if (state.request === request) state.busy = false;
+    }
+}
+
+/** Shows the key field for presets that call an online service, and re-reads its state when the preset changes. */
+function renderNaturalKey(root, preset, refresh = false) {
+    const panel = root.querySelector('[data-natural-key]');
+    if (!(panel instanceof HTMLElement)) return;
+    panel.hidden = !preset || !decisionPresetNeedsKey(preset);
+    const id = panel.hidden ? '' : preset.id;
+    const state = naturalKeyStates.get(panel) ?? { preset: '', request: 0, busy: false };
+    naturalKeyStates.set(panel, state);
+    if (state.preset === id && (!refresh || !id || state.busy)) return;
+    if (state.preset !== id) {
+        state.preset = id;
+        state.request++;
+        state.busy = false;
+        panel.querySelector('input').value = '';
+        panel.querySelector('[data-natural-key-status]').textContent = '';
+        panel.querySelector('[data-natural-key-clear]').hidden = true;
+    }
+    if (id) void syncNaturalKey(panel);
+}
+
+function mountNaturalKey(root) {
+    const panel = root.querySelector('[data-natural-key]');
+    if (!(panel instanceof HTMLElement)) return;
+    const input = panel.querySelector('input');
+    const change = key => {
+        if (!naturalKeyStates.get(panel)?.busy) void syncNaturalKey(panel, key);
+    };
+    const save = () => {
+        const key = input.value.trim();
+        if (key) change(key);
+        else input.focus();
+    };
+    panel.querySelector('[data-natural-key-save]').addEventListener('click', save);
+    panel.querySelector('[data-natural-key-clear]').addEventListener('click', () => change(''));
+    input.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        save();
+    });
+}
+
 /**
  * Shows the stored natural activation settings in the form and hides controls that do not apply.
  * @param {HTMLElement} root
  * @param {object} [settings]
+ * @param {{ refreshKey?: boolean }} [options] Whether to ask the server again if a key is saved.
  */
-export function renderNaturalActivationControls(root, settings = getWorldInfoNaturalSettings()) {
+export function renderNaturalActivationControls(root, settings = getWorldInfoNaturalSettings(), { refreshKey = false } = {}) {
     if (!(root instanceof HTMLElement)) return;
     const values = getNaturalFormValues(settings);
     const visibility = getNaturalControlVisibility(settings);
@@ -135,6 +219,7 @@ export function renderNaturalActivationControls(root, settings = getWorldInfoNat
         const keys = String(group.getAttribute('data-natural-show') ?? '').split(/\s+/).filter(Boolean);
         group.toggleAttribute('hidden', !keys.some(key => visibility[key]));
     }
+    renderNaturalKey(root, visibility.decision ? JEV_DECISION_PRESETS.find(preset => preset.id === values.decisionPreset) : null, refreshKey);
     root.dataset.naturalMode = String(values.mode);
     const model = root.querySelector('[data-natural-model]');
     if (model instanceof HTMLElement) {
@@ -176,7 +261,8 @@ export function mountNaturalActivationControls(root) {
     $(root).on('input', 'input[type="range"][data-natural-field]', function () {
         apply(this, this.value);
     });
-    root.addEventListener('inline-drawer-toggle', () => renderNaturalActivationControls(root));
+    mountNaturalKey(root);
+    root.addEventListener('inline-drawer-toggle', () => renderNaturalActivationControls(root, undefined, { refreshKey: true }));
     globalThis.addEventListener?.(NATURAL_SETTINGS_LOADED_EVENT, () => renderNaturalActivationControls(root));
     renderNaturalActivationControls(root);
     // The form ships inert, so nothing can be chosen before it is wired and its choices saved.
