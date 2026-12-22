@@ -301,7 +301,7 @@ export const CUSTOM_STATUS_TIMEOUT_MS = 15000;
  * filled by the last model-list fetch for the same URL, key and headers. Never fetches.
  * @param {import('express').Request} request Express request
  * @param {object} [body] Request body
- * @returns {object|null} Capability record, or null when nothing is known
+ * @returns {object|null|undefined} Capability record, null when the endpoint reported nothing for the model, undefined when it has not been read lately
  */
 export function peekCustomRequestCapabilities(request, body = request.body) {
     if (body?.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM || !body.custom_url || !body.model) return undefined;

@@ -187,6 +187,8 @@ test('provider-formatting mutations survive a completed provider retry and rejec
         let calls = 0;
         await assert.rejects(job.run(async options => {
             await runChatProfile({ ...options, fetch: async (_url, init) => {
+                // A Custom job first reads the endpoint's model list, which carries no prompt. Only chat requests count here.
+                if (!init?.body) return new Response('{}', { status: 404 });
                 calls++;
                 const payload = JSON.parse(init.body);
                 assert.deepEqual(payload.stop, ['1STOP']);

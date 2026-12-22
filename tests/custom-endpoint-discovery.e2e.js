@@ -195,6 +195,26 @@ for (const mobile of [true, false]) {
             await page.close();
         });
 
+        test('an address that failed to answer is read again when it is entered again', async ({ makeAccount, baseURL }) => {
+            const account = await makeAccount();
+            const { page, statusCalls } = await openApp(account, baseURL);
+            await openConnections(page);
+            const statusRoute = url => url.pathname === STATUS_PATH;
+            await page.route(statusRoute, route => route.fulfill({ json: { error: true } }));
+            const field = await commitUrl(page, provider.url('plain'));
+            await field.press('Enter');
+            await expect.poll(() => statusCalls.length).toBe(1);
+            await page.unroute(statusRoute);
+
+            await field.fill('');
+            await field.press('Enter');
+            await commitUrl(page, provider.url('plain'));
+            await field.press('Enter');
+            await expect(modelRow(page, 'plain-model')).toBeVisible();
+            expect(statusCalls).toHaveLength(2);
+            await page.close();
+        });
+
         test('opening the app fills the list from the saved address once, and remembers a plain endpoint', async ({ makeAccount, baseURL }, testInfo) => {
             const account = await makeAccount({ custom_url: provider.url('openrouter'), custom_model: 'acme/reasoner-large' });
             const { page, statusCalls } = await openApp(account, baseURL);

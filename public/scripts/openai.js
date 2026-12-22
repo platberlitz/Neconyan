@@ -7523,7 +7523,8 @@ async function refreshCustomModelCatalogue({ force = false } = {}) {
         });
         const responseData = response.ok ? await response.json() : null;
         if (!isCurrent() || !Array.isArray(responseData?.data) || responseData.error) {
-            if (customCatalogueSignature === endpoint.signature && !isCurrent()) customCatalogueSignature = '';
+            // Nothing was learnt, so entering the same address again tries again.
+            if (customCatalogueSignature === endpoint.signature) customCatalogueSignature = '';
             return false;
         }
         saveModelList(responseData.data, chat_completion_sources.CUSTOM, undefined, { keepModel: true });
