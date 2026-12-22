@@ -387,6 +387,7 @@ export const refreshedKnowledgeCases = [
     ['How do I stop treating this chat as a story?', 'story.start', 'More → Settings'],
     ['Where did the Story Mode in this chat tick box go?', 'story.start', 'replaced the old Story Mode in this chat tick box'],
     ['What does the /meownuscript command do?', 'story.start', '/story still works'],
+    ['Is there a Meownuscript tour?', 'story.start', 'Show me around'],
     ['Where are the Meownuscript settings?', 'story.editing', 'Settings open from More → Settings'],
     ['Where did the Sage Ledger paper go?', 'story.studio', 'Sage Bond (formerly Sage Ledger)'],
     ['What is in the Meownuscript header More menu?', 'story.studio', 'More holds Prompt Blocks'],

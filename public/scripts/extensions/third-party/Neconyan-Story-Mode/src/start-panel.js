@@ -4,14 +4,19 @@
  * place in #sheld until one of those happens or another mode is chosen, so
  * picking Story Mode never changes a chat by itself.
  */
+import { getAssistantTourSrc } from '../../../../neconyan-assistant-art.js';
 import { button, h } from './dom.js';
 
 export const START_CLASS = 'sbstory-start';
 const PANEL_ID = 'sbstory-start-panel';
+const MISO_ART = 'img/neconyan/tour/tour-07-miso-home.webp';
 
 let panel = null;
 let handlers = null;
 let ticket = 0;
+let guide = null;
+let step = -1;
+let inGroup = false;
 
 /** Whether the start page is on screen in place of the chat. */
 export function isStartPanelShown() {
@@ -28,6 +33,9 @@ export function showStartPanel(nextHandlers) {
     if (!sheld) return false;
     if (!panel) {
         panel = h('section', 'sbstory-start-panel', '', { id: PANEL_ID, 'aria-labelledby': 'sbstory-start-title' });
+        guide = buildGuide();
+        panel.append(guide);
+        renderGuide();
     }
     if (panel.parentElement !== sheld) {
         const chat = document.getElementById('chat');
@@ -45,6 +53,97 @@ export function hideStartPanel() {
     document.body.classList.remove(START_CLASS);
     panel?.remove();
     panel = null;
+    guide = null;
+    step = -1;
+}
+
+/** The overview's steps. Group chats refuse typed text on Continue, and can refuse a rewrite. */
+function guideSteps(isGroup) {
+    return [
+        ['One long page', 'Your story reads like a book, without chat bubbles. Tap or click any passage to edit it.'],
+        ['Continue', isGroup
+            ? 'Leave the writing box empty and press Continue. It asks your connected model for the next passage. Retry, Undo and Redo sit beside it.'
+            : 'Write the next lines yourself, or leave the box empty. Continue asks your connected model for what comes next. Retry, Undo and Redo sit beside it.'],
+        ['Steer it', isGroup
+            ? 'Direction tells the next passage where to go. Select some text in a passage to see what you can do with just that part.'
+            : 'Direction tells the next passage where to go. Select some text in a passage to rewrite, expand or shorten just that part.'],
+        ['Outline and Inspector', 'Outline holds your chapters, scenes and beats. Inspector holds the Codex for people and lore, plus Workshop and Librarian. Open them when you need them.'],
+        ['Make it yours', 'Paper & Type changes the paper, font and page width. More has the Story Wizard, Export and Settings, and on a phone Paper & Type is in there too.'],
+    ];
+}
+
+function guideButton(label, { className = '', iconOnly = false, icon = '', disabled = false, attrs = {}, onClick }) {
+    return button(label, {
+        icon,
+        iconOnly,
+        disabled,
+        onClick,
+        base: 'sbstory-start-btn',
+        labelClass: 'sbstory-start-label',
+        className: `sbstory-start-secondary ${className}`.trim(),
+        attrs,
+    });
+}
+
+/** Miso and his speech bubble. Built once, so drawing the card again leaves an open overview alone. */
+function buildGuide() {
+    const node = h('section', 'sbstory-guide', '', { 'aria-label': 'Miso\'s invitation' });
+    const miso = h('img', 'sbstory-guide-miso', '', { alt: '', width: 512, height: 768 });
+    miso.dataset.assistantTourImage = MISO_ART;
+    miso.addEventListener('error', () => miso.remove());
+    miso.src = getAssistantTourSrc(MISO_ART);
+    const bubble = h('div', 'sbstory-guide-bubble', '', { id: 'sbstory-guide-bubble' });
+    bubble.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || step < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        showStep(-1);
+    });
+    node.append(miso, bubble);
+    return node;
+}
+
+/** Shows a step of the overview, or the invitation for -1, and keeps the focus inside the bubble. */
+function showStep(next) {
+    step = next;
+    const focus = renderGuide();
+    focus?.focus({ preventScroll: true });
+    guide?.scrollIntoView({ block: 'nearest' });
+}
+
+function renderGuide() {
+    const bubble = guide?.querySelector('.sbstory-guide-bubble');
+    if (!bubble) return null;
+    if (step < 0) {
+        delete bubble.dataset.sbstoryStep;
+        const open = guideButton('Show me around', {
+            icon: 'fa-map',
+            attrs: { id: 'sbstory-guide-open', 'aria-expanded': 'false', 'aria-controls': 'sbstory-guide-bubble' },
+            onClick: () => showStep(0),
+        });
+        bubble.replaceChildren(
+            h('p', 'sbstory-guide-text', 'I saved you a blank page. Come and write with me in Meownuscript. Want a quick tour first?'),
+            open,
+        );
+        return open;
+    }
+    bubble.dataset.sbstoryStep = String(step + 1);
+    const steps = guideSteps(inGroup);
+    const last = step === steps.length - 1;
+    const [title, text] = steps[step];
+    const head = h('div', 'sbstory-guide-head');
+    const heading = h('h3', 'sbstory-guide-title', title, { tabindex: '-1' });
+    head.append(
+        h('span', 'sbstory-guide-count', `Step ${step + 1} of ${steps.length}`),
+        guideButton('Close', { icon: 'fa-xmark', iconOnly: true, className: 'sbstory-guide-close', onClick: () => showStep(-1) }),
+    );
+    const nav = h('div', 'sbstory-guide-nav');
+    nav.append(
+        guideButton('Back', { disabled: step === 0, onClick: () => showStep(step - 1) }),
+        guideButton(last ? 'Done' : 'Next', { onClick: () => showStep(last ? -1 : step + 1) }),
+    );
+    bubble.replaceChildren(head, heading, h('p', 'sbstory-guide-text', text), nav);
+    return heading;
 }
 
 function startButton(label, icon, { primary = false, id, onClick }) {
@@ -72,6 +171,10 @@ function render() {
     if (!panel || !handlers) return;
     const current = ++ticket;
     const state = handlers.describe();
+    if (inGroup !== state.isGroup) {
+        inGroup = state.isGroup;
+        renderGuide();
+    }
     const card = h('div', 'sbstory-start-card neconyan-cat-panel');
     card.append(h('h2', 'sbstory-start-title', 'Meownuscript', { id: 'sbstory-start-title' }));
     if (!state.hasCharacter) {
@@ -79,7 +182,7 @@ function render() {
             h('p', 'sbstory-start-lead', 'A story is written with a character. Choose one, then come back here to start writing.'),
             startButton('Choose a character', 'fa-user', { primary: true, id: 'sbstory-start-choose', onClick: () => handlers?.chooseCharacter() }),
         );
-        panel.replaceChildren(card);
+        placeCard(card);
         return;
     }
     card.append(h('p', 'sbstory-start-lead', `Write with ${state.name} as one continuous story, passage by passage.`));
@@ -96,8 +199,13 @@ function render() {
     const status = h('p', 'sbstory-start-note', 'Looking for your stories…', { role: 'status' });
     section.append(h('h3', 'sbstory-start-subtitle', 'Continue a story', { id: 'sbstory-start-continue-title' }), status, list);
     card.append(section);
-    panel.replaceChildren(card);
+    placeCard(card);
     void fillStories(current, list, status, state.name);
+}
+
+function placeCard(card) {
+    panel.querySelector('.sbstory-start-card')?.remove();
+    panel.prepend(card);
 }
 
 async function fillStories(current, list, status, name) {

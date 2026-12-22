@@ -196,6 +196,7 @@ function describeStart() {
     const hasCharacter = Boolean(group || character);
     return {
         hasCharacter,
+        isGroup: Boolean(group),
         name: group?.name || character?.name || context.name2 || 'this character',
         hasChat: api.hasChat(),
         canStartNew: hasCharacter && typeof context.doNewChat === 'function',

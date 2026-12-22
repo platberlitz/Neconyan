@@ -223,3 +223,111 @@ for (const [size, options] of Object.entries(SIZES)) {
         }
     });
 }
+
+for (const [size, options] of Object.entries(SIZES)) {
+    test.describe(`Miso's invitation, ${size}`, () => {
+        // The app's service worker answers pictures itself, out of reach of page.route.
+        test.use({ ...options, serviceWorkers: 'block' });
+        const phone = size === 'phone';
+        const guide = '#sbstory-start-panel .sbstory-guide';
+
+        test('the tour opens beside Miso, works by keyboard and changes nothing', async ({ page }) => {
+            await openChat(page);
+            await openRailMode(page, phone, 'story');
+            const miso = page.locator(`${guide} .sbstory-guide-miso`);
+            await expect(page.locator(guide)).toContainText('Come and write with me in Meownuscript');
+            await expect.poll(() => miso.evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+            const [art, card, bubble] = await Promise.all([miso, page.locator('.sbstory-start-card'), page.locator('#sbstory-guide-bubble')].map(node => node.boundingBox()));
+            expect(art.width / art.height).toBeCloseTo(2 / 3, 1);
+            expect(bubble.y).toBeGreaterThanOrEqual(card.y + card.height);
+            expect(art.x + art.width).toBeLessThanOrEqual(bubble.x);
+
+            const snapshot = () => page.evaluate(() => JSON.stringify([Object.entries(window.localStorage).filter(([key]) => !key.startsWith('neconyan.crash-session.v1:' /* its own 5 s heartbeat */)), window.SillyTavern.getContext().chatMetadata, window.SillyTavern.getContext().chat]));
+            const before = await snapshot();
+            const writes = [];
+            // The app itself keeps asking for these lists, with or without the tour; they only read.
+            const reads = ['/api/characters/chats', '/api/mewmory/config/get', '/api/mewmory/inspect'];
+            page.on('request', request => { if (request.method() !== 'GET' && !/ping|heartbeat/.test(request.url()) && !reads.includes(new URL(request.url()).pathname)) writes.push(request.url()); });
+
+            await page.locator('#sbstory-guide-open').focus();
+            await page.keyboard.press('Enter');
+            const heading = page.locator(`${guide} .sbstory-guide-title`);
+            const next = page.locator(`${guide} .sbstory-guide-nav button`).last();
+            const tops = [];
+            for (let step = 1; step <= 5; step += 1) {
+                await expect(page.locator(`${guide} .sbstory-guide-count`)).toHaveText(`Step ${step} of 5`);
+                await expect(heading).toBeFocused();
+                tops.push(Math.round((await next.boundingBox()).y));
+                if (step < 5) await next.click();
+            }
+            expect(new Set(tops).size).toBe(1);
+            await expect(next).toHaveText('Done');
+            await page.keyboard.press('Escape');
+            await expect(page.locator('#sbstory-guide-open')).toBeFocused();
+            await expect(page.locator('#sbstory-start-panel')).toBeVisible();
+            expect(await snapshot()).toBe(before);
+            expect(writes).toEqual([]);
+
+            await page.locator('#sbstory-guide-open').click();
+            const heights = await page.locator(`${guide} button`).evaluateAll(nodes => nodes.map(node => [node.getBoundingClientRect().width, node.getBoundingClientRect().height]));
+            if (phone) expect(Math.min(...heights.flat())).toBeGreaterThanOrEqual(44);
+            await page.locator(`${guide} .sbstory-guide-close`).click();
+            await expect(page.locator('#sbstory-guide-open')).toBeVisible();
+        });
+
+        test('the tour names the controls the manuscript really has', async ({ page }) => {
+            await openChat(page);
+            await openRailMode(page, phone, 'story');
+            await page.locator('#sbstory-guide-open').click();
+            let text = '';
+            for (let step = 1; step <= 5; step += 1) {
+                text += await page.locator('#sbstory-guide-bubble').innerText();
+                await page.locator(`${guide} .sbstory-guide-nav button`).last().click();
+            }
+            await page.locator('#sbstory-start-convert').click();
+            await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
+            await page.locator('#sbstory-more-button').click();
+            const live = await page.evaluate(() => [...document.querySelectorAll('#sbstory-studio-header button, #sbstory-bar button, #sbstory-inspector button, #sbstory-studio-menu button')].map(node => `${node.textContent} ${node.getAttribute('aria-label') || ''}`).join('\n'));
+            for (const name of ['Continue', 'Retry', 'Undo', 'Redo', 'Direction', 'Outline', 'Inspector', 'Codex', 'Workshop', 'Librarian', 'Paper & Type', 'More', 'Story Wizard', 'Export', 'Settings']) {
+                expect(text, name).toContain(name);
+                expect(live, name).toContain(name);
+            }
+            const menu = page.locator('#sbstory-studio-menu');
+            for (const name of ['Story Wizard', 'Export', 'Settings', ...(phone ? ['Paper & Type'] : [])]) await expect(menu).toContainText(name);
+        });
+
+        test('Miso also invites without a character, on a short screen and without his picture', async ({ page }) => {
+            await page.route('**/tour-07-miso-home-*', route => route.abort());
+            await openChat(page, { selectCharacter: false });
+            await openRailMode(page, phone, 'story');
+            await expect(page.locator(`${guide} .sbstory-guide-miso`)).toHaveCount(0);
+            await expect(page.locator('#sbstory-guide-open')).toBeVisible();
+            await page.setViewportSize(phone ? { width: 852, height: 393 } : { width: 1280, height: 520 });
+            const panel = page.locator('#sbstory-start-panel');
+            await expect(page.locator('#sbstory-start-choose')).toBeInViewport({ ratio: 1 });
+            await panel.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+            await expect(page.locator('#sbstory-guide-open')).toBeInViewport({ ratio: 1 });
+            expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        });
+
+        test('six long titles stay on one line above Miso, and a redraw leaves the tour open', async ({ page }) => {
+            await page.route('**/api/characters/chats', async (route) => {
+                if (!route.request().postDataJSON()?.metadata) return route.fallback();
+                await route.fulfill({ json: Array.from({ length: 7 }, (_, index) => ({ file_name: `Story ${index} with a title that runs on well past the edge of the card and then some more.jsonl`, last_mes: 1760000000000 + index, chat_metadata: { story_mode: { enabled: true, counts: { words: 1234 } } } })) });
+            });
+            await openChat(page);
+            await openRailMode(page, phone, 'story');
+            const rows = page.locator('#sbstory-start-panel .sbstory-start-story');
+            await expect(rows).toHaveCount(6);
+            if (phone) await page.setViewportSize({ width: 393, height: 560 });
+            await expect(page.locator('#sbstory-start-new')).toBeInViewport({ ratio: 1 });
+            for (const box of await rows.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height))) expect(box).toBeLessThan(50);
+            const [card, art] = await Promise.all(['.sbstory-start-card', '.sbstory-guide-miso'].map(name => page.locator(`#sbstory-start-panel ${name}`).boundingBox()));
+            expect(art.y).toBeGreaterThanOrEqual(card.y + card.height);
+            await page.locator('#sbstory-guide-open').click();
+            await page.locator(`${guide} .sbstory-guide-nav button`).last().click();
+            await page.evaluate(() => window.NeconyanModeLifecycle.story.open());
+            await expect(page.locator(`${guide} .sbstory-guide-count`)).toHaveText('Step 2 of 5');
+        });
+    });
+}

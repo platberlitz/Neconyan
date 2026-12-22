@@ -13,6 +13,7 @@ const THEMES = ['Neconyan Calico', 'Neconyan Calico Dark'];
 const ACCENTS = ['default', 'Mint Glass', 'Plum Wine'];
 const SHELL_STYLES = ['calico', 'windows-98', 'kittyless'];
 const START_BUTTONS = '#sbstory-start-panel .sbstory-start-btn';
+const GUIDE_BUTTONS = '#sbstory-guide-bubble .sbstory-start-btn';
 const STUDIO_BUTTONS = '#sbstory-bar .sbstory-btn, #sbstory-studio-header .sbstory-chip';
 
 async function openChat(page) {
@@ -145,6 +146,13 @@ for (const [size, options] of Object.entries(SIZES)) {
                 await rail.locator('[data-neconyan-chat-mode="story"]').click();
                 await expect(page.locator('#sbstory-start-panel')).toBeVisible();
                 await sweep('start panel', START_BUTTONS);
+
+                // The second step has Back, Next and Close all switched on.
+                await page.locator('#sbstory-guide-open').click();
+                await page.locator('.sbstory-guide-nav .sbstory-start-btn').last().click();
+                await expect(page.locator(GUIDE_BUTTONS)).toHaveCount(3);
+                await expect(page.locator(`${GUIDE_BUTTONS}:enabled`)).toHaveCount(3);
+                await sweep('tour', GUIDE_BUTTONS);
 
                 await page.locator('#sbstory-start-convert').click();
                 await finishStoryEntry(page);

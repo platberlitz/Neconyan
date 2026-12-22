@@ -590,8 +590,9 @@ body.neconyan-home-visible #sbstory-start-panel {
     display: flex;
     flex-direction: column;
     gap: 16px;
+    flex: none;
     width: min(100%, 34rem);
-    margin: auto;
+    margin: auto auto 0;
     padding: 24px;
     border: 1px solid var(--neco-border);
     border-radius: 18px;
@@ -677,7 +678,7 @@ body.neconyan-home-visible #sbstory-start-panel {
 }
 
 /* Outranks the boxed h3 rule in neconyan-theme.css, which reaches every h3 outside #chat. */
-#sheld #sbstory-start-panel h3.sbstory-start-subtitle {
+#sheld #sbstory-start-panel h3:is(.sbstory-start-subtitle, .sbstory-guide-title) {
     margin: 0;
     padding: 0;
     border: 0;
@@ -724,6 +725,107 @@ body.neconyan-home-visible #sbstory-start-panel {
     font-size: 0.85rem;
 }
 
+/* Miso stands beside his speech bubble, under the card. */
+#sbstory-start-panel .sbstory-guide {
+    display: flex;
+    flex: none;
+    align-items: flex-end;
+    gap: 14px;
+    width: min(100%, 34rem);
+    margin: 20px auto auto;
+}
+
+#sbstory-start-panel .sbstory-guide-miso {
+    flex: none;
+    width: auto;
+    height: clamp(88px, 19vh, 168px);
+    height: clamp(88px, 19dvh, 168px);
+    aspect-ratio: 2 / 3;
+    object-fit: contain;
+}
+
+#sbstory-start-panel .sbstory-guide-bubble {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    margin-bottom: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--neco-border);
+    border-radius: 18px;
+    background: var(--neco-surface);
+}
+
+/* Every step gets the same room, so Back and Next stay under the finger. */
+#sbstory-start-panel .sbstory-guide-bubble[data-sbstory-step] {
+    min-height: 13.5rem;
+}
+
+/* The bubble only points at Miso while his picture is there. */
+#sbstory-start-panel .sbstory-guide-miso + .sbstory-guide-bubble::before {
+    position: absolute;
+    bottom: 28px;
+    left: -7px;
+    width: 12px;
+    height: 12px;
+    border: solid var(--neco-border);
+    border-width: 0 0 1px 1px;
+    background: var(--neco-surface);
+    content: '';
+    rotate: 45deg;
+}
+
+#sbstory-start-panel .sbstory-guide-text {
+    margin: 0;
+    color: var(--neco-ink);
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+/* Only the script moves the focus here, to read the step out; the buttons keep their rings. */
+#sbstory-start-panel .sbstory-guide-title:focus {
+    outline: none;
+}
+
+#sbstory-start-panel .sbstory-guide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    align-self: stretch;
+    margin: -6px -8px -8px 0;
+}
+
+#sbstory-start-panel .sbstory-guide-count {
+    color: var(--neco-muted);
+    font-size: 0.85rem;
+}
+
+#sbstory-start-panel .sbstory-guide-nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-self: stretch;
+    gap: 8px;
+    margin-top: auto;
+}
+
+#sbstory-start-panel .sbstory-guide-nav .sbstory-start-btn {
+    justify-content: center;
+    width: 100%;
+}
+
+#sbstory-start-panel .sbstory-guide-nav .sbstory-start-btn[disabled] {
+    cursor: default;
+}
+
+#sbstory-start-panel .sbstory-start-btn.sbstory-guide-close {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+}
+
 @media (max-width: 768px) {
     #sbstory-start-panel {
         padding: 32px 12px calc(16px + env(safe-area-inset-bottom, 0px));
@@ -747,6 +849,18 @@ body.neconyan-home-visible #sbstory-start-panel {
 
     #sbstory-start-panel .sbstory-start-story {
         justify-content: flex-start;
+    }
+
+    #sbstory-start-panel .sbstory-guide {
+        gap: 10px;
+    }
+
+    #sbstory-start-panel .sbstory-guide-bubble[data-sbstory-step] {
+        min-height: 18.5rem;
+    }
+
+    #sbstory-start-panel .sbstory-start-btn.sbstory-guide-close {
+        width: 44px;
     }
 }
 
