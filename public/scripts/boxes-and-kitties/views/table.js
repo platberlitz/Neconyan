@@ -866,8 +866,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
-        const setKey = JSON.stringify(offered);
-        const sameSet = offered.length > 0 && setKey === lastSetKey;
+        const dealt = offered.length > 0 && state.mode !== 'dialogue';
+        const setKey = JSON.stringify([state.turn, state.choices?.set, offered]);
+        const sameSet = dealt && setKey === lastSetKey;
+        // Choices that come back after a talk or a telling are dealt afresh.
+        if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
         const was = sameSet && choicesBox.contains(document.activeElement) ? document.activeElement : null;
