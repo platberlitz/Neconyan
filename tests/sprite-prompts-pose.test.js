@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import * as prompts from '../public/scripts/extensions/expressions/sprite-prompts.js';
 
 const steady = JSON.parse(fs.readFileSync(new URL('./fixtures/expression-sprite-steady-prompts.json', import.meta.url), 'utf8'));
+const SHEET_TILE = ', production-ready expression sheet tile';
 const CARD = 'Description: A lighthouse keeper with copper hair.';
 const LABELS = ['admiration', 'amusement', 'anger', 'annoyance', 'approval', 'caring', 'confusion', 'curiosity', 'desire',
     'disappointment', 'disapproval', 'disgust', 'embarrassment', 'excitement', 'fear', 'gratitude', 'grief', 'joy', 'love',
@@ -15,7 +16,11 @@ describe('steady sprites', () => {
         for (const item of steady.cases) {
             const context = { characterName: 'Mira', characterCard: CARD, framing: item.framing, background: item.background, pose: 'steady',
                 promptTemplate: item.template === 'standard' ? prompts.STEADY_DEFAULT_EXPRESSION_SPRITE_PROMPT : item.template };
-            expect(prompts.buildExpressionSpritePrompt('joy', context)).toBe(item.single);
+            // The one deliberate difference: a single picture is no longer called a sheet tile. A saved prompt is used as written.
+            const standard = ['', 'standard'].includes(item.template);
+            const single = standard ? item.single.replace(SHEET_TILE, '') : item.single;
+            expect(item.single !== single).toBe(standard);
+            expect(prompts.buildExpressionSpritePrompt('joy', context)).toBe(single);
             expect(prompts.buildExpressionSpriteSheetPrompt(['joy', 'anger', 'sadness'], context)).toBe(item.sheet);
             expect(prompts.getExpressionSpriteNegative(item.background)).toBe(item.negative);
             expect(prompts.getExpressionSpriteNegative(item.background, 'steady')).toBe(item.negative);
@@ -57,6 +62,17 @@ describe('lively sprites', () => {
         const edit = prompts.getExpressionSpriteEditNegative('green', 'lively').split(', ');
         expect(edit).toContain('cropped hands');
         expect(edit).not.toContain('overlapping cells');
+    });
+
+    test('ask for one figure shown once, except on a real sheet', () => {
+        for (const label of ['neutral', 'joy']) {
+            const prompt = lively(label);
+            expect(prompt).toContain('Create one picture of Mira: a single figure, shown once.');
+            expect(prompt).not.toMatch(/sprite set|sheet|grid of/i);
+        }
+        const sheet = prompts.buildExpressionSpriteSheetPrompt(['joy', 'anger'], { characterName: 'Mira', characterCard: CARD, pose: 'lively' });
+        expect(sheet).toContain('character expression sheet for Mira');
+        expect(sheet).not.toContain('shown once');
     });
 
     test('leave room around the neutral base only', () => {

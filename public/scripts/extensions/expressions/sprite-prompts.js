@@ -279,6 +279,9 @@ export const LIVELY_DEFAULT_EXPRESSION_SPRITE_PROMPT = [
     'One character only, fully inside the picture. Clean isolated character sprite for a visual novel, expressive face and body language.',
 ].join('\n');
 
+/** Only a sheet is made of tiles; the saved text keeps the phrase so both modes can share it. */
+const SHEET_TILE_PHRASE = ', production-ready expression sheet tile';
+
 export const DEFAULT_EXPRESSION_SPRITE_PROMPT = LIVELY_DEFAULT_EXPRESSION_SPRITE_PROMPT;
 
 export function getStandardExpressionSpritePrompt(pose) {
@@ -327,7 +330,7 @@ function fromStandard(pose, values, isSheet) {
     const cardLines = ['Use these character card details', '{{characterCard}}', 'Take skin tone, ethnicity'];
     return getStandardExpressionSpritePrompt(pose).split('\n')
         .filter(line => values.characterCard || !cardLines.some(start => line.startsWith(start)))
-        .map(line => isSheet ? line.replace('production-ready expression sheet tile.', 'production-ready expression sheet.') : line)
+        .map(line => isSheet ? line.replace('production-ready expression sheet tile.', 'production-ready expression sheet.') : line.replace(SHEET_TILE_PHRASE, ''))
         .map(line => fillPlaceholders(line, values)).filter(Boolean).join('\n');
 }
 
@@ -359,7 +362,8 @@ function build(labels, context, grid) {
         lively ? 'Give each cell a head angle and upper-body pose that fits its expression, with hands close to the body and every figure fully inside its own cell.' : '',
         artCueLine(context),
     ] : [
-        `Create one image in a matching character expression sprite set for ${characterName}.`,
+        lively ? `Create one picture of ${characterName}: a single figure, shown once.`
+            : `Create one image in a matching character expression sprite set for ${characterName}.`,
         `Expression to show: ${labels[0]}.`,
         ...(lively ? actingLines(labels[0], framing) : []),
         lively && String(labels[0]).trim().toLowerCase() === 'neutral'
@@ -384,7 +388,8 @@ function build(labels, context, grid) {
         'Do not let any part of a sprite cross into another cell. Adjacent cells must never overlap or leak into each other.',
         'Each filled cell must contain exactly one clean sprite tile that can be cropped by equal grid coordinates.',
     ].filter(Boolean).join('\n') : '';
-    const template = String(context.promptTemplate || '').trim();
+    const saved = String(context.promptTemplate || '').trim();
+    const template = !grid && saved === STEADY_DEFAULT_EXPRESSION_SPRITE_PROMPT ? saved.replace(SHEET_TILE_PHRASE, '') : saved;
     const values = { characterName, characterCard, framing, framingInstructions: (lively ? FRAMING_LIVELY : FRAMING)[framing],
         expression: grid ? 'each listed expression' : labels[0], expressions: labels.join(', '), generationInstructions, sheetInstructions, backgroundInstructions };
     return template ? fromTemplate(template, values) : fromStandard(pose, values, Boolean(grid));
