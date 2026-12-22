@@ -1,5 +1,6 @@
 import { createBlankRule, createDefaultRules, GROUPS, MODULE_NAME, SECTION_IDS, SECTIONS } from './sections.js';
 import { localizeMessage, t, translate } from '../../../../i18n.js';
+import { escapeHtml } from '../../../../scratchpad/escape-html.js';
 import { shownError } from '../../../../shown-error.js';
 import { uiText } from '../../../../ui-text.js';
 import { foldSearchText } from '../../../../util/fuzzy-search.js';
@@ -99,15 +100,16 @@ async function promptForText(header, initial = '') {
     return typeof value === 'string' ? value.trim() : '';
 }
 
+/** Asks with plain text: names in the title or the message show as written. */
 async function confirmAction(title, message) {
     const ctx = SillyTavern.getContext();
 
     if (ctx.Popup?.show?.confirm) {
-        const result = await ctx.Popup.show.confirm(title, message);
+        const result = await ctx.Popup.show.confirm(escapeHtml(title), escapeHtml(message));
         return result === ctx.POPUP_RESULT?.AFFIRMATIVE;
     }
 
-    const result = await ctx.callGenericPopup(message, ctx.POPUP_TYPE.CONFIRM);
+    const result = await ctx.callGenericPopup(escapeHtml(message), ctx.POPUP_TYPE.CONFIRM);
     return result === true || result === 1 || result === ctx.POPUP_RESULT?.AFFIRMATIVE;
 }
 
