@@ -160,6 +160,7 @@
 - Opening one of Neconyan's own settings backups in **Time Machine** works again; it could fail with "That backup could not be read."
 - **Meower**, **Prompt Tags** and **Meownuscript** now show the names of timelines, profiles and presets exactly as they are when they ask before removing or resetting them.
 - **Macro Enhanced** now shows the names of variables and macros exactly as they are when it asks before removing them.
+- **Macro Enhanced**, **Prompting Lab**, **World Info Lab** and **Time Machine** now appear translated in all 17 languages. Macro Enhanced's long guides and slash commands are still in English.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -346,6 +347,7 @@
 - PR #1301 (2026-12-22) `fix(time-machine): open settings backups that include Quick Reply`
 - PR #1302 (2026-12-22) `fix(macros): show variable names as plain text`
 - PR #1303 (2026-12-22) `fix(extensions): show profile and timeline names as plain text`
+- PR #1304 (2026-12-22) `fix(i18n): translate macros, labs and Time Machine in all 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
