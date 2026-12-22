@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, fitPair, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
@@ -248,6 +248,47 @@ describe('Boxes & Kitties guarded stage fit', () => {
             sizes.push(npcHead / (beau.h * 768 * gm.scale));
         }
         for (const ratio of sizes) expect(ratio).toBeLessThanOrEqual(1.25 * 1.06);
+    });
+
+    test('a pair layout sizes both figures to the smaller head either can reach, a lone figure keeps its own fit', () => {
+        const beau = CORE_HEADS.beau;
+        const art = OUTLINES['full-body 512x768'];
+        const pairs = [
+            ...['standing-stage', 'cinema-dock', 'storybook-folio'].flatMap(layout => [{ layout, phone: true, stageW: 393, stageH: 714 }, { layout, phone: false, stageW: 648, stageH: 742 }]),
+            { layout: 'classic-adv', phone: false, stageW: 648, stageH: 742 },
+        ];
+        let shrunk = 0;
+        for (const stage of pairs) {
+            const figures = [
+                { ...stage, duo: true, index: 0, nw: 803, nh: 1205, head: beau, bounds: beau.bounds },
+                { ...stage, duo: true, index: 1, nw: art.nw, nh: art.nh, head: headOf(art), bounds: art.bounds },
+            ];
+            const alone = figures.map(figure => fitFigure(figure));
+            const paired = fitPair(figures);
+            const smaller = Math.min(...alone.map(fit => fit.head));
+            for (const [i, fit] of paired.entries()) {
+                expect(fit.cutout).toBe(true);
+                expect(Math.abs(fit.head - smaller)).toBeLessThanOrEqual(0.5);
+                // The pair only ever shrinks a figure, so every single-figure limit still holds.
+                expect(fit.scale).toBeLessThanOrEqual(alone[i].scale);
+                expect(fit.pair).toBe(smaller);
+                expect(alone[i].head === smaller ? fit : { ...alone[i], pair: smaller }).toEqual({ ...alone[i], pair: smaller });
+                const face = f => f.top + figures[i].head.top * f.height + f.head;
+                const feet = f => f.top + figures[i].bounds.maxY * f.height;
+                const floor = floorReference(stage.layout, stage.phone, stage.stageH);
+                // Where the dialogue covers the stage, a shrunk face never sits lower than the lone one did.
+                if (dockReference(stage.layout, stage.phone, stage.stageH) < stage.stageH) expect(face(fit)).toBeLessThanOrEqual(face(alone[i]) + 0.2);
+                // Elsewhere a shrunk figure still stands on the floor.
+                else expect(feet(fit)).toBeGreaterThanOrEqual(Math.min(floor, feet(alone[i])) - 0.2);
+            }
+            if (paired.some((fit, i) => fit.scale < alone[i].scale)) shrunk += 1;
+        }
+        expect(shrunk).toBe(pairs.length);
+        const solo = { layout: 'standing-stage', phone: true, stageW: 393, stageH: 714, nw: 803, nh: 1205, head: beau, bounds: beau.bounds };
+        expect(fitPair([solo])).toEqual([fitFigure(solo)]);
+        // Phantom Stage has one spot, so its figures are not a pair.
+        const phantom = [0, 1].map(index => ({ ...solo, layout: 'phantom-stage', duo: true, index }));
+        expect(fitPair(phantom)).toEqual(phantom.map(figure => fitFigure(figure)));
     });
 
     // Pack and Workshop figures carry a framed head box, as the Hill Troll does.
