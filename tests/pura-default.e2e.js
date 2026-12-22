@@ -58,12 +58,46 @@ async function selectCharacter(page, avatar) {
     }, avatar);
 }
 
+/**
+ * Notes when the prompt list still owes a redraw. A press or a scroll that meets a redraw acts on a
+ * row that is no longer on the page.
+ */
+const watchPromptList = page => page.evaluate(async () => {
+    if (window.puraListSettled) return;
+    const { promptManager: manager } = await import('/scripts/openai.js');
+    const { renderDebounced, renderPromptManagerListItems, populateSourcePromptTokenCounts } = manager;
+    let owedSince = -1;
+    let drawn = -1;
+    let counted = false;
+    manager.renderDebounced = (...args) => {
+        owedSince = manager.renderRequestId;
+        return renderDebounced(...args);
+    };
+    manager.populateSourcePromptTokenCounts = async (...args) => {
+        const result = await populateSourcePromptTokenCounts.apply(manager, args);
+        counted = true;
+        return result;
+    };
+    // A draw without token counts is always followed by one with them.
+    manager.renderPromptManagerListItems = async (...args) => {
+        const complete = await renderPromptManagerListItems.apply(manager, args);
+        if (complete && counted) drawn = args[0];
+        counted = false;
+        return complete;
+    };
+    window.puraListSettled = () => owedSince < manager.renderRequestId && drawn === manager.renderRequestId;
+    manager.render(false);
+});
+const listSettled = page => page.waitForFunction(() => window.puraListSettled());
+
 async function openPrompts(page) {
+    await watchPromptList(page);
     await page.evaluate(() => window.NeconyanShell.openTab('left', 'presets'));
     const invitation = page.getByRole('button', { name: 'Not now', exact: true });
     if (await invitation.isVisible()) await invitation.click();
     await page.getByRole('tab', { name: 'Prompts', exact: false }).click();
     await expect(page.locator('#completion_prompt_manager_list')).toBeVisible();
+    await listSettled(page);
 }
 
 async function send(app, page, text) {
@@ -114,6 +148,7 @@ function expectPresetValues(settings) {
 }
 
 async function editPrompt(page, id) {
+    await listSettled(page);
     await row(page, id).locator('.prompt-manager-edit-action').click();
     await expect(page.locator(`${form}_reset`)).toBeVisible();
 }
@@ -128,6 +163,15 @@ async function breakRow(page, id) {
         promptManager.render(false);
         await promptManager.saveServiceSettings();
     }, id);
+    await listSettled(page);
+}
+
+async function switchOn(page, id) {
+    await listSettled(page);
+    const toggle = row(page, id).locator('.prompt-manager-toggle-action');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await listSettled(page);
 }
 
 const rowFields = ({ name, role, content, neconyan_options, injection_position, injection_depth, injection_order, injection_trigger, forbid_overrides }) =>
@@ -183,6 +227,7 @@ for (const phone of [true, false]) {
         const press = async (id, option, on) => {
             await chip(id, option).click();
             await expect(chip(id, option)).toHaveAttribute('aria-pressed', String(on));
+            await listSettled(page);
         };
         const unfold = async id => {
             const more = row(page, id).locator('.prompt-manager-option-more[aria-expanded="false"]');
@@ -213,8 +258,7 @@ for (const phone of [true, false]) {
         await expect(chip(GENRE, 'slowburn')).toHaveAttribute('aria-pressed', 'false');
         await unfold(VOICE);
         await press(VOICE, 'random', true);
-        await row(page, CUSTOM).locator('.prompt-manager-toggle-action').click();
-        await expect(row(page, CUSTOM).locator('.prompt-manager-toggle-action')).toHaveAttribute('aria-checked', 'true');
+        await switchOn(page, CUSTOM);
         await row(page, GENRE).scrollIntoViewIfNeeded();
         await capture(page, `pura-default-${viewport}-after-stacked`);
         await sendBoth('Everything', text => {
@@ -268,8 +312,7 @@ for (const phone of [true, false]) {
             if (await page.locator(`${form}_close`).isVisible()) await page.locator(`${form}_close`).click();
         }
 
-        await row(page, CUSTOM).locator('.prompt-manager-toggle-action').click();
-        await expect(row(page, CUSTOM).locator('.prompt-manager-toggle-action')).toHaveAttribute('aria-checked', 'true');
+        await switchOn(page, CUSTOM);
         const sent = joined(await send(app, page, 'After Reset.'));
         expect(sent).toMatch(/### Director Instructions\n- All characters currently in the scene will(?: not)? ask you if your muffin is buttered\./);
         expect(sent).not.toMatch(LEAKED);
