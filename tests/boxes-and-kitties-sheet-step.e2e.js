@@ -57,6 +57,19 @@ async function setup(app, phone, { simple = false } = {}) {
     return page;
 }
 
+const isSheetSave = request => request.method() === 'PUT' && /\/drafts\/[^/]+\/sheet$/.test(new URL(request.url()).pathname);
+
+// Holds every sheet save until the returned function is called.
+async function holdSheetSaves(page) {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route(url => /\/drafts\/[^/]+\/sheet$/.test(url.pathname), async route => {
+        if (isSheetSave(route.request())) await gate;
+        await route.continue();
+    });
+    return release;
+}
+
 for (const device of ['phone', 'desktop']) {
     const phone = device === 'phone';
 
@@ -77,10 +90,30 @@ for (const device of ['phone', 'desktop']) {
         await expect(step.locator('[data-bk-sheet-section=\'skills\']')).toContainText('Old Maps');
         // The steppers cannot leave the budget: with no points left nothing can rise.
         await expect(attributes.getByRole('button', { name: 'One more: Strength' })).toBeDisabled();
-        await press(page, attributes.getByRole('button', { name: 'One less: Luck' }), phone);
+        await press(page, attributes.getByRole('button', { name: 'One less: Perception' }), phone);
         await expect(attributes).toContainText('1 points left');
+        // The redrawn stepper keeps focus, so a keyboard can press it again.
+        expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('One less: Perception');
+        // A save that comes back after a newer press does not undo that press.
+        const release = await holdSheetSaves(page);
+        const held = page.waitForRequest(isSheetSave);
+        await press(page, attributes.getByRole('button', { name: 'One more: Perception' }), phone);
+        await held;
+        const late = page.waitForResponse(response => isSheetSave(response.request()));
+        await press(page, attributes.getByRole('button', { name: 'One less: Luck' }), phone);
+        release();
+        await late;
+        await settle(page);
+        await expect(attributes).toContainText('1 points left');
+        await page.unrouteAll();
+        const saved = page.waitForResponse(response => isSheetSave(response.request()));
         await press(page, attributes.getByRole('button', { name: 'One more: Strength' }), phone);
         await expect(attributes).toContainText('0 points left');
+        // The save that follows changes nothing on screen, so the editor is not rebuilt under the player's finger.
+        await attributes.evaluate(node => { node.dataset.bkKept = '1'; });
+        await saved;
+        await settle(page);
+        await expect(step.locator('[data-bk-kept=\'1\']')).toHaveCount(1);
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
         await attributes.scrollIntoViewIfNeeded();

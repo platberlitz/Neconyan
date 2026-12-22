@@ -80,16 +80,19 @@ export function createSheetEditor({ api, context }) {
         }
     }
 
-    // Sends the edited copy; the server checks it again. A field being typed in keeps its focus.
+    const flat = sheet => JSON.stringify({ ...sheet, ratings: 0 });
+    // Sends the edited copy; the server checks it again. A field being typed in keeps focus.
     function send() {
         timer = 0;
         const mine = token;
+        const sent = flat(work);
         saving = api.call('PUT', path(view.draftId), { revision: view.revision, tier: context().tier, sheet: work })
             .then(next => {
                 if (mine !== token) return;
                 adopt(next);
                 const typing = body.contains(globalThis.document?.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(globalThis.document.activeElement.tagName);
-                if (typing) return;
+                // Take a changed server copy unless the player edited since.
+                if (typing || flat(work) !== sent || flat(view.sheet) === sent) return;
                 work = structuredClone(view.sheet);
                 render();
             })
@@ -266,7 +269,10 @@ export function createSheetEditor({ api, context }) {
             return;
         }
         const pending = complete() ? null : h('p', { class: 'bk-quiet', text: 'Spend every point left to keep your changes.' });
+        // A pressed stepper keeps focus.
+        const label = body.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
         body.replaceChildren(...(isSimpleMode() ? [summary(), actions] : [pending, ...SECTIONS.map(section), actions]).filter(Boolean));
+        if (label) body.querySelector(`[aria-label="${CSS.escape(label)}"]`)?.focus();
     }
 
     return {
