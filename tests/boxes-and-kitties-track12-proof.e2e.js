@@ -391,8 +391,9 @@ for (const device of ['phone', 'desktop']) {
             await actInput.press('Enter');
         }
         await expect.poll(() => seenPrompts.some(p => p.includes(spokenPart) && p.includes(actPart)), { timeout: 20000 }).toBe(true);
-        const lastCombinedPrompt = seenPrompts.filter(p => p.includes(spokenPart)).at(-1) || '';
-        expect(lastCombinedPrompt.split(spokenPart).length - 1).toBe(1);
+        // Ada's written reply comes after the turn; wait for it so every prompt that carries the line is checked.
+        await expect.poll(() => seenPrompts.some(p => p.includes(spokenPart) && p.includes('Settled summary of the reply')), { timeout: 20000 }).toBe(true);
+        for (const prompt of seenPrompts.filter(p => p.includes(spokenPart))) expect(prompt.split(spokenPart).length - 1).toBe(1);
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
 
         // 4. Offline anti-hijack: provider fails -> 'I ask Father, out loud, to tease Beau, what he thinks of him'
