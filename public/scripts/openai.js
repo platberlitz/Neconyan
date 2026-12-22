@@ -900,12 +900,14 @@ function setupChatCompletionPromptManager(openAiSettings) {
             enhanceDefinitions: default_enhance_definitions_prompt,
         },
         getDefaultPrompt: (promptId) => {
-            const presetIndex = openai_setting_names?.[oai_settings.preset_settings_openai];
-            const preset = presetIndex !== undefined ? openai_settings?.[presetIndex] : null;
-            const match = Array.isArray(preset?.prompts)
-                ? preset.prompts.find(item => item?.identifier === promptId)
-                : null;
-            return match ? structuredClone(match) : null;
+            // Pura's presets give the reserved rows their own names, wrappers and options.
+            const origin = oai_settings.extensions?.neconyan_preset_origin;
+            if (origin?.family !== 'pura-director') return null;
+            const savedRow = openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]?.prompts?.find(item => item.identifier === promptId);
+            return import('./preset-manager.js')
+                .then(({ getPresetManager }) => getPresetManager('openai').getDefaultPreset(`Pura's Director Preset ${origin.version}`))
+                // A version that is no longer bundled falls back to the row saved in the selected preset.
+                .then(result => result && (result.preset?.prompts?.find(item => item.identifier === promptId) ?? structuredClone(savedRow)));
         },
         promptOrder: {
             strategy: 'global',

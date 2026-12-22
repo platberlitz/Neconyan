@@ -372,8 +372,12 @@ class PromptManager {
                 jailbreak: '',
                 enhanceDefinitions: '',
             },
+            // Returns a promise for the original row when the active preset restores its own rows, otherwise null.
             getDefaultPrompt: null,
         };
+
+        // Changes whenever the edit form is cleared or loaded, so a late reset is dropped.
+        this.editFormVersion = 0;
 
         // Chatcompletion configuration object
         this.serviceSettings = null;
@@ -733,6 +737,56 @@ class PromptManager {
 
     #promptFormElement(name) {
         return document.getElementById(`${this.configuration.prefix}prompt_manager_${name}`);
+    }
+
+    /**
+     * Shows a reset prompt in the edit form. Nothing is stored until Save.
+     * @param {Prompt} resetPrompt - The prompt to show.
+     * @param {boolean} [wholeRow] - Also restore the role and triggers, for an original preset row.
+     */
+    #fillResetForm(resetPrompt, wholeRow = false) {
+        const isPulledPrompt = Object.keys(this.promptSources).includes(resetPrompt.identifier);
+        const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
+        const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
+        const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
+        const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_position'));
+        const injectionDepthField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_depth'));
+        const injectionOrderField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_order'));
+        const injectionTriggerField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_trigger'));
+        const depthBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_depth_block'));
+        const orderBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_order_block'));
+        const forbidOverridesField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_forbid_overrides'));
+        const forbidOverridesBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_forbid_overrides_block'));
+        const entrySourceBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source_block'));
+        const entrySource = /** @type {HTMLSpanElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source'));
+        const resetTriggers = wholeRow && Array.isArray(resetPrompt.injection_trigger)
+            ? resetPrompt.injection_trigger
+            : [];
+
+        nameField.value = resetPrompt.name ?? '';
+        roleField.value = wholeRow ? (resetPrompt.role || 'system') : 'system';
+        promptField.value = promptOptionsTemplate(resetPrompt.content ?? '', resetPrompt[PROMPT_OPTIONS_FIELD]);
+        this.#loadOptionsDraft(resetPrompt);
+        injectionPositionField.value = (resetPrompt.injection_position ?? 0).toString();
+        injectionDepthField.value = (resetPrompt.injection_depth ?? DEFAULT_DEPTH).toString();
+        injectionOrderField.value = (resetPrompt.injection_order ?? DEFAULT_ORDER).toString();
+        Array.from(injectionTriggerField.options).forEach(option => {
+            option.selected = resetTriggers.includes(option.value);
+        });
+        injectionTriggerField.dispatchEvent(new Event('change', { bubbles: true }));
+        this.setEditFormBlockVisibility(depthBlock, resetPrompt.injection_position === INJECTION_POSITION.ABSOLUTE);
+        this.setEditFormBlockVisibility(orderBlock, resetPrompt.injection_position === INJECTION_POSITION.ABSOLUTE);
+        forbidOverridesField.checked = resetPrompt.forbid_overrides ?? false;
+        this.setEditFormBlockVisibility(forbidOverridesBlock, this.overridablePrompts.includes(resetPrompt.identifier));
+        promptField.disabled = resetPrompt.marker ?? false;
+        entrySourceBlock.style.display = isPulledPrompt ? '' : 'none';
+
+        if (isPulledPrompt) {
+            const sourceName = this.promptSources[resetPrompt.identifier];
+            entrySource.textContent = sourceName;
+        }
+        promptField.dispatchEvent(new Event('change', { bubbles: true }));
+        this.previewUpdateDebounced?.();
     }
 
     /** Fills the Options section of the edit form. */
@@ -1119,85 +1173,42 @@ class PromptManager {
             const promptId = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_reset')?.dataset.pmPrompt;
             const prompt = this.getPromptById(promptId);
             if (!prompt) return;
-            const isPulledPrompt = Object.keys(this.promptSources).includes(promptId);
-            const presetDefault = typeof this.configuration.getDefaultPrompt === 'function'
-                ? this.configuration.getDefaultPrompt(promptId)
-                : null;
-            const resetPrompt = presetDefault ? structuredClone(presetDefault) : structuredClone(prompt);
+            const bundledRow = this.configuration.getDefaultPrompt?.(promptId);
 
-            if (presetDefault) {
-                resetPrompt.identifier = prompt.identifier;
-                resetPrompt.system_prompt = prompt.system_prompt;
-                resetPrompt.marker = presetDefault.marker ?? prompt.marker;
-                if (presetDefault[PROMPT_OPTIONS_FIELD] === undefined) {
-                    delete resetPrompt[PROMPT_OPTIONS_FIELD];
-                }
-            } else {
-                switch (promptId) {
-                    case 'main':
-                        resetPrompt.name = PROMPT_RESET_NAMES[promptId];
-                        resetPrompt.content = this.configuration.defaultPrompts.main;
-                        resetPrompt.forbid_overrides = false;
-                        break;
-                    case 'nsfw':
-                        resetPrompt.name = PROMPT_RESET_NAMES[promptId];
-                        resetPrompt.content = this.configuration.defaultPrompts.nsfw;
-                        break;
-                    case 'jailbreak':
-                        resetPrompt.name = PROMPT_RESET_NAMES[promptId];
-                        resetPrompt.content = this.configuration.defaultPrompts.jailbreak;
-                        resetPrompt.forbid_overrides = false;
-                        break;
-                    case 'enhanceDefinitions':
-                        resetPrompt.name = PROMPT_RESET_NAMES[promptId];
-                        resetPrompt.content = this.configuration.defaultPrompts.enhanceDefinitions;
-                        break;
-                }
-                // Without a preset row, resetting restores the fallback text and keeps user options.
-                reconcilePromptOptions(resetPrompt);
+            if (bundledRow) {
+                const form = this.editFormVersion;
+                bundledRow.then(row => {
+                    // The editor may have been closed or moved to another prompt while the original loaded.
+                    if (row && form === this.editFormVersion) this.#fillResetForm({ ...row, identifier: promptId }, true);
+                }).catch(error => console.error('The original prompt could not be loaded', error));
+                return;
             }
 
-            const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
-            const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
-            const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-            const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_position'));
-            const injectionDepthField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_depth'));
-            const injectionOrderField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_order'));
-            const injectionTriggerField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_trigger'));
-            const depthBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_depth_block'));
-            const orderBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_order_block'));
-            const forbidOverridesField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_forbid_overrides'));
-            const forbidOverridesBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_forbid_overrides_block'));
-            const entrySourceBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source_block'));
-            const entrySource = /** @type {HTMLSpanElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source'));
-            const resetTriggers = presetDefault && Array.isArray(resetPrompt.injection_trigger)
-                ? resetPrompt.injection_trigger
-                : [];
-
-            nameField.value = resetPrompt.name ?? '';
-            roleField.value = presetDefault ? (resetPrompt.role || 'system') : 'system';
-            promptField.value = promptOptionsTemplate(resetPrompt.content ?? '', resetPrompt[PROMPT_OPTIONS_FIELD]);
-            this.#loadOptionsDraft(resetPrompt);
-            injectionPositionField.value = (resetPrompt.injection_position ?? 0).toString();
-            injectionDepthField.value = (resetPrompt.injection_depth ?? DEFAULT_DEPTH).toString();
-            injectionOrderField.value = (resetPrompt.injection_order ?? DEFAULT_ORDER).toString();
-            Array.from(injectionTriggerField.options).forEach(option => {
-                option.selected = resetTriggers.includes(option.value);
-            });
-            injectionTriggerField.dispatchEvent(new Event('change', { bubbles: true }));
-            this.setEditFormBlockVisibility(depthBlock, resetPrompt.injection_position === INJECTION_POSITION.ABSOLUTE);
-            this.setEditFormBlockVisibility(orderBlock, resetPrompt.injection_position === INJECTION_POSITION.ABSOLUTE);
-            forbidOverridesField.checked = resetPrompt.forbid_overrides ?? false;
-            this.setEditFormBlockVisibility(forbidOverridesBlock, this.overridablePrompts.includes(resetPrompt.identifier));
-            promptField.disabled = resetPrompt.marker ?? false;
-            entrySourceBlock.style.display = isPulledPrompt ? '' : 'none';
-
-            if (isPulledPrompt) {
-                const sourceName = this.promptSources[promptId];
-                entrySource.textContent = sourceName;
+            // Fill the form from a copy, so Cancel leaves the prompt as it was.
+            const resetPrompt = structuredClone(prompt);
+            switch (promptId) {
+                case 'main':
+                    resetPrompt.name = PROMPT_RESET_NAMES[promptId];
+                    resetPrompt.content = this.configuration.defaultPrompts.main;
+                    resetPrompt.forbid_overrides = false;
+                    break;
+                case 'nsfw':
+                    resetPrompt.name = PROMPT_RESET_NAMES[promptId];
+                    resetPrompt.content = this.configuration.defaultPrompts.nsfw;
+                    break;
+                case 'jailbreak':
+                    resetPrompt.name = PROMPT_RESET_NAMES[promptId];
+                    resetPrompt.content = this.configuration.defaultPrompts.jailbreak;
+                    resetPrompt.forbid_overrides = false;
+                    break;
+                case 'enhanceDefinitions':
+                    resetPrompt.name = PROMPT_RESET_NAMES[promptId];
+                    resetPrompt.content = this.configuration.defaultPrompts.enhanceDefinitions;
+                    break;
             }
-            promptField.dispatchEvent(new Event('change', { bubbles: true }));
-            this.previewUpdateDebounced?.();
+            // Resetting restores the text and keeps the options the user made.
+            reconcilePromptOptions(resetPrompt);
+            this.#fillResetForm(resetPrompt);
         };
 
         // Put a removed prompt back in the list, after the selected prompt or at the end
@@ -2290,6 +2301,7 @@ class PromptManager {
      * @param {string|null} [options.placeAfter] - For a new prompt, the prompt it should follow in the list.
      */
     loadPromptIntoEditForm(prompt, { placeAfter = null } = {}) {
+        this.editFormVersion += 1;
         const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
         const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
         const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
@@ -2507,6 +2519,7 @@ class PromptManager {
      * Clears all input fields in the edit form.
      */
     clearEditForm() {
+        this.editFormVersion += 1;
         this.pendingNewPromptId = null;
         const editArea = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_edit');
         editArea.style.display = 'none';
