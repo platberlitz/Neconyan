@@ -142,7 +142,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,557.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,564.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -221,7 +221,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1552 -> 1553 KiB (1,589,834 B measured) for the same two repairs.
         // Raised 1553 -> 1557.5 KiB (1,594,488 B measured) for the Chatroom's nine looks: the lazy components/room-feed.js,
         // fetched with the page. Startup is unchanged.
-        expect(total).toBeLessThanOrEqual(1557.5 * KIB);
+        // Raised 1557.5 -> 1564.5 KiB (1,601,686 B measured) for the Chatroom in campaign builds and Setup (C3): builder/room.js,
+        // Setup's switch and terms (views/setup.js) and the cast picker without roles. Startup is unchanged.
+        expect(total).toBeLessThanOrEqual(1564.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -298,7 +300,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 117 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 122 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -319,7 +321,9 @@ describe('Boxes & Kitties budgets', () => {
         // builder/job.js, builder/revise.js).
         // Raised 113.5 -> 117 KiB (119,487 B measured) for the Party tab's 'Character sheet' row, which opens Setup's
         // own sheet editor and keeps the sheet in the build, and its 'Levelling' row (builder/parts.js, P7).
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(117 * KIB);
+        // Raised 117 -> 122 KiB (124,883 B measured) for the Party tab's 'Chatroom' row: builder/room.js, loaded when the row
+        // is opened, and its card (builder/parts.js).
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(122 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
