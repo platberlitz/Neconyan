@@ -10,6 +10,16 @@ const pixel = (image, x, y) => [...image.data.slice((y * image.width + x) * 4, (
 const paint = (image, x, y, colour) => image.data.set(colour, (y * image.width + x) * 4);
 
 describe('conservative transparency cleanup', () => {
+    test('centres a sprite by default and leaves a leaning one in place when asked', () => {
+        const draw = () => {
+            const image = bitmap([0, 0, 0, 0]);
+            for (let y = 4; y < 12; y++) for (let x = 1; x < 5; x++) paint(image, x, y, [180, 20, 40, 255]);
+            return image;
+        };
+        const before = draw().data;
+        expect(cleanSpriteBitmap(draw(), { centre: false }).data).toEqual(before);
+        expect(cleanSpriteBitmap(draw()).data).not.toEqual(before);
+    });
     test.each([[0, 255, 0], [255, 0, 255]])('removes uneven key colour %j and its soft edge without bleaching white clothes', (r, g, b) => {
         const key = [r, g, b], image = bitmap([...key, 255], 64);
         for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {

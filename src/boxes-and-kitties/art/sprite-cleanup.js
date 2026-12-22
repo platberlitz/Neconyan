@@ -370,16 +370,16 @@ export function trimExcessSpritePadding(bitmap, { mode = 'excess', alphaThreshol
 /**
  * Decodes a character/GM/NPC sprite, optionally strips flat chroma-key or plain
  * backdrops (including enclosed interior chroma-key pockets when the source has
- * no native alpha), trims excess empty alpha padding so stage framing matches
- * built-in sprites, and encodes as crisp WebP with alpha preserved.
+ * no native alpha) and trims excess empty alpha padding so stage framing matches
+ * built-in sprites. `centre: false` leaves a leaning figure where it was drawn.
  */
-export async function cleanAndEncodeSpriteWebp(inputBuffer, {
+export async function cleanSpriteImage(inputBuffer, {
     removeBackground = true,
     forceCutout = false,
     trimPadding = 'excess',
     maxWidth = DEFAULT_SPRITE_MAX_DIM,
     maxHeight = DEFAULT_SPRITE_MAX_LONG,
-    quality = 90,
+    centre = true,
     declaredMime = null,
 } = {}) {
     const { buffer } = validateImageBuffer(inputBuffer, { declaredMime });
@@ -405,12 +405,12 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
         const cutMeasured = () => {
             const cut = cutMeasuredKey(spriteBitmap, measured);
             if (!cut.applied) return false;
-            cleanSpriteBitmap(spriteBitmap);
+            cleanSpriteBitmap(spriteBitmap, { centre });
             interiorPocketsCleaned = cut.pockets > 0;
             return true;
         };
         if (!measured || keyKind || !cutMeasured()) {
-            cleanSpriteBitmap(spriteBitmap, { removeBackground: true });
+            cleanSpriteBitmap(spriteBitmap, { removeBackground: true, centre });
             if (keyKind) {
                 interiorPocketsCleaned = stripInteriorChromaPockets(spriteBitmap, keyKind);
             }
@@ -441,6 +441,12 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
         }
     }
 
+    return { image, cutoutApplied, keyLeft, interiorPocketsCleaned, trimmedPadding };
+}
+
+/** Cleans a sprite with cleanSpriteImage and encodes it as crisp WebP with alpha preserved. */
+export async function cleanAndEncodeSpriteWebp(inputBuffer, { quality = 90, ...options } = {}) {
+    const { image, cutoutApplied, keyLeft, interiorPocketsCleaned, trimmedPadding } = await cleanSpriteImage(inputBuffer, options);
     const bytes = Buffer.from(await image.getBuffer('image/webp', { quality }));
     return {
         bytes,

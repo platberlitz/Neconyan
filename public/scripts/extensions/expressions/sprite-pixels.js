@@ -300,10 +300,10 @@ export function centreSprite(bitmap) {
     return bitmap;
 }
 
-export function cleanSpriteBitmap(bitmap, { removeBackground = false, mask, keyOnly = false, check = () => {} } = {}) {
+export function cleanSpriteBitmap(bitmap, { removeBackground = false, mask, keyOnly = false, centre = true, check = () => {} } = {}) {
     check();
     if (removeBackground || mask) removeSpriteBackground(bitmap, check, { mask, keyOnly });
-    centreSprite(bitmap);
+    if (centre) centreSprite(bitmap);
     check();
     return bitmap;
 }
