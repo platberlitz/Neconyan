@@ -128,7 +128,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,524 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,530 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -186,7 +186,13 @@ describe('Boxes & Kitties budgets', () => {
         // (components/power-upgrade.js) and the sheet's 'Upgrade a power' button. Stats and levelling now use 28 KiB.
         // Raised 1523.5 -> 1524 KiB (1,560,258 B measured) so the sheet editor keeps focus on a pressed stepper and
         // a late save no longer undoes a newer press (views/sheet-editor.js).
-        expect(total).toBeLessThanOrEqual(1524 * KIB);
+        // Raised 1524 -> 1530 KiB (1,566,388 B measured) for character sheets and levelling in campaign builds (P7):
+        // the Party tab's 'Character sheet' and 'Levelling' rows (builder/parts.js), Setup taking a build's starting
+        // level and redrafting an out-of-date sheet with a notice (views/setup.js, views/sheet-editor.js), the table
+        // menu's two upgrades for older campaigns with their refusals (views/table-menu.js, views/table-side.js,
+        // index.js), and no level named on a sheet without levelling (components/sheet-rows.js). Startup, the table
+        // and the builder's opening graph are unchanged. Stats and levelling now use about 34 KiB.
+        expect(total).toBeLessThanOrEqual(1530 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -254,7 +260,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 113.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 117 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -273,7 +279,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 112.5 -> 113.5 KiB (115,955 B measured) for 'Write a sample opening': the button on the Opening
         // card, its progress and result lines, and the sample's scene in the suggestion box (builder/parts.js,
         // builder/job.js, builder/revise.js).
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(113.5 * KIB);
+        // Raised 113.5 -> 117 KiB (119,487 B measured) for the Party tab's 'Character sheet' row, which opens Setup's
+        // own sheet editor and keeps the sheet in the build, and its 'Levelling' row (builder/parts.js, P7).
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(117 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
