@@ -85,7 +85,7 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 43 KiB, chatroom <= 19.5 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38 KiB, chatroom <= 19.5 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
@@ -102,7 +102,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 35 -> 36.5 KiB (36,998 B measured) for special-moment pictures on the stage.
         // Raised 36.5 -> 43 KiB (44,019 B measured) for the optional Chatroom page: its feed, polls, reply box, tabs and
         // reduced-motion guards. Still loaded only at the table or from a finished story's room.
-        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(43 * KIB);
+        // Lowered 43 -> 38 KiB (38,475 B measured): the Chatroom page's rules moved to their own sheet.
+        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(38 * KIB);
         // New: 19.5 KiB (19,558 B measured) for the Chatroom page and its nine looks, fetched when a room first opens.
         expect(Buffer.byteLength(chatroomStylesheet)).toBeLessThanOrEqual(19.5 * KIB);
     });
