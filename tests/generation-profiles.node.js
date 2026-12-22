@@ -20,6 +20,7 @@ const { buildTextProfileRequest, resolveTextTokenizer } = await import('../src/g
 const { createMacroEnvironment } = await import('../src/macros/index.js');
 const { readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
 const { hash } = await import('../src/mewmory/core.js');
+const { clearCustomCapabilityCache } = await import('../src/endpoints/backends/custom-capability-discovery.js');
 
 function catalogueReasoningFixture(t, { source = 'nanogpt', metadata = false, preset = false, tier = 'default', model = 'z-ai/glm-5.2:thinking' } = {}) {
     const fixture = textFixture(t);
@@ -1342,13 +1343,20 @@ for (const backend of ['chat', 'text']) test(`saved-active ${backend} executes r
     fixture.save();
     const binding = captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 });
     const job = acceptJob(fixture.directories, { owner: 'tester', type: 'roleplay.reply', submissionKey: 'active', intent: {} }).job;
+    clearCustomCapabilityCache();
     let calls = 0;
+    let catalogueReads = 0;
     const options = { context: { owner: 'tester', directories: fixture.directories }, binding, messages: promptMessages, maxTokens: 73,
         userName: 'Sam', characterName: 'Ada', macroEnvironment: { evaluate: value => value.replaceAll('{{char}}', 'Ada').replaceAll('{{user}}', 'Sam') },
         rawOptions: { systemPrompt: ' Story {{char}} ', prefill: ' {{user}} ', quietToLoud: true }, jobContext: { job, directories: fixture.directories, signal: new AbortController().signal },
         fetch: async (url, request) => {
-            calls++;
             assert.ok(String(url).startsWith('http://127.0.0.1:6000/'));
+            // A Custom chat job reads the endpoint's model list once to learn what the model accepts.
+            if (!request?.body) {
+                if (String(url).endsWith('/models')) catalogueReads++;
+                return { ok: true, status: 200, text: async () => JSON.stringify({ data: [{ id: 'active-model' }] }), json: async () => ({ data: [{ id: 'active-model' }] }) };
+            }
+            calls++;
             const body = JSON.parse(request.body);
             if (backend === 'text') { assert.equal(body.prompt, expectedPrompts.raw); assert.ok(body.stop.includes('\nSam:')); }
             else assert.deepEqual(body.messages, expectedPrompts.chat);
@@ -1358,6 +1366,7 @@ for (const backend of ['chat', 'text']) test(`saved-active ${backend} executes r
     fixture.settings.main_api = 'unsupported'; fixture.save();
     assert.equal((await runChatProfile(options)).text, '*hello*');
     assert.equal(calls, 1);
+    assert.equal(catalogueReads, backend === 'chat' ? 1 : 0);
 });
 
 test('stock text destinations do not inherit an unrelated active URL', t => {

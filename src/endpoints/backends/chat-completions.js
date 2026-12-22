@@ -13,11 +13,13 @@ import fetch from 'node-fetch';
 import urlJoin from 'url-join';
 import { getLocalPromptCacheValue, isLikelyLocalServerUrl } from '../../../public/scripts/local-url-utils.js';
 import { getLinkApiBaseUrl, getLinkApiRequestFormat } from '../../../public/scripts/linkapi-utils.js';
-import { applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraints, isKimiK3Model, filterChatCompletionSamplingParameters, zaiSupportsReasoningEffort } from '../../../public/scripts/openai-model-capabilities.js';
+import { applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraints, buildChatCompletionSamplerMetadata, isKimiK3Model, filterChatCompletionSamplingParameters, zaiSupportsReasoningEffort } from '../../../public/scripts/openai-model-capabilities.js';
+import { CAPABILITY_RECORD_KEY, resolveBackgroundReasoningEffort } from '../../../public/scripts/model-capability-discovery.js';
 import { applyGenerationRequestControls, requestUsesReasoning } from '../../../public/scripts/generation-request-controls.js';
 import { checkChatReasoningEffort, getNativeReasoningRoute, GOOGLE_IMAGE_GENERATION_MODELS, resolveKnownInvalidNoneEffort, stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';
 import { coerceRequestBoolean } from '../../../public/scripts/chat-preset-request.js';
 import { applyOpenAiGpt6RequestConstraints } from './openai-gpt6-constraints.js';
+import { attachCustomCapabilities, peekCustomCapabilityRecord } from './custom-capability-discovery.js';
 
 import {
     AIMLAPI_HEADERS,
@@ -293,6 +295,52 @@ function applyCustomReasoningParameters(bodyParams, requestBody) {
 
 /** Neconyan: how long the Custom endpoint model-list probe may hang before Connect gives up. */
 export const CUSTOM_STATUS_TIMEOUT_MS = 15000;
+
+/**
+ * Neconyan: the capabilities a Custom endpoint reported for the request's model, from the cache
+ * filled by the last model-list fetch for the same URL, key and headers. Never fetches.
+ * @param {import('express').Request} request Express request
+ * @param {object} [body] Request body
+ * @returns {object|null} Capability record, or null when nothing is known
+ */
+export function peekCustomRequestCapabilities(request, body = request.body) {
+    if (body?.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM || !body.custom_url || !body.model) return undefined;
+    try {
+        const headers = {};
+        mergeObjectWithYaml(headers, body.custom_include_headers);
+        const apiKey = request.anonymousCustom ? '' : readSecret(request.user.directories, SECRET_KEYS.CUSTOM, body.secret_id);
+        return peekCustomCapabilityRecord({
+            baseUrl: body.custom_url,
+            handle: request.user?.profile?.handle,
+            secretId: body.secret_id,
+            apiKey,
+            headers,
+        }, body.model);
+    } catch {
+        return undefined;
+    }
+}
+
+export const REASONING_STEP_DOWN_HEADER = 'X-Neconyan-Reasoning-Step-Down';
+
+/**
+ * Neconyan: background work through a Custom endpoint steps a saved reasoning level the model's
+ * reported list rejects down to the nearest reported one, so a saved profile keeps working.
+ * Interactive chat keeps the refusal. Returns the step-down fact, or null when nothing changed.
+ * @param {import('express').Request} request Express request
+ * @param {object} identity Reasoning identity
+ * @param {object} support Result of checkChatReasoningEffort
+ * @param {boolean} background Whether the caller asked for background handling
+ * @returns {{ model: string, requested: string, sent: string }|null}
+ */
+function stepDownCustomReasoningEffort(request, identity, support, background) {
+    if (!background || identity.source !== CHAT_COMPLETION_SOURCES.CUSTOM || support.reason !== 'endpoint-reported-efforts') return null;
+    const requested = request.body.reasoning_effort === 'minimal' ? 'min' : request.body.reasoning_effort;
+    const sent = resolveBackgroundReasoningEffort(requested, support.supportedEfforts);
+    if (!sent || sent === requested) return null;
+    console.info(`Custom endpoint: reasoning effort '${requested}' is not reported for ${identity.model}; sent '${sent}'.`);
+    return { model: String(identity.model), requested, sent };
+}
 
 /**
  * Neconyan: endpoint profiles pin a Custom secret by id. A deleted or foreign id must fail loudly
@@ -2122,7 +2170,7 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
                 console.warn(staleSecretError);
                 return statusResponse.send({ error: true, bypass: true, data: [], message: staleSecretError });
             }
-            apiKey = readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
+            apiKey = request.anonymousCustom ? '' : readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
@@ -2516,6 +2564,19 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             }
             const modelIds = Array.isArray(data?.data) ? data.data.filter(x => x && typeof x === 'object').map(x => x.id).sort() : [];
             console.info('Available models:', modelIds);
+            if (Array.isArray(data?.data)) {
+                await attachCustomCapabilities({
+                    models: data.data,
+                    baseUrl: parsedStatusBase.toString(),
+                    handle: request.user?.profile?.handle,
+                    secretId: request.body.secret_id,
+                    apiKey,
+                    headers,
+                    fetch: request.fetch,
+                    signal: request.generationSignal,
+                    force: request.body.refresh_capabilities === true,
+                });
+            }
             return statusResponse.send(data);
         }
 
@@ -3263,6 +3324,16 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         if (request.body.custom_reasoning_documented_levels !== undefined) {
             request.body.custom_reasoning_documented_levels = coerceRequestBoolean(request.body.custom_reasoning_documented_levels);
         }
+        const backgroundReasoning = coerceRequestBoolean(request.body.reasoning_effort_step_down) === true;
+        delete request.body.reasoning_effort_step_down;
+        if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM && !request.body.model_sampler_metadata) {
+            const record = peekCustomRequestCapabilities(request);
+            if (record) {
+                request.body.model_sampler_metadata = buildChatCompletionSamplerMetadata(CHAT_COMPLETION_SOURCES.CUSTOM, request.body.model,
+                    { id: request.body.model, [CAPABILITY_RECORD_KEY]: record });
+                request.customCapabilitiesBackfilled = true;
+            }
+        }
         const reasoningIdentity = {
             source: request.body.chat_completion_source,
             model: request.body.model,
@@ -3273,7 +3344,15 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         if (resolveKnownInvalidNoneEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort }) === undefined) {
             delete request.body.reasoning_effort;
         }
-        const reasoningSupport = checkChatReasoningEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort });
+        let reasoningSupport = checkChatReasoningEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort });
+        const stepDown = reasoningSupport.supported ? null
+            : stepDownCustomReasoningEffort(request, reasoningIdentity, reasoningSupport, backgroundReasoning || request.customCapabilitiesBackfilled === true);
+        if (stepDown) {
+            request.body.reasoning_effort = stepDown.sent;
+            reasoningSupport = checkChatReasoningEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort });
+            request.reasoningEffortStepDown = stepDown;
+            if (!response.headersSent) response.setHeader(REASONING_STEP_DOWN_HEADER, encodeURIComponent(JSON.stringify(stepDown)));
+        }
         if (!reasoningSupport.supported) {
             const labels = { none: 'None', min: 'Minimum', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Maximum' };
             const choices = reasoningSupport.supportedEfforts.map(value => labels[value]).join(' or ');

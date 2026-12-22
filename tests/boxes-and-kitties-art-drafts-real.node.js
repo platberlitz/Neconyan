@@ -233,8 +233,10 @@ test('real Chat Completion draft skips custom macro stopping strings and structu
         generationType: 'normal',
         rawOptions: { includePreset: false, resolvedStoppingStrings: [] },
     });
-    assert.equal(mock.requests.length, 2);
-    assert.ok(JSON.stringify(mock.requests[1].body).includes('ROLEPLAY-STRUCTURED-PREFILL'), 'unrelated includePreset:false callers still receive structured_prefill');
+    // A Custom profile job may also read the model list once to learn what the model accepts; count the Text AI calls.
+    const textCalls = () => mock.requests.filter(request => request.method === 'POST');
+    assert.equal(textCalls().length, 2);
+    assert.ok(JSON.stringify(textCalls()[1].body).includes('ROLEPLAY-STRUCTURED-PREFILL'), 'unrelated includePreset:false callers still receive structured_prefill');
 
     // Confirm explicit opt-in includeStructuredPrefill:false excludes structured_prefill even on normal generation.
     await runChatProfile({
@@ -245,8 +247,8 @@ test('real Chat Completion draft skips custom macro stopping strings and structu
         generationType: 'normal',
         rawOptions: { includePreset: false, includeStructuredPrefill: false, resolvedStoppingStrings: [] },
     });
-    assert.equal(mock.requests.length, 3);
-    assert.ok(!JSON.stringify(mock.requests[2].body).includes('ROLEPLAY-STRUCTURED-PREFILL'), 'opt-in includeStructuredPrefill:false excludes structured_prefill');
+    assert.equal(textCalls().length, 3);
+    assert.ok(!JSON.stringify(textCalls()[2].body).includes('ROLEPLAY-STRUCTURED-PREFILL'), 'opt-in includeStructuredPrefill:false excludes structured_prefill');
 
     // Confirm the generation service guard itself is NOT weakened for ordinary chat callers.
     await assert.rejects(

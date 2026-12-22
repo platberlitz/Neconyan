@@ -10,7 +10,9 @@ import {
     runBackendGeneration,
     runBackendRequest,
 } from '../endpoints/conversation-generation.js';
-import { handleChatCompletionsBias, handleChatCompletionsStatus } from '../endpoints/backends/chat-completions.js';
+import { handleChatCompletionsBias, handleChatCompletionsStatus, peekCustomRequestCapabilities } from '../endpoints/backends/chat-completions.js';
+import { updateJob } from '../jobs/store.js';
+import { CAPABILITY_RECORD_KEY, resolveBackgroundReasoningEffort } from '../../public/scripts/model-capability-discovery.js';
 import { fail, hash } from '../mewmory/core.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { isDefiniteProviderRefusal, providerRefused, providerStep, providerNotDispatched, readArtifact, writeArtifact } from '../jobs/artifacts.js';
@@ -31,6 +33,7 @@ import { notifyPromptReady } from './prompt-ready.js';
 import { validFunctionTools } from '../../public/scripts/chat-input-capabilities.js';
 import { reasoningOnlyResult, separateConfiguredReasoning } from './reasoning-only-result.js';
 
+const REASONING_STEP_DOWN_FIELD = 'neconyan_reasoning_step_down';
 const transportFields = ['proxy_password', 'custom_include_headers', 'custom_include_body', 'reverse_proxy', 'custom_url', 'api_server', 'azure_base_url'];
 const withoutTransport = payload => Object.fromEntries(Object.entries(payload).filter(([key]) => !transportFields.includes(key)));
 // Saved provider results are hashed as plain JSON, so a blank model is left out rather than stored as undefined.
@@ -149,18 +152,30 @@ export async function validateActiveGenerationContext(material, macroEnvironment
     if (!rawOptions.jsonSchema) prepareActiveRegex(material, macroEnvironment);
 }
 
+// A Custom catalogue lives at the connection's own URL, read with its own headers and key.
+// Without them the status check had no URL to read, so profile jobs never saw a Custom catalogue.
+function customStatusBody(material) {
+    const body = { chat_completion_source: material.source, secret_id: material.profile?.['secret-id'] };
+    if (material.source !== 'custom') return body;
+    const { custom_url, custom_include_headers, reverse_proxy } = restoreTransport(body, material);
+    return { ...body, custom_url, custom_include_headers, reverse_proxy };
+}
+
+const anonymousCustomStatus = body => body.chat_completion_source === 'custom' && !body.secret_id && !body.reverse_proxy;
+
 /** Read model capabilities using the captured account connection and its selected key. */
-export async function fetchChatProfileModels({ context, material, signal, fetch: fetchImpl }) {
+export async function fetchChatProfileModels({ context, material, signal, fetch: fetchImpl, timeoutMs = 10000 }) {
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason);
     signal?.addEventListener('abort', abort, { once: true });
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     timeout.unref();
     try {
         if (signal?.aborted) abort();
+        const body = customStatusBody(material);
         const status = await runBackendRequest({ user: { profile: { handle: context.owner }, directories: context.directories }, headers: {} },
-            handleChatCompletionsStatus, { chat_completion_source: material.source, secret_id: material.profile?.['secret-id'] },
-            { signal: controller.signal, fetch: fetchImpl, boundProfile: true });
+            handleChatCompletionsStatus, body,
+            { signal: controller.signal, fetch: fetchImpl, boundProfile: true, anonymousCustom: anonymousCustomStatus(body) });
         if (!Array.isArray(status?.data)) fail('The profile’s model catalogue is unavailable.', 502);
         return status.data;
     } finally {
@@ -168,6 +183,79 @@ export async function fetchChatProfileModels({ context, material, signal, fetch:
         signal?.removeEventListener('abort', abort);
     }
 }
+
+const CUSTOM_CAPABILITY_FAILURE_MS = 5 * 60 * 1000;
+const customCapabilityFailures = new Map();
+const reportsCapabilities = record => Array.isArray(record?.reasoning?.efforts) || typeof record?.reasoning?.mandatory === 'boolean'
+    || Array.isArray(record?.samplers?.parameters);
+
+/**
+ * What a Custom endpoint reported for one model, read from the capability cache
+ * or from one short catalogue read. Null when it reported nothing or could not be read.
+ */
+async function readCustomCapabilityRecord({ context, material, model, signal, fetch: fetchImpl }) {
+    const body = { ...customStatusBody(material), model };
+    if (!body.custom_url || !model) return null;
+    const request = { user: { profile: { handle: context.owner }, directories: context.directories }, anonymousCustom: anonymousCustomStatus(body) };
+    const cached = peekCustomRequestCapabilities(request, body);
+    if (cached !== undefined) return reportsCapabilities(cached) ? cached : null;
+    const failureKey = [context.owner, body.custom_url, body.secret_id ?? ''].join('\n');
+    if (Date.now() - (customCapabilityFailures.get(failureKey) ?? -Infinity) < CUSTOM_CAPABILITY_FAILURE_MS) return null;
+    try {
+        const models = await fetchChatProfileModels({ context, material, signal, fetch: fetchImpl, timeoutMs: 4000 });
+        const record = models.find(item => item?.id === model)?.[CAPABILITY_RECORD_KEY];
+        return reportsCapabilities(record) ? record : null;
+    } catch {
+        signal?.throwIfAborted();
+        customCapabilityFailures.delete(failureKey);
+        customCapabilityFailures.set(failureKey, Date.now());
+        if (customCapabilityFailures.size > 64) customCapabilityFailures.delete(customCapabilityFailures.keys().next().value);
+        return null;
+    }
+}
+
+/**
+ * Background work keeps going on a Custom model that rejects the saved Reasoning
+ * Effort by sending the nearest level it reports. Returns what changed, or null.
+ */
+function stepDownCustomReasoning(payload) {
+    if (payload.chat_completion_source !== 'custom' || !Object.hasOwn(payload, 'reasoning_effort')) return null;
+    const model = payload.model;
+    const requested = normalizeReasoningEffort(payload.reasoning_effort);
+    if (!requested || requested === 'auto') return null;
+    const decision = checkChatReasoningEffort({ source: 'custom', model, metadata: payload.model_sampler_metadata, route: getNativeReasoningRoute(payload), effort: requested });
+    if (decision.supported || decision.reason !== 'endpoint-reported-efforts') return null;
+    const sent = resolveBackgroundReasoningEffort(requested, decision.supportedEfforts);
+    if (!sent || sent === requested) return null;
+    payload.reasoning_effort = sent;
+    console.info(`Custom endpoint: reasoning effort '${requested}' is not reported for ${model}; sent '${sent}'.`);
+    return { model: String(model), requested, sent };
+}
+
+/** Keep a step-down on the job and the jobs above it, so an open browser can say so. */
+function noteJobReasoningStepDown(directories, job, fact) {
+    const seen = new Set();
+    let id = job?.id;
+    for (let depth = 0; id && depth < 5 && !seen.has(id); depth++) {
+        seen.add(id);
+        try {
+            const { job: updated } = updateJob(directories, id, current => {
+                const notes = Array.isArray(current.reasoningStepDowns) ? current.reasoningStepDowns : [];
+                if (notes.some(note => note?.model === fact.model && note.requested === fact.requested && note.sent === fact.sent) || notes.length >= 8) return {};
+                return { reasoningStepDowns: [...notes, fact] };
+            });
+            id = updated?.parentId;
+        } catch {
+            return;
+        }
+    }
+}
+
+const takeReasoningStepDown = (payload, directories, jobContext) => {
+    const fact = payload[REASONING_STEP_DOWN_FIELD];
+    delete payload[REASONING_STEP_DOWN_FIELD];
+    if (fact && jobContext?.job) noteJobReasoningStepDown(directories, jobContext.job, fact);
+};
 
 /** Execute a bound Chat Completion profile without browser globals or credential persistence. */
 export async function runChatProfile({ context, binding, messages, maxTokens, macroEnvironment, samplerMetadata,
@@ -273,6 +361,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         payload.stream = stream === true;
         const current = resolveGenerationProfile(context.directories, binding);
         payload = restoreTransport(payload, current);
+        takeReasoningStepDown(payload, context.directories, jobContext);
         // A Custom source validates the final serialised body immediately before
         // its fetch; validating the same body twice only delays the request.
         const dispatchValidation = payload.chat_completion_source === 'custom' && Boolean(validatePrompt);
@@ -328,6 +417,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             ? { payload: withoutTransport(payload), macroState } : withoutTransport(payload));
     }
     payload = { ...restoreTransport(payload, material), stream: stream === true };
+    takeReasoningStepDown(payload, context.directories, jobContext);
     const dispatchValidation = payload.chat_completion_source === 'custom' && Boolean(validatePrompt);
     if (!dispatchValidation) await validatePrompt?.(payload, material);
     const generation = { backend: 'chat', source: material.source,
@@ -451,6 +541,11 @@ async function prepareChatRequest({ context, binding, samplerMetadata, messages,
         const record = catalog?.find(item => item.id === model);
         let metadata = source === 'nanogpt' ? nanoMetadata(model, settings.model_sampler_metadata, record)
             : settings.model_sampler_metadata || (record ? buildChatCompletionSamplerMetadata(source, model, record) : undefined);
+        if (source === 'custom' && !metadata) {
+            const reported = await readCustomCapabilityRecord({ context, material: material ?? resolveGenerationProfile(context.directories, binding),
+                model, signal, fetch: fetchImpl });
+            if (reported) metadata = buildChatCompletionSamplerMetadata(source, model, { id: model, [CAPABILITY_RECORD_KEY]: reported });
+        }
         if (needsReasoningEvidence(source)) {
             // A late tier override needs a strict lookup too. Reuse it for reasoning without changing sampler selection.
             if (source === 'nanogpt' && ['flex', 'priority'].includes(overridePayload.service_tier)) await getCatalog(source);
@@ -516,5 +611,7 @@ async function prepareChatRequest({ context, binding, samplerMetadata, messages,
         if (effort !== 'auto' && constrained.reasoning_effort) payload.reasoning_effort = constrained.reasoning_effort;
         else delete payload.reasoning_effort;
     }
+    const stepDown = stepDownCustomReasoning(payload);
+    if (stepDown) payload[REASONING_STEP_DOWN_FIELD] = stepDown;
     return payload;
 }

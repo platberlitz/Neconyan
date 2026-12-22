@@ -18,6 +18,7 @@ import { isGenerationLengthFinish } from './generation-request-controls.js';
 import { recordRequestFailure, requestText, watchTextBackend } from './text-backend-failures.js';
 import { parseJsonResponse } from './json-response.js';
 import { uiText } from './ui-text.js';
+import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from './reasoning-step-down-notice.js';
 
 // #region Type Definitions
 /**
@@ -401,6 +402,10 @@ export class ChatCompletionService {
         if (data.chat_completion_source === chat_completion_sources.NANOGPT && data.service_tier) {
             data.service_tier = await getNanoGptServiceTier({ ...data, nanogpt_service_tier: data.service_tier }, data.model);
         }
+        if (data.chat_completion_source === chat_completion_sources.CUSTOM) {
+            // Connection profile work steps an unreported Reasoning Effort down instead of failing.
+            data[REASONING_STEP_DOWN_REQUEST_FIELD] = true;
+        }
         validateStoryRoute?.();
         const response = await fetchResumable('/api/backends/chat-completions/generate', {
             method: 'POST',
@@ -409,6 +414,7 @@ export class ChatCompletionService {
             body: JSON.stringify(data),
             signal: signal ?? new AbortController().signal,
         });
+        void noticeReasoningStepDown(readReasoningStepDownHeader(response));
 
         if (!data.stream) {
             let json;
