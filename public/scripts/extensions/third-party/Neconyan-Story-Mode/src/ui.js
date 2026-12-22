@@ -224,12 +224,14 @@ export async function onAdd() {
     }
     setBarStatus('');
     const context = { ...api.ctx() };
+    const byKeyboard = document.getElementById('sbstory-add')?.matches(':focus-visible');
     const { added, error } = await api.addOwnPassage(text);
     if (!sameChat(context)) {
         return;
     }
     if (!added) {
         addWasRefused(error);
+        if (byKeyboard) textarea.focus({ preventScroll: true });
         return;
     }
     if (textarea.value === text) {
@@ -1451,6 +1453,13 @@ export function renderDrawer() {
     if (consents.length) content.append(consentSection(consents));
 }
 
+/** The row that was forgotten is gone: carry on at the next one, or at the last setting above them. */
+function focusAfterForget() {
+    const content = drawer?.querySelector('.inline-drawer-content');
+    const controls = [...content?.querySelectorAll('button, input, select, textarea, summary') ?? []].filter(node => !node.disabled && node.getClientRects().length);
+    (content?.querySelector('.sbstory-consent-forget') ?? controls.at(-1))?.focus();
+}
+
 /** What the writer allowed in this story, each with a way to take it back. */
 function consentSection(consents) {
     const section = el('div', { className: 'sbstory-consents' });
@@ -1463,14 +1472,17 @@ function consentSection(consents) {
         words.append(el('strong', { text: roleLabel(consent.role) }), consent.saved ? `: ${using} instead of ${describeSaved(context, consent.saved)}` : `: ${using}`);
         const forget = el('button', { className: 'menu_button sbstory-consent-forget', text: 'Forget', attrs: { type: 'button', 'aria-label': `Forget ${using}` } });
         forget.addEventListener('click', async () => {
+            const byKeyboard = forget.matches(':focus-visible');
             forget.disabled = true;
             try {
                 await api.forgetConsent(consent);
                 renderDrawer();
+                if (byKeyboard) focusAfterForget();
             } catch (error) {
                 console.error('[Story Mode] a connection choice could not be forgotten', error);
                 api.toast('error', 'That choice could not be forgotten. Try again.');
                 forget.disabled = false;
+                if (byKeyboard) forget.focus();
             }
         });
         row.append(words, forget);

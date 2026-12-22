@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { add, backToStories, FIRST, notice, openPage, openStart, passages, savedPassages, SECOND, startBlank, storyFolders, withoutModel } from './story-standalone-helpers.js';
+import {
+    add, backToStories, FIRST, notice, openPage, openStart, passages, savedPassages, SECOND, startBlank, storyFolders, withoutModel, openStory, reload, tabTo,
+} from './story-standalone-helpers.js';
 
 test.setTimeout(240000);
 
@@ -139,4 +141,59 @@ test('a damaged story opens read-only from its previous copy and can carry on as
     const copy = storyFolders(app).find(item => item !== folder);
     expect(savedPassages(copy)).toEqual([FIRST, 'Into the copy.']);
     expect(fs.readFileSync(file, 'utf8')).toBe(broken);
+});
+
+test('Add and the notices work from the keyboard, and focus is never dropped', async ({ app }) => {
+    const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
+    const page = await openPage(account);
+    await openStart(page);
+    await startBlank(page, 'The Lamplighter');
+    const addButton = page.locator('#sbstory-add');
+
+    for (const [text, key] of [[FIRST, 'Enter'], [SECOND, 'Space']]) {
+        await box(page).focus();
+        await page.keyboard.type(text);
+        await tabTo(page, addButton);
+        await page.keyboard.press(key);
+        await expect(box(page)).toHaveValue('');
+        await expect(box(page)).toBeFocused();
+        await expect(status(page)).toHaveText('Saved');
+    }
+    expect(await passages(page)).toEqual([FIRST, SECOND]);
+
+    // Refused: the words stay, and so does the place on the page. The notice comes before the dock.
+    await page.route(SAVE, route => route.abort(), { times: 1 });
+    await page.keyboard.type('She went up anyway.');
+    await tabTo(page, addButton);
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Not saved');
+    await expect(box(page)).toBeFocused();
+    const retry = notice(page, 'save').getByRole('button', { name: 'Try again' });
+    const copy = notice(page, 'save').getByRole('button', { name: 'Download a copy' });
+    await tabTo(page, retry);
+    await tabTo(page, copy);
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    await download;
+    await expect(copy).toBeFocused();
+    await tabTo(page, addButton);
+    await box(page).focus();
+    await tabTo(page, retry);
+    await page.keyboard.press('Space');
+    await expect(status(page)).toHaveText('Saved');
+    await expect(notice(page, 'save')).toHaveCount(0);
+    await expect(box(page)).toBeFocused();
+    expect(await passages(page)).toEqual([FIRST, SECOND, 'She went up anyway.']);
+
+    await page.keyboard.type('Half a line');
+    await reload(page);
+    await openStart(page);
+    await openStory(page, 'The Lamplighter');
+    await expect(notice(page, 'typing')).toContainText('Restored what you were typing.');
+    await box(page).focus();
+    await tabTo(page, notice(page, 'typing').getByRole('button', { name: 'Discard' }));
+    await page.keyboard.press('Enter');
+    await expect(notice(page, 'typing')).toHaveCount(0);
+    await expect(box(page)).toHaveValue('');
+    await expect(box(page)).toBeFocused();
 });

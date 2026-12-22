@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { FIRST, add, backToStories, consentQuestion, expectStoryOpen, idle, openPage, openStart, openStory, passages, startBlank } from './story-standalone-helpers.js';
+import { FIRST, add, backToStories, consentQuestion, expectStoryOpen, idle, openPage, openStart, openStory, passages, startBlank, tabTo } from './story-standalone-helpers.js';
 
 test.describe.configure({ timeout: 240000 });
 
@@ -110,9 +110,17 @@ test('Forget takes a connection choice back', async ({ app }) => {
     const forget = page.locator('.sbstory-consent-forget');
     await expect(forget).toHaveCount(1);
     await expect(page.locator('.sbstory-consent-row')).toContainText('Durable fixture');
-    await forget.evaluate(node => node.click());
+    // By keyboard, the way there and back: Settings opens from More, and focus stays in the settings afterwards.
+    await page.locator('#sbstory-more-button').click();
+    await page.locator('#sbstory-studio-menu button', { hasText: 'Settings' }).click();
+    await expect(forget).toBeVisible();
+    await page.locator('#sbstory-settings').locator('input, button, select, textarea').first().focus();
+    await tabTo(page, forget);
+    await page.keyboard.press('Enter');
     await expect(forget).toHaveCount(0);
     expect(await consents(page)).toEqual([]);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#sbstory-settings')))).toBe(true);
+    await page.keyboard.press('Escape');
 
     await page.locator('#sbstory-continue').click();
     await expect(consentQuestion(page)).toBeVisible();

@@ -13,6 +13,13 @@ function row() {
     return node;
 }
 
+/** A used button is switched off or gone, which would send someone on a keyboard back to the top of the page. */
+function keepFocus(key, control) {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const next = control.isConnected ? control : notices.get(key)?.querySelector('button');
+    (next ?? document.getElementById('send_textarea'))?.focus();
+}
+
 /**
  * @param {string} key One notice per key; showing it again replaces it.
  * @param {{text: string, tone?: 'info'|'warning', actions?: {label: string, primary?: boolean, onClick: () => unknown}[]}} notice
@@ -25,11 +32,13 @@ export function showNotice(key, { text, tone = 'info', actions = [] }) {
             variant: primary ? 'primary' : 'secondary',
             className: 'sbstory-notice-action',
             onClick: async () => {
+                const byKeyboard = control.matches(':focus-visible');
                 control.disabled = true;
                 try {
                     await onClick();
                 } finally {
                     control.disabled = false;
+                    if (byKeyboard) keepFocus(key, control);
                 }
             },
         });

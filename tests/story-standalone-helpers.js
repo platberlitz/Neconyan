@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, getComputedStyle, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -91,4 +91,18 @@ export function storyFolders(app, handle = 'default-user') {
 /** The passages on disk, read without the server. */
 export function savedPassages(folder) {
     return fs.readFileSync(path.join(folder, 'manuscript.jsonl'), 'utf8').split('\n').filter(Boolean).slice(1).map(line => JSON.parse(line).mes);
+}
+
+/** Walks forward with Tab until the control has focus, and checks the ring a keyboard user follows. */
+export async function tabTo(page, control) {
+    const focused = () => control.evaluate(node => node === document.activeElement);
+    for (let press = 0; press < 40 && !await focused(); press++) await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+    const ring = await control.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return { visible: node.matches(':focus-visible'), style: style.outlineStyle, width: parseFloat(style.outlineWidth) };
+    });
+    expect(ring.visible).toBe(true);
+    expect(ring.style).not.toBe('none');
+    expect(ring.width).toBeGreaterThanOrEqual(1);
 }
