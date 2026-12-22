@@ -24,6 +24,8 @@ async function seededPage(app, phone) {
             { identifier: `section-${index}`, name: `--- ${name}`, role: 'system', system_prompt: false, content: '', injection_position: 0 },
             { identifier: `prompt-${index}`, name: `${name} instructions`, role: 'system', system_prompt: false, content: `Follow the ${name.toLowerCase()} instructions.`, injection_position: 0 },
         ]);
+        prompts.find(prompt => prompt.identifier === 'prompt-0').neconyan_options = { version: 1, sets: [{ id: 'genre1', name: 'Genre', pick: 'any', options: [
+            { id: 'comedy', name: 'Comedy', text: 'Play it for laughs.', on: true }, { id: 'horror', name: 'Horror', text: 'Build dread.', on: false }] }] };
         Object.assign(settings.oai_settings, { prompts, prompt_order: [{ character_id: 100001,
             order: prompts.map(prompt => ({ identifier: prompt.identifier, enabled: true })) }] });
         settings.extension_settings.BunnyPresetTools = { enablePromptSections: true,
@@ -148,11 +150,21 @@ for (const phone of [false, true]) {
         await expect(prompt).toBeVisible();
         await expect(trigger).toHaveAttribute('aria-expanded', 'true');
         await assertAccentContrast(page);
+        // Option chips are parts of one prompt, so they never change how many prompts the section counts as on.
+        const count = section.locator('.bpt-section-count');
+        const horror = prompt.locator('.prompt-manager-option-chip', { hasText: 'Horror' });
+        await expect(count).toHaveText('1/1');
+        await expect(async () => {
+            if (await horror.getAttribute('aria-pressed') !== 'true') await horror.click();
+            await expect(horror).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 });
+        }).toPass({ timeout: 20000 });
+        await expect(count).toHaveText('1/1');
         await list.evaluate(node => { node.dataset.fixtureRender = 'old'; });
         await prompt.locator('.prompt-manager-toggle-action').click();
         await expect(list).not.toHaveAttribute('data-fixture-render', 'old');
         await expect(list).toBeVisible();
         await expect(prompt.locator('.prompt-manager-toggle-action')).toHaveAttribute('aria-checked', 'false');
+        await expect(count).toHaveText('0/1');
         await trigger.click();
         await expect(prompt).toBeHidden();
         await expect(trigger).toHaveAttribute('aria-expanded', 'false');

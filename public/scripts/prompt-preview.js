@@ -1,3 +1,5 @@
+import { stripPromptOptionMarkers } from './prompt-options.js';
+
 export const PROMPT_PREVIEW_MAX_LENGTH = 140;
 
 const COMMENT_MACRO_PATTERN = /\{\{\/\/([\s\S]*?)\}\}/;
@@ -30,7 +32,7 @@ function truncatePreview(text, maxLength) {
  * @returns {{ text: string, isComment: boolean }}
  */
 export function getPromptPreview(content, maxLength = PROMPT_PREVIEW_MAX_LENGTH) {
-    const source = String(content ?? '');
+    const source = stripPromptOptionMarkers(content);
     const comment = collapseWhitespace(source.match(COMMENT_MACRO_PATTERN)?.[1]);
     if (comment) {
         return { text: truncatePreview(comment, maxLength), isComment: true };
