@@ -293,6 +293,10 @@ jQuery(async () => {
         // the install folder differs in case from the constant, which kills init.
         const settingsHtml = await $.get(new URL('./settings.html', import.meta.url).pathname);
         $('#extensions_settings').append(settingsHtml);
+        // One caption with its tags, so it is put in here; the element is kept from the page's translation pass.
+        const { translate } = getContext();
+        const promptHint = document.getElementById('deep_swipe_prompt_hint');
+        if (promptHint) promptHint.innerHTML = translate('Use <code>{{user}}</code> for the user name and <code>{{input}}</code> for the original message.');
 
         document.getElementById('deep_swipe_enabled')?.addEventListener('change', onEnabledChange);
         document.getElementById('deep_swipe_swipe_navigation')?.addEventListener('change', onSwipeNavigationChange);

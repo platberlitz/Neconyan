@@ -1,3 +1,4 @@
+import { uiText } from '../../../../ui-text.js';
 import { GENERATION_TRIGGERS, entryId, entryRef, entryRefKey } from './constants.js';
 import { countTokens, getContext, loadHost, substitute } from './host.js';
 import { normalizeScanSettings } from './sources.js';
@@ -9,7 +10,7 @@ const VARIABLE_SHORTHAND_MACRO = /{{\s*[.$][A-Za-z_][\w-]*/i;
 export function buildMacroSnapshot(overrides = {}, macroEngine = 'legacy', substituteValue = substitute) {
     const source = overrides instanceof Map ? [...overrides] : Object.entries(overrides ?? {});
     if (source.some(([key, value]) => typeof key !== 'string' || typeof value !== 'string')) {
-        throw new TypeError('Saved macro values are invalid. Recreate this saved test.');
+        throw new TypeError(uiText('Saved macro values are invalid. Recreate this saved test.'));
     }
     const frozen = new Map(source);
     const cache = new Map();
@@ -134,13 +135,13 @@ export async function buildSimulationRequest(snapshot, options = {}) {
     }
     const mode = options.mode === 'text' ? 'text' : 'chat';
     if (context?.groupId !== undefined && context?.groupId !== null && options.character === undefined) {
-        throw new Error('Group-chat scans need an explicit target character. Select a one-to-one chat or run a saved test with a frozen character.');
+        throw new Error(uiText('Group-chat scans need an explicit target character. Select a one-to-one chat or run a saved test with a frozen character.'));
     }
     const trigger = GENERATION_TRIGGERS.includes(options.trigger) ? options.trigger : 'normal';
     const macroEngine = options.macroEngine
         ?? (context?.powerUserSettings?.experimental_macro_engine ? 'experimental' : 'legacy');
     if (!['legacy', 'experimental'].includes(macroEngine)) {
-        throw new TypeError('The saved macro engine is invalid. Recreate this saved test.');
+        throw new TypeError(uiText('The saved macro engine is invalid. Recreate this saved test.'));
     }
     const messages = Array.isArray(options.messages)
         ? options.messages.map(value => String(value ?? ''))

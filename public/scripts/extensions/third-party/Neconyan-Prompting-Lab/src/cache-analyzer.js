@@ -1,4 +1,5 @@
 import { classifySource, CLASS_STABLE, CLASS_WHY, SEVERITY } from './vendor/volatility.js';
+import { uiText } from '../../../../ui-text.js';
 
 /**
  * Works out which part of a prompt gets cached, and whether anything in that
@@ -340,8 +341,8 @@ export function explainSpan(span, { deps = {}, sourceText = '' } = {}) {
         macro: worst?.name ?? '',
         class: worst?.cls ?? '',
         why: worst
-            ? `${worst.name}: ${CLASS_WHY[worst.cls] ?? 'changes between runs'}`
-            : 'this text is different each time the prompt is built',
+            ? `${worst.name}: ${CLASS_WHY[worst.cls] ?? uiText('changes between runs')}`
+            : uiText('this text is different each time the prompt is built'),
     };
 }
 

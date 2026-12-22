@@ -1,6 +1,7 @@
 import { CAVEAT, SECTION_LABEL } from './constants.js';
 import { countTokens, ctxOf, displayTokenCounts, getContext } from './host.js';
 import { canonicalOutbound, contentToText, messagesToText } from './message-content.js';
+import { uiText } from '../../../../ui-text.js';
 
 /**
  * Captures the prompt Neconyan would send, without sending it.
@@ -263,7 +264,7 @@ async function withClearedTextarea(run) {
 
 async function beginGenerationIsolation(context, ownedSignal) {
     if (captureActive) {
-        throw new Error('Prompting Lab is already building a prompt. Wait for it to finish and try again.');
+        throw new Error(uiText('Prompting Lab is already building a prompt. Wait for it to finish and try again.'));
     }
     captureActive = true;
 
@@ -286,11 +287,11 @@ async function beginGenerationIsolation(context, ownedSignal) {
             || typeof source?.removeListener !== 'function'
             || typeof context?.deactivateSendButtons !== 'function'
             || typeof context?.activateSendButtons !== 'function') {
-            throw new Error('Prompting Lab cannot safely isolate its test message because this Neconyan build does not expose the generation lock APIs.');
+            throw new Error(uiText('Prompting Lab cannot safely isolate its test message because this Neconyan build does not expose the generation lock APIs.'));
         }
         if (context.streamingProcessor
             || globalThis.document.body.dataset?.generating === 'true') {
-            throw new Error('A Neconyan generation is already running. Stop it before building a test prompt.');
+            throw new Error(uiText('A Neconyan generation is already running. Stop it before building a test prompt.'));
         }
 
         let unblock;
@@ -652,7 +653,7 @@ export async function captureOnce({ userMessage = '', scene = null, context = ge
     const hostRef = context;
     const initial = ctxOf(hostRef);
     if (typeof initial?.generate !== 'function') {
-        throw new Error('Prompting Lab cannot build a prompt because Neconyan\'s generate function is unavailable. Reload Neconyan and try again.');
+        throw new Error(uiText('Prompting Lab cannot build a prompt because Neconyan\'s generate function is unavailable. Reload Neconyan and try again.'));
     }
 
     // A test case injects one message; a scene comparison injects the exchange
@@ -686,7 +687,7 @@ export async function captureOnce({ userMessage = '', scene = null, context = ge
             () => ctxOf(hostRef).generate('normal', { signal: captureController.signal }, true),
         ));
         if (isolation.overlapped()) {
-            throw new Error('Another Neconyan generation overlapped this prompt build. The test capture was discarded before that generation continued.');
+            throw new Error(uiText('Another Neconyan generation overlapped this prompt build. The test capture was discarded before that generation continued.'));
         }
 
         const state = session.getState();
@@ -745,7 +746,7 @@ export async function captureOnce({ userMessage = '', scene = null, context = ge
 
         if (!(Array.isArray(messages) && messages.length)
             && !(typeof combinedPrompt === 'string' && combinedPrompt.length)) {
-            throw new Error('Prompting Lab did not receive a prompt from Neconyan. Check that a character is selected and that the connection settings are complete.');
+            throw new Error(uiText('Prompting Lab did not receive a prompt from Neconyan. Check that a character is selected and that the connection settings are complete.'));
         }
 
         result = {
@@ -803,7 +804,7 @@ export async function captureOnce({ userMessage = '', scene = null, context = ge
     }
 
     if (isolation?.overlapped()) {
-        throw new Error('Another Neconyan generation overlapped this prompt build. The test capture was discarded before that generation continued.');
+        throw new Error(uiText('Another Neconyan generation overlapped this prompt build. The test capture was discarded before that generation continued.'));
     }
     if (!macroRollbackPersisted) {
         result.caveats.push(CAVEAT.MACRO_ROLLBACK_UNCONFIRMED);

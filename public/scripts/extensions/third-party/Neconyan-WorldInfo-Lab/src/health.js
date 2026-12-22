@@ -1,3 +1,4 @@
+import { uiText } from '../../../../ui-text.js';
 import { entryId } from './constants.js';
 import { matchKey } from './simulator/matching.js';
 import { runWorldInfoLab } from './native.js';
@@ -27,13 +28,13 @@ export function findMultiConcept(entries) {
         const comment = String(entry.comment ?? '');
         const reasons = [];
         if (/\band\b/i.test(comment)) {
-            reasons.push('its title contains "and"');
+            reasons.push(uiText('its title contains "and"'));
         }
         if (comment.includes('&')) {
-            reasons.push('its title contains "&"');
+            reasons.push(uiText('its title contains "&"'));
         }
         if (/\w\s*\/\s*\w/.test(comment)) {
-            reasons.push('its title contains "/"');
+            reasons.push(uiText('its title contains "/"'));
         }
         if (reasons.length) {
             findings.push({ ...reference(entry), reasons });

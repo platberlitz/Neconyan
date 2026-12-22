@@ -1,7 +1,9 @@
+import { uiText } from '../../../../../ui-text.js';
+
 /** Data only. installed as ordinary editable custom macros via the gallery. */
 export default {
     id: 'dice',
-    name: 'Dice & game mechanics',
+    name: uiText('Dice & game mechanics'),
     description: 'Skill checks and once-per-story rolls, built on the cache-friendly dice macros.',
     macros: [
         {

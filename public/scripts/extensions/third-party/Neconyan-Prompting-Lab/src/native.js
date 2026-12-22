@@ -1,4 +1,5 @@
-import { getLabClient, mountLabRecovery } from '../../../../labs-client.js';
+import { getLabClient, labRecordCaption, mountLabRecovery } from '../../../../labs-client.js';
+import { translate } from './dom.js';
 
 /** The page observes one accepted operation; closing it only detaches this observer. */
 export async function runPromptingLab(kind, input, { signal = null, onProgress = null, onUpdate = null, returnRecord = false } = {}) {
@@ -43,7 +44,10 @@ export function mountSavedPromptingResults(container, { kind, operation, label =
         const previous = select.value;
         select.replaceChildren(new Option(label, ''));
         for (const record of records.filter(record => !operation || record.operation === operation)) {
-            select.append(new Option(`${record.label} · ${new Date(record.createdAt).toLocaleString()} · ${record.state}`, record.key));
+            const caption = labRecordCaption(record, translate);
+            const option = new Option([caption.label, new Date(record.createdAt).toLocaleString(), caption.state].join(' · '), record.key);
+            option.setAttribute('data-i18n-ignore', '');
+            select.append(option);
         }
         select.value = previous;
     };

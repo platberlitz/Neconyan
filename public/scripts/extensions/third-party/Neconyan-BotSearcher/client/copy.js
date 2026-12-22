@@ -526,7 +526,7 @@ export function accountErrorMessage(error, sourceLabel = '') {
             return sourceLabel === 'JannyAI'
                 ? 'Could not update the JannyAI browser session. Refresh status before trying again.'
                 : sourceLabel
-                    ? hostT`Could not update the ${formatLocaleSlots(translate('${0} account'), sourceLabel)}. Try again.`
+                    ? hostT`Could not update the ${sourceLabel} account. Try again.`
                     : 'Could not update the account. Try again.';
     }
 }

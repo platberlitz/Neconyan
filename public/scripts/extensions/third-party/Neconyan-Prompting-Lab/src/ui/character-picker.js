@@ -1,4 +1,4 @@
-import { element } from '../dom.js';
+import { element, written } from '../dom.js';
 import { getContext } from '../host.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
 
@@ -36,16 +36,21 @@ export function avatarThumbnail(avatar, name = '', className = 'sbpl-picker-avat
     const image = element('img', {
         className,
         // Decorative: the name is written beside it in text either way.
-        attributes: { src: source, alt: '', loading: 'lazy', decoding: 'async', title: name },
+        attributes: { src: source, alt: '', loading: 'lazy', decoding: 'async', title: name, 'data-i18n-ignore': '' },
     });
     return image;
 }
 
+const plain = (text, options) => element('span', { ...options, text });
+
 function choiceCopy(choice) {
     const copy = element('span', { className: 'sbpl-picker-copy' });
-    copy.append(element('span', { className: 'sbpl-picker-name', text: choice.name }));
+    // The blank choice is the app's own wording; everything else is a name, also one that is no longer installed.
+    const named = Boolean(choice.value) || choice.named;
+    copy.append((named ? written : plain)(choice.name, { className: 'sbpl-picker-name' }));
     if (choice.meta) {
-        copy.append(element('span', { className: 'sbpl-picker-meta', text: choice.meta }));
+        // Behind an installed name this is a file name; otherwise it says that the choice is gone.
+        copy.append((choice.value ? written : plain)(choice.meta, { className: 'sbpl-picker-meta' }));
     }
     return copy;
 }
@@ -112,7 +117,7 @@ export function createCharacterPicker({
                 name: found.name,
                 meta: duplicateNames.has(found.name.toLocaleLowerCase()) ? found.value : '',
             }
-            : { value: '', name: value, meta: missingText };
+            : { value: '', name: value, meta: missingText, named: true };
     }
 
     function showChoice() {
@@ -163,7 +168,11 @@ export function createCharacterPicker({
                 : choice.meta;
             const option = element('button', {
                 className: 'sbpl-picker-option',
-                attributes: { type: 'button', 'aria-label': [choice.name, meta].filter(Boolean).join(', ') },
+                attributes: {
+                    type: 'button',
+                    'aria-label': [choice.name, meta].filter(Boolean).join(', '),
+                    'data-i18n-ignore': choice.value ? '' : null,
+                },
             });
             option.dataset.value = choice.value;
             option.dataset.search = foldSearchText(`${choice.name} ${choice.value}`);

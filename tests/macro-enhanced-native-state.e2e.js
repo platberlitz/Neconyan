@@ -117,7 +117,7 @@ test('Chat values and counters refresh after commands and generation events', as
         await ctx.eventSource.emit(ctx.eventTypes.GENERATION_STARTED, 'normal', {}, false);
         return before + 1;
     });
-    await expect(panel).toContainText(`${count} generations.`);
+    await expect(panel).toContainText(`Generations: ${count}.`);
     await workbench.getByRole('tab', { name: 'Setup', exact: true }).click();
     await page.evaluate(async () => {
         await window.SillyTavern.getContext().executeSlashCommandsWithOptions('/me-workbench');
@@ -178,6 +178,6 @@ test('Reopening a one-message chat does not recount the greeting or schedule a m
     expect(afterReopen.state).toBe(beforeReopen.state);
 
     await workbench.getByRole('tab', { name: 'This chat', exact: true }).click();
-    await expect(workbench.locator('#me-panel-chat')).toContainText('0 of your messages, 1 replies, 0 swipes, 0 generations.');
+    await expect(workbench.locator('#me-panel-chat')).toContainText('Your messages: 0. Replies: 1. Swipes: 0. Generations: 0.');
     expect(app.provider.calls).toHaveLength(0);
 });

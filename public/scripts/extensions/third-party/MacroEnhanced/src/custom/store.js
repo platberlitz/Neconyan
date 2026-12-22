@@ -7,6 +7,8 @@ import {
     getBrowserStoreProblem,
     writeBrowserDefs,
 } from './browser-store.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 
 // Mirrors MACRO_IDENTIFIER_PATTERN in the engine's MacroLexer.js (not imported to
 // avoid deep imports into Neconyan internals).
@@ -61,7 +63,7 @@ export function validateDef(def, { siblings = [], registry = null, customNames =
     } else if (!NAME_PATTERN.test(name)) {
         problems.push('Names must start with a letter and only use letters, numbers, hyphens and underscores.');
     } else if (RESERVED_NAMES.includes(name.toLowerCase())) {
-        problems.push(`"${name}" is reserved for a future Neconyan update. Pick another name.`);
+        problems.push(formatLocaleSlots(uiText('"${0}" is reserved for a future Neconyan update. Pick another name.'), name));
     } else if (name.toLowerCase().startsWith(FALLBACK_PREFIX)) {
         problems.push(`Names starting with "${FALLBACK_PREFIX}" are reserved for collision-proof aliases. Pick another name.`);
     }
@@ -73,9 +75,11 @@ export function validateDef(def, { siblings = [], registry = null, customNames =
     if (name && registry?.hasMacro?.(name)) {
         const owner = registry.getMacro(name)?.source?.name ?? '';
         if (String(owner).toLowerCase() !== MODULE_NAME.toLowerCase()) {
-            problems.push(`"${name}" already exists (${owner || 'built-in'}). Pick another name.`);
+            problems.push(owner
+                ? formatLocaleSlots(uiText('"${0}" already exists (${1}). Pick another name.'), name, owner)
+                : formatLocaleSlots(uiText('"${0}" already exists (built-in). Pick another name.'), name));
         } else if (!customNames.includes(name.toLowerCase())) {
-            problems.push(`"${name}" is one of Macro Enhanced's built-in macros. Pick another name.`);
+            problems.push(formatLocaleSlots(uiText('"${0}" is one of Macro Enhanced\'s built-in macros. Pick another name.'), name));
         }
     }
 
@@ -209,7 +213,7 @@ export function getCharacterDefs() {
 export async function saveCharacterDefs(defs) {
     const ctx = SillyTavern.getContext();
     if (ctx.groupId) {
-        throw new Error('Group chats have no single character card to save a macro on.');
+        throw new Error(uiText('Group chats have no single character card to save a macro on.'));
     }
     if (ctx.characterId === undefined || ctx.characterId === null) {
         throw new Error('No character selected.');

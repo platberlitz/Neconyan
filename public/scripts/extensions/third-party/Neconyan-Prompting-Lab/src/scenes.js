@@ -1,5 +1,7 @@
 import { CAVEAT, CAVEAT_TEXT } from './constants.js';
 import { runPromptingLab } from './native.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 /** A saved earlier reply stays visible until its replacement has been saved successfully. */
 export function mergeSavedSceneReplacement(previous, replacement) {
@@ -100,7 +102,7 @@ export function estimateScene({
     };
 }
 
-/** How long a reply took, in the units a reader thinks in. */
+/** How long a reply took, in the units a reader thinks in. English for the exported files; the screen has its own. */
 export function describeDuration(ms) {
     const seconds = Math.max(0, Number(ms) || 0) / 1000;
     if (seconds < 10) {
@@ -120,9 +122,19 @@ export function describeEstimate(estimate) {
     if (!estimate?.requests) {
         return 'Choose at least two presets and write the first message.';
     }
-    return `${estimate.requests} request${estimate.requests === 1 ? '' : 's'}: `
-        + `${estimate.turns} turn${estimate.turns === 1 ? '' : 's'} for each of ${estimate.presets} presets, `
-        + `up to about ${estimate.replyTokenCeiling.toLocaleString()} reply tokens in total, plus the prompt each time.`;
+    const ceiling = estimate.replyTokenCeiling.toLocaleString();
+    if (estimate.presets === 1) {
+        // Only while a single preset is ticked, before there is anything to compare.
+        return estimate.turns === 1
+            ? formatLocaleSlots(uiText('1 request: 1 turn for 1 preset, up to about ${0} reply tokens in total, plus the prompt each time.'), ceiling)
+            : formatLocaleSlots(uiText('${0} requests: ${1} turns for 1 preset, up to about ${2} reply tokens in total, plus the prompt each time.'),
+                estimate.requests, estimate.turns, ceiling);
+    }
+    return estimate.turns === 1
+        ? formatLocaleSlots(uiText('${0} requests: 1 turn for each of ${1} presets, up to about ${2} reply tokens in total, plus the prompt each time.'),
+            estimate.requests, estimate.presets, ceiling)
+        : formatLocaleSlots(uiText('${0} requests: ${1} turns for each of ${2} presets, up to about ${3} reply tokens in total, plus the prompt each time.'),
+            estimate.requests, estimate.turns, estimate.presets, ceiling);
 }
 
 const HTML_ESCAPES = Object.freeze({

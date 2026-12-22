@@ -83,7 +83,7 @@ for (const phone of [true, false]) {
         await page.screenshot({ path: `../screenshots/dialogue-personas-${phone ? 'phone' : 'desktop'}-after.png` });
         await expect(rows).toHaveCount(2);
         await expect(rows.first()).toHaveAttribute('data-key', 'aster');
-        await expect(page.locator('#dc-count')).toHaveText('2');
+        await expect(page.locator('#dc-count')).toHaveText('2 tracked characters');
         await expect(page.locator('#dc-legend-float .dc-legend-character:not(.dc-legend-narration) .dc-legend-name')).toHaveText(['Aster', 'Nova']);
         await page.locator('#dc-search').fill('Marisol');
         await expect(rows).toHaveCount(0);

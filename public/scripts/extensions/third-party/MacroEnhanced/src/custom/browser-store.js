@@ -9,6 +9,9 @@
  * asks for the account when one of its functions is called. Storage and account
  * can be injected, which keeps the unit tests off the real browser stores.
  */
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
+
 export const BROWSER_STORAGE_PREFIX = 'MacroEnhanced.browserMacros.v1:';
 export const BROWSER_STORE_VERSION = 1;
 export const MAX_BROWSER_MACROS = 200;
@@ -44,7 +47,7 @@ function resolveStorage(injected) {
         }
         return globalThis.localStorage;
     } catch (error) {
-        throw storageError('This browser is blocking local storage, so its macros cannot be read or saved. Allow site data for Neconyan and reload.', error);
+        throw storageError(uiText('This browser is blocking local storage, so its macros cannot be read or saved. Allow site data for Neconyan and reload.'), error);
     }
 }
 
@@ -68,7 +71,7 @@ function resolveAccount({ account, ctx } = {}) {
     if (value !== undefined && value !== null && String(value).trim()) {
         return String(value);
     }
-    throw new BrowserMacroStoreError('Could not tell which account is signed in, so this browser\'s macros were left alone. Reload and try again.', { code: 'BROWSER_MACRO_ACCOUNT' });
+    throw new BrowserMacroStoreError(uiText('Could not tell which account is signed in, so this browser\'s macros were left alone. Reload and try again.'), { code: 'BROWSER_MACRO_ACCOUNT' });
 }
 
 /** The exact localStorage key for one account. */
@@ -167,7 +170,7 @@ function readBrowserStore(options = {}) {
     try {
         raw = storage.getItem(key);
     } catch (error) {
-        throw storageError('This browser could not read its saved macros. Allow site data for Neconyan, then reload.', error);
+        throw storageError(uiText('This browser could not read its saved macros. Allow site data for Neconyan, then reload.'), error);
     }
 
     if (raw === null || raw === undefined || raw === '') {
@@ -245,15 +248,15 @@ export function browserScopeAvailability(options = {}) {
 
 function validateBeforeWrite(defs) {
     if (!Array.isArray(defs)) {
-        throw new BrowserMacroStoreError('The browser macro list was not a list, so nothing was saved.', { code: 'BROWSER_MACRO_SHAPE' });
+        throw new BrowserMacroStoreError(uiText('The browser macro list was not a list, so nothing was saved.'), { code: 'BROWSER_MACRO_SHAPE' });
     }
     if (defs.length > MAX_BROWSER_MACROS) {
-        throw new BrowserMacroStoreError(`This browser scope holds at most ${MAX_BROWSER_MACROS} macros. Delete some before adding more.`, { code: 'BROWSER_MACRO_LIMIT' });
+        throw new BrowserMacroStoreError(formatLocaleSlots(uiText('This browser scope holds at most ${0} macros. Delete some before adding more.'), MAX_BROWSER_MACROS), { code: 'BROWSER_MACRO_LIMIT' });
     }
     for (const def of defs) {
         const template = String(def?.template ?? '');
         if (template.length > MAX_BROWSER_TEMPLATE_LENGTH) {
-            throw new BrowserMacroStoreError(`{{${String(def?.name ?? 'macro')}}} is longer than the 20,000-character limit for a browser macro. Shorten it and try again.`, { code: 'BROWSER_MACRO_TEMPLATE_LIMIT' });
+            throw new BrowserMacroStoreError(formatLocaleSlots(uiText('{{${0}}} is longer than the 20,000-character limit for a browser macro. Shorten it and try again.'), String(def?.name ?? 'macro')), { code: 'BROWSER_MACRO_TEMPLATE_LIMIT' });
         }
     }
 }
@@ -306,9 +309,9 @@ export function writeBrowserDefs(defs, options = {}) {
         storage.setItem(key, payload);
     } catch (error) {
         if (isQuotaError(error)) {
-            throw storageError('This browser has no room left for macros. Nothing was changed. Delete macros or free some site storage, then try again.', error);
+            throw storageError(uiText('This browser has no room left for macros. Nothing was changed. Delete macros or free some site storage, then try again.'), error);
         }
-        throw storageError(`This browser could not save its macros. Nothing was changed. ${error?.message ?? error}`, error);
+        throw storageError(formatLocaleSlots(uiText('This browser could not save its macros. Nothing was changed. ${0}'), error?.message ?? error), error);
     }
     clearUnreadable(storage, key);
 }

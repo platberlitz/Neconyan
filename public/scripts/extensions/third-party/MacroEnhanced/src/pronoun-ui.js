@@ -8,7 +8,10 @@
  * it to the new target. The explicit target id is also captured before an
  * asynchronous character save, so a switch during the write cannot retarget it.
  */
-import { announce, announceError, button, el } from './dom.js';
+import { announce, announceError, asWritten, button, el, fillParts } from './dom.js';
+import { hostT, shownError, translate } from './localize.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { PRESETS, parsePronounSet, previewSentence } from './pronoun-impl.js';
 import {
     SUBJECTS,
@@ -72,10 +75,14 @@ export function pronounTarget(subject, ctx = SillyTavern.getContext()) {
     }
     return {
         key: `char:${character.avatar}`,
-        label: character.name || 'this character',
+        label: character.name || translate('this character'),
         unavailable: '',
         characterAvatar: character.avatar,
     };
+}
+
+function previousTarget() {
+    return translate('the previous target', 'scoped.macro_enhanced.previous_target');
 }
 
 /** Split a target key into its kind and id. */
@@ -138,7 +145,7 @@ export function renderPronounSettings(container) {
         input.id = `me-pronoun-input-${subject.key}`;
         input.dataset.targetKey = initialTarget.key;
         input.dataset.targetLabel = initialTarget.label;
-        input.setAttribute('aria-label', `Pronouns for ${subject.key === 'user' ? 'your persona' : 'this character'}`);
+        input.setAttribute('aria-label', subject.key === 'user' ? 'Pronouns for your persona' : 'Pronouns for this character');
 
         const preview = el('p', 'me-pronoun-preview');
         const problem = el('p', 'me-warning me-pronoun-problem');
@@ -200,7 +207,7 @@ export function renderPronounSettings(container) {
                 // The visible target changed while this draft was waiting. Do
                 // not write it to the new target.
                 showDraftNotice(entry, target);
-                announceError(`This pronoun draft belongs to ${input.dataset.targetLabel || 'the previous target'}, not ${target.label}.`);
+                announceError(hostT`This pronoun draft belongs to ${input.dataset.targetLabel || previousTarget()}, not ${target.label}.`);
                 return;
             }
             // Capture the exact target before any await. A persona or chat
@@ -209,11 +216,11 @@ export function renderPronounSettings(container) {
                 await saveForTarget(subject, spec, target.key);
                 input.dataset.lastStored = spec;
                 input.dataset.dirty = 'false';
-                announce(`Saved pronouns for ${target.label}.`);
+                announce(hostT`Saved pronouns for ${target.label}.`);
                 refresh();
             } catch (error) {
                 problem.hidden = false;
-                problem.textContent = `Saving failed: ${error?.message ?? error}`;
+                problem.textContent = hostT`Saving failed: ${shownError(error)}`;
                 announceError(problem.textContent);
             }
         });
@@ -226,7 +233,7 @@ export function renderPronounSettings(container) {
             applyPresetState(chips, input.value);
             if (!set) {
                 problem.hidden = false;
-                problem.textContent = `"${input.value.trim()}" is not a pronoun set. Use one of the presets, or write all five forms: she/her/her/hers/herself.`;
+                problem.textContent = formatLocaleSlots(translate('"${0}" is not a pronoun set. Use one of the presets, or write all five forms: she/her/her/hers/herself.'), input.value.trim());
                 preview.textContent = '';
                 return;
             }
@@ -248,7 +255,7 @@ export function renderPronounSettings(container) {
         const draftActions = el('div', 'me-actions');
         const saveOldButton = button('menu_button', 'Save old draft', async () => {
             const oldKey = input.dataset.targetKey;
-            const oldLabel = input.dataset.targetLabel || 'the previous target';
+            const oldLabel = input.dataset.targetLabel || previousTarget();
             const spec = input.value.trim();
             if (spec && !parsePronounSet(spec)) {
                 refreshPreview();
@@ -256,17 +263,17 @@ export function renderPronounSettings(container) {
             }
             if (!pronounTargetExists(oldKey)) {
                 problem.hidden = false;
-                problem.textContent = `${oldLabel} is no longer available. Discard this draft to edit ${pronounTarget(subject).label}.`;
+                problem.textContent = formatLocaleSlots(translate('${0} is no longer available. Discard this draft to edit ${1}.'), oldLabel, pronounTarget(subject).label);
                 return;
             }
             try {
                 await saveForTarget(subject, spec, oldKey);
                 input.dataset.dirty = 'false';
-                announce(`Saved pronouns for ${oldLabel}.`);
+                announce(hostT`Saved pronouns for ${oldLabel}.`);
                 refresh();
             } catch (error) {
                 problem.hidden = false;
-                problem.textContent = `Saving failed: ${error?.message ?? error}`;
+                problem.textContent = hostT`Saving failed: ${shownError(error)}`;
                 announceError(problem.textContent);
             }
         });
@@ -320,16 +327,16 @@ export function renderPronounSettings(container) {
 
     function showDraftNotice(entry, current) {
         const oldKey = entry.input.dataset.targetKey;
-        const oldLabel = entry.input.dataset.targetLabel || 'the previous target';
+        const oldLabel = entry.input.dataset.targetLabel || previousTarget();
         const canSaveOld = pronounTargetExists(oldKey);
         entry.draftText.textContent = canSaveOld
-            ? `Unsaved pronouns for ${oldLabel} are still here. Save them there, or discard this draft to edit ${current.label}.`
-            : `Unsaved pronouns for ${oldLabel} are still here. That target is no longer available; discard this draft to edit ${current.label}.`;
+            ? hostT`Unsaved pronouns for ${oldLabel} are still here. Save them there, or discard this draft to edit ${current.label}.`
+            : hostT`Unsaved pronouns for ${oldLabel} are still here. That target is no longer available; discard this draft to edit ${current.label}.`;
         entry.saveOldButton.hidden = !canSaveOld;
-        entry.saveOldButton.setAttribute('aria-label', `Save pronouns for ${oldLabel}`);
+        entry.saveOldButton.setAttribute('aria-label', hostT`Save pronouns for ${oldLabel}`);
         entry.draftNotice.hidden = false;
         entry.saveButton.disabled = true;
-        entry.saveButton.title = `This draft belongs to ${oldLabel}. Switch back to save it there.`;
+        entry.saveButton.title = hostT`This draft belongs to ${oldLabel}. Switch back to save it there.`;
     }
 
     async function saveForTarget(subject, spec, key) {
@@ -350,7 +357,7 @@ export function renderPronounSettings(container) {
             await saveCharacterSpec(spec, { source: DRAWER_PRONOUN_SOURCE, characterId });
             return;
         }
-        throw new Error('That pronoun target is no longer available.');
+        throw new Error(uiText('That pronoun target is no longer available.'));
     }
 
     function refresh() {
@@ -359,11 +366,10 @@ export function renderPronounSettings(container) {
             const target = pronounTarget(entry.subject, ctx);
             const base = entry.subject.key === 'user' ? 'Your persona' : 'This character';
             const dirty = entry.input.dataset.dirty === 'true';
-            entry.heading.textContent = target.unavailable ? base : `${base} · ${target.label}`;
+            fillParts(entry.heading, target.unavailable ? [base] : [base, ' · ', asWritten(target.label)]);
             entry.unavailable.hidden = !target.unavailable;
-            entry.unavailable.textContent = target.unavailable
-                ? `${target.unavailable}${dirty ? ' Your unsaved draft is kept.' : ''}`
-                : '';
+            fillParts(entry.unavailable, [target.unavailable, dirty && 'Your unsaved draft is kept.']
+                .filter(text => target.unavailable && text), ' ');
             entry.controls.hidden = !!target.unavailable;
             if (target.unavailable) {
                 hideDraftNotice(entry);
@@ -380,7 +386,7 @@ export function renderPronounSettings(container) {
                     entry.overrideNotice.hidden = !override;
                     if (override) {
                         const macro = entry.subject.key === 'user' ? 'setpronouns' : 'setcharpronouns';
-                        entry.overrideText.textContent = `This chat is overriding the setting with ${override}, set by {{${macro}}}. `;
+                        entry.overrideText.textContent = `${hostT`This chat is overriding the setting with ${override}, set by {{${macro}}}.`} `;
                     }
                     continue;
                 }
@@ -407,7 +413,7 @@ export function renderPronounSettings(container) {
             entry.overrideNotice.hidden = !override;
             if (override) {
                 const macro = entry.subject.key === 'user' ? 'setpronouns' : 'setcharpronouns';
-                entry.overrideText.textContent = `This chat is overriding the setting with ${override}, set by {{${macro}}}. `;
+                entry.overrideText.textContent = `${hostT`This chat is overriding the setting with ${override}, set by {{${macro}}}.`} `;
             }
         }
     }

@@ -1,4 +1,10 @@
 import { EXTENSION_LABEL } from './constants.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
+
+// The two sentences loadHost() builds with hostT begin with a value, which the catalogue does not collect there.
+uiText('${0} does not work with this version of Neconyan. Missing parts: ${1}. Update Neconyan to use it.');
+uiText('${0} could not load the Neconyan prompt tools it needs. Reload Neconyan and try again.');
 
 const OPENAI_URL = '/scripts/openai.js';
 const TOKEN_COUNTS_URL = '/scripts/prompt-token-counts.js';
@@ -175,7 +181,7 @@ export async function requestJson(url, body, { signal } = {}) {
         }
     }
     if (!response.ok) {
-        throw new Error(`Neconyan refused the request (${response.status}).`);
+        throw new Error(formatLocaleSlots(uiText('Neconyan refused the request (${0}).'), response.status));
     }
     const text = await response.text();
     return text && text.trim() !== 'OK' ? JSON.parse(text) : {};

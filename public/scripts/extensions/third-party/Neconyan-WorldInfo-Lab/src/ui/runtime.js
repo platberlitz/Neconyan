@@ -1,6 +1,6 @@
 import { getSettings, updateSettings } from '../settings.js';
 import { pruneHistory } from '../history.js';
-import { element, field, replace } from './dom.js';
+import { element, field, replace, translate } from './dom.js';
 import { hostT } from '../host.js';
 import { createWorkbench } from './workbench.js';
 
@@ -70,7 +70,7 @@ export function mountRuntimeUi({ signal = null, onBeforeScan = () => {} } = {}) 
         } else if (availability?.ok === true) {
             host = pill('Ready, with notes', {
                 variant: 'sbwil-pill-warning',
-                title: availability.warnings.join(' '),
+                title: availability.warnings.map(warning => translate(warning)).join(' '),
             });
         } else if (availability?.ok === false) {
             host = pill('Scanning unavailable', {
@@ -113,12 +113,14 @@ export function mountRuntimeUi({ signal = null, onBeforeScan = () => {} } = {}) 
         }
 
         const result = state.latestResult;
-        drawerResult.textContent = result
-            ? `Last scan: ${result.activated?.length ?? 0} entries activated; ${result.budget?.used ?? 0} lorebook tokens.`
-            : 'No scans have run in this Neconyan session yet.';
-        if (state.stale) {
-            drawerResult.textContent += ' The chat, lorebooks, or scan settings changed since then.';
-        }
+        const activated = result?.activated?.length ?? 0;
+        const tokens = result?.budget?.used ?? 0;
+        drawerResult.replaceChildren(
+            !result ? 'No scans have run in this Neconyan session yet.'
+                : activated === 1 ? `Last scan: 1 entry activated; ${tokens} lorebook tokens.`
+                    : `Last scan: ${activated} entries activated; ${tokens} lorebook tokens.`,
+            ...(state.stale ? [' ', 'The chat, lorebooks, or scan settings changed since then.'] : []),
+        );
 
         if (document.activeElement !== historyLimitInput) {
             historyLimitInput.value = String(getSettings().historyLimit);

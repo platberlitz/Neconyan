@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { LOGIC, POSITION } from './constants.js';
 import { applyWorldInfoLab, runWorldInfoLab } from './native.js';
 
@@ -18,7 +20,9 @@ const ALLOWED_FIELDS = new Set([
 
 export class BatchConflictError extends Error {
     constructor(conflicts) {
-        super(`${conflicts.length} reviewed ${conflicts.length === 1 ? 'entry changed' : 'entries changed'} after this preview was created.`);
+        super(conflicts.length === 1
+            ? uiText('1 reviewed entry changed after this preview was created.')
+            : formatLocaleSlots(uiText('${0} reviewed entries changed after this preview was created.'), conflicts.length));
         this.name = 'BatchConflictError';
         this.conflicts = conflicts;
     }
@@ -26,7 +30,7 @@ export class BatchConflictError extends Error {
 
 function checkAbort(signal) {
     if (signal?.aborted) {
-        throw new DOMException('Batch edit canceled. Nothing was saved.', 'AbortError');
+        throw new DOMException(uiText('Batch edit canceled. Nothing was saved.'), 'AbortError');
     }
 }
 
@@ -69,7 +73,9 @@ function finiteNumber(value, field, min, max, { integer = false, nullable = fals
     }
     const number = Number(value);
     if (!Number.isFinite(number) || (integer && !Number.isInteger(number)) || number < min || number > max) {
-        throw new TypeError(`Enter ${field} as ${integer ? 'an integer' : 'a number'} from ${min} to ${max}.`);
+        throw new TypeError(formatLocaleSlots(integer
+            ? uiText('Enter ${0} as an integer from ${1} to ${2}.')
+            : uiText('Enter ${0} as a number from ${1} to ${2}.'), field, min, max));
     }
     return number;
 }
@@ -80,20 +86,20 @@ function normalizeCharacterFilter(value) {
         try {
             parsed = JSON.parse(value);
         } catch (error) {
-            throw new TypeError(`Character filter is not valid JSON. Technical details: ${error?.message ?? error}`);
+            throw new TypeError(formatLocaleSlots(uiText('Character filter is not valid JSON. Technical details: ${0}'), error?.message ?? error));
         }
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new TypeError('Character filter must be a JSON object containing names, tags, and isExclude.');
+        throw new TypeError(uiText('Character filter must be a JSON object containing names, tags, and isExclude.'));
     }
     const strings = (items, field) => {
         if (!Array.isArray(items) || items.some(item => typeof item !== 'string')) {
-            throw new TypeError(`In the character filter, "${field}" must be a JSON list of text values.`);
+            throw new TypeError(formatLocaleSlots(uiText('In the character filter, "${0}" must be a JSON list of text values.'), field));
         }
         return [...new Set(items.map(item => item.trim()).filter(Boolean))];
     };
     if (parsed.isExclude !== undefined && typeof parsed.isExclude !== 'boolean') {
-        throw new TypeError('In the character filter, "isExclude" must be true or false.');
+        throw new TypeError(uiText('In the character filter, "isExclude" must be true or false.'));
     }
     return {
         names: strings(parsed.names ?? [], 'names'),
@@ -117,14 +123,14 @@ function normalizeFieldValue(field, value) {
         case 'position': {
             const position = finiteNumber(value, field, 0, 7, { integer: true });
             if (!Object.values(POSITION).includes(position)) {
-                throw new TypeError('Choose a valid insertion position.');
+                throw new TypeError(uiText('Choose a valid insertion position.'));
             }
             return position;
         }
         case 'selectiveLogic': {
             const logic = finiteNumber(value, field, 0, 3, { integer: true });
             if (!Object.values(LOGIC).includes(logic)) {
-                throw new TypeError('Choose a valid secondary-key rule.');
+                throw new TypeError(uiText('Choose a valid secondary-key rule.'));
             }
             return logic;
         }
@@ -137,12 +143,12 @@ function normalizeFieldValue(field, value) {
             if (value === false || value === 'false') {
                 return false;
             }
-            throw new TypeError(`Choose On or Off for ${field}.`);
+            throw new TypeError(formatLocaleSlots(uiText('Choose On or Off for ${0}.'), field));
         }
         case 'characterFilter':
             return normalizeCharacterFilter(value);
         default:
-            throw new TypeError('That entry setting cannot be changed in Batch Edit. Choose a setting from the list.');
+            throw new TypeError(uiText('That entry setting cannot be changed in Batch Edit. Choose a setting from the list.'));
     }
 }
 
@@ -151,7 +157,7 @@ function getBookFromSnapshot(snapshot, bookName) {
         ? snapshot.books.get(bookName)
         : snapshot?.books?.[bookName];
     if (!book) {
-        throw new Error(`"${bookName}" is no longer loaded. Reload lorebooks and create a new preview.`);
+        throw new Error(formatLocaleSlots(uiText('"${0}" is no longer loaded. Reload lorebooks and create a new preview.'), bookName));
     }
     return book;
 }
@@ -173,12 +179,12 @@ export async function computeBatchPreview(payload, { signal } = {}) {
     checkAbort(signal);
     const bookName = String(payload?.bookName ?? '').trim();
     if (!bookName) {
-        throw new TypeError('Choose a lorebook before previewing changes.');
+        throw new TypeError(uiText('Choose a lorebook before previewing changes.'));
     }
     const book = getBookFromSnapshot(payload.snapshot, bookName);
     const entries = book?.entries;
     if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
-        throw new TypeError(`The lorebook "${bookName}" has no editable entries.`);
+        throw new TypeError(formatLocaleSlots(uiText('The lorebook "${0}" has no editable entries.'), bookName));
     }
     const operation = payload.operation === 'set-field' ? 'set-field' : 'replace-content';
     const changes = [];
@@ -188,7 +194,7 @@ export async function computeBatchPreview(payload, { signal } = {}) {
     if (operation === 'replace-content') {
         const find = String(payload.find ?? '');
         if (!find) {
-            throw new TypeError('Enter the exact text to find.');
+            throw new TypeError(uiText('Enter the exact text to find.'));
         }
         const replacement = String(payload.replacement ?? '');
         for (const [key, entry] of Object.entries(entries)) {
@@ -208,7 +214,7 @@ export async function computeBatchPreview(payload, { signal } = {}) {
     } else {
         field = String(payload.field ?? '');
         if (!ALLOWED_FIELDS.has(field)) {
-            throw new TypeError('That entry setting cannot be changed in Batch Edit. Choose a setting from the list.');
+            throw new TypeError(uiText('That entry setting cannot be changed in Batch Edit. Choose a setting from the list.'));
         }
         nextValue = normalizeFieldValue(field, payload.value);
         for (const [key, entry] of Object.entries(entries)) {

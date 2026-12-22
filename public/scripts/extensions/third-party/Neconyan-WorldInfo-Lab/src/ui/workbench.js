@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 import {
     GENERATION_TRIGGERS,
     LOGIC_LABEL,
@@ -9,12 +11,17 @@ import { getSettings, updateSettings } from '../settings.js';
 import { getActiveBookPlan } from '../sources.js';
 import { runWorldInfoLab, restoredSnapshot, mountSavedWorldInfoResults, savedChatLocator } from '../native.js';
 import {
+    asWritten,
     element,
+    entryTitle,
     errorMessage,
     field,
     formatValue,
     humanize,
+    joined,
+    shownError,
     statusRegion,
+    translate,
 } from './dom.js';
 import { createBatchTab, createHealthTab, createTestsTab } from './future-tabs.js';
 
@@ -42,6 +49,7 @@ const ACTIVATION_REASON_LABEL = Object.freeze({
     sticky: 'Sticky entry',
     primary: 'Primary key matched',
     'primary-secondary': 'Primary and secondary keys matched',
+    natural: 'Chosen by natural activation',
 });
 
 const OUTCOME_LABEL = Object.freeze({
@@ -49,12 +57,14 @@ const OUTCOME_LABEL = Object.freeze({
     disabled: 'Skipped: entry disabled',
     'trigger-filtered': 'Skipped: reply action does not match',
     'character-filtered': 'Skipped: character filter',
+    'card-excluded': 'Skipped: excluded on the character card',
     'timed-effect': 'Skipped: delay or cooldown',
     'recursion-gated': 'Skipped in this scan round',
     'decorator-blocked': 'Blocked by entry directive',
     'primary-miss': 'No primary key matched',
     'no-primary-keys': 'No usable primary keys',
     'secondary-miss': 'Secondary-key rule not met',
+    'keyword-replaced': 'Keywords replaced by natural activation',
     'group-rejected': 'Not chosen from inclusion group',
     'probability-rejected': 'Probability check failed',
     'probability-failed-earlier': 'Probability failed in an earlier round',
@@ -73,6 +83,88 @@ const STAGE_LABEL = Object.freeze({
     Decorator: 'Entry directive',
     Keys: 'Key matching',
     Activation: 'Activation source',
+});
+
+// The Trace stores its fields and reasons as codes; these are the words for them.
+const DETAIL_LABEL = Object.freeze({
+    reason: () => translate('Reason'),
+    group: () => translate('Group', 'scoped.world_info_lab.detail_group'),
+    score: () => translate('Score', 'scoped.world_info_lab.detail_score'),
+    maximum: () => translate('Highest', 'scoped.world_info_lab.detail_maximum'),
+    winner: () => translate('Winner', 'scoped.world_info_lab.detail_winner'),
+    roll: () => translate('Roll', 'scoped.world_info_lab.detail_roll'),
+    totalWeight: () => translate('Total weight', 'scoped.world_info_lab.detail_totalWeight'),
+    threshold: () => translate('Must be below', 'scoped.world_info_lab.detail_threshold'),
+    actual: () => translate('In this scan', 'scoped.world_info_lab.detail_actual'),
+    configured: () => translate('Set in the entry', 'scoped.world_info_lab.detail_configured'),
+    kind: () => translate('Filter', 'scoped.world_info_lab.detail_kind'),
+    sticky: () => translate('Sticky', 'scoped.world_info_lab.detail_sticky'),
+    cooldown: () => translate('Cooldown', 'scoped.world_info_lab.detail_cooldown'),
+    delay: () => translate('Delay', 'scoped.world_info_lab.detail_delay'),
+    required: () => translate('Required level', 'scoped.world_info_lab.detail_required'),
+    current: () => translate('Current level', 'scoped.world_info_lab.detail_current'),
+    currentDelayLevel: () => translate('Current level', 'scoped.world_info_lab.detail_current'),
+    logic: () => translate('Rule', 'scoped.world_info_lab.detail_logic'),
+    primary: () => translate('Primary key', 'scoped.world_info_lab.detail_primary'),
+    limit: () => translate('Limit', 'scoped.world_info_lab.detail_limit'),
+    ignored: () => translate('Ignores the budget', 'scoped.world_info_lab.detail_ignored'),
+    before: () => translate('Before', 'scoped.world_info_lab.detail_before'),
+    after: () => translate('After', 'scoped.world_info_lab.detail_after'),
+    delta: () => translate('Added', 'scoped.world_info_lab.detail_delta'),
+    passed: () => translate('Passed', 'scoped.world_info_lab.detail_passed'),
+});
+
+const REASON_LABEL = Object.freeze({
+    'already-activated': () => translate('already activated', 'scoped.world_info_lab.reason_already_activated'),
+    'probability-failed': () => translate('failed the probability check earlier', 'scoped.world_info_lab.reason_probability_failed'),
+    disabled: () => translate('entry is switched off', 'scoped.world_info_lab.reason_disabled'),
+    'not-included': () => translate('this reply action is not selected in the entry', 'scoped.world_info_lab.reason_not_included'),
+    'card-excluded': () => translate('excluded on the character card', 'scoped.world_info_lab.reason_card_excluded'),
+    delay: () => translate('waiting for its delay', 'scoped.world_info_lab.reason_delay'),
+    cooldown: () => translate('cooling down', 'scoped.world_info_lab.reason_cooldown'),
+    delayed: () => translate('only activates in recursive scans', 'scoped.world_info_lab.reason_delayed'),
+    'delay-level': () => translate('waiting for a later recursion level', 'scoped.world_info_lab.reason_delay_level'),
+    excluded: () => translate('not activated by recursive scans', 'scoped.world_info_lab.reason_excluded'),
+    none: () => translate('none', 'scoped.world_info_lab.reason_none'),
+    'natural-replaced': () => translate('natural activation decides instead of keywords', 'scoped.world_info_lab.reason_natural_replaced'),
+    primary: () => translate('primary key matched', 'scoped.world_info_lab.reason_primary'),
+    'primary-secondary': () => translate('primary and secondary keys matched', 'scoped.world_info_lab.reason_primary_secondary'),
+    'primary-miss': () => translate('no primary key matched', 'scoped.world_info_lab.reason_primary_miss'),
+    'no-primary-keys': () => translate('no usable primary keys', 'scoped.world_info_lab.reason_no_primary_keys'),
+    'secondary-miss': () => translate('secondary-key rule not met', 'scoped.world_info_lab.reason_secondary_miss'),
+    decorator: () => translate('entry directive', 'scoped.world_info_lab.reason_decorator'),
+    forced: () => translate('forced by test input', 'scoped.world_info_lab.reason_forced'),
+    constant: () => translate('always active', 'scoped.world_info_lab.reason_constant'),
+    natural: () => translate('natural activation', 'scoped.world_info_lab.reason_natural'),
+    sticky: () => translate('still sticky', 'scoped.world_info_lab.reason_sticky'),
+    'not-grouped': () => translate('not in a group', 'scoped.world_info_lab.reason_not_grouped'),
+    'only-candidate': () => translate('only candidate in its group', 'scoped.world_info_lab.reason_only_candidate'),
+    override: () => translate('the group\'s priority entry', 'scoped.world_info_lab.reason_override'),
+    'override-loser': () => translate('another entry has group priority', 'scoped.world_info_lab.reason_override_loser'),
+    'non-sticky-loser': () => translate('a sticky entry holds the group', 'scoped.world_info_lab.reason_non_sticky_loser'),
+    'timed-effect': () => translate('delay or cooldown', 'scoped.world_info_lab.reason_timed_effect'),
+    'lower-score': () => translate('lower group score', 'scoped.world_info_lab.reason_lower_score'),
+    'invalid-weight': () => translate('group weight is not valid', 'scoped.world_info_lab.reason_invalid_weight'),
+    'weighted-roll': () => translate('chosen by weight', 'scoped.world_info_lab.reason_weighted_roll'),
+    'weighted-loser': () => translate('another entry was chosen by weight', 'scoped.world_info_lab.reason_weighted_loser'),
+    'no-winner': () => translate('no entry was chosen', 'scoped.world_info_lab.reason_no_winner'),
+    guaranteed: () => translate('probability is 100%', 'scoped.world_info_lab.reason_guaranteed'),
+    zero: () => translate('probability is 0%', 'scoped.world_info_lab.reason_zero'),
+    roll: () => translate('random roll', 'scoped.world_info_lab.reason_roll'),
+    'budget-already-overflowed': () => translate('the token budget was already full', 'scoped.world_info_lab.reason_budget_already_overflowed'),
+    'scan-stopped-after-overflow': () => translate('the scan stopped when the budget filled', 'scoped.world_info_lab.reason_scan_stopped_after_overflow'),
+    'limit-reached': () => translate('does not fit the token budget', 'scoped.world_info_lab.reason_limit_reached'),
+});
+
+// A code that means something else at one stage.
+const STAGE_REASON_LABEL = Object.freeze({
+    Probability: { disabled: () => translate('the probability check is off', 'scoped.world_info_lab.reason_no_probability') },
+    'Inclusion group': { 'already-activated': () => translate('another entry in this group is already active', 'scoped.world_info_lab.reason_group_already_activated') },
+});
+
+const FILTER_KIND_LABEL = Object.freeze({
+    'character-name': () => translate('character name', 'scoped.world_info_lab.value_character_name'),
+    'character-tag': () => translate('character tag', 'scoped.world_info_lab.value_character_tag'),
 });
 
 const STAGE_STATUS_LABEL = Object.freeze({
@@ -99,8 +191,37 @@ const PLACEMENT_STATUS_LABEL = Object.freeze({
     'outlet-value': 'Available to a matching outlet macro; not inserted by itself',
 });
 
-function plural(count, singular, pluralForm = `${singular}s`) {
-    return `${count} ${count === 1 ? singular : pluralForm}`;
+// The server reports this stage of a scan in English, and the page translates it where it is shown.
+uiText('Checking saved lorebooks');
+
+// How a primary key matched: with the matched text, and without it.
+const KEY_MATCH = Object.freeze({
+    regex: {
+        withText: (key, text) => hostT`Primary key "${key}" matched "${text}" with a regular expression.`,
+        plain: key => hostT`Primary key "${key}" matched with a regular expression.`,
+    },
+    'whole-word': {
+        withText: (key, text) => hostT`Primary key "${key}" matched "${text}" as a whole word.`,
+        plain: key => hostT`Primary key "${key}" matched as a whole word.`,
+    },
+    phrase: {
+        withText: (key, text) => hostT`Primary key "${key}" matched "${text}" as a phrase.`,
+        plain: key => hostT`Primary key "${key}" matched as a phrase.`,
+    },
+    plain: {
+        withText: (key, text) => hostT`Primary key "${key}" matched "${text}" as text.`,
+        plain: key => hostT`Primary key "${key}" matched as text.`,
+    },
+    other: {
+        withText: (key, text) => hostT`Primary key "${key}" matched "${text}" in the scan text.`,
+        plain: key => hostT`Primary key "${key}" matched in the scan text.`,
+    },
+});
+
+function activationCount(count) {
+    return count === 1
+        ? translate('1 activation', 'scoped.world_info_lab.activations_one')
+        : formatLocaleSlots(translate('${0} activations', 'scoped.world_info_lab.activations_many'), count);
 }
 
 function isAbort(error) {
@@ -116,17 +237,22 @@ function metric(label, value) {
     return node;
 }
 
+/** The parts of the line, one for each caption. */
 function contextLine(snapshot = null) {
     const context = getContext();
     const messages = (context?.chat ?? []).filter(message => (
         message && !message.is_system && typeof message.mes === 'string'
     )).length;
-    const parts = [plural(messages, 'chat message')];
+    const parts = [messages === 1 ? uiText('1 chat message') : formatLocaleSlots(uiText('${0} chat messages'), messages)];
     if (snapshot) {
-        parts.push(plural(snapshot.plan?.all?.length ?? 0, 'scanned lorebook'));
-        parts.push(plural(snapshot.entries?.length ?? 0, 'entry', 'entries'));
+        const books = snapshot.plan?.all?.length ?? 0;
+        const entries = snapshot.entries?.length ?? 0;
+        parts.push(books === 1 ? uiText('1 scanned lorebook') : formatLocaleSlots(uiText('${0} scanned lorebooks'), books));
+        parts.push(entries === 1
+            ? translate('1 entry', 'scoped.world_info_lab.entries_one')
+            : formatLocaleSlots(translate('${0} entries', 'scoped.world_info_lab.entries_many'), entries));
     }
-    return parts.join('; ');
+    return joined(parts, '; ');
 }
 
 function staleMessage(reason) {
@@ -148,50 +274,70 @@ function staleMessage(reason) {
     return '';
 }
 
-function detailText(value, omitted = []) {
-    const detail = Object.entries(value ?? {})
-        .filter(([key, item]) => !omitted.includes(key) && item !== undefined && item !== '')
-        .map(([key, item]) => `${humanize(key)}: ${formatValue(item)}`);
-    return detail.join('; ');
+/** One value of a Trace stage: the app's codes as words, everything else as written. */
+function detailValue(stageName, key, value) {
+    if (key === 'reason') {
+        return [(STAGE_REASON_LABEL[stageName]?.[value] ?? REASON_LABEL[value])?.() ?? formatValue(value)];
+    }
+    if (typeof value === 'boolean') {
+        return [value
+            ? translate('yes', 'scoped.world_info_lab.value_yes')
+            : translate('no', 'scoped.world_info_lab.value_no')];
+    }
+    if (key === 'kind') {
+        return [FILTER_KIND_LABEL[value]?.() ?? formatValue(value)];
+    }
+    if (key === 'logic') {
+        return [formatValue(value)];
+    }
+    if (stageName === 'Generation trigger' && (key === 'actual' || key === 'configured')) {
+        return joined([value].flat().map(trigger => TRIGGER_LABEL[trigger] ?? formatValue(trigger)), ', ');
+    }
+    return [asWritten(formatValue(value))];
+}
+
+/** What a stage recorded, as nodes. Its outcome is left out: the chip above says it in words. */
+function stageDetails(stage) {
+    const details = Object.entries(stage)
+        .filter(([key, item]) => !['name', 'status', 'outcome'].includes(key) && item !== undefined && item !== '')
+        .map(([key, item]) => [DETAIL_LABEL[key]?.() ?? humanize(key), ': ', ...detailValue(stage.name, key, item)]);
+    return joined(details, '; ').flat();
 }
 
 function quoteList(values) {
     return values.map(value => `"${value}"`).join(', ');
 }
 
+/** How the keys of an entry matched, one text for each sentence. */
 function describeKeyMatch(trace) {
     const match = trace?.match;
     if (!match) {
-        return '';
+        return [];
     }
     if (trace.outcome === 'no-primary-keys') {
-        return 'This entry has no usable primary keys.';
+        return ['This entry has no usable primary keys.'];
     }
     if (trace.outcome === 'primary-miss') {
         const tried = (match.primary ?? []).map(item => item.expanded).filter(Boolean);
-        return tried.length
-            ? `No primary key matched. Tried: ${quoteList(tried)}.`
-            : 'No primary key matched.';
+        return [tried.length
+            ? hostT`No primary key matched. Tried: ${quoteList(tried)}.`
+            : 'No primary key matched.'];
     }
     const primary = match.primaryMatch;
     if (!primary) {
-        return '';
+        return [];
     }
     if (trace.outcome === 'secondary-miss') {
-        const rule = LOGIC_LABEL[match.logic] ?? `rule ${match.logic}`;
-        return `Primary key "${primary.expanded}" matched, but the secondary keys did not satisfy ${rule}.`;
+        const rule = LOGIC_LABEL[match.logic] ? translate(LOGIC_LABEL[match.logic]) : `rule ${match.logic}`;
+        return [hostT`Primary key "${primary.expanded}" matched, but the secondary keys did not satisfy ${rule}.`];
     }
-    const matchedText = primary.value ? ` "${primary.value}"` : '';
-    const matchType = {
-        regex: 'with a regular expression',
-        'whole-word': 'as a whole word',
-        phrase: 'as a phrase',
-        plain: 'as text',
-    }[primary.kind] ?? 'in the scan text';
-    const secondary = match.reason === 'primary-secondary'
-        ? ` The secondary-key rule ${LOGIC_LABEL[match.logic] ?? match.logic} also passed.`
-        : '';
-    return `Primary key "${primary.expanded}" matched${matchedText} ${matchType}.${secondary}`;
+    const sentence = KEY_MATCH[primary.kind] ?? KEY_MATCH.other;
+    const parts = [primary.value ? sentence.withText(primary.expanded, primary.value) : sentence.plain(primary.expanded)];
+    if (match.reason === 'primary-secondary') {
+        const rule = LOGIC_LABEL[match.logic] ? translate(LOGIC_LABEL[match.logic]) : match.logic;
+        parts.push(hostT`The secondary-key rule ${rule} also passed.`);
+    }
+    return joined(parts, ' ');
 }
 
 function resultWarnings(result) {
@@ -210,7 +356,7 @@ function resultWarnings(result) {
     }
     const list = element('ul', { className: 'sbwil-warning-list' });
     warnings.forEach((warning) => {
-        list.append(element('li', { text: warning }));
+        list.append(element('li', { text: shownError(warning) }));
     });
     section.append(list);
     return section;
@@ -278,8 +424,8 @@ function renderScanResult(container, result, stale) {
         element('span', { text: 'Token budget' }),
         element('strong', {
             text: budget.overflowed
-                ? `${budget.used ?? 0} of ${budget.limit ?? 0} tokens used; another entry did not fit`
-                : `${budget.used ?? 0} of ${budget.limit ?? 0} used`,
+                ? formatLocaleSlots(uiText('${0} of ${1} tokens used; another entry did not fit'), budget.used ?? 0, budget.limit ?? 0)
+                : formatLocaleSlots(uiText('${0} of ${1} used'), budget.used ?? 0, budget.limit ?? 0),
         }),
     );
     const progress = element('progress', {
@@ -315,7 +461,7 @@ function renderScanResult(container, result, stale) {
             const item = element('li');
             const identity = element('div');
             identity.append(
-                element('strong', { text: entry.label }),
+                entryTitle(entry, 'strong'),
                 element('code', { text: entry.id }),
             );
             item.append(
@@ -333,6 +479,7 @@ function renderScanResult(container, result, stale) {
     container.append(section);
 }
 
+/** `meta` holds the nodes of the line below the title. */
 function signalItem(title, meta, status = 'neutral') {
     const normalized = ['pass', 'fail', 'skip', 'active', 'neutral'].includes(status)
         ? status
@@ -352,8 +499,10 @@ function signalItem(title, meta, status = 'neutral') {
         }));
     }
     body.append(titleRow);
-    if (meta) {
-        body.append(element('span', { text: meta }));
+    if (meta.length) {
+        const line = element('span');
+        line.append(...meta);
+        body.append(line);
     }
     item.append(body);
     return item;
@@ -371,10 +520,14 @@ function renderRounds(result) {
     }));
     const rail = element('ol', { className: 'sbwil-signal-rail' });
     (result.rounds ?? []).forEach((round) => {
+        const depth = round.depth ?? 0;
+        const candidates = round.candidates?.length ?? 0;
         const details = [
-            `Chat depth: ${plural(round.depth ?? 0, 'message')}`,
-            `${plural(round.candidates?.length ?? 0, 'entry', 'entries')} reached activation checks`,
-            plural(round.activated?.length ?? 0, 'activation'),
+            depth === 1 ? 'Chat depth: 1 message' : `Chat depth: ${depth} messages`,
+            candidates === 1
+                ? uiText('1 entry reached activation checks')
+                : formatLocaleSlots(uiText('${0} entries reached activation checks'), candidates),
+            activationCount(round.activated?.length ?? 0),
         ];
         if (round.activated?.length) {
             details.push(`Activated entry IDs: ${round.activated.join(', ')}`);
@@ -386,12 +539,12 @@ function renderRounds(result) {
         }
         rail.append(signalItem(
             `Round ${round.number}: ${ROUND_LABEL[round.stateLabel] ?? round.stateLabel ?? 'Unknown scan state'}`,
-            details.join('; '),
+            joined(details, '; '),
             round.stateLabel === 'Recursion' ? 'active' : 'neutral',
         ));
     });
     if (!result.rounds?.length) {
-        rail.append(signalItem('No scan rounds were returned', 'Try running the scan again. If this repeats, include the technical details in a bug report.', 'skip'));
+        rail.append(signalItem('No scan rounds were returned', ['Try running the scan again. If this repeats, include the technical details in a bug report.'], 'skip'));
     }
     section.append(rail);
     return section;
@@ -418,31 +571,30 @@ function renderPlacements(result) {
         const summary = element('summary');
         const identity = element('span');
         identity.append(
-            element('strong', { text: record.label }),
+            entryTitle(record, 'strong'),
             element('code', { text: record.id }),
         );
         const placement = POSITION_LABEL[record.position] ?? `Position ${record.position}`;
         const qualifiers = [placement];
         if (record.depth !== null && record.depth !== undefined) {
-            qualifiers.push(`chat depth ${record.depth}`);
+            qualifiers.push(formatLocaleSlots(translate('chat depth ${0}', 'scoped.world_info_lab.chat_depth'), record.depth));
         }
         if (record.outlet) {
-            qualifiers.push(`outlet: ${record.outlet}`);
+            qualifiers.push(formatLocaleSlots(translate('outlet: ${0}', 'scoped.world_info_lab.outlet'), record.outlet));
         }
         const inserted = record.placementStatus === 'inserted';
-        summary.append(
-            identity,
-            element('span', {
-                className: inserted ? 'sbwil-chip' : 'sbwil-chip sbwil-chip-muted',
-                text: inserted
-                    ? qualifiers.join('; ')
-                    : PLACEMENT_STATUS_LABEL[record.placementStatus]
-                        ? `${qualifiers.join('; ')}; ${PLACEMENT_STATUS_LABEL[record.placementStatus]}`
-                    : (OMISSION_LABEL[record.omissionReason] ?? 'Not inserted'),
-            }),
-        );
+        const status = PLACEMENT_STATUS_LABEL[record.placementStatus];
+        const chip = element('span', { className: inserted ? 'sbwil-chip' : 'sbwil-chip sbwil-chip-muted' });
+        if (inserted) {
+            chip.append(...joined(qualifiers, '; '));
+        } else if (status) {
+            chip.append(...joined([...qualifiers, status], '; '));
+        } else {
+            chip.append(OMISSION_LABEL[record.omissionReason] ?? 'Not inserted');
+        }
+        summary.append(identity, chip);
         const content = element('pre', { className: 'sbwil-log' });
-        content.textContent = record.renderedContent || record.rawContent || '(No content)';
+        content.textContent = record.renderedContent || record.rawContent || translate('(No content)', 'scoped.world_info_lab.no_content');
         details.append(summary, content);
         list.append(details);
     });
@@ -479,9 +631,13 @@ function renderEntryTraces(result) {
             roundDetails.open = true;
         }
         const activated = roundTraces.filter(trace => trace.outcome === 'activated').length;
-        roundDetails.append(element('summary', {
-            text: `Round ${round}: ${plural(roundTraces.length, 'entry', 'entries')} checked; ${plural(activated, 'activation')}`,
-        }));
+        const roundSummary = element('summary');
+        roundSummary.append(
+            roundTraces.length === 1 ? `Round ${round}: 1 entry checked` : `Round ${round}: ${roundTraces.length} entries checked`,
+            '; ',
+            activationCount(activated),
+        );
+        roundDetails.append(roundSummary);
 
         const entries = element('div', { className: 'sbwil-entry-trace-list' });
         roundTraces.forEach((trace) => {
@@ -489,7 +645,7 @@ function renderEntryTraces(result) {
             const summary = element('summary');
             const identity = element('span');
             identity.append(
-                element('strong', { text: trace.label }),
+                entryTitle(trace, 'strong'),
                 element('code', { text: trace.id }),
             );
             summary.append(
@@ -502,23 +658,22 @@ function renderEntryTraces(result) {
             details.append(summary);
 
             const keySummary = describeKeyMatch(trace);
-            if (keySummary) {
-                details.append(element('p', {
-                    className: 'sbwil-match-summary',
-                    text: keySummary,
-                }));
+            if (keySummary.length) {
+                const line = element('p', { className: 'sbwil-match-summary' });
+                line.append(...keySummary);
+                details.append(line);
             }
 
             const rail = element('ol', { className: 'sbwil-signal-rail sbwil-stage-rail' });
             (trace.stages ?? []).forEach((stage) => {
                 rail.append(signalItem(
                     STAGE_LABEL[stage.name] ?? stage.name,
-                    detailText(stage, ['name', 'status']),
+                    stageDetails(stage),
                     stage.status,
                 ));
             });
             if (!trace.stages?.length) {
-                rail.append(signalItem('Not checked', 'No rule checks were recorded for this entry.', 'skip'));
+                rail.append(signalItem('Not checked', ['No rule checks were recorded for this entry.'], 'skip'));
             }
             details.append(rail);
             entries.append(details);
@@ -554,8 +709,8 @@ function renderTrace(container, result, stale) {
         element('p', {
             className: 'sbwil-trace-budget',
             text: budget.overflowed
-                ? `${budget.used ?? 0} of ${budget.limit ?? 0} lorebook tokens used; at least one entry did not fit`
-                : `${budget.used ?? 0} of ${budget.limit ?? 0} lorebook tokens used`,
+                ? formatLocaleSlots(uiText('${0} of ${1} lorebook tokens used; at least one entry did not fit'), budget.used ?? 0, budget.limit ?? 0)
+                : formatLocaleSlots(uiText('${0} of ${1} lorebook tokens used'), budget.used ?? 0, budget.limit ?? 0),
         }),
     );
     container.append(header);
@@ -1054,7 +1209,7 @@ export function createWorkbench({
                 hostStatus.className = 'sbwil-host-status';
                 hostStatus.removeAttribute('title');
             }
-            sourceStatus.textContent = contextLine(latestSnapshot);
+            sourceStatus.replaceChildren(...contextLine(latestSnapshot));
             const { attachedBooks, includeActiveBooks } = getSettings();
             const isChat = currentMode() === 'chat';
             const sourceNodes = [
@@ -1064,17 +1219,21 @@ export function createWorkbench({
                 sourceNodes.push('; ', element('span', { text: 'no chat open' }));
             }
             if (isChat) {
-                sourceNodes.push('; ', element('span', { text: contextLine(latestSnapshot) }));
+                const line = element('span');
+                line.append(...contextLine(latestSnapshot));
+                sourceNodes.push('; ', line);
             }
             if (attachedBooks.length) {
                 const count = attachedBooks.length;
                 if (includeActiveBooks) {
                     sourceNodes.push('; ', element('span', {
-                        text: count === 1 ? '1 attached lorebook + active lorebooks' : `${count} attached lorebooks + active lorebooks`,
+                        text: count === 1
+                            ? uiText('1 attached lorebook + active lorebooks')
+                            : formatLocaleSlots(uiText('${0} attached lorebooks + active lorebooks'), count),
                     }));
                 } else {
                     sourceNodes.push('; ', element('span', {
-                        text: count === 1 ? '1 attached lorebook' : `${count} attached lorebooks`,
+                        text: count === 1 ? uiText('1 attached lorebook') : formatLocaleSlots(uiText('${0} attached lorebooks'), count),
                     }));
                 }
             } else if (isChat && !latestSnapshot) {
@@ -1194,7 +1353,10 @@ export function createWorkbench({
                 }
                 acceptResult(result, resultSequence, snapshot);
                 void testsTab.refresh();
-                runStatus.textContent = `Scan complete: ${plural(result.activated?.length ?? 0, 'entry', 'entries')} activated.`;
+                const activatedCount = result.activated?.length ?? 0;
+                runStatus.textContent = activatedCount === 1
+                    ? 'Scan complete: 1 entry activated.'
+                    : `Scan complete: ${activatedCount} entries activated.`;
             } catch (error) {
                 if (disposed || sequence !== runSequence) {
                     return;

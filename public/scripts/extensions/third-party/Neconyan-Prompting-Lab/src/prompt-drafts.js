@@ -147,9 +147,12 @@ export function moduleToDraft(prompt, { sourceName = '' } = {}) {
  * pasting one into a preset that already has it is refused instead of
  * silently making a duplicate.
  *
+ * @param {object} payload
+ * @param {object} prompt
+ * @param {(prompt: object) => string} [nameOf] the prompt's name for the message
  * @returns {{payload: object, problem: string|null}}
  */
-export function pastePromptModule(payload, prompt) {
+export function pastePromptModule(payload, prompt, nameOf = item => item.name || item.identifier) {
     if (!prompt || typeof prompt !== 'object') {
         return { payload, problem: 'There is no copied prompt to paste.' };
     }
@@ -159,7 +162,7 @@ export function pastePromptModule(payload, prompt) {
         if (exists) {
             return {
                 payload,
-                problem: `This preset already has "${prompt.name || prompt.identifier}", which Neconyan fills in itself, so it was not pasted again.`,
+                problem: `This preset already has "${nameOf(prompt)}", which Neconyan fills in itself, so it was not pasted again.`,
             };
         }
         return { payload: addPromptModule(payload, structuredClone(prompt)), problem: null };

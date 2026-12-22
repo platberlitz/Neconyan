@@ -2,6 +2,9 @@
  * Setup: the settings people change once. Pronouns and the two syntax switches.
  */
 import { announce, announceError, button, el } from '../dom.js';
+import { translate } from '../localize.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 import { getSettings, saveSettings } from '../settings.js';
 import { syncCompatMode } from '../compat-macros.js';
 import { syncImportFixes } from '../import-fixes.js';
@@ -48,11 +51,11 @@ export function createSetupPanel({ openTopic } = {}) {
             if (input.checked && !active) {
                 input.checked = false;
                 set(false);
-                announceError(`${title} could not be turned on: the host pre-processor hook is unavailable.`);
+                announceError(formatLocaleSlots(translate('${0} could not be turned on: the host pre-processor hook is unavailable.'), translate(title)));
                 return;
             }
             saveSettings();
-            announce(`${title} is now ${input.checked ? 'on' : 'off'}.`);
+            announce(formatLocaleSlots(input.checked ? translate('${0} is now on.') : translate('${0} is now off.'), translate(title)));
         });
         row.appendChild(input);
 
@@ -67,8 +70,8 @@ export function createSetupPanel({ openTopic } = {}) {
     }
 
     const compatRow = switchRow({
-        title: 'Work out comparisons in {{if}}',
-        description: 'Lets a condition such as {{if::{{.hp}} > 0}} compare values instead of only checking that the text is not empty.',
+        title: uiText('Work out comparisons in {{if}}'),
+        description: uiText('Lets a condition such as {{if::{{.hp}} > 0}} compare values instead of only checking that the text is not empty.'),
         get: () => getSettings().compatExpressions,
         set: value => {
             getSettings().compatExpressions = value;
@@ -80,7 +83,7 @@ export function createSetupPanel({ openTopic } = {}) {
 
     const importRow = switchRow({
         title: 'Repair macros written for other apps',
-        description: 'Reads {{@name}}, {{!setvar name value}} and a lone space argument as the cards intended. Text this engine already understands is left alone.',
+        description: uiText('Reads {{@name}}, {{!setvar name value}} and a lone space argument as the cards intended. Text this engine already understands is left alone.'),
         get: () => getSettings().fixImportedSyntax,
         set: value => {
             getSettings().fixImportedSyntax = value;

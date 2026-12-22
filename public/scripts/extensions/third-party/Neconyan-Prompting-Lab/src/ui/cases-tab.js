@@ -1,5 +1,5 @@
 import { ASSERTION, ASSERTION_LABEL, SECTION_LABEL } from '../constants.js';
-import { button, confirmButton, element, emptyState, errorMessage, field, promptField, replace, statusRegion } from '../dom.js';
+import { button, confirmButton, element, emptyState, errorMessage, field, hostT, joined, promptField, replace, statusRegion, translate, written } from '../dom.js';
 import { getContext } from '../host.js';
 import * as lab from '../lab.js';
 import { registerActiveTask } from '../operations.js';
@@ -9,6 +9,7 @@ import * as storage from '../storage.js';
 import { avatarThumbnail, createCharacterPicker } from './character-picker.js';
 import { debounce } from './debounce.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 
 const SCOPES = ['total', 'system', 'final'];
 
@@ -57,7 +58,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
     function renderSuiteSelect() {
         replace(suiteSelect, ...suites.map(suite => element('option', {
             text: suite.name,
-            attributes: { value: suite.id },
+            attributes: { value: suite.id, 'data-i18n-ignore': '' },
         })));
         if (activeSuite) {
             suiteSelect.value = activeSuite.id;
@@ -94,16 +95,21 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
         return characterNames.get(avatar) || avatar;
     }
 
+    /** The line under a test case: names stay as written, the app's own words are translated. */
     function describeCase(testCase) {
-        const parts = [characterName(testCase) || 'no character'];
-        for (const ref of testCase.pins.presets) {
-            parts.push(ref.name);
-        }
-        parts.push(`${testCase.assertions.length} check${testCase.assertions.length === 1 ? '' : 's'}`);
+        const character = characterName(testCase);
+        const checks = testCase.assertions.length;
+        const parts = [
+            character ? written(character) : translate('no character', 'scoped.prompting_lab.no_character'),
+            ...testCase.pins.presets.map(ref => written(ref.name)),
+            checks === 1
+                ? translate('1 check', 'scoped.prompting_lab.checks_one')
+                : formatLocaleSlots(translate('${0} checks', 'scoped.prompting_lab.checks_many'), checks),
+        ];
         if (testCase.tags.length) {
-            parts.push(testCase.tags.join(', '));
+            parts.push(written(testCase.tags.join(', ')));
         }
-        return parts.join(' · ');
+        return joined(parts, ' · ');
     }
 
     function renderList() {
@@ -136,7 +142,8 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
 
             const pick = element('input', { className: 'sbpl-checkbox', attributes: { type: 'checkbox' } });
             pick.checked = selected.has(testCase.id);
-            pick.setAttribute('aria-label', `Select ${testCase.name}`);
+            pick.setAttribute('aria-label', hostT`Select ${testCase.name}`);
+            pick.setAttribute('data-i18n-ignore', '');
             pick.addEventListener('change', () => {
                 if (pick.checked) {
                     selected.add(testCase.id);
@@ -150,12 +157,11 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
             const name = element('span', { className: 'sbpl-case-name' });
             name.append(
                 avatarThumbnail(testCase.pins.characterAvatar, characterName(testCase), 'sbpl-row-avatar'),
-                element('span', { text: testCase.name }),
+                written(testCase.name),
             );
-            label.append(
-                name,
-                element('span', { className: 'sbpl-case-meta', text: describeCase(testCase) }),
-            );
+            const meta = element('span', { className: 'sbpl-case-meta' });
+            meta.append(...describeCase(testCase));
+            label.append(name, meta);
 
             const actions = element('div', { className: 'sbpl-case-actions' });
             actions.append(
@@ -175,7 +181,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
                         if (editing === editor && editing?.id === caseId) {
                             editing = null;
                         }
-                        status.textContent = `Deleted "${testCase.name}". Its saved runs went with it.`;
+                        status.textContent = hostT`Deleted "${testCase.name}". Its saved runs went with it.`;
                         await reload();
                     } finally {
                         task.release();
@@ -238,8 +244,8 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
                             }
                         }
                         status.textContent = chosenCases.length === 1
-                            ? `Tagged ${chosenCases.length} test case with "${tag}".`
-                            : `Tagged ${chosenCases.length} test cases with "${tag}".`;
+                            ? hostT`Tagged ${chosenCases.length} test case with "${tag}".`
+                            : hostT`Tagged ${chosenCases.length} test cases with "${tag}".`;
                         await reload();
                     } finally {
                         task.release();
@@ -302,7 +308,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
         for (const item of items) {
             options.push(element('option', {
                 text: String(item[labelKey]),
-                attributes: { value: String(item[valueKey]) },
+                attributes: { value: String(item[valueKey]), 'data-i18n-ignore': '' },
             }));
         }
         replace(select, ...options);
@@ -333,7 +339,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
         const personas = [...options.personas];
         const pinnedPersona = editing.pins.personaKey;
         if (pinnedPersona && !personas.some(persona => persona.key === pinnedPersona)) {
-            personas.push({ key: pinnedPersona, name: `${pinnedPersona} (not installed)` });
+            personas.push({ key: pinnedPersona, name: formatLocaleSlots(translate('${0} (not installed)'), pinnedPersona) });
         }
         optionList(personaSelect, personas, {
             valueKey: 'key',
@@ -349,7 +355,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
         const profiles = [...options.profiles];
         const pinnedProfile = editing.pins.connectionProfileId;
         if (pinnedProfile && !profiles.some(profile => profile.id === pinnedProfile)) {
-            profiles.push({ id: pinnedProfile, name: `${pinnedProfile} (not installed)` });
+            profiles.push({ id: pinnedProfile, name: formatLocaleSlots(translate('${0} (not installed)'), pinnedProfile) });
         }
         optionList(profileSelect, profiles, {
             valueKey: 'id',
@@ -441,7 +447,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
                 if (editing === editor) {
                     editing = null;
                 }
-                status.textContent = `Saved "${saved.name}".`;
+                status.textContent = hostT`Saved "${saved.name}".`;
                 await reload({ keepEditor: Boolean(editing) });
             } finally {
                 task.release();
@@ -479,7 +485,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
             }
             const choices = installed.map(name => ({ name, label: name }));
             if (pinned && !installed.includes(pinned.name)) {
-                choices.push({ name: pinned.name, label: `${pinned.name} (not installed)` });
+                choices.push({ name: pinned.name, label: formatLocaleSlots(translate('${0} (not installed)'), pinned.name) });
             }
             const select = element('select', { className: 'text_pole sbpl-select' });
             optionList(select, choices, {
@@ -520,10 +526,11 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
         const redraw = () => {
             replace(list, ...editing.assertions.map((assertion, index) => {
                 const item = element('li', { className: 'sbpl-assertion-item' });
-                const summary = element('span', { text: describeAssertion(assertion) });
+                const summary = element('span');
+                summary.append(...describeAssertion(assertion));
                 // The summary is rewritten in place rather than redrawing the
                 // list, so an open check keeps both its settings and the focus.
-                const restate = () => { summary.textContent = describeAssertion(assertion); };
+                const restate = () => { summary.replaceChildren(...describeAssertion(assertion)); };
                 item.append(
                     summary,
                     button('Edit', () => {
@@ -582,7 +589,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
             for (const name of names) {
                 select.append(element('option', {
                     text: SECTION_LABEL[name] ?? name,
-                    attributes: { value: name },
+                    attributes: { value: name, 'data-i18n-ignore': SECTION_LABEL[name] ? null : '' },
                 }));
             }
             select.value = assertion.section || names[0];
@@ -705,7 +712,10 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
             attributes: { multiple: 'multiple', size: '5', 'aria-label': 'Characters' },
         });
         for (const character of options.characters) {
-            characterList.append(element('option', { text: character.name, attributes: { value: character.avatar } }));
+            characterList.append(element('option', {
+                text: character.name,
+                attributes: { value: character.avatar, 'data-i18n-ignore': '' },
+            }));
         }
 
         const kindSelect = element('select', {
@@ -722,7 +732,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
         const fillPresets = () => {
             replace(presetList, ...(options.presets[kindSelect.value] ?? []).map(name => element('option', {
                 text: name,
-                attributes: { value: name },
+                attributes: { value: name, 'data-i18n-ignore': '' },
             })));
         };
         kindSelect.addEventListener('change', fillPresets);
@@ -834,7 +844,7 @@ export function createCasesTab({ onChanged = null, onQuickRun = null } = {}) {
                 const preferredSuiteId = epoch === reloadEpoch && (activeSuite?.id ?? '') === previousSuiteId
                     ? suite.id
                     : activeSuite?.id;
-                status.textContent = `Created "${suite.name}".`;
+                status.textContent = hostT`Created "${suite.name}".`;
                 await reload({ preferredSuiteId });
             } finally {
                 task.release();
@@ -903,20 +913,25 @@ export function blankAssertion(type) {
     }
 }
 
+/** @returns {(string|Node)[]} a node per part, so the page finds its captions and leaves written text alone */
 export function describeAssertion(assertion) {
     const label = ASSERTION_LABEL[assertion?.type] ?? assertion?.type ?? 'Unknown check';
     switch (assertion?.type) {
         case ASSERTION.SECTION_PRESENT:
         case ASSERTION.SECTION_ABSENT:
         case ASSERTION.SECTION_UNIQUE:
-            return `${label}: ${SECTION_LABEL[assertion.section] ?? assertion.section}`;
+            return [label, ': ', SECTION_LABEL[assertion.section] ?? written(assertion.section)];
         case ASSERTION.TOKEN_CEILING:
-            return `${label}: ${assertion.scope === 'total' ? 'whole prompt' : assertion.scope} under ${assertion.max.toLocaleString()} tokens`;
+            return [label, ': ', assertion.scope === 'total'
+                ? formatLocaleSlots(translate('whole prompt under ${0} tokens'), assertion.max.toLocaleString())
+                : written(formatLocaleSlots(translate('${0} under ${1} tokens'),
+                    SECTION_LABEL[assertion.scope] ? translate(SECTION_LABEL[assertion.scope]) : String(assertion.scope),
+                    assertion.max.toLocaleString()))];
         case ASSERTION.CONTENT_MATCH:
-            return `${label}: "${assertion.value}"${assertion.negate ? ' (must not appear)' : ''}`;
+            return [label, ': ', written(`"${assertion.value}"`), ...(assertion.negate ? [' ', translate('(must not appear)')] : [])];
         case ASSERTION.WI_ACTIVATED:
-            return `${label}: ${assertion.entryKey}${assertion.negate ? ' (must not activate)' : ''}`;
+            return [label, ': ', written(assertion.entryKey), ...(assertion.negate ? [' ', translate('(must not activate)')] : [])];
         default:
-            return label;
+            return [label];
     }
 }

@@ -3,7 +3,9 @@
  * overrides, counters and the Cache Audit card.
  */
 import { formatInterfaceCount, formatInterfaceSlots } from '../../../../../localization-format.js';
-import { announce, button, el } from '../dom.js';
+import { announce, asWritten, button, el } from '../dom.js';
+import { hostT, translate } from '../localize.js';
+import { uiText } from '../../../../../ui-text.js';
 import { peekChatState, touchChatState } from '../chat-state.js';
 import { SUBJECTS, clearOverride } from '../pronoun-macros.js';
 import { applySandboxEnvironment, createSandbox } from '../workbench/sandbox.js';
@@ -16,6 +18,13 @@ const VALUE_KINDS = Object.freeze([
     ['daily', 'daily'],
     ['roll', 'rolls'],
 ]);
+
+const PILL_TEXT = {
+    freeze: () => translate('freeze', 'scoped.macro_enhanced.pill_frozen'),
+    sticky: () => translate('sticky', 'scoped.macro_enhanced.pill_sticky'),
+    daily: () => translate('daily', 'scoped.macro_enhanced.pill_daily'),
+    roll: () => translate('roll', 'scoped.macro_enhanced.pill_rolls'),
+};
 
 function hasChat(ctx = SillyTavern.getContext()) {
     return !!ctx.chatMetadata && ctx.chatId !== undefined && ctx.chatId !== null;
@@ -115,7 +124,7 @@ export function createThisChatPanel({ openTopic } = {}) {
         }
         delete state[prop][key];
         touchChatState('values');
-        announce(`Forgot ${key}. It will re-evaluate next time.`);
+        announce(hostT`Forgot ${key}. It will re-evaluate next time.`);
         renderChat();
         focusHeading(valuesHeading);
     }
@@ -155,14 +164,14 @@ export function createThisChatPanel({ openTopic } = {}) {
         }
         if (!entries.length) {
             valuesHost.appendChild(el('p', 'me-section-note',
-                'Nothing stored in this chat yet. {{freeze}}, {{sticky}}, {{daily}} and {{rollonce}} save their values here the first time they run.'));
+                uiText('Nothing stored in this chat yet. {{freeze}}, {{sticky}}, {{daily}} and {{rollonce}} save their values here the first time they run.')));
             return;
         }
         for (const entry of entries) {
             const row = el('div', 'me-value-row');
-            row.appendChild(el('span', 'me-pill me-pill-quiet', entry.label));
+            row.appendChild(el('span', 'me-pill me-pill-quiet', PILL_TEXT[entry.label]()));
             row.appendChild(el('code', 'me-value-name', entry.key));
-            row.appendChild(el('span', 'me-value-text', entry.value));
+            row.appendChild(asWritten(entry.value, 'me-value-text'));
             row.appendChild(button('menu_button', 'Forget', () => forgetValue(entry.prop, entry.key)));
             valuesHost.appendChild(row);
         }
@@ -177,13 +186,13 @@ export function createThisChatPanel({ openTopic } = {}) {
         const entries = Object.entries(state?.chatVars ?? {}).sort(([a], [b]) => a.localeCompare(b));
         if (!entries.length) {
             varsHost.appendChild(el('p', 'me-section-note',
-                'No chat variables yet. {{setchatvar}} adds one, and {{foreachChatVar}} can loop over them.'));
+                uiText('No chat variables yet. {{setchatvar}} adds one, and {{foreachChatVar}} can loop over them.')));
             return;
         }
         for (const [key, value] of entries) {
             const row = el('div', 'me-value-row');
             row.appendChild(el('code', 'me-value-name', key));
-            row.appendChild(el('span', 'me-value-text', String(value)));
+            row.appendChild(asWritten(String(value), 'me-value-text'));
             row.appendChild(button('menu_button', 'Delete', () => {
                 const live = currentState();
                 if (!live?.chatVars || !Object.hasOwn(live.chatVars, key)) {
@@ -191,7 +200,7 @@ export function createThisChatPanel({ openTopic } = {}) {
                 }
                 delete live.chatVars[key];
                 touchChatState('values');
-                announce(`Deleted chat variable ${key}.`);
+                announce(hostT`Deleted chat variable ${key}.`);
                 renderChat();
                 focusHeading(varsHeading);
             }));
@@ -213,7 +222,9 @@ export function createThisChatPanel({ openTopic } = {}) {
             row.appendChild(el('code', 'me-value-name', String(state.pronouns[subject.key])));
             row.appendChild(button('menu_button', 'Use the saved setting', () => {
                 clearOverride(subject, { source: 'this-chat' });
-                announce(`Cleared the pronoun override for ${subject.key === 'user' ? 'your persona' : 'this character'}.`);
+                announce(subject.key === 'user'
+                    ? 'Cleared the pronoun override for your persona.'
+                    : 'Cleared the pronoun override for this character.');
                 renderChat();
                 focusHeading(pronounsHeading);
             }));
@@ -227,7 +238,7 @@ export function createThisChatPanel({ openTopic } = {}) {
         const replies = counters.charMessages ?? 0;
         const swipes = counters.swipes ?? 0;
         const generations = counters.generations ?? 0;
-        countersHost.textContent = `${user} of your messages, ${replies} replies, ${swipes} swipes, ${generations} generations.`;
+        countersHost.textContent = `Your messages: ${user}. Replies: ${replies}. Swipes: ${swipes}. Generations: ${generations}.`;
         countersHost.appendChild(el('span', 'me-counter-note', ' Counted from real chat events, never from a preview.'));
     }
 

@@ -1,5 +1,6 @@
 import { compareProfiles, listComparableProfiles } from '../ab.js';
 import { button, element, emptyState, errorMessage, formatTokens, replace, statusRegion } from '../dom.js';
+import { profileOption } from './options.js';
 import { getContext } from '../host.js';
 import * as lab from '../lab.js';
 import { getSettings, updateSettings } from '../settings.js';
@@ -54,7 +55,7 @@ export function createAbTab() {
         activeSuite = suites.find(suite => suite.id === activeSuite?.id) ?? suites[0] ?? null;
         replace(suiteSelect, ...suites.map(suite => element('option', {
             text: suite.name,
-            attributes: { value: suite.id },
+            attributes: { value: suite.id, 'data-i18n-ignore': '' },
         })));
         if (activeSuite) {
             suiteSelect.value = activeSuite.id;
@@ -75,7 +76,7 @@ export function createAbTab() {
         activeCase = cases.find(item => item.id === activeCase?.id) ?? cases[0] ?? null;
         replace(caseSelect, ...cases.map(item => element('option', {
             text: item.name,
-            attributes: { value: item.id },
+            attributes: { value: item.id, 'data-i18n-ignore': '' },
         })));
         if (activeCase) {
             caseSelect.value = activeCase.id;
@@ -109,16 +110,7 @@ export function createAbTab() {
         const previousRight = rightSelect.value;
         profiles = listComparableProfiles(getContext());
         for (const select of [leftSelect, rightSelect]) {
-            replace(select, ...profiles.map((profile) => {
-                const option = element('option', {
-                    text: profile.usable
-                        ? `${profile.name}${profile.model ? ` · ${profile.model}` : ''}`
-                        : `${profile.name} (cannot be used here)`,
-                    attributes: { value: profile.id },
-                });
-                option.disabled = !profile.usable;
-                return option;
-            }));
+            replace(select, ...profiles.map(profileOption));
         }
         const usable = profiles.filter(profile => profile.usable);
         const keep = value => profiles.some(profile => profile.id === value && profile.usable);
@@ -221,9 +213,14 @@ export function createAbTab() {
             panel.append(element('h4', {
                 className: 'sbpl-ab-title',
                 text: profile?.name ?? reply.profileId,
+                attributes: { 'data-i18n-ignore': '' },
             }));
             if (profile?.model) {
-                panel.append(element('p', { className: 'sbpl-case-meta', text: profile.model }));
+                panel.append(element('p', {
+                    className: 'sbpl-case-meta',
+                    text: profile.model,
+                    attributes: { 'data-i18n-ignore': '' },
+                }));
             }
             panel.append(element('pre', {
                 className: reply.error ? 'sbpl-ab-body sbpl-ab-error' : 'sbpl-ab-body',

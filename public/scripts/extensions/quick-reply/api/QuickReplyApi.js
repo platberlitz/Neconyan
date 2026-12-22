@@ -222,7 +222,7 @@ export class QuickReplyApi {
     } = {}) {
         const set = this.getSetByName(setName);
         if (!set) {
-            throw new Error(formatLocaleSlots(uiText('No quick reply set with named "${0}" found.'), String(setName)));
+            throw new Error(formatLocaleSlots(uiText('No quick reply set named "${0}" found.'), String(setName)));
         }
         const qr = set.addQuickReply();
         qr.label = label ?? '';
