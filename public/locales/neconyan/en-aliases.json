@@ -1479,7 +1479,7 @@
   "scoped.device_sync.transfer_result": "Imported: ${0} · Conflicts: ${1} · Unchanged: ${2}",
   "scoped.expressions.cleanup_failed": "Expression sprites that could not be cleaned up: ${0}. Try again in a moment.",
   "scoped.expressions.generate_failed": "Expression sprites that could not be generated: ${0}. Check your Quick Image Gen settings, then try again.",
-  "scoped.expressions.image_progress": "Expressions with an image: ${0} / ${1}",
+  "scoped.expressions.image_progress": "${0} of ${1} ready",
   "scoped.expressions.remove_failed": "Expression sprites that could not be removed: ${0}. Try again in a moment.",
   "scoped.expressions.sheet_upload_failed": "Expression sprites that could not be uploaded from the sheet: ${0}. Check that the image grid is laid out as expected, then try again.",
   "scoped.i18n.missing_translations": "Missing translations: ${0}. Their full list is in the developer console (press F12 to open it).",
