@@ -398,7 +398,7 @@ body.reduced-motion #bk-root .bk-moment,#bk-root:is([data-bk-motion='off'],[data
 #bk-root .bk-room-write{display:flex;align-items:end;gap:0.5rem}
 #bk-root .bk-room-input{flex:1 1 auto;min-width:0;min-height:44px;max-height:8rem;margin:0;resize:none}
 #bk-root .bk-room-send{flex:none;min-height:44px}
-#bk-root .bk-room-post[data-bk-new='true'], #bk-root .bk-room-event[data-bk-new='true']{animation:bk-room-in 220ms ease-out both}
+#bk-root :is(.bk-room-post, .bk-room-event)[data-bk-new='true']{animation:bk-room-in 220ms ease-out both}
 #bk-root dialog.bk-room-sheet{height:min(88dvh, 44rem)}
 #bk-root .bk-room-sheet-head{display:flex;align-items:center;justify-content:space-between;padding:0.5rem 0.75rem;border-bottom:1px solid var(--bk-rule)}
 #bk-root .bk-room-sheet .bk-drawer-close{display:inline-grid;place-items:center;min-width:44px;min-height:44px;margin:0;border:0;background:transparent;color:var(--bk-ink);cursor:pointer}
