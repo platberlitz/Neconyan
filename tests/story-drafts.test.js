@@ -55,6 +55,17 @@ describe('local drafts', () => {
         expect(draftKey({ ...STORY, account: 'a","b' }, 'text')).not.toBe(draftKey({ ...STORY, account: 'a', scope: 'b' }, 'text'));
     });
 
+    test('text the app put back is recognised as another story\'s', async () => {
+        const { drafts } = stores();
+        const other = { ...STORY, chatId: 'ms_fedcba9876543210' };
+        await drafts.put(STORY, 'text', 'The lamp was out.');
+        expect(await drafts.heldElsewhere(other, 'text', 'The lamp was out.')).toBe(true);
+        expect(await drafts.heldElsewhere(other, 'text', 'The lamp was')).toBe(true);
+        expect(await drafts.heldElsewhere(other, 'text', 'The lamp was out. More.')).toBe(false);
+        expect(await drafts.heldElsewhere(STORY, 'text', 'The lamp was out.')).toBe(false);
+        expect(await drafts.heldElsewhere({ ...other, account: 'ines' }, 'text', 'The lamp was out.')).toBe(false);
+    });
+
     test('the key store stands in when the browser database is refused', async () => {
         const { drafts, storage } = stores({ database: memoryDatabase({ broken: true }) });
         await drafts.put(STORY, 'text', 'Still here.');

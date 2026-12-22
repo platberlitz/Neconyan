@@ -28,6 +28,8 @@ let continueOrAdd = null;
 let addFailed = false;
 let statusNode = null;
 let lastState = '';
+/** Whether the writer has typed since the page opened. Until then the box can hold what the app put back after a reload. */
+let typedHere = false;
 
 const composer = () => /** @type {HTMLTextAreaElement | null} */ (document.getElementById('send_textarea'));
 const boxText = () => composer()?.value ?? '';
@@ -138,6 +140,9 @@ export function forgetText() {
 }
 
 function onInput(event) {
+    if (event.isTrusted) {
+        typedHere = true;
+    }
     const story = current;
     if (!story || story.entering) {
         return;
@@ -247,7 +252,7 @@ function offerText(story, record) {
             return forget(story);
         },
     };
-    if (!inBox.trim()) {
+    if (!inBox.trim() || (!typedHere && record.value.startsWith(inBox))) {
         setBox(record.value);
         Object.assign(story, { typed: record.value, stored: record.value, consumed: null, restored: true });
         showNotice('typing', { text: t`Restored what you were typing.`, actions: [discard] });
@@ -317,7 +322,7 @@ async function enter(scope, { offer = true } = {}) {
     current = story;
     addFailed = false;
     showOpenState();
-    const startedWith = boxText();
+    let startedWith = boxText();
     let text = null;
     let passages = null;
     try {
@@ -330,6 +335,21 @@ async function enter(scope, { offer = true } = {}) {
     }
     if (mine !== ticket || current !== story || !offer) {
         return;
+    }
+    const putBack = boxText();
+    if (!typedHere && putBack.trim() && !text?.value?.startsWith?.(putBack)) {
+        // The app keeps one text for the whole account, so after a reload it can belong to another story.
+        const elsewhere = await draftStore().heldElsewhere(scope, TEXT, putBack);
+        if (mine !== ticket || current !== story) {
+            return;
+        }
+        if (elsewhere && !typedHere && boxText() === putBack) {
+            clearTimeout(story.timer);
+            Object.assign(story, { timer: 0, typed: '', entering: true });
+            setBox('');
+            story.entering = false;
+            startedWith = '';
+        }
     }
     const messages = api.ctx().chat ?? [];
     const saved = new Set(messages.map((message) => message?.mes));
@@ -355,7 +375,7 @@ async function enter(scope, { offer = true } = {}) {
             if (!story.typed) {
                 await drop(story, TEXT);
             }
-        } else if (!story.typed || story.typed === startedWith) {
+        } else if (!story.typed || story.typed === startedWith || !typedHere) {
             offerText(story, text);
         }
     } else if (startedWith.trim() && !story.typed) {

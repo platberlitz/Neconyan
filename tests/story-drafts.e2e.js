@@ -54,6 +54,16 @@ for (const phone of [false, true]) {
         await expect(box(page)).toHaveValue('');
         await expect(notice(page, 'typing')).toHaveCount(0);
 
+        // The app itself puts the last typed text back after a reload; it must not end up in the other story.
+        await backToStories(page);
+        await openStory(page, 'The Lamplighter');
+        await expect(box(page)).toHaveValue(HALF);
+        await reload(page);
+        await openStart(page);
+        await openStory(page, 'Salt Weather');
+        await expect(box(page)).toHaveValue('');
+        await expect(notice(page, 'typing')).toHaveCount(0);
+
         await backToStories(page);
         await openStory(page, 'The Lamplighter');
         await expect(box(page)).toHaveValue(HALF);
@@ -72,8 +82,9 @@ for (const phone of [false, true]) {
 }
 
 test('a save refused because the account changed keeps the text for the account it was written in', async ({ app }) => {
-    await app.account({ handle: 'second-user', seedConversation: false, configureSettings: withoutModel });
     const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
+    await account.post('/api/users/create', { handle: 'second-user', name: 'Second user', password: '', admin: false });
+    await app.account({ handle: 'second-user', seedConversation: false, configureSettings: withoutModel });
     const signIn = async (handle) => {
         const response = await account.context.request.post(new URL('/api/users/login', app.url).href, { headers: account.headers, data: { handle, password: '' } });
         expect(response.ok(), await response.text()).toBe(true);
@@ -83,6 +94,15 @@ test('a save refused because the account changed keeps the text for the account 
     await startBlank(page, 'The Lamplighter');
     await add(page, FIRST);
     const [folder] = storyFolders(app);
+
+    // The second account has never opened the app, so its first visit brings the tour and an import question.
+    const importQuestion = page.locator('dialog.popup[open]:has(.qig-dialog-title)');
+    await page.addLocatorHandler(importQuestion, () => importQuestion.locator('.popup-button-cancel').click());
+    // The page still belongs to the first account, so its own settings save can meet the second one's.
+    const settingsQuestion = page.locator('dialog.popup[open]', { hasText: 'Settings changed on another device' });
+    await page.addLocatorHandler(settingsQuestion, () => settingsQuestion.locator('.popup-button-cancel').click());
+    const tour = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
+    await page.addLocatorHandler(tour, () => tour.click());
 
     await signIn('second-user');
     await box(page).fill(SECOND);

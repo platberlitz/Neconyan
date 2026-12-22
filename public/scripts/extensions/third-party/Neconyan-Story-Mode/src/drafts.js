@@ -177,6 +177,11 @@ export function createDraftStore({ database = null, keyStore = null, now = Date.
                 return newest && now() - newest.at <= DRAFT_MAX_AGE_MS ? newest : null;
             });
         },
+        /** Whether another story of this account holds a draft that starts with `text`. */
+        heldElsewhere(scope, field, text) {
+            return inOrder(async () => (await everyRecord()).some(record => record.account === scope.account && record.field === field
+                && !sameStory(record, scope) && typeof record.value === 'string' && record.value.startsWith(text)));
+        },
         remove(scope, field) {
             const key = draftKey(scope, field);
             quietly(() => keyStore?.delete(key));
