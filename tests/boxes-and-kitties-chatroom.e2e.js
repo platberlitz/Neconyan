@@ -215,6 +215,9 @@ for (const device of ['phone', 'desktop']) {
                 await shot(`accent-${accent}-${theme.endsWith('Dark') ? 'dark' : 'light'}`);
             }
         }
+        // The pictures below are the default look again: picking the theme brings its own accent back.
+        await useTheme(page, 'Neconyan Calico');
+        await expect(page.locator('html')).toHaveAttribute('data-neconyan-accent', 'theme');
 
         // A failed answer keeps the post and offers another try.
         feed = 'Nobody posts a thing.';
