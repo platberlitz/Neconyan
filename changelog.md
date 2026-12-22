@@ -165,6 +165,7 @@
 - You can now enter an API key for a **Decision preset** when **Let AI choose** picks your lore, right under the preset in **Natural activation**. The TypeSafe preset works there now too.
 - On a computer, **Connections** now uses the full width: your saved connections sit along the top, with the provider on the left and its models on the right. **Presets** is easier to read too, with plainer section names and Import, Export, Rename and Delete tucked under **More**. **New** starts a fresh Chat Completion preset without touching your connection, and Miso can set it up from three quick questions.
 - **Agents** now try once with a smaller output limit when your provider says the request would exceed its context window, as **Companions** already did, and both recognise that error from more providers.
+- In Conversation, characters with their own connection profile now get macros such as {{user}} and {{char}} filled in, as they already were on the active connection.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -357,6 +358,7 @@
 - PR #1307 (2026-12-22) `fix(lorebooks): add an API key field for decision presets`
 - PR #1308 (2026-12-22) `fix(agents): fit every agent output limit to the context window`
 - PR #1309 (2026-12-22) `feat(model-pages): declutter Connections and Presets`
+- PR #1310 (2026-12-22) `fix(conversation): fill in macros on saved connection profiles`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
