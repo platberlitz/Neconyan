@@ -1,6 +1,7 @@
 import { getRequestHeaders, getActiveGenerationAcknowledgement, saveSettings } from '../../script.js';
 import { getActiveNanoGptSamplerEvidence } from '../openai.js';
 import { getCurrentUserHandle } from '../user.js';
+import { waitForSettingsSetup } from '../settings-setup.js';
 import { assertConversationAccount, flushConversationStore } from './store-sync.js';
 
 export async function requestConversationBinding(path, payload, account, signal) {
@@ -18,6 +19,9 @@ export async function requestConversationBinding(path, payload, account, signal)
 
 /** An empty saved profile deliberately selects the acknowledged active connection. */
 export async function preflightConversationBinding(scope, account = getCurrentUserHandle()) {
+    // First-start setup still changes settings; landing after the send, it would make the server drop the reply as stale.
+    await waitForSettingsSetup();
+    assertConversationAccount(account);
     if (!await flushConversationStore(account)) throw new Error('Conversation changes could not be saved. Try again before sending.');
     try {
         return await requestConversationBinding('binding/preflight', scope, account);
