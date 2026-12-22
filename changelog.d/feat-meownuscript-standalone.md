@@ -1,0 +1,1 @@
+**Meownuscript** can start from a blank page now, no character needed - **Start a blank story**, type, press **Add**. Half-typed text comes back after a reload, and it'll ask before using a different connection than the one you saved.
