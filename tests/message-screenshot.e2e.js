@@ -740,8 +740,22 @@ function registerMobileScreenshotTests(profileName, targetBrowserName, useOption
             await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0);
         });
 
+        test('captures an avatar far below the top of a long range', async ({ page }) => {
+            await openPlainChat(page, 2);
+            // An avatar that has never been near the screen is still lazy, and the spacer keeps its copy out of range too.
+            await page.locator('#chat').evaluate(chat => {
+                const spacer = document.createElement('div');
+                spacer.style.height = '6000px';
+                chat.querySelector('.mes .mes_text').append(spacer);
+                chat.querySelector('.mes:last-child .avatar img').loading = 'lazy';
+            });
+
+            const download = await exportScreenshotFromMessage(page, 0, 0, 1);
+            expect((await readScreenshotDimensions(download)).height).toBeGreaterThan(6000);
+        });
+
         test('offers split images for sharing, with a ZIP as the other way out', async ({ page }) => {
-            await openPlainChat(page, 10);
+            await openPlainChat(page, 5);
             await page.evaluate(() => {
                 window.sharedScreenshots = [];
                 Object.defineProperty(window.navigator, 'canShare', { configurable: true, value: data => data.files.length > 0 });
@@ -750,7 +764,7 @@ function registerMobileScreenshotTests(profileName, targetBrowserName, useOption
                     if (window.sharedScreenshots.length === 1) throw new DOMException('Dismissed', 'AbortError');
                 } });
             });
-            await confirmScreenshot(page, 0, 9, true);
+            await confirmScreenshot(page, 0, 4, true);
 
             const popup = page.locator('.message_screenshot_share_popup');
             await expect(popup).toContainText('images are ready.', { timeout: 90000 });
@@ -759,11 +773,11 @@ function registerMobileScreenshotTests(profileName, targetBrowserName, useOption
             await expect.poll(() => page.evaluate(() => window.sharedScreenshots.length)).toBe(1);
             const names = await page.evaluate(() => window.sharedScreenshots[0]);
             expect(names.length).toBeGreaterThan(1);
-            expect(names[0]).toMatch(/messages-0-9-part-01-of-\d\d\.png$/);
+            expect(names[0]).toMatch(/messages-0-4-part-01-of-\d\d\.png$/);
 
             const download = page.waitForEvent('download');
             await popup.getByText('Download ZIP').click();
-            expect((await download).suggestedFilename()).toMatch(/messages-0-9\.zip$/);
+            expect((await download).suggestedFilename()).toMatch(/messages-0-4\.zip$/);
 
             // A dismissed share sheet keeps the popup and raises no error; a finished one closes it.
             await expect(page.locator('.toast-error')).toHaveCount(0);
@@ -773,18 +787,18 @@ function registerMobileScreenshotTests(profileName, targetBrowserName, useOption
         });
 
         test('downloads one ZIP of split images when sharing is unavailable', async ({ page }) => {
-            await openPlainChat(page, 10);
+            await openPlainChat(page, 5);
             await page.evaluate(() => Object.defineProperty(window.navigator, 'canShare', { configurable: true, value: undefined }));
             const downloads = [];
             page.on('download', download => downloads.push(download));
-            await confirmScreenshot(page, 0, 9, true);
+            await confirmScreenshot(page, 0, 4, true);
 
             await expect(page.locator('.toast-success').filter({ hasText: 'screenshot images downloaded.' })).toBeVisible({ timeout: 90000 });
             await expect.poll(() => downloads.length).toBe(1);
-            expect(downloads[0].suggestedFilename()).toMatch(/messages-0-9\.zip$/);
+            expect(downloads[0].suggestedFilename()).toMatch(/messages-0-4\.zip$/);
             // The images are stored uncompressed, so their names can be read straight from the file.
             const archive = (await readFile(await downloads[0].path())).toString('latin1');
-            const parts = new Set(Array.from(archive.matchAll(/messages-0-9-part-(\d\d)-of-\d\d\.png/g), match => match[1]));
+            const parts = new Set(Array.from(archive.matchAll(/messages-0-4-part-(\d\d)-of-\d\d\.png/g), match => match[1]));
             expect(parts.size).toBeGreaterThan(1);
             expect(archive).toContain(`-part-01-of-${String(parts.size).padStart(2, '0')}.png`);
             await expect(page.locator('.message_screenshot_share_popup')).toHaveCount(0);
