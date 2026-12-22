@@ -348,6 +348,7 @@
 - PR #1302 (2026-12-22) `fix(macros): show variable names as plain text`
 - PR #1303 (2026-12-22) `fix(extensions): show profile and timeline names as plain text`
 - PR #1304 (2026-12-22) `fix(i18n): translate macros, labs and Time Machine in all 17 languages`
+- PR #1305 (2026-12-22) `ci(tests): gate Boxes & Kitties balance simulations to balance-affecting PRs`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
