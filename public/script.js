@@ -66,13 +66,14 @@ import { shouldRestoreTextGenStatusOnStartup } from './scripts/textgen-startup-s
 import { availableCharacterChatName, normalizeCharacterChatName, resolveCharacterChatNameForLoad } from './scripts/character-chat-resolver.js';
 import { getDebouncedChatSaveAbortReason, getQueuedChatSaveAbortReason } from './scripts/chat-save-guard.js';
 import { getChatBackupSaveOptions } from './scripts/chat-backup-sequence.js';
+import { closeStandaloneChat, getStandaloneChat, getStandaloneChatId, setStandaloneChat } from './scripts/standalone-chat-source.js';
 import { fetchWithCsrfRetry } from './scripts/csrf-token-refresh.js';
 import { installSessionExpiryNotifier } from './scripts/session-expiry.js';
 import { roleplaySaveNotice } from './scripts/roleplay-reply-notice.js';
 import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplayLifecycle, sendRoleplaySave } from './scripts/roleplay-save-chain.js';
 import { chatSaveNoticeKey, clearSaveFailureNotice, groupChatSaveNoticeKey, lastSaveFailure, showUndoneChangeNotice } from './scripts/save-failure-notices.js';
 import { deletionSaveFailureMessage, markReportedSaveFailure, reportChatSaveFailure, saveFailureKind, settingsSaveFailureMessage } from './scripts/save-failure-wording.js';
-import { fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
+import { SavedMessage, fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
 import { applySettings, mergeServerWrites, setVisibility } from './scripts/chat-server-writes.js';
 import { getCharacterDefinitionFormValues, getSuspiciousEmptyCharacterDefinitionSave } from './scripts/character-save-guard.js';
 // Neconyan: keep model-produced chat filenames behind a strict, independently tested parser.
@@ -1323,6 +1324,7 @@ export function getCurrentChatId() {
     } else if (this_chid !== undefined) {
         return characters[this_chid]?.chat;
     }
+    return getStandaloneChatId();
 }
 
 export const talkativeness_default = 0.5;
@@ -4917,6 +4919,7 @@ export async function clearChat({ clearData = false, navigationGuard = () => tru
 
     if (clearData) {
         chat.length = 0;
+        closeStandaloneChat();
         incrementChatGeneration();
     }
 }
@@ -5728,6 +5731,17 @@ let savedChatRedraw = null;
  * @returns {Promise<void>} A promise that resolves when the chat is reloaded.
  */
 export async function reloadCurrentChatUnsafe() {
+    const standalone = getStandaloneChat();
+    if (standalone) {
+        // Read first: a story that cannot be read stays on screen instead of turning into an empty page.
+        const records = await standalone.read();
+        if (getStandaloneChat() !== standalone) return;
+        await clearChat({ clearData: true });
+        await showStandaloneChat(standalone, records);
+        refreshSwipeButtons();
+        return;
+    }
+
     preserveNeutralChat();
     await clearChat({ clearData: true });
 
@@ -6120,6 +6134,12 @@ export async function sendTextareaMessage() {
         return;
     }
     if (isGenerating()) return;
+    // A chat with no owner has nobody to send to, and must never turn into a permanent Assistant chat.
+    const standalone = getStandaloneChat();
+    if (standalone) {
+        standalone.submit?.();
+        return;
+    }
 
     hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
 
@@ -10363,6 +10383,8 @@ export function willRunNativeRoleplayWorkflow(type, options = {}, collector = nu
     if (options.signal?.aborted) return refuse('signal');
     // Group background requests are routed by generateGroupWrapper instead.
     if (selected_group) return refuse('group');
+    // A server reply is saved into a character's chat, and this one has no character.
+    if (getStandaloneChat()) return refuse('no-character');
     // The built-in helper adds its help reference and its own tools in the page, and
     // the server prompt has neither, so its chats stay on the browser path.
     if (isNeconyanAssistant(characters[this_chid])) return refuse('assistant');
@@ -10448,6 +10470,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         validateStoryRoute();
         if (type !== 'continue' || !suppressUserMessage || !skipNativeRoleplay || selected_group
             || !['openai', 'textgenerationwebui'].includes(main_api)) throw new Error('This connection cannot retry a continuation without replacing the original passage.');
+    }
+    const standalone = getStandaloneChat();
+    if (!dryRun && standalone) {
+        const allowed = await standalone.mayGenerate({ type, quiet: type === 'quiet' || Boolean(quiet_prompt) });
+        if (!allowed || getStandaloneChat() !== standalone) return;
     }
     const promptChat = storyRetryPrefix ? [...chat.slice(0, -1), structuredClone(storyRetryPrefix)] : chat;
     const expandPrompt = storyRetryPrefix ? callback => withPromptChat(promptChat, callback) : callback => callback();
@@ -10798,7 +10825,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const isContinue = type == 'continue';
 
         // Rewrite the generation timer to account for the time passed for all the continuations.
-        if (!dryRun && isContinue && chat.length) {
+        // Text typed into an empty chat is its first message, so there is nothing earlier to add time to.
+        if (!dryRun && isContinue && lastMessage) {
             const prevFinished = lastMessage.gen_finished;
             const prevStarted = lastMessage.gen_started;
 
@@ -14610,6 +14638,7 @@ export function setCharacterId(value) {
             console.error('Invalid character ID type:', value);
             break;
     }
+    if (this_chid !== undefined) closeStandaloneChat();
 }
 
 export function setCharacterName(value) {
@@ -15139,6 +15168,29 @@ export function saveChat(...saveChatArguments) {
     return saveTask;
 }
 
+/** Hands a save to the source of a chat that has no character file. True only when the server confirmed it. */
+async function saveStandaloneChat(standalone, { chatName, metadata, mesId, chatData, allowShrink, throwOnError, quietSaveFailure }) {
+    const saveNoticeKey = chatSaveNoticeKey('', standalone.id);
+    try {
+        if (chatName != null && chatName !== standalone.id) throw new Error('This story cannot be saved under another name.');
+        const messages = Array.isArray(chatData) ? chatData : cloneChatSavePayload(
+            mesId !== undefined && mesId >= 0 && mesId < chat.length ? chat.slice(0, Number(mesId) + 1) : chat);
+        // A queued save holds its messages as serialised snapshots; a source reads and counts plain ones.
+        const plain = messages.map(message => message instanceof SavedMessage ? message.toJSON() : message);
+        await standalone.save({ chat: plain, metadata, allowShrink: Boolean(allowShrink) });
+        clearSaveFailureNotice(saveNoticeKey);
+        return true;
+    } catch (error) {
+        console.error('The story could not be saved', error);
+        if (!error?.saveFailureReported) {
+            markReportedSaveFailure(error, reportChatSaveFailure(saveNoticeKey, t`Chat could not be saved`,
+                { error, notice: error?.saveNotice, quiet: quietSaveFailure }));
+        }
+        if (throwOnError) throw error;
+        return false;
+    }
+}
+
 async function saveChatImmediately(...args) {
     let options = args[0];
     if (args.length > 0 && (typeof args[0] !== 'object' || args[0] === null)) {
@@ -15200,6 +15252,11 @@ async function saveChatImmediately(...args) {
     }
 
     const metadata = structuredClone(metadataSnapshot || { ...chat_metadata, ...(withMetadata || {}) });
+    const standalone = getStandaloneChat();
+    if (standalone && !avatarUrl) {
+        return saveStandaloneChat(standalone, { chatName, metadata, mesId, chatData, allowShrink, throwOnError, quietSaveFailure });
+    }
+
     const fileName = normalizeCharacterChatName(chatName ?? activeChatName);
     const currentActiveChatName = normalizeCharacterChatName(characters[this_chid]?.chat);
     const isActiveChatSave = Boolean(fileName) && fileName === currentActiveChatName;
@@ -15848,6 +15905,53 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         if (!offerRoleplayRecovery(message, error, roleplayFocusFromLocator(error?.locator))) toastr.error(message);
         return false;
     }
+}
+
+/** Puts a chat that has no character on screen, once the previous one has been saved and cleared. */
+async function showStandaloneChat(source, records) {
+    const [header, ...messages] = structuredClone(records);
+    setStandaloneChat(source);
+    incrementChatGeneration();
+    const generation = chatGeneration;
+    const isOpen = () => getStandaloneChat() === source && chatGeneration === generation;
+    setCharacterName('Narrator');
+    chat_metadata = header?.chat_metadata ?? {};
+    const displayProofs = prepareSavedRoleplayRegexDisplay([header, ...messages]);
+    if (displayProofs) await displayProofs;
+    if (!isOpen()) return false;
+    chat.splice(0, chat.length, ...messages);
+    chat.forEach(ensureMessageMediaIsArray);
+    await loadItemizedPrompts(source.id);
+    if (!isOpen()) return false;
+    await printMessages({ reveal: true });
+    if (!isOpen()) return false;
+    await eventSource.emit(event_types.CHAT_CHANGED, source.id);
+    return isOpen();
+}
+
+/**
+ * Opens a chat that belongs to no character and no group. The open chat is saved first and closed only
+ * when that worked, like every other way of leaving a chat.
+ * @param {import('./scripts/standalone-chat-source.js').StandaloneChatSource} source Where the chat lives.
+ * @param {object[]} records The saved chat: a header record, then its messages.
+ * @returns {Promise<boolean>} True when this chat is the one on screen.
+ */
+export async function openStandaloneChat(source, records) {
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Please stop the message generation first.`);
+        return false;
+    }
+    const request = claimChatOpenRequest();
+    if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) return false;
+    await clearChat({ clearData: true });
+    if (!request.isLatest()) return false;
+    resetSelectedGroup();
+    setCharacterId(undefined);
+    setActiveCharacter(null);
+    setActiveGroup(null);
+    this_edit_mes_id = undefined;
+    syncCharacterMenuActiveEntity();
+    return showStandaloneChat(source, records);
 }
 
 async function getChatResult({ emitCreated = false, switchMenu = true, readOnlyRoute = false, navigationGuard = () => true } = {}) {
@@ -22583,7 +22687,8 @@ async function removeCharacterFromUI() {
  * @returns {Promise<void>} - A promise that resolves when the new assistant chat is created
  */
 export async function newAssistantChat({ temporary = false } = {}) {
-    await clearChat();
+    if (getStandaloneChat() && !await flushPendingChatSavesForNavigation()) return;
+    await clearChat({ clearData: Boolean(getStandaloneChat()) });
     if (!temporary) {
         return openPermanentAssistantChat();
     }
@@ -24779,7 +24884,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-lorebook-decision-key', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-meownuscript-standalone', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

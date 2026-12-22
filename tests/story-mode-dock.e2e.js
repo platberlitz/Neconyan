@@ -204,7 +204,7 @@ for (const [size, options] of Object.entries(SIZES)) {
                             formWidth: box('#send_form').width,
                             hint: canvas.measureText(area.placeholder).width,
                             hintRoom: area.clientWidth - 24,
-                            order: [...document.querySelectorAll('#sbstory-bar .sbstory-btn')].map(node => node.id),
+                            order: [...document.querySelectorAll('#sbstory-bar .sbstory-btn')].filter(node => node.getClientRects().length).map(node => node.id),
                             overflow: document.documentElement.scrollWidth - window.innerWidth,
                         };
                     });

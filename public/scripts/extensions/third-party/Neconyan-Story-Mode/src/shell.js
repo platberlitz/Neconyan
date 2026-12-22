@@ -289,7 +289,7 @@ export async function openStoryMode(fallback) {
 export function refreshEntryChrome({ busy }) {
     if (modeButton) {
         modeButton.disabled = Boolean(busy);
-        modeButton.title = 'Write with this character in Meownuscript';
+        modeButton.title = 'Write a story in Meownuscript';
     }
     if (!menuItem) {
         return;

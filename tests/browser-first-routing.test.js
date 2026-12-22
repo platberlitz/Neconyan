@@ -15,7 +15,7 @@ const decision = sourceFunction('../public/script.js', 'willRunNativeRoleplayWor
 test.each(['normal', 'swipe', 'continue', 'regenerate'])('%s stays browser-first even in a protected chat', type => {
     const stamp = jest.fn();
     const decide = vm.runInNewContext(`(${decision})`, {
-        selected_group: null, characters: [{}], this_chid: 0,
+        getStandaloneChat: () => null, selected_group: null, characters: [{}], this_chid: 0,
         isNeconyanAssistant: () => false, roleplayAccountStamp: stamp,
     });
     expect(decide(type)).toBe(false);
@@ -33,7 +33,7 @@ test.each([false, true])('Notebook requirements preserve chat, character and lor
     const characters = [{ avatar: 'Nova.png', shallow: true }];
     const decide = vm.runInNewContext(`(${requirements})`, {
         this_chid: 0, characters, unshallowCharacter: async () => { characters[0].data = { extensions: { world: 'Character world' } }; },
-        getCurrentChatId: () => 'Chat.jsonl', selected_group: null,
+        getCurrentChatId: () => 'Chat.jsonl', getStandaloneChat: () => null, selected_group: null,
         chat_metadata: { world_info: 'Chat world' }, power_user: { persona_description_lorebook: 'Persona world' },
         selected_world_info: ['Global world'], world_info: { charLore: [{ name: 'Nova', extraBooks: ['Extra world'] }] },
         roleplayAccountStamp: () => ({ owner: 'test-owner' }), getRequestHeaders: () => ({}), fetch,

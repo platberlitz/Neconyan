@@ -47,6 +47,7 @@ function registerModeLifecycle() {
         ownsSurface: true,
         isPresented: () => Boolean(main?.isPresented()),
         isStarting: () => Boolean(main?.isStarting()),
+        openStory: async (id) => (await loadMain())?.openStoryById(id) ?? false,
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;

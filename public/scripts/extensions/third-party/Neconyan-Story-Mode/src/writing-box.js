@@ -22,7 +22,7 @@ function shownAttribute() {
 function storyWording() {
     return {
         connected_text: inGroup() ? t`Press Continue to write the next passage.` : t`Write the next lines, or press Continue`,
-        no_connection_text: t`Connect a model to continue the story.`,
+        no_connection_text: t`Write here, no model needed`,
     };
 }
 
@@ -45,7 +45,7 @@ function continuesStory(event) {
     if (event.key !== 'Enter' || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey) return false;
     if (Popup.util.isPopupOpen() || !shouldSendOnEnter()) return false;
     const text = box.node.value;
-    return !text.trimStart().startsWith('/') && !(text && inGroup());
+    return !text.trimStart().startsWith('/') && !(text && inGroup() && shownAttribute() === 'connected_text');
 }
 
 function mount(node, onContinue) {

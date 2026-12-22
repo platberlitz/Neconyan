@@ -4,6 +4,11 @@ import path from 'node:path';
 import express from 'express';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isPathUnderParent } from '../util.js';
+import { StoryStudioError } from '../story-studio/errors.js';
+import {
+    assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, listManuscripts, manuscriptExists,
+    readManuscript, renameManuscript, saveManuscript,
+} from '../story-studio/manuscripts.js';
 
 export const router = express.Router();
 
@@ -20,16 +25,8 @@ export const STORY_STUDIO_LIMITS = Object.freeze({
     characterChatMessages: 80,
 });
 
-const SCOPES = new Set(['character', 'group']);
+const SCOPES = new Set(['character', 'group', 'standalone']);
 const MAX_ID_LENGTH = 1024;
-
-class StoryStudioError extends Error {
-    constructor(status, code, message) {
-        super(message);
-        this.status = status;
-        this.code = code;
-    }
-}
 
 function isPlainObject(value) {
     return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -66,21 +63,22 @@ function hasValue(value) {
 export function normalizeStoryStudioLocator(input, chatIdField = 'chatId') {
     const source = isPlainObject(input) ? input : {};
     const scope = typeof source.scope === 'string' ? source.scope : (source.group || hasValue(source.groupId) ? 'group' : 'character');
-    if (!SCOPES.has(scope)) throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', 'Scope must be character or group.');
+    if (!SCOPES.has(scope)) throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', 'Scope must be character, group or standalone.');
     const chatId = cleanId(source[chatIdField] ?? source.chat, 'chat id');
     if (scope === 'group') {
         const groupId = hasValue(source.groupId) ? cleanId(source.groupId, 'group id') : null;
         return { scope, groupId, characterAvatar: null, chatId };
     }
+    // A blank story belongs to the account alone: no card and no group.
+    if (scope === 'standalone') return { scope, groupId: null, characterAvatar: null, chatId: assertManuscriptId(chatId) };
     const characterAvatar = cleanId(source.characterAvatar ?? source.avatar, 'character avatar');
     return { scope, groupId: null, characterAvatar, chatId };
 }
 
 function sidecarKey(locator) {
     // Group chat ids are unique across the account's group chat folder, so the group id is not part of the key.
-    return locator.scope === 'group'
-        ? `group\u0000${locator.chatId}`
-        : `character\u0000${locator.characterAvatar}\u0000${locator.chatId}`;
+    if (locator.scope !== 'character') return `${locator.scope}\u0000${locator.chatId}`;
+    return `character\u0000${locator.characterAvatar}\u0000${locator.chatId}`;
 }
 
 function rootDirectory(directories) {
@@ -245,6 +243,9 @@ export function readStoryStudioState(directories, locatorInput) {
 export function saveStoryStudioState(directories, locatorInput, patch, expectedRevisions) {
     const locator = normalizeStoryStudioLocator(locatorInput);
     if (!isPlainObject(patch) || !Object.keys(patch).length || !Object.keys(patch).every(key => SLICES.includes(key))) invalid('A patch of known slices is required.');
+    if (locator.scope === 'standalone' && !manuscriptExists(directories, locator.chatId)) {
+        throw new StoryStudioError(404, 'STORY_NOT_FOUND', 'That story could not be found.');
+    }
     const file = storyStudioSidecarPath(directories, locator);
     const current = readStateFile(file, locator.chatId);
     const revisions = { ...current.revisions };
@@ -415,16 +416,36 @@ export function deleteGroupStoryStudioSidecars(directories, chatIds) {
     return removed;
 }
 
-function route(url, handler) {
+function duplicateStory(directories, id) {
+    const copy = duplicateManuscript(directories, id);
+    try {
+        const source = { scope: 'standalone', chatId: id };
+        if (fs.existsSync(locatorFile(directories, source))) {
+            cloneStoryStudioState(directories, { scope: 'standalone', fromChatId: id, toChatId: copy.id });
+        }
+    } catch (error) {
+        deleteManuscript(directories, copy.id, { keepBackup: false });
+        throw error;
+    }
+    return copy;
+}
+
+function deleteStory(directories, id) {
+    const removed = deleteManuscript(directories, id);
+    deleteStoryStudioSidecar(directories, { scope: 'standalone', chatId: id });
+    return removed;
+}
+
+function route(url, handler, field = 'state') {
     router.post(url, (request, response) => {
         try {
             const handle = request.user?.profile?.handle;
             if (!handle || !request.user?.directories?.root) return response.sendStatus(401);
             if (request.get('X-Neconyan-Account') !== handle) throw new StoryStudioError(409, 'STORY_STUDIO_ACCOUNT_CHANGED', 'The signed-in account changed. Refresh the page.');
-            return response.json({ ok: true, state: handler(request.user.directories, request.body || {}) });
+            return response.json({ ok: true, [field]: handler(request.user.directories, request.body || {}) });
         } catch (error) {
             if (error instanceof StoryStudioError) {
-                return response.status(error.status).json({ ok: false, error: error.message, code: error.code });
+                return response.status(error.status).json({ ...error.details, ok: false, error: error.message, code: error.code });
             }
             console.error('[Story Studio] Request failed:', error);
             return response.status(500).json({ ok: false, error: 'Meownuscript could not complete this request.', code: 'STORY_STUDIO_FAILED' });
@@ -435,3 +456,11 @@ function route(url, handler) {
 route('/state/get', (directories, body) => readStoryStudioState(directories, body));
 route('/state/save', (directories, body) => saveStoryStudioState(directories, body, body.patch, body.expectedRevisions));
 route('/state/clone', (directories, body) => cloneStoryStudioState(directories, body));
+
+route('/manuscripts/list', directories => listManuscripts(directories), 'stories');
+route('/manuscripts/create', (directories, body) => createManuscript(directories, body), 'story');
+route('/manuscripts/get', (directories, body) => readManuscript(directories, body.id), 'story');
+route('/manuscripts/save', (directories, body) => saveManuscript(directories, body), 'story');
+route('/manuscripts/rename', (directories, body) => renameManuscript(directories, body.id, body.title), 'story');
+route('/manuscripts/duplicate', (directories, body) => duplicateStory(directories, body.id), 'story');
+route('/manuscripts/delete', (directories, body) => deleteStory(directories, body.id), 'story');

@@ -55,7 +55,7 @@ const PANEL_PLACEHOLDERS = Object.freeze({
 });
 
 /** Header actions other modules own; Prompt Blocks opens its own tab when nobody claims it. */
-const actions = { onConnection: null, onWizard: null, onExport: null, onPromptBlocks: null, onPrewriteSection: null };
+const actions = { onConnection: null, onWizard: null, onExport: null, onPromptBlocks: null, onPrewriteSection: null, onStories: null };
 
 /** The header's More menu. Show chat tools and Zen are check boxes; the rest run and close the menu. */
 const MORE_MENU_LABEL = 'More studio tools';
@@ -563,7 +563,8 @@ function syncZen() {
 }
 
 function showsChatTools() {
-    return view.chatTools ?? readLayout().chatTools ?? false;
+    // The chat tools act on a character's chat, which a blank story does not have.
+    return !api.isBlankStory() && (view.chatTools ?? readLayout().chatTools ?? false);
 }
 
 /** Only this class changes: the host's own choices about its rows are never written. */
@@ -669,6 +670,7 @@ function studioMenuItems() {
     ] : [];
     return [
         ...phoneItems,
+        api.isBlankStory() ? studioMenuItem('Your stories', { icon: 'fa-book-bookmark', onClick: run('onStories') }) : null,
         studioMenuItem('Prompt Blocks', { icon: 'fa-layer-group', onClick: run('onPromptBlocks') }),
         studioMenuItem('Story Wizard', { icon: 'fa-wand-magic-sparkles', onClick: run('onWizard') }),
         studioMenuItem('Export', { icon: 'fa-file-export', disabled: !(api.manuscript()?.words > 0), onClick: run('onExport') }),
@@ -678,7 +680,7 @@ function studioMenuItems() {
         actions.onPrewriteSection
             ? studioMenuItem('Directions', { icon: 'fa-signs-post', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('directions'); } })
             : null,
-        chatToolsItem,
+        api.isBlankStory() ? null : chatToolsItem,
         zenItem,
         studioMenuItem('Settings', { icon: 'fa-gear', onClick: () => { closeStudioMenu(); openSettings(); } }),
     ].filter(Boolean);
@@ -1106,7 +1108,7 @@ export function refreshStudio(context) {
     if (title) {
         const who = context?.groupId
             ? context.groups?.find((group) => group?.id === context.groupId)?.name
-            : context?.name2;
+            : context?.standaloneStory?.title ?? context?.name2;
         const text = savedStoryTitle(context) || (who ? `${who}` : 'Meownuscript');
         if (title.textContent !== text) title.textContent = text;
     }

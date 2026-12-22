@@ -8,12 +8,14 @@
 import * as api from './api.js';
 import { button, storyOwnsKey } from './dom.js';
 import { openConnection, openRoleRouting } from './presets.js';
+import { describeSaved, describeUse, roleLabel } from './consent.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse, manuscriptWordCount } from './core.js';
 import { STUDIO_MOUNTS, applyStudio, configureStudio, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
+import { addWasRefused, forgetText, useStatusNode } from './unsaved.js';
 import { syncWritingBox } from './writing-box.js';
 import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
 import { el, ensureEntryChrome, getEntryDrawer, refreshEntryChrome, releaseEntryChrome } from './shell.js';
@@ -28,6 +30,7 @@ let bar = null;
 let directionWrap = null;
 let directionInput = null;
 let wordCount = null;
+let saveStatus = null;
 let stopExportFallback = null;
 let barStatus = null;
 let barStatusSaveWait = false;
@@ -118,6 +121,8 @@ export function mountBar() {
     directionToggle.setAttribute('aria-controls', 'sbstory-direction-wrap');
     directionToggle.setAttribute('aria-expanded', 'false');
     wordCount = el('small', { className: 'sbstory-words', attrs: { id: 'sbstory-words', title: 'Words in the manuscript (hidden blocks left out)' } });
+    saveStatus = el('small', { className: 'sbstory-save', attrs: { id: 'sbstory-save', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' } });
+    useStatusNode(saveStatus);
     barStatus = el('span', { className: 'sbstory-status', attrs: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' } });
     // Reading order: the direction line, the small tools, then Continue at the end of the row.
     bar.append(
@@ -126,6 +131,7 @@ export function mountBar() {
         iconButton({ id: 'sbstory-undo', icon: 'fa-rotate-left', label: 'Undo', title: 'Remove the last continuation (Alt+Z)', onClick: () => runHistoryAction('undo', 'Undo') }),
         iconButton({ id: 'sbstory-redo', icon: 'fa-rotate-right', label: 'Redo', title: 'Put the last removed continuation back (Alt+Y)', onClick: () => runHistoryAction('redo', 'Redo') }),
         directionToggle,
+        iconButton({ id: 'sbstory-add', icon: 'fa-plus', label: 'Add', title: 'Add this to the story. No model involved.', onClick: onAdd }),
         iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', variant: 'primary', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
         barStatus,
         el('span', { className: 'sbstory-status', attrs: { id: 'sbstory-retry-reason' } }),
@@ -137,6 +143,7 @@ export function mountBar() {
         onConnection: () => openConnection(document.getElementById('sbstory-more-button')),
     });
     placeBar();
+    watchDock();
     return bar;
 }
 
@@ -200,6 +207,104 @@ function setBarStatus(text, { saveWait = false } = {}) {
 /** The direction typed for the next passage, as the bar holds it. */
 export function getDirectionText() {
     return directionInput?.value?.trim() ?? '';
+}
+
+const hasModel = () => !document.getElementById('send_form')?.classList.contains('no-connection');
+
+/** Puts the words in the box into the story as they are. The box keeps them until the save is confirmed. */
+export async function onAdd() {
+    const textarea = document.getElementById('send_textarea');
+    if (!textarea || api.isBusy()) {
+        return;
+    }
+    const text = String(textarea.value);
+    if (!text.trim()) {
+        textarea.focus();
+        return;
+    }
+    setBarStatus('');
+    const context = { ...api.ctx() };
+    const byKeyboard = document.getElementById('sbstory-add')?.matches(':focus-visible');
+    const { added, error } = await api.addOwnPassage(text);
+    if (!sameChat(context)) {
+        return;
+    }
+    if (!added) {
+        addWasRefused(error);
+        if (byKeyboard) textarea.focus({ preventScroll: true });
+        return;
+    }
+    if (textarea.value === text) {
+        textarea.value = '';
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        forgetText();
+    }
+    textarea.focus({ preventScroll: true });
+    setBarStatus('Added.');
+}
+
+/** Enter and Send: the model writes on when there is one, otherwise the words are simply added. */
+export function onSubmit() {
+    return hasModel() ? onContinue() : onAdd();
+}
+
+/** Which of Add and Continue is offered follows the connection and the text box. */
+export function refreshDock() {
+    const add = document.getElementById('sbstory-add');
+    const go = document.getElementById('sbstory-continue');
+    if (!bar || bar.hidden || !add || !go) {
+        return;
+    }
+    const connected = hasModel();
+    const busy = bar.hasAttribute('data-busy');
+    const hasText = Boolean(document.getElementById('send_textarea')?.value.trim());
+    add.hidden = connected && !hasText;
+    add.disabled = busy || !hasText;
+    add.toggleAttribute('data-main', !connected);
+    go.hidden = !connected;
+    const direction = document.getElementById('sbstory-direction-toggle');
+    if (direction) {
+        direction.disabled = busy || !connected;
+    }
+    refreshDirectionToggle();
+    refreshEmptyPage();
+}
+
+/** An empty story says where the first line goes; pressing it lands in the text box. */
+function refreshEmptyPage() {
+    const chat = document.getElementById('chat');
+    const shown = document.getElementById('sbstory-empty-page');
+    const empty = Boolean(api.isBlankStory() && !bar?.hidden && !api.ctx().chat?.length);
+    if (!empty) {
+        shown?.remove();
+    } else if (chat && !shown) {
+        const line = el('button', { className: 'sbstory-empty-page', attrs: { id: 'sbstory-empty-page', type: 'button' }, text: t`Your first line goes here.` });
+        line.addEventListener('click', () => document.getElementById('send_textarea')?.focus());
+        chat.append(line);
+    }
+}
+
+let dockWatch = null;
+
+function watchDock() {
+    dockWatch?.abort();
+    dockWatch = new AbortController();
+    const { signal } = dockWatch;
+    document.addEventListener('input', (event) => {
+        if (event.target?.id === 'send_textarea') refreshDock();
+    }, { signal });
+    const form = document.getElementById('send_form');
+    if (form) {
+        const observer = new MutationObserver(() => refreshBar());
+        observer.observe(form, { attributes: true, attributeFilter: ['class'] });
+        signal.addEventListener('abort', () => observer.disconnect());
+    }
+}
+
+function unwatchDock() {
+    dockWatch?.abort();
+    dockWatch = null;
+    document.getElementById('sbstory-empty-page')?.remove();
 }
 
 async function onContinue() {
@@ -269,7 +374,9 @@ function refreshDirectionToggle() {
     toggle.toggleAttribute('data-set', armed);
     toggle.title = armed
         ? `Next Continue is steered: "${directionInput.value.trim()}"`
-        : 'Tell the model where the next passage should go. Used once.';
+        : hasModel()
+            ? 'Tell the model where the next passage should go. Used once.'
+            : 'Connect a model to get suggestions.';
 }
 
 /** Puts a chosen direction (a Suggestion Card or a Brief) into the bar, ready for the next Continue. */
@@ -300,7 +407,7 @@ export function setBusy(busy) {
     }
     bar.toggleAttribute('data-busy', Boolean(busy));
     bar.setAttribute('aria-busy', String(Boolean(busy)));
-    for (const id of ['sbstory-continue', 'sbstory-retry', 'sbstory-undo', 'sbstory-redo', 'sbstory-direction-toggle', 'sbstory-direction']) {
+    for (const id of ['sbstory-add', 'sbstory-continue', 'sbstory-retry', 'sbstory-undo', 'sbstory-redo', 'sbstory-direction-toggle', 'sbstory-direction']) {
         const button = document.getElementById(id);
         if (button) {
             button.disabled = Boolean(busy);
@@ -311,17 +418,16 @@ export function setBusy(busy) {
     }
 }
 
-/** The word count sits in the studio header beside the title; the header is rebuilt after Story Mode is left. */
 /** The count sits beside the Studio title; without the Studio header it stays at the end of the bar. */
 function placeWordCount() {
     if (!wordCount) return;
     const slot = document.getElementById(STUDIO_MOUNTS.words);
     if (slot) {
-        if (wordCount.parentNode !== slot) slot.append(wordCount);
+        if (wordCount.parentNode !== slot) slot.append(wordCount, saveStatus);
     } else if (bar && wordCount.parentNode !== bar) {
         const wrap = bar.querySelector('#sbstory-direction-wrap');
-        if (wrap) wrap.before(wordCount);
-        else bar.append(wordCount);
+        if (wrap) wrap.before(wordCount, saveStatus);
+        else bar.append(wordCount, saveStatus);
     }
 }
 
@@ -370,7 +476,9 @@ export function refreshBar() {
     }
     const retry = document.getElementById('sbstory-retry');
     if (retry) {
-        const { available, reason } = api.storyRetryAvailability();
+        const { available, reason } = hasModel()
+            ? api.storyRetryAvailability()
+            : { available: false, reason: 'Connect a model to get suggestions.' };
         const disabled = String(!available);
         const title = available ? 'Retry the last passage (Alt+R)' : reason;
         if (retry.getAttribute('aria-disabled') !== disabled) retry.setAttribute('aria-disabled', disabled);
@@ -387,6 +495,7 @@ export function refreshBar() {
             button.disabled = !enabled;
         }
     }
+    refreshDock();
 }
 
 // ---------------------------------------------------------------- host editor
@@ -925,7 +1034,7 @@ export function bindEscapeSave() {
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 if (!api.isBusy()) {
-                    void onContinue();
+                    void onSubmit();
                 }
                 return;
             }
@@ -1022,6 +1131,9 @@ function checkboxRow({ id, label, checked, onChange }) {
 
 /** Words for the chat row: whether this chat is a story and the one button that changes it. */
 function chatStoryCopy(hasChat, isStory) {
+    if (api.isBlankStory()) {
+        return { status: 'This is a blank story, so it always opens as a manuscript.', action: 'Close this story' };
+    }
     if (!hasChat) {
         return { status: 'Open a chat to make it a story.', action: 'Turn this chat into a story' };
     }
@@ -1336,6 +1448,48 @@ export function renderDrawer() {
         }
     }
     content.append(agentSection);
+
+    const consents = api.connectionConsents();
+    if (consents.length) content.append(consentSection(consents));
+}
+
+/** The row that was forgotten is gone: carry on at the next one, or at the last setting above them. */
+function focusAfterForget() {
+    const content = drawer?.querySelector('.inline-drawer-content');
+    const controls = [...content?.querySelectorAll('button, input, select, textarea, summary') ?? []].filter(node => !node.disabled && node.getClientRects().length);
+    (content?.querySelector('.sbstory-consent-forget') ?? controls.at(-1))?.focus();
+}
+
+/** What the writer allowed in this story, each with a way to take it back. */
+function consentSection(consents) {
+    const section = el('div', { className: 'sbstory-consents' });
+    section.append(el('h4', { text: 'Connections you allowed in this story' }));
+    const context = api.ctx();
+    for (const consent of consents) {
+        const row = el('div', { className: 'sbstory-consent-row' });
+        const using = describeUse(context, consent.use);
+        const words = el('p', { attrs: { 'data-i18n-ignore': '' } });
+        words.append(el('strong', { text: roleLabel(consent.role) }), consent.saved ? `: ${using} instead of ${describeSaved(context, consent.saved)}` : `: ${using}`);
+        const forget = el('button', { className: 'menu_button sbstory-consent-forget', text: 'Forget', attrs: { type: 'button', 'aria-label': `Forget ${using}` } });
+        forget.addEventListener('click', async () => {
+            const byKeyboard = forget.matches(':focus-visible');
+            forget.disabled = true;
+            try {
+                await api.forgetConsent(consent);
+                renderDrawer();
+                if (byKeyboard) focusAfterForget();
+            } catch (error) {
+                console.error('[Story Mode] a connection choice could not be forgotten', error);
+                api.toast('error', 'That choice could not be forgotten. Try again.');
+                forget.disabled = false;
+                if (byKeyboard) forget.focus();
+            }
+        });
+        row.append(words, forget);
+        section.append(row);
+    }
+    section.append(el('small', { text: 'Forget one and Meownuscript asks again before it uses that connection.' }));
+    return section;
 }
 
 // ---------------------------------------------------------------- mode application / teardown
@@ -1346,7 +1500,7 @@ export function applyState(enabled) {
     document.body.classList.toggle('sbstory-serif', enabled && settings.serif);
     document.body.classList.toggle('sbstory-shade', enabled && settings.shading);
     applyStudio(enabled);
-    syncWritingBox(enabled, onContinue);
+    syncWritingBox(enabled, onSubmit);
     if (!enabled) cleanupManuscript();
     if (bar) {
         placeBar();
@@ -1362,6 +1516,7 @@ export function applyState(enabled) {
         stampBlocks();
         renderManuscript();
     } else {
+        document.getElementById('sbstory-empty-page')?.remove();
         unmountVariations();
         cancelEditorReveal?.();
         detachPassageEditor();
@@ -1397,6 +1552,10 @@ export function unmountAll() {
     directionInput = null;
     wordCount?.remove();
     wordCount = null;
+    useStatusNode(null);
+    saveStatus?.remove();
+    saveStatus = null;
+    unwatchDock();
     barStatus = null;
     barStatusSaveWait = false;
     drawer = null;

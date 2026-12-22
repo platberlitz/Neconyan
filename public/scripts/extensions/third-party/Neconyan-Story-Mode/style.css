@@ -68,7 +68,11 @@
     clip-path: inset(50%);
 }
 
-/* Continue is the one filled action and takes the free width; Retry, Undo, Redo and Direction are
+#send_form #sbstory-bar .sbstory-btn[hidden] {
+    display: none;
+}
+
+/* Continue is the one filled action and takes the free width (Add, while no model is connected); Retry, Undo, Redo and Direction are
    raised chips. The id after #send_form outranks the host's .menu_button fills without !important. */
 #send_form #sbstory-bar .sbstory-btn {
     white-space: nowrap;
@@ -105,12 +109,13 @@
     outline-offset: 2px;
 }
 
-#send_form #sbstory-bar .sbstory-btn:disabled {
+#send_form #sbstory-bar .sbstory-btn:disabled,
+#send_form.no-connection #sbstory-bar #sbstory-retry[aria-disabled='true'] {
     cursor: default;
     opacity: 0.55;
 }
 
-#send_form #sbstory-bar #sbstory-continue {
+#send_form #sbstory-bar :is(#sbstory-continue, #sbstory-add[data-main]) {
     flex: 1 1 auto;
     font-weight: 600;
     background: var(--neco-ginger);
@@ -120,18 +125,18 @@
 
 /* The hover accent can sit far from the main one, so hover keeps the contrast-matched fill
    and only deepens the edge. */
-#send_form #sbstory-bar #sbstory-continue:is(:hover, :focus-visible):not(:disabled) {
+#send_form #sbstory-bar :is(#sbstory-continue, #sbstory-add[data-main]):is(:hover, :focus-visible):not(:disabled) {
     background: var(--neco-ginger);
     border-color: color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-ink));
 }
 
 /* The bar stays one row: every extra row comes out of the manuscript. The small tools are icons with
    tooltips; Continue keeps its label because a feather alone says nothing. */
-#send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) .sbstory-btn-label {
+#send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue, #sbstory-add[data-main]) .sbstory-btn-label {
     display: none;
 }
 
-#send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) {
+#send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue, #sbstory-add[data-main]) {
     width: var(--sbstory-action-size);
     max-width: var(--sbstory-action-size);
     padding: 0;
@@ -162,12 +167,117 @@
     color: var(--neco-ink);
 }
 
+/* ---------------------------------------------------------------- saving and unsaved text */
+
+:is(#sbstory-studio-header, #sbstory-bar) .sbstory-save {
+    flex: 0 0 auto;
+    font-size: 12px;
+    white-space: nowrap;
+    color: var(--neco-muted);
+}
+
+:is(#sbstory-studio-header, #sbstory-bar) .sbstory-save[data-state='failed'] {
+    font-weight: 600;
+    color: var(--neco-ink);
+}
+
+:is(#sbstory-studio-header, #sbstory-bar) .sbstory-save[hidden] {
+    display: none;
+}
+
+/* One slim row per notice, between the text box and the buttons, so it never covers the page. */
+#sbstory-notices {
+    flex: 0 0 auto;
+    order: 26;
+    grid-column: 1 / -1;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    padding-top: 4px;
+}
+
+#sbstory-notices:empty {
+    display: none;
+}
+
+#sbstory-notices .sbstory-notice {
+    display: flex;
+    max-width: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    font-size: 13px;
+}
+
+#sbstory-notices .sbstory-notice[data-tone='warning'] {
+    background: color-mix(in srgb, var(--neco-ginger) 15%, var(--neco-raised));
+}
+
+#sbstory-notices .sbstory-notice-text {
+    flex: 1 1 200px;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+#sbstory-notices .sbstory-notice-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+}
+
+#send_form #sbstory-notices .sbstory-notice-action {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+/* The first line of an empty blank story: pressing it goes to the text box. */
+#chat .sbstory-empty-page {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 24px 16px;
+    border: 0;
+    background: none;
+    color: var(--neco-muted);
+    font: inherit;
+    text-align: center;
+    cursor: text;
+}
+
+#chat .sbstory-empty-page:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: -2px;
+}
+
 /* The bar is a sibling of #nonQRFormItems, so it cannot inherit that row's phone sizing. */
 @media (pointer: coarse) {
     #sbstory-bar {
         --sbstory-action-size: max(44px, var(--sb-composer-action-size, var(--bottomFormBlockSize, 36px)));
         gap: 4px;
         padding-inline: 0;
+    }
+
+    #send_form #sbstory-notices .sbstory-notice-action,
+    #sbstory-settings .sbstory-consent-row .sbstory-consent-forget {
+        min-width: 44px;
+        min-height: 44px;
     }
 
     dialog:is(#sbstory-thinking-dialog, #sbstory-export-dialog) .sbstory-dialog-btn,
@@ -530,6 +640,34 @@ body.sbstory #chat .mes .edit_textarea:focus-visible {
     margin-block: 4px;
 }
 
+#sbstory-settings .sbstory-consents {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#sbstory-settings .sbstory-consent-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#sbstory-settings .sbstory-consent-row p {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-settings .sbstory-consent-forget {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 12px;
+    white-space: nowrap;
+}
+
 #sbstory-settings .sbstory-field {
     display: flex;
     flex-direction: column;
@@ -710,6 +848,41 @@ body.neconyan-home-visible #sbstory-start-panel {
     text-align: start;
 }
 
+#sbstory-start-panel .sbstory-start-row {
+    display: flex;
+    gap: 6px;
+}
+
+#sbstory-start-panel .sbstory-start-row .sbstory-start-story {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#sbstory-start-panel .sbstory-start-btn.sbstory-start-more {
+    flex: none;
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+}
+
+#sbstory-start-panel .sbstory-start-tools {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-top: 6px;
+}
+
+#sbstory-start-panel :is(.sbstory-start-tools, .sbstory-start-continue)[hidden] {
+    display: none;
+}
+
+#sbstory-start-panel .sbstory-start-tools .sbstory-start-btn {
+    justify-content: center;
+    width: 100%;
+    padding: 8px;
+    font-size: 0.85rem;
+}
+
 #sbstory-start-panel .sbstory-start-story-title {
     flex: 1 1 auto;
     min-width: 0;
@@ -849,6 +1022,14 @@ body.neconyan-home-visible #sbstory-start-panel {
 
     #sbstory-start-panel .sbstory-start-story {
         justify-content: flex-start;
+    }
+
+    #sbstory-start-panel .sbstory-start-btn.sbstory-start-more {
+        width: 44px;
+    }
+
+    #sbstory-start-panel .sbstory-start-tools {
+        grid-template-columns: 1fr 1fr;
     }
 
     #sbstory-start-panel .sbstory-guide {
@@ -1622,6 +1803,8 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
 /* The word count rides beside the title in the paper's muted ink, which keeps AA on every stock. */
 .sbstory-words-slot {
     display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
     flex: none;
 }
 
@@ -5391,6 +5574,18 @@ body .sbstory-float.sbstory-passage-menu .sbstory-passage-menu-item:focus-visibl
 .sbstory-float.sbstory-studio-menu .sbstory-studio-menu-item:focus-visible {
     outline: 2px solid var(--sbst-focus-ring);
     outline-offset: -2px;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views[data-sbstory-no-branches] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view[hidden] {
+    display: none;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views[data-sbstory-no-branches] .sbstory-binder-view:last-child {
+    grid-column: auto;
 }
 
 @container (min-width: 290px) {

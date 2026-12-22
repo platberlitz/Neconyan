@@ -253,7 +253,8 @@ function mountBudget() {
     state.budgetCleanup = compaction.renderContextBudgetFooter(slot, { toast });
 }
 
-function redrawBudget() {
+/** The words the next prompt would send, counted again. */
+export function redrawBudget() {
     state.budgetCleanup?.();
     state.budgetCleanup = null;
     state.budgetHost = null;
@@ -276,6 +277,7 @@ function startLibrarian() {
         getSettings: () => api.getSettings(),
         updateSettings: patch => api.updateSettings(patch),
         getRoleBinding: role => api.getRoleBinding(role),
+        requireConnection: (role, options) => api.requireConnection(role, options),
         isBusy: () => api.isBusy(),
         isStoryActive: () => document.body.classList.contains('sbstory'),
         buildRoleSystem: api.buildRoleSystem,
@@ -298,7 +300,7 @@ function startLibrarian() {
  * Installs the wiring once. `getWorkshop()` returns (or resolves to) the installed Workshop.
  * Returns a stop function.
  */
-export function installStudioWiring({ getWorkshop } = {}) {
+export function installStudioWiring({ getWorkshop, showStories = null } = {}) {
     if (state.installed) return stopStudioWiring;
     state.installed = true;
     state.getWorkshop = typeof getWorkshop === 'function' ? getWorkshop : () => null;
@@ -335,6 +337,7 @@ export function installStudioWiring({ getWorkshop } = {}) {
         onExport: openExport,
         onPromptBlocks: openPromptBlocks,
         onPrewriteSection: (id) => setPrewriteSection(id),
+        onStories: showStories,
     }));
     guard('Send to Workshop', () => {
         selection.registerSelectionCallbacks({ onSendToWorkshop: payload => void sendSelectionToWorkshop(payload) });

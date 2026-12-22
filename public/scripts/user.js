@@ -864,6 +864,16 @@ async function viewSettingsSnapshots() {
     renderSnapshots();
 }
 
+/** Removes the unsaved Meownuscript text this device keeps for the account. */
+async function forgetStoryDrafts() {
+    try {
+        const { draftStore } = await import('./extensions/third-party/Neconyan-Story-Mode/src/drafts.js');
+        await draftStore().removeAccount(getCurrentUserHandle());
+    } catch (error) {
+        console.warn('Unsaved story text on this device could not be removed', error);
+    }
+}
+
 /**
  * Reset everything to default.
  * @param {function} callback Success callback
@@ -904,6 +914,7 @@ async function resetEverything(callback) {
 
         const { resetAccountData } = await import('./account-data.js');
         await resetAccountData({ password, code });
+        await forgetStoryDrafts();
 
         toastr.success('Everything reset successfully', 'Reset Everything');
         callback();

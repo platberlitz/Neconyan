@@ -32,6 +32,7 @@ import { canGroupMemberSee, readGroupSceneRules } from '../../../../group-chat-v
 import { requestState, systemPromptFor } from './prompt-blocks.js';
 import { normalizeOutline } from './binder.js';
 import { beatDirection, normalizeBeats, pendingBeatAt } from './beats.js';
+import { activeConnection, askConsent, findConsent, normalizeConsents, sameUse, withConsent, withoutConsent } from './consent.js';
 import {
     ROLE_BEATS,
     ROLE_CONTINUATION,
@@ -110,7 +111,7 @@ export function manuscript() {
     const text = buildManuscript(context.chat);
     const who = context.groupId
         ? context.groups?.find((group) => group?.id === context.groupId)?.name
-        : context.name2;
+        : context.standaloneStory?.title ?? context.name2;
     const safeName = String(who || 'Story').replace(/[\\/:*?"<>|]+/gu, '').trim() || 'Story';
     const date = new Date().toISOString().slice(0, 10);
     return { text, words: countWords(text, context.getCurrentLocale?.()), fileName: `${safeName} - ${date}.txt` };
@@ -202,7 +203,7 @@ export async function updateStoryMeta(patch = {}) {
 }
 
 /** Studio keys a module may keep in this chat's metadata. Each module normalises and caps its own value. */
-const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig']);
+const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig', 'connectionConsent']);
 
 /** A raw Studio value from this chat's metadata (prewriter, contextBudget, summaries, promptConfig), or undefined. */
 export function getStudioMeta(key) {
@@ -242,6 +243,108 @@ export async function setStudioMeta(patch = {}) {
         throw error;
     }
     return true;
+}
+
+// ---------------------------------------------------------------- which connection may be used
+
+/** Whether the open story belongs to no character and no group. */
+export function isBlankStory() {
+    return Boolean(ctx().standaloneStory);
+}
+
+/** Why a role's saved connection cannot run here, or '' when it can. */
+function routeProblem(context, role, route, side = false) {
+    if (!route.connectionProfileId) return '';
+    // Only a card story has the saved-passage job that reads a connection bound to prose.
+    if (!side && context.standaloneStory && (role === ROLE_CONTINUATION || role === ROLE_BEATS)) return 'blank';
+    try {
+        assertRoleRoute(context, route);
+        return '';
+    } catch {
+        return 'missing';
+    }
+}
+
+function agreedTo(context, role, route) {
+    const use = activeConnection(context);
+    return Boolean(use && findConsent(getStudioMeta('connectionConsent'), { role, saved: route.connectionProfileId ?? null, use }));
+}
+
+function followActive(route) {
+    return route.temperature === undefined ? {} : { temperature: route.temperature };
+}
+
+/**
+ * A route the writer agreed to replace follows the active connection; every other route stays as saved.
+ * `side` marks a request that carries its own prompt, which a blank story can send on any saved connection.
+ */
+export function effectiveRoute(role, route, { side = false } = {}) {
+    const context = ctx();
+    if (!routeProblem(context, role, route, side) || !agreedTo(context, role, route)) return route;
+    return followActive(route);
+}
+
+/** The route a control should judge itself by: one that needs a question first counts as following the active connection. */
+function askableRoute(role) {
+    const context = ctx();
+    const route = resolveRoleRoute(getSettings(), role);
+    return routeProblem(context, role, route) && activeConnection(context) ? followActive(route) : route;
+}
+
+/** What a request for this role uses in the open story. */
+export function roleRoute(role) {
+    return effectiveRoute(role, resolveRoleRoute(getSettings(), role));
+}
+
+/**
+ * Makes sure the writer chose the connection a request is about to use. A saved connection that can
+ * run needs no question; a missing one, and a blank story's first use of the active connection, do.
+ * Resolves to false when nothing may be sent.
+ */
+export async function ensureConnection(role, { route = resolveRoleRoute(getSettings(), role), ask = true, side = false } = {}) {
+    const context = ctx();
+    const problem = routeProblem(context, role, route, side);
+    if (!problem && !(context.standaloneStory && !route.connectionProfileId)) return true;
+    if (agreedTo(context, role, route)) return true;
+    if (!ask) return false;
+    const use = activeConnection(context);
+    if (!use) {
+        toast('info', 'Connect a model first. Nothing was sent.');
+        return false;
+    }
+    const source = captureSource(context);
+    const saved = route.connectionProfileId ?? null;
+    if (!await askConsent(context, { role, saved, use, blank: Boolean(context.standaloneStory) })) return false;
+    if (!sourceIsCurrent(source, ctx())) return false;
+    if (!sameUse(activeConnection(ctx()), use)) {
+        toast('info', 'The active connection changed. Nothing was sent.');
+        return false;
+    }
+    try {
+        await setStudioMeta({ connectionConsent: withConsent(getStudioMeta('connectionConsent'), { role, saved, use }) });
+        hooks.consentChanged?.();
+    } catch (error) {
+        console.error('[Story Mode] a connection choice could not be saved', error);
+        toast('error', 'Your choice could not be saved, so nothing was sent.');
+        return false;
+    }
+    return sourceIsCurrent(source, ctx());
+}
+
+/** The connections this story may use in place of others. */
+export function connectionConsents() {
+    return normalizeConsents(getStudioMeta('connectionConsent'));
+}
+
+export function forgetConsent(consent) {
+    const rest = withoutConsent(getStudioMeta('connectionConsent'), consent);
+    return setStudioMeta({ connectionConsent: rest.length ? rest : null });
+}
+
+/** The host asks this before any request in a blank story, so nothing slips past the writer's choice. */
+export async function mayGenerateHere({ quiet = false } = {}) {
+    if (isInflight() || transformRequest !== null) return true;
+    return ensureConnection(ROLE_CONTINUATION, { route: {}, ask: !quiet });
 }
 
 /** A link chooses this page's presentation without changing the saved chat. */
@@ -600,9 +703,11 @@ function sameMessage(message, snapshot) {
 
 async function saveChat(action, options = {}) {
     if (!isCurrentChat(action)) throw new Error('The chat changed before it could be saved');
+    const startedAt = Date.now();
     if (await action.context.saveChat({ throwOnError: true, ...options }) !== true) {
         throw new Error('The story was not saved');
     }
+    hooks.chatSaved?.({ chat: action.chat, startedAt });
     assertCurrentSource(action.source, ctx());
 }
 
@@ -657,7 +762,7 @@ export function onMessageEdited(index) {
 // ---------------------------------------------------------------- generation lifecycle
 
 let inflight = null;
-const hooks = { beforeGeneration: null, afterGeneration: null, busyChanged: null };
+const hooks = { beforeGeneration: null, afterGeneration: null, busyChanged: null, passageUnsaved: null, chatSaved: null, consentChanged: null, passagesAdded: null };
 
 export function setHooks(partial) {
     Object.assign(hooks, partial);
@@ -817,6 +922,7 @@ async function finalize(action) {
             dropRecovery(recovery);
         } catch (error) {
             action.error = error;
+            if (useful) hooks.passageUnsaved?.({ index: action.mesid, message: attempted, base: String(rollback.mes ?? '') });
             retainRecovery(recovery, attempted);
             if (action.chat[action.mesid] === message) {
                 restoreMessage(message, rollback, attempted);
@@ -922,6 +1028,99 @@ function composerHasText(fallback) {
 }
 
 /**
+ * Adds the writer's own words as a new passage. No model is involved and no reply event fires.
+ * The passage joins the page only once the save is confirmed, so a failed save leaves both the
+ * story and the text box as they were. Resolves to `{ added, error }`.
+ */
+export function addOwnPassage(value) {
+    const mes = String(value ?? '').replace(/^(?:[ \t]*\r?\n)+|\s+$/gu, '');
+    let failure = null;
+    return locked(async () => {
+        if (!mes.trim() || !await finishOpenEdit()) return false;
+        const action = captureChat();
+        const { context, chat } = action;
+        const message = { name: context.name1, is_user: true, is_system: false, send_date: new Date().toISOString(), mes, extra: {} };
+        mutating++;
+        chat.push(message);
+        try {
+            await saveChat(action);
+        } catch (error) {
+            failure = error;
+            if (chat.at(-1) === message) chat.pop();
+            return false;
+        } finally {
+            mutating--;
+        }
+        clearRedo();
+        context.addOneMessage(message);
+        context.swipe?.refresh?.();
+        hooks.passagesAdded?.();
+        return true;
+    }).then(added => ({ added, error: failure }));
+}
+
+/**
+ * Puts passages kept in this browser back into the story: over the text they replaced when it is
+ * still there, else at the end. The story is left as it was when the save fails. Resolves to a boolean.
+ * @param {{index: number, mes: string, name?: string, is_user?: boolean, base?: string|null}[]} passages
+ */
+export function putBackPassages(passages) {
+    return locked(async () => {
+        if (!await finishOpenEdit()) return false;
+        const action = captureChat();
+        const { context, chat } = action;
+        const before = chat.length;
+        const replaced = [];
+        mutating++;
+        try {
+            for (const { index, mes, name, is_user: own, base } of passages) {
+                const message = chat[index];
+                if (typeof base === 'string' && message?.mes === base) {
+                    replaced.push([message, structuredClone(message)]);
+                    message.mes = mes;
+                    if (Array.isArray(message.swipes)) message.swipes[message.swipe_id ?? 0] = mes;
+                } else {
+                    chat.push({
+                        name: name || (own ? context.name1 : context.name2),
+                        is_user: Boolean(own),
+                        is_system: false,
+                        send_date: new Date().toISOString(),
+                        mes,
+                        extra: {},
+                    });
+                }
+            }
+            await saveChat(action);
+        } catch (error) {
+            if (isCurrentChat(action)) {
+                chat.length = before;
+                for (const [message, saved] of replaced) restoreMessage(message, saved, structuredClone(message));
+            }
+            throw error;
+        } finally {
+            mutating--;
+        }
+        clearRedo();
+        for (const [message] of replaced) await renderMessage(action, chat.indexOf(message), message);
+        for (const message of chat.slice(before)) context.addOneMessage(message);
+        context.swipe?.refresh?.();
+        hooks.passagesAdded?.();
+        return true;
+    });
+}
+
+/** Saves the whole story again, after a save that was not confirmed. */
+export async function saveAgain() {
+    try {
+        await saveChat(captureChat());
+        return true;
+    } catch (error) {
+        console.warn('[Story Mode] the story could not be saved again', error);
+        return false;
+    }
+}
+
+/**
  * Continue the manuscript. With text in the composer the host adds it as the
  * user's block first (Generate consumes the textarea for type 'continue') and
  * then continues that block; with an empty composer it extends the last block.
@@ -971,6 +1170,8 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
                 action.beatId = beat.id;
             }
         }
+        const requestRole = action.beatId ? ROLE_BEATS : ROLE_CONTINUATION;
+        if (!await ensureConnection(requestRole) || !isCurrentChat(action)) return false;
         const options = {
             suppressAutoContinue: true,
             suppressUserMessage: Boolean(target),
@@ -995,7 +1196,7 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
         const requestKind = kind || (action.beatId ? 'beat' : 'continue');
         const requestInfo = {
             kind: requestKind,
-            role: action.beatId ? ROLE_BEATS : ROLE_CONTINUATION,
+            role: requestRole,
             connectionProfileId: options.connectionProfileId ?? null,
             presetName: options.presetName ?? null,
             temperature: requestTemperature,
@@ -1441,7 +1642,7 @@ function evaluateRetryAvailability() {
     const refuse = reason => ({ available: false, reason, role });
     if (!message || !context.generationSupportsRequestControls) return refuse('Open a passage before retrying.');
     if (message.is_system || message.extra?.mewmoryKeepHidden || message.extra?.[EXTRA_KEY]?.compacted) return refuse('Open the last visible passage to retry it.');
-    const route = resolveRoleRoute(getSettings(), role);
+    const route = askableRoute(role);
     const cuts = getCuts(message);
     if (cuts.length) {
         const history = message.extra[EXTRA_KEY].continuations ?? [];
@@ -1526,7 +1727,8 @@ export function retry() {
             return false;
         }
         const { role, beatId, direction } = retryOrigin(message);
-        const route = resolveRoleRoute(getSettings(), role);
+        if (!await ensureConnection(role) || !isCurrentChat(action) || chat.at(-1) !== message) return false;
+        const route = roleRoute(role);
         const { mewmory_id: originalMemoryId, ...passage } = message;
         const snapshot = JSON.stringify(passage);
         let memoryId = originalMemoryId;
@@ -1534,7 +1736,7 @@ export function retry() {
         const validateOrigin = captureRoleRoute(ctx, route, () => {
             if (activeRoute) activeRoute();
             assertCurrentSource(action.source, ctx());
-            if (chat[index] !== message || chat.at(-1) !== message || !sameMessage(route, resolveRoleRoute(getSettings(), role))) {
+            if (chat[index] !== message || chat.at(-1) !== message || !sameMessage(route, roleRoute(role))) {
                 throw new Error('The passage or its route changed. Review it and retry.');
             }
         });
@@ -1701,17 +1903,24 @@ export function releaseAgentGate(store = agentStore) {
 
 /** The saved connection a continuation uses: Scene Beats when a beat steers it, otherwise Prose Continuation. */
 export function continuationRoute(beatSteered = false) {
-    return resolveRoleRoute(getSettings(), beatSteered ? ROLE_BEATS : ROLE_CONTINUATION);
+    return roleRoute(beatSteered ? ROLE_BEATS : ROLE_CONTINUATION);
 }
 
 /** The saved connection bound to a request role, or {} when the role follows the active connection. */
 export function getRoleBinding(role) {
-    return resolveRoleRoute(getSettings(), role);
+    return effectiveRoute(role, resolveRoleRoute(getSettings(), role), { side: true });
 }
 
 /** A Workshop assistant's route: its own saved connection, else Workshop Brainstorming's, else the active one. */
 export function getWorkshopRoute(assistant) {
-    return resolveWorkshopRoute(getSettings(), assistant);
+    return effectiveRoute(ROLE_WORKSHOP, resolveWorkshopRoute(getSettings(), assistant));
+}
+
+/** Stops a side request, with a message its own status line can show, unless its connection may be used. */
+export async function requireConnection(role, options = {}) {
+    if (!await ensureConnection(role, { side: true, ...options })) {
+        throw Object.assign(new Error('Nothing was sent.'), { name: 'AbortError' });
+    }
 }
 
 /** `{ temperature }` for Connection Manager's request body, or {} when the role inherits the preset's value. */
@@ -1752,7 +1961,15 @@ export async function runRoleRequest(role, { systemPrompt = '', prompt = '', res
         throw new Error('Wait for the current reply to finish, then try again.');
     }
     signal?.throwIfAborted();
-    const route = role === ROLE_WORKSHOP && assistant ? resolveWorkshopRoute(getSettings(), assistant) : resolveRoleRoute(getSettings(), role);
+    const saved = role === ROLE_WORKSHOP && assistant ? resolveWorkshopRoute(getSettings(), assistant) : resolveRoleRoute(getSettings(), role);
+    if (!background) {
+        await requireConnection(role, { route: saved });
+        signal?.throwIfAborted();
+        if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) {
+            throw new Error('Wait for the current reply to finish, then try again.');
+        }
+    }
+    const route = effectiveRoute(role, saved, { side: true });
     const requestTemperature = normalizeTemperature(temperature) ?? route.temperature ?? null;
     const source = captureSource(ctx());
     const validateStoryRoute = captureRoleRoute(ctx, route, () => assertCurrentSource(source, ctx()));
@@ -1907,7 +2124,7 @@ function savedRewriteControls(context, route) {
 export function storyRewriteAvailability(target = null) {
     const context = ctx();
     const settings = getSettings();
-    const route = resolveRoleRoute(settings, ROLE_SELECTION);
+    const route = askableRoute(ROLE_SELECTION);
     const unavailable = (...reasons) => ({ available: false, reason: reasons.map(reason => context.translate?.(reason) ?? reason).join(' ') });
     try {
         assertRoleRoute(context, route);
@@ -1919,7 +2136,8 @@ export function storyRewriteAvailability(target = null) {
         }
         if (context.groupId && !context.characters?.[context.characterId]?.avatar
             && (context.chatMetadata?.group_scene || context.chat?.some(item => item.extra?.group_scene))) throw new Error('Choose a visible group speaker before rewriting private passages.');
-        if (settings.transformsUseFullContext && route.connectionProfileId) {
+        // A blank story has no saved chat for the server to rebuild, so it sends the passage and its neighbours.
+        if (settings.transformsUseFullContext && route.connectionProfileId && !context.standaloneStory) {
             if (context.groupId) return unavailable('Saved story chat context requires a solo chat.', rewriteChoices);
             if (target?.surface === 'editor' && target.value !== target.message.mes) throw new Error('Save the open passage edit before using saved story chat context.');
             const locator = { group: false, chat: context.getCurrentChatId?.(), avatar: context.characters?.[context.characterId]?.avatar };
@@ -2021,9 +2239,13 @@ export async function transformSelection({ kind, instruction = '', tone = '', va
     signal.throwIfAborted();
     const window = contextWindow(value, start, end);
     if (!window.selection.trim()) return '';
-    const route = resolveRoleRoute(getSettings(), ROLE_SELECTION);
+    await requireConnection(ROLE_SELECTION);
+    signal.throwIfAborted();
+    if (replying()) return '';
+    const route = roleRoute(ROLE_SELECTION);
     const checkActiveConnection = !route.connectionProfileId && context.guardActiveStoryRoute?.(() => {});
-    const full = getSettings().transformsUseFullContext;
+    const wantsFull = getSettings().transformsUseFullContext;
+    const full = wantsFull && !(context.standaloneStory && route.connectionProfileId);
     if (full && route.connectionProfileId && !pageInspector) await preparePageInspector();
     signal.throwIfAborted();
     if (transformRequest) return '';
@@ -2061,7 +2283,7 @@ export async function transformSelection({ kind, instruction = '', tone = '', va
             context.chat[index] !== item || item.mes !== text || (item.swipe_id ?? 0) !== swipe || Boolean(item.is_system) !== hidden
             || Boolean(item.extra?.mewmoryKeepHidden) !== memory || Boolean(item.extra?.story_mode?.compacted) !== compacted))) throw new Error('The story changed. Select the passage again.');
         if (history && meta !== contextMetadata()) throw new Error('The story prompt settings changed. Select the passage again.');
-        if (getSettings().transformsUseFullContext !== full || JSON.stringify(resolveRoleRoute(getSettings(), ROLE_SELECTION)) !== JSON.stringify(route)) throw new Error('The Selection route changed. Review the rewrite settings.');
+        if (getSettings().transformsUseFullContext !== wantsFull || JSON.stringify(roleRoute(ROLE_SELECTION)) !== JSON.stringify(route)) throw new Error('The Selection route changed. Review the rewrite settings.');
     });
     const request = buildTransformPrompt(kind, { ...window, instruction, tone });
     request.systemPrompt = [buildRoleSystem(ROLE_SELECTION), request.systemPrompt].filter(Boolean).join('\n\n');

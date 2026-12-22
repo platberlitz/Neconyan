@@ -96,7 +96,7 @@ for (const [size, options] of Object.entries(SIZES)) {
             await expect(panel).toBeVisible();
             await expect(panel.locator('#sbstory-start-new')).toHaveText('Start a new story');
             await expect(panel.locator('#sbstory-start-convert')).toHaveText('Turn this chat into a story');
-            await expect(panel.locator('.sbstory-start-note')).toHaveText(/^No saved stories with .+ yet\.$/);
+            await expect(panel.locator('.sbstory-start-continue:not(#sbstory-start-blank-stories) .sbstory-start-note')).toHaveText(/^No saved stories with .+ yet\.$/);
             expect(await surface(page)).toMatchObject({ panel: true, manuscript: false, ownSurface: true, chatVisible: false });
             expect((await surface(page)).flag).toBeUndefined();
             await settleCssTransitions(page);
@@ -198,12 +198,14 @@ for (const [size, options] of Object.entries(SIZES)) {
             expect((await surface(page)).flag).toBe(true);
         });
 
-        test('without a character the panel points to the Characters panel', async ({ page }) => {
+        test('without a character the panel offers a blank story first, and the Characters panel', async ({ page }) => {
             const phone = size === 'phone';
             await openChat(page, { selectCharacter: false });
             await openRailMode(page, phone, 'story');
             const panel = page.locator('#sbstory-start-panel');
-            await expect(panel.locator('.sbstory-start-lead')).toHaveText('A story is written with a character. Choose one, then come back here to start writing.');
+            await expect(panel.locator('.sbstory-start-lead')).toHaveText('Start with a blank page and write it your way, or write with a character.');
+            await expect(panel.locator('#sbstory-start-blank')).toHaveClass(/menu_button_primary/);
+            await expect(panel.locator('#sbstory-start-choose')).not.toHaveClass(/menu_button_primary/);
             await expect(panel.locator('#sbstory-start-new, #sbstory-start-convert')).toHaveCount(0);
             await panel.locator('#sbstory-start-choose').click();
             await expect(page.locator('#right-nav-panel')).toHaveClass(/openDrawer/);
@@ -247,7 +249,7 @@ for (const [size, options] of Object.entries(SIZES)) {
             const writes = [];
             // The app itself keeps asking for these, with or without the tour; they only read. Card Time Machine
             // reads the settings back to check its own save.
-            const reads = ['/api/characters/chats', '/api/mewmory/config/get', '/api/mewmory/inspect', '/api/settings/get'];
+            const reads = ['/api/characters/chats', '/api/mewmory/config/get', '/api/mewmory/inspect', '/api/settings/get', '/api/story-studio/manuscripts/list'];
             page.on('request', request => { if (request.method() !== 'GET' && !/ping|heartbeat/.test(request.url()) && !reads.includes(new URL(request.url()).pathname)) writes.push(request.url()); });
 
             await page.locator('#sbstory-guide-open').focus();

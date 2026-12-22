@@ -188,6 +188,7 @@ exports[`public/script.js named export surface matches the parser-derived export
   "online_status",
   "openCharacterChat",
   "openSavedCharacterChat",
+  "openStandaloneChat",
   "parseAvatarSource",
   "parseMesExamples",
   "pauseSettingsForAccountImport",

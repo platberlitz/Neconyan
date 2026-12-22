@@ -78,7 +78,7 @@ function createClient(group) {
         getPendingChatNameCommit,
         normalizeCharacterChatName: value => String(value ?? '').trim().replace(/\.jsonl$/i, ''),
         beginRoleplaySave, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, roleplayAccountStamp, sendRoleplaySave,
-        getCurrentUserHandle: () => handle,
+        getCurrentUserHandle: () => handle, getStandaloneChat: () => null,
         chatSaveQueue: Promise.resolve(), groupChatSaveQueue: Promise.resolve(),
         chat: records('original', 'first pass').slice(1), chat_metadata: { integrity: 'original' },
         chatGeneration: 1, getChatGeneration: () => 1,

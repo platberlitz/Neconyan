@@ -17,8 +17,12 @@ const GUIDE_BUTTONS = '#sbstory-guide-bubble .sbstory-start-btn';
 // Windows 98 and Windows Aero dress the composer themselves, so they are the styles where its text can go faint.
 const TEXT_STYLES = ['calico', 'windows-98', 'windows-aero'];
 const START_TEXT = '.sbstory-start-title, .sbstory-start-lead, .sbstory-start-note, .sbstory-start-subtitle, .sbstory-guide-count, .sbstory-guide-title, .sbstory-guide-text';
-const STUDIO_TEXT = '#chat .mes .mes_text p, #sbstory-studio-header .sbstory-title, #sbstory-words, #send_textarea';
+const STUDIO_TEXT = '#chat .mes .mes_text p, #sbstory-studio-header .sbstory-title, #sbstory-words, #sbstory-save, .sbstory-notice-text, #send_textarea';
 const STUDIO_BUTTONS = '#sbstory-bar .sbstory-btn, #sbstory-studio-header .sbstory-chip';
+// What a blank story adds: its list rows, their tools, the notices above the dock and Forget in the settings.
+const LIST_BUTTONS = '#sbstory-start-blank, .sbstory-start-row button, .sbstory-start-tools button';
+const NOTICE_BUTTONS = '.sbstory-notice-action, #sbstory-add';
+const FORGET_BUTTONS = '.sbstory-consent-forget';
 
 async function openChat(page) {
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
@@ -115,6 +119,31 @@ function check(results, context, phone) {
     }
 }
 
+/** Checks the same buttons in every Shell Style, theme and accent, and keeps what was measured for the log. */
+async function sweepButtons(page, report, surface, selector, phone) {
+    for (const style of SHELL_STYLES) {
+        await setShellStyle(page, style);
+        for (const theme of THEMES) {
+            await setTheme(page, theme);
+            for (const accent of ACCENTS) {
+                await setAccent(page, accent);
+                const results = await measure(page, selector);
+                const context = `${surface} / ${style} / ${theme} / ${accent}`;
+                report.push({ context, results });
+                check(results, context, phone);
+            }
+        }
+    }
+}
+
+function logContrast(name, report) {
+    console.log(`${name} ` + JSON.stringify(report.map(({ context, results }) => ({
+        context,
+        lowest: Math.min(...results.map(result => result.label)).toFixed(2),
+        primary: results.find(result => /start-new|start-blank|continue/.test(result.id))?.label.toFixed(2),
+    }))));
+}
+
 /** Contrast of each visible text as it is drawn: every fill and every faded parent is counted, and a text box also reports its hint. */
 function measureText(page, selector) {
     return page.evaluate(async (query) => {
@@ -172,21 +201,7 @@ for (const [size, options] of Object.entries(SIZES)) {
                 }
             };
             const report = [];
-            const sweep = async (surface, selector) => {
-                for (const style of SHELL_STYLES) {
-                    await setShellStyle(page, style);
-                    for (const theme of THEMES) {
-                        await setTheme(page, theme);
-                        for (const accent of ACCENTS) {
-                            await setAccent(page, accent);
-                            const results = await measure(page, selector);
-                            const context = `${surface} / ${style} / ${theme} / ${accent}`;
-                            report.push({ context, results });
-                            check(results, context, phone);
-                        }
-                    }
-                }
-            };
+            const sweep = (surface, selector) => sweepButtons(page, report, surface, selector, phone);
             try {
                 await openRail();
                 await rail.locator('[data-neconyan-chat-mode="story"]').click();
@@ -208,11 +223,55 @@ for (const [size, options] of Object.entries(SIZES)) {
                 await setShellStyle(page, 'calico');
                 await setTheme(page, 'Neconyan Calico');
                 await setAccent(page, 'default');
-                console.log('STORY_BUTTON_CONTRAST ' + JSON.stringify(report.map(({ context, results }) => ({
-                    context,
-                    lowest: Math.min(...results.map(result => result.label)).toFixed(2),
-                    primary: results.find(result => /start-new|continue/.test(result.id))?.label.toFixed(2),
-                }))));
+                logContrast('STORY_BUTTON_CONTRAST', report);
+            }
+        });
+
+        test('the blank story list, the notices, Add and Forget keep readable labels and visible edges, and work by keyboard', async ({ page }) => {
+            const phone = size === 'phone';
+            const day = new Date().toISOString();
+            await page.route('**/api/story-studio/manuscripts/list', route => route.fulfill({
+                json: { ok: true, stories: [{ id: 'ms_0123456789abcdef', title: 'The Lamplighter', words: 212, passages: 3, created: day, updated: day }] },
+            }));
+            await openChat(page);
+            const report = [];
+            try {
+                expect(await page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+                const more = page.locator('.sbstory-start-more');
+                await expect(more).toHaveAttribute('aria-expanded', 'false');
+                await more.focus();
+                await page.keyboard.press('Enter');
+                await expect(more).toHaveAttribute('aria-expanded', 'true');
+                await expect(page.locator('.sbstory-start-tools button')).toHaveText(['Rename', 'Duplicate', 'Export', 'Delete']);
+                await page.keyboard.press('Tab');
+                await expect(page.locator('.sbstory-start-tools button').first()).toBeFocused();
+                await sweepButtons(page, report, 'your stories', LIST_BUTTONS, phone);
+
+                await page.evaluate(() => {
+                    const story = window.SillyTavern.getContext().chatMetadata.story_mode ??= {};
+                    story.connectionConsent = [{ role: 'any', saved: null, use: { profile: '', provider: 'openai', model: 'sample-model' }, at: Date.now() }];
+                });
+                await page.locator('#sbstory-start-convert').click();
+                await finishStoryEntry(page);
+                await page.evaluate(async () => {
+                    const { showNotice } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/notices.js');
+                    showNotice('save', { text: 'Not saved.', tone: 'warning', actions: [{ label: 'Try again', primary: true, onClick() {} }, { label: 'Download a copy', onClick() {} }] });
+                    showNotice('typing', { text: 'Restored what you were typing.', tone: 'info', actions: [{ label: 'Discard', onClick() {} }] });
+                });
+                await page.locator('#send_textarea').fill('A line of my own.');
+                await expect(page.locator('#sbstory-add')).toBeVisible();
+                await sweepButtons(page, report, 'notices and Add', NOTICE_BUTTONS, phone);
+
+                await page.locator('#send_textarea').fill('');
+                await page.locator('#sbstory-more-button').click();
+                await page.locator('#sbstory-studio-menu button', { hasText: 'Settings' }).click();
+                await expect(page.locator(FORGET_BUTTONS)).toBeVisible();
+                await sweepButtons(page, report, 'settings', FORGET_BUTTONS, phone);
+            } finally {
+                await setShellStyle(page, 'calico');
+                await setTheme(page, 'Neconyan Calico');
+                await setAccent(page, 'default');
+                logContrast('BLANK_STORY_BUTTON_CONTRAST', report);
             }
         });
 

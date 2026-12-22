@@ -16,13 +16,16 @@ function idText(value) {
 
 /**
  * The sidecar locator for a chat: `{ scope, chatId, characterAvatar, groupId }`.
- * Group chats send `scope: 'group'`; character chats send the character's avatar.
+ * Group chats send `scope: 'group'`, blank stories `scope: 'standalone'`; character chats send the character's avatar.
  */
 export function stateLocator(context, chatId = undefined) {
     const groupText = idText(context?.groupId);
     const resolvedChat = chatId ?? (typeof context?.getCurrentChatId === 'function' ? context.getCurrentChatId() : context?.chatId);
     if (groupText) {
         return { scope: 'group', chatId: idText(resolvedChat), characterAvatar: null, groupId: groupText };
+    }
+    if (context?.standaloneStory) {
+        return { scope: 'standalone', chatId: idText(resolvedChat), characterAvatar: null, groupId: null };
     }
     const character = context?.characterId !== undefined && context?.characterId !== null
         ? context?.characters?.[context.characterId]
@@ -33,7 +36,7 @@ export function stateLocator(context, chatId = undefined) {
 /** True when the server can accept this locator: a chat id, plus an avatar for character chats. */
 export function locatorIsComplete(locator) {
     if (!locator?.chatId) return false;
-    return locator.scope === 'group' || Boolean(locator.characterAvatar);
+    return locator.scope === 'group' || locator.scope === 'standalone' || Boolean(locator.characterAvatar);
 }
 
 /** Body for `/state/save`: the locator plus only the slices that change. */

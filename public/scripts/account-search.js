@@ -2,8 +2,8 @@ import { getRequestHeaders, refreshCsrfToken } from '../script.js';
 import { getCurrentUserHandle } from './user.js';
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
 
-const groups = { character: 'Characters', persona: 'Personas', chat: 'Chat messages', lorebook: 'Lorebooks', lore: 'Lorebook entries', notebook: 'Notebooks', note: 'Notebook notes' };
-const actions = { character: 'Open character', persona: 'Find persona', chat: 'Open chat', lorebook: 'Open lorebook', lore: 'Open entry', notebook: 'Open notebook', note: 'Open note' };
+const groups = { character: 'Characters', persona: 'Personas', chat: 'Chat messages', lorebook: 'Lorebooks', lore: 'Lorebook entries', notebook: 'Notebooks', note: 'Notebook notes', manuscript: 'Meownuscript stories' };
+const actions = { character: 'Open character', persona: 'Find persona', chat: 'Open chat', lorebook: 'Open lorebook', lore: 'Open entry', notebook: 'Open notebook', note: 'Open note', manuscript: 'Open story' };
 
 export async function searchSavedContent(query, { signal, offset = 0 } = {}) {
     const owner = getCurrentUserHandle();
@@ -35,6 +35,12 @@ export async function openSavedSearchResult(result, { openCharacters, openPerson
             if (select) select.value = String(world.world_names.indexOf(target.name));
             await world.showWorldEditor(target.name);
             if (target.uid !== undefined) await world.selectWorldInfoEntry(target.uid, { scrollList: true });
+            return;
+        }
+        case 'manuscript': {
+            const story = globalThis.NeconyanModeLifecycle?.story;
+            if (typeof story?.openStory !== 'function') throw new Error('Turn on Meownuscript to open this story.');
+            if (!await story.openStory(target.id)) throw new Error('That story could not be opened. Try again.');
             return;
         }
         case 'chat':

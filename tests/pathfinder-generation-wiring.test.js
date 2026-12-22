@@ -106,7 +106,7 @@ function createHost({ agentsExtension = false } = {}) {
         getGroupPromptViewers: () => null,
         chatId: 'chat-a', chatGeneration: 0, agentRunId: 0, cancelRevision: 0,
         chat: [], chat_metadata: {}, characters: [{ name: 'Assistant', data: { extensions: {} } }],
-        this_chid: 0, selected_group: null, is_group_generating: false, is_send_press: false, streamingProcessor: null,
+        this_chid: 0, getStandaloneChat: () => null, selected_group: null, is_group_generating: false, is_send_press: false, streamingProcessor: null,
         isExecutingCommandsFromChatInput: false,
         name1: 'User', name2: 'Assistant', main_api: 'openai', online_status: 'connected', generation_started: null,
         power_user: { instruct: { enabled: false }, sysprompt: {}, context: {} },
