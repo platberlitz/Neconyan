@@ -1,6 +1,6 @@
 /**
  * Story Studio pane layout for this device: which panes are open, their desktop widths, the
- * Inspector tab and Zen. It lives in localStorage only, so a phone and a desktop keep their own
+ * Inspector tab, Zen and whether the ordinary chat tools show. It lives in localStorage only, so a phone and a desktop keep their own
  * layout and nothing here reaches the account settings.
  */
 export const LAYOUT_KEY = 'sbstory-studio-layout';
@@ -31,6 +31,7 @@ export function normalizeLayout(raw) {
         inspectorWidth: clampWidth('inspector', source.inspectorWidth),
         tab: LAYOUT_TABS.includes(source.tab) ? source.tab : null,
         zen: typeof source.zen === 'boolean' ? source.zen : null,
+        chatTools: typeof source.chatTools === 'boolean' ? source.chatTools : null,
     };
 }
 

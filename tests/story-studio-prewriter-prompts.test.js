@@ -153,7 +153,7 @@ describe('Story Studio role routing for the new roles', () => {
         const presets = source('src/presets.js');
         expect(presets).toContain('temperatureControl(row)');
         expect(presets).toContain('\'Edit Prompt Blocks\'');
-        expect(presets).toContain('export function mountPhonePresetButton(');
+        expect(presets).toContain('export function openConnection(');
         expect(presets).toContain('registerHeaderSlot(\'presetSlot\'');
         expect(presets).not.toContain('accountStorage');
         const api = source('src/api.js');

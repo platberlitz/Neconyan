@@ -7,13 +7,14 @@
  */
 import * as api from './api.js';
 import { button, storyOwnsKey } from './dom.js';
-import { openRoleRouting } from './presets.js';
+import { openConnection, openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse, manuscriptWordCount } from './core.js';
 import { STUDIO_MOUNTS, applyStudio, configureStudio, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
+import { syncWritingBox } from './writing-box.js';
 import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
 import { el, ensureEntryChrome, getEntryDrawer, refreshEntryChrome, releaseEntryChrome } from './shell.js';
 
@@ -118,19 +119,23 @@ export function mountBar() {
     directionToggle.setAttribute('aria-expanded', 'false');
     wordCount = el('small', { className: 'sbstory-words', attrs: { id: 'sbstory-words', title: 'Words in the manuscript (hidden blocks left out)' } });
     barStatus = el('span', { className: 'sbstory-status', attrs: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' } });
+    // Reading order: the direction line, the small tools, then Continue at the end of the row.
     bar.append(
-        iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', variant: 'primary', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
+        directionWrap,
         iconButton({ id: 'sbstory-retry', icon: 'fa-arrows-rotate', label: 'Retry', title: 'Redo the last continuation (Alt+R)', onClick: () => runHistoryAction('retry', 'Retry') }),
         iconButton({ id: 'sbstory-undo', icon: 'fa-rotate-left', label: 'Undo', title: 'Remove the last continuation (Alt+Z)', onClick: () => runHistoryAction('undo', 'Undo') }),
         iconButton({ id: 'sbstory-redo', icon: 'fa-rotate-right', label: 'Redo', title: 'Put the last removed continuation back (Alt+Y)', onClick: () => runHistoryAction('redo', 'Redo') }),
         directionToggle,
-        directionWrap,
+        iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', variant: 'primary', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
         barStatus,
         el('span', { className: 'sbstory-status', attrs: { id: 'sbstory-retry-reason' } }),
     );
     bar.querySelector('#sbstory-retry').setAttribute('aria-describedby', 'sbstory-retry-reason');
     // The More menu's Export falls back to a plain-text download until the export dialog claims it.
-    stopExportFallback ??= configureStudio({ onExport: exportManuscript });
+    stopExportFallback ??= configureStudio({
+        onExport: exportManuscript,
+        onConnection: () => openConnection(document.getElementById('sbstory-more-button')),
+    });
     placeBar();
     return bar;
 }
@@ -155,16 +160,16 @@ function placeBar() {
         return;
     }
     if (anchor && anchor.parentElement === sendForm) {
-        if (bar.nextElementSibling !== anchor) {
-            sendForm.insertBefore(bar, anchor);
+        if (bar.previousElementSibling !== anchor) {
+            anchor.after(bar);
         }
     } else if (bar.parentElement !== sendForm) {
-        sendForm.prepend(bar);
+        sendForm.append(bar);
     }
     placePrewriteTray();
 }
 
-/** Track C renders its pre-write suggestions into this tray, which always sits directly above the Story bar. */
+/** Track C renders its pre-write suggestions into this tray, which always sits directly above the text box. */
 function placePrewriteTray() {
     if (!bar?.parentElement) {
         return;
@@ -176,8 +181,10 @@ function placePrewriteTray() {
         });
         prewriteTray.hidden = bar.hidden;
     }
-    if (prewriteTray.nextElementSibling !== bar) {
-        bar.parentElement.insertBefore(prewriteTray, bar);
+    const box = document.getElementById('nonQRFormItems');
+    const below = box?.parentElement === bar.parentElement ? box : bar;
+    if (prewriteTray.nextElementSibling !== below) {
+        below.before(prewriteTray);
     }
 }
 
@@ -1339,6 +1346,7 @@ export function applyState(enabled) {
     document.body.classList.toggle('sbstory-serif', enabled && settings.serif);
     document.body.classList.toggle('sbstory-shade', enabled && settings.shading);
     applyStudio(enabled);
+    syncWritingBox(enabled, onContinue);
     if (!enabled) cleanupManuscript();
     if (bar) {
         placeBar();
@@ -1372,6 +1380,7 @@ export function unmountAll() {
         delete chat.dataset.sbstoryBound;
     }
     document.body.classList.remove(BODY_CLASS, 'sbstory-serif', 'sbstory-shade');
+    syncWritingBox(false);
     unmountStudio();
     cleanupManuscript();
     cleanupStamps();

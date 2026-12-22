@@ -10,6 +10,13 @@ test.setTimeout(120000);
 const draft = 'Meet me at the harbour';
 const passages = ['Mara waited by the rail.', 'Which boat is ours?', 'The one with the lantern.'];
 const home = '#neconyan-home-host';
+/** Opens a side pane unless it is open already. */
+async function openPane(page, side) {
+    const pane = page.locator(`#sbstory-${side}`);
+    if (!await pane.isVisible()) await page.locator(`#sbstory-${side}-toggle`).click();
+    await expect(pane).toBeVisible();
+}
+
 const studioRoots = '#sbstory-studio-header, #sbstory-binder, #sbstory-inspector, [data-sbstory-resize], #sbstory-scrim';
 
 async function openNavigationChat(page) {
@@ -201,7 +208,11 @@ for (const width of [393, 1280]) {
                 await page.locator('#sbstory-binder-toggle').tap();
                 await expect(scrim).toBeVisible();
             } else {
-                await expect(inspector).toBeVisible();
+                // Both panes start tucked away; opening one is the reader's choice and is remembered.
+                await expect(binder).toBeHidden();
+                await expect(inspector).toBeHidden();
+                await openPane(page, 'binder');
+                await openPane(page, 'inspector');
                 await workshop.click();
                 await expect(workshop).toHaveAttribute('aria-selected', 'true');
             }
@@ -380,7 +391,10 @@ for (const width of [393, 1280]) {
             await openSettings();
             const ordinaryEscape = await closeSettings();
             const connection = page.locator('.sbstory-route');
-            await page.locator('.sbstory-route-trigger:visible').first().click();
+            if (phone) {
+                await page.locator('#sbstory-more-button').tap();
+                await page.locator('#sbstory-studio-menu button', { hasText: 'Connection' }).tap();
+            } else await page.locator('.sbstory-route-trigger:visible').first().click();
             await expect(connection).toBeVisible();
             await openSettings();
             await expect(connection).toHaveJSProperty('hidden', false);
@@ -425,7 +439,7 @@ for (const width of [393, 1280]) {
             for (const [mode, surface] of [['conversation', '#sb_conversation_stage'], ['meower', '.sbtw-shell']]) {
                 await navigateRail(page, 'story');
                 const binder = page.locator('#sbstory-binder');
-                if (phone && !await binder.isVisible()) await page.locator('#sbstory-binder-toggle').tap();
+                await openPane(page, 'binder');
                 await expect(binder).toBeVisible();
                 await navigateRail(page, mode);
                 await expect(page.locator(surface)).toBeVisible();
@@ -469,7 +483,7 @@ for (const width of [393, 1280]) {
             await expect(list).toHaveAttribute('aria-pressed', 'true');
             await navigateRail(page, 'story');
             const binder = page.locator('#sbstory-binder');
-            if (phone) await page.locator('#sbstory-binder-toggle').tap();
+            await openPane(page, 'binder');
             await expect(binder).toBeVisible();
             const savedLayout = await layout(page);
             const composer = page.locator('#send_textarea');
@@ -614,9 +628,9 @@ for (const width of [393, 1280]) {
             }
             expect(header.title.clipped, 'the character name is not cut short').toBe(false);
             const ids = header.chips.map(chip => chip.id);
-            expect(ids).toEqual(expect.arrayContaining(['#sbstory-binder-toggle', '#sbstory-inspector-toggle', '#sbstory-paper-toggle'].map(id => id.slice(1))));
-            // Every screen shows the same four header controls; the rarer tools share the More menu.
-            expect(ids).toContain('sbstory-more-button');
+            // Phones keep one pane toggle on each side and More; Connection and Paper & Type join them where there is room.
+            if (phone) expect(ids).toEqual(['sbstory-binder-toggle', 'sbstory-inspector-toggle', 'sbstory-more-button']);
+            else expect(ids).toEqual(expect.arrayContaining(['sbstory-binder-toggle', 'sbstory-paper-toggle', 'sbstory-inspector-toggle', 'sbstory-more-button']));
             for (const id of ['sbstory-prompts-button', 'sbstory-wizard-button', 'sbstory-export-button', 'sbstory-zen-toggle']) {
                 expect(ids).not.toContain(id);
             }
@@ -637,7 +651,10 @@ for (const width of [393, 1280]) {
             await expect(menu).toBeVisible();
             await expect(more).toHaveAttribute('aria-expanded', 'true');
             const items = menu.locator('button');
-            await expect(items).toHaveText(['Prompt Blocks', 'Story Wizard', 'Export', 'Clarify & Brief', 'Directions', 'Zen Focus Mode', 'Settings']);
+            await expect(items).toHaveText([
+                ...(phone ? ['Connection', 'Paper & Type'] : []),
+                'Prompt Blocks', 'Story Wizard', 'Export', 'Clarify & Brief', 'Directions', 'Show chat tools', 'Zen Focus Mode', 'Settings',
+            ]);
             const box = await menu.boundingBox();
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.y).toBeGreaterThanOrEqual(0);
@@ -653,11 +670,22 @@ for (const width of [393, 1280]) {
             await expect(menu).toBeHidden();
             await expect(more).toHaveAttribute('aria-expanded', 'false');
 
+            // A closed prewrite tray takes no room above the text box.
+            const tray = page.locator('#sbstory-prewrite-tray');
+            await expect(tray).toBeHidden();
             if (phone) {
+                // Paper & Type hangs from More, whose menu opened it, and hands the focus back there.
+                await more.tap();
+                await menu.locator('button', { hasText: 'Paper & Type' }).tap();
+                const paper = page.locator('#sbstory-paper-popover');
+                await expect(paper).toBeVisible();
+                const paperBox = await paper.boundingBox();
+                expect(paperBox.x).toBeGreaterThanOrEqual(0);
+                expect(paperBox.x + paperBox.width).toBeLessThanOrEqual(width + 1);
+                await page.keyboard.press('Escape');
+                await expect(paper).toBeHidden();
+                await expect(more).toBeFocused();
 
-                // A closed prewrite tray takes no room above the Story bar.
-                const tray = page.locator('#sbstory-prewrite-tray');
-                await expect(tray).toBeHidden();
                 const bar = page.locator('#sbstory-bar');
                 const gap = await page.evaluate(() => {
                     const tray = document.querySelector('#sbstory-prewrite-tray');
@@ -680,6 +708,15 @@ for (const width of [393, 1280]) {
                 await expect(tray).toBeHidden();
                 await expect(bar).toBeInViewport();
             } else {
+                // Clarify & Brief opens the tray from the menu here too.
+                await more.click();
+                await menu.locator('button', { hasText: 'Clarify & Brief' }).click();
+                await expect(tray).toBeVisible();
+                await tray.locator('.sbstory-prewrite-toggle[aria-expanded="true"]').click();
+                await expect(tray).toBeHidden();
+
+                await openPane(page, 'binder');
+                await openPane(page, 'inspector');
                 // Binder views and Inspector tabs each sit on one line without clipping.
                 const rowsOnOneLine = await page.evaluate(() => {
                     const read = selector => [...document.querySelectorAll(selector)].map(n => {

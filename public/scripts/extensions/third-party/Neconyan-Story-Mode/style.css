@@ -37,10 +37,10 @@
     font-display: swap;
 }
 
-/* ---------------------------------------------------------------- story bar (above the composer) */
+/* ---------------------------------------------------------------- story bar (under the text box) */
 
 /* The bar states its own width: themes turn #send_form into a centred column (Moonlit Echoes with
-   Input History), and a flex-basis alone collapses under inline-size containment there. */
+   Input History). Its order follows #nonQRFormItems (25), so it sits under the text box. */
 #sbstory-bar {
     --sbstory-action-size: var(--sb-composer-action-size, var(--bottomFormBlockSize, 36px));
     flex: 0 0 auto;
@@ -53,7 +53,7 @@
     align-items: center;
     gap: 6px;
     padding: 4px 6px 2px;
-    container-type: inline-size;
+    order: 26;
 }
 
 #sbstory-bar[hidden] {
@@ -125,23 +125,22 @@
     border-color: color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-ink));
 }
 
-/* The bar must stay one row: every extra row comes out of the manuscript. Below 34em the history
-   buttons go icon-only; Continue keeps its label because a feather alone says nothing. */
-@container (width < 34em) {
-    #send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) .sbstory-btn-label {
-        display: none;
-    }
-    #send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) {
-        width: var(--sbstory-action-size);
-        max-width: var(--sbstory-action-size);
-        padding: 0;
-    }
+/* The bar stays one row: every extra row comes out of the manuscript. The small tools are icons with
+   tooltips; Continue keeps its label because a feather alone says nothing. */
+#send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) .sbstory-btn-label {
+    display: none;
+}
+
+#send_form #sbstory-bar .sbstory-btn:not(#sbstory-continue) {
+    width: var(--sbstory-action-size);
+    max-width: var(--sbstory-action-size);
+    padding: 0;
 }
 
 #sbstory-bar .sbstory-direction-wrap {
     flex-basis: 100%;
     display: flex;
-    margin-top: 2px;
+    margin-bottom: 2px;
 }
 
 #sbstory-bar .sbstory-direction-wrap[hidden] {
@@ -176,6 +175,95 @@
         min-width: 44px;
         min-height: 44px;
     }
+}
+
+/* ---------------------------------------------------------------- the writing dock */
+
+/* The ordinary chat rows step aside for the page. More > Show chat tools brings them back, and the
+   host's own bar settings are never written. Stop, running scripts and Connect stay in reach. */
+body.sbstory:not(.sbstory-chat-tools, .neconyan-home-visible) #form_sheld :is(#sb-bottom-chat-bar, #sb-bottom-chat-secondary-row, #qr--bar, #gg-action-button-container),
+body.sbstory:not(.sbstory-chat-tools, .neconyan-home-visible) #form_sheld #leftSendForm > :not(#neconyan_connect_button),
+body.sbstory:not(.sbstory-chat-tools, .neconyan-home-visible) #form_sheld #rightSendForm > :not(#send_but, #mes_stop, #stscript_continue, #stscript_pause, #stscript_stop),
+body.sbstory:not(.sbstory-chat-tools, .sbstory-group, .neconyan-home-visible) #form_sheld #rightSendForm > #send_but {
+    display: none;
+}
+
+/* With those buttons gone the phone's text line needs one row, not two. */
+body.sbstory:not(.sbstory-chat-tools) #send_form #nonQRFormItems {
+    --sb-composer-columns: auto minmax(0, 1fr) auto;
+    --sb-composer-areas: 'tools input action';
+    --sb-mobile-composer-rows: minmax(var(--sb-mobile-composer-input-height), auto);
+    --sb-mobile-composer-row-gap: 0;
+}
+
+/* The empty tool groups beside the text box take no room, so its edges meet the button row's. The
+   phone sheet sets this row's gap and padding with !important. */
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form #nonQRFormItems {
+    column-gap: 0 !important;
+    padding-inline: 0 !important;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form :is(#leftSendForm, #rightSendForm) {
+    padding: 0;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form #leftSendForm > * {
+    margin-inline-end: 6px;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form #rightSendForm > * {
+    margin-inline-start: 6px;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #send_form #sbstory-bar {
+    padding-inline: 0;
+}
+
+/* The host writes display on the wand button itself, which only !important outranks. */
+body.sbstory:not(.sbstory-chat-tools, .neconyan-home-visible) #extensionsMenuButton {
+    display: none !important;
+}
+
+/* One plain dock across the page, its contents as wide as the prose above it. */
+html body.sbstory.sbstory-studio:not(.sbstory-chat-tools) #sheld > #form_sheld {
+    max-width: none;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form#send_form {
+    max-width: min(var(--sbst-measure, 50em), 100%);
+    margin-inline: auto;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    background-color: transparent !important;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form #send_textarea {
+    /* The phone sheet paints this box from these two, also while a neighbour has the focus. */
+    --sb-composer-input-state-bg: var(--neco-surface);
+    --sb-composer-input-state-shadow: none;
+    padding-inline: 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: none;
+}
+
+html body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_form #send_textarea:focus-visible {
+    border-color: var(--sbst-focus-ring);
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 0;
+}
+
+body.sbstory:not(.sbstory-chat-tools) #form_sheld #send_textarea::placeholder {
+    text-align: start;
+}
+
+#sbstory-prewrite-tray:not([data-sbstory-prewrite-open]) {
+    display: none;
 }
 
 /* ---------------------------------------------------------------- the manuscript */
@@ -2108,12 +2196,6 @@ html body.sbstory.sbstory-studio .sbstory-resize-handle {
     display: none;
 }
 
-/* ---------------------------------------------------------------- the phone Connection switch */
-
-#sbstory-phone-preset-slot {
-    display: none;
-}
-
 /* ---------------------------------------------------------------- Typography popover: Font Size */
 
 .sbstory-pop-font-size {
@@ -2240,7 +2322,8 @@ html body.sbstory.sbstory-studio #sbstory-binder {
     html body.sbstory.sbstory-studio #sbstory-studio-header {
         position: sticky;
         top: 0;
-        padding: 2px 6px;
+        flex: none;
+        padding: 4px 8px;
         gap: 4px;
     }
 
@@ -2256,28 +2339,9 @@ html body.sbstory.sbstory-studio #sbstory-binder {
         display: none;
     }
 
-    .sbstory-header #sbstory-preset-slot .sbstory-route-trigger {
-        min-width: 44px;
-    }
-
-    /* Phones swap the named Connection switch for its icon-only twin beside the pane toggles. */
-    .sbstory-header #sbstory-preset-slot {
+    /* Phones open Connection and Paper & Type from the More menu. */
+    .sbstory-header :is(#sbstory-preset-slot, #sbstory-paper-toggle) {
         display: none;
-    }
-
-    .sbstory-header #sbstory-phone-preset-slot {
-        display: flex;
-        align-items: center;
-    }
-
-    .sbstory-header #sbstory-phone-preset-slot:empty {
-        display: none;
-    }
-
-    .sbstory-header #sbstory-phone-preset-slot .sbstory-route-trigger {
-        min-height: 44px;
-        min-width: 44px;
-        justify-content: center;
     }
 
     /* The count keeps its number on phones; the unit stays for screen readers. */
@@ -5087,11 +5151,6 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
 /* ---------------------------------------------------------------- phones */
 
 @media (max-width: 768px) {
-    /* Closed, the tray takes no room at all: its two sections open from the header's `...` menu. */
-    #sbstory-prewrite-tray:not([data-sbstory-prewrite-open]) {
-        display: none;
-    }
-
     #sbstory-prewrite-tray {
         padding-inline: 0;
     }
