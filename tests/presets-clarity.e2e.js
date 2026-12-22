@@ -516,7 +516,7 @@ for (const [device, options] of [
             });
         }
 
-        test('New asks before dropping edits, and only then', async ({ page }) => {
+        test('New never asks after switching to any preset', async ({ page }) => {
             await openPresets(page);
             for (const name of (await readPreset(page)).names) {
                 await selectPreset(page, name);
@@ -524,28 +524,26 @@ for (const [device, options] of [
                 await dialog.locator('.popup-button-cancel').click();
                 await expect(dialog).toBeHidden();
             }
-            const { name } = await readPreset(page);
-            for (const [label, edit] of EDITS) {
-                await test.step(label, async () => {
-                    await edit(page);
-                    const edited = (await readPreset(page)).live;
-                    await page.locator('#create_oai_preset').click();
-                    await expect(discardQuestion(page)).toBeVisible();
-                    await expect(newDialog(page)).toHaveCount(0);
-                    await discardQuestion(page).locator('.popup-button-cancel').click();
-                    await expect(discardQuestion(page)).toHaveCount(0);
-                    await expect(newDialog(page)).toHaveCount(0);
-                    expect((await readPreset(page)).live).toEqual(edited);
-
-                    await page.locator('#create_oai_preset').click();
-                    await discardQuestion(page).locator('.popup-button-ok').click();
-                    await newDialog(page).locator('.popup-button-cancel').click();
-                    await expect(newDialog(page)).toHaveCount(0);
-                    expect((await readPreset(page)).live).toEqual(edited);
-                    await selectPreset(page, name);
-                });
-            }
         });
+
+        for (const [label, edit] of EDITS) {
+            test(`New asks before dropping an edit to ${label}`, async ({ page }) => {
+                await openPresets(page);
+                await selectPreset(page, (await readPreset(page)).names.at(-1));
+                await expectNewOpensWithoutAsking(page);
+
+                await edit(page);
+                const edited = (await readPreset(page)).live;
+                await expectNewAsksAndKeepEdits(page);
+                expect((await readPreset(page)).live).toEqual(edited);
+
+                await page.locator('#create_oai_preset').click();
+                await discardQuestion(page).locator('.popup-button-ok').click();
+                await newDialog(page).locator('.popup-button-cancel').click();
+                await expect(newDialog(page)).toHaveCount(0);
+                expect((await readPreset(page)).live).toEqual(edited);
+            });
+        }
     });
 }
 
