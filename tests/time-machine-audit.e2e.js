@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
-import { test } from './neconyan-conversation-durable-fixture.js';
+import { test, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 
 const extension = '/scripts/extensions/third-party/Neconyan-Time-Machine';
 const moduleName = 'NeconyanCardTimeMachine';
@@ -152,3 +152,34 @@ for (const phone of [false, true]) {
         }, { timeout: 30000 }).toEqual([false, 7]);
     });
 }
+
+test('a settings backup opens and restores with untouched Quick Reply settings', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    const page = await account.open({ workspace: false });
+    await waitForAgentsFirstStart(page);
+    const snapshot = await account.context.request.post(`${app.url}/api/settings/make-snapshot`, { headers: account.headers, data: {} });
+    expect(snapshot.ok()).toBe(true);
+    const readSaved = async () => JSON.parse((await account.post('/api/settings/get')).settings).extension_settings.quickReplyV2;
+    const original = await readSaved();
+    expect(original.config.setList.length).toBeGreaterThan(0);
+
+    await page.evaluate(async extension => {
+        void (await import(extension + '/src/ui.js')).openTimeMachine();
+    }, extension);
+    await page.getByText('Restore an extension\'s settings from Neconyan\'s own backups').click();
+    const open = page.getByRole('button', { name: 'Open this backup', exact: true });
+    const block = page.locator('.sbctm-host-part').filter({ has: page.getByText('quickReplyV2', { exact: true }) });
+    await open.click();
+    await expect(block.locator('.sbctm-target-meta')).toHaveText('Same as now');
+
+    await page.evaluate(() => {
+        globalThis.SillyTavern.getContext().extensionSettings.quickReplyV2.isCombined = true;
+    });
+    await open.click();
+    await expect(block.locator('.sbctm-target-meta')).toHaveText('1 setting differs');
+    await block.getByRole('button', { name: 'Restore this block', exact: true }).click();
+    await page.getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(block.locator('.sbctm-target-meta')).toHaveText('Restored; reload required', { timeout: 30000 });
+    expect(await readSaved()).toEqual(original);
+});
