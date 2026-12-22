@@ -6834,7 +6834,7 @@ function bindClearCookiesAndCacheButton() {
 }
 
 function hasActiveTopBarChat(context = getSillyTavernContext()) {
-    return Boolean(context && (context.groupId || (context.characterId !== undefined && context.characterId !== null)));
+    return Boolean(context && (context.groupId || context.standaloneStory || (context.characterId !== undefined && context.characterId !== null)));
 }
 
 function getTopBarCharacterLabel(context = getSillyTavernContext()) {
@@ -6852,7 +6852,7 @@ function getTopBarCharacterLabel(context = getSillyTavernContext()) {
         return activeCharacter?.name?.trim() || context.name2?.trim() || '';
     }
 
-    return '';
+    return context.standaloneStory?.title ?? '';
 }
 
 function getDefaultTopBarLabel(context = getSillyTavernContext()) {

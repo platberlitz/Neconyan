@@ -33,6 +33,7 @@ import {
     name2,
     online_status,
     openCharacterChat,
+    openStandaloneChat,
     reloadCurrentChat,
     renameChat,
     saveChatConditional,
@@ -127,6 +128,7 @@ import { ChatCompletionService, TextCompletionService } from './custom-request.j
 import { ConnectionManagerRequestService } from './extensions/shared.js';
 import { updateReasoningUI, parseReasoningFromString, getReasoningTemplateByName } from './reasoning.js';
 import { IGNORE_SYMBOL } from './constants.js';
+import { getStandaloneChat } from './standalone-chat-source.js';
 import { macros } from './macros/macro-system.js';
 import { activeConnectionTakesTemperature } from './generation-temperature.js';
 
@@ -148,7 +150,9 @@ export function getContext() {
         groupId: selected_group,
         chatId: selected_group
             ? groups.find(x => x.id == selected_group)?.chat_id
-            : (characters[this_chid]?.chat),
+            : (this_chid === undefined ? getStandaloneChat()?.id : characters[this_chid]?.chat),
+        /** Neconyan: the open chat that belongs to no character and no group (a blank Meownuscript story), or null. */
+        standaloneStory: getStandaloneChat(),
         getCurrentChatId,
         getRequestHeaders,
         reloadCurrentChat,
@@ -212,6 +216,7 @@ export function getContext() {
         /** Starts a new chat with the open character or group, as the Start new chat menu item does. */
         doNewChat,
         openCharacterChat,
+        openStandaloneChat,
         openGroupChat,
         saveMetadata,
         sendSystemMessage,
