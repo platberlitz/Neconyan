@@ -17,8 +17,8 @@ import { customCredentialsWithheld } from '../../public/scripts/custom-credentia
 import { fail, hash } from '../mewmory/core.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { isDefiniteProviderRefusal, providerRefused, providerStep, providerNotDispatched, readArtifact, writeArtifact } from '../jobs/artifacts.js';
-import { activeSamplerSnapshot, buildChatProfileRequest, resolveGenerationProfile } from './profiles.js';
-import { buildTextProfileRequest } from './text-request.js';
+import { activeSamplerSnapshot, buildChatProfileRequest, getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
+import { buildTextProfileRequest, expandSavedMessageMacros } from './text-request.js';
 import { prepareActiveRegex, applyActiveRegex } from './active-regex.js';
 import { cleanGeneratedText, cleanScopedTextResponse, createRawPrompt, extractMessageFromData, extractJsonFromData, normalizeContentText, removePartialStops } from '../../public/scripts/generation-format.js';
 import { createChatGenerationParameters, preserveClaudeReasoning } from '../../public/scripts/chat-provider-parameters.js';
@@ -270,11 +270,29 @@ const takeReasoningStepDown = (payload, directories, jobContext) => {
     if (fact && jobContext?.job) noteJobReasoningStepDown(directories, jobContext.job, fact);
 };
 
-/** Execute a bound Chat Completion profile without browser globals or credential persistence. */
+/** Give macros the speaker, model and token limits of the request they are expanded for. */
+function bindRequestMacros(macroEnvironment, { mainApi, model, contextLimit, maxTokens, userName, characterName, groupNames }) {
+    macroEnvironment.names = { ...speakerMacroNames(macroEnvironment.names, characterName), user: userName, char: characterName,
+        group: macroEnvironment.names?.group ?? (groupNames.join(', ') || characterName),
+        groupNotMuted: macroEnvironment.names?.groupNotMuted ?? (groupNames.join(', ') || characterName),
+        notChar: macroEnvironment.names?.notChar ?? [...groupNames.filter(name => name !== characterName), userName].join(', ') };
+    macroEnvironment.system = { ...macroEnvironment.system, model };
+    Object.assign(macroEnvironment.extra ??= {}, { mainApi,
+        getMaxResponseTokens: () => maxTokens,
+        getMaxContextTokens: () => contextLimit,
+        getMaxPromptTokens: () => contextLimit - maxTokens });
+}
+
+/**
+ * Execute a bound Chat Completion profile without browser globals or credential persistence.
+ * `expandMacros` is for Conversation: a saved profile expands its messages like the active connection.
+ * It stays out of the step key, which hashes the messages as written, so a paid or prepared step
+ * accepted before a restart or an update keeps its identity.
+ */
 export async function runChatProfile({ context, binding, messages, maxTokens, macroEnvironment, samplerMetadata,
     ephemeralStops = [], userName = 'User', characterName = 'Character', groupNames = [], fetchReasoningModels,
     signal, fetch: fetchImpl, jobContext, modelOverride = '', overridePayload = {}, rawOptions = {}, beforeDispatch, validatePrompt, stream = false, preparedText, cfgValues, preparedMessages = false, onProviderStep, onStream, functionTools = [], generationType = 'quiet', lastAssistant = null, stepNamespace = '', captureMacroState = false, parseInlineReasoning = false, onPromptReady,
-    refuseUnsupportedReasoning = false,
+    refuseUnsupportedReasoning = false, expandMacros = false,
 } = {}) {
     if (!context?.directories) fail('A generation context is required.', 400);
     if (typeof stepNamespace !== 'string' || stepNamespace.length > 512) fail('The saved generation step identity is invalid.', 400);
@@ -295,6 +313,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('The prepared guidance prompt is invalid.', 409);
     }
     const raw = binding?.kind === 'active';
+    if (raw) expandMacros = false; // The active connection already expands its messages below.
+    if (expandMacros && !macroEnvironment?.evaluate) fail('This profile requires the captured chat macro context.', 400);
     if (['kobold', 'novel', 'horde'].includes(binding?.backend)) return runLegacyProfile({ context, binding, messages, maxTokens, macroEnvironment,
         ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, jobContext,
         modelOverride, overridePayload, rawOptions, beforeDispatch, validatePrompt, stream, preparedText, cfgValues, onProviderStep, stepNamespace, captureMacroState, onPromptReady });
@@ -306,7 +326,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('Structured request controls require a Chat Completion connection.', 409);
     }
     if (binding?.backend === 'text' || raw) {
-        const options = { context, binding, samplerMetadata, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning };
+        const options = { context, binding, samplerMetadata, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning, expandMacros };
         const key = hash({ binding, messages, maxTokens, ephemeralStops, userName, characterName, groupNames, modelOverride, overridePayload, ...(generationType !== 'quiet' ? { generationType } : {}),
             ...(stream ? { stream: true } : {}), ...(raw || Object.keys(rawOptions).length ? { rawOptions } : {}), ...(preparedText !== undefined ? { preparedText } : {}), ...(cfgValues ? { cfgValues } : {}),
             ...(preparedMessages ? { preparedMessages: true } : {}), ...(functionTools.length ? { functionTools } : {}), ...(lastAssistant !== null ? { lastAssistant } : {}), ...(stepNamespace ? { stepNamespace } : {}) });
@@ -315,17 +335,9 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             if (retained !== undefined) return retained;
         }
         const material = resolveGenerationProfile(context.directories, binding);
-        if (macroEnvironment) {
-            macroEnvironment.names = { ...speakerMacroNames(macroEnvironment.names, characterName), user: userName, char: characterName,
-                group: macroEnvironment.names?.group ?? (groupNames.join(', ') || characterName),
-                groupNotMuted: macroEnvironment.names?.groupNotMuted ?? (groupNames.join(', ') || characterName),
-                notChar: macroEnvironment.names?.notChar ?? [...groupNames.filter(name => name !== characterName), userName].join(', ') };
-            macroEnvironment.system = { ...macroEnvironment.system, model: modelOverride || material.profile.model };
-            Object.assign(macroEnvironment.extra ??= {}, { mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
-                getMaxResponseTokens: () => maxTokens,
-                getMaxContextTokens: () => material.contextLimit || material.active.openai_max_context,
-                getMaxPromptTokens: () => (material.contextLimit || material.active.openai_max_context) - maxTokens });
-        }
+        if (macroEnvironment) bindRequestMacros(macroEnvironment, { mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
+            model: modelOverride || material.profile.model, contextLimit: material.contextLimit || material.active.openai_max_context,
+            maxTokens, userName, characterName, groupNames });
         if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages });
         if (raw) {
             const allowed = ['instructOverride', 'quietToLoud', 'systemPrompt', 'prefill', 'trimNames', 'temperature', 'reasoningEffort', 'jsonSchema', 'cacheScope', 'preserveReasoningBudget'];
@@ -424,8 +436,10 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     let macroState = prepared?.macroState;
     if (prepared && captureMacroState && !macroState) fail('The saved request has lost its macro state. Recover this Roleplay job before retrying.', 409);
     if (!payload) {
+        if (expandMacros) bindRequestMacros(macroEnvironment, { mainApi: 'openai', model: modelOverride || material.profile.model,
+            contextLimit: getChatProfileContextLimit(context.directories, binding), maxTokens, userName, characterName, groupNames });
         payload = await prepareChatRequest({ context, binding, messages, maxTokens, macroEnvironment, ephemeralStops,
-            userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning }, material);
+            userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning, expandMacros }, material);
         if (captureMacroState) macroState = macroEnvironment.captureState();
         if (jobContext) writeArtifact(context.directories, jobContext.job.id, preparedName, captureMacroState
             ? { payload: withoutTransport(payload), macroState } : withoutTransport(payload));
@@ -459,9 +473,10 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
 }
 
 async function prepareChatRequest({ context, binding, samplerMetadata, messages, maxTokens, macroEnvironment, ephemeralStops,
-    userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops, refuseUnsupportedReasoning = false }, material) {
+    userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops, refuseUnsupportedReasoning = false, expandMacros = false }, material) {
     const saved = readJsonShared(path.join(context.directories.root, 'settings.json'), {});
     const power = { ...saved.power_user, ...material?.power };
+    if (expandMacros) messages = expandSavedMessageMacros(messages, macroEnvironment, power);
     const capturedStops = rawOptions.resolvedStoppingStrings;
     if (capturedStops !== undefined && (!Array.isArray(capturedStops) || capturedStops.some(value => typeof value !== 'string'))) fail('The captured stopping strings are invalid.', 400);
     if (capturedStops === undefined && power.custom_stopping_strings_macro && !macroEnvironment?.evaluate) fail('This profile requires the captured chat macro context.', 400);

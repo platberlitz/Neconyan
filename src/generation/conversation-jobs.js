@@ -15,6 +15,7 @@ import { noteOwner, registerHandler } from '../jobs/runner.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { appendConversationJobMessage, applyConversationBookkeeping, captureConversationTarget, prepareConversationTarget, commitConversationEffect, commitConversationJobCommands, commitConversationReplyNotice, isConversationDeliveryStopped, readConversationEffectReceipt, readConversationTarget, retainConversationAutomaticAcceptance, wasConversationAutomaticOccurrenceAccepted, acceptedConversationOccurrenceOwner } from './conversation-effects.js';
 import { runChatProfile } from './service.js';
+import { expandsConversationMacros } from './conversation-context.js';
 import { conversationPromptKey, lastPromptRecorder } from '../scratchpad/last-prompts.js';
 import { generateConversationAssistantReply } from './conversation-assistant-tools.js';
 import { generateConversationImageToolReply } from './conversation-image-tool.js';
@@ -947,7 +948,7 @@ async function runConversationParticipantJob(context, deps) {
                 samplerMetadata: binding.samplerMetadata, refuseUnsupportedReasoning: !automation,
                 maxTokens: settings.reply_max_tokens, userName, characterName: speaker.name,
                 groupNames: snapshot.groupNames || [], rawOptions: separateSystem ? { systemPrompt: snapshot.messages[0].content } : {},
-                macroEnvironment: createMacroEnvironment(snapshot.macros), stream: snapshot.streamPreview === true,
+                macroEnvironment: createMacroEnvironment(snapshot.macros), expandMacros: expandsConversationMacros(snapshot), stream: snapshot.streamPreview === true,
                 stepNamespace: retry ? `conversation-empty-retry:${retry}` : '',
                 onPromptReady: lastPromptRecorder(directories, [conversationPromptKey(snapshot.target)], { mode: 'conversation', speaker: speaker.name }),
                 onStream: value => counter.publish(value) };

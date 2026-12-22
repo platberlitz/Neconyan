@@ -2,7 +2,16 @@ import { collectGroupConversationMemorySummaries, collectSoloConversationMemoryS
 import { getCurrentActivityFromSchedule } from '../../public/scripts/neconyan-conversation/schedule-utils.js';
 import { getCharacterData } from '../endpoints/conversation-generation.js';
 import { unScopeConversationStorageKey } from '../endpoints/conversation-utils.js';
+import { isNeconyanAssistant } from '../../public/scripts/neconyan-assistant-knowledge.js';
 import { collectConversationPartnerAvatars } from '../../public/scripts/neconyan-conversation/partners-utils.js';
+
+/**
+ * Whether a Conversation request on a saved connection profile expands its macros. The built-in
+ * assistants write and explain macros, so what they read stays as written.
+ */
+export function expandsConversationMacros(snapshot) {
+    return !isNeconyanAssistant(snapshot.macros?.extra?.character);
+}
 
 /** Resolve saved context inside the captured persona, using the user's timezone rather than the server's. */
 export async function buildSavedConversationContext(request, current, target, character, settings, timeZone, now, { speakerAvatar = target.avatar } = {}) {

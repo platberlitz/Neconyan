@@ -4,6 +4,7 @@ import { buildSelfieImagePromptTemplate, normalizeConversationOutputText } from 
 import { isConversationGroupSpeakerEligible, stripSpeakerPrefixText } from '../../public/scripts/neconyan-conversation/partners-utils.js';
 import { imageInputFields } from '../../public/scripts/prompt-media-policy.js';
 import { runChatProfile, validateActiveGenerationContext } from './service.js';
+import { expandsConversationMacros } from './conversation-context.js';
 import { resolveGenerationProfile } from './profiles.js';
 import { normalizeBindingRequest, normalizeSubmissionAnchors, preflightConversationBindings } from './conversation-jobs.js';
 import { buildConversationParticipantSnapshot } from './conversation-participants.js';
@@ -74,6 +75,7 @@ function generationOptions(snapshot, system, prompt, maxTokens) {
         messages: active ? [{ role: 'user', content: prompt }] : [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         maxTokens,
         macroEnvironment: createMacroEnvironment(snapshot.macros || {}),
+        expandMacros: expandsConversationMacros(snapshot),
         userName: snapshot.userName || 'User',
         characterName: snapshot.characterName || 'Character',
         groupNames: snapshot.groupNames || [],
