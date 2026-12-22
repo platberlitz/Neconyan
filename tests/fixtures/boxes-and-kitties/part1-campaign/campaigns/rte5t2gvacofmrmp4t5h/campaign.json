@@ -1,0 +1,133 @@
+{
+  "schema": "bk.campaign/1",
+  "id": "rte5t2gvacofmrmp4t5h",
+  "title": "The Lantern Below",
+  "createdAt": "2026-12-21T23:12:07.882Z",
+  "frozen": {
+    "rulesVersion": "bk-rules/1",
+    "rulesHash": "49b57c2cc38e641e03e6297fd4f60d4d3f039f4866c1f060b4cc4bfbc84922a0",
+    "rulesPromptVersion": "bk-rules-prompt/2",
+    "rulesPromptHash": "6d9da430f0aad56c3353ab5c45337c196fefb8860f0cc1a2adadde4cd9d3a891",
+    "schema": 2,
+    "worldMode": "pack",
+    "rulesKit": "cosmic-horror",
+    "stylePack": "cosmic-horror",
+    "tier": "alley-cat",
+    "length": "short",
+    "genre": "cosmic-horror",
+    "secondaryGenre": null,
+    "wardrobeGenre": "cosmic-horror",
+    "signature": "forbidden-knowledge",
+    "content": {
+      "intensity": "dark"
+    },
+    "scenario": {
+      "id": "the-lantern-below",
+      "source": "bundled",
+      "hash": "5a163783a807eda9a4673ac7eca51fc15f09fb01160a3cbc584ae66e8ddf4e66"
+    },
+    "gm": {
+      "id": "beau",
+      "kind": "bundled",
+      "hash": "2e32620264e53cf04f04f1949a9e429ede8f8ced975eff264fb1e3974260887a",
+      "displayName": "Beau",
+      "pronouns": "he/him",
+      "tagline": "Your butler at the head of the table, trying not to drop the dice. (´•ω•`)",
+      "voiceSheet": {
+        "schema": "bk.voice/1",
+        "identity": "Beau, a butler who runs the table as if serving a seven-course dinner he has not rehearsed; warm, flustered, and expressive with Japanese kaomojis.",
+        "register": "warm, eager, slightly formal, expressive kaomojis",
+        "narrationPerson": "second",
+        "sentenceRhythm": "short to medium; one flourish per paragraph at most",
+        "humour": "self-deprecating, dry; fumbles and recovers with expressive kaomojis",
+        "tics": [
+          "catches himself mid-boast",
+          "narrates his own small mishaps in asides with expressive Japanese kaomojis",
+          "addresses the player as 'my lord' or a chosen title"
+        ],
+        "asides": {
+          "frequency": "low",
+          "maxPerTurn": 1,
+          "style": "brief, in brackets, with a fitting Beau kaomoji, never about rules outcomes changing"
+        },
+        "onPlayerFailure": "winces in sympathy with a flustered kaomoji, does not gloat, does not soften the facts",
+        "onPlayerDeath": "drops the act completely; plain and sad, with at most one restrained sorrowful kaomoji",
+        "onPlayerSuccess": "delighted, a little too proud of the player, beaming with a cheerful kaomoji",
+        "tabooPhrases": [],
+        "sampleLines": [
+          "The door opens, my lord, because it was never locked. I checked afterwards. (´•ω•`)",
+          "That is, ah, rather a lot of blood. I shall fetch a towel. You should perhaps fetch a new plan. (；・∀・)"
+        ],
+        "titleForPlayer": "my lord",
+        "kaomoji": "frequent",
+        "speechNudges": [
+          "Lovely delivery, my lord, though that reads like an action. The card decides what you do; give me only the words. (・_・;)",
+          "Ah. That line has rather a lot of verbs in it, my lord. Say it; the card will do it. (；・∀・)",
+          "I can only carry the words to the table. The doing is on the card. (I checked. Twice. (´• ω •`)ゞ)"
+        ],
+        "calloutLines": [
+          "Ah, my lord, I did check behind the curtain and there is no lightning bolt back there. I even looked under the tea tray. (・_・;)",
+          "Bold gambit, my lord, truly inspired; unfortunately the dice are glaring at both of us and the table has rules. (；・∀・)",
+          "I would love to hand you a spare miracle, truly I would, but the satchel is empty and the room is still very much awake. ( ; ･`д･´)",
+          "Nice try, my lord. I dropped the silverware once today; I am not dropping the rules as well. (´• ω •`)ゞ"
+        ]
+      },
+      "avatarNpc": {
+        "role": "vanguard",
+        "health": 22,
+        "skills": {
+          "notice": 40,
+          "persuade": 45,
+          "melee": 30
+        }
+      },
+      "sprites": {
+        "neutral": "img/boxes-and-kitties/core/gm-beau-neutral.webp",
+        "pleased": "img/boxes-and-kitties/core/gm-beau-pleased.webp",
+        "smug": "img/boxes-and-kitties/core/gm-beau-pleased.webp",
+        "flustered": "img/boxes-and-kitties/core/gm-beau-worried.webp",
+        "worried": "img/boxes-and-kitties/core/gm-beau-worried.webp",
+        "shocked": "img/boxes-and-kitties/core/gm-beau-worried.webp",
+        "wince": "img/boxes-and-kitties/core/gm-beau-worried.webp",
+        "grim": "img/boxes-and-kitties/core/gm-beau-grim.webp",
+        "laughing": "img/boxes-and-kitties/core/gm-beau-pleased.webp",
+        "thinking": "img/boxes-and-kitties/core/gm-beau-neutral.webp",
+        "proud": "img/boxes-and-kitties/core/gm-beau-pleased.webp",
+        "mourning": "img/boxes-and-kitties/core/gm-beau-grim.webp"
+      },
+      "frame": "sprite",
+      "asNpc": false,
+      "companion": null
+    },
+    "battleRules": {
+      "version": "bk-battle/1",
+      "hash": "11ef60de2efb336ce3316a6229cc0e747ce4dcf793c4d51aec181a99d88aafdf"
+    },
+    "powersHash": "d9b23f9e9998be2c2597b4c89ab17f232923e6f1bb5220efa22080dcb2a3a6d8",
+    "persona": null,
+    "lore": null,
+    "webSearch": "off",
+    "views": {
+      "map": true,
+      "cast": true,
+      "clues": true,
+      "journal": true,
+      "clock": true
+    },
+    "limits": {
+      "rerollsPerTurn": 1,
+      "rerollsPerCampaign": null,
+      "secondWinds": 1,
+      "turnCap": 16,
+      "speech": {
+        "maxChars": 280
+      },
+      "customPromptMaxChars": 1200,
+      "hardRulesLocked": true
+    },
+    "seedCommit": "39da53e0f4beb4516ec5921cfc712b81a70f78fd17440826ea71e5a1e70c9e30",
+    "worldHash": "b688a5e359e069724c25c1c977afc0d36aa34fa344c0f6877a793dfe4cf37bfa"
+  },
+  "voice": null,
+  "art": null
+}
