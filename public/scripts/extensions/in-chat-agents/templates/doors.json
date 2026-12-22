@@ -10,7 +10,7 @@
     "choices",
     "menu"
   ],
-  "version": 1,
+  "version": 2,
   "author": "Purachina",
   "prompt": "{{// The CYOA menu. Pick this or Fate Checks, one at a time. Use the included regex for best results.}}{{trim}}\n### Doors\nEnd EVERY response with the exact format below, placed after all other formatting, at the very end of the scene. List things {{user}} can choose to do next.\n\n3-7 numbered options:\n[DOORS]\n1. Action description\n2. Action description\n3. Action description\n[/DOORS]\n\nRules:\n- Write each option as a concrete thing {{user}} can do or say, in the same flat register as the prose.\n- Mix registers: make at least one option treat the impossible as a practical task, and make at least one entirely mundane. Give both the same grammar.\n- Make at least one option slightly ill-advised in a way a sensible person would still consider.\n- Give every option the same composure and the same billing, and let {{user}} judge which is wise.\n\nTag rules: put [DOORS] and [/DOORS] alone on their own lines. Keep each numbered option on one line; use 3-7 options.",
   "phase": "both",

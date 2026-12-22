@@ -3,7 +3,7 @@
  * trackers and cards:
  *   - Aurora / Metallic sheen banners (`drift`, `clock-is-lying`)
  *   - Collapsible Liminal Lore cards (`motif`, `omen`, `thin-places`, `entanglement`,
- *     `improbable-effects`, `afflictions`, `the-ledger`, `rumor`)
+ *     `improbable-effects`, `afflictions`, `the-tally`, `rumor`)
  *   - Report cards on a ruled baseline (`thought-cabinet`, `the-becoming`)
  *   - Certificate of Miracle (`small-miracles`)
  *   - Parliament / Committee floor card (`the-committee`)
@@ -285,7 +285,7 @@ export function renderLiminalBanner(spec, tokens) {
 /**
  * 2. Collapsible Liminal Lore trackers (`motif-tracker`, `omen-tracker`,
  *    `thin-places-tracker`, `entanglement-tracker`, `improbable-effects`,
- *    `afflictions-blessings`, `the-ledger`, `what-the-town-knows`).
+ *    `afflictions-blessings`, `the-tally`, `what-the-town-knows`).
  */
 export function renderLiminalLore(spec, tokens, options = {}) {
     const open = resolveOpen(spec, options);

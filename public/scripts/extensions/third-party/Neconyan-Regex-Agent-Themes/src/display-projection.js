@@ -1,4 +1,5 @@
 import { replaceWithRegex } from '../../../../regex-utils.js';
+import { currentTemplateId } from '../../../in-chat-agents/template-renames.js';
 import { SETTINGS_KEY } from './constants.js';
 import { displayTextRanges, hasCaptionBoundaries, localizeDisplayLabel, mapDisplayLabels } from './display-labels.js';
 import { DEFAULT_DISPLAY_PROOF_IDS, DEFAULT_DISPLAY_PROOF_VERSION, DEFAULT_FIELD_ROW_PROOF, STOCK_DISPLAY_PROOF } from './stock-display-proof.js';
@@ -32,7 +33,7 @@ function canProject(script) {
 /** Reads the raw saved settings: with the themes extension off, nothing has renamed the old `ledger` key yet. */
 function isRecorded(script, templateIds, settings) {
     return Object.values(settings?.applied ?? settings?.ledger ?? {}).some(entry => {
-        if (templateIds && !templateIds.includes(entry?.templateId)) return false;
+        if (templateIds && !templateIds.includes(currentTemplateId(entry?.templateId))) return false;
         const recorded = entry?.scripts?.[script.id];
         return recorded?.findRegex === script.findRegex
             && (recorded.applied === script.replaceString

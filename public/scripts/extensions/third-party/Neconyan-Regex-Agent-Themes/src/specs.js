@@ -759,10 +759,10 @@ SPEC_LIST.push(
         ],
     },
     {
-        templateId: 'tpl-the-ledger',
+        templateId: 'tpl-the-tally',
         scriptId: 'e1a1f5ca-9f2b-418d-a13c-d259b746507a',
         scriptName: 'Owed to the Strange',
-        key: 'the-ledger',
+        key: 'the-tally',
         archetype: ARCHETYPES.PANEL,
         variant: 'liminal-lore',
         title: 'Owed to the Strange',

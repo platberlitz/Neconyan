@@ -3,6 +3,7 @@
  * so every field is validated and clamped on read rather than merged once at install.
  */
 
+import { currentTemplateId } from '../../../in-chat-agents/template-renames.js';
 import { SETTINGS_KEY, STOCK_THEME } from './constants.js';
 import { THEME_BY_SLUG } from './themes/index.js';
 import { THEMABLE_TEMPLATE_IDS } from './specs.js';
@@ -49,7 +50,12 @@ function validOverrides(raw, customThemes) {
     if (!raw || typeof raw !== 'object') {
         return out;
     }
-    for (const [templateId, slug] of Object.entries(raw)) {
+    for (const [savedId, slug] of Object.entries(raw)) {
+        const templateId = currentTemplateId(savedId);
+        // A choice saved under the template's current id wins over one kept under its former id.
+        if (templateId !== savedId && Object.hasOwn(raw, templateId)) {
+            continue;
+        }
         if (!THEMABLE_TEMPLATE_IDS.includes(templateId)) {
             continue;
         }
@@ -117,7 +123,7 @@ function validApplied(raw) {
         }
         out[agentId] = {
             agentId,
-            templateId: String(entry.templateId ?? ''),
+            templateId: currentTemplateId(String(entry.templateId ?? '')),
             theme: String(entry.theme ?? ''),
             engine: Number(entry.engine) || 0,
             appliedAt: Number(entry.appliedAt) || 0,

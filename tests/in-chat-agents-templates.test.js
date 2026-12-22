@@ -82,7 +82,7 @@ const sourceFilenames = [
     'the-becoming.json',
     'the-census.json',
     'the-committee.json',
-    'the-ledger.json',
+    'the-tally.json',
     'the-turning.json',
     'thin-places-tracker.json',
     'thinking-reply-recovery.json',
@@ -351,7 +351,7 @@ describe('in-chat agent bundled templates', () => {
             ['tpl-the-becoming', '[BECOMING|Ava|The Quiet One|Rising]\nnote: earned\n[/BECOMING]'],
             ['tpl-the-census', '[CENSUS:PASSERBY|Ava]\nb: Ava | 30s | Courier\na: Red scarf\np: Wary\n[/CENSUS]'],
             ['tpl-the-committee', '[VOICE|Logic|Doubt|FAIL]\nsays: no\n[/VOICE]'],
-            ['tpl-the-ledger', '[LEDGER|Ava|One name|Dusk]\ncontext: bargain\n[/LEDGER]'],
+            ['tpl-the-tally', '[TALLY|Ava|One name|Dusk]\ncontext: bargain\n[/TALLY]'],
             ['tpl-the-turning', '[TURNING]\nAva reaches 2\n[/TURNING]'],
             ['tpl-thin-places-tracker', '[THIN|Harbor|Bells|OPEN]\nnote: leaks\n[/THIN]'],
             ['tpl-thought-cabinet', '[THOUGHT|The Bells|Forming|2 of 3]\nnote: settling\n[/THOUGHT]'],
@@ -1718,5 +1718,29 @@ describe('bundled catalogue revision', () => {
         expect(source).toContain('catalogueReady ? Promise.resolve() : loadTemplates()');
         expect(source).toContain('accountStorage.setItem(BUNDLED_CATALOGUE_REVISION_KEY, catalogueRevision);');
         expect(source).toContain('saveSettingsDebounced();');
+    });
+
+    test('installed copies of the renamed Owed to the Strange template update, and customised ones keep their settings', async () => {
+        const { getBundledAgentLatestTemplatePlan, normalizeAgent } = await importAgentStore();
+        const template = findCatalogTemplate(readTemplate('index.json'), 'tpl-the-tally');
+        expect(readTemplate('the-tally.json')).toMatchObject({ id: template.id, version: template.version });
+        const old = {
+            ...template,
+            id: 'installed-copy',
+            sourceTemplateId: 'tpl-the-ledger',
+            version: 1,
+            prompt: template.prompt.replaceAll('TALLY', 'LEDGER'),
+            postProcess: { ...template.postProcess, extractVariable: 'ledger_data' },
+        };
+        const saved = normalizeAgent(old);
+        expect(saved.sourceTemplateId).toBe('tpl-the-tally');
+        const [update] = getBundledAgentLatestTemplatePlan([saved], [template]).updates;
+        expect(update).toMatchObject({ agentId: 'installed-copy', templateId: 'tpl-the-tally' });
+        expect(update.agent.prompt).toContain('[TALLY|');
+        expect(update.agent.postProcess.extractVariable).toBe('tally_data');
+
+        const customised = normalizeAgent({ ...old, phaseLocked: true });
+        expect(getBundledAgentLatestTemplatePlan([customised], [template]).updates).toEqual([]);
+        expect(customised).toMatchObject({ sourceTemplateId: 'tpl-the-tally', prompt: old.prompt, postProcess: { extractVariable: 'ledger_data' } });
     });
 });

@@ -6743,7 +6743,7 @@
         }
     },
     {
-        "id": "tpl-the-ledger",
+        "id": "tpl-the-tally",
         "name": "Owed to the Strange",
         "description": "Debts to the strange",
         "icon": "",
@@ -6754,9 +6754,9 @@
             "bargains",
             "owed"
         ],
-        "version": 1,
+        "version": 2,
         "author": "Purachina",
-        "prompt": "### Owed to the Strange\nTrack every bargain, favour, debt, and promise owed to or by the strange after prose states its terms. Use this exact format:\n\n[LEDGER|Debtor|Owed|Due]\ncontext: MANDATORY; the terms as currently understood; prose can establish a wrong reading\n[/LEDGER]\n\nDue options: 🌑 SOMEDAY | 🌓 SOON | 🌕 COLLECTION IMMINENT | ⚖️ SETTLED | 🕊 FORGIVEN, SUSPICIOUSLY\n\nRules:\n- Print the block AFTER the narrative content when an established debt is incurred, escalates, or resolves.\n- Copy the terms, what was gained, and the visible resolution. Make the amount specific and proportionate to the prose.\n- Record collection when the story shows it. Record forgiveness when the story shows it.\n\nTag rules: keep the header on one line with exactly 3 | separators. Keep context: on one line. Put [/LEDGER] alone on the last line.\n",
+        "prompt": "### Owed to the Strange\nTrack every bargain, favour, debt, and promise owed to or by the strange after prose states its terms. Use this exact format:\n\n[TALLY|Debtor|Owed|Due]\ncontext: MANDATORY; the terms as currently understood; prose can establish a wrong reading\n[/TALLY]\n\nDue options: 🌑 SOMEDAY | 🌓 SOON | 🌕 COLLECTION IMMINENT | ⚖️ SETTLED | 🕊 FORGIVEN, SUSPICIOUSLY\n\nRules:\n- Print the block AFTER the narrative content when an established debt is incurred, escalates, or resolves.\n- Copy the terms, what was gained, and the visible resolution. Make the amount specific and proportionate to the prose.\n- Record collection when the story shows it. Record forgiveness when the story shows it.\n\nTag rules: keep the header on one line with exactly 3 | separators. Keep context: on one line. Put [/TALLY] alone on the last line.\n",
         "phase": "both",
         "injection": {
             "position": 0,
@@ -6772,8 +6772,8 @@
             "regexReplace": "",
             "regexFlags": "g",
             "appendText": "",
-            "extractPattern": "\\[LEDGER\\|[^\\]\\r\\n]*\\](?:(?!\\[LEDGER(?=[:|\\]]))[\\s\\S])*?\\[/LEDGER\\]",
-            "extractVariable": "ledger_data"
+            "extractPattern": "\\[TALLY\\|[^\\]\\r\\n]*\\](?:(?!\\[TALLY(?=[:|\\]]))[\\s\\S])*?\\[/TALLY\\]|\\[LEDGER\\|[^\\]\\r\\n]*\\](?:(?!\\[LEDGER(?=[:|\\]]))[\\s\\S])*?\\[/LEDGER\\]",
+            "extractVariable": "tally_data"
         },
         "enabled": false,
         "conditions": {
@@ -7114,7 +7114,7 @@
             "choices",
             "menu"
         ],
-        "version": 1,
+        "version": 2,
         "author": "Purachina",
         "prompt": "{{// The CYOA menu. Pick this or Fate Checks, one at a time. Use the included regex for best results.}}{{trim}}\n### Doors\nEnd EVERY response with the exact format below, placed after all other formatting, at the very end of the scene. List things {{user}} can choose to do next.\n\n3-7 numbered options:\n[DOORS]\n1. Action description\n2. Action description\n3. Action description\n[/DOORS]\n\nRules:\n- Write each option as a concrete thing {{user}} can do or say, in the same flat register as the prose.\n- Mix registers: make at least one option treat the impossible as a practical task, and make at least one entirely mundane. Give both the same grammar.\n- Make at least one option slightly ill-advised in a way a sensible person would still consider.\n- Give every option the same composure and the same billing, and let {{user}} judge which is wise.\n\nTag rules: put [DOORS] and [/DOORS] alone on their own lines. Keep each numbered option on one line; use 3-7 options.",
         "phase": "both",
@@ -7204,7 +7204,7 @@
             "choices",
             "dice"
         ],
-        "version": 3,
+        "version": 4,
         "author": "Purachina",
         "prompt": "{{// CYOA with hidden d100 checks against the Almanac. Pick this or plain Doors, one at a time.}}{{trim}}\n## Doors with Fate Checks\n\nTrack the choices open to {{user}} in this setting, from {{user}}'s perspective. Whenever {{user}} needs a meaningful decision, print this block at the very end of the response:\n\n[DOORS]\n1. **[Competency 0/100]** Action description\n2. **[Competency 0/100]** Action description\n3. **[Competency 0/100]** Action description\n[/DOORS]\n\nRules:\n- Print 3-7 options, and place the [DOORS] block as the final part of the response.\n- Write each option as something {{user}} can do, say, inspect, bargain, mend, brew, apologise to, misplace on purpose, or otherwise attempt.\n- Begin each option with a competency tag and target value taken from {{user}}'s [ALMANAC] when one exists, drawing freely on practical, uncanny, social, and special competencies. Examples: [Door Etiquette 65/100], [Speech 42/100], [Reading the Milk 30/100], [Has the Good Scissors 25/100].\n- Set target values to match the current difficulty, danger, pressure, or advantage. Give mundane and impossible options identical grammar.\n\n## Fate Check Resolution\n\nAs a companion task, the [DOORS] block is your whole result: the main reply settles the attempt, using the 🎲 dice line in {{user}}'s latest message as the check when it carries one. The rest of this section applies when these instructions run inside the main reply.\n\nFor this response, the hidden d100 roll is: {{roll:1d100}}.\n\nWhen {{user}} chooses or clearly attempts one of the previous [DOORS], resolve it using the hidden roll and the target value.\n\nWhen {{user}}'s latest message carries a 🎲 dice line from the Dice Roller, that line is the check: use its rolled number and result in place of the hidden roll.\n\nResolution:\n- Natural 1: the attempt succeeds completely, and the world plainly helped.\n- Margin = target number - d100 roll.\n- Margin 10 or higher: clean success.\n- Margin 9 to -10: mixed success; it works, and something small is now owed, altered, or awake.\n- Margin -11 or lower: failure with consequence.\n- Natural 100: the impossible takes a personal interest.\n\nIf {{user}} attempts something beyond the listed options, base the check on the nearest competency.\n\nNarrate the outcome as ordinary story. Keep the roll and the arithmetic invisible, and state the outcome directly. On a failure, give {{user}} a clear next move and keep the tone even.\n\nTag rules: put [DOORS] and [/DOORS] alone on their own lines. Keep each numbered option on one line, beginning with its bold competency tag; use 3-7 options.",
         "phase": "both",
@@ -7249,7 +7249,7 @@
             "almanac",
             "rpg"
         ],
-        "version": 1,
+        "version": 2,
         "author": "Purachina",
         "prompt": "{{// Use for one generation.}}{{trim}}\n# The Almanac of {{user}}\n\n**At context beginning, output one [ALMANAC] before the scene when visible history contains zero [ALMANAC] blocks.**\n\nBuild and maintain a persistent stat sheet for {{user}} from the persona, character card, RP context, and visible history. Roll only numeric ratings. Source Traits, Knacks, Burdens, and Special competencies from persona and history. Fill missing competency slots with neutral setting competencies that preserve the established character. Treat Burdens as playable external constraints; use a personal Burden when persona or history establishes it. Generate it once; reroll when requested. Use an existing [ALMANAC] block as the update base.\n\nRoll 1d100 for numeric values, adjusted lightly to fit the persona.\n\nScale: 1-10 Very Low | 11-25 Low | 26-45 Below Average | 46-60 Average | 61-75 Above Average | 76-90 High | 91-100 Exceptional\n\n## Constitution (rate each 1-10, usually totaling 36-44)\n- Gravity: physical force and staying power; lifting, carrying, holding ground.\n- Noticing: spotting what is hidden or easily missed; clues, aim, social tells, second shadows.\n- Continuance: endurance; outlasting hardship, injury, and hard conditions of both the ordinary and the uncanny sort.\n- Presence: the impression they leave on a room; charm, intimidation, being treated as someone who matters.\n- Sense: reasoning and study; tactics, learning, and handling procedure that defies ordinary sense.\n- Slippage: reflexes, stealth, timing, and being somewhere else when trouble arrives.\n- Weather: luck, both ordinary chance and the literal weather around them.\n\n## Competencies (each 0-100, usually 10-85, with story support for values outside that range)\nPractical: 3-5 mundane skills drawn from the setting (mending, bookkeeping, cookery, and the like).\nUncanny: at least 5 setting-specific skills for handling the local impossible, using setting evidence and neutral competencies for gaps.\nSocial: Speech, Trade, Comfort, Deception, Insight.\nSpecial: 2-3 competencies sourced from persona and history, using neutral setting competencies for gaps.\n\n## Traits, Knacks, and Burdens\nTraits: list zero to four entries supported by persona and history. Include an entry only when its advantage and tradeoff are both supported. Write `- None recorded.` when no entry qualifies.\nKnacks: list zero to six entries supported by persona and history. Give each a short setting-specific name and a one-sentence effect. Write `- None recorded.` when no entry qualifies.\nBurdens: list zero to six playable external constraints supported by persona and history. Give each a one-sentence effect. Use a personal Burden only when established canon supplies it. Write `- None recorded.` when no entry qualifies.\n\nOutput the requested almanac or turning block by itself.\n\n## Almanac Output Format\n\n[ALMANAC]\nName: {{user}}\nSeason: 1\n\nCONSTITUTION\n**Attribute**: X/10\n\nPRACTICAL\n**Competency**: X/100\n\nUNCANNY\n**Competency**: X/100\n\nSOCIAL\n**Competency**: X/100\n\nSPECIAL\n**Competency**: X/100\n\nTraits:\n- **Trait Name**: Advantage; tradeoff.\n\nKnacks:\n- **Knack Name**: Effect.\n\nBurdens:\n- **Burden Name**: Effect.\n[/ALMANAC]\n\nTag rules: copy the template exactly. Put both tags and each capitalised section header on their own lines; write one entry per line.\n",
         "phase": "both",
@@ -7294,7 +7294,7 @@
             "progress",
             "rpg"
         ],
-        "version": 1,
+        "version": 2,
         "author": "Purachina",
         "prompt": "## Turning and Growth Rules\n\nTrack {{user}}'s progress. Turn a season after a major milestone: completing an arc, surviving genuine danger, settling a significant debt with the strange, solving a central mystery, making a major world-state choice, or repeatedly committing to a clear way of living.\n\nFire [TURNING] for those milestones. Let minor successes, routine checks, and ordinary conversations continue as ordinary prose.\n\nA turning grants:\n- +1 Season.\n- 5-15 total competency points, spread across recently used competencies.\n- Optional story-supported changes to standing, possessions, conditions, relationships, or debts.\n- Grant a new Knack when repeated behaviour, a major deed, or a defining choice clearly earns it.\n\nPrint [TURNING] exactly when a milestone warrants it.\n\n## Turning Output Format\n\n[TURNING]\nSeason: X\nReason: Brief major milestone description.\n\nCompetency Growth:\n- Competency Name: +X, now X/100\n\nNew Knack:\n- Knack Name: Effect.\nEarned By: One sentence describing what unlocked it.\n\nOther Changes:\n- Optional standing, possession, condition, relationship, debt, or story-state change.\n[/TURNING]\n\nWhen existing Knacks remain unchanged, write:\n\nNew Knack:\n- Existing Knacks retained.\n\n## Updating the Almanac\n\nUse an existing [ALMANAC] block as the base for every update. When applying a [TURNING]: increase Season by 1, apply the competency increases, add the earned Knack if there is one, and preserve existing Traits, Knacks, and Burdens while applying each explicit turning change.\n\nTag rules: copy the template exactly. Put both tags on their own lines and write one entry per line.",
         "phase": "both",
