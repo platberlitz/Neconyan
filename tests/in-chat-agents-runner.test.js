@@ -12651,7 +12651,7 @@ describe('in-chat agent post-processing runner', () => {
         expect(refusedRun).toMatchObject(refusal === 'provider' ? { generationOutcome: { status: 'blocked' } } : { status: 'refused' });
     });
 
-    describe('Companion token limit', () => {
+    describe('Agent token limit', () => {
         const diagnostic = 'request exceeds the context window: prompt (2074 tokens) + max tokens (64000) exceeds the context (40000). Send a smaller max_tokens (at most 37918 here)';
         const messages = [{ role: 'user', content: 'Write a companion note.' }];
         const refusal = (message = diagnostic) => Object.assign(new Error(message), { httpStatus: 400, providerStatus: 400 });
@@ -12727,12 +12727,19 @@ describe('in-chat agent post-processing runner', () => {
             expect(generateRawData).toHaveBeenCalledTimes(1);
         });
 
-        test.each(['inline', 'editor'])('does not retry an %s request', async kind => {
+        test.each(['inline', 'editor'])('retries an %s request once with all the room left', async kind => {
             const editor = kind === 'editor';
             const options = { editorOwned: editor, signal: new AbortController().signal, isCurrent: () => true, cancelRevision: runner.getAgentGenerationCancelRevision() };
-            generateRawData.mockRejectedValueOnce(refusal());
-            await expect(runner.requestPromptTransform(editor ? { execution: 'companion' } : { id: 'inline' }, messages, 64000, options)).rejects.toThrow(diagnostic);
-            expect(generateRawData).toHaveBeenCalledTimes(1);
+            const target = editor ? { execution: 'companion' } : { id: 'inline' };
+            generateRawData.mockRejectedValueOnce(refusal()).mockResolvedValueOnce({ content: 'Rewrite' });
+            await expect(runner.requestPromptTransform(target, messages, 64000, options)).resolves.toMatchObject({ output: 'Rewrite' });
+            expect(generateRawData.mock.calls.map(([request]) => request.responseLength)).toEqual([64000, 37918]);
+
+            const second = refusal();
+            generateRawData.mockClear();
+            generateRawData.mockRejectedValueOnce(refusal()).mockRejectedValueOnce(second);
+            await expect(runner.requestPromptTransform(target, messages, 64000, options)).rejects.toBe(second);
+            expect(generateRawData).toHaveBeenCalledTimes(2);
         });
 
         test.each(['model', 'endpoint', 'profile'])('does not retry after a change to the %s', async change => {

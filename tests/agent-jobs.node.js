@@ -77,6 +77,25 @@ test('Companion token limit falls back to the saved active reply length for manu
     assert.equal(f.saved()[2].extra.inChatAgentCompanionResults.note.content, 'Manual note');
 });
 
+test('Agent token limit gives a manual rewrite all the room left, not the reply length', async t => {
+    const f = prepared(t, [{ id: 'rewrite', enabled: true, phase: 'post', prompt: 'Rewrite it',
+        postProcess: { promptTransformEnabled: true, promptTransformMode: 'rewrite', promptTransformMaxTokens: 64000 } }]);
+    const filename = path.join(f.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    Object.assign(settings.oai_settings, { openai_max_context: 128000, openai_max_tokens: 87 });
+    fs.writeFileSync(filename, JSON.stringify(settings));
+    const limits = [];
+    await f.action('run', ['rewrite']).run({ generate: args => runChatProfile({ ...args, fetch: async (_url, init) => {
+        limits.push(JSON.parse(init.body).max_tokens);
+        if (limits.length === 1) return Response.json({ error: {
+            message: '\'max_tokens\' or \'max_completion_tokens\' is too large: 64000. This model\'s maximum context length is 40000 tokens and your request has 2074 input tokens (64000 > 40000 - 2074).',
+        } }, { status: 400 });
+        return Response.json({ choices: [{ message: { role: 'assistant', content: 'Rewritten reply' }, finish_reason: 'stop' }] });
+    } }) });
+    assert.deepEqual(limits, [64000, 37862]);
+    assert.equal(f.saved()[2].mes, 'Rewritten reply');
+});
+
 for (const continuation of [false, true]) test(`manual thinking recovery preserves thinking and swipes, including restart (continue=${continuation})`, async t => {
     const prefix = continuation ? 'She opens the door.' : '';
     const f = prepared(t, [{ id: 'recover', sourceTemplateId: 'tpl-thinking-reply-recovery', enabled: false,

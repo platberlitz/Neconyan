@@ -107,7 +107,7 @@ import { resetAutoSummaryCount, shouldAutoSummarize } from './pathfinder/auto-su
 import { getPathfinderRuntimeCacheKey, resolvePathfinderCardScopeFromContext } from './pathfinder/runtime-view.js';
 import { buildRegexScriptRefsForAgent, cacheAgentRegexScripts, migrateLegacyRegexSnapshotsInMessages } from './regex-snapshot-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from './regex-scripts.js';
-import { companionTokenRetryLimit, getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
+import { outputTokenRetryLimit, getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
 import { COMPANION_GROUP_TURN_SUBJECT } from './companion/companion-progress.js';
 import {
     getTrackerMetadataKey,
@@ -4209,7 +4209,7 @@ export async function runAsInternalPromptTransform(requestFn, signal = null, { c
 }
 
 // Settings and saved profiles are live objects. Keep only the routing values from this attempt.
-function companionRequestRoute(agent, profileId, modelOverride) {
+function agentRequestRoute(agent, profileId, modelOverride) {
     try {
         const context = getContext();
         const model = getPromptTransformRequestModel(profileId, modelOverride);
@@ -4265,8 +4265,8 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
         const attemptTimeoutMs = isTrackerRepair ? getTrackerRepairTimeoutMs(getGlobalSettings()) : 0;
         const context = getContext();
         const CMRS = context?.ConnectionManagerRequestService;
-        const retryCompanion = isCompanionAgent(agent) && !editorOwned;
-        const chatLimit = context?.mainApi === 'openai' ? context.chatCompletionSettings?.openai_max_tokens : undefined;
+        // Companion notes stay within the chat's reply length. Other Agents may return a whole reply or context, so they keep all the room left.
+        const chatLimit = isCompanionAgent(agent) && !editorOwned && context?.mainApi === 'openai' ? context.chatCompletionSettings?.openai_max_tokens : undefined;
         const requestAbortController = new AbortController();
         const abortFromCaller = () => requestAbortController.abort();
         const runAllowedRequest = (requestFn, signal) => runAsInternalPromptTransform(() => {
@@ -4282,8 +4282,8 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
             const prefill = prepareHelperPartialPrefill(promptMessages, getGlobalSettings().kimiPartialPrefill,
                 getPromptTransformRequestModel(attemptProfileId, attemptModelOverride));
             const allowAssistantPrefillTail = prefill.active || options.allowAssistantPrefillTail;
-            const route = () => companionRequestRoute(agent, attemptProfileId, attemptModelOverride);
-            const original = retryCompanion ? route() : null;
+            const route = () => agentRequestRoute(agent, attemptProfileId, attemptModelOverride);
+            const original = route();
             const dispatch = (limit, validateStoryRoute) => runAllowedRequest(() => {
                 if (attemptProfileId) {
                     if (!CMRS || typeof CMRS.sendRequest !== 'function') {
@@ -4302,7 +4302,7 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
                 const failure = attemptProfileId ? error?.cause : error;
                 const status = attemptProfileId ? failure?.status : failure?.httpStatus;
                 if (failure?.providerStatus !== 400 || (status !== 400 && status !== 200)) throw error;
-                const smaller = companionTokenRetryLimit(failure.message, maxTokens, chatLimit);
+                const smaller = outputTokenRetryLimit(failure.message, maxTokens, chatLimit);
                 if (smaller === null) throw error;
 
                 const validateRetry = () => {
