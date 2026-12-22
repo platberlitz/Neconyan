@@ -13,7 +13,7 @@ import fetch from 'node-fetch';
 import urlJoin from 'url-join';
 import { getLocalPromptCacheValue, isLikelyLocalServerUrl } from '../../../public/scripts/local-url-utils.js';
 import { getLinkApiBaseUrl, getLinkApiRequestFormat } from '../../../public/scripts/linkapi-utils.js';
-import { applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraints, buildChatCompletionSamplerMetadata, isKimiK3Model, filterChatCompletionSamplingParameters, zaiSupportsReasoningEffort } from '../../../public/scripts/openai-model-capabilities.js';
+import { applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraints, isKimiK3Model, buildChatCompletionSamplerMetadata, filterChatCompletionSamplingParameters, zaiSupportsReasoningEffort } from '../../../public/scripts/openai-model-capabilities.js';
 import { CAPABILITY_RECORD_KEY, resolveBackgroundReasoningEffort } from '../../../public/scripts/model-capability-discovery.js';
 import { applyGenerationRequestControls, requestUsesReasoning } from '../../../public/scripts/generation-request-controls.js';
 import { checkChatReasoningEffort, getNativeReasoningRoute, GOOGLE_IMAGE_GENERATION_MODELS, resolveKnownInvalidNoneEffort, stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';

@@ -46,6 +46,7 @@ describe('OpenAI custom favorites wiring', () => {
             chat_completion_sources: { CUSTOM: 'custom' },
             oai_settings: { chat_completion_source: 'custom', custom_model: 'saved' },
             model_list: [{ id: 'alpha' }, { id: 'saved' }, { id: '<unsafe>' }],
+            keepModel: false,
             document: {
                 querySelectorAll: () => {
                     queries++;
@@ -72,6 +73,12 @@ describe('OpenAI custom favorites wiring', () => {
         expect(changeEvents).toBe(0);
 
         context.oai_settings.custom_model = '';
+        vm.runInNewContext(block, context);
+        expect(targets[0]).toHaveLength(4);
+        expect(changeEvents).toBe(1);
+
+        // The quiet fill after entering a URL never picks a model for the person.
+        context.keepModel = true;
         vm.runInNewContext(block, context);
         expect(targets[0]).toHaveLength(4);
         expect(changeEvents).toBe(1);

@@ -39,6 +39,7 @@ function runtime() {
         extractReasoningFromData: () => 'reasoning stays separate',
         getLocalPromptCacheValue, isLikelyLocalServerUrl, parseJsonResponse,
         assistantPrefillWasSkipped, PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD,
+        REASONING_STEP_DOWN_REQUEST_FIELD: 'reasoning_effort_step_down', noticeReasoningStepDown: jest.fn(), readReasoningStepDownHeader: () => null,
         fetchResumable: jest.fn(), recordProviderFailure: jest.fn(), recordRequestFailure, requestText, watchTextBackend,
         chat_completion_sources: { OPENAI: 'openai', NANOGPT: 'nanogpt' },
         settingsToUpdate: { openai_max_tokens: [null, 'openai_max_tokens'] },
