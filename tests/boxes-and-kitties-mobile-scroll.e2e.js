@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, requestAnimationFrame, window */
+/* global document, getComputedStyle, window */
 import { expect, webkit } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
