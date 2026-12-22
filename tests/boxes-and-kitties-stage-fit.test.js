@@ -277,9 +277,10 @@ describe('Boxes & Kitties guarded stage fit', () => {
                 const feet = f => f.top + figures[i].bounds.maxY * f.height;
                 const floor = floorReference(stage.layout, stage.phone, stage.stageH);
                 // Where the dialogue covers the stage, a shrunk face never sits lower than the lone one did.
-                if (dockReference(stage.layout, stage.phone, stage.stageH) < stage.stageH) expect(face(fit)).toBeLessThanOrEqual(face(alone[i]) + 0.2);
                 // Elsewhere a shrunk figure still stands on the floor.
-                else expect(feet(fit)).toBeGreaterThanOrEqual(Math.min(floor, feet(alone[i])) - 0.2);
+                const docked = dockReference(stage.layout, stage.phone, stage.stageH) < stage.stageH;
+                const excess = docked ? face(fit) - face(alone[i]) : Math.min(floor, feet(alone[i])) - feet(fit);
+                expect(excess).toBeLessThanOrEqual(0.2);
             }
             if (paired.some((fit, i) => fit.scale < alone[i].scale)) shrunk += 1;
         }
