@@ -5,6 +5,8 @@
 import fs from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import archiver from 'archiver';
+import path from 'node:path';
+
 import express from 'express';
 import { observeResponseDisconnect } from '../resumable-generations.js';
 
@@ -1184,7 +1186,8 @@ function sendAudioFile(response, filePath) {
     // File names carry their version, so a day of caching never serves stale audio.
     response.set('Cache-Control', 'private, max-age=86400');
     response.set('X-Content-Type-Options', 'nosniff');
-    response.sendFile(filePath, { acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+    // Only the file's own name is judged, so an app or account kept below a folder such as ~/.local still plays.
+    response.sendFile(path.basename(filePath), { root: path.dirname(filePath), acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
 }
 
 router.get('/audio/core/:kind/:file', route(QUERIES.none, async (request, response) => {
@@ -1223,7 +1226,7 @@ function sendStoredAudio(response, { file, mime }, cacheControl) {
     response.set('Cache-Control', cacheControl);
     response.set('X-Content-Type-Options', 'nosniff');
     response.set('Content-Security-Policy', 'default-src \'none\'; media-src \'self\'; sandbox');
-    response.sendFile(file, { acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+    response.sendFile(path.basename(file), { root: path.dirname(file), acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
 }
 
 router.get('/audio/library', route(QUERIES.none, async (request, response) => {
