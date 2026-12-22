@@ -435,7 +435,7 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .b
 @media (max-width: 768px) {
   #bk-root .bk-hall > .bk-section-title { margin: 1rem 0 -0.25rem; }
   #bk-root .bk-wizard-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  #bk-root .bk-wizard-step { flex-direction: column; justify-content: center; gap: 0.125rem; padding: 0.25rem; border-radius: 12px; font-size: 0.6875rem; line-height: 1.15; text-align: center; }
+  #bk-root .bk-wizard-step { flex-direction: column; justify-content: center; gap: 0.125rem; padding: 0.25rem 0; border-radius: 12px; font-size: 0.6875rem; line-height: 1.15; text-align: center; }
   #bk-root .bk-wizard-step .bk-wizard-label { white-space: normal; }
   #bk-root .bk-scn-toolbar > * { white-space: nowrap; padding-inline: 0.5rem; }
   #bk-root .bk-options[data-bk-group='intensity'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -881,8 +881,8 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
   #bk-root .bk-pager-next { order: 3; }
   #bk-root .bk-pager-extras { order: 4; flex: 1 0 100%; justify-content: center; }
   #bk-root .bk-bubble-media { width: 2.75rem; height: 2.75rem; }
-  #bk-root .bk-wizard-steps { gap: 0.25rem; }
-  #bk-root .bk-wizard-step { padding: 0.25rem 0.625rem; font-size: 0.8125rem; }
+  #bk-root .bk-wizard-steps { gap: 0.125rem; }
+  #bk-root .bk-wizard-step { letter-spacing: -0.02em; }
   #bk-root dialog.bk-relog { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: var(--bk-radius-page) var(--bk-radius-page) 0 0; }
   #bk-root .bk-relog-panel { max-height: 92dvh; }
   #bk-root .bk-free-action-input { font-size: max(1rem, 16px); }
