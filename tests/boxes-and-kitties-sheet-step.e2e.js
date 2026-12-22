@@ -11,6 +11,7 @@ import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, scre
 
 const PERSONA_ID = 'bk-sheet-wren.png';
 const NAME = 'Wren Hollow';
+const OTHER_ID = 'bk-sheet-bram.png';
 // A 1x1 PNG is enough for the picker.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const SHEET = {
@@ -26,10 +27,17 @@ const SHEET = {
     weaknesses: [{ name: 'Bookish', sentence: 'Happier with paper than people.', effectId: 'group-hurt', param: 'utility' }, { name: 'Soft Hands', sentence: 'Bruises easily.', effectId: 'harm-alone' }, { name: 'Shy', sentence: 'Hates being watched.', effectId: 'skill-party', param: 'lore' }],
 };
 
+const OTHER_SHEET = {
+    ...SHEET,
+    skillLabels: { melee: 'Prize Fighting' },
+    perks: [{ name: 'Iron Jaw', sentence: 'Takes a punch.', effectId: 'harm-alone' }, ...SHEET.perks.slice(1).map((perk, index) => ({ ...perk, name: `Dock Trick ${index + 1}` }))],
+};
+
 function configureSettings(saved) {
-    saved.power_user.personas = { ...saved.power_user.personas, [PERSONA_ID]: NAME };
+    saved.power_user.personas = { ...saved.power_user.personas, [PERSONA_ID]: NAME, [OTHER_ID]: 'Bram Ironside' };
     saved.power_user.persona_descriptions = {
         ...saved.power_user.persona_descriptions,
+        [OTHER_ID]: { description: 'Bram is a loud dockside boxer who cannot read a map.', title: 'Boxer', position: 0, appendices: [], activeAppendices: [] },
         [PERSONA_ID]: {
             description: 'Wren is a quiet archivist who reads old maps by candlelight and guides barges through the fen.',
             title: 'Keeper of Maps',
@@ -43,10 +51,14 @@ function configureSettings(saved) {
 async function setup(app, phone, { simple = false } = {}) {
     const avatars = path.join(app.dataRoot, 'default-user', 'User Avatars');
     await fs.mkdir(avatars, { recursive: true });
-    await fs.writeFile(path.join(avatars, PERSONA_ID), PNG);
+    for (const id of [PERSONA_ID, OTHER_ID]) await fs.writeFile(path.join(avatars, id), PNG);
     const { page } = await openAccount(app, { phone, activeConnection: true, configureSettings });
     // The sheet step's draft gets a sheet; every other call gets the fixture's reply and falls back to templates.
-    app.provider.mode.reply = body => ({ choices: [{ message: { role: 'assistant', content: JSON.stringify(body.messages ?? '').includes('Propose a character sheet') ? JSON.stringify(SHEET) : 'Not a story reply.' } }] });
+    app.provider.mode.reply = body => {
+        const asked = JSON.stringify(body.messages ?? '');
+        const sheet = asked.includes('loud dockside boxer') ? OTHER_SHEET : SHEET;
+        return { choices: [{ message: { role: 'assistant', content: asked.includes('Propose a character sheet') ? JSON.stringify(sheet) : 'Not a story reply.' } }] };
+    };
     await openMode(page);
     if (simple) await page.evaluate(() => document.documentElement.classList.add('neconyan-simple-mode'));
     await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
@@ -194,3 +206,23 @@ for (const device of ['phone', 'desktop']) {
         await screenshot(page, info, `after-${device}-sheet-simple`);
     });
 }
+
+test('switching to a wholly different persona hides the old sheet and drafts from the new one on phone', async ({ app }) => {
+    test.setTimeout(240000);
+    const page = await setup(app, true);
+    const step = page.locator(`${ROOT} .bk-sheet-step`);
+    const draft = step.getByRole('button', { name: 'Draft from my persona' });
+    const perks = step.locator('[data-bk-sheet-section=\'perks\']');
+    await press(page, draft, true);
+    await expect(perks.locator('input').first()).toHaveValue('Fen Sense', { timeout: 60000 });
+    await goToSetupStep(page, 'character', true);
+    await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${OTHER_ID}']`), true);
+    await goToSetupStep(page, 'sheet', true);
+    await expect(draft).toBeVisible();
+    await expect(perks).toHaveCount(0);
+    await press(page, draft, true);
+    await expect(perks.locator('input').first()).toHaveValue('Iron Jaw', { timeout: 60000 });
+    await expect(step.locator('[data-bk-sheet-section=\'skills\']')).toContainText('Prize Fighting');
+    await expect(step).not.toContainText('Old Maps');
+    expect(await layoutProblems(page)).toEqual([]);
+});

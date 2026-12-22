@@ -173,7 +173,9 @@ export function createSheetJobs(deps) {
             checkRevision(saved, body.revision);
             const drafts = saved?.drafts ?? 0;
             if (drafts >= SHEET_DRAFT_LIMIT) throw new StoreError(409, 'too_many_drafts', `A sheet can be drafted ${SHEET_DRAFT_LIMIT} times per setup. Edit it instead.`);
-            if (section && !saved?.sheet) throw new StoreError(409, 'no_sheet', 'Draft the whole sheet first.');
+            // A sheet belongs to the persona it was drafted from; another persona starts from nothing.
+            const own = saved?.personaId === snapshot.persona.personaId ? saved : null;
+            if (section && !own?.sheet) throw new StoreError(409, 'no_sheet', 'Draft the whole sheet first.');
             const tierId = tierOf(draft, saved, body.tier);
             const live = runner.liveFor(jobKey(root, id));
             if (live) live.abandoned = true;
@@ -188,8 +190,8 @@ export function createSheetJobs(deps) {
                 personaHash: personaFingerprint(snapshot.persona),
                 section,
                 drafts: drafts + 1,
-                sheet: saved?.sheet ?? null,
-                notes: saved?.notes ?? [],
+                sheet: own?.sheet ?? null,
+                notes: own?.notes ?? [],
                 createdAt: saved?.createdAt ?? at,
                 updatedAt: at,
             });

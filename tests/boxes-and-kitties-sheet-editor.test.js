@@ -51,20 +51,24 @@ afterEach(() => {
 function fakeApi() {
     const calls = [];
     let view = { draftId: 'abcdefghijklmnopqrst', status: 'ready', revision: 3, personaId: 'wren.png', budget: BUDGET, sheet: structuredClone(SHEET), catalogue: CATALOGUE };
-    return {
+    const api = {
         calls,
+        respond: null,
         call: async (method, path, body) => {
-            calls.push({ method, path, body });
+            calls.push({ method, path, body: structuredClone(body) });
+            const scripted = api.respond?.(method, path, body);
+            if (scripted) return structuredClone(scripted);
             if (method === 'PUT') view = { ...view, revision: view.revision + 1, sheet: { ...structuredClone(SHEET), ...body.sheet } };
             return structuredClone(view);
         },
     };
+    return api;
 }
 
-async function mount(api) {
+async function mount(api, persona = () => ({ id: 'wren.png', noteIds: [] })) {
     const editor = editorModule.createSheetEditor({
         api,
-        context: () => ({ ensureDraft: async () => 'abcdefghijklmnopqrst', persona: { id: 'wren.png', noteIds: [] }, tier: 'feral', archetypeLabel: 'Scholar', powers: [] }),
+        context: () => ({ ensureDraft: async () => 'abcdefghijklmnopqrst', persona: persona(), tier: 'feral', archetypeLabel: 'Scholar', powers: [] }),
     });
     dom.document.body.append(editor.element);
     await editor.open();
@@ -113,6 +117,54 @@ describe('the Character sheet step', () => {
         await settle();
         expect(dom.document.body.textContent).toContain('You will play the Scholar archetype');
         expect(await editor.forBegin()).toEqual({});
+    });
+
+    test('another persona starts from a draft of its own, never the sheet on screen', async () => {
+        const api = fakeApi();
+        let persona = { id: 'wren.png', noteIds: [] };
+        const editor = await mount(api, () => persona);
+        expect(section('perks').textContent).toContain('+10 to Survival when acting alone');
+        persona = { id: 'bram.png', noteIds: [] };
+        await editor.open();
+        await settle();
+        expect(section('perks')).toBeNull();
+        expect(await editor.forBegin()).toEqual({});
+        // The server answers with the new persona and no sheet yet, then the draft fails.
+        const answers = { status: 'drafting', sheet: null };
+        api.respond = (method, path) => (method === 'POST'
+            ? { jobId: 'j1', sheet: { draftId: 'abcdefghijklmnopqrst', revision: 4, personaId: 'bram.png', budget: BUDGET, ...answers } }
+            : path.endsWith('/sheet') ? { draftId: 'abcdefghijklmnopqrst', revision: 4, personaId: 'bram.png', budget: BUDGET, status: 'failed', reason: 'model_error', sheet: null } : null);
+        const draft = [...dom.document.querySelectorAll('button')].find(item => item.textContent === 'Draft from my persona');
+        draft.dispatchEvent(new globalThis.Event('click'));
+        await settle();
+        const posts = api.calls.filter(call => call.method === 'POST');
+        expect(posts).toHaveLength(1);
+        expect(posts[0].body).toMatchObject({ revision: 3, persona: { id: 'bram.png' }, section: null });
+        expect(section('perks')).toBeNull();
+        await new Promise(done => setTimeout(done, 700));
+        await settle();
+        expect(dom.document.body.textContent).toContain('Your sheet could not be drafted');
+        expect(section('perks')).toBeNull();
+        expect(await editor.forBegin()).toEqual({});
+    });
+
+    test('a change still waiting to be saved goes before a redraft, and a double press drafts once', async () => {
+        const api = fakeApi();
+        await mount(api);
+        const name = section('perks').querySelector('input');
+        name.value = 'Fen Nose';
+        name.dispatchEvent(new globalThis.Event('input'));
+        api.respond = (method, path, body) => (method === 'POST'
+            ? { jobId: 'j1', sheet: { draftId: 'abcdefghijklmnopqrst', status: 'ready', revision: body.revision + 1, personaId: 'wren.png', budget: BUDGET, sheet: structuredClone(SHEET) } }
+            : null);
+        const redraft = section('traits').querySelector('button[aria-label=\'Redraft traits\']');
+        redraft.dispatchEvent(new globalThis.Event('click'));
+        redraft.dispatchEvent(new globalThis.Event('click'));
+        await new Promise(done => setTimeout(done, 450));
+        await settle();
+        expect(api.calls.filter(call => call.method !== 'GET').map(call => [call.method, call.body.revision])).toEqual([['PUT', 3], ['POST', 4]]);
+        expect(api.calls.find(call => call.method === 'PUT').body.sheet.perks[0].name).toBe('Fen Nose');
+        expect(dom.document.querySelector('.bk-error').hidden).toBe(true);
     });
 
     test('Simple Mode shows a summary card with Looks good and Redraft, and no steppers', async () => {

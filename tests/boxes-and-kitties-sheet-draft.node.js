@@ -3,7 +3,8 @@
 // nothing shortened; each change the rules make to the model's proposal is
 // listed; an edit cannot leave the budget; Begin uses the exact checked sheet,
 // and falls back to the archetype route with no persona, after a failed draft
-// and with no draft at all. Mock connection only.
+// and with no draft at all. A sheet belongs to the persona it was drafted from:
+// a draft for another persona never carries it over. Mock connection only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +20,7 @@ import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 
 const LONG_DESCRIPTION = `Wren Hollow is a quiet archivist who reads old maps by candlelight. ${'She keeps every loose scrap of the old survey in a tin box and remembers the names of streams nobody else does. '.repeat(40)}LAST LINE OF THE DESCRIPTION.`;
 const NOTE_ONE = `${'In the rain season Wren guides barges through the fen channels and knows every sandbar. '.repeat(25)}END OF NOTE ONE.`;
+const BRAM = 'Bram Ironside is a loud dockside boxer who cannot read a map and settles arguments with his fists.';
 const NOTE_TWO = 'Wren carries a brass sextant and a habit of humming sea shanties when nervous. END OF NOTE TWO.';
 
 const PROPOSAL = {
@@ -34,13 +36,13 @@ const PROPOSAL = {
 async function withPersona(server) {
     const avatars = path.join(server.accountRoot, 'User Avatars');
     fs.mkdirSync(avatars, { recursive: true });
-    fs.writeFileSync(path.join(avatars, 'wren.png'), makeCharacterPng({ name: 'Wren', description: 'A persona portrait.' }));
+    for (const name of ['wren', 'bram']) fs.writeFileSync(path.join(avatars, `${name}.png`), makeCharacterPng({ name, description: 'A persona portrait.' }));
     Object.assign(server.directories, { avatars, userImages: path.join(server.accountRoot, 'user', 'images') });
     const file = path.join(server.accountRoot, 'settings.json');
     const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
     settings.power_user = {
-        personas: { 'wren.png': 'Wren Hollow' },
-        persona_descriptions: { 'wren.png': { description: LONG_DESCRIPTION, appendices: [{ id: 'fen', name: 'Fen guide', description: NOTE_ONE }, { id: 'kit', name: 'Kit', description: NOTE_TWO }] } },
+        personas: { 'wren.png': 'Wren Hollow', 'bram.png': 'Bram Ironside' },
+        persona_descriptions: { 'bram.png': { description: BRAM, appendices: [] }, 'wren.png': { description: LONG_DESCRIPTION, appendices: [{ id: 'fen', name: 'Fen guide', description: NOTE_ONE }, { id: 'kit', name: 'Kit', description: NOTE_TWO }] } },
     };
     fs.writeFileSync(file, JSON.stringify(settings));
     return { id: 'wren.png', noteIds: ['fen', 'kit'] };
@@ -157,6 +159,81 @@ test('Begin never waits: no persona, a failed draft and no draft all take the ar
         assert.deepEqual(enabled.data.sheet.specialities, []);
         assert.equal(view.state.sheet.archetype, 'scholar');
     }
+});
+
+const BRAM_PROPOSAL = {
+    attributes: { strength: 8, perception: 4, endurance: 7, presence: 5, intelligence: 3, agility: 5, luck: 3 },
+    training: { melee: 25, athletics: 15, intimidate: 10 },
+    skillLabels: { melee: 'Prize Fighting' },
+    specialities: [{ name: 'Left Hook', parent: 'melee', rank: 1 }, { name: 'Rope Climber', parent: 'athletics', rank: 1 }],
+    traits: [{ name: 'Glass Temper', sentence: 'Quick to swing, slow to think.', edgeId: 'skill-risky', edgeParam: 'melee', flawId: 'skill-party', flawParam: 'lore' }],
+    perks: [{ name: 'Iron Jaw', sentence: 'Takes a punch.', effectId: 'harm-alone' }],
+    weaknesses: [{ name: 'Unlettered', sentence: 'Maps are only pictures.', effectId: 'group-hurt', param: 'utility' }],
+};
+
+test('switching to a wholly different persona drafts a new sheet from that persona alone', async t => {
+    const server = await startServer(t);
+    const persona = await withPersona(server);
+    answerSheets(server, JSON.stringify(PROPOSAL));
+    const id = await draftId(server);
+    const wren = await drafted(server, id, { revision: 0, persona, tier: 'feral' });
+    assert.equal(wren.personaId, 'wren.png');
+    assert.equal(wren.sheet.skillLabels.lore, 'Old Maps');
+
+    const bram = { id: 'bram.png', noteIds: [] };
+    // One part of a sheet is drafted again only for the persona it belongs to.
+    const part = await call(server, 'POST', `/drafts/${id}/sheet/draft`, { revision: wren.revision, persona: bram, tier: 'feral', section: 'perks' });
+    assert.equal(part.status, 409);
+    assert.equal(part.data.error, 'no_sheet');
+
+    answerSheets(server, JSON.stringify(BRAM_PROPOSAL));
+    const started = await call(server, 'POST', `/drafts/${id}/sheet/draft`, { revision: wren.revision, persona: bram, tier: 'feral' });
+    assert.equal(started.status, 202, JSON.stringify(started.data));
+    assert.equal(started.data.sheet.personaId, 'bram.png');
+    assert.equal(started.data.sheet.sheet, null, 'the old sheet is not shown as the new persona\'s');
+    await testing.idle();
+    const ready = (await call(server, 'GET', `/drafts/${id}/sheet`)).data;
+    assert.equal(ready.status, 'ready');
+    const sent = JSON.stringify(server.model.requests.at(-1).messages);
+    assert.ok(sent.includes(BRAM));
+    assert.ok(!/Wren|Old Maps|Fen Sense|Candle Reader/.test(sent), 'nothing of the old persona or its sheet is sent');
+    assert.deepEqual(ready.sheet.skillLabels, { melee: 'Prize Fighting' });
+    assert.ok(!/Wren|Old Maps|Fen |Candle Reader|Channel Pilot|Bookish|Perception 9/.test(JSON.stringify(ready.sheet)), 'nothing of the old sheet or its notes is left');
+    const { events, view } = await begin(server, { persona: bram, sheetDraftId: id, sheetRevision: ready.revision });
+    assert.equal(events.find(record => record.type === 'sheet.enabled').data.kind, 'persona');
+    assert.equal(view.state.sheet.skillLabels.melee, 'Prize Fighting');
+});
+
+test('a failed draft for a different persona leaves no sheet to edit or begin with', async t => {
+    const server = await startServer(t);
+    const persona = await withPersona(server);
+    answerSheets(server, JSON.stringify(PROPOSAL));
+    const id = await draftId(server);
+    const wren = await drafted(server, id, { revision: 0, persona, tier: 'feral' });
+    answerSheets(server, 'not json at all');
+    const bram = { id: 'bram.png', noteIds: [] };
+    const failed = await drafted(server, id, { revision: wren.revision, persona: bram, tier: 'feral' });
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.sheet, null);
+    // An edit cannot turn the first persona's sheet into the second's.
+    const edit = await call(server, 'PUT', `/drafts/${id}/sheet`, { revision: failed.revision, tier: 'feral', sheet: wren.sheet });
+    assert.equal(edit.status, 409, JSON.stringify(edit.data));
+    const { events } = await begin(server, { persona: bram, sheetDraftId: id, sheetRevision: failed.revision });
+    const enabled = events.find(record => record.type === 'sheet.enabled');
+    assert.equal(enabled.data.kind, 'archetype');
+    assert.ok(!JSON.stringify(enabled.data).includes('Fen Sense'));
+});
+
+test('a failed redraft for the same persona keeps the sheet it had', async t => {
+    const server = await startServer(t);
+    const persona = await withPersona(server);
+    answerSheets(server, JSON.stringify(PROPOSAL));
+    const id = await draftId(server);
+    const wren = await drafted(server, id, { revision: 0, persona, tier: 'feral' });
+    answerSheets(server, 'not json at all');
+    const failed = await drafted(server, id, { revision: wren.revision, persona, tier: 'feral' });
+    assert.equal(failed.status, 'failed');
+    assert.deepEqual(failed.sheet.perks, wren.sheet.perks);
 });
 
 test('a surprise\'s sealed premise never reaches the draft', () => {

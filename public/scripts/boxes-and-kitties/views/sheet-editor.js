@@ -24,6 +24,7 @@ export function createSheetEditor({ api, context }) {
     let mode = 'persona';
     let accepted = false;
     let saving = null;
+    let asking = false;
     let timer = 0;
     let token = 0;
     let note = '';
@@ -62,20 +63,27 @@ export function createSheetEditor({ api, context }) {
 
     async function draft(section = null) {
         const ctx = context();
-        if (!ctx.persona?.id) return;
-        const mine = ++token;
+        if (!ctx.persona?.id || asking) return;
+        asking = true;
         show('');
         mode = 'persona';
         accepted = false;
         try {
+            // A change still waiting to be saved goes first, so the redraft keeps it.
+            await settle();
+            const mine = ++token;
             if (!view) await load(true);
             const made = await api.call('POST', path(view.draftId, '/draft'), { revision: view.revision, persona: ctx.persona, tier: ctx.tier, section, powers: ctx.powers || [] });
+            asking = false;
             adopt(made.sheet);
+            // Another persona's sheet is never carried over.
+            if (!view.sheet) work = null;
             working.setLabel(section ? `Drafting your ${section} again...` : 'Drafting your sheet...');
             working.setActive(true);
             render();
             await follow(mine);
         } catch (failure) {
+            asking = false;
             working.setActive(false);
             show(failure?.message || 'The sheet could not be drafted. Try again.');
         }
@@ -100,6 +108,14 @@ export function createSheetEditor({ api, context }) {
             .catch(failure => show(failure?.message || 'Your change was not saved. Try again.'))
             .finally(() => { saving = null; });
         return saving;
+    }
+
+    async function settle() {
+        if (timer) {
+            clearTimeout(timer);
+            await send();
+        }
+        await saving;
     }
 
     // Saves once every point is spent.
@@ -300,11 +316,7 @@ export function createSheetEditor({ api, context }) {
         },
         // What Begin sends: a ready persona sheet, or nothing for the archetype route.
         async forBegin() {
-            if (timer) {
-                clearTimeout(timer);
-                await send();
-            }
-            await saving;
+            await settle();
             return mode === 'persona' && view?.status === 'ready' && mine() ? { sheetDraftId: view.draftId, sheetRevision: view.revision } : {};
         },
         reset() {
