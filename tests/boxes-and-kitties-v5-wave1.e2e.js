@@ -13,6 +13,7 @@ import {
     screenshot,
     waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { GM_NORMAL_EXPRESSIONS } from '../src/boxes-and-kitties/content/gm-wardrobe.js';
 
 // Wave 1 browser verification: Mecha-Kris House GM portraits (0 404s),
 // Setup auto-scroll without hijacking earlier edits, per-role model selects,
@@ -149,7 +150,7 @@ async function verifyWave1SetupAndStudio(page, { phone, info, takeShots = false 
 
     await expect(page.locator(`${ROOT} .bk-gm-chip`)).toContainText('Mecha-Kris');
     await expect.poll(
-        () => page.locator(`${ROOT} .bk-crest-disc .bk-gm-face`).evaluateAll(imgs => imgs.length === 4 && imgs.every(img => img.complete && img.naturalWidth > 0)),
+        () => page.locator(`${ROOT} .bk-crest-disc .bk-gm-face`).evaluateAll((imgs, count) => imgs.length === count && imgs.every(img => img.complete && img.naturalWidth > 0), GM_NORMAL_EXPRESSIONS.length),
         { timeout: 15000 },
     ).toBe(true);
     expect(await layoutProblems(page)).toEqual([]);

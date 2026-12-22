@@ -21,7 +21,8 @@ function storyReply(seen) {
         let content = '{}';
         if (/Open the story\./.test(prompt)) {
             seen.opening += 1;
-            content = `${OPENING_LINE} Pippa Briar hears the gate click shut behind her.`;
+            // Names the scenario's main character: an opening without him is asked for again.
+            content = `${OPENING_LINE} Sir Hesketh Marr bows as Pippa Briar hears the gate click shut behind her.`;
         } else if (/Narrate this turn:/.test(prompt)) {
             seen.turn += 1;
             content = `${TURN_LINE} A whisper passes down the stone gallery.`;
