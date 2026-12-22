@@ -109,10 +109,18 @@ function libraryRoute(operation) {
 router.post('/library/preview', libraryRoute((library, request) => library.previewLibraryCopy(request.user.directories, request.body)));
 router.post('/library/copy', libraryRoute((library, request) => library.copyWithLibrary(request.user.directories, request.body)));
 
+function answerError(response, error) {
+    return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? 'SPRITE_REQUEST_FAILED' });
+}
+
+function refuse(status, code, message) {
+    throw Object.assign(new Error(message), { status, code });
+}
+
 router.post('/export', async (request, response) => {
     try {
         const files = exportSpriteFiles(request.user.directories, request.body.name);
-        if (!files.length) return response.sendStatus(404);
+        if (!files.length) refuse(404, 'SPRITES_EMPTY', 'There are no expression pictures to export yet. Add one first.');
         const archive = archiver('zip', { zlib: { level: 6 } });
         archive.on('error', error => response.destroy(error));
         response.on('close', () => archive.abort());
@@ -122,39 +130,39 @@ router.post('/export', async (request, response) => {
         await archive.finalize();
     } catch (error) {
         if (response.headersSent) response.destroy(error);
-        else response.sendStatus(error.status ?? 500);
+        else answerError(response, error);
     }
 });
 
 router.post('/delete', (request, response) => {
-    if (!request.body.name || !(request.body.spriteName || request.body.label)) return response.sendStatus(400);
     try {
+        if (!request.body.name || !(request.body.spriteName || request.body.label)) refuse(400, 'SPRITE_REQUEST_INVALID', 'Choose the expression picture to delete, then try again.');
         deleteSpriteFiles(request.user.directories, request.body.name, request.body.spriteName || request.body.label);
         return response.sendStatus(200);
-    } catch (error) { return response.sendStatus(error.status ?? 500); }
+    } catch (error) { return answerError(response, error); }
 });
 
 router.post('/upload-zip', async (request, response) => {
-    if (!request.file || !request.body.name) return response.sendStatus(400);
-    const uploaded = path.join(request.file.destination, request.file.filename);
+    const uploaded = request.file && path.join(request.file.destination, request.file.filename);
     try {
+        if (!uploaded || !request.body.name) refuse(400, 'SPRITE_REQUEST_INVALID', 'Choose a character and a ZIP file, then try again.');
         const base = roleplayAccountBase(request.user.directories);
-        if (!base) return response.sendStatus(409);
+        if (!base) refuse(409, 'SPRITE_ACCOUNT_UNAVAILABLE', 'Your account data is not ready yet. Reload the page, then try again.');
         const account = roleplayAccountStamp(base);
         const images = selectZipSprites(await getImageBuffers(uploaded, { maxEntryBytes: ZIP_SPRITE_BYTES, maxFiles: ZIP_SPRITE_LIMIT * 2, maxTotalBytes: ZIP_SPRITE_TOTAL_BYTES }));
         const count = images.length ? saveSpriteFiles(request.user.directories, request.body.name, images, { account }) : 0;
         return response.send({ ok: true, count });
-    } catch (error) { return response.sendStatus(error.status ?? 500); } finally { fs.rmSync(uploaded, { force: true }); }
+    } catch (error) { return answerError(response, error); } finally { if (uploaded) fs.rmSync(uploaded, { force: true }); }
 });
 
 router.post('/upload', (request, response) => {
-    if (!request.file || !request.body.label || !request.body.name) return response.sendStatus(400);
-    const uploaded = path.join(request.file.destination, request.file.filename);
+    const uploaded = request.file && path.join(request.file.destination, request.file.filename);
     try {
+        if (!uploaded || !request.body.label || !request.body.name) refuse(400, 'SPRITE_REQUEST_INVALID', 'Choose an expression and a picture, then try again.');
         const spriteName = request.body.spriteName || request.body.label;
-        if (fs.statSync(uploaded).size > 25 * 1024 * 1024) return response.sendStatus(413);
+        if (fs.statSync(uploaded).size > 25 * 1024 * 1024) refuse(413, 'SPRITE_TOO_LARGE', 'That picture is larger than 25 MiB. Choose a smaller one, then try again.');
         saveSpriteFiles(request.user.directories, request.body.name,
             [{ filename: spriteName + path.extname(request.file.originalname), bytes: fs.readFileSync(uploaded) }]);
         return response.send({ ok: true });
-    } catch (error) { return response.sendStatus(error.status ?? 500); } finally { fs.rmSync(uploaded, { force: true }); }
+    } catch (error) { return answerError(response, error); } finally { if (uploaded) fs.rmSync(uploaded, { force: true }); }
 });

@@ -123,6 +123,49 @@ test('the export endpoint downloads a usable ZIP with original filenames and rej
     assert.equal((await request('../outside')).status, 409);
 });
 
+test('refused uploads, deletes, ZIPs and exports say what went wrong', async t => {
+    const f = fixture(t);
+    const uploads = path.join(f.root, 'uploads');
+    fs.mkdirSync(uploads, { recursive: true });
+    const app = express();
+    app.use(express.json(), (request, response, next) => {
+        request.user = { directories: f.scope.directories };
+        const { upload, ...body } = request.body;
+        request.body = body;
+        if (upload) {
+            fs.writeFileSync(path.join(uploads, 'upload'), upload === 'large' ? '' : 'not a picture');
+            if (upload === 'large') fs.truncateSync(path.join(uploads, 'upload'), 25 * 1024 * 1024 + 1);
+            request.file = { destination: uploads, filename: 'upload', originalname: 'joy.png' };
+        }
+        next();
+    }, router);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    for (const [route, body, status] of [
+        ['export', { name: 'missing' }, 404],
+        ['export', { name: '../outside' }, 409],
+        ['delete', { name: 'Nova' }, 400],
+        ['delete', { name: '../outside', label: 'joy' }, 409],
+        ['upload', { name: 'Nova', label: 'joy' }, 400],
+        ['upload', { name: 'Nova', upload: 'small' }, 400],
+        ['upload', { name: 'Nova', label: 'joy', upload: 'large' }, 413],
+        ['upload', { name: '../outside', label: 'joy', upload: 'small' }, 409],
+        ['upload-zip', { name: 'Nova' }, 400],
+    ]) {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/${route}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const name = `${route} ${JSON.stringify(body)}`;
+        assert.equal(response.status, status, name);
+        assert.match(response.headers.get('content-type'), /json/, name);
+        const answer = await response.json();
+        assert.ok(answer.error.length > 10 && answer.code, name);
+        assert.ok(!answer.error.includes(f.root), name);
+        assert.equal(fs.existsSync(path.join(uploads, 'upload')), false, `${name} leaves no temporary file`);
+    }
+});
+
 test('settings larger than 8 MiB still list sprites, and an oversized file returns a named JSON error', async t => {
     const f = fixture(t);
     const filename = path.join(f.scope.directories.root, 'settings.json');
