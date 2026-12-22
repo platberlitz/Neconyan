@@ -740,7 +740,7 @@ export function mergePreset({ base = null, mine, incoming, maps = {}, choices = 
 export function countItems(items) {
     const count = test => items.filter(test).length;
     const promptKinds = new Set(['text', 'prompt-field', 'options', 'option', 'option-set']);
-    const promptsWith = state => new Set(items.filter(item => promptKinds.has(item.kind) && item.state === state).map(item => item.key.split(':')[1])).size;
+    const promptsWith = state => new Set(items.filter(item => promptKinds.has(item.kind) && (item.state === state || item.state === 'both')).map(item => item.key.split(':')[1])).size;
     const targets = new Map();
     for (const { movedTo } of items) if (movedTo) targets.set(movedTo.prompt, (targets.get(movedTo.prompt) ?? 0) + 1);
     return {
