@@ -6,8 +6,7 @@
  * Use "Revert all" in the drawer, or /rat-revert.
  */
 
-import { mountSettings, removeSettings } from './src/ui.js';
-import { registerCommands, unregisterCommands } from './src/commands.js';
+import { mountSettings, registerCommands, removeSettings, unregisterCommands } from './src/ui.js';
 import { getSettings, pruneApplied } from './src/settings.js';
 import { reconcile } from './src/apply.js';
 import { getContext, waitForAgents } from './src/host.js';
