@@ -122,6 +122,15 @@ for (const device of ['phone', 'desktop']) {
             await useStyle(page, 'calico');
             await useTheme(page, 'Neconyan Calico');
             await settle(page);
+        } else {
+            // Clean Minimal has see-through buttons, so these two are read against the dark pager bar.
+            const pager = ['.bk-relog-btn', '.bk-to-choices-btn'];
+            await useStyle(page, 'clean-minimal');
+            await settle(page);
+            for (const selector of pager) await expect(page.locator(`${ROOT} ${selector}`)).toBeVisible();
+            expect(await contrastProblems(page, { text: pager }), 'clean-minimal').toEqual([]);
+            await useStyle(page, 'calico');
+            await settle(page);
         }
         await page.keyboard.press('Escape');
         await expect(card).toHaveCount(0);

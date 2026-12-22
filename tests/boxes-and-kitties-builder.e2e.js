@@ -1,7 +1,8 @@
 /* global document, localStorage, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent, useStyle, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 
 // The Campaign Builder by hand (milestone M4): 'Build a campaign' and 'Build out' open the builder,
 // every part can be typed, saves itself and comes back after a reload; build cards in Mine show
@@ -198,6 +199,13 @@ for (const device of ['phone', 'desktop']) {
             expect(await contrastProblems(second, { text: ['.bk-bld-restore span', '.bk-bld-tab', '.bk-bld-title', '.bk-bld-save', '.bk-bld-kicker'] })).toEqual([]);
             await screenshot(second, info, `after-${device}-builder-restore-${name}`);
         }
+        // Windows 98 fills a pressed quiet button with some of the accent; its label stays readable.
+        await useStyle(second, 'windows-98');
+        await useAccent(second, MINT);
+        await second.locator(`${BUILDER} .bk-bld-version`).hover();
+        await settleCssTransitions(second);
+        expect(await contrastProblems(second, { text: ['.bk-bld-version'] }), 'windows-98').toEqual([]);
+        await useStyle(second, 'calico');
         await useTheme(second, 'Neconyan Calico');
         await press(second, restore, phone);
         await expect(second.locator(`${BUILDER} .bk-bld-recover`)).toBeHidden();

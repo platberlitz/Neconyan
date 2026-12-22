@@ -311,3 +311,4 @@
  #bk-root .bk-stage-actors, #bk-root .bk-actor-slot, #bk-root .bk-actor-slot .bk-actor-sprite, #bk-root [data-bk-fit-glide] > .bk-actor-sprite { transition: none; animation: none; }
 }
 body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-actor-slot, body.reduced-motion #bk-root .bk-actor-slot .bk-actor-sprite { transition: none; animation: none; }
+:root[data-sb-theme='clean-minimal'] #bk-root[data-bk-layout='phantom-stage'] .bk-table-view .bk-pager-bar .bk-button.menu_button:not(.menu_button_primary) { color: inherit; }

@@ -109,3 +109,4 @@
   #bk-root .bk-bld:has(:is(textarea, input:not([type='checkbox'], [type='radio']), select):focus) .bk-bld-bar { display: none; }
 }
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-bld-card, .bk-bld-item, .bk-bld-recover, .bk-bld-question, .bk-bld-bar, .bk-bld-chips > .bk-bld-pick, .bk-bld-detail > .bk-bld-editor, .bk-bld-suggest, .bk-bld-finding, .bk-bld-version-row, .bk-bld-findings, .bk-bld-asker-portrait) { border-radius: 0; }
+:root[data-sb-theme='windows-98'] #bk-root .bk-bld .bk-button-quiet:is(:hover, :active):not(:disabled) { background: color-mix(in oklch, var(--neco-ginger) 8%, var(--neco-raised)); }
