@@ -147,11 +147,11 @@ export async function setEnabled(enabled, { renderDrawer = false, presentationOn
         return true;
     }
     if (api.isBusy()) {
-        api.toast('info', 'Let the current reply finish before changing Story Mode.');
+        api.toast('info', 'Let the current reply finish before changing Meownuscript.');
         return false;
     }
     if (!api.hasChat()) {
-        api.toast('info', 'Open a chat first, then turn Story Mode on.');
+        api.toast('info', 'Open a chat first, then turn it into a story.');
         ui.renderDrawer();
         return false;
     }
@@ -166,7 +166,7 @@ export async function setEnabled(enabled, { renderDrawer = false, presentationOn
         } else if (!await api.setChatFlag(enabled)) return false;
     } catch (error) {
         console.error('[Story Mode] mode preference was not saved', error);
-        api.toast('error', 'Story Mode could not save this chat preference. Try again.');
+        api.toast('error', 'Meownuscript could not save this chat preference. Try again.');
         apply({ renderDrawer: true });
         return false;
     } finally {
@@ -305,16 +305,16 @@ export async function open({ navigationGuard = () => true } = {}) {
 
 export async function onStoryCommand(arg) {
     if (!active) {
-        return 'Story Mode is disabled.';
+        return 'Meownuscript is disabled.';
     }
     const next = parseStoryArg(arg, api.isEnabled());
     if (next === null) {
-        return 'Use /story on, /story off or /story toggle.';
+        return 'Use /meownuscript on, /meownuscript off or /meownuscript toggle.';
     }
     if (!api.hasChat()) {
         return 'Open a chat first.';
     }
-    if (!await setEnabled(next, { renderDrawer: true })) return 'Story Mode preference was not saved.';
+    if (!await setEnabled(next, { renderDrawer: true })) return 'Meownuscript preference was not saved.';
     return next ? 'on' : 'off';
 }
 

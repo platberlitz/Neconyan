@@ -229,7 +229,7 @@ export async function setStudioMeta(patch = {}) {
     meta[CHAT_KEY] = next;
     try {
         if (await context.saveMetadata({ throwOnError: true }) !== true) {
-            throw new Error('The Story Studio notes could not be saved.');
+            throw new Error('The Meownuscript notes could not be saved.');
         }
     } catch (error) {
         if (meta[CHAT_KEY] === next) {
@@ -831,7 +831,7 @@ async function finalize(action) {
         }
         if (isCurrentChat(action) && !action.success) {
             toast(action.error ? 'error' : 'info', action.error
-                ? 'Story Mode could not complete the change. Check the story before trying again.'
+                ? 'Meownuscript could not complete the change. Check the story before trying again.'
                 : 'No passage was added. Your direction is unchanged.');
         }
         hooks.afterGeneration?.(action);
@@ -1123,7 +1123,7 @@ async function finalizeNative(action, outcome) {
         }
         if (isCurrentChat(action) && !action.success) {
             toast(action.error ? 'error' : 'info', action.error
-                ? 'Story Mode could not complete the change. Check the story before trying again.'
+                ? 'Meownuscript could not complete the change. Check the story before trying again.'
                 : 'No passage was added. Your direction is unchanged.');
         }
         hooks.afterGeneration?.(action);
@@ -1911,7 +1911,7 @@ export function storyRewriteAvailability(target = null) {
         if (target && !rewriteTargetCurrent(target)) throw new Error('The passage changed. Select it again.');
         if (target && !rewriteVisible(target.message, context)) throw new Error('Select a passage visible to the model.');
         if (settings.transformsUseFullContext && context.chat?.some(item => !item.is_system && item.extra?.story_mode?.compacted)) {
-            const reason = 'A compacted passage was unhidden in chat. Use Show passages in Story Studio, or turn off story chat context for rewrites.';
+            const reason = 'A compacted passage was unhidden in chat. Use Show passages in Meownuscript, or turn off story chat context for rewrites.';
             return unavailable(reason);
         }
         if (context.groupId && !context.characters?.[context.characterId]?.avatar
@@ -2394,6 +2394,6 @@ export async function undoSelectionEdit() {
 // ---------------------------------------------------------------- slash command
 
 export function registerCommands({ onToggle }) {
-    // index.js registers /story at startup; this only hands it the loaded module's handler.
+    // index.js registers /meownuscript at startup; this only hands it the loaded module's handler.
     return registerStoryCommand({ onToggle });
 }

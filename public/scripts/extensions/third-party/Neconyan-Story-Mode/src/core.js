@@ -546,7 +546,7 @@ export function cleanTransformResult(text, selection = '') {
     return out;
 }
 
-/** `/story on|off|toggle` → true/false; null for junk. */
+/** `/meownuscript on|off|toggle` → true/false; null for junk. */
 export function parseStoryArg(arg, current) {
     const value = String(arg ?? '').trim().toLowerCase();
     if (!value || value === 'toggle') {

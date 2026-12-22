@@ -465,7 +465,7 @@ export async function sendRoleRequest({ guard = () => true, context, getContext 
             } catch (error) {
                 if (signal?.aborted) throw error;
                 const message = String(error?.message ?? error);
-                if (/^Profile not found/iu.test(message)) throw new Error(`The connection profile saved for the ${role} role is gone. Pick another in Story Studio settings.`);
+                if (/^Profile not found/iu.test(message)) throw new Error(`The connection profile saved for the ${role} role is gone. Pick another in Meownuscript settings.`);
                 throw error;
             }
         }

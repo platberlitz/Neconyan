@@ -216,7 +216,7 @@ export const NECONYAN_NATIVE_EXTENSIONS = Object.freeze([
     },
     {
         directory: 'Neconyan-Story-Mode',
-        displayName: 'Story Mode',
+        displayName: 'Meownuscript',
         version: '0.4.0',
         entry: 'index.js',
         style: 'style.css',

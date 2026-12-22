@@ -633,7 +633,7 @@ const NECONYAN_NATIVE_TOOL_DEFINITIONS = Object.freeze([
     { id: 'third-party/Neconyan-Lorebook-Distiller', label: 'Lorebook Distiller', icon: 'fa-book-medical', actions: ['open'], open: 'distiller' },
     { id: 'third-party/Neconyan-Time-Machine', label: 'Card & Lorebook Time Machine', icon: 'fa-clock-rotate-left', actions: ['open', 'settings'], open: 'time-machine', unit: '#sbctm-settings-drawer' },
     { id: 'third-party/Neconyan-Deep-Swipe', label: 'Deep Swipe', icon: 'fa-arrows-up-down', actions: ['settings'], unit: '.deep-swipe-extension-settings' },
-    { id: 'third-party/Neconyan-Story-Mode', label: 'Story Mode', icon: 'fa-book-open', actions: ['open', 'settings'], open: 'story-mode', unit: '#sbstory-settings' },
+    { id: 'third-party/Neconyan-Story-Mode', label: 'Meownuscript', icon: 'fa-book-open', actions: ['open', 'settings'], open: 'story-mode', unit: '#sbstory-settings' },
     { id: 'third-party/Neconyan-Hopper', label: 'Meower', icon: 'fa-paw', actions: ['open', 'settings'], open: 'meower', unit: '#sbtw-drawer' },
     // Pawthfinder is a settings section inside In-Chat Agents rather than its own
     // extension, so it is presented here and resolved by its settings unit.
@@ -647,7 +647,7 @@ const NECONYAN_MODE_DEFINITIONS = Object.freeze([
     { id: 'roleplay', label: 'Roleplay', icon: 'fa-masks-theater' },
     { id: 'conversation', label: 'Conversation', icon: 'fa-comments' },
     { id: 'meower', label: 'Meower', icon: 'fa-paw', extension: 'third-party/Neconyan-Hopper' },
-    { id: 'story', label: 'Story Mode', icon: 'fa-feather-pointed', extension: 'third-party/Neconyan-Story-Mode' },
+    { id: 'story', label: 'Meownuscript', icon: 'fa-feather-pointed', extension: 'third-party/Neconyan-Story-Mode' },
     { id: 'boxes-and-kitties', label: 'Boxes & Kitties', icon: 'fa-dice-d20' },
 ]);
 const NECONYAN_MODE_IDS = new Set(NECONYAN_MODE_DEFINITIONS.map(mode => mode.id));
@@ -663,7 +663,7 @@ let neconyanChatReopenFrame = 0;
 
 function normalizeNeconyanMode(value) {
     const normalized = String(value ?? '').trim().toLowerCase();
-    return normalized === 'story-mode' ? 'story' : NECONYAN_MODE_IDS.has(normalized) ? normalized : '';
+    return normalized === 'story-mode' || normalized === 'meownuscript' ? 'story' : NECONYAN_MODE_IDS.has(normalized) ? normalized : '';
 }
 
 function getNeconyanModeDefinition(mode) {
@@ -938,14 +938,14 @@ async function closeActiveNeconyanMode(targetMode, expectedContext, { presentati
         const lifecycle = getNeconyanModeLifecycle('story');
         try {
             if (typeof lifecycle?.setEnabled !== 'function') {
-                globalThis.toastr?.warning?.('Story Mode could not be closed right now.', 'Story Mode');
+                globalThis.toastr?.warning?.('Meownuscript could not be closed right now.', 'Meownuscript');
                 return false;
             }
             const closed = (await lifecycle.setEnabled(false, { presentationOnly, navigationGuard })) !== false;
             return closed && isNeconyanModeContextCurrent(expectedContext);
         } catch (error) {
             console.error('Could not close Story Mode.', error);
-            globalThis.toastr?.error?.('Story Mode could not be closed. Try again after the current save finishes.', 'Story Mode');
+            globalThis.toastr?.error?.('Meownuscript could not be closed. Try again after the current save finishes.', 'Meownuscript');
             return false;
         }
     }
@@ -1097,7 +1097,7 @@ async function activateNeconyanMode(mode, options = {}) {
                 activated = (await openStory()) !== false && isNeconyanModeContextCurrent(expectedContext);
             }
             if (!activated) {
-                globalThis.toastr?.warning?.('Story Mode could not be opened. Check its extension settings and try again.', 'Story Mode');
+                globalThis.toastr?.warning?.('Meownuscript could not be opened. Check its extension settings and try again.', 'Meownuscript');
             }
         } else if (targetMode === 'boxes-and-kitties') {
             try {

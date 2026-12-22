@@ -19,7 +19,7 @@ import {
 
 // Set once Story Mode has been shown on this device, so its tools load during the next start.
 const TOOLS_USED_KEY = 'NeconyanStoryMode_writingToolsUsed';
-const LOAD_FAILED = 'Story Mode could not load. Try again.';
+const LOAD_FAILED = 'Meownuscript could not load. Try again.';
 
 const subscriptions = [];
 let active = false;
@@ -206,7 +206,7 @@ function start() {
             onToggle: async (arg) => {
                 const tools = await loadMain();
                 if (!tools) {
-                    return active ? LOAD_FAILED : 'Story Mode is disabled.';
+                    return active ? LOAD_FAILED : 'Meownuscript is disabled.';
                 }
                 return tools.onStoryCommand(arg);
             },

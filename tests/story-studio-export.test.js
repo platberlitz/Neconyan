@@ -263,7 +263,7 @@ describe('Story Bundle', () => {
         expect(() => parseStoryBundle(JSON.stringify([1, 2]))).toThrow('This file is not a Story Bundle.');
         expect(() => parseStoryBundle({ format: BUNDLE_FORMAT, version: 0 })).toThrow('This file is not a Story Bundle.');
         expect(() => parseStoryBundle(null)).toThrow('This file is not a Story Bundle.');
-        expect(() => parseStoryBundle({ format: BUNDLE_FORMAT, version: 2 })).toThrow('newer Story Studio');
+        expect(() => parseStoryBundle({ format: BUNDLE_FORMAT, version: 2 })).toThrow('newer version of Meownuscript');
         expect(() => parseStoryBundle(' '.repeat(MAX_BUNDLE_BYTES + 1))).toThrow('That file is too large for a Story Bundle.');
     });
 
@@ -309,7 +309,7 @@ describe('Story Bundle import', () => {
             ['Dice (script)', false, true],
         ]);
         expect(saved[0].note).toBe('Imported from Errata as a read-only note. It is never sent to the model.');
-        expect(saved[1].note).toBe('Imported from Errata as text. Scripts never run in Story Studio.');
+        expect(saved[1].note).toBe('Imported from Errata as text. Scripts never run in Meownuscript.');
         expect(context.chat).toEqual(before);
         expect(context.saveChat).not.toHaveBeenCalled();
         expect(context.chatMetadata.story_mode.outline).toEqual(storyOutline());

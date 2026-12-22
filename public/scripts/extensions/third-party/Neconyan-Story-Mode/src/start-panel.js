@@ -73,7 +73,7 @@ function render() {
     const current = ++ticket;
     const state = handlers.describe();
     const card = h('div', 'sbstory-start-card neconyan-cat-panel');
-    card.append(h('h2', 'sbstory-start-title', 'Story Mode', { id: 'sbstory-start-title' }));
+    card.append(h('h2', 'sbstory-start-title', 'Meownuscript', { id: 'sbstory-start-title' }));
     if (!state.hasCharacter) {
         card.append(
             h('p', 'sbstory-start-lead', 'A story is written with a character. Choose one, then come back here to start writing.'),

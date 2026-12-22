@@ -117,13 +117,13 @@ function browserMacros(value) {
  */
 function connectionOverride(body, name) {
     const role = body.connectionRole;
-    if (role !== undefined && (typeof role !== 'string' || !CONNECTION_ROLE.test(role))) throw invalid('Invalid Story Studio connection role.');
+    if (role !== undefined && (typeof role !== 'string' || !CONNECTION_ROLE.test(role))) throw invalid('Invalid Meownuscript connection role.');
     const temperature = connectionTemperature(body.temperature);
     if (body.connectionProfileId === undefined && body.presetName === undefined) {
-        if (role !== undefined) throw invalid('A Story Studio connection role needs a saved connection.');
+        if (role !== undefined) throw invalid('A Meownuscript connection role needs a saved connection.');
         if (temperature !== null) {
             if (name === 'story.passage' || name === 'story.swipe') return { temperature };
-            throw invalid('A Story Studio temperature needs a saved connection.');
+            throw invalid('A Meownuscript temperature needs a saved connection.');
         }
         return undefined;
     }
@@ -149,7 +149,7 @@ function connectionOverride(body, name) {
 function connectionTemperature(value) {
     if (value === undefined || value === null) return null;
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_BINDING_TEMPERATURE) {
-        throw invalid('Invalid Story Studio temperature.');
+        throw invalid('Invalid Meownuscript temperature.');
     }
     return value;
 }

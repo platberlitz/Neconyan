@@ -338,7 +338,7 @@ export function toHtml(model, options = {}) {
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         `<meta name="color-scheme" content="${scheme}">`,
-        '<meta name="generator" content="Neconyan Story Studio">',
+        '<meta name="generator" content="Neconyan Meownuscript">',
         `<title>${escapeHtml(title)}</title>`,
         `<style>\n${css}\n</style>`,
         '</head>',
@@ -533,7 +533,7 @@ export function parseStoryBundle(raw) {
     if (!isPlain(value) || value.format !== BUNDLE_FORMAT) throw new Error(NOT_A_BUNDLE);
     const version = Number(value.version);
     if (!Number.isInteger(version) || version < 1) throw new Error(NOT_A_BUNDLE);
-    if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer Story Studio. Update Neconyan, then import it again.');
+    if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer version of Meownuscript. Update Neconyan, then import it again.');
     if (Array.isArray(value.archive) && value.archive.length > 200) throw new Error('The archive holds 200 passages.');
     const manuscript = normalizeManuscript(value.manuscript);
     const title = cleanTitle(value.title) || manuscript.title || 'Story';

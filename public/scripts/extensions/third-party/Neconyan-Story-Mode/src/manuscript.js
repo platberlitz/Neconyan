@@ -579,7 +579,7 @@ function ensureDraftCard() {
     for (const length of Object.values(BEAT_LENGTHS)) {
         lengths.append(h('button', 'menu_button sbstory-chip', '', {
             type: 'button', 'data-sbstory-length': length.id, 'aria-pressed': 'false', 'data-i18n-ignore': '',
-            title: length.words ? `~${length.words}w` : label('Use the length set in Story Mode settings', 'beat_length_preset'),
+            title: length.words ? `~${length.words}w` : label('Use the length set in Meownuscript settings', 'beat_length_preset'),
         }));
     }
     const actions = h('div', 'sbstory-draft-actions');

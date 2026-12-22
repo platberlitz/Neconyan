@@ -189,7 +189,7 @@ function closeChip(side, label) {
 }
 
 function buildHeader() {
-    const header = h('header', 'sbstory-header', '', { id: STUDIO_MOUNTS.header, 'aria-label': 'Story Studio' });
+    const header = h('header', 'sbstory-header', '', { id: STUDIO_MOUNTS.header, 'aria-label': 'Meownuscript' });
     const start = h('div', 'sbstory-header-group');
     const end = h('div', 'sbstory-header-group');
     const center = h('div', 'sbstory-header-center');
@@ -209,7 +209,7 @@ function buildHeader() {
     end.append(paperToggle, inspectorToggle, moreButton);
     center.append(
         h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }),
-        h('span', 'sbstory-title', 'Story Studio'),
+        h('span', 'sbstory-title', 'Meownuscript'),
         h('span', 'sbstory-words-slot', '', { id: STUDIO_MOUNTS.words }),
     );
     header.append(start, center, end);
@@ -609,7 +609,7 @@ function studioMenuItem(label, { icon, checked = null, disabled = false, onClick
 /** Opens Story Mode's settings page, the same settings the Extensions drawer shows. */
 function openSettings() {
     if (globalThis.NeconyanShell?.openIncludedTool?.('third-party/Neconyan-Story-Mode') === true) return;
-    api.toast('info', 'Story Mode settings are in Extensions, under Story Mode.');
+    api.toast('info', 'Meownuscript settings are in Extensions, under Meownuscript.');
 }
 
 /** Builds the menu's entries from the actions claimed so far, so unclaimed tools are left out. */
@@ -1058,7 +1058,7 @@ export function refreshStudio(context) {
         const who = context?.groupId
             ? context.groups?.find((group) => group?.id === context.groupId)?.name
             : context?.name2;
-        const text = who ? `${who}` : 'Story Studio';
+        const text = who ? `${who}` : 'Meownuscript';
         if (title.textContent !== text) title.textContent = text;
     }
 }

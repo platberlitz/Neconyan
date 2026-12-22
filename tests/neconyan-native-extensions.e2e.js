@@ -342,7 +342,7 @@ test('Built-in Extensions links bundled tools to their own settings pages', asyn
     const entries = page.locator('.sb-extension-master-item');
     // Dice Roller is a Companion agent now, so it is not an extension entry.
     await expect(entries).toHaveCount(7);
-    for (const name of ['BotSearcher', 'Dialogue Colors', 'Preset Tools', 'Prompt Tags', 'Time Machine', 'Meower', 'Story Mode', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regex', 'Dice Roller']) {
+    for (const name of ['BotSearcher', 'Dialogue Colors', 'Preset Tools', 'Prompt Tags', 'Time Machine', 'Meower', 'Meownuscript', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regex', 'Dice Roller']) {
         await expect(entries.filter({ hasText: new RegExp(`^${name}$`) })).toHaveCount(0);
     }
     for (const name of ['TTS', 'Quick Reply', 'Vectorization']) {
@@ -788,7 +788,7 @@ for (const width of [1280, 390, 320]) {
                 await expect(catalog.filter({ hasText: 'Meower' })).toHaveCount(1);
                 await expect(catalog.locator('.btn_update, .btn_sync, .btn_reinstall, .btn_delete, .btn_move, .btn_branch')).toHaveCount(0);
                 await expect(catalog.locator('.extension_missing')).toHaveCount(0);
-                await expect(catalog.filter({ hasText: 'Story Mode' }).locator('.extension_origin')).toContainText('platberlitz');
+                await expect(catalog.filter({ hasText: 'Meownuscript' }).locator('.extension_origin')).toContainText('platberlitz');
                 await page.screenshot({ path: info.outputPath('native-catalog.png') });
                 await page.locator('dialog.popup:visible .popup-button-ok').click();
                 await page.evaluate(() => window.NeconyanShell.closeWorkspace());

@@ -1,6 +1,6 @@
 /**
  * Startup chrome and host checks that need none of the writing tools: the mode
- * button, the wand entry, the settings drawer shell and the /story command.
+ * button, the wand entry, the settings drawer shell and the /meownuscript command.
  * index.js keeps these alive from startup and loads src/main.js on first use,
  * so a chat that never opens Story Mode never downloads the writing tools.
  */
@@ -144,7 +144,7 @@ function ensureModeButton() {
     });
     modeButton.append(
         el('i', { className: 'fa-solid fa-book-open', attrs: { 'aria-hidden': 'true' } }),
-        el('span', { text: 'Story Mode' }),
+        el('span', { text: 'Meownuscript' }),
     );
     modeButton.addEventListener('click', async () => {
         modeButton.disabled = true;
@@ -171,7 +171,7 @@ function ensureWandItem() {
         menuItem = el('div', { className: 'list-group-item flex-container flexGap5 interactable', attrs: { id: MENU_ITEM_ID, role: 'button', tabindex: '0' } });
         menuItem.append(
             el('div', { className: 'fa-solid fa-feather-pointed extensionsMenuExtensionButton', attrs: { 'aria-hidden': 'true' } }),
-            el('span', { className: 'sbstory-menu-label', text: 'Write in Story Mode' }),
+            el('span', { className: 'sbstory-menu-label', text: 'Write in Meownuscript' }),
         );
         const activate = (event) => {
             event.preventDefault();
@@ -223,7 +223,7 @@ function ensureDrawerShell() {
         const toggle = el('div', { className: 'inline-drawer-toggle inline-drawer-header', attrs: { role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-controls': `${DRAWER_ID}-content` } });
         // tabindex -1: keyboard.js would otherwise make the icon a second, silent tab stop inside the header button.
         const icon = el('div', { className: 'fa-solid fa-circle-chevron-down inline-drawer-icon down', attrs: { 'aria-hidden': 'true', tabindex: '-1' } });
-        toggle.append(el('b', { text: 'Story Mode' }), icon);
+        toggle.append(el('b', { text: 'Meownuscript' }), icon);
         toggle.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
@@ -289,12 +289,12 @@ export async function openStoryMode(fallback) {
 export function refreshEntryChrome({ busy }) {
     if (modeButton) {
         modeButton.disabled = Boolean(busy);
-        modeButton.title = 'Write with this character in Story Mode';
+        modeButton.title = 'Write with this character in Meownuscript';
     }
     if (!menuItem) {
         return;
     }
-    menuItem.title = 'Open Story Mode';
+    menuItem.title = 'Open Meownuscript';
     menuItem.setAttribute('role', 'button');
 }
 
@@ -303,7 +303,7 @@ export function getEntryDrawer() {
     return drawer;
 }
 
-/** Removes the entry chrome. The /story command stays registered, as the host offers no removal. */
+/** Removes the entry chrome. The /meownuscript command stays registered, as the host offers no removal. */
 export function releaseEntryChrome() {
     modeButton?.remove();
     menuItem?.remove();
@@ -323,7 +323,7 @@ export function releaseEntryChrome() {
 }
 
 /**
- * Registers /story once and hands it the given handler; later calls only swap
+ * Registers /meownuscript (alias /story) once and hands it the given handler; later calls only swap
  * the handler, because the host warns about a command registered twice.
  * Returns whether the command can run.
  */
@@ -338,7 +338,8 @@ export function registerStoryCommand({ onToggle }) {
         return false;
     }
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'story',
+        name: 'meownuscript',
+        aliases: ['story'],
         callback: (_named, unnamed) => storyToggle(String(unnamed ?? '')),
         returns: 'on or off',
         unnamedArgumentList: [
@@ -349,7 +350,7 @@ export function registerStoryCommand({ onToggle }) {
                 enumList: ['on', 'off', 'toggle'],
             }),
         ],
-        helpString: 'Turns Story Mode on or off for the current chat. With no argument it toggles.',
+        helpString: 'Makes the current chat a Meownuscript story or stops treating it as one. With no argument it switches.',
     }));
     storyCommandRegistered = true;
     return true;

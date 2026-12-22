@@ -173,7 +173,7 @@ for (const [layout, viewport, hasTouch] of [
             await expect(modeButton('roleplay')).toHaveAttribute('title', phrase('${0} is active', 'Roleplay'));
             await expect(modeButton('meower')).toHaveAttribute('title', phrase('Use ${0}', 'Meower'));
             await expect(page.locator('#neconyan-workspace-rail [data-neconyan-chat-mode="meower"] > span:not([aria-hidden="true"])')).toHaveText(german.Meower);
-            await expect(modeButton('story')).toHaveAttribute('title', phrase('Use ${0}', 'Story Mode'));
+            await expect(modeButton('story')).toHaveAttribute('title', phrase('Use ${0}', 'Meownuscript'));
             const mobileWorkspaceItems = page.locator('#sb-mobile-nav .neconyan-mobile-workspace > .sb-nav-item');
             await expect(mobileWorkspaceItems).toHaveCount(8);
             for (const [iconClass, name] of [

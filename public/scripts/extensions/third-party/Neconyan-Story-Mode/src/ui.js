@@ -83,7 +83,7 @@ export function mountBar() {
         placeBar();
         return bar;
     }
-    bar = el('div', { className: 'flex-container flexGap5 sbstory-bar', attrs: { id: BAR_ID, hidden: true, role: 'group', 'aria-label': 'Story Mode', 'aria-busy': 'false' } });
+    bar = el('div', { className: 'flex-container flexGap5 sbstory-bar', attrs: { id: BAR_ID, hidden: true, role: 'group', 'aria-label': 'Meownuscript', 'aria-busy': 'false' } });
     directionWrap = el('div', { className: 'sbstory-direction-wrap', attrs: { id: 'sbstory-direction-wrap', hidden: true } });
     directionInput = el('input', {
         className: 'text_pole sbstory-direction',
@@ -1002,7 +1002,7 @@ function checkboxRow({ id, label, checked, onChange }) {
         } catch (error) {
             console.error('[Story Mode] setting could not be saved', error);
             input.checked = !next;
-            api.toast('error', 'That Story Mode setting could not be saved.');
+            api.toast('error', 'That Meownuscript setting could not be saved.');
         } finally {
             input.disabled = false;
             input.removeAttribute('data-sbstory-saving');
@@ -1050,7 +1050,7 @@ function chatStoryRow() {
             await drawerHandlers.onChatToggle?.(next, { renderDrawer: true });
         } catch (error) {
             console.error('[Story Mode] setting could not be saved', error);
-            api.toast('error', 'That Story Mode setting could not be saved.');
+            api.toast('error', 'That Meownuscript setting could not be saved.');
         } finally {
             button.removeAttribute('data-sbstory-saving');
             if (button.isConnected) renderDrawer();
@@ -1076,7 +1076,7 @@ function field(labelText, control, hint = '') {
 function agentLabel(agent) {
     // Every branch is the agent's name or a caption built with t; the row's label is marked as data where it is made.
     return !agent.enabled ? t`${agent.name} (switched off in Agents)`
-        : agent.paused ? t`${agent.name} (paused by Story Mode)` : agent.name;
+        : agent.paused ? t`${agent.name} (paused by Meownuscript)` : agent.name;
 }
 
 export function renderDrawer() {
@@ -1117,7 +1117,7 @@ export function renderDrawer() {
 
     content.append(checkboxRow({
         id: 'sbstory-opt-default',
-        label: 'Start chats in Story Mode unless the card or chat says otherwise',
+        label: 'Open new chats in Meownuscript unless the card or chat says otherwise',
         checked: settings.defaultOn,
         onChange: (value) => {
             api.updateSettings({ defaultOn: value });
@@ -1164,7 +1164,7 @@ export function renderDrawer() {
                 if (cardDefault.isConnected) renderDrawer();
             }
         });
-        section.append(field('Story Mode for this card', cardDefault, 'A saved choice for an individual chat still takes priority.'));
+        section.append(field('Open chats with this card in Meownuscript', cardDefault, 'A saved choice for an individual chat still takes priority.'));
 
         const instruction = el('textarea', { className: 'text_pole sbstory-textarea', attrs: { id: 'sbstory-opt-card-rules', rows: '4', placeholder: 'Leave empty to use the rules below.' } });
         instruction.value = cardDrafts.get(cardKey)?.value ?? card?.instruction ?? '';
@@ -1294,7 +1294,7 @@ export function renderDrawer() {
     } else {
         agentSection.append(checkboxRow({
             id: 'sbstory-opt-agent-gate',
-            label: 'Only the agents ticked below run while Story Mode is on',
+            label: 'Only the agents ticked below run while Meownuscript is open',
             checked: settings.agentGate,
             onChange: (value) => {
                 api.updateSettings({ agentGate: value });
@@ -1325,7 +1325,7 @@ export function renderDrawer() {
             agentSection.append(agentRow);
         }
         if (agents.length > 0) {
-            agentSection.append(el('small', { text: 'Unticked agents are paused while Story Mode is on. Their saved on/off settings do not change.' }));
+            agentSection.append(el('small', { text: 'Unticked agents are paused while Meownuscript is open. Their saved on/off settings do not change.' }));
         }
     }
     content.append(agentSection);

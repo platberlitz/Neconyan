@@ -177,14 +177,14 @@ test.describe('frontend performance smoke', () => {
         // First-use Story Mode through its settings page: the writing tools load once and fill the drawer.
         await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
         await page.locator('[data-extensions-scope="built-in"]').click();
-        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Meownuscript' }).click();
         const storyDrawer = page.locator('.neconyan-included-tool-content #sbstory-settings');
         await expect(storyDrawer).toContainText(/Turn this chat into a story|Stop treating this chat as a story/);
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .some(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')))).toBe(true);
         await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
         await page.locator('[data-extensions-scope="built-in"]').click();
-        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Meownuscript' }).click();
         await expect(storyDrawer).toContainText(/Turn this chat into a story|Stop treating this chat as a story/);
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .filter(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')).length)).toBe(1);
