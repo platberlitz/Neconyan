@@ -115,6 +115,20 @@ test('a root parks at waiting/children and its sibling participants dispatch, co
     assert.equal(finished.state, 'completed');
     assert.equal(finished.result.participants.length, 2);
 
+    // A participant refused for its Reasoning Effort tells the reply the person is watching why.
+    const refused = acceptJob(directories, {
+        owner: 'tester', type: 'conversation.reply', submissionKey: 'root-refused', paused: true, intent: {}, config: {}, credentialRef: null,
+        target: { kind: 'conversation', id: 'thread-refused', branchId: 'main' },
+    }).job;
+    const [refusedChild] = acceptChildJobs(directories, refused.id, [
+        { participantKey: 'a.png', intent: {}, target: { kind: 'conversation', id: 'thread-refused', branchId: 'main' } },
+    ]);
+    const refusal = { code: 'UNSUPPORTED_REASONING_EFFORT', message: 'Extra High is not available for this model.', status: 400 };
+    updateJob(directories, refusedChild.id, { state: 'failed', error: refusal });
+    assert.equal(reconcileConversationJob(directories, getJob(directories, refused.id)), true);
+    assert.equal(getJob(directories, refused.id).state, 'failed');
+    assert.deepEqual(getJob(directories, refused.id).error, refusal);
+
     // Cancelling an unfinished family marks the child in the same write.
     const second = acceptJob(directories, {
         owner: 'tester', type: 'conversation.reply', submissionKey: 'root-2', paused: true, intent: {}, config: {}, credentialRef: null,

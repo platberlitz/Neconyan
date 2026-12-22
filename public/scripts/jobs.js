@@ -7,6 +7,7 @@
 import { getRequestHeaders } from '../script.js';
 import { getCurrentUserHandle } from './user.js';
 import { withAbortSignal } from './abort.js';
+import { noticeReasoningStepDowns } from './reasoning-step-down-notice.js';
 
 const DEFAULT_INTERVAL_MS = 1500;
 const MAX_INTERVAL_MS = 15000;
@@ -250,6 +251,7 @@ export function observeJob(id, { onUpdate, onSnapshot, onDone, onStop, base = ''
             if (job) {
                 let handlerFailed = false;
                 diagnostic(body?.diagnostics || null);
+                noticeReasoningStepDowns(job.reasoningStepDowns);
                 if (JSON.stringify(job) !== JSON.stringify(previous)) {
                     // Remembered only once applied, so a failed update is offered again.
                     handlerFailed = !await runHandler('onUpdate', onUpdate, job);

@@ -944,7 +944,7 @@ async function runConversationParticipantJob(context, deps) {
             counter = await createMessageTokenCounter(value => publishConversationPreview(context, snapshot, value), { signal: context.signal });
             const separateSystem = binding.kind === 'active' && snapshot.messages[0]?.role === 'system';
             const options = { context, jobContext: context, binding, messages: separateSystem ? snapshot.messages.slice(1) : snapshot.messages,
-                samplerMetadata: binding.samplerMetadata,
+                samplerMetadata: binding.samplerMetadata, refuseUnsupportedReasoning: !automation,
                 maxTokens: settings.reply_max_tokens, userName, characterName: speaker.name,
                 groupNames: snapshot.groupNames || [], rawOptions: separateSystem ? { systemPrompt: snapshot.messages[0].content } : {},
                 macroEnvironment: createMacroEnvironment(snapshot.macros), stream: snapshot.streamPreview === true,

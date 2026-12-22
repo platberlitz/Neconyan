@@ -199,3 +199,52 @@ describe('Custom route gating', () => {
         expect(resolveChatReasoningEffort({ ...customSettings, reasoning_effort: 'min' }, 'gpt-5')).toBe('min');
     });
 });
+
+describe('levels a Custom endpoint reports', () => {
+    const reportedSettings = { ...customSettings, custom_reasoning_documented_levels: false };
+    const route = getNativeReasoningRoute(reportedSettings);
+    const metadata = (model, reported_reasoning) => ({ source: 'custom', model, reported_reasoning });
+
+    test('the route reads reported levels whenever the OpenAI effort string is configured', () => {
+        expect(route.customReportedLevels).toBe(true);
+        expect(getNativeReasoningRoute({ ...reportedSettings, custom_reasoning_param_format: 'boolean' }).customReportedLevels).toBe(false);
+    });
+
+    test('reported levels become the effort list, with None still offered', () => {
+        const capabilities = getChatReasoningCapabilities({ source: 'custom', model: 'm', route,
+            metadata: metadata('m', { efforts: ['high', 'low', 'medium'], mandatory: false, source: 'models-list' }) });
+        expect(capabilities).toMatchObject({ state: 'effort-list', supportedEfforts: ['low', 'medium', 'high'],
+            forbiddenEfforts: [], reason: 'endpoint-reported-efforts', provenance: 'custom-endpoint-models-list', noneAlwaysOffered: true, nativeFallback: false });
+        expect(checkChatReasoningEffort({ source: 'custom', model: 'm', route, effort: 'xhigh', metadata: metadata('m', { efforts: ['low', 'high'] }) }).supported).toBe(false);
+        expect(resolveKnownInvalidNoneEffort({ source: 'custom', model: 'm', route, effort: 'none', metadata: metadata('m', { efforts: ['low', 'high'] }) })).toBeUndefined();
+    });
+
+    test('mandatory reasoning forbids None', () => {
+        const capabilities = getChatReasoningCapabilities({ source: 'custom', model: 'm', route,
+            metadata: metadata('m', { efforts: ['none', 'low', 'max'], mandatory: true, source: 'litellm-model-info' }) });
+        expect(capabilities.supportedEfforts).toEqual(['low', 'max']);
+        expect(capabilities.forbiddenEfforts).toEqual(['none']);
+        expect(capabilities.noneAlwaysOffered).toBe(false);
+    });
+
+    test('an empty report means the model has no effort setting', () => {
+        const capabilities = getChatReasoningCapabilities({ source: 'custom', model: 'm', route, metadata: metadata('m', { efforts: [], source: 'ollama-show' }) });
+        expect(capabilities).toMatchObject({ state: 'no-selector', reason: 'endpoint-reports-no-effort', provenance: 'custom-endpoint-ollama-show' });
+    });
+
+    test('reported levels beat the documented table and fall back to it when absent', () => {
+        const both = getNativeReasoningRoute(customSettings);
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'deepseek-v4-pro-0813', route: both,
+            metadata: metadata('deepseek-v4-pro-0813', { efforts: ['low'] }) }).supportedEfforts).toEqual(['low']);
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'deepseek-v4-pro-0813', route: both,
+            metadata: metadata('deepseek-v4-pro-0813', { efforts: null }) }).reason).toBe('documented-compatible-efforts');
+    });
+
+    test('a report for another model, a null report or unknown words change nothing', () => {
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'm', route, metadata: metadata('other', { efforts: ['low'] }) }).state).toBe('unknown');
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'm', route, metadata: metadata('m', { efforts: null, mandatory: true }) }).state).toBe('unknown');
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'm', route, metadata: metadata('m', { efforts: ['turbo'] }) }).state).toBe('unknown');
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'm', route: { ...route, customReportedLevels: false },
+            metadata: metadata('m', { efforts: ['low'] }) }).state).toBe('unknown');
+    });
+});

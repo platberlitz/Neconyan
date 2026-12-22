@@ -1,5 +1,6 @@
 import { getLinkApiRequestFormat } from './linkapi-utils.js';
 import { stripModelBracketTags } from './chat-reasoning-capabilities.js';
+import { capabilityRecordFromEntry, describeCapabilitySource, normaliseReportedParameters } from './model-capability-discovery.js';
 
 const CLAUDE_RESTRICTED_SAMPLING = /(?:^|[/:])claude-(?:fable|opus-5|sonnet-5)(?:[-./:@]|$)/;
 const GROK_RESTRICTED_SAMPLING = /(?:^|[/:])grok-(?:3-mini|4|code)(?:[-./:@]|$)/;
@@ -190,6 +191,23 @@ export function buildChatCompletionSamplerMetadata(source, model, record = {}) {
             metadata.reasoning_efforts = Array.isArray(record.reasoning_efforts)
                 ? [...record.reasoning_efforts] : record.reasoning_efforts;
         }
+        return metadata;
+    }
+
+    if (source === 'custom') {
+        // An endpoint that reports nothing, or an empty list, keeps the standard controls.
+        const reported = capabilityRecordFromEntry(record);
+        const parameters = reported?.samplers.parameters ?? normaliseReportedParameters(record?.supported_parameters);
+        if (parameters) metadata.supported_parameters = [...parameters];
+        if (Object.hasOwn(record ?? {}, 'open_weights')) metadata.open_weights = record.open_weights;
+        if (reported && (Array.isArray(reported.reasoning.efforts) || typeof reported.reasoning.mandatory === 'boolean')) {
+            metadata.reported_reasoning = {
+                efforts: Array.isArray(reported.reasoning.efforts) ? [...reported.reasoning.efforts] : null,
+                mandatory: reported.reasoning.mandatory,
+                source: reported.reasoning.source,
+            };
+        }
+        if (reported) metadata.capability_sources = describeCapabilitySource(reported);
         return metadata;
     }
 

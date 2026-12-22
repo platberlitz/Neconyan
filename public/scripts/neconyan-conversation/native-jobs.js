@@ -8,6 +8,7 @@ import { generationBlockedNotice } from '../generation-outcome-ui.js';
  * delivery function, so a reload or a second tab cannot execute a reply twice.
  */
 import { cancelJob, listJobs, observeJob, TERMINAL } from '../jobs.js';
+import { noticeReasoningStepDowns } from '../reasoning-step-down-notice.js';
 import { getCurrentUserHandle } from '../user.js';
 import { conversationImageOrigin, imageInputIssueDetail, isImageInputIssue } from '../prompt-media-policy.js';
 import { presentPendingConversationClaims } from './presentation.js';
@@ -20,6 +21,8 @@ const OBSERVED_ROOT_TYPES = new Set(['conversation.reply', 'conversation.rewrite
 const observed = new Map();
 const readbacks = new Map();
 const mergeWarnings = new Set();
+/** Jobs that had already finished when this page first listed them, by account. Their notices are old news. */
+const finishedBefore = new Map();
 function readback(account) {
     const pending = readbacks.get(account);
     if (pending) {
@@ -58,7 +61,7 @@ function readback(account) {
  * A reply job the server refused for an image (its error carries the code ROLEPLAY_IMAGE_INPUT) raises the one actionable notice
  * (showImageChoiceNotice in prompt-media-ui.js), with the job's own message as the reason. Only reply jobs are reported here: the
  * rewrite, selfie and schedule jobs are waited for by the call that started them, which reports their failure itself.
- * Any other job failure is not reported by this observer, as before.
+ * A blocked reply and a refused Reasoning Effort have their own notices below; no other job failure is reported by this observer.
  * Its origin is the job's own: the thread and branch the job record names (intent.target, and the branch's createdAt on job.target),
  * and the account that observes it. The record has no lifetimeSeed, so createdAt tells a later branch that reuses the id apart.
  * @returns {boolean} True when the notice was raised.
@@ -81,6 +84,7 @@ export function observeNativeConversationJob(jobId, account = getCurrentUserHand
     // A terminal snapshot can be read again while its readback is retried; the notice is raised once.
     let refusalRaised = false;
     let blockedRaised = false;
+    let reasoningRaised = false;
     const stop = observeJob(jobId, {
         account,
         onSnapshot: async job => {
@@ -88,6 +92,10 @@ export function observeNativeConversationJob(jobId, account = getCurrentUserHand
             if (!blockedRaised && TERMINAL.has(job.state) && (job.error?.code === 'GENERATION_BLOCKED' || job.result?.generationOutcome)) {
                 blockedRaised = true;
                 globalThis.toastr?.warning?.(generationBlockedNotice(Boolean(job.result?.generationOutcome), job.result?.generationOutcome));
+            }
+            if (!reasoningRaised && job.type === 'conversation.reply' && job.state === 'failed' && job.error?.code === 'UNSUPPORTED_REASONING_EFFORT') {
+                reasoningRaised = true;
+                globalThis.toastr?.error?.(job.error.message, 'Reply not sent');
             }
             if (['conversation.reply', 'conversation.rewrite'].includes(job.type) && !TERMINAL.has(job.state) && !stopPreview) stopPreview = observeNativeConversationPreview(jobId, account);
             await readback(account);
@@ -142,7 +150,10 @@ export async function resumeNativeConversationObservation() {
     } catch {
         return;
     }
+    // A short background job can start and finish between two looks, so nothing ever observed it.
+    if (!finishedBefore.has(account)) finishedBefore.set(account, new Set(jobs.filter(job => TERMINAL.has(job.state)).map(job => job.id)));
     for (const job of jobs) {
+        if (!finishedBefore.get(account).has(job.id)) void noticeReasoningStepDowns(job.reasoningStepDowns);
         if (OBSERVED_ROOT_TYPES.has(job?.type) && !job.parentId && !TERMINAL.has(job.state)) observeNativeConversationJob(job.id, account);
     }
     await readback(account).catch(() => {});

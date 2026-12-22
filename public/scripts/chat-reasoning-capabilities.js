@@ -192,7 +192,21 @@ export function getNativeReasoningRoute(settings = {}, { googleApiVersion } = {}
         zaiEndpoint: settings.zai_endpoint || 'common',
         minimaxEndpoint: settings.minimax_endpoint || 'global',
         customReasoningLevels: customReasoningLevelsApplicable(settings) && settings.custom_reasoning_documented_levels === true,
+        customReportedLevels: customReasoningLevelsApplicable(settings),
     };
+}
+
+/** Levels a Custom endpoint reported for this exact model, or null when it reported none. */
+function customReportedReasoning(model, metadata) {
+    if (!matchingMetadata('custom', model, metadata)) return null;
+    const reported = metadata.reported_reasoning;
+    if (!reported || typeof reported !== 'object' || !Array.isArray(reported.efforts)
+        || reported.efforts.some(value => typeof value !== 'string')) return null;
+    const mandatory = reported.mandatory === true;
+    const efforts = [...new Set(reported.efforts.map(comparisonValue))]
+        .filter(value => REASONING_CONTROL_VALUES.includes(value) && !(mandatory && value === 'none'));
+    if (reported.efforts.length && !efforts.length) return null;
+    return { efforts, mandatory, source: typeof reported.source === 'string' ? reported.source : 'models-list' };
 }
 
 function comparisonValue(value) {
@@ -246,6 +260,17 @@ export function getChatReasoningCapabilities({ source, model, metadata, route } 
             reason: nano.known ? 'declared-efforts' : 'no-matching-declaration', provenance: nano.known ? 'nanogpt-catalogue' : null };
     }
     if (source === 'custom') {
+        const reported = route?.customReportedLevels === true ? customReportedReasoning(model, metadata) : null;
+        if (reported) {
+            const provenance = `custom-endpoint-${reported.source}`;
+            if (!reported.efforts.length) {
+                return { ...unknown, state: 'no-selector', reason: 'endpoint-reports-no-effort', provenance, nativeFallback: false };
+            }
+            const declaredEfforts = REASONING_CONTROL_VALUES.filter(value => reported.efforts.includes(value));
+            return { ...unknown, state: 'effort-list', declaredEfforts, supportedEfforts: [...declaredEfforts],
+                forbiddenEfforts: reported.mandatory ? ['none'] : [], reason: 'endpoint-reported-efforts', provenance,
+                noneAlwaysOffered: !reported.mandatory, nativeFallback: false };
+        }
         const match = route?.customReasoningLevels === true ? resolveCustomReasoningModel(model) : null;
         if (!match) return unknown;
         const declaredEfforts = [...match.efforts];

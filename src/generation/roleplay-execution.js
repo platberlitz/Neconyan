@@ -1420,6 +1420,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     // A group member's own profile only decides where the finished prompt is sent.
     const sendBinding = request.connectionBinding ?? request.binding;
     const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: sendBinding, messages, parseInlineReasoning: true,
+        refuseUnsupportedReasoning: true,
         samplerMetadata: sendBinding.samplerMetadata,
         onStream: preview.publish,
         onPromptReady: lastPromptRecorder(directories, roleplayPromptKeys(source), { mode: 'roleplay',
