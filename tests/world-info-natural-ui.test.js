@@ -4,6 +4,7 @@ import {
     buildExclusionPickerRows,
     buildExclusionSelection,
     buildPickerSuggestions,
+    decisionPresetNeedsKey,
     describeNaturalModel,
     filterExclusionPickerRows,
     getEntryPreview,
@@ -31,6 +32,12 @@ function genshin() {
         },
     };
 }
+
+test('only decision presets that call an online service ask for a key', () => {
+    expect(decisionPresetNeedsKey({ endpoint: 'https://api.typesafe.ai/v1/systemone' })).toBe(true);
+    expect(decisionPresetNeedsKey({ endpoint: 'http://127.0.0.1:8000/v1/systemone' })).toBe(false);
+    expect(decisionPresetNeedsKey(null)).toBe(false);
+});
 
 describe('excluded entries picker rows', () => {
     test('linked lorebooks come first and missing links are dropped', () => {

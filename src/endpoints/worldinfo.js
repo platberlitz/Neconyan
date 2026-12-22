@@ -19,7 +19,7 @@ import { sanitizeHealthPrefs } from '../../public/scripts/neconyan-lorebook-heal
 import { parseSavedWorldInfo } from '../world-info-file.js';
 import { relinkNotebookLorebooksLocked } from '../notebooks/lorebook-links.js';
 import { notifyNotebookChanged } from '../notebooks/events.js';
-import { isValidNaturalChooserRequest, requestNaturalChoice, resolveNaturalModel } from '../generation/world-info-natural.js';
+import { isValidNaturalChooserRequest, requestNaturalChoice, resolveNaturalModel, updateNaturalDecisionKey } from '../generation/world-info-natural.js';
 
 const WORLD_INFO_EXTENSION = '.json';
 
@@ -457,6 +457,18 @@ router.post('/rename', authoringRoute((request, response, lease) => {
         return response.sendStatus(err.status || 500);
     }
 }));
+
+// The API key for a natural activation decision preset. Without `key` it only reports whether one is saved.
+router.post('/natural-key', (request, response) => {
+    const { preset, key } = request.body ?? {};
+    const value = typeof key === 'string' ? key.trim() : key;
+    if (value !== undefined && (typeof value !== 'string' || value.length > 4096 || /[^\x21-\x7e]/.test(value))) {
+        return response.status(400).json({ error: 'The API key is invalid.' });
+    }
+    const status = updateNaturalDecisionKey(request.user.directories, preset, value);
+    if (!status) return response.status(400).json({ error: 'The decision preset is unknown.' });
+    return response.json(status);
+});
 
 // 'Let AI choose' for natural activation: one bounded model call for a reply the browser is
 // preparing. Nothing is retried; when the browser must use its own connection (a Text
