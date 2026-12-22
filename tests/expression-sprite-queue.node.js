@@ -6,7 +6,7 @@ import test from 'node:test';
 import express from 'express';
 import { fixture } from './roleplay-transactions-fixture.js';
 
-const { createExpressionSpriteQueue, SPRITE_QUEUE_BASE_MISSING, SPRITE_QUEUE_KEY_LEFT } = await import('../src/generation/expression-sprite-queue.js');
+const { createExpressionSpriteQueue, SPRITE_QUEUE_BASE_MISSING, SPRITE_QUEUE_BASE_REPEATED, SPRITE_QUEUE_KEY_LEFT, SPRITE_QUEUE_REPEATED } = await import('../src/generation/expression-sprite-queue.js');
 const { decodeServerImage, encodeServerImage } = await import('../src/media-codecs.js');
 const { listJobs } = await import('../src/jobs/store.js');
 const { router } = await import('../src/endpoints/sprites.js');
@@ -103,6 +103,65 @@ test('an existing neutral is the reference, and no neutral means the description
     assert.equal(f.draw({ labels: ['anger'] }).reference, 'base');
     await f.idle();
     assert.equal(f.calls[1].editReference, `data:image/png;base64,${f.bytes.toString('base64')}`);
+});
+
+/** Paints several blocks [left, top, width, height, colour] on one flat backdrop. */
+const blocks = async (list, backdrop = [0, 255, 0, 255]) => {
+    const image = painted({ backdrop, figure: backdrop, size: 48 });
+    for (const [left, top, width, height, colour] of list) {
+        for (let y = top; y < top + height; y++) for (let x = left; x < left + width; x++) image.data.set(colour, (y * 48 + x) * 4);
+    }
+    return Buffer.from(await encodeServerImage(image));
+};
+const RED = [200, 40, 60, 255];
+const BLUE = [30, 40, 200, 255];
+const TWICE = [[5, 8, 14, 34, RED], [28, 8, 14, 34, RED]];
+
+test('a base with the same figure twice is not saved and never pays for the faces that need it', async t => {
+    const doubled = await blocks(TWICE);
+    const f = await setup(t, { run: () => doubled });
+    f.put('neutral.png', f.bytes);
+    f.put('joy.png', f.bytes);
+    f.draw({ labels: ['neutral', 'joy', 'anger'], replace: true });
+    await f.idle();
+    const { jobs } = f.queue.list(f.directories, 'Nova');
+    assert.deepEqual(jobs.map(job => [job.label, job.status, job.error]), [
+        ['neutral', 'failed', SPRITE_QUEUE_REPEATED], ['joy', 'failed', SPRITE_QUEUE_BASE_MISSING], ['anger', 'failed', SPRITE_QUEUE_BASE_MISSING]]);
+    assert.equal(f.calls.length, 1);
+    for (const name of ['neutral.png', 'joy.png']) assert.deepEqual(fs.readFileSync(path.join(f.folder, name)), f.bytes);
+    assert.equal(fs.existsSync(path.join(f.folder, 'anger.png')), false);
+});
+
+test('a saved base with the same figure twice is refused before anything is paid for', async t => {
+    const f = await setup(t);
+    const saved = await blocks(TWICE, [0, 0, 0, 0]);
+    f.put('neutral.png', saved);
+    f.draw();
+    await f.idle();
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.queue.list(f.directories, 'Nova').jobs[0].error, SPRITE_QUEUE_BASE_REPEATED);
+    assert.deepEqual(fs.readFileSync(path.join(f.folder, 'neutral.png')), saved);
+});
+
+test('loose hands, props, different companions and a custom prompt are not mistaken for a repeated figure', async t => {
+    const valid = {
+        hands: [[17, 8, 14, 34, RED], [5, 20, 4, 5, RED], [39, 20, 4, 5, RED]],
+        prop: [[5, 8, 14, 34, RED], [28, 8, 14, 34, BLUE]],
+        smaller: [[5, 8, 14, 34, RED], [28, 18, 14, 24, RED]],
+        touching: [[5, 8, 14, 34, RED], [19, 8, 14, 34, RED]],
+    };
+    for (const [name, list] of Object.entries(valid)) {
+        const drawn = await blocks(list);
+        const f = await setup(t, { run: () => drawn });
+        f.draw({ labels: ['neutral', 'joy'] });
+        await f.idle();
+        assert.deepEqual(f.statuses(), { neutral: 'done', joy: 'done' }, name);
+    }
+    const twins = await blocks(TWICE);
+    const f = await setup(t, { run: () => twins });
+    f.draw({ labels: ['neutral', 'joy'], options: { pose: 'steady', promptTemplate: 'Draw the twins side by side, {{expression}}.' } });
+    await f.idle();
+    assert.deepEqual(f.statuses(), { neutral: 'done', joy: 'done' });
 });
 
 test('PixAI only receives the base when that is asked for', async t => {

@@ -6,7 +6,7 @@ import { acceptJob, dismissJob, setJobState } from '../jobs/store.js';
 import { decodeServerImage, encodeServerImage } from '../media-codecs.js';
 import { initialiseRoleplayAccount, roleplayAccountBase, roleplayAccountStamp } from '../roleplay-store.js';
 import { cleanSpriteImage, hasMeaningfulAlpha } from '../boxes-and-kitties/art/sprite-cleanup.js';
-import { cleanSpriteBitmap, clearBackdropGlow, spriteBackdropColour } from '../../public/scripts/extensions/expressions/sprite-pixels.js';
+import { cleanSpriteBitmap, clearBackdropGlow, hasRepeatedFigure, spriteBackdropColour } from '../../public/scripts/extensions/expressions/sprite-pixels.js';
 import {
     EXPRESSION_ART_CUES_LIMIT,
     EXPRESSION_SPRITE_BACKGROUNDS,
@@ -15,6 +15,7 @@ import {
     buildExpressionSpritePrompt,
     getExpressionSpriteEditNegative,
     getExpressionSpriteNegative,
+    usesStandardSpritePrompt,
 } from '../../public/scripts/extensions/expressions/sprite-prompts.js';
 import { detectImageFormat } from '../../public/scripts/extensions/quick-image-gen/lib/image-metadata.js';
 import { assertQuickImageGenConfigured } from './quick-image-gen-config.js';
@@ -36,6 +37,8 @@ const MAX_SPRITE_SIDE = 4096;
 
 export const SPRITE_QUEUE_BASE_MISSING = 'The base picture did not finish, so this expression was not drawn. Retry to draw the base first.';
 export const SPRITE_QUEUE_KEY_LEFT = 'The backdrop behind that sprite could not be removed cleanly, so it was not saved. Your current picture stays. Try again.';
+export const SPRITE_QUEUE_REPEATED = 'The provider drew the same figure more than once, so the picture was not saved. Your current picture stays. Try again, or upload a picture with one figure.';
+export const SPRITE_QUEUE_BASE_REPEATED = 'The base picture shows the same figure more than once, so nothing was drawn from it. Redraw the base, or upload one with a single figure.';
 export const SPRITE_QUEUE_SUPERSEDED = 'A newer picture was saved while this one was being drawn, so the newer one was kept.';
 
 const shortId = prefix => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -167,7 +170,7 @@ async function runQuickImageGen({ directories, owner, settings, prompt, negative
     }
 }
 
-async function finishSprite(bytes, { background, pose }, { removeBackground, matting, upscale }, { processModel, signal }) {
+async function finishSprite(bytes, { background, pose, promptTemplate }, { removeBackground, matting, upscale }, { processModel, signal }) {
     const keyed = background !== 'white';
     const centre = pose !== 'lively';
     const check = () => signal.throwIfAborted();
@@ -191,6 +194,10 @@ async function finishSprite(bytes, { background, pose }, { removeBackground, mat
         cleanSpriteBitmap(bitmap, { mask, removeBackground: removeBackground || keyed, keyOnly: !removeBackground, centre, check });
     }
     check();
+    // A custom prompt may ask for twins on purpose, so only the standard prompt is held to one figure.
+    if (usesStandardSpritePrompt(promptTemplate) && hasRepeatedFigure(bitmap)) {
+        refuse(SPRITE_QUEUE_REPEATED, { status: 502, code: 'SPRITE_FIGURE_REPEATED' });
+    }
     if (upscale) bitmap = await processModel('upscale', { ...bitmap, scale: upscale }, { signal });
     check();
     return Buffer.from(await encodeServerImage(bitmap, 'png'));
@@ -236,12 +243,17 @@ export function createExpressionSpriteQueue({ runImage = runQuickImageGen, readS
             : states.find(item => item.stem === 'neutral') ?? states.find(item => item.label === 'neutral');
     }
 
-    function editReferenceFor(job, settings) {
+    async function editReferenceFor(job, settings) {
         if (job.label === 'neutral' || !usesReference(settings, job.usePixaiReference)) return null;
         const file = referenceFile(job.directories, job.folder, job.base?.spriteName);
         const bytes = file && readSpriteFile(job.directories, job.folder, file.filename);
         const format = bytes && detectImageFormat(bytes);
-        return format ? `data:${format.mime};base64,${bytes.toString('base64')}` : null;
+        if (!format) return null;
+        if (usesStandardSpritePrompt(job.prompt.promptTemplate)) {
+            const bitmap = await decodeServerImage(bytes).catch(() => null);
+            if (bitmap && hasRepeatedFigure(bitmap)) refuse(SPRITE_QUEUE_BASE_REPEATED, { status: 409, code: 'SPRITE_FIGURE_REPEATED' });
+        }
+        return `data:${format.mime};base64,${bytes.toString('base64')}`;
     }
 
     async function draw(job) {
@@ -259,7 +271,8 @@ export function createExpressionSpriteQueue({ runImage = runQuickImageGen, readS
                 textOnly: !editReference && settings.provider === 'pixai' && !job.usePixaiReference,
             });
         };
-        const reference = editReferenceFor(job, settings);
+        const reference = await editReferenceFor(job, settings);
+        signal.throwIfAborted();
         const bytes = await request(reference);
         signal.throwIfAborted();
         job.status = 'saving';

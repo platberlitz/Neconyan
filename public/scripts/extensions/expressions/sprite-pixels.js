@@ -400,3 +400,78 @@ export function splitSpriteBitmap(bitmap, grid, tileCount, options = {}) {
     }
     return tiles;
 }
+
+const FIGURE_COLUMNS = 6;
+const FIGURE_ROWS = 12;
+
+/** The separate solid shapes of a cut-out picture, largest first, measured on a coarse copy. */
+function solidShapes({ data, width, height }) {
+    const step = Math.max(1, Math.ceil(Math.max(width, height) / 256));
+    const [columns, rows] = [Math.floor(width / step), Math.floor(height / step)];
+    const offset = cell => ((Math.floor(cell / columns) * step + (step >> 1)) * width + (cell % columns) * step + (step >> 1)) * 4;
+    const open = Uint8Array.from({ length: columns * rows }, (_, cell) => data[offset(cell) + 3] >= 128 ? 1 : 0);
+    const shapes = [];
+    for (let start = 0; start < open.length; start++) {
+        if (!open[start]) continue;
+        const cells = [start];
+        open[start] = 0;
+        let [left, right, top, bottom] = [columns, 0, rows, 0];
+        for (let index = 0; index < cells.length; index++) {
+            const x = cells[index] % columns;
+            const y = Math.floor(cells[index] / columns);
+            [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+            for (let ny = Math.max(0, y - 1); ny <= Math.min(rows - 1, y + 1); ny++) {
+                for (let nx = Math.max(0, x - 1); nx <= Math.min(columns - 1, x + 1); nx++) {
+                    const next = ny * columns + nx;
+                    if (open[next]) { open[next] = 0; cells.push(next); }
+                }
+            }
+        }
+        shapes.push({ cells, left, top, width: right - left + 1, height: bottom - top + 1 });
+    }
+    const tiles = shape => {
+        const sums = Array.from({ length: FIGURE_COLUMNS * FIGURE_ROWS }, () => [0, 0, 0, 0]);
+        for (const cell of shape.cells) {
+            const column = Math.floor((cell % columns - shape.left) * FIGURE_COLUMNS / shape.width);
+            const row = Math.floor((Math.floor(cell / columns) - shape.top) * FIGURE_ROWS / shape.height);
+            const sum = sums[row * FIGURE_COLUMNS + column];
+            for (let channel = 0; channel < 3; channel++) sum[channel] += data[offset(cell) + channel];
+            sum[3]++;
+        }
+        const full = shape.width * shape.height / sums.length;
+        return sums.map(([r, g, b, count]) => ({ colour: count ? [r / count, g / count, b / count] : [0, 0, 0], cover: Math.min(1, count / full) }));
+    };
+    return { shapes: shapes.sort((a, b) => b.cells.length - a.cells.length), tiles, total: columns * rows };
+}
+
+function looksTheSame(first, second) {
+    let [colour, weight, cover] = [0, 0, 0];
+    first.forEach((tile, index) => {
+        const other = second[index];
+        const shared = Math.min(tile.cover, other.cover);
+        colour += shared * tile.colour.reduce((sum, value, channel) => sum + Math.abs(value - other.colour[channel]), 0) / 3;
+        weight += shared;
+        cover += Math.abs(tile.cover - other.cover);
+    });
+    return weight > 0 && colour / weight <= 12 && cover / first.length <= 0.12;
+}
+
+/**
+ * True when a cut-out picture holds the same figure more than once, clearly apart. Only a near copy counts: the same size,
+ * shape and colours, mirrored or not. Hands, props, companions and figures that touch are never reported.
+ */
+export function hasRepeatedFigure(bitmap) {
+    const { shapes, tiles, total } = solidShapes(bitmap);
+    const [main, ...others] = shapes;
+    if (!main || main.cells.length < total * 0.01) return false;
+    const copies = others.filter(shape => shape.cells.length >= main.cells.length * 0.85
+        && Math.min(shape.height, main.height) >= Math.max(shape.height, main.height) * 0.92
+        && Math.min(shape.width, main.width) >= Math.max(shape.width, main.width) * 0.85);
+    if (!copies.length) return false;
+    const figure = tiles(main);
+    const mirrored = figure.map((_, index) => figure[Math.floor(index / FIGURE_COLUMNS) * FIGURE_COLUMNS + FIGURE_COLUMNS - 1 - index % FIGURE_COLUMNS]);
+    return copies.some(shape => {
+        const copy = tiles(shape);
+        return looksTheSame(figure, copy) || looksTheSame(mirrored, copy);
+    });
+}
