@@ -253,6 +253,9 @@ for (const phone of [true, false]) {
             expectPresetValues(await activeSettings(page));
             expect(withoutRolledLetters(await preparedMessages(page))).toEqual(withoutRolledLetters(firstMessages));
 
+            // WebKit reports a page error for a request the reload cuts off, so let the token counts finish.
+            await listSettled(page);
+            expect(errors).toEqual([]);
             await page.reload({ waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => window.durableFixtureAppReady === true);
             await selectCharacter(page, account.avatar);
