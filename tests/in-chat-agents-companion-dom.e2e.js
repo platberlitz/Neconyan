@@ -320,7 +320,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
                 declarations(`${companionPath}../model-label.js`, ['MAIN_MODEL_LABEL', 'PLAIN_MODEL_ID_RE', 'formatAgentModelName', 'getAgentResultModelName']),
                 declarations(`${companionPath}companion-ui.js`, [
                     'getResultStatus', 'getStatusLabel', 'RAW_ID_LABEL_RE', 'TRAILING_ID_IN_NAME_RE', 'cleanCompanionAgentName', 'isReadableLabel',
-                    'buildCompanionStopButton', 'buildCompanionCard', 'getMessageIndexFromElement', 'getCompanionActionContext', 'handleCompanionAction',
+                    'buildCompanionStopButton', 'buildCompanionHeardLine', 'buildCompanionCard', 'getMessageIndexFromElement', 'getCompanionActionContext', 'handleCompanionAction',
                 ]),
             ].join('\n') });
             await page.evaluate(() => {
