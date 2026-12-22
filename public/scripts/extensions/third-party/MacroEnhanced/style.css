@@ -1842,6 +1842,18 @@ body.neconyan :is(#left-nav-panel, #user-settings-block, #right-nav-panel) .neco
         min-height: 44px;
     }
 
+    .me-ref-item-title,
+    .me-ref-item-label {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    .me-ref-item-summary {
+        flex-basis: 0;
+    }
+
     .me-ref-item-body {
         padding-left: 12px;
     }

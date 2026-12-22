@@ -15,6 +15,7 @@ import {
     stickyNeedsRefresh,
     timeOfDay,
 } from './state-impl.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const CATEGORY_STATE = 'enhanced-state';
 
@@ -81,7 +82,7 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             { name: 'content', description: 'The text to evaluate once. Macros inside only run the first time.' },
         ],
         description: 'Evaluates its content once, saves the result in this chat, and returns the saved result from then on. Keeps prompts byte-stable for prompt caching. Undo with /me-unfreeze.',
-        returns: 'the stored result',
+        returns: uiText('the stored result'),
         exampleUsage: ['{{freeze::opening-weather::{{random::stormy::misty::clear}}}}'],
         handler: (ctx) => {
             const [rawKey, rawContent] = ctx.unnamedArgs;
@@ -118,8 +119,8 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             { name: 'key', description: 'A name for the stored value.' },
             { name: 'content', description: 'The text to evaluate at each refresh.' },
         ],
-        description: 'Like {{freeze}}, but re-evaluates its content every N of your messages. Between refreshes the stored result is returned unchanged, so prompt caching only breaks at refresh points.',
-        returns: 'the stored result',
+        description: uiText('Like {{freeze}}, but re-evaluates its content every N of your messages. Between refreshes the stored result is returned unchanged, so prompt caching only breaks at refresh points.'),
+        returns: uiText('the stored result'),
         exampleUsage: ['{{sticky::10::mood::{{random::tense::playful::somber}}}}'],
         handler: (ctx) => {
             const [rawPeriod, rawKey, rawContent] = ctx.unnamedArgs;
@@ -161,8 +162,8 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             { name: 'key', description: 'A name for the stored value.' },
             { name: 'content', description: 'The text to evaluate once per calendar day.' },
         ],
-        description: 'Like {{freeze}}, but re-evaluates its content once per calendar day (local time). Prompt caching only breaks at the first generation of each day.',
-        returns: 'the stored result',
+        description: uiText('Like {{freeze}}, but re-evaluates its content once per calendar day (local time). Prompt caching only breaks at the first generation of each day.'),
+        returns: uiText('the stored result'),
         exampleUsage: ['{{daily::forecast::{{random::sunny::overcast::drizzly}}}}'],
         handler: (ctx) => {
             const [rawKey, rawContent] = ctx.unnamedArgs;
@@ -198,8 +199,8 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             { name: 'key', description: 'A name for the stored roll.' },
             { name: 'formula', description: 'Dice like 2d6, d20, 3d6+2, or a plain number of sides.' },
         ],
-        description: 'Rolls dice once, saves the total in this chat, and returns the same total from then on. Cache-friendly, unlike {{roll}}. Re-roll with /me-unfreeze.',
-        returns: 'the stored total',
+        description: uiText('Rolls dice once, saves the total in this chat, and returns the same total from then on. Cache-friendly, unlike {{roll}}. Re-roll with /me-unfreeze.'),
+        returns: uiText('the stored total'),
         returnType: 'integer',
         exampleUsage: ['{{rollonce::strength::3d6}}'],
         handler: (ctx) => {
@@ -241,8 +242,8 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             { name: 'list', description: 'The items to pick from.' },
             { name: 'separator', optional: true, defaultValue: ',', description: 'The list separator.' },
         ],
-        description: 'Picks one item from a list. Always the same one for this chat and key, so it is a cache-friendly {{random}} that needs no storage.',
-        returns: 'the picked item',
+        description: uiText('Picks one item from a list. Always the same one for this chat and key, so it is a cache-friendly {{random}} that needs no storage.'),
+        returns: uiText('the picked item'),
         exampleUsage: ['{{listpick::weather::sunny, rainy, misty}}'],
         handler: (ctx) => {
             const [key, list, separator] = ctx.unnamedArgs;
@@ -259,8 +260,8 @@ export function registerStateMacros(safeRegister = defaultRegister) {
 
     safeRegister('timeofday', {
         category: CATEGORY_STATE,
-        description: 'The coarse time of day: morning, afternoon, evening or night. Changes only a few times a day, so it is far kinder to prompt caching than {{time}}.',
-        returns: 'morning, afternoon, evening or night',
+        description: uiText('The coarse time of day: morning, afternoon, evening or night. Changes only a few times a day, so it is far kinder to prompt caching than {{time}}.'),
+        returns: uiText('morning, afternoon, evening or night'),
         exampleUsage: ['{{timeofday}}'],
         handler: () => timeOfDay(new Date().getHours()),
     });
@@ -271,7 +272,7 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             { name: 'hemisphere', optional: true, defaultValue: 'north', description: 'north (default) or south.' },
         ],
         description: 'The current season. Changes four times a year, so it is safe for prompt caching.',
-        returns: 'spring, summer, autumn or winter',
+        returns: uiText('spring, summer, autumn or winter'),
         exampleUsage: ['{{season}}', '{{season::south}}'],
         handler: (ctx) => seasonOf(new Date().getMonth(), ctx.unnamedArgs[0] || 'north'),
     });
@@ -279,7 +280,7 @@ export function registerStateMacros(safeRegister = defaultRegister) {
     safeRegister('chatdays', {
         category: CATEGORY_STATE,
         description: 'How many whole days this chat has existed. Changes at most once a day.',
-        returns: 'a whole number of days',
+        returns: uiText('a whole number of days'),
         returnType: 'integer',
         exampleUsage: ['{{chatdays}}'],
         handler: (ctx) => {
@@ -300,11 +301,11 @@ export function registerStateMacros(safeRegister = defaultRegister) {
         },
     });
 
-    const counterMacro = (name, counterKey, what) => {
+    const counterMacro = (name, counterKey, description) => {
         safeRegister(name, {
             category: CATEGORY_STATE,
-            description: `How many ${what} Macro Enhanced has counted in this chat. Only changes when it happens, so it is cache-friendly.`,
-            returns: 'a whole number',
+            description,
+            returns: uiText('a whole number'),
             returnType: 'integer',
             exampleUsage: [`{{${name}}}`],
             handler: (ctx) => {
@@ -320,8 +321,8 @@ export function registerStateMacros(safeRegister = defaultRegister) {
             },
         });
     };
-    counterMacro('usermsgcount', 'userMessages', 'of your messages');
-    counterMacro('charmsgcount', 'charMessages', 'character replies');
-    counterMacro('swipecount', 'swipes', 'swipes');
-    counterMacro('gencount', 'generations', 'generations');
+    counterMacro('usermsgcount', 'userMessages', uiText('How many of your messages Macro Enhanced has counted in this chat. Only changes when it happens, so it is cache-friendly.'));
+    counterMacro('charmsgcount', 'charMessages', uiText('How many character replies Macro Enhanced has counted in this chat. Only changes when it happens, so it is cache-friendly.'));
+    counterMacro('swipecount', 'swipes', uiText('How many swipes Macro Enhanced has counted in this chat. Only changes when it happens, so it is cache-friendly.'));
+    counterMacro('gencount', 'generations', uiText('How many generations Macro Enhanced has counted in this chat. Only changes when it happens, so it is cache-friendly.'));
 }

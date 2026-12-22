@@ -9,6 +9,7 @@ import {
 } from './lorebook-cache.js';
 import { estimateTokens } from './utility-impl.js';
 import { fnv1a } from './state-impl.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const CATEGORY_LOREBOOK = 'enhanced-lorebook';
 
@@ -62,7 +63,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'book', optional: true, description: 'A specific lorebook name. Without it, the chat, character and global books are searched in that order.' },
         ],
         description: 'Inserts the content of a lorebook entry. Macros inside the entry are expanded too.',
-        returns: 'the entry\'s content, or empty when it is not found',
+        returns: uiText('the entry\'s content, or empty when it is not found'),
         exampleUsage: ['{{lore::Backstory}}', '{{lore::Kingdom::My World}}'],
         handler: ({ unnamedArgs: [entryName, bookName], resolve, warn }) => {
             const found = lookup(entryName, bookName, warn);
@@ -90,7 +91,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'book', optional: true, description: 'A specific lorebook name.' },
         ],
         description: 'Lists the trigger keywords of a lorebook entry, comma separated.',
-        returns: 'a comma separated list of keywords',
+        returns: uiText('a comma separated list of keywords'),
         exampleUsage: ['{{lorekeys::Backstory}}'],
         handler: ({ unnamedArgs: [entryName, bookName], warn }) => {
             const found = lookup(entryName, bookName, warn);
@@ -108,7 +109,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'book', optional: true, description: 'A specific lorebook name.' },
         ],
         description: 'Checks whether a lorebook entry exists. Returns "true" or "false".',
-        returns: 'true or false',
+        returns: uiText('true or false'),
         exampleUsage: ['{{if {{loreexists::Backstory}}}}...{{/if}}'],
         handler: ({ unnamedArgs: [entryName, bookName], warn }) => {
             const ctx = SillyTavern.getContext();
@@ -126,7 +127,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'scope', optional: true, defaultValue: 'active', description: '"active" (triggered last generation), "bound" (enabled entries in the books bound to this chat) or "all".' },
         ],
         description: 'Counts lorebook entries.',
-        returns: 'a whole number',
+        returns: uiText('a whole number'),
         returnType: 'integer',
         exampleUsage: ['{{lorecount}}', '{{lorecount::bound}}'],
         handler: ({ unnamedArgs: [scope], warn }) => {
@@ -158,7 +159,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ', ', description: 'Placed between the entry titles.' },
         ],
         description: 'Lists the titles of the lorebook entries that triggered during the last generation.',
-        returns: 'a comma separated list of entry titles',
+        returns: uiText('a comma separated list of entry titles'),
         exampleUsage: ['{{loreactive}}'],
         handler: ({ unnamedArgs: [separator] }) => {
             const sep = separator === undefined || separator === '' ? ', ' : separator;
@@ -172,7 +173,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ', ', description: 'Placed between the book names.' },
         ],
         description: 'Lists the lorebooks bound to this chat (chat book, character books, global books).',
-        returns: 'a comma separated list of lorebook names',
+        returns: uiText('a comma separated list of lorebook names'),
         exampleUsage: ['{{lorebooks}}'],
         handler: ({ unnamedArgs: [separator] }) => {
             const ctx = SillyTavern.getContext();
@@ -198,7 +199,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'separator', optional: true, defaultValue: ', ', description: 'Placed between the entry titles.' },
         ],
         description: 'Lists the titles of the enabled entries in a lorebook (or in every book bound to this chat).',
-        returns: 'a comma separated list of entry titles',
+        returns: uiText('a comma separated list of entry titles'),
         exampleUsage: ['{{loreentries}}', '{{loreentries::My World}}'],
         handler: ({ unnamedArgs: [bookName, separator], warn }) => {
             const ctx = SillyTavern.getContext();
@@ -218,7 +219,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'book', optional: true, description: 'A specific lorebook name.' },
         ],
         description: 'Reads one field of a lorebook entry (its keywords, position, depth, probability, ...).',
-        returns: 'the field value, or empty when the field is unknown',
+        returns: uiText('the field value, or empty when the field is unknown'),
         exampleUsage: ['{{lorefield::Backstory::keys}}', '{{lorefield::Backstory::probability}}'],
         handler: ({ unnamedArgs: [entryName, field, bookName], warn }) => {
             const reader = LORE_FIELDS[String(field ?? '').trim().toLowerCase()];
@@ -239,8 +240,8 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
         unnamedArgs: [
             { name: 'scope', optional: true, defaultValue: 'active', description: '"active" (triggered last generation) or "bound" (all enabled entries in this chat\'s books).' },
         ],
-        description: 'A rough token estimate (~4 characters per token) of lorebook content. Pairs with {{lorecount}} for budget checks.',
-        returns: 'an estimated token count',
+        description: uiText('A rough token estimate (~4 characters per token) of lorebook content. Pairs with {{lorecount}} for budget checks.'),
+        returns: uiText('an estimated token count'),
         returnType: 'integer',
         exampleUsage: ['{{loretokens}}', '{{loretokens::bound}}'],
         handler: ({ unnamedArgs: [scope], warn }) => {
@@ -265,7 +266,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
             { name: 'key', optional: true, defaultValue: '', description: 'A label that keeps different picks independent.' },
         ],
         description: 'Inserts the content of one enabled entry. Always the same one for this chat and key, so it is a cache-friendly random story seed.',
-        returns: 'the chosen entry\'s content',
+        returns: uiText('the chosen entry\'s content'),
         exampleUsage: ['{{lorepick::Story Seeds}}', '{{lorepick::Story Seeds::second-seed}}'],
         handler: ({ unnamedArgs: [bookName, key], resolve, warn }) => {
             const ctx = SillyTavern.getContext();

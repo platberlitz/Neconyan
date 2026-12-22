@@ -192,7 +192,7 @@ describe('scoped key lookups', () => {
                 ['creator/interview.js', 'scoped.creator.edit_collaborator_named', 'Edit ${0} details', [name], `${name} ayrıntılarını düzenle`],
                 ['notebooks/notes-panels.js', 'scoped.notebooks.lore_published_at', 'Published ${0}', ['28 Nov'], 'Yayımlanma: 28 Nov'],
                 ['neconyan-conversation/settings-panel.js', 'scoped.conversation.schedule_updated', 'Updated ${0}', ['28 Nov'], 'Güncellendi: 28 Nov'],
-                ['extensions/third-party/MacroEnhanced/src/help/reference-ui.js', 'scoped.macro_enhanced.returns_type', 'Returns ${0}', [type], `${type} döndürür`],
+                ['extensions/third-party/MacroEnhanced/src/help/reference-ui.js', 'scoped.macro_enhanced.returns_type', 'Returns ${0}', [type], `Dönüş değeri: ${type}`],
                 ['extensions/third-party/Neconyan-Regex-Agent-Themes/src/ui.js', 'scoped.regex_themes.preview', 'Preview ${0}', [name], `Önizle: ${name}`],
                 ['extensions/quick-reply/src/ui/quick-reply-helpers.js', 'scoped.quick_reply.insert_macro', 'Insert ${0}', ['{{user}}'], 'Ekle: {{user}}'],
                 ['neconyan-lorebook-tools.js', 'scoped.lorebook_health.note_tally', '${0} notes', [2], '2 not'],

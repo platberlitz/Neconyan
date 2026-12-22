@@ -21,6 +21,7 @@ import {
     loopVarNames,
     normalizeChatVarKey,
 } from './chatvar-impl.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const CATEGORY_CHATVAR = 'enhanced-chatvar';
 
@@ -84,8 +85,8 @@ export function registerChatVarMacros(safeRegister = defaultRegister) {
             { name: 'name', description: 'The chat variable to write.' },
             { name: 'value', description: 'The value to store.' },
         ],
-        description: 'Stores a value in a chat variable, which persists in this chat only. Writes nothing to the prompt. Separate from {{setvar}}, so loop prefixes never collide with scratch values.',
-        returns: 'nothing',
+        description: uiText('Stores a value in a chat variable, which persists in this chat only. Writes nothing to the prompt. Separate from {{setvar}}, so loop prefixes never collide with scratch values.'),
+        returns: uiText('nothing'),
         exampleUsage: ['{{setchatvar::current_location::Forest}}'],
         handler: (ctx) => {
             const [rawKey, rawValue] = ctx.unnamedArgs;
@@ -118,7 +119,7 @@ export function registerChatVarMacros(safeRegister = defaultRegister) {
             { name: 'fallback', optional: true, defaultValue: '', description: 'Returned when the variable is not set.' },
         ],
         description: 'Reads a chat variable. Returns the fallback (or nothing) when it has never been set.',
-        returns: 'the stored value',
+        returns: uiText('the stored value'),
         exampleUsage: ['{{getchatvar::current_location}}', '{{getchatvar::day::1}}'],
         handler: (ctx) => {
             const [rawKey, fallback = ''] = ctx.unnamedArgs;
@@ -138,8 +139,8 @@ export function registerChatVarMacros(safeRegister = defaultRegister) {
         aliases: [{ alias: 'chatvarexists', visible: false }],
         category: CATEGORY_CHATVAR,
         unnamedArgs: [{ name: 'name', description: 'The chat variable to look for.' }],
-        description: 'True when the chat variable has been set in this chat. Composes with {{if}}.',
-        returns: 'true or false',
+        description: uiText('True when the chat variable has been set in this chat. Composes with {{if}}.'),
+        returns: uiText('true or false'),
         returnType: 'boolean',
         exampleUsage: ['{{if::{{haschatvar::start_minutes}}}}Started{{/if}}'],
         handler: (ctx) => {
@@ -157,7 +158,7 @@ export function registerChatVarMacros(safeRegister = defaultRegister) {
         category: CATEGORY_CHATVAR,
         unnamedArgs: [{ name: 'name', description: 'The chat variable to remove.' }],
         description: 'Removes a chat variable from this chat. Writes nothing to the prompt.',
-        returns: 'nothing',
+        returns: uiText('nothing'),
         exampleUsage: ['{{deletechatvar::satiety_ren}}'],
         handler: (ctx) => {
             const key = readKey(ctx, ctx.unnamedArgs[0], 'deletechatvar');
@@ -182,7 +183,7 @@ export function registerChatVarMacros(safeRegister = defaultRegister) {
             { name: 'value', description: 'The amount to add (or text to append).' },
         ],
         description: 'Adds to a chat variable, creating it at 0 when it does not exist yet. Adds numerically when both sides are numbers, otherwise appends as text. Writes nothing to the prompt.',
-        returns: 'nothing',
+        returns: uiText('nothing'),
         exampleUsage: ['{{addchatvar::elapsed_minutes::15}}'],
         handler: (ctx) => {
             const [rawKey, rawValue] = ctx.unnamedArgs;
@@ -207,12 +208,12 @@ export function registerChatVarMacros(safeRegister = defaultRegister) {
         delayArgResolution: true,
         unnamedArgs: [
             { name: 'prefix', description: 'Only chat variables whose name starts with this are visited.' },
-            { name: 'alias', description: 'Name for the loop variables: {{.alias}} is the name with the prefix removed, {{.alias_key}} the full name, {{.alias_value}} the value.' },
-            { name: 'content', description: 'The block to repeat, between the opening tag and {{/foreachChatVar}}.' },
+            { name: 'alias', description: uiText('Name for the loop variables: {{.alias}} is the name with the prefix removed, {{.alias_key}} the full name, {{.alias_value}} the value.') },
+            { name: 'content', description: uiText('The block to repeat, between the opening tag and {{/foreachChatVar}}.') },
         ],
         displayOverride: '{{foreachChatVar::prefix::alias}}…{{/foreachChatVar}}',
-        description: 'Repeats a block once per chat variable whose name starts with the prefix, in name order. Use it as a block with a matching {{/foreachChatVar}}.',
-        returns: 'the block repeated once per match, joined together',
+        description: uiText('Repeats a block once per chat variable whose name starts with the prefix, in name order. Use it as a block with a matching {{/foreachChatVar}}.'),
+        returns: uiText('the block repeated once per match, joined together'),
         exampleUsage: ['{{foreachChatVar::satiety_::p}}{{.p}}: {{.p_value}} {{/foreachChatVar}}'],
         handler: (ctx) => {
             // delayArgResolution: these arrive as raw text, so the prefix and alias

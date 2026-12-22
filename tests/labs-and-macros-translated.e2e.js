@@ -81,6 +81,13 @@ const captions = {
     'Run cache audit': 'Cache prüfen',
     'Cache lifetime: five minutes.': 'Cache-Dauer: fünf Minuten.',
     'scoped.macro_enhanced.source_card': 'Figurenkarte',
+    'scoped.macro_enhanced.returns_type': 'Rückgabe: ${0}',
+    'Converts text to uppercase.': 'Schreibt alles in Großbuchstaben.',
+    'The text to convert to uppercase.': 'Der Text, der groß werden soll.',
+    'the uppercased text': 'der große Text',
+    'User-defined macro (Macro Enhanced).': 'Eigenes Makro.',
+    'Replaces every occurrence of a plain-text search string. Note: a literal "::" cannot appear in arguments.': 'Tauscht z. B. einen Namen überall aus. Hinweis: „::“ geht in Argumenten nicht.',
+    'That matters because a condition written the way most people would write it is text, and text is not empty. {{if::{{.hp}} > 0}} hands {{if}} the words "0 > 0", which are not empty, so the block always runs. Nothing warns you. It simply behaves as though the test passed.': 'Eine Murmelfalle: {{if::{{.hp}} > 0}} gibt {{if}} nur Text, und der ist nie leer.',
     // Time Machine
     'scoped.time_machine.versions_one': '1 Version',
     'scoped.time_machine.versions_many': '${0} Versionen',
@@ -426,6 +433,93 @@ test('Macro Enhanced leaves a macro and a persona called Default as they are', a
     await expect.soft(topDialog(page)).toContainText('{{Default}} löschen?');
     await topDialog(page).locator('.popup-button-ok').click();
     await expect.soft(page.locator('[data-me-live]')).toHaveText('{{Default}} gelöscht.');
+});
+
+async function openReference(workbench) {
+    await workbench.locator('#me-tab-reference').click();
+    const search = workbench.locator('.me-ref-search');
+    return {
+        find: text => search.fill(text),
+        macro: name => workbench.locator('.me-ref-item').filter({ has: workbench.page().locator('.me-ref-item-label', { hasText: `{{${name}` }) }),
+        // A single hit is open already.
+        open: async item => {
+            const head = item.locator('.me-ref-item-head');
+            if (await head.getAttribute('aria-expanded') === 'false') await head.click();
+        },
+    };
+}
+
+/** Types a macro with an argument in a field with macro autocomplete; gives the details it shows. */
+async function completeMacro(page, name) {
+    await page.evaluate(() => {
+        const field = document.createElement('textarea');
+        field.id = 'macro-autocomplete-probe';
+        field.dataset.macros = '';
+        field.dataset.macrosAutocomplete = 'always';
+        field.style.cssText = 'position: fixed; top: 40%; left: 30%; width: 300px; height: 60px; z-index: 99999;';
+        document.body.append(field);
+    });
+    await page.locator('#macro-autocomplete-probe').fill(`{{${name}::Hallo`);
+    const details = page.locator('body > .autoComplete-detailsWrap .autoComplete-details');
+    await expect(details.locator('.macro-details-name')).toContainText(name);
+    return details;
+}
+
+test('the Macro Enhanced Reference is German in closed and open rows, and finds German and English words', async ({ app }) => {
+    const { page, workbench } = await openMacros(app);
+    const reference = await openReference(workbench);
+    await reference.find('replace');
+    const replace = reference.macro('replace::');
+    await expect(replace).toHaveCount(1);
+    await expect.soft(replace.locator('.me-ref-item-summary')).toHaveText('Tauscht z. B. einen Namen überall aus.');
+
+    await reference.find('uppercase');
+    const upper = reference.macro('upper::');
+    await expect(upper).toHaveCount(1);
+    await reference.open(upper);
+    await expect.soft(upper.locator('.me-ref-returns')).toHaveText('Rückgabe: der große Text');
+    await expect.soft(upper.locator('.me-ref-arg-desc')).toHaveText('Der Text, der groß werden soll.');
+    await reference.find('Großbuchstaben');
+    await expect.soft(upper).toHaveCount(1);
+
+    await reference.find('Murmelfalle');
+    await expect.soft(workbench.locator('.me-ref-item')).toHaveCount(1);
+    await reference.find('That matters because');
+    const guide = workbench.locator('.me-ref-item');
+    await expect(guide).toHaveCount(1);
+    await reference.open(guide);
+    await expect.soft(guide.locator('.me-ref-paragraph').nth(1)).toHaveText('Eine Murmelfalle: {{if::{{.hp}} > 0}} gibt {{if}} nur Text, und der ist nie leer.');
+
+    // Macro autocomplete shows the same argument text after a dash, in the hint and in the details below it.
+    const details = await completeMacro(page, 'upper');
+    await expect.soft(details.locator('.macro-ac-hint-desc')).toHaveText('— Der Text, der groß werden soll.');
+    await expect.soft(details.locator('.macro-arg-desc')).toHaveText('— Der Text, der groß werden soll.');
+});
+
+test('Macro Enhanced leaves the descriptions of a person\'s own macro as typed in the Reference and in autocomplete', async ({ app }) => {
+    const macro = (name, description, args = []) => ({ id: name, name, description, template: 'Hello', args, enabled: true });
+    const { page, workbench } = await openMacros(app, settings => {
+        settings.extension_settings.MacroEnhanced = { ...settings.extension_settings.MacroEnhanced,
+            customMacros: [macro('shout', 'Converts text to uppercase.'), macro('shoutmore', ''),
+                macro('whisper', '', [{ name: 'words', description: 'The text to convert to uppercase.', optional: false }])] };
+    });
+    const reference = await openReference(workbench);
+    await reference.find('shout');
+    const own = reference.macro('shout}}');
+    await expect(own).toHaveCount(1);
+    await expect.soft(own.locator('.me-ref-item-summary')).toHaveText('Converts text to uppercase.');
+    await reference.open(own);
+    await expect.soft(own.locator('.me-ref-description')).toHaveText('Converts text to uppercase.');
+    // Without a description the row shows a sentence of the app.
+    await expect.soft(reference.macro('shoutmore}}').locator('.me-ref-item-summary')).toHaveText('Eigenes Makro.');
+
+    await reference.find('Großbuchstaben');
+    await expect(reference.macro('upper::')).toHaveCount(1);
+    await expect.soft(own).toHaveCount(0);
+
+    const details = await completeMacro(page, 'whisper');
+    await expect.soft(details.locator('.macro-ac-hint-desc')).toHaveText('— The text to convert to uppercase.');
+    await expect.soft(details.locator('.macro-arg-desc')).toHaveText('— The text to convert to uppercase.');
 });
 
 test('Macro Enhanced counts 1 and 5 unused variables and reports a failed check in German', async ({ app }) => {

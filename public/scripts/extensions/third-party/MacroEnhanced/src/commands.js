@@ -14,6 +14,7 @@ import { formatAuditReport, runAudit } from './auditor/audit.js';
 import { exportPack } from './custom/pack.js';
 import { clearCommandDocs, recordCommand } from './catalog.js';
 import { withReadOnlyVariables } from '../../../../variable-read-only.js';
+import { uiText } from '../../../../ui-text.js';
 
 let commandsRegistered = false;
 let extensionActive = true;
@@ -25,7 +26,7 @@ export function setCommandsActive(value) {
 }
 
 const INACTIVE = 'Macro Enhanced is inactive.';
-const ENGINE_OFF = 'Macro Enhanced needs the New macro engine turned on. Open Settings, then Fine-tuning, then New macro engine.';
+const ENGINE_OFF = 'Macro Enhanced needs the New macro engine turned on. Open Settings, then Advanced, then Prompt context, then New macro engine.';
 
 function evaluateWithEngine(text, dynamicMacros = {}, sandbox = null) {
     const ctx = SillyTavern.getContext();
@@ -131,10 +132,10 @@ export function registerCommands() {
                 }),
             ],
             unnamedArgumentList: [
-                new SlashCommandArgument('the text to evaluate', [ARGUMENT_TYPE.STRING], true, false),
+                new SlashCommandArgument(uiText('the text to evaluate'), [ARGUMENT_TYPE.STRING], true, false),
             ],
-            returns: 'the text with all macros resolved',
-            helpString: 'Evaluates text through the macro engine. Sandboxed by default: variable macros do not change real variables. Example: <code>/me-eval {{calc::2^10}}</code>',
+            returns: uiText('the text with all macros resolved'),
+            helpString: uiText('Evaluates text through the macro engine. Sandboxed by default: variable macros do not change real variables. Example:') + ' <code>/me-eval {{calc::2^10}}</code>',
         }));
 
         registerCommand(SlashCommand.fromProps({
@@ -173,10 +174,10 @@ export function registerCommands() {
                 }),
             ],
             unnamedArgumentList: [
-                new SlashCommandArgument('entry title or uid', [ARGUMENT_TYPE.STRING], true, false),
+                new SlashCommandArgument(uiText('entry title or uid'), [ARGUMENT_TYPE.STRING], true, false),
             ],
-            returns: 'the raw content of the lorebook entry',
-            helpString: 'Returns a lorebook entry\'s content. Example: <code>/me-lore Backstory</code>',
+            returns: uiText('the raw content of the lorebook entry'),
+            helpString: uiText('Returns a lorebook entry\'s content. Example:') + ' <code>/me-lore Backstory</code>',
         }));
 
         registerCommand(SlashCommand.fromProps({
@@ -258,10 +259,10 @@ export function registerCommands() {
                 }),
             ],
             unnamedArgumentList: [
-                new SlashCommandArgument('the stored key to remove (leave empty to list everything)', [ARGUMENT_TYPE.STRING], false, false),
+                new SlashCommandArgument(uiText('the stored key to remove (leave empty to list everything)'), [ARGUMENT_TYPE.STRING], false, false),
             ],
-            returns: 'a confirmation, or the list of stored values',
-            helpString: 'Lists or removes values saved by {{freeze}}, {{sticky}}, {{daily}} and {{rollonce}} in this chat. Examples: <code>/me-unfreeze</code>, <code>/me-unfreeze opening-weather</code>, <code>/me-unfreeze all=true</code>',
+            returns: uiText('a confirmation, or the list of stored values'),
+            helpString: uiText('Lists or removes values saved by {{freeze}}, {{sticky}}, {{daily}} and {{rollonce}} in this chat. Examples:') + ' <code>/me-unfreeze</code>, <code>/me-unfreeze opening-weather</code>, <code>/me-unfreeze all=true</code>',
         }));
 
         registerCommand(SlashCommand.fromProps({
@@ -348,10 +349,10 @@ export function registerCommands() {
                 }),
             ],
             unnamedArgumentList: [
-                new SlashCommandArgument('the chat variable to read (leave empty to list them all)', [ARGUMENT_TYPE.STRING], false, false),
+                new SlashCommandArgument(uiText('the chat variable to read (leave empty to list them all)'), [ARGUMENT_TYPE.STRING], false, false),
             ],
-            returns: 'the value, the list of chat variables, or a confirmation',
-            helpString: 'Reads, sets, lists or deletes the chat variables used by {{setchatvar}} and {{foreachChatVar}}. These are a separate store from the host\'s own chat variables, so the built-in /getchatvar does not see them. Examples: <code>/me-chatvar</code>, <code>/me-chatvar prefix=satiety_</code>, <code>/me-chatvar key=day value=3</code>, <code>/me-chatvar key=satiety_ren delete=true</code>',
+            returns: uiText('the value, the list of chat variables, or a confirmation'),
+            helpString: uiText('Reads, sets, lists or deletes the chat variables used by {{setchatvar}} and {{foreachChatVar}}. These are a separate store from the host\'s own chat variables, so the built-in /getchatvar does not see them. Examples:') + ' <code>/me-chatvar</code>, <code>/me-chatvar prefix=satiety_</code>, <code>/me-chatvar key=day value=3</code>, <code>/me-chatvar key=satiety_ren delete=true</code>',
         }));
 
         registerCommand(SlashCommand.fromProps({
@@ -375,7 +376,7 @@ export function registerCommands() {
                 const report = await runAudit({ sandboxEvaluate });
                 return formatAuditReport(report);
             },
-            returns: 'a cache-audit report',
+            returns: uiText('a cache-audit report'),
             helpString: 'Scans presets, character card, persona, lorebooks and recent chat for macros that break the prompt-caching discount. Same report as the Cache audit card on This chat.',
         }));
 
@@ -424,7 +425,7 @@ export function registerCommands() {
             namedArgumentList: [
                 SlashCommandNamedArgument.fromProps({
                     name: 'name',
-                    description: 'The macro name (used as {{name}}).',
+                    description: uiText('The macro name (used as {{name}}).'),
                     typeList: [ARGUMENT_TYPE.STRING],
                     isRequired: true,
                 }),
@@ -444,10 +445,10 @@ export function registerCommands() {
                 }),
             ],
             unnamedArgumentList: [
-                new SlashCommandArgument('the template the macro expands to', [ARGUMENT_TYPE.STRING], true, false),
+                new SlashCommandArgument(uiText('the template the macro expands to'), [ARGUMENT_TYPE.STRING], true, false),
             ],
-            returns: 'a confirmation message',
-            helpString: 'Creates or updates a custom macro. Leaving args= out keeps the saved arguments. Example: <code>/me-define name=greet args=who Hello {{who}}, it is {{time}}!</code>',
+            returns: uiText('a confirmation message'),
+            helpString: uiText('Creates or updates a custom macro. Leaving args= out keeps the saved arguments. Example:') + ' <code>/me-define name=greet args=who Hello {{who}}, it is {{time}}!</code>',
         }));
 
         registerCommand(SlashCommand.fromProps({
@@ -487,9 +488,9 @@ export function registerCommands() {
                 return browserProblem || `No custom macro named {{${name}}}.`;
             },
             unnamedArgumentList: [
-                new SlashCommandArgument('the macro name to remove', [ARGUMENT_TYPE.STRING], true, false),
+                new SlashCommandArgument(uiText('the macro name to remove'), [ARGUMENT_TYPE.STRING], true, false),
             ],
-            returns: 'a confirmation message',
+            returns: uiText('a confirmation message'),
             helpString: 'Removes a custom macro (from every scope it appears in).',
         }));
 
@@ -528,7 +529,7 @@ export function registerCommands() {
                     isRequired: false,
                 }),
             ],
-            returns: 'the scope\'s custom macros as shareable pack JSON',
+            returns: uiText('the scope\'s custom macros as shareable pack JSON'),
             helpString: 'Exports custom macros as pack JSON. The My macros tab has matching file download and upload buttons.',
         }));
 
@@ -545,7 +546,7 @@ export function registerCommands() {
                     custom.length ? `Custom (${custom.length}): ${custom.map(name => `{{${name}}}`).join(', ')}` : '',
                 ].filter(Boolean).join('\n');
             },
-            returns: 'the names of all macros this extension registered',
+            returns: uiText('the names of all macros this extension registered'),
             helpString: 'Lists every macro Macro Enhanced has registered (debug aid).',
         }));
 

@@ -5,7 +5,7 @@
  * guides in src/help/topics.js.
  */
 import { asWritten, button, copyToClipboard, el, fillParts, flashButtonText } from '../dom.js';
-import { hostT, translate } from '../localize.js';
+import { hostT, shownError, translate } from '../localize.js';
 import { getCommandDocs, getMacroCatalog, macroSignature } from '../catalog.js';
 import { CATEGORY_CUSTOM } from '../custom/compile.js';
 import { renderMacroText } from '../ui/macro-text.js';
@@ -15,10 +15,22 @@ import { foldSearchText } from '../../../../../util/fuzzy-search.js';
 import { formatLocaleSlots } from '../../../../../localization-format.js';
 import { uiText } from '../../../../../ui-text.js';
 
+/** What compile.js writes for a macro of the person's own that has no description. */
+const NO_DESCRIPTION = 'User-defined macro (Macro Enhanced).';
+
+/** A text of the reference in the reader's language, for the places where the page cannot translate it by itself. */
+const guideText = text => (text ? shownError(text) : '');
+
+/** The words between the `<code>` samples of a command's help. */
+const helpTexts = help => String(help ?? '').split(/<code>[\s\S]*?<\/code>/).map(part => part.replace(/<[^>]+>/g, '').trim());
+
+/** What the search looks through: the English, then what the person sees of the texts that are ours. */
+const searchText = (english, ours) => foldSearchText([...english, ...ours.map(guideText)].join(' '));
+
 function returnCaption(type) {
     if (!type) return '';
     const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
-    return formatLocaleSlots(translate('Returns ${0}', 'scoped.macro_enhanced.returns_type', { fallbackKey: 'Returns ${0}' }), type);
+    return formatLocaleSlots(translate('Returns ${0}', 'scoped.macro_enhanced.returns_type', { fallbackKey: 'Returns ${0}' }), guideText(type));
 }
 
 const GUIDES_KEY = 'guides';
@@ -54,11 +66,34 @@ function chipLabel(key) {
     return CATEGORY_TEXT[category]?.() ?? category;
 }
 
+/** Shortened words, in the languages of the app, whose full stop does not end a sentence. */
+const SHORTENED = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|bzw|ca|usw|p\. ?ex|ej|es|bijv|t\.d|o\.fl|напр|örn|vb|vd|\p{L}\. ?\p{L})\.$/iu;
+
+/** The stretches of a text between an opening bracket and its closing one. A bracket that never closes has none. */
+function bracketed(text) {
+    const open = [];
+    const ranges = [];
+    for (const { 0: sign, index } of text.matchAll(/[()（）]/g)) {
+        if ('(（'.includes(sign)) {
+            open.push(index);
+        } else if (open.length) {
+            ranges.push([open.pop(), index]);
+        }
+    }
+    return ranges;
+}
+
 function firstSentence(text) {
     const value = String(text ?? '').trim();
-    for (const match of value.matchAll(/[.!?](?=\s|$)/g)) {
+    const brackets = bracketed(value);
+    for (const match of value.matchAll(/[.!?؟](?=\s|$)|[。！？]/g)) {
         const sentence = value.slice(0, match.index + 1);
-        if (/\b(?:e\.g|i\.e|etc|vs)\.$/i.test(sentence)) {
+        const rest = value.slice(match.index + 1);
+        // Not the end: inside brackets, before a small letter, or after the first half of a pair such as "z. B.".
+        if (SHORTENED.test(sentence)
+            || brackets.some(([start, end]) => start < match.index && match.index < end)
+            || match[0] === '.' && /^\s+\p{Ll}/u.test(rest)
+            || /^ ?\p{L}\./u.test(rest) && /(?:^|[\s(])\p{L}\.$/u.test(sentence)) {
             continue;
         }
         return sentence;
@@ -112,6 +147,28 @@ function namedArgNotes(arg) {
     ];
 }
 
+/** Whether the person wrote the description of this macro themselves; then it stays as typed. */
+function hasOwnDescription(entry) {
+    return entry.category === CATEGORY_CUSTOM && entry.description !== NO_DESCRIPTION;
+}
+
+function macroHaystack(entry) {
+    const args = entry.unnamedArgs ?? [];
+    return searchText([
+        entry.name,
+        entry.requested,
+        entry.description,
+        entry.returns,
+        ...(entry.aliases ?? []),
+        ...args.map(arg => `${arg.name} ${arg.description ?? ''}`),
+        ...(entry.exampleUsage ?? []),
+    ], [
+        hasOwnDescription(entry) ? '' : entry.description,
+        entry.returns,
+        ...(entry.category === CATEGORY_CUSTOM ? [] : args.map(arg => arg.description)),
+    ]);
+}
+
 /**
  * @param {HTMLElement} container
  * @param {object} [deps]
@@ -158,8 +215,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
                     id: `topic:${topic.id}`,
                     label: topic.title,
                     prose: true,
-                    summary: firstSentence(topic.body[0]),
-                    haystack: foldSearchText(`${topic.title} ${topic.body.join(' ')}`),
+                    summary: firstSentence(guideText(topic.body[0])),
+                    haystack: searchText([topic.title, ...topic.body], [topic.title, ...topic.body]),
                     render: body => renderTopic(body, topic),
                 })),
             });
@@ -180,16 +237,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
                     id: `macro:${entry.name.toLowerCase()}`,
                     label: macroSignature(entry),
                     prose: false,
-                    summary: firstSentence(entry.description),
-                    haystack: foldSearchText([
-                        entry.name,
-                        entry.requested,
-                        entry.description,
-                        entry.returns,
-                        ...(entry.aliases ?? []),
-                        ...(entry.unnamedArgs ?? []).map(arg => `${arg.name} ${arg.description ?? ''}`),
-                        ...(entry.exampleUsage ?? []),
-                    ].join(' ')),
+                    summary: firstSentence(hasOwnDescription(entry) ? entry.description : guideText(entry.description)),
+                    haystack: macroHaystack(entry),
                     render: body => renderMacro(body, entry),
                 })),
             });
@@ -204,8 +253,8 @@ export function renderReferenceTab(container, { onInsert } = {}) {
                     id: `command:${command.name.toLowerCase()}`,
                     label: `/${command.name}`,
                     prose: true,
-                    summary: firstSentence(command.helpString.replace(/<[^>]+>/g, '')),
-                    haystack: foldSearchText(`${command.name} ${command.helpString} ${command.returns}`),
+                    summary: firstSentence(guideText(helpTexts(command.helpString)[0])),
+                    haystack: searchText([command.name, command.helpString, command.returns], [...helpTexts(command.helpString), command.returns]),
                     render: body => renderCommand(body, command),
                 })),
             });
@@ -284,7 +333,9 @@ export function renderReferenceTab(container, { onInsert } = {}) {
     }
 
     function renderMacro(body, entry) {
-        body.appendChild(el('p', 'me-ref-description', entry.description));
+        const description = el('p', 'me-ref-description');
+        description.appendChild(hasOwnDescription(entry) ? asWritten(entry.description) : document.createTextNode(entry.description));
+        body.appendChild(description);
         renderArgs(body, entry.unnamedArgs, false, entry.category === CATEGORY_CUSTOM);
         renderBadges(body, [
             ['me-ref-returns', returnCaption(entry.returns)],
@@ -327,7 +378,7 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         } else {
             head.appendChild(renderMacroText(item.label, { tag: 'span', className: 'me-mt me-ref-item-label' }));
         }
-        const summary = item.summary ? el('span', 'me-ref-item-summary', item.summary) : null;
+        const summary = item.summary ? asWritten(item.summary, 'me-ref-item-summary') : null;
         if (summary) {
             head.appendChild(summary);
         }
