@@ -478,7 +478,8 @@ export function createTableSide({
         roomPage?.setOpen(open);
         if (open && event) void roomPage?.refresh();
         if (!open || roomLoading) return;
-        roomLoading = Promise.all([import('./table-chatroom.js'), actions?.ensurePlayStyles?.()]).then(([{ createChatroomPage }]) => {
+        roomLoading = import('./table-chatroom.js').then(async ({ createChatroomPage, loadRoomStyles }) => {
+            await loadRoomStyles();
             if (isDestroyed() || !roomTabs) return;
             roomPage = createChatroomPage({ api, campaignId: view.id, getName: () => getView().state?.sheet?.name });
             right.append(roomPage.element);

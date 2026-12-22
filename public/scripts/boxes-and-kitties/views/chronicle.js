@@ -388,7 +388,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         onclick: async event => {
             const trigger = event.currentTarget;
             try {
-                (await import('./table-chatroom.js')).openChatroomDialog({ api, campaignId, trigger });
+                const room = await import('./table-chatroom.js');
+                await room.loadRoomStyles();
+                room.openChatroomDialog({ api, campaignId, trigger });
             } catch {
                 status.textContent = 'The Chatroom could not load. Try again.';
             }

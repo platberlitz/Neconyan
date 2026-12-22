@@ -15,6 +15,7 @@ const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxe
 const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
 const playStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css');
 const builderStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-builder.css');
+const chatroomStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-chatroom.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
 const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
 const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
@@ -24,6 +25,7 @@ const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
 const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
 const playStylesheet = fs.readFileSync(playStylesheetPath, 'utf8');
 const builderStylesheet = fs.readFileSync(builderStylesheetPath, 'utf8');
+const chatroomStylesheet = fs.readFileSync(chatroomStylesheetPath, 'utf8');
 const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
     { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
@@ -34,6 +36,7 @@ const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
     { name: 'neconyan-boxes-and-kitties-play.css', source: playStylesheet, ast: parse(playStylesheet, { source: 'neconyan-boxes-and-kitties-play.css' }) },
     { name: 'neconyan-boxes-and-kitties-builder.css', source: builderStylesheet, ast: parse(builderStylesheet, { source: 'neconyan-boxes-and-kitties-builder.css' }) },
+    { name: 'neconyan-boxes-and-kitties-chatroom.css', source: chatroomStylesheet, ast: parse(chatroomStylesheet, { source: 'neconyan-boxes-and-kitties-chatroom.css' }) },
 ];
 const audioCoreRoot = path.join(repoRoot, 'public', 'audio', 'boxes-and-kitties', 'core');
 const KIB = 1024;
@@ -82,7 +85,7 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 43 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 43 KiB, chatroom <= 19.5 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
@@ -100,6 +103,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 36.5 -> 43 KiB (44,019 B measured) for the optional Chatroom page: its feed, polls, reply box, tabs and
         // reduced-motion guards. Still loaded only at the table or from a finished story's room.
         expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(43 * KIB);
+        // New: 19.5 KiB (19,558 B measured) for the Chatroom page and its nine looks, fetched when a room first opens.
+        expect(Buffer.byteLength(chatroomStylesheet)).toBeLessThanOrEqual(19.5 * KIB);
     });
 
     test('keeps the entry module and the Hall under 61 KiB', () => {
@@ -245,6 +250,15 @@ describe('Boxes & Kitties budgets', () => {
         }
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/item-bag\.js'\)/);
         expect(fs.readFileSync(path.join(modeRoot, 'components', 'item-bag.js'), 'utf8')).toMatch(/import\('\.\/shop\.js'\)/);
+    });
+
+    test('fetches nothing of the Chatroom at startup, with the table or with a finished story: only when a room opens', () => {
+        const room = ['views/table-chatroom.js', 'components/room-feed.js'].map(file => path.join(modeRoot, file));
+        for (const entry of ['index.js', path.join('views', 'table.js'), path.join('views', 'table-side.js'), path.join('views', 'chronicle.js')]) {
+            expect({ entry, eager: room.filter(file => graphFiles(entry).has(file)) }).toEqual({ entry, eager: [] });
+        }
+        for (const file of ['table-side.js', 'chronicle.js']) expect(fs.readFileSync(path.join(modeRoot, 'views', file), 'utf8')).toMatch(/import\('\.\/table-chatroom\.js'\)/);
+        expect(fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8')).not.toMatch(/-chatroom\.css/);
     });
 
     test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {

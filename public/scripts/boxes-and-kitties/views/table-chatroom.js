@@ -1,21 +1,12 @@
-import { loadStylesheetAsync } from '../../dynamic-styles.js';
 import { button, h, icon } from '../ui.js';
+import { loadRoomStyles, roomFeed, styleOptions } from '../components/room-feed.js';
 import { reasonClause } from '../components/storyteller.js';
 
-/* The optional Chatroom page (plan 10): loaded the first time it is opened. Everything a model wrote is
-   drawn as text, never as markup; the server has already checked every line. */
-const IGNORE = { 'data-i18n-ignore': 'true' };
+/* The optional Chatroom page (plan 10): loaded the first time it is opened. The server has already checked every line. */
 const POLL_MS = 2500;
 const simple = () => document.documentElement.classList.contains('neconyan-simple-mode');
-const said = (tag, cls, text) => h(tag, { class: cls, text, ...IGNORE });
 
-// Play styles are on the page already at the table; the Chronicle asks for them here.
-function ensureStyles() {
-    const base = document.getElementById('bk-stylesheet');
-    if (!base?.href || document.getElementById('bk-play-stylesheet')) return;
-    void loadStylesheetAsync(base.href.replace(/\.css/, '-play.css'), { id: 'bk-play-stylesheet', priority: 'high' }).catch(() => {});
-    document.getElementById('bk-ui-vars')?.before(document.getElementById('bk-play-stylesheet') ?? '');
-}
+export { loadRoomStyles };
 
 export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     const path = `/campaigns/${campaignId}/chatroom`;
@@ -26,7 +17,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     let destroyed = false;
     let drawn = false;
     let pending = null;
-    ensureStyles();
+    let listed = '';
 
     const feeds = new Map();
     const log = h('div', { class: 'bk-room-log', role: 'log', 'aria-label': 'Chatroom', 'aria-live': 'off', tabindex: '0' });
@@ -34,6 +25,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     const live = h('span', { class: 'bk-room-live', text: 'Live' });
     const style = h('select', { class: 'text_pole bk-input bk-room-style', 'aria-label': 'Chatroom style', onchange: () => void change({ style: style.value }) });
     const head = h('div', { class: 'bk-room-head' }, [live, style]);
+    const missing = h('p', { class: 'bk-quiet bk-room-missing', hidden: true, text: 'The style this room used was deleted, so it uses In-World until you pick another.' });
     const box = h('textarea', { class: 'text_pole bk-input bk-room-input', id: 'bk-room-input', rows: '2', maxlength: '2000', oninput: sync, onkeydown: event => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); void send(); }
     } });
@@ -45,7 +37,7 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         h('p', { class: 'bk-quiet', text: 'Only talk: actions go in the Story.' }),
         error,
     ]);
-    const element = h('section', { class: 'bk-room', 'aria-label': 'Chatroom' }, [head, log, state, reply]);
+    const element = h('section', { class: 'bk-room', 'aria-label': 'Chatroom' }, [head, missing, log, state, reply]);
 
     const show = message => { error.textContent = message || ''; error.hidden = !message; };
     const writing = () => room?.status?.state === 'writing';
@@ -62,45 +54,21 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         box.focus();
     }
 
-    function row(item) {
-        const attrs = { dataset: { bkRow: item.kind, ...(item.tone ? { bkTone: item.tone } : {}) } };
-        if (item.kind === 'event') return h('p', { class: 'bk-room-event', ...attrs }, [said('span', '', item.text)]);
-        const who = h('p', { class: 'bk-room-who' }, [
-            said('strong', 'bk-room-name', item.name),
-            item.label ? said('span', 'bk-room-label', item.label) : null,
-            item.to ? h('span', { class: 'bk-room-to' }, ['Replying to ', said('span', '', `@${item.to}`)]) : null,
-        ]);
-        const voting = !room.readOnly && room.enabled;
-        const body = item.kind === 'poll'
-            ? [said('p', 'bk-room-text', item.question), h('div', { class: 'bk-room-poll', role: 'group', 'aria-label': 'Poll' }, item.options.map(option => {
-                const words = [said('span', '', option.label), h('span', { class: 'bk-room-share', text: `${option.percent}%` })];
-                const meter = h('progress', { max: '100', value: option.percent, 'aria-hidden': 'true' });
-                return voting
-                    ? h('button', { type: 'button', class: 'bk-room-option', onclick: () => vote(option.label) }, [...words, meter])
-                    : h('div', { class: 'bk-room-option' }, [...words, meter]);
-            }))]
-            : [said('p', 'bk-room-text', item.text)];
-        return h('article', { class: 'bk-room-post', ...attrs }, [who, ...body]);
-    }
-
     // A feed only grows, so what is already on the page stays; anything else is drawn again.
     function drawFeed(feed) {
         const rows = [...feed.rows, ...(pending?.turn === feed.turn ? [pending.row] : [])];
-        const keys = rows.map(item => JSON.stringify([item, room.enabled]));
+        const voting = !room.readOnly && room.enabled;
+        const keys = rows.map(item => JSON.stringify([item, voting, feed.look]));
         let entry = feeds.get(feed.turn);
-        const list = () => h('div', { class: 'bk-room-feed', dataset: { bkRoomStyle: feed.style.replace(/[^a-z0-9]+/g, '-') } }, [
-            h('p', { class: 'bk-room-turn', role: 'separator' }, [h('span', { text: `Turn ${feed.turn}` })]),
-        ]);
         if (!entry || !entry.keys.every((key, at) => key === keys[at])) {
-            const node = list();
-            entry?.node.replaceWith(node);
-            entry = { node, keys: [] };
+            const list = roomFeed(feed.look, [h('p', { class: 'bk-room-turn', role: 'separator' }, [h('span', { text: `Turn ${feed.turn}` })])]);
+            entry?.node.replaceWith(list.node);
+            entry = { ...list, keys: [] };
             feeds.set(feed.turn, entry);
         }
         for (const item of rows.slice(entry.keys.length)) {
-            const node = row(item);
-            if (drawn) node.dataset.bkNew = 'true';
-            entry.node.append(node);
+            const row = entry.add(item, voting ? vote : null);
+            if (drawn) row.dataset.bkNew = 'true';
         }
         entry.keys = keys;
         return entry.node;
@@ -130,14 +98,19 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
         const atEnd = !drawn || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
         const shown = room.feeds.map(feed => feed.turn);
         for (const [turn, entry] of feeds) if (!shown.includes(turn) && pending?.turn !== turn) { entry.node.remove(); feeds.delete(turn); }
-        const all = pending && !shown.includes(pending.turn) ? [...room.feeds, { turn: pending.turn, style: room.style, rows: [] }] : room.feeds;
+        const all = pending && !shown.includes(pending.turn) ? [...room.feeds, { turn: pending.turn, look: room.styles.find(item => item.id === room.style)?.look ?? room.style, rows: [] }] : room.feeds;
         all.forEach((feed, at) => {
             const node = drawFeed(feed);
             if (log.children[at] !== node) log.insertBefore(node, log.children[at] ?? null);
         });
-        if (!style.firstChild) style.replaceChildren(...room.styles.map(item => h('option', { value: item.id, text: item.label })));
-        style.value = room.style;
+        const choices = JSON.stringify([room.styleMissing, room.styles]);
+        if (listed !== choices) {
+            listed = choices;
+            style.replaceChildren(...styleOptions(room.styles, room.styleMissing));
+        }
+        style.value = room.styleMissing ? '' : room.style;
         style.hidden = room.readOnly || !room.enabled || simple();
+        missing.hidden = style.hidden || !room.styleMissing;
         live.hidden = room.readOnly || !room.enabled;
         reply.hidden = room.readOnly || !room.enabled || room.latestTurn === null;
         drawState();
@@ -175,9 +148,13 @@ export function createChatroomPage({ api, campaignId, getName = () => '' }) {
     async function change(patch) {
         show('');
         try { adopt(await write('PUT', '', patch)); } catch (failure) {
-            show(failure?.message || 'The Chatroom could not be changed. Try again.');
-            style.value = room.style;
+            if (failure?.body?.chatroom) adopt(failure.body.chatroom);
+            const why = failure?.message || 'The Chatroom could not be changed. Try again.';
+            show(why);
+            draw();
+            return why;
         }
+        return '';
     }
 
     async function post(tail, body) {

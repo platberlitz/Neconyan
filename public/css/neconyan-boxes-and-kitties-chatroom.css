@@ -1,0 +1,162 @@
+/* The optional Chatroom page (views/table-chatroom.js), fetched when the page first opens. */
+#bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-room, #bk-root .bk-room-sheet .bk-room{display:flex;flex-direction:column;gap:.625rem;min-width:0;min-height:0}
+#bk-root .bk-room-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+#bk-root .bk-room-head:not(:has(> :not([hidden]))){display:none}
+#bk-root .bk-room-live{padding:.125rem .5rem;border-radius:999px;background:var(--bk-accent);color:var(--bk-on-accent);font-size:.75rem;font-weight:700}
+#bk-root .bk-room-style{flex:0 1 auto;width:auto;min-width:0;min-height:44px;margin:0 0 0 auto}
+#bk-root .bk-room-missing{margin:0;font-size:.8125rem}
+#bk-root .bk-room-log{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#bk-root .bk-room-feed{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;padding-block-end:.75rem}
+#bk-root .bk-room-turn{display:flex;align-items:center;gap:.5rem;margin:.25rem 0 0;color:var(--bk-ink-quiet);font-size:.75rem}
+#bk-root .bk-room-turn::before, #bk-root .bk-room-turn::after{content:'';flex:1 1 0;height:1px;background:var(--bk-rule)}
+#bk-root .bk-room-post{position:relative;min-width:0;max-width:62ch;padding:.5rem .75rem;border-radius:var(--bk-radius-plaque);background:var(--bk-plaque)}
+#bk-root .bk-room-post[data-bk-row='reply']{margin-inline-start:1rem}
+#bk-root .bk-room-post[data-bk-row='you']{justify-self:end;max-width:88%;background:var(--bk-accent);color:var(--bk-on-accent)}
+#bk-root .bk-room-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .5rem;margin:0;font-size:.8125rem;overflow-wrap:anywhere}
+#bk-root .bk-room-name{color:color-mix(in oklch, oklch(60% .16 var(--bk-tone, 60)) 45%, var(--bk-ink))}
+#bk-root .bk-room-post[data-bk-tone='18']{--bk-tone:30}
+#bk-root .bk-room-post[data-bk-tone='42']{--bk-tone:75}
+#bk-root .bk-room-post[data-bk-tone='92']{--bk-tone:130}
+#bk-root .bk-room-post[data-bk-tone='150']{--bk-tone:160}
+#bk-root .bk-room-post[data-bk-tone='205']{--bk-tone:225}
+#bk-root .bk-room-post[data-bk-tone='265']{--bk-tone:295}
+#bk-root .bk-room-post[data-bk-tone='315']{--bk-tone:345}
+#bk-root :is(.bk-room-label, .bk-room-to, .bk-room-share){color:var(--bk-ink-quiet);font-size:.75rem}
+#bk-root .bk-room-post[data-bk-row='you'] :is(.bk-room-name, .bk-room-label){color:inherit}
+#bk-root .bk-room-text{margin:.125rem 0 0;font-size:.9375rem;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}
+#bk-root .bk-room-event{margin:0;color:var(--bk-ink-quiet);font-size:.8125rem;text-align:center;overflow-wrap:anywhere}
+#bk-root .bk-room-poll{display:grid;gap:.375rem;margin-top:.375rem}
+#bk-root .bk-room-option{position:relative;display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;min-height:44px;margin:0;padding:.375rem .625rem;border:1px solid var(--bk-rule);border-radius:8px;background:var(--bk-page);color:var(--bk-ink);font:inherit;font-size:.875rem;text-align:start;overflow-wrap:anywhere}
+#bk-root button.bk-room-option{cursor:pointer}
+#bk-root .bk-room-option > progress{position:absolute;inset:auto .625rem .25rem;width:calc(100% - 1.25rem);height:3px;appearance:none;border:0;background:transparent}
+#bk-root .bk-room-option > progress::-webkit-progress-bar{background:transparent}
+#bk-root .bk-room-option > progress::-webkit-progress-value{border-radius:2px;background:var(--bk-accent-line)}
+#bk-root .bk-room-option > progress::-moz-progress-bar{background:var(--bk-accent-line)}
+/* Nine looks, one for each platform: layout and type only, in the theme's own colours. Mixed is the plain chat above. */
+#bk-root [data-bk-room-style='mixed'] .bk-room-post{border-radius:16px 16px 16px 4px;width:fit-content}
+#bk-root [data-bk-room-style='mixed'] .bk-room-post[data-bk-row='you']{border-radius:16px 16px 4px 16px}
+#bk-root [data-bk-room-style='mixed'] .bk-room-event{justify-self:center;padding:.125rem .75rem;border:1px dashed var(--bk-rule);border-radius:999px}
+/* In-World: notices pinned to a board. */
+#bk-root [data-bk-room-style='in-world'] .bk-room-post{max-width:none;padding:.875rem .875rem .625rem;border:1px solid var(--bk-rule);border-radius:3px;outline:1px solid var(--bk-rule);outline-offset:-4px;background:color-mix(in oklch, var(--bk-plaque) 94%, var(--bk-accent))}
+#bk-root [data-bk-room-style='in-world'] .bk-room-post::before{content:'';position:absolute;top:.375rem;inset-inline-start:calc(50% - .25rem);width:.5rem;height:.5rem;border-radius:50%;background:var(--bk-accent-line)}
+#bk-root [data-bk-room-style='in-world'] .bk-room-post[data-bk-row='reply']{margin-inline-start:1.25rem}
+#bk-root [data-bk-room-style='in-world'] .bk-room-post[data-bk-row='you']{width:auto;max-width:none;margin-inline-start:1.25rem;border-color:var(--bk-accent-line);outline-color:var(--bk-accent-line);justify-self:stretch;background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='in-world'] .bk-room-name{font-family:var(--sb-font-display, inherit);font-weight:400;font-size:.9375rem}
+#bk-root [data-bk-room-style='in-world'] .bk-room-label{font-style:italic}
+#bk-root [data-bk-room-style='in-world'] .bk-room-event{padding:.5rem .75rem;border-block:3px double var(--bk-rule);color:var(--bk-ink);font-family:var(--sb-font-display, inherit)}
+/* Discord / Twitch: a tight stream, one line a post, badges first. */
+#bk-root [data-bk-room-style='discord-twitch']{gap:.125rem}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-post{max-width:none;margin:0;padding:.125rem .375rem;border-radius:4px;background:none;line-height:1.4}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-who{display:inline-flex;gap:0 .3125rem;font-size:.875rem;vertical-align:baseline}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-label{align-self:center;padding:0 .3125rem;border-radius:3px;background:var(--bk-tray);color:var(--bk-ink);font-size:.6875rem;font-weight:700}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-to{padding-inline:.1875rem;border-radius:3px;background:var(--bk-tray);color:var(--bk-ink)}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-name::after{content:':'}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-post:not([data-bk-row='poll']) .bk-room-text{display:inline;margin:0 0 0 .3125rem;font-size:.875rem;line-height:1.4}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-post[data-bk-row='you']{justify-self:stretch;box-shadow:inset 3px 0 0 var(--bk-accent-line);background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-event{padding:.125rem .375rem;text-align:start;font-size:.8125rem}
+#bk-root [data-bk-room-style='discord-twitch'] .bk-room-event::before{content:'\2192';margin-inline-end:.375rem;color:var(--bk-accent-ink);font-weight:700}
+/* Twitter / X: initials, display name and handle, hairlines between posts. */
+#bk-root [data-bk-room-style='twitter-x']{gap:0}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-post{display:grid;grid-template-columns:2.25rem minmax(0,1fr);column-gap:.625rem;max-width:none;margin:0;padding:.625rem .25rem;border-top:1px solid var(--bk-rule);border-radius:0;background:none}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-face{grid-row:1/span 3;display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:50%;background:color-mix(in oklch, oklch(60% .16 var(--bk-tone, 60)) 28%, var(--bk-page));color:var(--bk-ink);font-weight:700}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-post > :not(.bk-room-face){grid-column:2}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-name{color:var(--bk-ink);font-size:.9375rem;font-weight:800}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-label{font-size:.8125rem}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-to{flex:1 0 100%;font-size:.8125rem}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-target{color:var(--bk-accent-ink)}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-post[data-bk-row='you']{justify-self:stretch;background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-post[data-bk-row='you'] .bk-room-face{background:var(--bk-accent);color:var(--bk-on-accent)}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-event{padding:.625rem .25rem;border-top:1px solid var(--bk-rule);color:var(--bk-ink);font-size:.9375rem;font-weight:700;text-align:start}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-lead{display:block;color:var(--bk-ink-quiet);font-size:.75rem;font-weight:400}
+#bk-root [data-bk-room-style='twitter-x'] .bk-room-option{border-radius:999px;padding-inline:1rem}
+/* Reddit: a comment thread, each reply inside the one it answers. */
+#bk-root [data-bk-room-style='reddit'] .bk-room-post{max-width:none;margin:0;padding:.125rem 0 .25rem .625rem;border-inline-start:2px solid color-mix(in oklch, oklch(60% .16 var(--bk-tone, 60)) 45%, var(--bk-ink));border-radius:0;background:none}
+#bk-root [data-bk-room-style='reddit'] .bk-room-post[data-bk-depth='1']{margin-inline-start:.875rem}
+#bk-root [data-bk-room-style='reddit'] .bk-room-post[data-bk-depth='2']{margin-inline-start:1.75rem}
+#bk-root [data-bk-room-style='reddit'] .bk-room-post[data-bk-depth='3']{margin-inline-start:2.625rem}
+#bk-root [data-bk-room-style='reddit'] .bk-room-name{color:var(--bk-ink)}
+#bk-root [data-bk-room-style='reddit'] .bk-room-by{color:var(--bk-ink-quiet);font-weight:400}
+#bk-root [data-bk-room-style='reddit'] .bk-room-label::before{content:'\b7';margin-inline-end:.375rem}
+#bk-root [data-bk-room-style='reddit'] .bk-room-post[data-bk-row='you']{justify-self:stretch;border-inline-start-width:4px;border-color:var(--bk-accent-line);background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='reddit'] .bk-room-event{padding:.5rem .625rem;border:1px solid var(--bk-rule);border-radius:4px;background:var(--bk-plaque);color:var(--bk-ink);text-align:start}
+#bk-root [data-bk-room-style='reddit'] .bk-room-lead{display:block;color:var(--bk-accent-ink);font-size:.75rem}
+/* 4chan: small square boxes, post numbers, >>references and greentext. */
+#bk-root [data-bk-room-style='thread-board-4chan']{gap:.25rem;font-family:Arial, Helvetica, sans-serif}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-post{width:fit-content;max-width:100%;margin:0 0 0 .75rem;padding:.25rem .5rem;border:1px solid var(--bk-rule);border-width:0 1px 1px 0;border-radius:0;background:var(--bk-plaque)}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-turn + .bk-room-post{width:auto;margin:0;padding-inline:0;border-width:0 0 1px;background:none}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-name{color:color-mix(in oklch, oklch(60% .15 145) 45%, var(--bk-ink))}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-label{color:var(--bk-ink)}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-to{flex:1 0 100%;color:var(--bk-accent-ink);font-size:.8125rem}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-text{font-size:.875rem;line-height:1.35}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-quote{color:color-mix(in oklch, oklch(60% .15 145) 45%, var(--bk-ink))}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-post[data-bk-row='you']{justify-self:start;border-color:var(--bk-accent-line);background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-event{margin-inline-start:.75rem;color:color-mix(in oklch, oklch(58% .2 27) 45%, var(--bk-ink));font-weight:700;text-align:start;text-transform:uppercase}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-event::before{content:'('}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-event::after{content:')'}
+#bk-root [data-bk-room-style='thread-board-4chan'] .bk-room-option{border-radius:0}
+/* AO3 / Wattpad: the comments at the end of a chapter, set like a book. */
+#bk-root [data-bk-room-style='ao3-wattpad']{gap:.875rem;font-family:Georgia, 'Times New Roman', serif}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-post{max-width:none;padding:0;border:1px solid var(--bk-rule);border-radius:0;background:none}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-post[data-bk-row='reply']{margin-inline-start:1.25rem}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-who{padding:.375rem .75rem;border-bottom:1px solid var(--bk-rule);background:var(--bk-plaque)}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-name{color:var(--bk-accent-ink);font-size:.9375rem}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-label, #bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-to{font-style:italic}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-text{margin:0;padding:.625rem .75rem;font-size:1rem;line-height:1.6}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-quote{display:block;padding-inline-start:.625rem;border-inline-start:3px solid var(--bk-rule);color:var(--bk-ink-quiet);font-style:italic}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-poll{margin:0;padding:0 .75rem .75rem}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-post[data-bk-row='you']{justify-self:stretch;max-width:none;margin-inline-start:1.25rem;border-color:var(--bk-accent-line);background:none;color:var(--bk-ink)}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-post[data-bk-row='you'] .bk-room-who{background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-event{color:var(--bk-ink-quiet);font-style:italic}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-event::before, #bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-event::after{content:'\2042';margin-inline:.5rem;font-style:normal}
+#bk-root [data-bk-room-style='ao3-wattpad'] .bk-room-option{border-radius:0}
+/* Newsroom: name and role tags over each line, and a Breaking strip. */
+#bk-root [data-bk-room-style='newsroom'] .bk-room-post{max-width:none;margin:0;padding:0;border-radius:0;background:none}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-who{align-items:stretch;gap:0;font-size:.75rem;letter-spacing:.04em;text-transform:uppercase}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-name{padding:.1875rem .5rem;background:var(--bk-ink);color:var(--bk-page)}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-label{padding:.1875rem .5rem;background:var(--bk-tray);color:var(--bk-ink);font-weight:700}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-to{padding:.1875rem .5rem}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-text{margin:0;padding:.5rem .625rem;border-inline-start:3px solid var(--bk-ink);background:var(--bk-plaque);font-weight:600}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-poll{margin:0;padding:.5rem .625rem;background:var(--bk-plaque)}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-post[data-bk-row='you']{justify-self:stretch;background:none;color:var(--bk-ink)}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-post[data-bk-row='you'] .bk-room-name{background:var(--bk-accent);color:var(--bk-on-accent)}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-post[data-bk-row='you'] .bk-room-text{border-color:var(--bk-accent-line)}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-event{display:flex;align-items:stretch;background:var(--bk-accent);color:var(--bk-on-accent);font-weight:700;text-align:start;text-transform:uppercase}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-event > span{padding:.4375rem .625rem}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-lead{display:grid;flex:none;place-items:center;padding:.4375rem .625rem;background:var(--bk-ink);color:var(--bk-page);letter-spacing:.06em}
+#bk-root [data-bk-room-style='newsroom'] .bk-room-option{border-radius:0}
+/* Infomercial: loud cards, offer banners and fine print. */
+#bk-root [data-bk-room-style='infomercial']{gap:.75rem}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-post{max-width:none;padding:.5rem .75rem;border:2px solid var(--bk-accent-line);border-radius:6px;box-shadow:4px 4px 0 var(--bk-accent-line);background:var(--bk-page);margin-inline-end:4px}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-post[data-bk-row='reply']{margin-inline-start:1rem}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-name{color:var(--bk-accent-ink);font-family:var(--sb-font-display, inherit);font-size:1.0625rem;font-weight:400;text-transform:uppercase}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-label{color:var(--bk-ink);font-weight:700;text-transform:uppercase}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-text{font-weight:700}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-post[data-bk-row='you']{justify-self:stretch;background:color-mix(in oklch, var(--bk-accent) 14%, var(--bk-page));color:var(--bk-ink)}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-post[data-bk-row='you'] .bk-room-name{color:inherit}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-post[data-bk-fine='true']{padding:0 .25rem;border:0;box-shadow:none;background:none;color:var(--bk-ink-quiet)}
+#bk-root [data-bk-room-style='infomercial'] [data-bk-fine='true'] :is(.bk-room-who, .bk-room-name, .bk-room-label, .bk-room-text){color:var(--bk-ink-quiet);font-family:inherit;font-size:.75rem;font-weight:400;line-height:1.35;text-transform:none}
+#bk-root [data-bk-room-style='infomercial'] .bk-room-event{padding:.75rem;outline:2px dashed var(--bk-on-accent);outline-offset:-6px;border-radius:6px;background:var(--bk-accent);color:var(--bk-on-accent);font-family:var(--sb-font-display, inherit);font-size:1.125rem;text-transform:uppercase}
+#bk-root .bk-room-state{display:flex;flex-wrap:wrap;align-items:center;gap:.375rem .75rem}
+#bk-root .bk-room-state:empty{display:none}
+#bk-root .bk-room-state > p{flex:1 1 12rem;margin:0}
+#bk-root .bk-room-reply:not([hidden]){display:grid;gap:.25rem}
+#bk-root .bk-room-reply > p{margin:0;font-size:.8125rem}
+#bk-root .bk-room-write{display:flex;align-items:end;gap:.5rem}
+#bk-root .bk-room-input{flex:1 1 auto;min-width:0;min-height:44px;max-height:8rem;margin:0;resize:none}
+#bk-root .bk-room-send{flex:none;min-height:44px}
+#bk-root :is(.bk-room-post, .bk-room-event)[data-bk-new='true']{animation:bk-room-in 220ms ease-out both}
+#bk-root dialog.bk-room-sheet{height:min(88dvh, 44rem)}
+#bk-root .bk-room-sheet-head{display:flex;align-items:center;justify-content:space-between;padding:.5rem .75rem;border-bottom:1px solid var(--bk-rule)}
+#bk-root .bk-room-sheet .bk-drawer-close{display:inline-grid;place-items:center;min-width:44px;min-height:44px;margin:0;border:0;background:transparent;color:var(--bk-ink);cursor:pointer}
+#bk-root .bk-room-sheet .bk-room{flex:1 1 auto;padding:.75rem}
+@keyframes bk-room-in{from{opacity:0;translate:0 8px}}
+@media not all and (max-width: 768px){
+#bk-root .bk-table-view .bk-room{position:sticky;top:0;height:calc(100cqh - 46px);padding-block:.75rem 1rem}
+}
+@media (max-width: 768px){
+#bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-room{flex:1 1 auto;padding:.75rem}
+}
+@media (prefers-reduced-motion: reduce){
+#bk-root :is(.bk-room-post, .bk-room-event)[data-bk-new='true']{animation:none}
+}
+body.reduced-motion #bk-root :is(.bk-room-post, .bk-room-event)[data-bk-new='true'], #bk-root:is([data-bk-motion='off'], [data-bk-perf='lite']) :is(.bk-room-post, .bk-room-event)[data-bk-new='true']{animation:none}
