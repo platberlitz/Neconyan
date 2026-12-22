@@ -86,24 +86,16 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const r = slot.getBoundingClientRect();
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
-            jobs.push({ slot, url, speaker, r, index, plate });
+            const { info, head, bounds } = figureOf(slot, img, url, getArt());
+            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate });
         }
-        const art = getArt();
-        const figures = jobs.map((job) => {
-            const { info, head, bounds } = figureOf(job.slot, job.slot.querySelector('img'), job.url, art);
-            job.head = head;
-            return { layout, phone, duo, index: job.index, bias, size, stageW: job.r.width, stageH: job.r.height, nw: info.nw, nh: info.nh, head, bounds, plate: job.plate };
-        });
-        const fits = fitPair(figures);
-        jobs.forEach((job, i) => {
-            // The pair's shared head size rides on the duo flag: it changes only when a partner comes, goes or differs.
-            const pair = duo && fits[i]?.pair ? `${duo}@${fits[i].pair}` : duo;
-            job.sig = [layout, phone, pair, job.index, bias, size, Math.round(job.r.width), Math.round(job.r.height), job.url, job.speaker, job.plate && Object.values(job.plate).map(Math.round)].join('|');
-        });
-        fits.forEach((fit, i) => {
-            const { slot, sig, speaker, head } = jobs[i];
+        fitPair(jobs).forEach((fit, i) => {
+            if (!fit) return;
+            const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
             const d = slot.dataset;
-            if (!fit || (d.bkFitSig === sig && d.bkFit === 'head')) return;
+            // The pair's shared head size rides on the duo flag: it changes only when a partner comes, goes or differs.
+            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
+            if (d.bkFitSig === sig && d.bkFit === 'head') return;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
             [fit.left, fit.top, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));

@@ -123,7 +123,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,361 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,363 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -142,7 +142,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1354.5 -> 1355 KiB (1,387,312 B measured) for strict conflicting castId isolation and per-expression priority in actor-art.js.
         // Raised 1355 -> 1356 KiB (1,388,083 B measured) for separating tried vs skipped/unavailable profiles in storyteller.js notices.
         // Raised 1356 -> 1361 KiB (1,393,135 B measured) for saved campaign notes QoL (update, save new, clear, undo swap, 2-tap remove) in persona-picker.js.
-        expect(total).toBeLessThanOrEqual(1361 * KIB);
+        // Raised 1361 -> 1363 KiB (1,395,648 B measured) for matching head sizes in pairs and keeping a
+        // character on stage while their next picture loads, in both stage-fit.js files and views/table.js.
+        expect(total).toBeLessThanOrEqual(1363 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -278,8 +280,7 @@ describe('Boxes & Kitties budgets', () => {
         const runnerPath = path.join(repoRoot, 'public', 'scripts', 'neconyan-bk-tour-runner.js');
         const cssPath = path.join(repoRoot, 'public', 'css', 'neconyan-bk-tour.css');
         // Raised entry 13 -> 16.5 KiB (16,506 B measured) for BK20 scoped menu observer + keyboard open and BK24 empty-sheet/inline-error/retry handling.
-        // Raised 16.5 -> 17 KiB (17,191 B measured) so the Hall controls wait for the tour stylesheet.
-        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(17 * KIB);
+        expect(fs.statSync(entryPath).size).toBeLessThanOrEqual(16.5 * KIB);
         expect(fs.statSync(runnerPath).size).toBeLessThanOrEqual(24 * KIB);
         expect(fs.statSync(cssPath).size).toBeLessThanOrEqual(10 * KIB);
 

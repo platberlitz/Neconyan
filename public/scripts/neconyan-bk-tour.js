@@ -18,7 +18,7 @@ export const BK_TOUR_INVITE = Object.freeze({
     text: 'I\'m Beau, your butler; let me show you how to play before I drop the dice again (；・∀・)',
 });
 
-/** @type {{ root: HTMLElement | null, token: number, rootObserver: MutationObserver | null, bodyObserver: MutationObserver | null, menuObserver: MutationObserver | null, menuObservedEl: HTMLElement | null, onRootClick: ((event: MouseEvent) => void) | null, onRootKeydown: ((event: KeyboardEvent) => void) | null, onRootInput: (() => void) | null, onRootChange: (() => void) | null, syncFrame: number, menuFrame: number, runner: any }} */
+/** @type {{ root: HTMLElement | null, token: number, rootObserver: MutationObserver | null, bodyObserver: MutationObserver | null, menuObserver: MutationObserver | null, menuObservedEl: HTMLElement | null, onRootClick: ((event: MouseEvent) => void) | null, onRootKeydown: ((event: KeyboardEvent) => void) | null, onRootInput: (() => void) | null, syncFrame: number, menuFrame: number, runner: any }} */
 const mountState = {
     root: null,
     token: 0,
@@ -29,7 +29,6 @@ const mountState = {
     onRootClick: null,
     onRootKeydown: null,
     onRootInput: null,
-    onRootChange: null,
     syncFrame: 0,
     menuFrame: 0,
     runner: null,
@@ -118,7 +117,6 @@ export function ensureBkTourStylesheet() {
             if (!isTourStylesheetReady(link)) {
                 throw new Error('Beau tour stylesheet did not become ready.');
             }
-            hallStylesFailed = false;
             return link;
         })
         .catch(error => {
@@ -239,9 +237,8 @@ function syncHallControls(root) {
     if (!isTourButtonsHidden() && !hallStylesFailed && !isTourStylesheetReady(document.getElementById('bk-tour-stylesheet'))) {
         // Unstyled, Beau's portrait shows at full sprite size and stretches the Hall.
         // If the styles fail, the invitation still shows so its button can retry.
-        const token = mountState.token;
-        const resync = () => { if (mountState.token === token) queueDomSync(); };
-        ensureBkTourStylesheet().then(resync, () => { hallStylesFailed = true; resync(); });
+        const { token } = mountState;
+        ensureBkTourStylesheet().catch(() => { hallStylesFailed = true; }).then(() => { if (mountState.token === token) queueDomSync(); });
         return;
     }
 
@@ -395,14 +392,10 @@ export function mountBkTour(explicitRoot = null) {
         mountState.runner?.noteUserEdit();
     };
 
-    mountState.onRootChange = () => {
-        mountState.runner?.noteUserEdit();
-    };
-
     root.addEventListener('click', mountState.onRootClick, true);
     root.addEventListener('keydown', mountState.onRootKeydown, true);
     root.addEventListener('input', mountState.onRootInput, true);
-    root.addEventListener('change', mountState.onRootChange, true);
+    root.addEventListener('change', mountState.onRootInput, true);
 
     if (typeof MutationObserver === 'function') {
         mountState.rootObserver = new MutationObserver(() => queueDomSync());
@@ -448,9 +441,7 @@ export function unmountBkTour() {
     }
     if (mountState.root && mountState.onRootInput) {
         mountState.root.removeEventListener('input', mountState.onRootInput, true);
-    }
-    if (mountState.root && mountState.onRootChange) {
-        mountState.root.removeEventListener('change', mountState.onRootChange, true);
+        mountState.root.removeEventListener('change', mountState.onRootInput, true);
     }
     mountState.rootObserver?.disconnect();
     mountState.bodyObserver?.disconnect();
@@ -462,5 +453,4 @@ export function unmountBkTour() {
     mountState.onRootClick = null;
     mountState.onRootKeydown = null;
     mountState.onRootInput = null;
-    mountState.onRootChange = null;
 }

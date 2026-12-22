@@ -99,9 +99,8 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`; `headMax` caps the head in pixels. */
-export function safeStageFit({ nw, nh, head, bounds, target: wanted, headMax = Number.POSITIVE_INFINITY, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, floor = 0, plate = null }) {
-    const target = Math.min(wanted, headMax);
+/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`. */
+export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, floor = 0, plate = null }) {
     const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
     const [lo, hi] = duo ? (side ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
@@ -145,18 +144,15 @@ export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size =
 /** Two figures on a pair layout share one head size: the smaller one either can reach, so the other only shrinks. */
 export function fitPair(figures) {
     const fits = figures.map(figure => fitFigure(figure));
-    const paired = fits.length === 2 && figures.every(f => f.duo && spotsOf(f.layout, f.phone).length > 2 && !(f.phone && f.layout === 'nvl-overlay'));
-    if (!paired || !fits.every(fit => fit?.cutout && fit.head > 0)) return fits;
-    const head = Math.min(...fits.map(fit => fit.head));
-    const faceBottom = (fit, figure) => fit.top + figure.head.top * fit.height + fit.head;
+    if (fits.length !== 2 || !figures.every((f, i) => f.duo && spotsOf(f.layout, f.phone).length > 2 && fits[i]?.head > 0)) return fits;
+    const pair = Math.min(...fits.map(fit => fit.head));
     return fits.map((fit, i) => {
-        if (fit.head <= head) return { ...fit, pair: head };
-        const shrunk = fitFigure({ ...figures[i], headMax: head });
-        if (!shrunk?.cutout) return fit;
+        if (fit.head <= pair) return { ...fit, pair };
+        const figure = figures[i];
+        const { layout, phone, stageH, index, head } = figure;
+        const shrunk = fitFigure({ ...figure, size: pair / (stageSpot(layout, phone, true, index).head * stageH) });
         // A smaller figure drops to the floor. Where the dialogue covers the stage, its face stops where the lone face sat.
-        const { layout, phone, stageH } = figures[i];
-        const docked = dockReference(layout, phone, stageH) < stageH;
-        const below = docked ? Math.max(0, faceBottom(shrunk, figures[i]) - faceBottom(fit, figures[i])) : 0;
-        return { ...shrunk, top: round(shrunk.top - below), pair: head };
+        const face = dockReference(layout, phone, stageH) < stageH ? round(fit.top + fit.head - pair + head.top * (fit.height - shrunk.height)) : Infinity;
+        return { ...shrunk, top: Math.min(shrunk.top, face), pair };
     });
 }
