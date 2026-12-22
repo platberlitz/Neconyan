@@ -110,6 +110,14 @@ test('art cues reach text draws, edits, sheets and custom prompts, cut to a safe
     expect(prompts.cleanArtCues('x'.repeat(900))).toHaveLength(400);
 });
 
+test('cues for everyone survive long cues for one person, and a repeat is sent once', () => {
+    const joined = prompts.buildExpressionSpritePrompt('joy', { cues: 'a'.repeat(400), globalCues: 'soft ink' });
+    expect(joined).toContain(`${'a'.repeat(400)}. soft ink`);
+    const repeated = prompts.buildExpressionSpritePrompt('joy', { cues: 'Soft ink, red scarf.', globalCues: 'soft ink' });
+    expect(repeated).toContain('exactly): Soft ink, red scarf.\n');
+    expect(prompts.buildExpressionSpriteEditPrompt('joy', { globalCues: 'soft ink' })).toContain('exactly): soft ink');
+});
+
 describe('saved prompts', () => {
     const source = fs.readFileSync(new URL('../public/scripts/extensions/expressions/index.js', import.meta.url), 'utf8');
     const agent = fs.readFileSync(new URL('../public/scripts/extensions/expressions/expressions-agent.js', import.meta.url), 'utf8');

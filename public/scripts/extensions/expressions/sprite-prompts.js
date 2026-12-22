@@ -332,7 +332,10 @@ function fromStandard(pose, values, isSheet) {
 }
 
 function artCueLine(context) {
-    const cues = cleanArtCues(context.cues);
+    const [own, everyone] = [cleanArtCues(context.cues), cleanArtCues(context.globalCues)];
+    const contains = (long, short) => long.toLowerCase().includes(short.toLowerCase());
+    // Each keeps its own limit, so long cues for one person never push out the cues for everyone.
+    const cues = contains(own, everyone) ? own : contains(everyone, own) ? everyone : `${own.replace(/[.\s]+$/, '')}. ${everyone}`;
     return cues ? `Art cues from the user (follow these exactly): ${cues}` : '';
 }
 

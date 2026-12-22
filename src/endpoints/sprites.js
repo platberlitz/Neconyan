@@ -5,7 +5,7 @@ import express from 'express';
 import archiver from 'archiver';
 import sanitize from 'sanitize-filename';
 import { getImageBuffers } from '../util.js';
-import { deleteSpriteFiles, exportSpriteFiles, listSpriteFiles, saveSpriteFiles } from '../generation/sprite-storage.js';
+import { deleteSpriteFiles, exportSpriteFiles, listSpriteFiles, publicErrorMessage, saveSpriteFiles } from '../generation/sprite-storage.js';
 import { roleplayAccountBase, roleplayAccountStamp } from '../roleplay-store.js';
 import { installSpriteModel, processSpriteModel, spriteModelStatus } from '../generation/sprite-models.js';
 
@@ -47,15 +47,6 @@ export function selectZipSprites(images) {
     return [...selected.values()].slice(0, ZIP_SPRITE_LIMIT);
 }
 
-/** Node file-system errors carry absolute server paths; keep those out of responses. */
-function publicErrorMessage(error) {
-    if (error?.syscall || typeof error?.path === 'string') {
-        console.error('Sprite request failed.', error);
-        return 'The server could not complete this file operation.';
-    }
-    return error?.message;
-}
-
 export const router = express.Router();
 
 router.get('/models', async (_request, response) => {
@@ -88,6 +79,21 @@ router.get('/get', (request, response) => {
         return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? null });
     }
 });
+
+function drawRoute(status, operation) {
+    return async (request, response) => {
+        try {
+            const { expressionSpriteQueue } = await import('../generation/expression-sprite-queue.js');
+            return response.status(status).json(operation(expressionSpriteQueue, request));
+        } catch (error) {
+            return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? null });
+        }
+    };
+}
+
+router.post('/draw', drawRoute(202, (queue, request) => queue.enqueue(request.user.directories, request.user.profile.handle, request.body)));
+router.get('/draw/jobs', drawRoute(200, (queue, request) => queue.list(request.user.directories, request.query.name)));
+router.post('/draw/control', drawRoute(200, (queue, request) => queue.control(request.user.directories, request.body)));
 
 router.post('/export', async (request, response) => {
     try {
