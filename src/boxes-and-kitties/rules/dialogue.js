@@ -679,7 +679,7 @@ function freeTalkExchange(state, game, typed) {
         place: state.scene?.title ?? state.scene?.summary ?? '',
         line,
         disposition: talk.disposition ?? 0,
-        gist: `Respond naturally in character to what the player just said ("${line}"), without revealing hidden secrets or changing puzzle state.`,
+        gist: 'Respond naturally in character to what the player just said, without revealing hidden secrets or changing puzzle state.',
         outcome: null,
     };
     return {

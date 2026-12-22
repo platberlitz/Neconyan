@@ -15,6 +15,7 @@ import {
     offerTopics,
     startPatience,
     talkCards,
+    talkSecrets,
     talkSummary,
     TALK_REPLY_MAX,
 } from '../src/boxes-and-kitties/rules/dialogue.js';
@@ -667,6 +668,7 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
     });
 
     const talkRequests = [];
+    let talkText = '"You still carry the smell of pier brass," Ada murmurs.';
     const setMock = limits => testing.setNarrator({
         binding: { kind: 'profile', profileId: 'talk-ctx-mock', fingerprint: 'fp-talk-ctx' },
         orchestration: 'off',
@@ -676,7 +678,7 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
         generate: async request => {
             if (String(request.stepNamespace || '').includes('bk-talk:')) {
                 talkRequests.push(request);
-                return { text: '"You still carry the smell of pier brass," Ada murmurs.', model: 'mock' };
+                return { text: talkText, model: 'mock' };
             }
             return { text: '@narrate: The lantern flickers while the quay settles.', model: 'mock' };
         },
@@ -724,4 +726,18 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
     const afterFit = await call(srv.url, 'GET', `/campaigns/${id}`);
     assert.notEqual(afterFit.data.storyteller?.notice?.step, 'talk', 'a succeeding model reply clears the talk fallback notice');
     assert.ok(afterFit.data.state.adventure.talk.lines.at(-1).reply.includes('pier brass'));
+
+    // A typed line reaches the reply call once, and Ada may name what the hero just named.
+    const [secret] = talkSecrets(loadCampaign(srv.root, id).state);
+    assert.ok(secret, 'a lead item is still to find');
+    const typedLine = `Zounds, the ${secret}!`;
+    talkText = `"The ${secret}? Mind your voice," Ada says.`;
+    const typed = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: afterFit.data.state.seq, say: typedLine });
+    assert.equal(typed.status, 202, JSON.stringify(typed.data));
+    assert.equal(typed.data.dialogue.kind, 'free');
+    await testing.replies();
+    assert.equal(talkRequests.length, 2);
+    assert.equal(talkRequests[1].messages.map(m => m.content).join('\n').split(typedLine).length - 1, 1);
+    const afterTyped = await call(srv.url, 'GET', `/campaigns/${id}`);
+    assert.ok(afterTyped.data.state.adventure.talk.lines.at(-1).reply.includes('Mind your voice'));
 });

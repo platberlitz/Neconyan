@@ -2999,8 +2999,9 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
     const talk = after.adventure?.talk ?? after.adventure?.lastTalk;
     const exchange = after.adventure?.talk ? talk.exchange : talk?.exchanges;
     if (!talk || !Number.isInteger(exchange)) return null;
-    const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
-    const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
+    // A thing the player named in their own typed line is no secret to them.
+    const known = `${dialogue.replyCtx.gist ?? ''}\n${dialogue.kind === 'free' ? dialogue.replyCtx.line : ''}`.toLowerCase();
+    const secrets = talkSecrets(after).filter(name => !known.includes(name.toLowerCase()));
     const effectiveProse = proseFor(after, accountSettings);
     const personaMode = personaModeOf(after.table);
     const writeForPlayer = personaMode !== 'off';

@@ -408,8 +408,10 @@ for (const device of ['phone', 'desktop']) {
             await sheet.locator('.bk-free-action-input').fill(teaseLine);
             await press(page, sheet.locator('.bk-free-action-submit, button:has-text("Send")').first(), phone);
         } else {
+            // The box from step 3 stays, switched off, until that line is sent; then it folds back to the pill.
             const actPill = page.locator(`${ROOT} .bk-free-action-pill`).first();
-            if (await actPill.isVisible().catch(() => false)) await press(page, actPill, phone);
+            await expect(actPill).toBeVisible({ timeout: 20000 });
+            await press(page, actPill, phone);
             const actInput = page.locator(`${ROOT} .bk-free-action-input`).first();
             await expect(actInput).toBeVisible();
             await actInput.fill(teaseLine);
