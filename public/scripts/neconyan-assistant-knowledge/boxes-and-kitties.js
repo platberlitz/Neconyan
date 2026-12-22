@@ -527,6 +527,45 @@ export default [
         content: 'By default, Story so far is kept automatically with no extra model calls. Under Models & profiles, Story so far (memory) defaults to your Storyteller model (including its fallbacks), or you can pick a dedicated account-wide connection profile with its own first and second fallbacks. Inside the Story so far dialog, press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) in one extra call, or press Change model to open Models & profiles. You review every draft and press Accept summary or Discard before anything changes.',
     },
     {
+        id: 'bk.character-sheet',
+        title: 'Boxes & Kitties: the character sheet, drafting it, editing it and archetypes',
+        keys: ['character sheet', 'Character sheet', 'persona stat sheet', 'stat sheet', 'Draft from my persona', 'Use an archetype instead', 'Use my drafted sheet', 'archetype', 'archetypes', 'choose an archetype', 'attributes', 'specialities', 'speciality', 'traits', 'perks', 'weaknesses', 'points left', 'Keep this sheet in the build', 'Draft it when I play', 'Looks good', 'Redraft'],
+        sources: [
+            bk + 'views/sheet-editor.js',
+            bk + 'components/sheet-rows.js',
+            bk + 'builder/parts.js',
+            bkServer + 'rules/tables/sheet-v1.js',
+        ],
+        anchors: ['Character sheet', 'Draft from my persona', 'Use an archetype instead', 'Use my drafted sheet', 'points left', 'Looks good', 'Redraft', 'Keep this sheet in the build', 'Draft it when I play'],
+        content: 'The Character sheet step in Setup drafts your character from your persona and every Scenario Note you picked: seven attributes (shown as X/10), training in twelve skills, two to four specialities (narrow knacks that add to their skill when a move uses them), traits (a strength and a cost together), perks and weaknesses. Press Draft from my persona, or Redraft one part. The rules check every number and keep it to the same budget as an archetype, and list each change they made. You can edit inside that budget: steppers stop at the limit and show the points left, and names and sentences can be rewritten. Use an archetype instead plays one of the eight archetypes with its own traits, perks and weaknesses, with no model call; Begin also uses that route with no connection, no persona or a failed draft. Simple Mode shows a summary card with Looks good and Redraft. In the Campaign Builder the Party tab has the same editor: Keep this sheet in the build makes every campaign from the build start with it while the persona is unchanged, and Draft it when I play leaves it to Setup. The sheet shows on the Sheet tab of the table.',
+    },
+    {
+        id: 'bk.levelling',
+        title: 'Boxes & Kitties: levelling, what earns a level, what it gives and the cap',
+        keys: ['levelling', 'leveling', 'level up', 'levels', 'gain a level', 'Levelling', 'marks to level', 'level cap', 'highest level', 'starting level', 'Starting level', 'level pace', 'Slow', 'Fast', 'Perk slot open', 'earned perk', 'Upgrade a power', 'power upgrade', 'Devastating'],
+        sources: [
+            bk + 'views/setup.js',
+            bk + 'components/level-up-card.js',
+            bk + 'components/sheet-rows.js',
+            bk + 'components/power-upgrade.js',
+            bk + 'builder/parts.js',
+            bkServer + 'rules/tables/levels-v1.js',
+        ],
+        anchors: ['Levelling', 'Fewer level-ups', 'More level-ups', 'Continue', 'marks to level', 'The highest level for this campaign', 'Perk slot open', 'Upgrade a power', 'Starting level', 'Levelling on'],
+        content: 'New campaigns level up from milestones the rules read from play, never from the story text: finishing act 1 or act 2 is a level, and marks come from a showdown or boss won, a mystery solved (two each), surviving a deadly check or battle, someone turning devoted, and using one skill six times in an act (one each). A level needs three marks at Standard pace, four at Slow and two at Fast. A level trains the two skills you used most and restores some Health (none on Ironcat); levels 5 and 9 raise an attribute, 4 and 8 a speciality, 3, 5, 7 and 9 open a perk slot that fills when you earn it, and 3, 6 and 9 let you Upgrade a power from the Sheet (Devastating only from level 6, once). The cap follows the length: short 4, standard 5, long 7, epic 9. A card shows each level after the turn is told, with Continue; an act end shows it on the act break instead. In Setup, the Levelling drawer on the Rules step picks Off, Slow, Standard or Fast; Simple Mode uses Standard. A Campaign Builder build can also set a Starting level of 1 to 3.',
+    },
+    {
+        id: 'bk.sheet-older-campaigns',
+        title: 'Boxes & Kitties: adding a character sheet or levelling to an older campaign',
+        keys: ['Add traits, perks and weaknesses', 'Turn on levelling', 'older campaign character sheet', 'old campaign levelling', 'add levelling to my campaign', 'add levelling to my old', 'levelling to an old campaign', 'add a sheet to an old campaign', 'Ironcat campaigns keep the rules they began with'],
+        sources: [
+            bk + 'views/table-menu.js',
+            bkServer + 'rules/opt-ins.js',
+        ],
+        anchors: ['Add traits, perks and weaknesses', 'Turn on levelling', 'Ironcat campaigns keep the rules they began with.', 'Finish the fight first, then try again.', 'That campaign has ended and is sealed.'],
+        content: 'A campaign begun before character sheets and levelling stays exactly as it was until you choose otherwise. Its table menu offers Add traits, perks and weaknesses, which gives the character those of the archetype closest to them; strengths and costs balance, so they are no stronger, and attributes, skills and specialities do not change. Turn on levelling starts at level 1 with no marks: nothing is awarded for what already happened, and the cap follows the campaign length. Both are one way and are taken between turns. They are refused with a plain reason on Ironcat (Ironcat campaigns keep the rules they began with.), on an ended or sealed campaign, and during a battle (Finish the fight first, then try again.).',
+    },
+    {
         id: 'bk.tour',
         title: 'Beau\'s guided tour in Boxes & Kitties',
         keys: [
