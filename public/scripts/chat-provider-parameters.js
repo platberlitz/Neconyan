@@ -138,6 +138,11 @@ export function applyChatProviderParameters(data, settings, {
     if (source === 'custom') {
         for (const key of ['custom_url', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers',
             'custom_reasoning_param_name', 'custom_reasoning_param_format', 'custom_reasoning_enabled_value', 'custom_reasoning_disabled_value', 'custom_reasoning_documented_levels']) data[key] = settings[key];
+        // Only what the endpoint reports survives the sampler filter below.
+        for (const [key, value] of Object.entries({ top_k: topK, min_p: settings.min_p_openai, top_a: settings.top_a_openai,
+            typical_p: settings.typical_p_openai, repetition_penalty: settings.repetition_penalty_openai })) {
+            if (value !== null && value !== '' && Number.isFinite(Number(value))) data[key] = Number(value);
+        }
     }
     if (source === 'cohere') {
         data.top_p = Math.min(Math.max(Number(settings.top_p_openai), 0.01), 0.99);
