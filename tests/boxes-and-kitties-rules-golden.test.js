@@ -27,6 +27,7 @@ const PINNED_TABLE_FILES = {
     'adventure-v1.js': '1be6bbb19fd165c147be8cf9bdf844c5ba668de67c9ce55dccff50aee3d5d87c',
     'trade-v1.js': 'e0c814160bdfd2f6558bb4b2cb523644f46ec07592d5de8517393f0fbb7c91d7',
     'sheet-v1.js': '4f54b1bd15e3b81f66f74a65ae49c68fa6ed7cdad357b18de05cae2fdc7bd25e',
+    'levels-v1.js': '6163c143b3db374650d3e9f1be84f540101bdddd547737b7281175fe062c9b99',
 };
 const PINNED_BATTLE_HASH = '11ef60de2efb336ce3316a6229cc0e747ce4dcf793c4d51aec181a99d88aafdf';
 const PINNED_ADVENTURE_HASH = 'a35b4a919969451d75525be4ae49fd32ace2b3785b4402099ae27ea797aedf91';
