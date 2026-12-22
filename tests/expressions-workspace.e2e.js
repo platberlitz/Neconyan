@@ -572,7 +572,9 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             expect(state.draws[1].options).toMatchObject({ background: 'magenta', matting: true, upscale: 2 });
             await expect(page.locator('#image_list [data-filename="caring.png"]')).toBeVisible();
             await redoCleanup();
-            await expect.poll(() => state.uploads.length).toBe(7);
+            // Four files are cleaned one after another, so each one gets its own wait.
+            for (const done of [4, 5, 6, 7]) await expect.poll(() => state.uploads.length).toBeGreaterThanOrEqual(done);
+            expect(state.uploads).toHaveLength(7);
             await expect(upscale).toBeEnabled();
             expect(calls).toEqual(Array(4).fill(['matting', 'upscale']).flat());
             expect(state.uploadSizes.at(-1)).toEqual(plainSize.map(size => size * 2));
