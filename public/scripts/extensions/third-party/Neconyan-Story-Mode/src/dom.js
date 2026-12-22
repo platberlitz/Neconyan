@@ -49,6 +49,16 @@ export function storyOwnsKey(event) {
 
 // ---------------------------------------------------------------- element building
 
+/** Matches the manifest version, so a release fetches the sheets this module loads itself. */
+export const STYLE_VERSION = '0.4.0';
+
+/** The URL of a stylesheet beside the manifest, tagged with this release. */
+export function styleUrl(file) {
+    const url = new URL(`../${file}`, import.meta.url);
+    url.searchParams.set('v', STYLE_VERSION);
+    return url.href;
+}
+
 /** Builds one element. `attrs` takes attributes plus `dataset`, `style` and `on*` listeners. */
 export function h(tag, className = '', text = '', attrs = {}) {
     const node = document.createElement(tag);

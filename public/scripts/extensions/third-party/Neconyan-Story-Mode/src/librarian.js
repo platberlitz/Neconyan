@@ -14,6 +14,7 @@ import { captureSource, sourceIsCurrent } from './state-contract.js';
 import { createScopedSlice } from './scoped-slice.js';
 import { captureRoleRoute } from './routing.js';
 import { textRevision } from './core.js';
+import { styleUrl } from './dom.js';
 
 export { STATE_GET_URL, STATE_SAVE_URL, fetchStudioState, saveStudioState, stateLocator as stateIdentity } from './state-contract.js';
 export const ROLE_LIBRARIAN = 'librarian';
@@ -1088,7 +1089,7 @@ function injectPanelStyle(doc) {
     const link = doc.createElement('link');
     link.setAttribute('rel', 'stylesheet');
     link.setAttribute('id', PANEL_STYLE_ID);
-    link.href = new URL('../workshop.css', import.meta.url).href;
+    link.href = styleUrl('workshop.css');
     (doc.head ?? doc.documentElement)?.append(link);
 }
 

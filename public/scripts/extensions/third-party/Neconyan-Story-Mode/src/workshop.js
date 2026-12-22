@@ -12,7 +12,7 @@
  * load under Node.
  */
 import { captureSource, sourceIsCurrent } from './state-contract.js';
-import { button, h } from './dom.js';
+import { button, h, styleUrl } from './dom.js';
 import { ROLE_WORKSHOP } from './routing.js';
 import * as api from '../../../../scratchpad/api.js';
 import { MAX_MANUSCRIPT_BYTES, applyStoryStudioRevisions, parseStoryStudioRevisions } from '../../../../scratchpad/story-studio.js';
@@ -2441,7 +2441,7 @@ function injectStyle() {
     if (typeof document === 'undefined') return;
     if (document.getElementById(STYLE_ID)) return;
     const link = h('link', '', '', { rel: 'stylesheet', id: STYLE_ID });
-    link.href = new URL('../workshop.css', import.meta.url).href;
+    link.href = styleUrl('workshop.css');
     (document.head ?? document.documentElement).append(link);
 }
 
