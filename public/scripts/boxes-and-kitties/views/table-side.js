@@ -427,10 +427,13 @@ export function createTableSide({
     }
 
     function syncSaveMenuItems() {
-        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem } = menuItems;
+        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem } = menuItems;
         const view = getView();
         const save = view.save || null;
         if (adventureItem) adventureItem.hidden = Boolean(view.state?.adventure) || view.state?.status !== 'active' || !actions.confirm;
+        // Shown until taken; a refusal says why when pressed.
+        if (sheetItem) sheetItem.hidden = !view.state?.optIns || !('sheet' in view.state.optIns);
+        if (levelsItem) levelsItem.hidden = !view.state?.optIns || !('levels' in view.state.optIns);
         if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {

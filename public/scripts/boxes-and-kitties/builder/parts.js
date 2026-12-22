@@ -226,6 +226,55 @@ function tableCard(ctx) {
     };
 }
 
+// Party: Setup's sheet editor, kept in the build for Play (plan 1.6, 8.4).
+function sheetCard({ state, api }) {
+    return {
+        id: 'sheet', label: 'Character sheet', parts: [], none: 'Drafted from your persona when you play.',
+        sum: () => (state.setup().sheet ? 'Kept in this build' : ''),
+        body: () => {
+            const persona = state.setup().persona;
+            if (!persona?.id) return [note('Pick who you are playing on the Brief tab to draft their sheet here.')];
+            const out = h('p', { class: 'bk-quiet', role: 'status' });
+            const host = h('div');
+            let id;
+            state.flush().then(() => Promise.all([api.createDraft({ buildId: state.build.id }), import('../views/sheet-editor.js')])).then(([made, m]) => {
+                id = made.draft.id;
+                const editor = m.createSheetEditor({ api, context: () => ({ ensureDraft: async () => id, inBuild: true, persona, tier: state.setup().tier || 'alley-cat', archetypeLabel: 'Scout' }) });
+                host.replaceChildren(editor.element);
+                return editor.open();
+            }).catch(error => host.replaceChildren(note(error?.message || 'Finish the build first.')));
+            const keep = async () => {
+                const v = id && await api.call('GET', `/drafts/${id}/sheet`);
+                const ok = v?.status === 'ready' && v.personaId === persona.id;
+                if (ok) state.editSetup({ sheet: { personaId: v.personaId, personaHash: v.personaHash, draftRevision: v.revision, sheet: v.sheet } });
+                out.textContent = ok ? 'Kept: every campaign from this build starts with it while your persona stays the same.' : 'Draft the sheet first.';
+            };
+            return [host, h('div', { class: 'bk-powers-actions' }, [
+                button('Keep this sheet in the build', { iconName: 'fa-floppy-disk', onclick: () => void keep() }),
+                button('Draft it when I play', { onclick: () => { state.editSetup({ sheet: null }); out.textContent = ''; } }),
+            ]), out];
+        },
+    };
+}
+
+// Party: levelling (9.8); a short campaign starts at level 1 or 2.
+const PACES = opts(['slow', 'Slow'], ['standard', 'Standard'], ['fast', 'Fast']);
+function levelCard({ state }) {
+    const lv = () => ({ enabled: true, startLevel: 1, pace: 'standard', ...state.setup().levels });
+    const set = patch => state.editSetup({ levels: { ...lv(), ...patch } });
+    const pick = (key, label, options) => selectField({ name: `setup.levels.${key}`, label, value: String(lv()[key]), options, onChange: v => set({ [key]: key === 'pace' ? v : Number(v) }) }).element;
+    const starts = () => opts(['1', '1'], ['2', '2'], ['3', '3']).slice(0, (state.setup().length || state.value('premise')?.length) === 'short' ? 2 : 3);
+    return {
+        id: 'levels', label: 'Levelling', parts: [],
+        sum: () => (lv().enabled ? `Level ${lv().startLevel}, ${PACES.find(p => p.id === lv().pace)?.label}` : 'Off'),
+        body: () => [
+            checkField({ name: 'setup.levels.enabled', label: 'Levelling on', checked: lv().enabled, onChange: enabled => set({ enabled }) }).element,
+            h('div', { class: 'bk-scn-row' }, [pick('startLevel', 'Starting level', starts()), pick('pace', 'Pace', PACES)]),
+            note('Each act you finish is a level, as are hard fights won and mysteries solved.'),
+        ],
+    };
+}
+
 const TABS = {
     premise: ctx => [{ id: 'premise', label: 'Premise', parts: ['premise'], sum: v => v.premise?.pitch || v.premise?.title, body: () => premiseBody(ctx) }],
     world: ({ state }) => [
@@ -322,6 +371,9 @@ const TABS = {
             })],
         },
         tableCard(ctx),
+        sheetCard(ctx),
+        // Simple Mode: on, level 1, Standard (1.11).
+        ...(ctx.simple?.() ? [] : [levelCard(ctx)]),
     ],
 };
 

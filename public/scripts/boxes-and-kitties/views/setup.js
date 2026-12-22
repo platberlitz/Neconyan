@@ -584,8 +584,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         }, webControl, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
     ]);
 
+    const levelControl = {};
     const levelField = h('div', { class: 'bk-field' }, [
-        choiceGroup('levelling', 'Levelling', LEVELLING, draft.levels, id => { draft.levels = id; }),
+        choiceGroup('levelling', 'Levelling', LEVELLING, draft.levels, id => { draft.levels = id; }, levelControl),
         h('p', { class: 'bk-quiet', text: 'You grow from milestones: each act you finish, a hard fight won, a mystery solved. The rules decide; the story shows it.' }),
     ]);
 
@@ -647,7 +648,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
-            ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels } }),
+            ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) } }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
             useArtPacks: Boolean(draft.useArtPacks),
@@ -1111,6 +1112,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         for (const box of loreInputs) box.checked = draft.loreBooks.includes(box.dataset.bkLoreBook);
         if (loreField) refreshLoreStatus();
         webControl.select?.(setup.webSearch || 'off');
+        const lv = setup.levels || {};
+        levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
+        draft.startLevel = lv.startLevel || 1;
         draft.castSelection = made.build?.cast || null;
         castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
         pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {} });

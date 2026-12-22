@@ -26,6 +26,7 @@ export function createSheetEditor({ api, context }) {
     let saving = null;
     let timer = 0;
     let token = 0;
+    let note = '';
     const body = h('div', { class: 'bk-powers' });
     const status = h('p', { class: 'bk-quiet', role: 'status', 'aria-live': 'polite' });
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
@@ -246,7 +247,7 @@ export function createSheetEditor({ api, context }) {
     function render() {
         const ctx = context();
         const archetype = ctx.archetypeLabel || 'chosen';
-        status.textContent = '';
+        status.textContent = note;
         if (!ctx.persona?.id || mode === 'archetype') {
             body.replaceChildren(
                 h('p', { text: ctx.persona?.id
@@ -262,7 +263,7 @@ export function createSheetEditor({ api, context }) {
         if (failed) status.textContent = `Your sheet could not be drafted, because ${reasonClause(view.reason, view.reasonDetail)}. Begin uses the ${archetype} archetype instead.`;
         const actions = h('div', { class: 'bk-powers-actions', dataset: { bkPair: 'true' } }, [
             mine() ? null : draftButton(),
-            button('Use an archetype instead', { iconName: 'fa-shuffle', onclick: () => { mode = 'archetype'; render(); } }),
+            ctx.inBuild ? null : button('Use an archetype instead', { iconName: 'fa-shuffle', onclick: () => { mode = 'archetype'; render(); } }),
         ]);
         if (!mine()) {
             body.replaceChildren(actions);
@@ -280,8 +281,14 @@ export function createSheetEditor({ api, context }) {
         async open() {
             try {
                 if (!view) await load(true);
+                const persona = context().persona?.id;
+                // A build's sheet for another persona is redrafted (8.4).
+                const stale = (view?.notice && !view.drafts) || (view?.build && view.sheet && view.personaId !== persona);
+                if (stale && persona && view.status !== 'drafting') {
+                    note = view.notice ? 'Your persona changed since this build kept its sheet, so a new one is drafted.' : 'This build\'s sheet was made for another persona, so a new one is drafted.';
+                    await draft();
                 // Simple Mode drafts at once; the full editor waits for 'Draft from my persona'.
-                if (isSimpleMode() && context().persona?.id && view?.status === 'none') await draft();
+                } else if (isSimpleMode() && persona && view?.status === 'none') await draft();
                 else if (view?.status === 'drafting') {
                     working.setActive(true);
                     void follow(token);
@@ -302,6 +309,7 @@ export function createSheetEditor({ api, context }) {
         },
         reset() {
             token += 1;
+            note = '';
             view = null;
             work = null;
             mode = 'persona';

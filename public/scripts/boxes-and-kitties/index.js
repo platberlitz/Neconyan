@@ -161,12 +161,12 @@ function messageFor(error) {
     return 'Check your connection and try again.';
 }
 
-async function confirmDialog({ title, text, ok = 'OK' }) {
+async function confirmDialog({ title, text, ok = 'OK', cancel = 'Cancel' }) {
     const content = h('div', { class: 'bk-confirm' }, [
         h('h3', { text: title }),
         h('p', { text }),
     ]);
-    const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', { okButton: ok, cancelButton: 'Cancel' });
+    const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', { okButton: ok, cancelButton: cancel });
     return result === POPUP_RESULT.AFFIRMATIVE;
 }
 
