@@ -539,6 +539,8 @@ describe('Story Studio timelines on host branches', () => {
         context.POPUP_TYPE = { CONFIRM: 2 };
         context.POPUP_RESULT = { AFFIRMATIVE: 1 };
         expect(await deleteTimeline('Other')).toBe(false);
+        expect(await deleteTimeline('<b>x</b> & "y"')).toBe(false);
+        expect(context.callGenericPopup.mock.lastCall[0]).toContain('&lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;');
         expect(await switchTimeline('Other')).toBe(true);
         expect(context.chatId).toBe('Other');
     });

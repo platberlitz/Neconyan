@@ -3,6 +3,7 @@
 
 import { foldSearchText } from '../../../../util/fuzzy-search.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
+import { escapeHtml } from '../../../../scratchpad/escape-html.js';
 import { shownError } from '../../../../shown-error.js';
 import { uiText } from '../../../../ui-text.js';
 import {
@@ -2946,7 +2947,7 @@ async function deleteTimeline() {
     const session = state.session;
     const context = globalThis.SillyTavern.getContext();
     const confirmed = await context.Popup.show.confirm(
-        hostTag()`Delete "${sessionDisplayName(session)}"?`,
+        hostTag()`Delete "${escapeHtml(sessionDisplayName(session))}"?`,
         'Its posts, replies, reactions, follows and persona profile go for good. Other timelines and character profiles stay.',
     );
     if (!confirmed || state.session?.id !== session.id || state.session?.personaId !== session.personaId || state.busy || mutationTask || sessionTask) {

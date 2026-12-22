@@ -311,11 +311,11 @@ test('deleting a Dialogue Colours character asks by name and says in German that
 
 // ---- Prompt Tags ----
 
-async function openPromptTags(app) {
+async function openPromptTags(app, typed = 'Continue') {
     const account = await openGerman(app, saved => {
         saved.extension_settings.promptTags = {
             schemaVersion: 2, enabled: true, activeProfile: 'Default', activeProfileId: 'profile-supplied',
-            profiles: { Default: { id: 'profile-supplied', rules: {} }, Continue: { id: 'profile-typed', rules: {} } },
+            profiles: { Default: { id: 'profile-supplied', rules: {} }, [typed]: { id: 'profile-typed', rules: {} } },
             storyStringBackups: {}, storyStringBackup: null, deletedProfileIds: [], deletedProfileNames: [],
         };
     });
@@ -326,6 +326,7 @@ async function openPromptTags(app) {
     await expect(page.locator('#promptTags-editor-profile option[value="Default"]')).toHaveText('Standard');
     const field = scope => page.locator('.promptTags-scope-field', { has: page.locator(`#promptTags-${scope}-profile`) });
     return {
+        page,
         menu: page.locator('#promptTags-editor-profile'),
         assign: (scope, profile) => choose(page, `#promptTags-${scope}-profile`, profile),
         note: scope => field(scope).locator('.promptTags-scope-note'),
@@ -355,6 +356,27 @@ test('the Prompt Tags profile that comes with the app is shown in German and sav
     await assign('chat', 'Default');
     await expect(note('chat')).toHaveText('Aktive Quelle: „Standard“.');
     expect(await stored()).toEqual({ names: ['Continue', 'Default'], active: 'Default', chat: 'profile-supplied' });
+});
+
+test('the questions before resetting and deleting a Prompt Tags profile show its name as plain text', async ({ app }) => {
+    const name = '<b>x</b> & "y"';
+    const { page, menu, stored } = await openPromptTags(app, name);
+    const question = openQuestion(page);
+    await choose(page, '#promptTags-editor-profile', name);
+    await expect(menu).toHaveValue(name);
+
+    await press(page, '.promptTags-profile-actions button:has(.fa-rotate-left)');
+    await expect(question).toBeVisible();
+    await expect.soft(question).toContainText(name);
+    await expect.soft(question.locator('b')).toHaveCount(0);
+    await answer(page, '.popup-button-cancel');
+
+    await press(page, '.promptTags-profile-actions button:has(.fa-trash)');
+    await expect(question).toBeVisible();
+    await expect.soft(question).toContainText(name);
+    await expect.soft(question.locator('b')).toHaveCount(0);
+    await answer(page, '.popup-button-ok');
+    expect((await stored()).names).toEqual(['Default']);
 });
 
 // ---- BotSearcher ----
@@ -445,7 +467,7 @@ test('BotSearcher counts one and five imported cards in German', async ({ app })
 
 // ---- Meower ----
 
-async function openMeower(app, { withPersona = false } = {}) {
+async function openMeower(app, { withPersona = false, timeline = 'Harbour timeline' } = {}) {
     const account = await openGerman(app, saved => {
         if (!withPersona) return;
         saved.user_avatar = 'default.png';
@@ -458,7 +480,7 @@ async function openMeower(app, { withPersona = false } = {}) {
         profiles: { [`character:${account.avatar}`]: { name: 'Default', handle: 'default', bio: 'Keeps the light.', location: 'Harbour' } },
         quotas: { posts: 1, replies: 0, reposts: 0, likes: 0 },
         sessions: { one: normalizeSession({
-            id: 'one', name: 'Harbour timeline', invited: [account.avatar], ambient: false, ...(withPersona ? { personaId: account.personaId } : {}),
+            id: 'one', name: timeline, invited: [account.avatar], ambient: false, ...(withPersona ? { personaId: account.personaId } : {}),
         }, 'one') },
     });
     store.feeds = { one: { version: 1, epoch: 'fixture', posts: [], interactions: [] } };
@@ -500,4 +522,16 @@ test('Meower says in German why a draft could not be saved', async ({ app }) => 
     await page.locator('.sbtw-shell .sbtw-composer textarea.sbtw-composer-input').fill('The lamp is out.');
     await expect(page.locator('.sbtw-composer .sbtw-save-status'))
         .toHaveText('Dein Entwurf wurde hier nicht gespeichert. Lass den Tab offen. Der Meower-Speicher antwortet nicht (503).');
+});
+
+test('the question before deleting a Meower timeline shows its name as plain text', async ({ app }) => {
+    const name = '<b>x</b> & "y"';
+    const { page } = await openMeower(app, { timeline: name });
+    await page.locator('.sbtw-shell button:has(.fa-gear)').first().click();
+    await page.locator('.sbtw-danger-zone button:has(.fa-trash)').click();
+    const question = openQuestion(page);
+    await expect(question).toBeVisible();
+    await expect.soft(question.locator('h3')).toContainText(name);
+    await expect.soft(question.locator('b')).toHaveCount(0);
+    await answer(page, '.popup-button-cancel');
 });
