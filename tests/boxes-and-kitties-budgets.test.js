@@ -85,7 +85,7 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 19.5 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 22 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
@@ -106,7 +106,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 38 -> 38.5 KiB (39,187 B measured) so the row under a tall story page stays clear of the phone's tabs.
         expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(38.5 * KIB);
         // New: 19.5 KiB (19,558 B measured) for the Chatroom page and its nine looks, fetched when a room first opens.
-        expect(Buffer.byteLength(chatroomStylesheet)).toBeLessThanOrEqual(19.5 * KIB);
+        // Raised 19.5 -> 22 KiB (22,103 B measured) for the style editor: its tabs, list, fields and look preview.
+        expect(Buffer.byteLength(chatroomStylesheet)).toBeLessThanOrEqual(22 * KIB);
     });
 
     test('keeps the entry module and the Hall under 61 KiB', () => {
@@ -142,7 +143,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,564.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,583.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -223,7 +224,9 @@ describe('Boxes & Kitties budgets', () => {
         // fetched with the page. Startup is unchanged.
         // Raised 1557.5 -> 1564.5 KiB (1,601,686 B measured) for the Chatroom in campaign builds and Setup (C3): builder/room.js,
         // Setup's switch and terms (views/setup.js) and the cast picker without roles. Startup is unchanged.
-        expect(total).toBeLessThanOrEqual(1564.5 * KIB);
+        // Raised 1564.5 -> 1583.5 KiB (1,621,106 B measured) for the Chatroom's style editor: the lazy views/room-styles.js, fetched when
+        // 'Edit styles' is pressed, and that button for the room and the builder. Startup is unchanged.
+        expect(total).toBeLessThanOrEqual(1583.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -300,7 +303,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 122 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 122.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -323,7 +326,8 @@ describe('Boxes & Kitties budgets', () => {
         // own sheet editor and keeps the sheet in the build, and its 'Levelling' row (builder/parts.js, P7).
         // Raised 117 -> 122 KiB (124,883 B measured) for the Party tab's 'Chatroom' row: builder/room.js, loaded when the row
         // is opened, and its card (builder/parts.js).
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(122 * KIB);
+        // Raised 122 -> 122.5 KiB (125,371 B measured) for 'Edit styles' in that row (builder/room.js).
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(122.5 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
