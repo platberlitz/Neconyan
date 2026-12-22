@@ -32,7 +32,7 @@ import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPromp
 import { defaultSpriteFolderName } from './sprite-folder.js';
 import { getCharacterChatName } from '../../character-names.js';
 import { bindExpressionSets, renderExpressionSets } from './expression-sets-ui.js';
-import { bindPhoneSpriteResize, clampPhoneSpriteSize, getPhoneSpriteSide } from './phone-sprite-resize.js';
+import { PHONE_SPRITE_WIDTH, bindPhoneSpriteResize, clampPhoneSpriteSize, getPhoneSpriteSide } from './phone-sprite-resize.js';
 import { buildDrawRequest, createSpriteWorkshop, drawAndWait } from './sprite-workshop-ui.js';
 import { keepLoadedImages } from '../../loaded-images.js';
 import { personaExpressionFolder, personaExpressionSelection } from './persona-expressions.js';
@@ -2170,7 +2170,7 @@ function getPhoneSprite() {
 }
 
 function previewPhoneSprite(size) {
-    document.body.style.setProperty('--nn-phone-sprite-width', `${size}vw`);
+    document.getElementById('chat')?.style.setProperty(PHONE_SPRITE_WIDTH, `${size}vw`);
 }
 
 function savePhoneSprite({ size, side }) {

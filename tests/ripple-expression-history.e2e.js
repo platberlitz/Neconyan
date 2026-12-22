@@ -452,6 +452,34 @@ test.describe('phone sprite controls', () => {
         expect(state.errors).toEqual([]);
     });
 
+    test('dragging restyles the messages near the screen, and the whole chat only once', async ({ page }) => {
+        await fixture(page, 0);
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        await portrait.tap({ position: { x: 20, y: 20 } });
+        const before = (await portrait.boundingBox()).width;
+        await page.evaluate(() => {
+            window.wideStyleWrites = 0;
+            const observer = new window.MutationObserver(records => { window.wideStyleWrites += records.length; });
+            for (const node of [document.documentElement, document.body, document.querySelector('#chat')]) observer.observe(node, { attributeFilter: ['style'] });
+        });
+        const box = await page.locator('.neconyan-sprite-handle').boundingBox();
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        for (let step = 1; step <= 6; step++) {
+            await page.mouse.move(x - step * 5, y);
+            await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
+        }
+        const during = await page.evaluate(() => window.wideStyleWrites);
+        const dragged = (await portrait.boundingBox()).width;
+        await page.mouse.up();
+        expect(during).toBe(0);
+        expect(dragged).toBeLessThan(before - 15);
+        expect(Math.abs((await portrait.boundingBox()).width - dragged)).toBeLessThanOrEqual(2);
+        expect(await page.locator('#chat .mes_block[style*="--nn-phone-sprite-width"]').count()).toBe(0);
+    });
+
     test('an explicit off stays off for a character with sprites', async ({ page }) => {
         await fixture(page, 0, { expressions: { mobilePortraits: false } });
         await selectSprite(page, 'joy-1.png');

@@ -1,6 +1,7 @@
 export const PHONE_SPRITE_MIN = 16;
 export const PHONE_SPRITE_MAX = 45;
 export const PHONE_SPRITE_DEFAULT = 28;
+export const PHONE_SPRITE_WIDTH = '--nn-phone-sprite-width';
 const MIN_TEXT_WIDTH = 140;
 const TEXT_GAP = 12;
 
@@ -20,6 +21,15 @@ export function sizeFromDrag(startPercent, deltaX, chatWidth, side) {
 
 export function getPhoneSpriteSide(value) {
     return value === 'right' ? 'right' : 'left';
+}
+
+/** Messages with a picture on screen, or within one screen below it. */
+function nearbyBlocks() {
+    const limit = window.innerHeight * 2;
+    return [...document.querySelectorAll('#chat .mes_block:has(> .neconyan-mobile-expression)')].filter(block => {
+        const { top, bottom } = block.getBoundingClientRect();
+        return bottom > 0 && top < limit;
+    });
 }
 
 /**
@@ -56,19 +66,27 @@ export function bindPhoneSpriteResize({ get, preview, save, label }) {
         let moved = false;
         let frame = 0;
         let size = 0;
+        let blocks = [];
+        // One write on the chat restyles every message, which stutters in a long chat, so a drag only touches what can be seen.
         const draw = () => {
             frame = 0;
-            preview(size);
+            for (const block of blocks) block.style.setProperty(PHONE_SPRITE_WIDTH, `${size}vw`);
         };
         const stop = commit => {
             if (!start) return;
             start = null;
             cancelAnimationFrame(frame);
             frame = 0;
-            if (commit) {
-                preview(size);
-                save({ size: shownSize(size) });
-            } else preview(get().size);
+            if (commit) draw();
+            const shown = shownSize(size);
+            const top = open?.getBoundingClientRect().top;
+            for (const block of blocks) block.style.removeProperty(PHONE_SPRITE_WIDTH);
+            blocks = [];
+            if (!commit) return;
+            save({ size: shown });
+            // Messages above the screen change height only now, so hold the picture where the finger left it.
+            const chat = document.querySelector('#chat');
+            if (open && chat) chat.scrollTop += open.getBoundingClientRect().top - top;
         };
         handle.addEventListener('pointerdown', event => {
             if (event.button) return;
@@ -77,6 +95,7 @@ export function bindPhoneSpriteResize({ get, preview, save, label }) {
             size = shownSize(get().size);
             moved = false;
             start = { x: event.clientX, size, width: document.querySelector('#chat')?.clientWidth || window.innerWidth };
+            blocks = nearbyBlocks();
             handle.setPointerCapture(event.pointerId);
         });
         handle.addEventListener('pointermove', event => {
