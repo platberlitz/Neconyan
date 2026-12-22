@@ -1,0 +1,1 @@
+Message screenshots now tell you what they're doing, with a **Cancel** button for when you change your mind, and **Split long screenshots into several images** cuts a long chat between messages instead of handing you one endless strip.

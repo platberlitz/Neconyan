@@ -6,6 +6,7 @@ import path from 'node:path';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scriptSource = readFileSync(path.join(repoRoot, 'public', 'script.js'), 'utf8');
 const styleSource = readFileSync(path.join(repoRoot, 'public', 'style.css'), 'utf8');
+const powerUserSource = readFileSync(path.join(repoRoot, 'public', 'scripts', 'power-user.js'), 'utf8');
 
 function getFunctionSource(name) {
     const markers = [`function ${name}(`, `async function ${name}(`];
@@ -171,5 +172,26 @@ describe('tooling UI hydration wiring', () => {
         expect(source).toContain('document.getElementById(\'chat\')');
         expect(source).toContain('captureParent.appendChild(shell)');
         expect(source).not.toContain('document.body.appendChild(shell)');
+    });
+
+    test('offers the split choice and remembers it on confirm', () => {
+        const source = getFunctionSource('promptForMessageScreenshotRange');
+
+        expect(source).toContain('id: MESSAGE_SCREENSHOT_INPUT_IDS.split');
+        expect(source).toContain('type: \'checkbox\'');
+        expect(source).toContain('defaultState: power_user.message_screenshot_split');
+        expect(source).toContain('power_user.message_screenshot_split = split');
+        expect(powerUserSource).toContain('message_screenshot_split: false,');
+        expect(styleSource).toContain('.message_screenshot_popup .popup-inputs > .checkbox_label {');
+    });
+
+    test('keeps the progress toast up until the capture ends', () => {
+        const progressSource = getFunctionSource('showMessageScreenshotProgress');
+        const dialogSource = getFunctionSource('openMessageScreenshotDialog');
+
+        expect(progressSource).toContain('timeOut: 0');
+        expect(progressSource).toContain('toastClass: \'toast neconyan-natural-choice-toast\'');
+        expect(progressSource).toContain('toastr.clear(toast, { force: true })');
+        expect(dialogSource).toContain('Promise.race([capture, cancelled]).finally(progress.close)');
     });
 });

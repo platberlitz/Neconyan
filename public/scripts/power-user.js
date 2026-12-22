@@ -473,6 +473,7 @@ export const power_user = {
     },
     markdown_escape_strings: '',
     chat_truncation: 100,
+    message_screenshot_split: false,
     ooc_context_depth: -1,
     html_context_depth: -1,
     streaming_fps: 30,

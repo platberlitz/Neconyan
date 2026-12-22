@@ -186,6 +186,59 @@ async function installScreenshotMessage(page, messageText) {
     }, messageText);
 }
 
+const PROGRESS_TOAST = '#toast-container .neconyan-natural-choice-toast';
+
+async function openPlainChat(page, count) {
+    await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
+    await dismissOnboardingIfPresent(page);
+    await page.evaluate(async (total) => {
+        const { hideWelcomeHome } = await import('/scripts/welcome-screen.js');
+        hideWelcomeHome();
+        const context = window.SillyTavern.getContext();
+        context.chat.length = 0;
+        document.querySelector('#chat').replaceChildren();
+        for (let index = 0; index < total; index++) {
+            const message = {
+                name: index % 2 ? 'Miso' : 'Screenshot Tester',
+                is_user: index % 2 === 0,
+                is_system: false,
+                send_date: new Date().toISOString(),
+                mes: `Message ${index}. ${'The cat watches the rain and says nothing useful. '.repeat(12)}`,
+                extra: {},
+            };
+            context.chat.push(message);
+            context.addOneMessage(message, { scroll: false });
+        }
+    }, count);
+}
+
+async function openScreenshotPopup(page) {
+    await page.locator('#chat .mes').first().locator('.mes_screenshot').dispatchEvent('click');
+    await expect(page.locator('.message_screenshot_popup')).toBeVisible();
+}
+
+async function confirmScreenshot(page, startId, endId, split = false) {
+    await openScreenshotPopup(page);
+    await page.locator('#message_screenshot_start_id').fill(String(startId));
+    await page.locator('#message_screenshot_end_id').fill(String(endId));
+    // The box remembers its last state, so an interrupted run must not decide this one.
+    await page.locator('#message_screenshot_split').setChecked(split);
+    await page.locator('.message_screenshot_popup .popup-button-ok').click();
+}
+
+async function recordProgressStages(page) {
+    await page.evaluate(() => {
+        window.screenshotStages = [];
+        new window.MutationObserver(() => {
+            const text = document.querySelector('#toast-container .neconyan-natural-choice-label')?.textContent;
+            if (text && window.screenshotStages.at(-1) !== text) {
+                window.screenshotStages.push(text);
+            }
+        }).observe(document.body, { childList: true, characterData: true, subtree: true });
+    });
+}
+
 async function readScreenshotPixelStats(page, download) {
     const downloadPath = await download.path();
     const imageData = await readFile(downloadPath);
@@ -303,6 +356,7 @@ async function completeScreenshotExport(page, startId, endId) {
     await page.locator('#message_screenshot_start_id').fill(String(startId));
     await page.locator('#message_screenshot_end_id').fill(String(endId));
 
+    await page.locator('#message_screenshot_split').setChecked(false);
     const downloadPromise = page.waitForEvent('download', { timeout: 45000 });
     await page.locator('.message_screenshot_popup .popup-button-ok').dispatchEvent('click');
     return await downloadPromise;
@@ -428,6 +482,166 @@ test.describe('desktop message screenshots', () => {
     });
 });
 
+test.describe('screenshot progress and splitting', () => {
+    test.setTimeout(120000);
+
+    test.beforeEach(({ browserName }) => {
+        // These cover the shared capture flow; the mobile profiles below cover both engines.
+        // eslint-disable-next-line playwright/no-skipped-test
+        test.skip(browserName !== 'chromium', 'Desktop coverage uses Chromium');
+    });
+
+    test('shows progress outside the image and closes it when done', async ({ page }) => {
+        await openPlainChat(page, 2);
+        await recordProgressStages(page);
+        const download = page.waitForEvent('download', { timeout: 60000 });
+        await confirmScreenshot(page, 0, 1);
+
+        await expect(page.locator(PROGRESS_TOAST)).toContainText('Creating screenshot');
+        await expect(page.locator(PROGRESS_TOAST).getByRole('button', { name: 'Cancel' })).toBeVisible();
+        expect((await download).suggestedFilename()).toMatch(/messages-0-1\.png$/);
+        await expect(page.locator('.toast-success').filter({ hasText: 'Screenshot ready' })).toBeVisible();
+        await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0);
+        expect(await page.evaluate(() => window.screenshotStages)).toEqual(['Preparing messages...', 'Loading images...', 'Drawing the image...', 'Saving...']);
+    });
+
+    test('cancels a stalled capture at once and allows another', async ({ page }) => {
+        await openPlainChat(page, 2);
+        const downloads = [];
+        page.on('download', download => downloads.push(download));
+        await page.evaluate(() => {
+            const imageSource = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, 'src');
+            window.originalImageConstructor = window.Image;
+            window.originalEncodeURIComponent = window.encodeURIComponent;
+            window.stalledScreenshotSvgs = 0;
+            Object.defineProperty(window.HTMLImageElement.prototype, 'src', {
+                configurable: true,
+                get: imageSource.get,
+                set(value) {
+                    const source = String(value);
+                    if (window.stalledScreenshotSvgs === 0 && /^data:image\/svg\+xml.*;base64,/.test(source)
+                        && window.atob(source.slice(source.indexOf(',') + 1)).includes('<foreignObject')) {
+                        window.stalledScreenshotSvgs++;
+                        return;
+                    }
+                    imageSource.set.call(this, value);
+                },
+            });
+        });
+
+        await confirmScreenshot(page, 0, 1);
+        await expect.poll(() => page.evaluate(() => window.stalledScreenshotSvgs), { timeout: 30000 }).toBe(1);
+        await page.locator(PROGRESS_TOAST).getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0, { timeout: 2000 });
+
+        // The abandoned pass has to end by itself before the next capture may start.
+        const nextDownload = page.waitForEvent('download', { timeout: 60000 });
+        await confirmScreenshot(page, 1, 1);
+        expect((await nextDownload).suggestedFilename()).toMatch(/message-1\.png$/);
+        await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0);
+        await expect(page.locator('.toast-error')).toHaveCount(0);
+        expect(downloads).toHaveLength(1);
+        await expect(page.locator('.html2canvas-container, .sb-message-screenshot-shell')).toHaveCount(0);
+        expect(await page.evaluate(() => window.Image === window.originalImageConstructor
+            && window.encodeURIComponent === window.originalEncodeURIComponent)).toBe(true);
+    });
+
+    test('splits a long range between messages at the same width', async ({ page }) => {
+        // A narrower window lowers the height limit, so fewer messages are enough to split.
+        await page.setViewportSize({ width: 820, height: 900 });
+        await openPlainChat(page, 10);
+        const whole = page.waitForEvent('download', { timeout: 60000 });
+        await confirmScreenshot(page, 0, 9);
+        const wholeDownload = await whole;
+        expect(wholeDownload.suggestedFilename()).toMatch(/messages-0-9\.png$/);
+        const wholeSize = await readScreenshotDimensions(wholeDownload);
+        const frame = await page.evaluate(() => {
+            const surface = document.createElement('div');
+            surface.className = 'sb-message-screenshot-surface';
+            document.querySelector('#chat').append(surface);
+            const style = window.getComputedStyle(surface);
+            const result = { padding: parseFloat(style.paddingTop) + parseFloat(style.paddingBottom), gap: parseFloat(style.rowGap) };
+            surface.remove();
+            return result;
+        });
+
+        const downloads = [];
+        page.on('download', download => downloads.push(download));
+        await confirmScreenshot(page, 0, 9, true);
+        await expect(page.locator('.toast-success').filter({ hasText: 'screenshot images downloaded.' })).toBeVisible({ timeout: 60000 });
+        await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0);
+
+        const count = downloads.length;
+        expect(count).toBeGreaterThan(1);
+        const pad = value => String(value).padStart(2, '0');
+        const sizes = [];
+        for (const [index, download] of downloads.entries()) {
+            expect(download.suggestedFilename()).toContain(`messages-0-9-part-${pad(index + 1)}-of-${pad(count)}.png`);
+            sizes.push(await readScreenshotDimensions(download));
+        }
+        const target = Math.max(960, 3 * wholeSize.width);
+        for (const { width, height } of sizes) {
+            expect(width).toBe(wholeSize.width);
+            expect(height).toBeLessThanOrEqual(target + 2);
+        }
+        const splitHeight = sizes.reduce((sum, { height }) => sum + height, 0);
+        // Every image has its own padding, and the gap at each cut disappears.
+        const expectedHeight = wholeSize.height + (count - 1) * (frame.padding - frame.gap);
+        expect(Math.abs(splitHeight - expectedHeight)).toBeLessThanOrEqual(count * 2);
+    });
+
+    test('keeps one over-long message whole under its usual name', async ({ page }) => {
+        await openPlainChat(page, 1);
+        await page.locator('#chat .mes .mes_text').evaluate(element => {
+            const spacer = document.createElement('div');
+            spacer.style.height = '6000px';
+            element.append(spacer);
+        });
+        const download = page.waitForEvent('download', { timeout: 60000 });
+        await confirmScreenshot(page, 0, 0, true);
+        expect((await download).suggestedFilename()).toMatch(/message-0\.png$/);
+        await expect(page.locator('.toast-success').filter({ hasText: 'Message screenshot downloaded.' })).toBeVisible();
+    });
+
+    test('remembers the split choice after a reload', async ({ page }) => {
+        // This one needs a real save, so it puts the account back afterwards.
+        await page.unrouteAll();
+        await openPlainChat(page, 1);
+        const readSaved = () => page.evaluate(async () => {
+            const context = window.SillyTavern.getContext();
+            const response = await window.fetch('/api/settings/get', { method: 'POST', headers: context.getRequestHeaders(), body: '{}', cache: 'no-cache' });
+            return Boolean(JSON.parse((await response.json()).settings).power_user.message_screenshot_split);
+        });
+        const saveUnsplit = async () => {
+            await page.evaluate(async () => {
+                const { power_user } = await import('/scripts/power-user.js');
+                power_user.message_screenshot_split = false;
+                window.SillyTavern.getContext().saveSettingsDebounced();
+            });
+            await expect.poll(readSaved, { timeout: 15000 }).toBe(false);
+        };
+        await saveUnsplit();
+        try {
+            await openScreenshotPopup(page);
+            await expect(page.locator('#message_screenshot_split')).not.toBeChecked();
+            await page.locator('.message_screenshot_popup .popup-button-cancel').click();
+            await expect(page.locator('.message_screenshot_popup')).toHaveCount(0);
+
+            const download = page.waitForEvent('download', { timeout: 60000 });
+            await confirmScreenshot(page, 0, 0, true);
+            await download;
+            await expect.poll(readSaved, { timeout: 15000 }).toBe(true);
+
+            await openPlainChat(page, 1);
+            await openScreenshotPopup(page);
+            await expect(page.locator('#message_screenshot_split')).toBeChecked();
+            await page.locator('.message_screenshot_popup .popup-button-cancel').click();
+        } finally {
+            await saveUnsplit();
+        }
+    });
+});
+
 function registerMobileScreenshotTests(profileName, targetBrowserName, useOptions) {
     test.describe(`${profileName} message screenshots`, () => {
         test.setTimeout(120000);
@@ -523,6 +737,57 @@ function registerMobileScreenshotTests(profileName, targetBrowserName, useOption
             await expect(page.locator('.toast-error').filter({ hasText: 'Screenshot failed' })).toBeVisible({ timeout: 20000 });
             expect(screenshotErrors).toHaveLength(1);
             expect(await page.locator('.html2canvas-container').count()).toBe(0);
+            await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0);
+        });
+
+        test('offers split images for sharing, with a ZIP as the other way out', async ({ page }) => {
+            await openPlainChat(page, 10);
+            await page.evaluate(() => {
+                window.sharedScreenshots = [];
+                Object.defineProperty(window.navigator, 'canShare', { configurable: true, value: data => data.files.length > 0 });
+                Object.defineProperty(window.navigator, 'share', { configurable: true, value: async data => {
+                    window.sharedScreenshots.push(data.files.map(file => file.name));
+                    if (window.sharedScreenshots.length === 1) throw new DOMException('Dismissed', 'AbortError');
+                } });
+            });
+            await confirmScreenshot(page, 0, 9, true);
+
+            const popup = page.locator('.message_screenshot_share_popup');
+            await expect(popup).toContainText('images are ready.', { timeout: 90000 });
+            await expect(page.locator(PROGRESS_TOAST)).toHaveCount(0);
+            await popup.getByText('Share images').click();
+            await expect.poll(() => page.evaluate(() => window.sharedScreenshots.length)).toBe(1);
+            const names = await page.evaluate(() => window.sharedScreenshots[0]);
+            expect(names.length).toBeGreaterThan(1);
+            expect(names[0]).toMatch(/messages-0-9-part-01-of-\d\d\.png$/);
+
+            const download = page.waitForEvent('download');
+            await popup.getByText('Download ZIP').click();
+            expect((await download).suggestedFilename()).toMatch(/messages-0-9\.zip$/);
+
+            // A dismissed share sheet keeps the popup and raises no error; a finished one closes it.
+            await expect(page.locator('.toast-error')).toHaveCount(0);
+            await popup.getByText('Share images').click();
+            await expect(popup).toHaveCount(0);
+            expect(await page.evaluate(() => window.sharedScreenshots.length)).toBe(2);
+        });
+
+        test('downloads one ZIP of split images when sharing is unavailable', async ({ page }) => {
+            await openPlainChat(page, 10);
+            await page.evaluate(() => Object.defineProperty(window.navigator, 'canShare', { configurable: true, value: undefined }));
+            const downloads = [];
+            page.on('download', download => downloads.push(download));
+            await confirmScreenshot(page, 0, 9, true);
+
+            await expect(page.locator('.toast-success').filter({ hasText: 'screenshot images downloaded.' })).toBeVisible({ timeout: 90000 });
+            await expect.poll(() => downloads.length).toBe(1);
+            expect(downloads[0].suggestedFilename()).toMatch(/messages-0-9\.zip$/);
+            // The images are stored uncompressed, so their names can be read straight from the file.
+            const archive = (await readFile(await downloads[0].path())).toString('latin1');
+            const parts = new Set(Array.from(archive.matchAll(/messages-0-9-part-(\d\d)-of-\d\d\.png/g), match => match[1]));
+            expect(parts.size).toBeGreaterThan(1);
+            expect(archive).toContain(`-part-01-of-${String(parts.size).padStart(2, '0')}.png`);
+            await expect(page.locator('.message_screenshot_share_popup')).toHaveCount(0);
         });
     });
 }

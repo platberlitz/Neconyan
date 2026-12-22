@@ -4929,6 +4929,11 @@ input[type="range"]::-webkit-slider-thumb {
     gap: 12px;
 }
 
+.message_screenshot_popup .popup-inputs > .checkbox_label {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+}
+
 .message_screenshot_popup label.text_label {
     display: flex;
     flex-direction: column;
