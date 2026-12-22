@@ -90,7 +90,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         console: { log: jest.fn(), info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn(), trace: jest.fn() },
         main_api: api,
         name1: 'User', name2: 'Story', this_chid: 0,
-        selected_group: null, is_group_generating: false, is_send_press: false,
+        getStandaloneChat: () => null, selected_group: null, is_group_generating: false, is_send_press: false,
         menu_type: 'character_edit', online_status: model,
         characters: [{ name: 'Story', avatar: 'story.png', chat: 'story', data: { extensions: {} } }],
         chat: [{ name: 'Story', mes: 'Existing prose. ', extra: {}, is_user: false }],
@@ -703,6 +703,15 @@ describe('owned host generation flow', () => {
         await draft.context.Generate('continue', { suppressAutoContinue: true });
         expect(draft.context.sendMessageAsUser).toHaveBeenCalledWith('A draft.', '');
         expect(draft.textarea.value).toBe('');
+    });
+
+    test('continues from text typed into an empty chat', async () => {
+        const { context, requests } = makeRuntime({ composer: 'The first line.' });
+        context.chat.length = 0;
+        await context.Generate('continue', { suppressAutoContinue: true });
+        expect(context.chat[0].mes).toContain('The first line.');
+        expect(requests).toHaveLength(1);
+        expect(JSON.stringify(requests[0].body)).toContain('The first line.');
     });
 
     test('a plain send shows the user message before the Roleplay routing decision settles', async () => {

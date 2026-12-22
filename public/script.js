@@ -10825,7 +10825,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const isContinue = type == 'continue';
 
         // Rewrite the generation timer to account for the time passed for all the continuations.
-        if (!dryRun && isContinue && chat.length) {
+        // Text typed into an empty chat is its first message, so there is nothing earlier to add time to.
+        if (!dryRun && isContinue && lastMessage) {
             const prevFinished = lastMessage.gen_finished;
             const prevStarted = lastMessage.gen_started;
 
