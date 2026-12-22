@@ -67,7 +67,7 @@ function guideSteps(isGroup) {
         ['Steer it', isGroup
             ? 'Direction tells the next passage where to go. Select some text in a passage to see what you can do with just that part.'
             : 'Direction tells the next passage where to go. Select some text in a passage to rewrite, expand or shorten just that part.'],
-        ['Outline and Inspector', 'Outline holds your chapters, scenes and beats. Inspector holds the Codex for people and lore, plus Workshop and Librarian. Open them when you need them.'],
+        ['Outline and Inspector', 'Outline holds chapters, scenes and beats. Inspector holds the Codex, Workshop and Librarian. Close or open either from the top.'],
         ['Make it yours', 'Paper & Type changes the paper, font and page width. More has the Story Wizard, Export and Settings, and on a phone Paper & Type is in there too.'],
     ];
 }

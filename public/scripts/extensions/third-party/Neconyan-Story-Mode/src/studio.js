@@ -74,8 +74,8 @@ let paperListeners = new Set();
 let toneObserver = null;
 let toneMedia = null;
 let headerSize = null;
-/* Both panes start tucked away, so a new story opens on the page; a choice saved on this device wins. */
-const view = { binder: null, inspector: null, tab: 'codex', popover: false, notice: null, zen: null, chatTools: null };
+/* Desktop panes start open beside the page and save each explicit choice on this device; narrow sheets stay separate. */
+const view = { binder: null, inspector: null, sheet: null, tab: 'codex', popover: false, notice: null, zen: null, chatTools: null };
 let layoutLoaded = false;
 
 export function isDesktopLayout() {
@@ -325,21 +325,11 @@ function loadLayout() {
     if (layoutLoaded) return;
     layoutLoaded = true;
     const layout = readLayout();
-    /* Open or closed panes are restored only in the three-pane layout; phone sheets always start closed. */
-    if (isDesktopLayout()) {
-        if (layout.binder) view.binder = layout.binder;
-        if (layout.inspector) view.inspector = layout.inspector;
-    }
+    /* Always load desktop choices, so a page opened narrow and later widened still respects them. */
+    view.binder = layout.binder;
+    view.inspector = layout.inspector;
     if (layout.tab && INSPECTOR_TABS.some((tab) => tab.id === layout.tab)) view.tab = layout.tab;
     view.zen = layout.zen;
-}
-
-function rememberPanes() {
-    if (!isDesktopLayout()) return;
-    const patch = {};
-    if (view.binder) patch.binder = view.binder;
-    if (view.inspector) patch.inspector = view.inspector;
-    if (Object.keys(patch).length) writeLayout(patch);
 }
 
 /** Creates the shell once and places it inside #sheld, which keeps its host siblings. */
@@ -361,8 +351,7 @@ export function mountStudio() {
     const inspectorHandle = buildResizeHandle('inspector');
     const scrim = h('button', 'sbstory-scrim', '', { type: 'button', id: 'sbstory-scrim', 'aria-label': 'Close the open panel', tabindex: '-1', hidden: true });
     scrim.addEventListener('click', () => {
-        view.binder = 'closed';
-        view.inspector = 'closed';
+        view.sheet = null;
         syncPanes();
     });
     const chat = document.getElementById('chat');
@@ -389,8 +378,11 @@ export function mountStudio() {
     toneObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sb-surface-tone'] });
     toneMedia ??= window.matchMedia('(prefers-color-scheme: dark)');
     toneMedia.addEventListener?.('change', refreshPaper, { signal: controller.signal });
-    // The panes change from columns to slide-overs at the studio width.
-    window.matchMedia(media.desktop).addEventListener?.('change', syncPanes, { signal: controller.signal });
+    // The panes change from columns to slide-overs at the studio width; narrowing never opens a sheet on its own.
+    window.matchMedia(media.desktop).addEventListener?.('change', () => {
+        if (document.body.classList.contains(BODY_CLASS) && !isHomeVisible()) view.sheet = null;
+        syncPanes();
+    }, { signal: controller.signal });
     nodes = { sheld, header, binder, inspector, scrim, binderHandle, inspectorHandle };
     window.addEventListener('resize', () => closeStudioMenu(), { signal: controller.signal });
     const layout = readLayout();
@@ -465,7 +457,18 @@ export function applyStudio(enabled) {
 // ---------------------------------------------------------------- panes, zen, tabs
 
 function isOpen(side) {
-    return view[side] === 'open';
+    return isDesktopLayout() ? view[side] !== 'closed' : view.sheet === side;
+}
+
+function setOpen(side, open) {
+    if (isDesktopLayout()) {
+        const value = open ? 'open' : 'closed';
+        view[side] = value;
+        writeLayout({ [side]: value });
+        return;
+    }
+    if (open) view.sheet = side;
+    else if (view.sheet === side) view.sheet = null;
 }
 
 /** Keeps the slide-overs below the studio header, whatever height it wraps to. */
@@ -489,33 +492,33 @@ export function togglePane(side) {
     if (zen) {
         // Leaving Zen opens the pane that was asked for.
         void setZen(false);
-        view[side] = 'open';
+        setOpen(side, true);
     } else {
-        view[side] = isOpen(side) ? 'closed' : 'open';
-    }
-    if (!isDesktopLayout() && view[side] === 'open') {
-        // Slide-overs are exclusive: one covers the manuscript at a time.
-        view[side === 'binder' ? 'inspector' : 'binder'] = 'closed';
+        setOpen(side, !isOpen(side));
     }
     syncPanes();
 }
 
 export function openPane(side) {
     if (side !== 'binder' && side !== 'inspector') return;
-    view[side] = 'open';
+    setOpen(side, true);
     syncPanes();
 }
 
 /** Closes one pane, as its own close chip does; below the three-pane width the scrim leaves with it. */
 export function closePane(side) {
     if (side !== 'binder' && side !== 'inspector') return;
-    view[side] = 'closed';
+    setOpen(side, false);
     syncPanes();
 }
 
 export function closePanes() {
-    view.binder = 'closed';
-    view.inspector = 'closed';
+    if (isDesktopLayout()) {
+        setOpen('binder', false);
+        setOpen('inspector', false);
+    } else {
+        view.sheet = null;
+    }
     syncPanes();
 }
 
@@ -539,7 +542,6 @@ function syncPanes() {
     nodes.scrim.hidden = !overlay;
     nodes.binderHandle.hidden = !binderOpen;
     nodes.inspectorHandle.hidden = !inspectorOpen;
-    if (!isHomeVisible()) rememberPanes();
 }
 
 /** Zen is kept per device; a device that never chose follows the older account-wide setting. */

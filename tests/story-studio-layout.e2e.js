@@ -208,11 +208,9 @@ for (const width of [393, 1280]) {
                 await page.locator('#sbstory-binder-toggle').tap();
                 await expect(scrim).toBeVisible();
             } else {
-                // Both panes start tucked away; opening one is the reader's choice and is remembered.
-                await expect(binder).toBeHidden();
-                await expect(inspector).toBeHidden();
-                await openPane(page, 'binder');
-                await openPane(page, 'inspector');
+                // On desktop both panes start open beside the manuscript.
+                await expect(binder).toBeVisible();
+                await expect(inspector).toBeVisible();
                 await workshop.click();
                 await expect(workshop).toHaveAttribute('aria-selected', 'true');
             }
@@ -869,6 +867,120 @@ for (const width of [393, 1280]) {
             }
             // This page acknowledges settings saves without writing them, so the styles above stay local.
             await page.locator('#chat_display').selectOption('0', { force: true });
+        });
+
+        test('keeps desktop panes open by default and separates phone sheets', async ({ page }) => {
+            await openNavigationChat(page);
+            await page.evaluate(() => window.localStorage.removeItem('sbstory-studio-layout'));
+            await openStoryManuscript(page);
+
+            const binder = page.locator('#sbstory-binder');
+            const inspector = page.locator('#sbstory-inspector');
+            const binderToggle = page.locator('#sbstory-binder-toggle');
+            const inspectorToggle = page.locator('#sbstory-inspector-toggle');
+            const readLayout = () => page.evaluate(() => JSON.parse(window.localStorage.getItem('sbstory-studio-layout') || '{}'));
+
+            if (phone) {
+                await expect(binder).toBeHidden();
+                await expect(inspector).toBeHidden();
+                await expect(binderToggle).toHaveAttribute('aria-expanded', 'false');
+                await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'false');
+
+                await inspectorToggle.click();
+                await expect(inspector).toBeVisible();
+                await page.locator('[data-sbstory-close="inspector"]').click();
+                await expect(inspector).toBeHidden();
+                expect((await readLayout()).inspector ?? null).toBeNull();
+
+                // Widening after closing a phone sheet must not hide the desktop pane.
+                await page.setViewportSize({ width: 1280, height: 900 });
+                await expect(binder).toBeVisible();
+                await expect(inspector).toBeVisible();
+                await expect(binderToggle).toHaveAttribute('aria-expanded', 'true');
+                await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'true');
+
+                // Narrowing back never opens a sheet over the prose by itself.
+                await page.setViewportSize({ width: 393, height: 852 });
+                await expect(binder).toBeHidden();
+                await expect(inspector).toBeHidden();
+                expect((await readLayout()).binder ?? null).toBeNull();
+                expect((await readLayout()).inspector ?? null).toBeNull();
+                return;
+            }
+
+            // Fresh desktop view starts with both panes open without writing defaults.
+            await expect(binder).toBeVisible();
+            await expect(inspector).toBeVisible();
+            await expect(binderToggle).toHaveAttribute('aria-expanded', 'true');
+            await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'true');
+            expect((await readLayout()).binder ?? null).toBeNull();
+            expect((await readLayout()).inspector ?? null).toBeNull();
+
+            // Check no horizontal page overflow at 1280, 1150, and 1100 with both panes open.
+            for (const narrow of [1280, 1150, 1100]) {
+                await page.setViewportSize({ width: narrow, height: 900 });
+                await expect(binder).toBeVisible();
+                await expect(inspector).toBeVisible();
+                const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+                expect(overflow, `page overflow at ${narrow}px`).toBeLessThanOrEqual(0);
+            }
+            await page.setViewportSize({ width: 1280, height: 900 });
+
+            // Closing Outline with X hides only Outline and remembers that choice.
+            await page.locator('[data-sbstory-close="binder"]').click();
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeVisible();
+            await expect(binderToggle).toHaveAttribute('aria-expanded', 'false');
+            await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'true');
+            expect((await readLayout()).binder).toBe('closed');
+            expect((await readLayout()).inspector ?? null).toBeNull();
+
+            // Switching modes and returning keeps the explicit choice.
+            await navigateRail(page, 'roleplay');
+            await navigateRail(page, 'story');
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeVisible();
+
+            // Reloading keeps the explicit choice.
+            await page.reload();
+            await openNavigationChat(page);
+            await openStoryManuscript(page);
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeVisible();
+
+            // Reopening via the header toggle updates and saves the choice.
+            await binderToggle.click();
+            await expect(binder).toBeVisible();
+            expect((await readLayout()).binder).toBe('open');
+
+            // A saved 'closed' choice is still respected when the page loads narrow and then widens.
+            await page.locator('[data-sbstory-close="inspector"]').click();
+            await expect(inspector).toBeHidden();
+            expect((await readLayout()).inspector).toBe('closed');
+            await page.setViewportSize({ width: 393, height: 852 });
+            await page.reload();
+            await openNavigationChat(page);
+            await openStoryManuscript(page);
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeHidden();
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await expect(binder).toBeVisible();
+            await expect(inspector).toBeHidden();
+
+            // Zen hides both panes and restores the previous desktop choices on exit.
+            await page.locator('#sbstory-more-button').click();
+            await page.locator('[data-sbstory-menu-zen]').click();
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeHidden();
+            await page.locator('#sbstory-more-button').click();
+            await page.locator('[data-sbstory-menu-zen]').click();
+            await expect(binder).toBeVisible();
+            await expect(inspector).toBeHidden();
+
+            // Narrowing from desktop never auto-opens a sheet over the prose.
+            await page.setViewportSize({ width: 1099, height: 900 });
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeHidden();
         });
     });
 }

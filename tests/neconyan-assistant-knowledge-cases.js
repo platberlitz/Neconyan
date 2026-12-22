@@ -369,6 +369,7 @@ export const refreshedKnowledgeCases = [
     ['Why does Story Mode show bubble borders around passages?', 'story.manuscript', 'no chat-bubble border'],
     ['How do I switch the Story Studio to a dark paper?', 'story.studio', 'Dark papers are Fountain Midnight'],
     ['What does Zen Focus Mode do in the Story Studio?', 'story.studio', 'gives the page the whole width'],
+    ['Are Outline and Inspector open by default in Meownuscript?', 'story.studio', 'start open; each closes with its X or header button'],
     ['How do I add a chapter to the Outline & Binder?', 'story.outline', '+ Chapter and + Scene add a heading above the last passage'],
     ['How do Scene Beats work in Story Mode?', 'story.outline', 'Generate Beat writes the passage from that beat'],
     ['Where did the Compress button go when I select story text?', 'story.selection', 'Shorten replaced the old Compress button'],

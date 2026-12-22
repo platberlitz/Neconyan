@@ -182,8 +182,13 @@ for (const [size, options] of Object.entries(SIZES)) {
                     expect(story.drawn).toEqual([]);
                     expect(story.saved).toEqual(roleplay.saved);
                     expect(story.placeholder).toBe('Write the next lines, or press Continue');
-                    await expect(page.locator('body')).not.toHaveAttribute('data-sbstory-binder', 'open');
-                    await expect(page.locator('body')).not.toHaveAttribute('data-sbstory-inspector', 'open');
+                    if (phone) {
+                        await expect(page.locator('body')).not.toHaveAttribute('data-sbstory-binder', 'open');
+                        await expect(page.locator('body')).not.toHaveAttribute('data-sbstory-inspector', 'open');
+                    } else {
+                        await expect(page.locator('body')).toHaveAttribute('data-sbstory-binder', 'open');
+                        await expect(page.locator('body')).toHaveAttribute('data-sbstory-inspector', 'open');
+                    }
 
                     const layout = await page.evaluate(() => {
                         const box = selector => document.querySelector(selector).getBoundingClientRect();
