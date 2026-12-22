@@ -1,11 +1,11 @@
-# Upstream Touch Ledger
+# Upstream Touch Log
 
-This ledger tracks intentional Neconyan divergence in upstream-origin files. Its purpose is to keep fork behavior mechanically protected during upstream syncs.
+This log tracks intentional Neconyan divergence in upstream-origin files. Its purpose is to keep fork behavior mechanically protected during upstream syncs.
 
 ## Rules
 - Add or update an entry whenever an upstream-origin file is modified for Neconyan behavior.
 - Keep entries concise and test-backed.
-- Do not use the ledger to justify broad inline fork logic. Prefer moving behavior behind a Neconyan module and keeping upstream-origin files as thin adapters.
+- Do not use the log to justify broad inline fork logic. Prefer moving behavior behind a Neconyan module and keeping upstream-origin files as thin adapters.
 - If a seam absorbs the divergence later, update the entry rather than leaving stale notes.
 
 ## Entry Template
@@ -203,7 +203,7 @@ This ledger tracks intentional Neconyan divergence in upstream-origin files. Its
 | Protecting tests | `tests/mobile-css-budgets.test.js` (`mobile sheets keep their (max-width: 768px) media gates`, `fork sheets load after upstream styles and before user.css`) and the 820x1180 compact desktop smoke checkpoint in `tests/mobile-shell-smoke.e2e.js`. |
 | Validation | `npm run test:unit --prefix tests -- mobile-css-budgets.test.js`, mobile smoke pack before CSS consolidation PRs. |
 | Rollback path | Restore prior stylesheet link gates and load order if compact desktop or mobile shell boot behavior regresses. |
-| Last reviewed | 2026-06-11 PR 2.1 mobile breakpoint ledger. |
+| Last reviewed | 2026-06-11 PR 2.1 mobile breakpoint log. |
 | Owner | Refactor integrator and mobile shell owner. |
 
 ### `public/css/backgrounds.css` - background image transparency

@@ -21,7 +21,7 @@ const open = async () => { await env.ui.showPromptMediaReview(); return env.show
 const rows = panel => byTag(panel, 'fieldset');
 
 describe('the Conversation dialog', () => {
-    test('the heading and the help are the ledger\'s sentences, and the account checkbox is the shared one', async () => {
+    test('the heading and the help are the agreed sentences, and the account checkbox is the shared one', async () => {
         const panel = await open();
         expect(panel.children[0].textContent).toBe('Conversation images');
         expect(panel.children[1].textContent).toBe('Choose what the model receives from each image when it writes new replies. Show only keeps an image in the Conversation but sends the model neither the image nor its saved description. It does not change message text or saved memories.');
@@ -225,7 +225,7 @@ describe('the Conversation dialog', () => {
         expect(env.toasts).toEqual([['error', 'Earlier Conversation changes could not be saved, so this choice was not saved. Try again.']]);
     });
 
-    test('the errors a person can reach are the ledger\'s sentences', async () => {
+    test('the errors a person can reach are the agreed sentences', async () => {
         const panel = await open();
         const row = rows(panel)[0];
         const [choice, area] = [byTag(row, 'select')[0], byTag(row, 'textarea')[0]];

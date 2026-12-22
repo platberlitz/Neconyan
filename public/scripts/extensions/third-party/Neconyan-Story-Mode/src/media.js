@@ -568,12 +568,12 @@ export async function persistIllustrationImage(url, { signal } = {}) {
     const value = String(url ?? '').trim();
     if (/^\/?user\/images\//iu.test(value)) {
         if (isSafeIllustrationUrl(value)) return value.replace(/^\/?/u, '/');
-        throw new Error('Quick Image Gen returned an image address Story Studio cannot use.');
+        throw new Error('Quick Image Gen returned an image address Meownuscript cannot use.');
     }
     const inline = /^data:(image\/[a-z+.-]+);base64,([a-z0-9+/=\s]+)$/iu.exec(value);
     if (inline) {
         const format = FORMATS[inline[1].toLowerCase()];
-        if (!format) throw new Error('Quick Image Gen returned an image type Story Studio cannot save.');
+        if (!format) throw new Error('Quick Image Gen returned an image type Meownuscript cannot save.');
         return uploadImage(inline[2].replace(/\s+/gu, ''), format, signal);
     }
     let parsed = null;
@@ -583,14 +583,14 @@ export async function persistIllustrationImage(url, { signal } = {}) {
         parsed = null;
     }
     if (!parsed || !['blob:', 'https:', 'http:'].includes(parsed.protocol)) {
-        throw new Error('Quick Image Gen returned an image address Story Studio cannot use.');
+        throw new Error('Quick Image Gen returned an image address Meownuscript cannot use.');
     }
     try {
         const response = await fetch(parsed.href, { signal });
         if (!response.ok) throw new Error('The illustration could not be downloaded.');
         const blob = await response.blob();
         const format = FORMATS[String(blob.type).toLowerCase()];
-        if (!format) throw new Error('Quick Image Gen returned an image type Story Studio cannot save.');
+        if (!format) throw new Error('Quick Image Gen returned an image type Meownuscript cannot save.');
         return await uploadImage(base64FromBuffer(await blob.arrayBuffer()), format, signal);
     } catch (error) {
         if (signal?.aborted) throw error;

@@ -15,6 +15,7 @@ const {
     inspectTrackerState,
     mergeTrackerRepairPayload,
     normalizeCompanionTrackerRepairPayload,
+    readTrackerMetadataValue,
     repairTrackerFieldOrder,
     writeTrackerMetadataValue,
 } = await import('../public/scripts/extensions/in-chat-agents/tracker-state.js');
@@ -329,6 +330,47 @@ describe('writeTrackerMetadataValue', () => {
         expect(metadata.variables.other).toBe('keep');
         expect(writeTrackerMetadataValue(metadata, 'agent_status_data', '')).toBe(false);
         expect(writeTrackerMetadataValue(null, 'agent_status_data', 'x')).toBe(false);
+    });
+});
+
+describe('Owed to the Strange, saved while its tag was LEDGER', () => {
+    const agent = templates.find(template => template.id === 'tpl-the-tally');
+    const oldBlock = '[LEDGER|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/LEDGER]';
+    const newBlock = '[TALLY|Mira|A lost hour|Settled]\ncontext: Paid in full\n[/TALLY]';
+
+    test('blocks in older messages still count, alone and beside new ones', () => {
+        expect(getTrackerRepairPayload(agent, `Rain.\n\n${oldBlock}`)).toMatchObject({ status: 'valid', payload: oldBlock, tag: 'TALLY' });
+        expect(getTrackerRepairPayload(agent, `${oldBlock}\n${newBlock}`).payload).toBe(`${oldBlock}\n\n${newBlock}`);
+        expect(getTrackerRepairPayload(agent, newBlock).matches).toEqual([newBlock]);
+        expect(getTrackerRepairPayload(agent, oldBlock.replace('\n[/LEDGER]', '')).status).toBe('malformed');
+    });
+
+    test('a copy that kept its old settings still reads its own blocks', () => {
+        const saved = { prompt: agent.prompt.replaceAll('TALLY', 'LEDGER'), postProcess: { ...agent.postProcess,
+            extractPattern: '\\[LEDGER\\|[^\\]\\r\\n]*\\](?:(?!\\[LEDGER(?=[:|\\]]))[\\s\\S])*?\\[/LEDGER\\]', extractVariable: 'ledger_data' } };
+        expect(getTrackerRepairPayload(saved, oldBlock)).toMatchObject({ status: 'valid', payload: oldBlock, tag: 'LEDGER' });
+    });
+
+    test('the saved value is read under its former key until the new one exists', () => {
+        expect(readTrackerMetadataValue({ agent_ledger_data: 'old' }, 'agent_tally_data')).toBe('old');
+        expect(readTrackerMetadataValue({ variables: { agent_ledger_data: 'old' } }, 'agent_tally_data')).toBe('old');
+        expect(readTrackerMetadataValue({ agent_ledger_data: 'old', agent_tally_data: 'new' }, 'agent_tally_data')).toBe('new');
+        expect(readTrackerMetadataValue({ agent_ledger_data: 'old' }, 'agent_status_data')).toBeUndefined();
+    });
+
+    test('a chat holding the former key keeps it current; a new chat only gets the new key', () => {
+        const older = { agent_ledger_data: 'old', variables: { agent_ledger_data: 'old' } };
+        expect(writeTrackerMetadataValue(older, 'agent_tally_data', 'new')).toBe(true);
+        expect(older).toEqual({ agent_ledger_data: 'new', agent_tally_data: 'new', variables: { agent_ledger_data: 'new', agent_tally_data: 'new' } });
+        expect(writeTrackerMetadataValue(older, 'agent_tally_data', 'new')).toBe(false);
+        expect(writeTrackerMetadataValue(older, 'agent_tally_data', '')).toBe(true);
+        expect(older).toEqual({ variables: {} });
+        const fresh = {};
+        writeTrackerMetadataValue(fresh, 'agent_tally_data', 'new');
+        expect(Object.keys(fresh.variables)).toEqual(['agent_tally_data']);
+        const changes = {};
+        writeTrackerMetadataValue(changes, 'agent_tally_data', 'new', { agent_ledger_data: 'old' });
+        expect(changes.agent_ledger_data).toBe('new');
     });
 });
 

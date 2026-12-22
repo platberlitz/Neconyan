@@ -5,7 +5,7 @@ import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const SIMPLE_KEY = 'NeconyanSimpleMode.v1';
 const PICKER = '#neconyan-home-host .neconyan-home-intro > .neconyan-home-actions > .neconyan-home-modes';
-const LABELS = ['Roleplay', 'Conversation', 'Meower', 'Story Mode', 'Boxes & Kitties'];
+const LABELS = ['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties'];
 
 /** Loads the app with the given account flags; saves are answered here so the shared account is left alone. */
 async function account(page, flags) {

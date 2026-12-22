@@ -194,10 +194,10 @@ test('a saved model function call admits one native assistant child with its own
         job: getJob(f.dirs, first.childJobId), signal: new AbortController().signal });
     assert.deepEqual(replay, child);
     assert.deepEqual(readBoundModelToolResult(context(), 0).result, child.result);
-    const ledger = path.join(f.dirs.root, 'jobs/index.json');
-    const stored = JSON.parse(fs.readFileSync(ledger, 'utf8'));
+    const jobLog = path.join(f.dirs.root, 'jobs/index.json');
+    const stored = JSON.parse(fs.readFileSync(jobLog, 'utf8'));
     delete stored.jobs[jobKey(first.childJobId)];
-    fs.writeFileSync(ledger, JSON.stringify(stored));
+    fs.writeFileSync(jobLog, JSON.stringify(stored));
     assert.deepEqual(readBoundModelToolResult(context(), 0).result, child.result);
     const prompt = readArtifact(f.dirs, jobId, 'roleplay-prompt');
     writeArtifact(f.dirs, jobId, 'roleplay-prompt', { ...prompt, messages: [{ role: 'user', content: 'An unrelated replacement.' }] });
@@ -250,9 +250,9 @@ test('a mutating model notebook child retains its exact result after changing th
     const saved = readBoundModelToolResult(context(), 0);
     assert.equal(saved.completed, true);
     assert.deepEqual(saved.result, child.result);
-    const ledger = path.join(f.dirs.root, 'jobs/index.json');
-    const stored = JSON.parse(fs.readFileSync(ledger, 'utf8'));
+    const jobLog = path.join(f.dirs.root, 'jobs/index.json');
+    const stored = JSON.parse(fs.readFileSync(jobLog, 'utf8'));
     delete stored.jobs[jobKey(first.childJobId)];
-    fs.writeFileSync(ledger, JSON.stringify(stored));
+    fs.writeFileSync(jobLog, JSON.stringify(stored));
     assert.deepEqual(readBoundModelToolResult(context(), 0).result, child.result);
 });

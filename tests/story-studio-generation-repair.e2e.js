@@ -4,6 +4,7 @@ import { expect } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { test as disposableTest, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 import { withStoryProviders } from './story-studio-providers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 // A shared account can send background Conversation summaries to the active
 // provider. Keep one short Conversation here so opening a saved greeting still
@@ -99,7 +100,7 @@ async function openStudio(page, providers, { native = false, wholePassage = fals
         context.chat.splice(0, context.chat.length, { ...template, mes: 'Early harbour.' }, { ...template, mes: 'Later lantern.' });
         await context.printMessages();
     }, native);
-    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+    await openStoryManuscript(page);
     await expect.poll(() => page.evaluate(async () => {
         const core = await import('/script.js');
         try {

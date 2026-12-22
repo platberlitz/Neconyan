@@ -1,6 +1,7 @@
 /* global window, document, requestAnimationFrame */
 import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -10,7 +11,7 @@ async function openStory(page) {
         await window.NeconyanShell.activateMode('roleplay');
         await (await import('/script.js')).doNewChat();
     });
-    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+    await openStoryManuscript(page, { timeout: 30000 });
 }
 
 async function openCharacters(page) {
@@ -62,7 +63,7 @@ for (const width of [393, 1280]) {
                 return { locator: source.locator, owner: source.handle };
             }, original);
             expect(reopened).toEqual({ locator: original.locator, owner: original.owner });
-            await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+            await openStoryManuscript(page);
             await openCharacters(page);
             await expect(page.locator('.sbstory-charchat-thread')).toHaveValue(thread);
             await expect(reply).toHaveText(/The ferry leaves at dawn\./);
@@ -397,8 +398,8 @@ test('an already-open Character Chat switches to the destination thread and only
     const b = await read();
     await page.evaluate(async () => {
         await (await import('/script.js')).doNewChat();
-        await window.NeconyanShell.activateMode('story');
     });
+    await openStoryManuscript(page);
     await expect(thread).toHaveCount(0);
     await expect(responses).toHaveCount(0);
     await openCharacters(page);

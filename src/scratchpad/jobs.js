@@ -171,7 +171,7 @@ export function normaliseReplyRequest(body = {}) {
     // Story Studio is an opt-in manuscript context for one message; it cannot share a message with a rehearsal.
     const studio = normaliseStoryStudioRequest(body, fail);
     if (studio.studioSpeaker && (source.kind !== 'roleplay' || body.discuss || regenerate || replyTo)) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', 'Open a story and send a Workshop message.');
-    if (studio.storyStudio && rehearsal) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', 'Story Studio and rehearsal cannot be used in the same message.');
+    if (studio.storyStudio && rehearsal) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', 'Meownuscript and rehearsal cannot be used in the same message.');
     if (!regenerate && !replyTo && !text.trim() && !attachments.length) throw fail('SCRATCHPAD_TEXT_REQUIRED', 'Write a message or attach a file first.');
     return {
         submissionKey,

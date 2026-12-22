@@ -138,7 +138,12 @@ async function withMedia(run, failure) {
 
 async function openWizard() {
     state.wizard = await import('./wizard.js');
-    await state.wizard.openStoryWizard({ onCommitted: () => refreshStudioWiring() });
+    await state.wizard.openStoryWizard({
+        onCommitted: () => {
+            refreshStudioWiring();
+            studio.refreshStudio(api.ctx());
+        },
+    });
 }
 
 async function openExport() {

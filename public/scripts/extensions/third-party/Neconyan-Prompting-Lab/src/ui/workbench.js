@@ -11,7 +11,7 @@ const READOUT_ROWS = [
     ['runs', 'Runs kept'],
     ['drafts', 'Preset drafts'],
     ['prompts', 'Prompts'],
-    ['ledger', 'Recorded prompts'],
+    ['log', 'Recorded prompts'],
 ];
 
 /** Counts what the lab holds, so the workspace can show its own inventory. */

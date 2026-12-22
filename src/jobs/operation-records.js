@@ -148,7 +148,7 @@ export function createOperationRecords({ namespace, label, errorCode, recordLimi
         }
     }
 
-    /** Readback is independent of the disposable job ledger and its artefacts. */
+    /** Readback is independent of the disposable job log and its artefacts. */
     function readLabRecord(base, key) {
         return withRoleplayAccount(base, null, (lease, account) => {
             const filename = filenameFor(base, account, key);
@@ -245,7 +245,7 @@ export function createOperationRecords({ namespace, label, errorCode, recordLimi
                     intent: { [namespace]: { key, account: stamp(account), planHash: value.planHash } },
                     target: applyTarget || { kind: namespace, id: roleplayHash([account.accountId, key]) }, paused: true, label: value.label });
             } catch (error) {
-                // This named store refusal precedes its ledger write. A lost write/acknowledgement is deliberately excluded.
+                // This named store refusal precedes its job log write. A lost write/acknowledgement is deliberately excluded.
                 if (error.code === 'JOB_STORE_FULL') {
                     value.state = 'refused'; value.jobId = ''; value.error = error.message;
                     save(base, filename, value, file, { wasOpen: true });

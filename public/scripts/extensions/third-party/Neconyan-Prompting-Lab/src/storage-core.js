@@ -2,17 +2,41 @@ import { INDEX_KEY, STORE_PREFIX } from './constants.js';
 import {
     migrateCase,
     migrateDraft,
-    migrateLedgerEntry,
+    migrateLogEntry,
     migratePromptDraft,
     migrateRun,
     migrateSuite,
     normalizeCase,
     normalizeDraft,
-    normalizeLedgerEntry,
+    normalizeLogEntry,
     normalizePromptDraft,
     normalizeRun,
     normalizeSuite,
 } from './schema.js';
+
+const OLD_LOG_PREFIX = 'ledger:';
+const OLD_LOG_INDEX = 'index:ledger';
+
+/** The current key for a record saved while the Token log was called the Token ledger. */
+export function currentRecordKey(key) {
+    if (key === OLD_LOG_INDEX) return INDEX_KEY.LOG;
+    return key.startsWith(OLD_LOG_PREFIX) ? `${STORE_PREFIX.LOG}${key.slice(OLD_LOG_PREFIX.length)}` : key;
+}
+
+/** Moves saved records to their current keys. A record already under the current key wins. */
+export function currentRecords(data = {}) {
+    const entries = Object.entries(data);
+    const records = Object.fromEntries(entries.filter(([key]) => currentRecordKey(key) === key));
+    for (const [key, value] of entries) {
+        const current = currentRecordKey(key);
+        if (current === key) continue;
+        if (!Object.hasOwn(records, current)) records[current] = value;
+        else if (key === OLD_LOG_INDEX && Array.isArray(value) && Array.isArray(records[current])) {
+            records[current] = [...new Set([...value, ...records[current]])];
+        }
+    }
+    return records;
+}
 
 /** Isolated transactions shared by native storage and legacy record migration. */
 export function createPromptingStorage(initialStore) {
@@ -295,56 +319,56 @@ export function createPromptingStorage(initialStore) {
         return enqueueMutation(target => deleteIndexedUnlocked(STORE_PREFIX.PROMPT, INDEX_KEY.PROMPTS, id, target));
     }
 
-    /* -------------------------------------------------------------- ledger */
+    /* ----------------------------------------------------------------- log */
 
-    function saveLedgerEntry(entry) {
+    function saveLogEntry(entry) {
         return enqueueMutation(target => saveIndexedUnlocked(
-            STORE_PREFIX.LEDGER,
-            INDEX_KEY.LEDGER,
+            STORE_PREFIX.LOG,
+            INDEX_KEY.LOG,
             entry,
-            normalizeLedgerEntry,
+            normalizeLogEntry,
             target,
         ));
     }
 
     /** Newest first: the index appends in arrival order. */
-    async function listLedger() {
+    async function listLog() {
         const target = await readyStore();
-        const ids = await readIndex(INDEX_KEY.LEDGER, target);
+        const ids = await readIndex(INDEX_KEY.LOG, target);
         const entries = await Promise.all(ids.map(async (id) => {
-            const value = await target.getItem(`${STORE_PREFIX.LEDGER}${id}`);
-            return value ? migrateLedgerEntry(value) : null;
+            const value = await target.getItem(`${STORE_PREFIX.LOG}${id}`);
+            return value ? migrateLogEntry(value) : null;
         }));
         return entries.filter(Boolean).reverse();
     }
 
-    async function countLedger() {
+    async function countLog() {
         const target = await readyStore();
-        return (await readIndex(INDEX_KEY.LEDGER, target)).length;
+        return (await readIndex(INDEX_KEY.LOG, target)).length;
     }
 
     /** Keeps the newest `retention` recorded prompts, by arrival order. */
-    async function pruneLedgerUnlocked(retention, target = getStore()) {
-        const ids = await readIndex(INDEX_KEY.LEDGER, target);
+    async function pruneLogUnlocked(retention, target = getStore()) {
+        const ids = await readIndex(INDEX_KEY.LOG, target);
         const excess = ids.slice(0, Math.max(0, ids.length - Math.max(0, retention)));
         if (!excess.length) {
             return 0;
         }
-        await withRollback([INDEX_KEY.LEDGER, ...excess.map(id => `${STORE_PREFIX.LEDGER}${id}`)], async () => {
+        await withRollback([INDEX_KEY.LOG, ...excess.map(id => `${STORE_PREFIX.LOG}${id}`)], async () => {
             for (const id of excess) {
-                await target.removeItem(`${STORE_PREFIX.LEDGER}${id}`);
+                await target.removeItem(`${STORE_PREFIX.LOG}${id}`);
             }
-            await writeIndex(INDEX_KEY.LEDGER, ids.slice(excess.length), target);
+            await writeIndex(INDEX_KEY.LOG, ids.slice(excess.length), target);
         }, target);
         return excess.length;
     }
 
-    function pruneLedger(retention) {
-        return enqueueMutation(target => pruneLedgerUnlocked(retention, target));
+    function pruneLog(retention) {
+        return enqueueMutation(target => pruneLogUnlocked(retention, target));
     }
 
-    function clearLedger() {
-        return enqueueMutation(target => pruneLedgerUnlocked(0, target));
+    function clearLog() {
+        return enqueueMutation(target => pruneLogUnlocked(0, target));
     }
 
     /* ---------------------------------------------------------- test cases */
@@ -570,8 +594,8 @@ export function createPromptingStorage(initialStore) {
 
     /** The side rail's whole readout in one round trip. */
     async function getInventory() {
-        const [suites, cases, drafts, prompts, ledger] = await Promise.all([
-            listSuites(), listCases(), listDrafts(), listPromptDrafts(), countLedger(),
+        const [suites, cases, drafts, prompts, log] = await Promise.all([
+            listSuites(), listCases(), listDrafts(), listPromptDrafts(), countLog(),
         ]);
         return {
             suites: suites.length,
@@ -580,7 +604,7 @@ export function createPromptingStorage(initialStore) {
             runs: await countRuns(cases.map(testCase => testCase.id)),
             drafts: drafts.length,
             prompts: prompts.length,
-            ledger,
+            log,
         };
     }
 
@@ -705,7 +729,7 @@ export function createPromptingStorage(initialStore) {
     }
 
     return { __setStoreForTests, createMemoryStore, saveDraft, getDraft, listDrafts, deleteDraft,
-        savePromptDraft, getPromptDraft, listPromptDrafts, deletePromptDraft, saveLedgerEntry, listLedger, countLedger,
-        pruneLedger, clearLedger, saveCase, getCase, listCases, deleteCase, saveSuite, getSuite, listSuites, deleteSuite,
+        savePromptDraft, getPromptDraft, listPromptDrafts, deletePromptDraft, saveLogEntry, listLog, countLog,
+        pruneLog, clearLog, saveCase, getCase, listCases, deleteCase, saveSuite, getSuite, listSuites, deleteSuite,
         updateSuite, saveRun, getRun, listRuns, getLatestRun, countRuns, getInventory, deleteRun, pruneRuns, saveImportBatch, clearAll };
 }

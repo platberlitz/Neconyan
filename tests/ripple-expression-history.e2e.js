@@ -495,4 +495,59 @@ test.describe('phone sprite controls', () => {
         await expect(page.locator('#expressions_mobile_portraits')).not.toBeChecked();
         await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
     });
+
+    test('Meownuscript hides phone sprites and closes their controls without changing the saved setting', async ({ page }) => {
+        const state = await fixture(page, 0);
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        const handle = page.locator('.neconyan-sprite-handle');
+        const bar = page.locator('.neconyan-sprite-bar');
+        await expect(portrait).toBeVisible();
+        await portrait.tap({ position: { x: 20, y: 20 } });
+        await expect(handle).toBeVisible();
+        await expect(bar).toBeVisible();
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('story'));
+        await expect(page.locator('body')).toHaveClass(/neco-own-surface/);
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+        await expect(handle).toHaveCount(0);
+        await expect(bar).toHaveCount(0);
+
+        await page.locator('#sbstory-start-convert').tap();
+        await expect(page.locator('body')).toHaveClass(/sbstory/);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toBeVisible();
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+        await expect(handle).toHaveCount(0);
+        await expect(bar).toHaveCount(0);
+        expect(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.expressions.mobilePortraits)).toBeUndefined();
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
+        await expect(page.locator('body')).not.toHaveClass(/neco-own-surface/);
+        await expect(page.locator('body')).toHaveClass(/neconyan-mobile-expressions/);
+        await expect(portrait).toBeVisible();
+        await expect(handle).toHaveCount(0);
+        await expect(bar).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+
+    test('Meownuscript hides phone sprites even when switched on explicitly', async ({ page }) => {
+        const state = await fixture(page, 0, { expressions: { mobilePortraits: true } });
+        await selectSprite(page, 'joy-1.png');
+        const portrait = page.locator('#chat .mes[mesid="0"] .neconyan-mobile-expression');
+        await expect(portrait).toBeVisible();
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('story'));
+        await page.locator('#sbstory-start-convert').tap();
+        await expect(page.locator('body')).toHaveClass(/neco-own-surface/);
+        await expect(page.locator('body')).not.toHaveClass(/neconyan-mobile-expressions/);
+        await expect(page.locator('#chat .neconyan-mobile-expression')).toHaveCount(0);
+        expect(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.expressions.mobilePortraits)).toBe(true);
+
+        await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
+        await expect(page.locator('body')).toHaveClass(/neconyan-mobile-expressions/);
+        await expect(portrait).toBeVisible();
+        expect(state.errors).toEqual([]);
+    });
 });

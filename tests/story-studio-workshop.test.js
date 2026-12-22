@@ -520,6 +520,8 @@ describe('installWorkshop', () => {
         const link = document.head.childNodes.find(node => node.id === 'sbstory-workshop-style');
         expect(link.getAttribute('rel')).toBe('stylesheet');
         expect(new URL(link.href).pathname.endsWith('/Neconyan-Story-Mode/workshop.css')).toBe(true);
+        const manifest = JSON.parse(readFileSync(new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/manifest.json', import.meta.url), 'utf8'));
+        expect(new URL(link.href).searchParams.get('v')).toBe(manifest.version);
         expect(globalThis.window.addEventListener).toHaveBeenCalledWith('neconyan:assistant-gender-changed', expect.any(Function));
 
         registered[0].entry.render(container);

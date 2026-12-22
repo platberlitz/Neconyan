@@ -538,6 +538,7 @@ body.sbstory #sbstory-inspector-workshop .sbstory-workshop-personas .sbstory-wor
     min-width: 0;
     min-height: 84px;
     max-height: 40vh;
+    max-height: 40dvh;
     padding: 8px 10px;
     resize: vertical;
     border: 1px solid var(--sbst-border);
@@ -872,6 +873,7 @@ body.sbstory #sbstory-inspector-workshop .sbstory-workshop-segmented .menu_butto
     flex: 1 1 12em;
     min-height: 44px;
     max-height: 30vh;
+    max-height: 30dvh;
     resize: vertical;
 }
 
@@ -1165,7 +1167,7 @@ body.sbstory #sbstory-inspector-librarian .menu_button.sbstory-librarian-button:
 #sbstory-inspector-workshop .menu_button.sbstory-workshop-send,
 #sbstory-inspector-workshop .sbstory-workshop-apply,
 #sbstory-inspector-workshop .sbstory-workshop-input {
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1186,7 +1188,7 @@ body.reduced-motion #sbstory-inspector-workshop .sbstory-workshop-input {
 
 #sbstory-inspector-librarian .menu_button.sbstory-librarian-button,
 #sbstory-inspector-workshop .sbstory-charchat-input {
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

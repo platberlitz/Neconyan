@@ -81,11 +81,11 @@ function readJournal(root, candidate = null) {
             || item.identityHash !== source.identityHash;
     })) throw fail('The repair account inventory changed.');
     for (const item of journal.accounts) {
-        const bytes = stagedLedger(directory, item);
+        const bytes = stagedRecord(directory, item);
         let state;
-        try { state = JSON.parse(bytes.toString('utf8')).state; } catch { throw fail('A prepared account ledger is unreadable.'); }
+        try { state = JSON.parse(bytes.toString('utf8')).state; } catch { throw fail('A prepared account record is unreadable.'); }
         if (!state || state.accountId !== item.accountId || state.status !== item.accountStatus || state.dataEpoch !== item.oldEpoch + 1
-            || !state.transferRecovery || !Array.isArray(state.transferRecovery.journals)) throw fail('A prepared account ledger is invalid.');
+            || !state.transferRecovery || !Array.isArray(state.transferRecovery.journals)) throw fail('A prepared account record is invalid.');
         const base = accountBase(root, item.owner);
         const expected = state.transferRecovery.journals.map(saved => ({ ...saved,
             rootRelative: path.relative(root, path.join(base.directories[saved.library], ...saved.relative.split('/').slice(1))).split(path.sep).join('/') }));
@@ -135,7 +135,7 @@ export async function activatePreparedIdentityRepair(root, owner) {
     const policyCopy = readRoleplayFile(path.join(directory, 'policy'), 4096);
     if (!policyCopy || policyCopy.bytes.toString('utf8') !== policy) throw fail('The prepared identity policy changed.');
     for (const item of journal.accounts) {
-        stagedLedger(directory, item);
+        stagedRecord(directory, item);
         const publication = readRoleplayFile(path.join(directory, 'publication', item.accountHash + '.json'), 128 * 1024 * 1024);
         if (!publication || publication.rawHash !== item.newStateHash) throw fail('A prepared publication copy changed.');
         withOwnedOfflineRoleplayAccount(owner, accountBase(root, item.owner), lease => {
@@ -153,10 +153,10 @@ export async function activatePreparedIdentityRepair(root, owner) {
     return readJournal(root).journal;
 }
 
-function stagedLedger(directory, item) {
+function stagedRecord(directory, item) {
     const filename = path.join(directory, 'staged', item.accountHash + '.json');
     const file = readRoleplayFile(filename, 128 * 1024 * 1024);
-    if (!file || file.rawHash !== item.newStateHash) throw fail('A prepared account ledger changed.');
+    if (!file || file.rawHash !== item.newStateHash) throw fail('A prepared account record changed.');
     return file.bytes;
 }
 
@@ -199,7 +199,7 @@ function verifySource(root, journal, { policyAllowed = false, retiredJournals = 
         if (!actual) throw fail(`A source file is missing: ${relative}`);
         const account = changedStates.get(relative);
         if (account) {
-            if (![account.oldStateHash, account.newStateHash].includes(actual.hash)) throw fail('A protected ledger changed during repair.');
+            if (![account.oldStateHash, account.newStateHash].includes(actual.hash)) throw fail('A protected record changed during repair.');
         } else if (!(verifiedDevice === journal.device ? sameDurableSourceFile(actual, expected, verifiedDevice)
             : JSON.stringify(actual) === JSON.stringify(expected))) throw fail(`A source file changed: ${relative}`);
         actualFiles.delete(relative);
@@ -210,7 +210,7 @@ function verifySource(root, journal, { policyAllowed = false, retiredJournals = 
     if (JSON.stringify(expectedDirs) !== JSON.stringify(actualDirs)) throw fail('A data folder directory changed.');
 }
 
-/** Create all verified backup and exact staged ledgers before any protected publication. */
+/** Create all verified backup and exact staged account records before any protected publication. */
 export async function prepareIdentityRepair(root, backupRoot, token, owner) {
     assertDataRootRepairOwner(owner, root);
     const checked = await inspectIdentityRepairRoot(root, backupRoot, { owner });
@@ -258,9 +258,9 @@ export async function prepareIdentityRepair(root, backupRoot, token, owner) {
     compareBackup(journal);
     verifySource(root, journal);
     for (const item of accounts) {
-        stagedLedger(directory, item);
+        stagedRecord(directory, item);
         const copy = readRoleplayFile(path.join(publication, item.accountHash + '.json'), 128 * 1024 * 1024);
-        if (!copy || copy.rawHash !== item.newStateHash) throw fail('A publication ledger changed during preparation.');
+        if (!copy || copy.rawHash !== item.newStateHash) throw fail('A publication account record changed during preparation.');
     }
     const policyCopy = readRoleplayFile(path.join(directory, 'policy'), 4096);
     if (!policyCopy || policyCopy.bytes.toString('utf8') !== policy) throw fail('The prepared identity policy changed.');
@@ -276,7 +276,7 @@ export async function prepareIdentityRepair(root, backupRoot, token, owner) {
     return journal;
 }
 
-/** Resume old/new ledger publication under the held root lease, leaving final verification to a fresh process. */
+/** Resume old/new account record publication under the held root lease, leaving final verification to a fresh process. */
 export async function publishIdentityRepair(root, owner) {
     assertDataRootRepairOwner(owner, root);
     const initial = readJournal(root);
@@ -296,7 +296,7 @@ export async function publishIdentityRepair(root, owner) {
     if (marker && marker.bytes.toString('utf8') !== policy) throw fail('The saved identity policy differs from the prepared policy.');
     verifySource(root, journal, { policyAllowed: Boolean(marker), verifiedDevice: probe.device });
     for (const item of journal.accounts) {
-        stagedLedger(directory, item);
+        stagedRecord(directory, item);
         const base = accountBase(root, item.owner);
         const state = readRoleplayFile(path.join(roleplayStoreDirectory(base), 'state.json'));
         const candidate = readRoleplayFile(path.join(directory, 'publication', item.accountHash + '.json'), 128 * 1024 * 1024, { allowMissingParent: true });
@@ -314,13 +314,13 @@ export async function publishIdentityRepair(root, owner) {
     journal.phase = 'publishing';
     record = writeJournal(directory, journal, record);
     for (const item of journal.accounts) {
-        const bytes = stagedLedger(directory, item);
+        const bytes = stagedRecord(directory, item);
         withOwnedOfflineRoleplayAccount(owner, accountBase(root, item.owner), lease => {
             const held = roleplayLease(lease);
             if (held.identityFile.rawHash !== item.identityHash || held.state.accountId !== item.accountId
                 || held.state.status !== item.accountStatus) throw fail('A protected account identity changed.');
             if (held.stateFile.rawHash === item.newStateHash && held.state.dataEpoch === item.oldEpoch + 1) return;
-            if (held.stateFile.rawHash !== item.oldStateHash || held.state.dataEpoch !== item.oldEpoch) throw fail('A protected account ledger changed.');
+            if (held.stateFile.rawHash !== item.oldStateHash || held.state.dataEpoch !== item.oldEpoch) throw fail('A protected account record changed.');
             publishPreparedRoleplayState(lease, bytes, item.oldStateHash, item.newStateHash,
                 path.join(directory, 'publication', item.accountHash + '.json'));
         });
@@ -371,7 +371,7 @@ export async function verifyIdentityRepair(root, owner) {
         record = writeJournal(directory, journal, record);
     }
     for (const item of journal.accounts) {
-        const bytes = stagedLedger(directory, item);
+        const bytes = stagedRecord(directory, item);
         const staged = JSON.parse(bytes.toString('utf8')).state;
         withOwnedOfflineRoleplayAccount(owner, accountBase(root, item.owner), lease => {
             const held = roleplayLease(lease);
@@ -385,7 +385,7 @@ export async function verifyIdentityRepair(root, owner) {
             if (!original || JSON.stringify(inspected.report.skipped) !== JSON.stringify(original.report.skipped)
                 || JSON.stringify(inspected.report.warnings) !== JSON.stringify(original.report.warnings)) throw fail('The repaired account report changed.');
             if (item.accountStatus !== 'deleted') {
-                if (inspected.entries.length !== Object.keys(staged.resources).length) throw fail('The repaired account files do not match its prepared ledger.');
+                if (inspected.entries.length !== Object.keys(staged.resources).length) throw fail('The repaired account files do not match its prepared account record.');
                 for (const entry of inspected.entries) {
                     const link = staged.paths[roleplayPathKey(staged, entry.kind, entry.locator)];
                     const resource = link && staged.resources[link.instanceId];

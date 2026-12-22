@@ -92,7 +92,7 @@ test('Whisper phone body spans the card below native header and badges with real
         c.chat[0].extra[COMPANION_RESULTS_EXTRA_KEY] = { note: { agentName: 'Layout Notes', status: 'done', content: 'FULL WIDTH NOTES', collapsed: false } };
         renderCompanionResultsForMessage(0);
     });
-    const notes = row.locator('.ica--companion-ledger'); await expect(notes).toContainText('FULL WIDTH NOTES');
+    const notes = row.locator('.ica--companion-notes'); await expect(notes).toContainText('FULL WIDTH NOTES');
     expect((await notes.boundingBox()).x).toBeCloseTo((await geometry(row)).text.left, 0);
     expect((await notes.boundingBox()).y).toBeGreaterThanOrEqual((await geometry(row)).text.bottom);
     await page.locator('#chat').evaluate(el => { el.scrollTop = 0; });

@@ -167,15 +167,23 @@ for (const width of [393, 1280]) {
             for (const mode of ['Story-Mode', 'Terminal-UI']) {
                 await page.addStyleTag({ content: readFileSync(new URL(`../public/scripts/extensions/third-party/Neconyan-${mode}/style.css`, import.meta.url), 'utf8') });
                 await page.evaluate(mode => {
-                    document.body.classList.remove('tidestyle', 'sbstory', 'sbterm');
-                    document.body.classList.add('flatchat', mode === 'Story-Mode' ? 'sbstory' : 'sbterm');
+                    const lifecycles = window.NeconyanModeLifecycle ||= {};
+                    if (!('sleeperRealStory' in window)) window.sleeperRealStory = lifecycles.story;
+                    lifecycles.story = { ...window.sleeperRealStory, ownsSurface: true, isPresented: () => document.body.classList.contains('sbstory') };
+                    document.body.classList.remove('tidestyle', 'sbstory', 'sbterm', 'neco-own-surface');
+                    document.body.classList.add('flatchat', ...(mode === 'Story-Mode' ? ['sbstory', 'neco-own-surface'] : ['sbterm']));
                     document.querySelector('#chat').scrollTop = 0;
                 }, mode);
                 await checkAnimals(page, '#chat > .mes > .neconyan-message-sleeper');
                 await expect(page.locator('#chat > .mes').first()).toHaveCSS('margin-top', '44px');
                 await page.screenshot({ path: info.outputPath(`${mode}.png`) });
             }
-            await page.evaluate(() => document.body.classList.remove('sbterm'));
+            await page.evaluate(() => {
+                document.body.classList.remove('sbterm');
+                if (window.sleeperRealStory) window.NeconyanModeLifecycle.story = window.sleeperRealStory;
+                else delete window.NeconyanModeLifecycle.story;
+                delete window.sleeperRealStory;
+            });
             await page.locator('#chat > .mes .mes_screenshot').first().dispatchEvent('click');
             await page.locator('#message_screenshot_start_id').fill('0');
             await page.locator('#message_screenshot_end_id').fill('1');

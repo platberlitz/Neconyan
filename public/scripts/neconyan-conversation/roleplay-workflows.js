@@ -37,12 +37,11 @@ import { needsTransferredDataRepair, roleplayKeptReplyNotice, roleplayReplyNotic
 import { roleplayFocusFromLocator, showRoleplayRecoveryToast } from '../roleplay-recovery-route.js';
 import { LOST_ANSWER_DELAYS, isUnconfirmedSubmission, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
 import { waitForSettingsSetup } from '../settings-setup.js';
+import { STORY_DIRECTION_KEY, STORY_RULES_KEY } from '../story-prompt-keys.js';
 
 const WORKFLOW_EVENT = 'neconyan:roleplay-workflow-finished';
 const IMAGE_REFUSED_EVENT = 'neconyan:image-input-refused';
 const RECONNECT_REASON = Symbol('roleplay-receipt-reconnect');
-const STORY_RULES_KEY = 'sbstory_rules';
-const STORY_DIRECTION_KEY = 'sbstory_direction';
 const STORY_RULES_DEPTH = 1;
 const STORY_DIRECTION_DEPTH = 0;
 
@@ -1891,7 +1890,7 @@ let initialised = false;
 
 /**
  * Reopen without replay. The page that reopens a chat finds the accepted workflows
- * already in the job ledger, so it reattaches to the ones still running and reads
+ * already in the job log, so it reattaches to the ones still running and reads
  * the finished receipt back exactly once. It never submits anything again, and a
  * receipt outlives the job that produced it.
  */

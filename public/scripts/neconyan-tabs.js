@@ -40,7 +40,7 @@ import { createSearchMatcher, foldSearchText } from './util/fuzzy-search.js';
 import { searchSavedContent, openSavedSearchResult } from './account-search.js';
 import { hasChangedAttributeValue } from './util/attribute-mutations.js';
 import { copyText, flashHighlight, showFontAwesomePicker } from './utils.js';
-import { characters, chat, flushCharacterSaveDebounced, flushPendingChatSavesForNavigation, getChatGeneration, getCurrentChatId, getGeneratingModel, getOneCharacter, getShortModelName, getThumbnailUrl, getThumbnailUrlForViewport, is_send_press, parseAvatarSource, refreshCsrfToken, saveSettingsDebounced, scrollReopenedChatToBottom, selectCharacterById, selectRightMenuWithAnimation, settingsReady, this_chid } from '../script.js';
+import { characters, flushCharacterSaveDebounced, flushPendingChatSavesForNavigation, getChatGeneration, getCurrentChatId, getGeneratingModel, getOneCharacter, getShortModelName, getThumbnailUrl, getThumbnailUrlForViewport, is_send_press, parseAvatarSource, refreshCsrfToken, saveSettingsDebounced, scrollReopenedChatToBottom, selectCharacterById, selectRightMenuWithAnimation, settingsReady, this_chid } from '../script.js';
 import { is_group_generating, selected_group } from './group-chats.js';
 import { eventSource, event_types } from './events.js';
 import { extension_settings, extensionNames, findExtension, getExtensionManifest, getExtensionType } from './extensions.js';
@@ -179,10 +179,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261222-expression-workshop';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261222-meownuscript-sprites';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261222-expression-workshop', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261222-meownuscript-sprites', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -212,7 +212,7 @@ const NN_PANEL_STYLESHEETS = Object.freeze({
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
     ],
     'right:extensions': [
-        { href: 'css/extensions-panel.css?v=20261222-expression-workshop', id: 'deferred-extensions-panel-css' },
+        { href: 'css/extensions-panel.css?v=20261222-meownuscript-sprites', id: 'deferred-extensions-panel-css' },
     ],
     'right:background': [
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
@@ -633,7 +633,7 @@ const NECONYAN_NATIVE_TOOL_DEFINITIONS = Object.freeze([
     { id: 'third-party/Neconyan-Lorebook-Distiller', label: 'Lorebook Distiller', icon: 'fa-book-medical', actions: ['open'], open: 'distiller' },
     { id: 'third-party/Neconyan-Time-Machine', label: 'Card & Lorebook Time Machine', icon: 'fa-clock-rotate-left', actions: ['open', 'settings'], open: 'time-machine', unit: '#sbctm-settings-drawer' },
     { id: 'third-party/Neconyan-Deep-Swipe', label: 'Deep Swipe', icon: 'fa-arrows-up-down', actions: ['settings'], unit: '.deep-swipe-extension-settings' },
-    { id: 'third-party/Neconyan-Story-Mode', label: 'Story Mode', icon: 'fa-book-open', actions: ['open', 'settings'], open: 'story-mode', unit: '#sbstory-settings' },
+    { id: 'third-party/Neconyan-Story-Mode', label: 'Meownuscript', icon: 'fa-book-open', actions: ['open', 'settings'], open: 'story-mode', unit: '#sbstory-settings' },
     { id: 'third-party/Neconyan-Hopper', label: 'Meower', icon: 'fa-paw', actions: ['open', 'settings'], open: 'meower', unit: '#sbtw-drawer' },
     // Pawthfinder is a settings section inside In-Chat Agents rather than its own
     // extension, so it is presented here and resolved by its settings unit.
@@ -647,7 +647,7 @@ const NECONYAN_MODE_DEFINITIONS = Object.freeze([
     { id: 'roleplay', label: 'Roleplay', icon: 'fa-masks-theater' },
     { id: 'conversation', label: 'Conversation', icon: 'fa-comments' },
     { id: 'meower', label: 'Meower', icon: 'fa-paw', extension: 'third-party/Neconyan-Hopper' },
-    { id: 'story', label: 'Story Mode', icon: 'fa-feather-pointed', extension: 'third-party/Neconyan-Story-Mode' },
+    { id: 'story', label: 'Meownuscript', icon: 'fa-feather-pointed', extension: 'third-party/Neconyan-Story-Mode' },
     { id: 'boxes-and-kitties', label: 'Boxes & Kitties', icon: 'fa-dice-d20' },
 ]);
 const NECONYAN_MODE_IDS = new Set(NECONYAN_MODE_DEFINITIONS.map(mode => mode.id));
@@ -663,7 +663,7 @@ let neconyanChatReopenFrame = 0;
 
 function normalizeNeconyanMode(value) {
     const normalized = String(value ?? '').trim().toLowerCase();
-    return normalized === 'story-mode' ? 'story' : NECONYAN_MODE_IDS.has(normalized) ? normalized : '';
+    return normalized === 'story-mode' || normalized === 'meownuscript' ? 'story' : NECONYAN_MODE_IDS.has(normalized) ? normalized : '';
 }
 
 function getNeconyanModeDefinition(mode) {
@@ -676,7 +676,10 @@ export function getActualNeconyanMode() {
         return 'boxes-and-kitties';
     }
     const sheld = document.getElementById('sheld');
-    if (document.body?.classList.contains('sbstory') || document.getElementById('sbstory-bar')?.hidden === false) {
+    const storyPresented = globalThis.NeconyanModeLifecycle?.story?.isPresented?.();
+    if (typeof storyPresented === 'boolean'
+        ? storyPresented
+        : document.body?.classList.contains('sbstory') || document.getElementById('sbstory-bar')?.hidden === false) {
         return 'story';
     }
     if (sheld?.dataset.sbtwMode === 'on') {
@@ -736,6 +739,18 @@ eventSource.on(event_types.CHAT_CHANGED, () => {
         void globalThis.NeconyanModeLifecycle['boxes-and-kitties'].close().finally(() => queueNeconyanModeSync());
     }
 });
+
+// A mode that draws its own chat surface (Story Mode's manuscript) sets ownsSurface on its lifecycle;
+// host layouts key off this class instead of naming the mode.
+const NECONYAN_OWN_SURFACE_CLASS = 'neco-own-surface';
+function syncNeconyanOwnedSurface() {
+    const owned = Object.values(globalThis.NeconyanModeLifecycle || {})
+        .some(lifecycle => lifecycle?.ownsSurface === true && lifecycle.isPresented?.() === true);
+    if (document.body && document.body.classList.contains(NECONYAN_OWN_SURFACE_CLASS) !== owned) {
+        document.body.classList.toggle(NECONYAN_OWN_SURFACE_CLASS, owned);
+    }
+}
+window.addEventListener('neconyan:story-state-changed', syncNeconyanOwnedSurface);
 
 function getNeconyanModeLifecycle(mode) {
     const normalizedMode = normalizeNeconyanMode(mode);
@@ -808,6 +823,7 @@ function isNeconyanModeExtensionEnabled(definition) {
 }
 
 function syncNeconyanModeControls() {
+    syncNeconyanOwnedSurface();
     const activeMode = getActualNeconyanMode();
     try { globalThis.NeconyanCrashDiagnostics?.updateActivity?.({ mode: activeMode, ...(!['roleplay'].includes(activeMode) ? { chat: { messageCount: null } } : {}) }); } catch { /* Optional diagnostics. */ }
     const definition = getNeconyanModeDefinition(activeMode);
@@ -849,7 +865,6 @@ function syncNeconyanModeControls() {
         button.setAttribute('aria-checked', String(isActive));
     });
     document.getElementById('sbtw-launch-button')?.setAttribute('aria-pressed', String(activeMode === 'meower'));
-    document.getElementById('sbstory-mode-button')?.setAttribute('aria-pressed', String(activeMode === 'story'));
     syncModeFavicon(activeMode);
     syncTopbarEditCardButton();
 }
@@ -915,22 +930,28 @@ async function closeActiveNeconyanMode(targetMode, expectedContext, { presentati
         if (!isNeconyanModeContextCurrent(expectedContext)) {
             return false;
         }
-        const disabled = await conversationModule.disableConversationModeForCurrentCharacter?.({ focusRoleplay: false });
-        return disabled !== false && isNeconyanModeContextCurrent(expectedContext);
+        const disabling = conversationModule.disableConversationModeForCurrentCharacter?.({ focusRoleplay: false });
+        // Without a Roleplay character the expected avatar is the Conversation pal, which closing has just cleared.
+        const roleplayAvatar = characters?.[this_chid]?.avatar || '';
+        if (expectedContext && getActiveNeconyanAvatar() === roleplayAvatar
+            && isNeconyanModeContextCurrent({ ...expectedContext, avatar: roleplayAvatar })) {
+            expectedContext.avatar = roleplayAvatar;
+        }
+        return await disabling !== false && isNeconyanModeContextCurrent(expectedContext);
     }
 
     if (activeMode === 'story') {
         const lifecycle = getNeconyanModeLifecycle('story');
         try {
             if (typeof lifecycle?.setEnabled !== 'function') {
-                globalThis.toastr?.warning?.('Story Mode could not be closed right now.', 'Story Mode');
+                globalThis.toastr?.warning?.('Meownuscript could not be closed right now.', 'Meownuscript');
                 return false;
             }
             const closed = (await lifecycle.setEnabled(false, { presentationOnly, navigationGuard })) !== false;
             return closed && isNeconyanModeContextCurrent(expectedContext);
         } catch (error) {
             console.error('Could not close Story Mode.', error);
-            globalThis.toastr?.error?.('Story Mode could not be closed. Try again after the current save finishes.', 'Story Mode');
+            globalThis.toastr?.error?.('Meownuscript could not be closed. Try again after the current save finishes.', 'Meownuscript');
             return false;
         }
     }
@@ -979,7 +1000,10 @@ async function activateNeconyanMode(mode, options = {}) {
         const definition = getNeconyanModeDefinition(targetMode);
         const expectedContext = getNeconyanModeContext();
         if (targetMode === 'roleplay' && !hasActiveCharacterChat() && !getActiveNeconyanAvatar()) {
-            if (getActualNeconyanMode() === 'boxes-and-kitties' && !await closeActiveNeconyanMode(targetMode, expectedContext)) {
+            // Boxes & Kitties and Story Mode's start panel cover the page without a character chat.
+            const coveringMode = getActualNeconyanMode();
+            if ((coveringMode === 'boxes-and-kitties' || coveringMode === 'story')
+                && !await closeActiveNeconyanMode(targetMode, expectedContext, { presentationOnly: true })) {
                 return false;
             }
             return promptForNeconyanCharacter(targetMode);
@@ -999,11 +1023,6 @@ async function activateNeconyanMode(mode, options = {}) {
         }
 
         const avatar = targetMode === 'roleplay' ? '' : getActiveNeconyanAvatar();
-        if (targetMode === 'story' && !getCurrentChatId() && !chat.length) {
-            globalThis.toastr?.info?.('Open or start a chat before using Story Mode.', 'Story Mode');
-            return false;
-        }
-
         if (isNeconyanModeBusy()) {
             globalThis.toastr?.info?.(`Let the current reply finish before switching to ${definition.label}.`, definition.label);
             return false;
@@ -1034,7 +1053,8 @@ async function activateNeconyanMode(mode, options = {}) {
             return true;
         }
 
-        if (!await closeActiveNeconyanMode(targetMode, expectedContext)) {
+        // Leaving a mode only changes what is shown; a chat stays a story until its settings say otherwise.
+        if (!await closeActiveNeconyanMode(targetMode, expectedContext, { presentationOnly: true })) {
             return false;
         }
 
@@ -1075,11 +1095,15 @@ async function activateNeconyanMode(mode, options = {}) {
             }
         } else if (targetMode === 'story') {
             const lifecycle = getNeconyanModeLifecycle('story');
-            if (typeof lifecycle?.setEnabled === 'function' && isNeconyanModeContextCurrent(expectedContext)) {
-                activated = (await lifecycle.setEnabled(true)) !== false && isNeconyanModeContextCurrent(expectedContext);
+            // open() shows a story chat as the manuscript and any other chat with the start panel.
+            const openStory = typeof lifecycle?.open === 'function'
+                ? () => lifecycle.open()
+                : typeof lifecycle?.setEnabled === 'function' ? () => lifecycle.setEnabled(true) : null;
+            if (openStory && isNeconyanModeContextCurrent(expectedContext)) {
+                activated = (await openStory()) !== false && isNeconyanModeContextCurrent(expectedContext);
             }
             if (!activated) {
-                globalThis.toastr?.warning?.('Story Mode could not be opened. Check its extension settings and try again.', 'Story Mode');
+                globalThis.toastr?.warning?.('Meownuscript could not be opened. Check its extension settings and try again.', 'Meownuscript');
             }
         } else if (targetMode === 'boxes-and-kitties') {
             try {
@@ -3423,10 +3447,7 @@ async function clickNeconyanNativeLauncher(selector) {
 }
 
 function explainNeconyanNativeCharacterContext(tool) {
-    const message = tool.open === 'story-mode'
-        ? 'Choose or create a character before opening Story Mode.'
-        : 'Choose or create a character before opening Meower.';
-    globalThis.toastr?.info?.(message, tool.label);
+    globalThis.toastr?.info?.('Choose or create a character before opening Meower.', tool.label);
 }
 
 async function focusNeconyanCharacterAction() {
@@ -3467,8 +3488,10 @@ async function openNeconyanNativeTool(tool) {
                 if (await clickNeconyanNativeLauncher('#sbctm-menu-item')) return true;
                 return openNeconyanNativeExtensionSettings(tool);
             case 'story-mode':
+                // Story Mode's start panel handles a missing chat or character itself.
+                return activateNeconyanMode('story');
             case 'meower': {
-                const selector = tool.open === 'story-mode' ? '#sbstory-mode-button' : '#sbtw-launch-button';
+                const selector = '#sbtw-launch-button';
                 if (await clickNeconyanNativeLauncher(selector)) return true;
                 openCharacterPanelTab('characters');
                 if (await clickNeconyanNativeLauncher(selector)) return true;

@@ -50,7 +50,7 @@ export function gameRulesPackage(draft) {
         'Character game rules',
         ...modules.map(key => `${GAME_MODULES[key].title}: ${GAME_MODULES[key].rules}`),
         'Initial state for a new story only: ' + JSON.stringify(state.values),
-        'Keep a concise state ledger in the conversation. Begin from the last accepted ledger, not the initial values. Zero is a valid existing value. An alternative reply starts from the same preceding state; an abandoned alternative does not commit an action. Explain changes with their in-story cause. Ask before resolving ambiguous or contradictory state. These rules describe a narrative game; do not claim a software tracker has validated them.',
+        'Keep a concise state record in the conversation. Begin from the last accepted record, not the initial values. Zero is a valid existing value. An alternative reply starts from the same preceding state; an abandoned alternative does not commit an action. Explain changes with their in-story cause. Ask before resolving ambiguous or contradictory state. These rules describe a narrative game; do not claim a software tracker has validated them.',
         'The character and supporting cast act towards their own goals. Offer meaningful choices without deciding the user’s speech, thoughts or actions. Resolve the chosen action and leave the next decision open.',
         draft.game?.instructions ?? '',
     ].filter(Boolean).join('\n\n');

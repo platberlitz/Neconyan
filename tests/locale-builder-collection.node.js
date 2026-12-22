@@ -219,7 +219,7 @@ function listFixture(scratch) {
 test('scoped punctuation frames retain their numbered slots without creating ordinary matches', () => {
     const expected = {
         'scoped.creator.characters_and_tokens': '${0} · ${1}',
-        'scoped.ledger.section_tokens': '${0}: ${1}',
+        'scoped.log.section_tokens': '${0}: ${1}',
         'scoped.games.chess_result_reason': '${0}. ${1}',
         'scoped.games.chess_result': '${0}.',
     };
@@ -232,7 +232,7 @@ test('scoped punctuation frames retain their numbered slots without creating ord
             'translate(\'Result\', \'scoped.fixture.result\');',
         ].join('\n'),
     };
-    for (const file of ['creator/fields.js', 'extensions/third-party/Neconyan-Prompting-Lab/src/ui/ledger-tab.js', 'neconyan-conversation/games/captions.js']) {
+    for (const file of ['creator/fields.js', 'extensions/third-party/Neconyan-Prompting-Lab/src/ui/log-tab.js', 'neconyan-conversation/games/captions.js']) {
         const path = 'public/scripts/' + file;
         files[path] = readFileSync(join(root, path), 'utf8');
     }

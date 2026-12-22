@@ -85,7 +85,7 @@ function sidecarKey(locator) {
 
 function rootDirectory(directories) {
     const root = directories?.root;
-    if (typeof root !== 'string' || !root) throw new StoryStudioError(401, 'STORY_STUDIO_UNAUTHORISED', 'Sign in to use Story Studio.');
+    if (typeof root !== 'string' || !root) throw new StoryStudioError(401, 'STORY_STUDIO_UNAUTHORISED', 'Sign in to use Meownuscript.');
     return path.resolve(root);
 }
 
@@ -94,7 +94,7 @@ export function storyStudioSidecarPath(directories, locator) {
     const hash = crypto.createHash('sha256').update(sidecarKey(locator)).digest('hex');
     const file = path.resolve(root, STORY_STUDIO_FOLDER, locator.scope, `${hash}.story-studio.json`);
     if (!isPathUnderParent(path.join(root, STORY_STUDIO_FOLDER), file)) {
-        throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', 'The Story Studio file path is not valid.');
+        throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', 'The Meownuscript file path is not valid.');
     }
     return file;
 }
@@ -220,14 +220,14 @@ function readStateFile(file, chatId) {
     try {
         return normalizeStoryStudioState(JSON.parse(text), chatId);
     } catch {
-        throw new StoryStudioError(422, 'STORY_STUDIO_DAMAGED', 'Saved Story Studio data is damaged. Recover the file before saving.');
+        throw new StoryStudioError(422, 'STORY_STUDIO_DAMAGED', 'Saved Meownuscript data is damaged. Recover the file before saving.');
     }
 }
 
 function writeStateFile(file, state) {
     const text = JSON.stringify(state);
     if (Buffer.byteLength(text) > STORY_STUDIO_MAX_STATE_BYTES) {
-        throw new StoryStudioError(413, 'STORY_STUDIO_STATE_TOO_LARGE', 'This chat\'s Story Studio data is too large to save.');
+        throw new StoryStudioError(413, 'STORY_STUDIO_STATE_TOO_LARGE', 'This chat\'s Meownuscript data is too large to save.');
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeFileAtomicSync(file, text);
@@ -351,7 +351,7 @@ export function checkStoryStudioMove(directories, source, destination) {
     const from = locatorFile(directories, source);
     const to = locatorFile(directories, destination);
     if (from === to) return;
-    if (fs.existsSync(to)) throw new StoryStudioError(409, 'STORY_STUDIO_TARGET_EXISTS', 'The destination already has saved Story Studio data.');
+    if (fs.existsSync(to)) throw new StoryStudioError(409, 'STORY_STUDIO_TARGET_EXISTS', 'The destination already has saved Meownuscript data.');
     if (fs.existsSync(from)) readStateFile(from, normalizeStoryStudioLocator(source).chatId);
 }
 
@@ -363,7 +363,7 @@ export function moveStoryStudioSidecar(directories, source, destination) {
     if (!original || from === to) return false;
     const existing = fs.statSync(to, { bigint: true, throwIfNoEntry: false });
     if (existing) {
-        if (original.dev !== existing.dev || original.ino !== existing.ino) throw new StoryStudioError(409, 'STORY_STUDIO_TARGET_EXISTS', 'The destination already has saved Story Studio data.');
+        if (original.dev !== existing.dev || original.ino !== existing.ino) throw new StoryStudioError(409, 'STORY_STUDIO_TARGET_EXISTS', 'The destination already has saved Meownuscript data.');
     } else {
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.linkSync(from, to);
@@ -427,7 +427,7 @@ function route(url, handler) {
                 return response.status(error.status).json({ ok: false, error: error.message, code: error.code });
             }
             console.error('[Story Studio] Request failed:', error);
-            return response.status(500).json({ ok: false, error: 'Story Studio could not complete this request.', code: 'STORY_STUDIO_FAILED' });
+            return response.status(500).json({ ok: false, error: 'Meownuscript could not complete this request.', code: 'STORY_STUDIO_FAILED' });
         }
     });
 }

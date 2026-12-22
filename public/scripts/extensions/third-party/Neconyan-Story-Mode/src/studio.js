@@ -12,9 +12,9 @@
  * here needs to change for that.
  */
 import * as api from './api.js';
-import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
+import { BODY_CLASS, FONT_SIZE_BOUNDS, savedStoryTitle } from './core.js';
 import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
-import { button as menuButton, floatRoot, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
+import { button as menuButton, floatRoot, h, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
 import {
     FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, PARAGRAPH_STYLES, PAPER_TONES,
     paperCss, pickPaper, resolvePaper,
@@ -22,13 +22,16 @@ import {
 
 export const STUDIO_CLASS = 'sbstory-studio';
 
+/** Brings the ordinary chat rows back under the manuscript; style.css hides them without it. */
+const CHAT_TOOLS_CLASS = 'sbstory-chat-tools';
+
 /** Stable ids that later phases and tests can mount into or query. */
 export const STUDIO_MOUNTS = Object.freeze({
     header: 'sbstory-studio-header',
     binder: 'sbstory-binder',
     inspector: 'sbstory-inspector',
     presetSlot: 'sbstory-preset-slot',
-    phonePresetSlot: 'sbstory-phone-preset-slot',
+    words: 'sbstory-words-slot',
     codex: 'sbstory-inspector-codex',
     workshop: 'sbstory-inspector-workshop',
     librarian: 'sbstory-inspector-librarian',
@@ -52,9 +55,9 @@ const PANEL_PLACEHOLDERS = Object.freeze({
 });
 
 /** Header actions other modules own; Prompt Blocks opens its own tab when nobody claims it. */
-const actions = { onWizard: null, onExport: null, onPromptBlocks: null, onPrewriteSection: null };
+const actions = { onConnection: null, onWizard: null, onExport: null, onPromptBlocks: null, onPrewriteSection: null };
 
-/** The phone header's `...` menu, in order. Zen is a check box; the rest run and close the menu. */
+/** The header's More menu. Show chat tools and Zen are check boxes; the rest run and close the menu. */
 const MORE_MENU_LABEL = 'More studio tools';
 
 const media = {
@@ -71,30 +74,16 @@ let paperListeners = new Set();
 let toneObserver = null;
 let toneMedia = null;
 let headerSize = null;
-/* Panes start open in the three-pane layout and closed below it, where they are slide-overs. */
-const view = { binder: null, inspector: null, tab: 'codex', popover: false, notice: null, zen: null };
+/* Desktop panes start open beside the page and save each explicit choice on this device; narrow sheets stay separate. */
+const view = { binder: null, inspector: null, sheet: null, tab: 'codex', popover: false, notice: null, zen: null, chatTools: null };
 let layoutLoaded = false;
-
-function h(tag, className = '', text = '', attrs = {}) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    for (const [key, value] of Object.entries(attrs)) {
-        if (value === null || value === undefined || value === false) continue;
-        node.setAttribute(key, value === true ? '' : String(value));
-    }
-    return node;
-}
 
 export function isDesktopLayout() {
     return window.matchMedia(media.desktop).matches;
 }
 
 function button(id, icon, label, attrs = {}) {
-    const node = h('button', 'menu_button sbstory-chip', '', { type: 'button', id, 'aria-label': label, title: label, ...attrs });
-    node.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }), h('span', 'sbstory-chip-label', label));
-    node.addEventListener('mousedown', (event) => event.preventDefault());
-    return node;
+    return menuButton(label, { icon, attrs: { id, ...attrs } });
 }
 
 function chip(label, attrs = {}) {
@@ -202,35 +191,29 @@ function closeChip(side, label) {
 }
 
 function buildHeader() {
-    const header = h('header', 'sbstory-header', '', { id: STUDIO_MOUNTS.header, 'aria-label': 'Story Studio' });
+    const header = h('header', 'sbstory-header', '', { id: STUDIO_MOUNTS.header, 'aria-label': 'Meownuscript' });
     const start = h('div', 'sbstory-header-group');
     const end = h('div', 'sbstory-header-group');
     const center = h('div', 'sbstory-header-center');
-    const binderToggle = button('sbstory-binder-toggle', 'fa-list-ul', 'Outline', { 'aria-controls': STUDIO_MOUNTS.binder, 'aria-expanded': 'true' });
+    const binderToggle = button('sbstory-binder-toggle', 'fa-list-ul', 'Outline', { 'aria-controls': STUDIO_MOUNTS.binder, 'aria-expanded': 'false' });
     binderToggle.addEventListener('click', () => togglePane('binder'));
-    const inspectorToggle = button('sbstory-inspector-toggle', 'fa-sliders', 'Inspector', { 'aria-controls': STUDIO_MOUNTS.inspector, 'aria-expanded': 'true' });
+    const inspectorToggle = button('sbstory-inspector-toggle', 'fa-sliders', 'Inspector', { 'aria-controls': STUDIO_MOUNTS.inspector, 'aria-expanded': 'false' });
     inspectorToggle.addEventListener('click', () => togglePane('inspector'));
-    const zenToggle = button('sbstory-zen-toggle', 'fa-moon', 'Zen', { 'aria-pressed': 'false', title: 'Zen Focus Mode: hide both side panes' });
-    zenToggle.addEventListener('click', () => setZen(!isZen()));
     const paperToggle = button('sbstory-paper-toggle', 'fa-font', 'Paper & Type', { 'aria-controls': STUDIO_MOUNTS.popover, 'aria-expanded': 'false' });
     paperToggle.addEventListener('click', () => {
         if (!view.popover && !storyOwnsKey()) paperToggle.focus({ preventScroll: true });
         setPopover(!view.popover);
     });
-    const promptsButton = button('sbstory-prompts-button', 'fa-layer-group', 'Prompt Blocks', { title: 'Prompt Blocks: the notes added to every story request' });
-    promptsButton.addEventListener('click', () => runAction('onPromptBlocks'));
-    const wizardButton = button('sbstory-wizard-button', 'fa-wand-magic-sparkles', 'Story Wizard', { title: 'Story Wizard: set up a story by answering a few questions' });
-    wizardButton.addEventListener('click', () => runAction('onWizard'));
-    const exportButton = button('sbstory-export-button', 'fa-file-export', 'Export', { title: 'Export the story as Markdown, HTML, plain text or a Story Bundle' });
-    exportButton.addEventListener('click', () => runAction('onExport'));
     const moreButton = button('sbstory-more-button', 'fa-ellipsis', MORE_MENU_LABEL, { 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'sbstory-studio-menu' });
     moreButton.addEventListener('click', () => toggleStudioMenu());
-    // Phones trade these four chips for the `...` menu, which keeps the title its room.
-    const tools = h('div', 'sbstory-header-tools');
-    tools.append(promptsButton, wizardButton, exportButton, zenToggle);
-    start.append(binderToggle, inspectorToggle, h('div', 'sbstory-phone-preset-slot', '', { id: STUDIO_MOUNTS.phonePresetSlot }));
-    end.append(tools, paperToggle, moreButton);
-    center.append(h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }), h('span', 'sbstory-title', 'Story Studio'));
+    // The rarer tools (Prompt Blocks, Story Wizard, Export, Zen, Settings) share the More menu on every screen.
+    start.append(binderToggle);
+    end.append(paperToggle, inspectorToggle, moreButton);
+    center.append(
+        h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }),
+        h('span', 'sbstory-title', 'Meownuscript', { 'data-i18n-ignore': '' }),
+        h('span', 'sbstory-words-slot', '', { id: STUDIO_MOUNTS.words }),
+    );
     header.append(start, center, end);
     header.append(buildPopover());
     return header;
@@ -342,21 +325,11 @@ function loadLayout() {
     if (layoutLoaded) return;
     layoutLoaded = true;
     const layout = readLayout();
-    /* Open or closed panes are restored only in the three-pane layout; phone sheets always start closed. */
-    if (isDesktopLayout()) {
-        if (layout.binder) view.binder = layout.binder;
-        if (layout.inspector) view.inspector = layout.inspector;
-    }
+    /* Always load desktop choices, so a page opened narrow and later widened still respects them. */
+    view.binder = layout.binder;
+    view.inspector = layout.inspector;
     if (layout.tab && INSPECTOR_TABS.some((tab) => tab.id === layout.tab)) view.tab = layout.tab;
     view.zen = layout.zen;
-}
-
-function rememberPanes() {
-    if (!isDesktopLayout()) return;
-    const patch = {};
-    if (view.binder) patch.binder = view.binder;
-    if (view.inspector) patch.inspector = view.inspector;
-    if (Object.keys(patch).length) writeLayout(patch);
 }
 
 /** Creates the shell once and places it inside #sheld, which keeps its host siblings. */
@@ -378,8 +351,7 @@ export function mountStudio() {
     const inspectorHandle = buildResizeHandle('inspector');
     const scrim = h('button', 'sbstory-scrim', '', { type: 'button', id: 'sbstory-scrim', 'aria-label': 'Close the open panel', tabindex: '-1', hidden: true });
     scrim.addEventListener('click', () => {
-        view.binder = 'closed';
-        view.inspector = 'closed';
+        view.sheet = null;
         syncPanes();
     });
     const chat = document.getElementById('chat');
@@ -391,7 +363,7 @@ export function mountStudio() {
         if (event.key === 'Escape' && view.popover && storyOwnsKey(event)) {
             event.preventDefault();
             setPopover(false);
-            document.getElementById('sbstory-paper-toggle')?.focus();
+            popoverAnchor()?.focus();
         }
     }, { signal: controller.signal });
     document.addEventListener('pointerdown', (event) => {
@@ -406,8 +378,11 @@ export function mountStudio() {
     toneObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sb-surface-tone'] });
     toneMedia ??= window.matchMedia('(prefers-color-scheme: dark)');
     toneMedia.addEventListener?.('change', refreshPaper, { signal: controller.signal });
-    // The panes change from columns to slide-overs at the studio width.
-    window.matchMedia(media.desktop).addEventListener?.('change', syncPanes, { signal: controller.signal });
+    // The panes change from columns to slide-overs at the studio width; narrowing never opens a sheet on its own.
+    window.matchMedia(media.desktop).addEventListener?.('change', () => {
+        if (document.body.classList.contains(BODY_CLASS) && !isHomeVisible()) view.sheet = null;
+        syncPanes();
+    }, { signal: controller.signal });
     nodes = { sheld, header, binder, inspector, scrim, binderHandle, inspectorHandle };
     window.addEventListener('resize', () => closeStudioMenu(), { signal: controller.signal });
     const layout = readLayout();
@@ -444,7 +419,7 @@ export function unmountStudio() {
     view.notice = null;
     const body = document.body;
     for (const name of ['--sbst-binder-width', '--sbst-inspector-width', '--sbst-font-size']) body.style.removeProperty(name);
-    body.classList.remove(STUDIO_CLASS, 'sbstory-indent', 'sbstory-zen', 'sbstory-resizing');
+    body.classList.remove(STUDIO_CLASS, CHAT_TOOLS_CLASS, 'sbstory-indent', 'sbstory-zen', 'sbstory-resizing');
     for (const name of Object.keys(body.dataset)) {
         if (name.startsWith('sbstory')) delete body.dataset[name];
     }
@@ -456,7 +431,7 @@ export function applyStudio(enabled) {
     if (!enabled) {
         closeStudioMenu();
         setPopover(false);
-        body.classList.remove(STUDIO_CLASS, 'sbstory-indent', 'sbstory-zen', 'sbstory-paper-dark');
+        body.classList.remove(STUDIO_CLASS, CHAT_TOOLS_CLASS, 'sbstory-indent', 'sbstory-zen', 'sbstory-paper-dark');
         for (const name of Object.keys(body.dataset)) {
             if (name.startsWith('sbstory')) delete body.dataset[name];
         }
@@ -471,6 +446,7 @@ export function applyStudio(enabled) {
     mountStudio();
     document.getElementById(STUDIO_MOUNTS.header)?.removeAttribute('hidden');
     body.classList.add(STUDIO_CLASS);
+    syncChatTools();
     applyTypography();
     refreshPaper();
     syncPanes();
@@ -481,8 +457,18 @@ export function applyStudio(enabled) {
 // ---------------------------------------------------------------- panes, zen, tabs
 
 function isOpen(side) {
-    if (view[side] === 'open' || view[side] === 'closed') return view[side] === 'open';
-    return isDesktopLayout();
+    return isDesktopLayout() ? view[side] !== 'closed' : view.sheet === side;
+}
+
+function setOpen(side, open) {
+    if (isDesktopLayout()) {
+        const value = open ? 'open' : 'closed';
+        view[side] = value;
+        writeLayout({ [side]: value });
+        return;
+    }
+    if (open) view.sheet = side;
+    else if (view.sheet === side) view.sheet = null;
 }
 
 /** Keeps the slide-overs below the studio header, whatever height it wraps to. */
@@ -506,33 +492,33 @@ export function togglePane(side) {
     if (zen) {
         // Leaving Zen opens the pane that was asked for.
         void setZen(false);
-        view[side] = 'open';
+        setOpen(side, true);
     } else {
-        view[side] = isOpen(side) ? 'closed' : 'open';
-    }
-    if (!isDesktopLayout() && view[side] === 'open') {
-        // Slide-overs are exclusive: one covers the manuscript at a time.
-        view[side === 'binder' ? 'inspector' : 'binder'] = 'closed';
+        setOpen(side, !isOpen(side));
     }
     syncPanes();
 }
 
 export function openPane(side) {
     if (side !== 'binder' && side !== 'inspector') return;
-    view[side] = 'open';
+    setOpen(side, true);
     syncPanes();
 }
 
 /** Closes one pane, as its own close chip does; below the three-pane width the scrim leaves with it. */
 export function closePane(side) {
     if (side !== 'binder' && side !== 'inspector') return;
-    view[side] = 'closed';
+    setOpen(side, false);
     syncPanes();
 }
 
 export function closePanes() {
-    view.binder = 'closed';
-    view.inspector = 'closed';
+    if (isDesktopLayout()) {
+        setOpen('binder', false);
+        setOpen('inspector', false);
+    } else {
+        view.sheet = null;
+    }
     syncPanes();
 }
 
@@ -550,14 +536,12 @@ function syncPanes() {
     showPane(nodes.inspector, inspectorOpen, 'sbstory-inspector-toggle');
     document.getElementById('sbstory-binder-toggle')?.setAttribute('aria-expanded', String(binderOpen));
     document.getElementById('sbstory-inspector-toggle')?.setAttribute('aria-expanded', String(inspectorOpen));
-    document.getElementById('sbstory-zen-toggle')?.setAttribute('aria-pressed', String(zen));
     nodes.menu?.querySelector('[data-sbstory-menu-zen]')?.setAttribute('aria-checked', String(zen));
     // Below the three-pane width the panes are slide-overs; the scrim closes them.
     const overlay = !isDesktopLayout() && (binderOpen || inspectorOpen);
     nodes.scrim.hidden = !overlay;
     nodes.binderHandle.hidden = !binderOpen;
     nodes.inspectorHandle.hidden = !inspectorOpen;
-    if (!isHomeVisible()) rememberPanes();
 }
 
 /** Zen is kept per device; a device that never chose follows the older account-wide setting. */
@@ -576,6 +560,25 @@ export async function setZen(enabled) {
 function syncZen() {
     document.body.classList.toggle('sbstory-zen', isZen());
     syncPanes();
+}
+
+function showsChatTools() {
+    return view.chatTools ?? readLayout().chatTools ?? false;
+}
+
+/** Only this class changes: the host's own choices about its rows are never written. */
+function syncChatTools() {
+    document.body.classList.toggle(CHAT_TOOLS_CLASS, showsChatTools());
+    const focused = document.activeElement;
+    if (focused?.closest?.('#form_sheld') && !focused.getClientRects().length) {
+        document.getElementById('sbstory-more-button')?.focus({ preventScroll: true });
+    }
+}
+
+function setChatTools(shown) {
+    view.chatTools = Boolean(shown);
+    syncChatTools();
+    writeLayout({ chatTools: view.chatTools });
 }
 
 export function openInspectorTab(id) {
@@ -601,11 +604,11 @@ export function currentTab() {
     return view.tab;
 }
 
-// ---------------------------------------------------------------- phone `...` menu
+// ---------------------------------------------------------------- More menu
 
 let stopMenuDismiss = null;
 
-/** Closes the `...` menu. `restoreFocus` puts keyboard focus back on its button. */
+/** Closes the More menu. `restoreFocus` puts keyboard focus back on its button. */
 function closeStudioMenu({ restoreFocus = false } = {}) {
     stopMenuDismiss?.();
     stopMenuDismiss = null;
@@ -615,14 +618,21 @@ function closeStudioMenu({ restoreFocus = false } = {}) {
     document.getElementById('sbstory-more-button')?.setAttribute('aria-expanded', 'false');
 }
 
-function studioMenuItem(label, { icon, checked = null, onClick, dataset } = {}) {
+function studioMenuItem(label, { icon, checked = null, disabled = false, onClick, dataset } = {}) {
     const node = menuButton(label, {
         className: 'sbstory-studio-menu-item',
+        disabled,
         onClick,
-        attrs: { role: checked === null ? 'menuitem' : 'menuitemcheckbox', ...(checked === null ? {} : { 'aria-checked': String(checked) }), ...(dataset ?? {}) },
+        attrs: { role: checked === null ? 'menuitem' : 'menuitemcheckbox', ...(checked === null ? {} : { 'aria-checked': String(checked) }), dataset: dataset ?? {} },
     });
     if (icon) node.prepend(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }));
     return node;
+}
+
+/** Opens Story Mode's settings page, the same settings the Extensions drawer shows. */
+function openSettings() {
+    if (globalThis.NeconyanShell?.openIncludedTool?.('third-party/Neconyan-Story-Mode') === true) return;
+    api.toast('info', 'Meownuscript settings are in Extensions, under Meownuscript.');
 }
 
 /** Builds the menu's entries from the actions claimed so far, so unclaimed tools are left out. */
@@ -632,6 +642,14 @@ function studioMenuItems() {
         if (!runAction(name)) fallback?.();
     };
     const zen = isZen();
+    const chatTools = showsChatTools();
+    const chatToolsItem = studioMenuItem('Show chat tools', {
+        icon: 'fa-comments', checked: chatTools, dataset: { sbstoryMenuChatTools: '' },
+        onClick: () => {
+            closeStudioMenu({ restoreFocus: true });
+            setChatTools(!chatTools);
+        },
+    });
     const zenItem = studioMenuItem('Zen Focus Mode', {
         icon: 'fa-moon', checked: zen, dataset: { sbstoryMenuZen: '' },
         onClick: () => {
@@ -639,21 +657,34 @@ function studioMenuItems() {
             void setZen(!zen);
         },
     });
+    const phoneItems = window.matchMedia(media.phone).matches ? [
+        studioMenuItem('Connection', { icon: 'fa-plug', onClick: run('onConnection') }),
+        studioMenuItem('Paper & Type', {
+            icon: 'fa-font',
+            onClick: () => {
+                closeStudioMenu({ restoreFocus: true });
+                setPopover(true);
+            },
+        }),
+    ] : [];
     return [
+        ...phoneItems,
         studioMenuItem('Prompt Blocks', { icon: 'fa-layer-group', onClick: run('onPromptBlocks') }),
         studioMenuItem('Story Wizard', { icon: 'fa-wand-magic-sparkles', onClick: run('onWizard') }),
-        studioMenuItem('Export', { icon: 'fa-file-export', onClick: run('onExport') }),
+        studioMenuItem('Export', { icon: 'fa-file-export', disabled: !(api.manuscript()?.words > 0), onClick: run('onExport') }),
         actions.onPrewriteSection
             ? studioMenuItem('Clarify & Brief', { icon: 'fa-clipboard-list', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('plan'); } })
             : null,
         actions.onPrewriteSection
             ? studioMenuItem('Directions', { icon: 'fa-signs-post', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('directions'); } })
             : null,
+        chatToolsItem,
         zenItem,
+        studioMenuItem('Settings', { icon: 'fa-gear', onClick: () => { closeStudioMenu(); openSettings(); } }),
     ].filter(Boolean);
 }
 
-/** Opens or closes the phone header's `...` menu: a body-level float under its button. */
+/** Opens or closes the header's More menu: a body-level float under its button. */
 function toggleStudioMenu() {
     const anchor = document.getElementById('sbstory-more-button');
     if (!anchor || !nodes) return;
@@ -663,8 +694,9 @@ function toggleStudioMenu() {
         return;
     }
     setPopover(false);
-    const items = studioMenuItems();
-    menu.replaceChildren(...items);
+    const entries = studioMenuItems();
+    menu.replaceChildren(...entries);
+    const items = entries.filter(item => !item.disabled);
     menu.onkeydown = (event) => {
         const at = items.indexOf(document.activeElement);
         let next = null;
@@ -712,7 +744,7 @@ export function runAction(name) {
     return false;
 }
 
-/** A mount point by name: codex, workshop, librarian, prompts, presetSlot, phonePresetSlot, binder or header. */
+/** A mount point by name: codex, workshop, librarian, prompts, presetSlot, binder or header. */
 export function getMountPoint(name) {
     return document.getElementById(STUDIO_MOUNTS[name]) ?? null;
 }
@@ -858,6 +890,12 @@ export function resolvedPaper() {
     return resolvePaper({ settings: api.getSettings(), override, tone: currentTone() });
 }
 
+/** Phones keep Paper & Type in the More menu, so its popover hangs from that button there. */
+function popoverAnchor() {
+    const toggle = document.getElementById('sbstory-paper-toggle');
+    return toggle?.getClientRects().length ? toggle : document.getElementById('sbstory-more-button');
+}
+
 function setPopover(open) {
     view.popover = Boolean(open);
     const toggle = document.getElementById('sbstory-paper-toggle');
@@ -875,7 +913,7 @@ function setPopover(open) {
 /** Keeps the popover under the studio header and inside the viewport; it never reaches the host top bar. */
 function placePopover() {
     const popover = document.getElementById(STUDIO_MOUNTS.popover);
-    const toggle = document.getElementById('sbstory-paper-toggle');
+    const toggle = popoverAnchor();
     const header = document.getElementById(STUDIO_MOUNTS.header);
     if (!popover || !toggle || !header || popover.hidden) return;
     const width = popover.offsetWidth;
@@ -1054,6 +1092,10 @@ export function typographyChanged(patch) {
     const next = api.updateSettings(patch);
     applyTypography();
     refreshPaper();
+    if (document.body.classList.contains(BODY_CLASS)) {
+        document.body.classList.toggle('sbstory-serif', next.serif === true);
+        document.body.classList.toggle('sbstory-shade', next.shading === true);
+    }
     return next;
 }
 
@@ -1065,7 +1107,7 @@ export function refreshStudio(context) {
         const who = context?.groupId
             ? context.groups?.find((group) => group?.id === context.groupId)?.name
             : context?.name2;
-        const text = who ? `${who}` : 'Story Studio';
+        const text = savedStoryTitle(context) || (who ? `${who}` : 'Meownuscript');
         if (title.textContent !== text) title.textContent = text;
     }
 }

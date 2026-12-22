@@ -49,6 +49,16 @@ export function storyOwnsKey(event) {
 
 // ---------------------------------------------------------------- element building
 
+/** Matches the manifest version, so a release fetches the sheets this module loads itself. */
+export const STYLE_VERSION = '0.4.0';
+
+/** The URL of a stylesheet beside the manifest, tagged with this release. */
+export function styleUrl(file) {
+    const url = new URL(`../${file}`, import.meta.url);
+    url.searchParams.set('v', STYLE_VERSION);
+    return url.href;
+}
+
 /** Builds one element. `attrs` takes attributes plus `dataset`, `style` and `on*` listeners. */
 export function h(tag, className = '', text = '', attrs = {}) {
     const node = document.createElement(tag);
@@ -74,12 +84,24 @@ export function pressedValue(pressed) {
     return pressed === null || pressed === undefined ? null : String(Boolean(pressed));
 }
 
+const BUTTON_VARIANTS = {
+    primary: 'menu_button_primary sbstory-primary',
+    secondary: '',
+    quiet: 'sbstory-quiet',
+};
+
 /**
- * A Studio button. It keeps the host's `menu_button` so shell styles and the accent palette apply.
+ * Every Story Mode button. It keeps the host's `menu_button` so shell styles and the accent palette apply.
+ * `variant` is 'primary' (the one main action on a surface), 'secondary' or 'quiet'. `base` and `labelClass`
+ * name the surface's own classes; `iconOnly` keeps the label for the tooltip and screen readers only.
  * `mousedown` is cancelled so pressing it never steals the selection it acts on.
  */
-export function button(label, { onClick, title = '', className = '', pressed = null, disabled = false, attrs = {} } = {}) {
-    const node = h('button', `menu_button sbstory-chip ${className}`.trim(), '', {
+export function button(label, {
+    icon = '', iconOnly = false, variant = 'secondary', base = 'sbstory-chip', labelClass = 'sbstory-chip-label',
+    onClick, title = '', className = '', pressed = null, disabled = false, attrs = {},
+} = {}) {
+    const classes = ['menu_button', base, BUTTON_VARIANTS[variant] ?? '', className].filter(Boolean).join(' ');
+    const node = h('button', classes, '', {
         type: 'button',
         title: title || label,
         'aria-label': title || label,
@@ -89,23 +111,14 @@ export function button(label, { onClick, title = '', className = '', pressed = n
         onclick: onClick,
         ...attrs,
     });
-    node.append(h('span', 'sbstory-chip-label', label));
+    if (icon) node.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }));
+    if (!iconOnly) node.append(h('span', labelClass, label));
     return node;
 }
 
 /** An icon-only Studio button with an accessible name. */
 export function iconButton(icon, label, { onClick, className = '', pressed = null, attrs = {} } = {}) {
-    const node = h('button', `menu_button sbstory-chip sbstory-icon-btn ${className}`.trim(), '', {
-        type: 'button',
-        title: label,
-        'aria-label': label,
-        'aria-pressed': pressedValue(pressed),
-        onmousedown: (event) => event.preventDefault(),
-        onclick: onClick,
-        ...attrs,
-    });
-    node.append(h('i', `fa-solid ${icon}`));
-    return node;
+    return button(label, { icon, iconOnly: true, base: 'sbstory-chip sbstory-icon-btn', onClick, className, pressed, attrs });
 }
 
 // ---------------------------------------------------------------- floating surfaces

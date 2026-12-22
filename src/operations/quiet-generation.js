@@ -23,7 +23,7 @@ function confirmedStory(base, account, locator, rewrite) {
     return withRoleplayAccount(base, account, lease => {
         const saved = readRoleplayChatLocked(lease, locator, { enrolMissing: false, keepFile: true });
         if (saved.records.some(message => !message.is_system && message.extra?.story_mode?.compacted)) {
-            throw operationError('A compacted passage was unhidden in chat. Use Show passages in Story Studio, or turn off story chat context for rewrites.', 409);
+            throw operationError('A compacted passage was unhidden in chat. Use Show passages in Meownuscript, or turn off story chat context for rewrites.', 409);
         }
         const { index, start, end, selected, swipe } = rewrite.target ?? {};
         const message = saved.records[index + 1];

@@ -35,7 +35,7 @@ export function refreshDesktopResponseControls({ preserveReader = false } = {}) 
     pending = false;
     const chat = document.getElementById('chat');
     const wide = desktop.matches, tabletNow = tablet.matches;
-    const enabled = (wide || tabletNow) && !document.body.matches('.sbterm, .sbstory');
+    const enabled = (wide || tabletNow) && !document.body.matches('.sbterm, .neco-own-surface');
     const messages = enabled && chat ? [...chat.querySelectorAll('.mes:not(.smallSysMes, [is_system="true"])')]
         .filter(message => managesResponseControls(wide, tabletNow, message) && (message.matches('.last_mes, :has(.deep-swipe-right)') || document.body.classList.contains('swipeAllMessages'))) : [];
     const wanted = new Set(messages);
@@ -76,7 +76,7 @@ export function refreshDesktopResponseControls({ preserveReader = false } = {}) 
             }
             // At tablet width Tide is always 'inside': the desktop placement only applies from 1001px.
             const below = wide && document.body.dataset.desktopResponseControls === 'below';
-            const rippleInside = !below && document.body.matches('.neconyan.ripplestyle[data-neconyan-chat-mode="roleplay"]:not(.sbterm, .sbstory)');
+            const rippleInside = !below && document.body.matches('.neconyan.ripplestyle[data-neconyan-chat-mode="roleplay"]:not(.sbterm, .neco-own-surface)');
             if (rippleInside) {
                 if (!state.spacer) {
                     state.spacer = document.createElement('div');

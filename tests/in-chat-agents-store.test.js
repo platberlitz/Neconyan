@@ -1673,6 +1673,12 @@ describe('imports, kits and reorders are safe to fail', () => {
         expect(store.getCustomGroups().map(group => group.id)).toEqual(['kit-1']);
     });
 
+    test('a saved kit listing a renamed template keeps it once under its current id', async () => {
+        const store = await importStore();
+        store.loadCustomGroups([{ id: 'kit-old', name: 'Kit', agentTemplateIds: ['tpl-the-ledger', 'tpl-the-census', 'tpl-the-tally'] }]);
+        expect(store.getCustomGroups()[0].agentTemplateIds).toEqual(['tpl-the-tally', 'tpl-the-census']);
+    });
+
     test('deleting a kit waits for its pending save so it cannot come back', async () => {
         const store = await importStore();
         store.loadCustomGroups([]);

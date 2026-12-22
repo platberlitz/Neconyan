@@ -8,7 +8,7 @@
  * api.js only) and is covered by tests/story-studio-export.test.js.
  */
 import * as api from './api.js';
-import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBlock } from './core.js';
+import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBlock, savedStoryTitle } from './core.js';
 import { normalizeOutline } from './binder.js';
 import { normalizeBeats } from './beats.js';
 import { FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, resolvePaper } from './papers.js';
@@ -36,7 +36,7 @@ export const BUNDLE_EXTENSION = '.neconyan-story.json';
 export const MAX_BUNDLE_BYTES = 24 * 1024 * 1024;
 export const EXPORT_FORMATS = Object.freeze(['markdown', 'html', 'text', 'bundle']);
 export const FORMAT_EXTENSIONS = Object.freeze({ markdown: '.md', html: '.html', text: '.txt', bundle: BUNDLE_EXTENSION, zip: '.zip' });
-export const TYPEFACES = Object.freeze({ serif: 'book-serif', sans: 'clean-sans' });
+export const TYPEFACES = Object.freeze({ serif: 'book-serif', sans: 'plain-sans' });
 
 const LIMITS = Object.freeze({
     title: 120,
@@ -101,12 +101,12 @@ export function escapeHtml(value) {
         .replace(/'/gu, '&#39;');
 }
 
-/** The story's name: the group's name, the character's name, or 'Story'. */
+/** The story's name: its saved title, the group's name, the character's name, or 'Story'. */
 export function defaultStoryTitle(context) {
     const who = context?.groupId != null
         ? context?.groups?.find((group) => String(group?.id) === String(context.groupId))?.name
         : context?.name2;
-    return cleanTitle(who) || 'Story';
+    return cleanTitle(savedStoryTitle(context)) || cleanTitle(who) || 'Story';
 }
 
 /** A file name base built from the title: no path or reserved characters, no leading or trailing dots, at most 80 characters. */
@@ -338,7 +338,7 @@ export function toHtml(model, options = {}) {
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         `<meta name="color-scheme" content="${scheme}">`,
-        '<meta name="generator" content="Neconyan Story Studio">',
+        '<meta name="generator" content="Neconyan Meownuscript">',
         `<title>${escapeHtml(title)}</title>`,
         `<style>\n${css}\n</style>`,
         '</head>',
@@ -533,7 +533,7 @@ export function parseStoryBundle(raw) {
     if (!isPlain(value) || value.format !== BUNDLE_FORMAT) throw new Error(NOT_A_BUNDLE);
     const version = Number(value.version);
     if (!Number.isInteger(version) || version < 1) throw new Error(NOT_A_BUNDLE);
-    if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer Story Studio. Update Neconyan, then import it again.');
+    if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer version of Meownuscript. Update Neconyan, then import it again.');
     if (Array.isArray(value.archive) && value.archive.length > 200) throw new Error('The archive holds 200 passages.');
     const manuscript = normalizeManuscript(value.manuscript);
     const title = cleanTitle(value.title) || manuscript.title || 'Story';

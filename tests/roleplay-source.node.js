@@ -167,9 +167,9 @@ for (const avatar of ['Nova.png extra.png', 'Nova|v2.png']) {
         assert.deepEqual(source.locator, locator);
         assert.deepEqual(source.dependencies[0].locator, { avatar });
         assert.deepEqual(assertRoleplaySource(f.scope, source).records, f.records);
-        const ledger = readRoleplayAccount(f.scope);
-        assert.equal(Object.keys(ledger.resources).length, 2);
-        assert.deepEqual(ledger.resources[source.dependencies[0].instanceId].locator, { avatar });
+        const accountRecord = readRoleplayAccount(f.scope);
+        assert.equal(Object.keys(accountRecord.resources).length, 2);
+        assert.deepEqual(accountRecord.resources[source.dependencies[0].instanceId].locator, { avatar });
     });
 }
 

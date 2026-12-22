@@ -26,7 +26,7 @@ describe('Tide lower-edge wiring', () => {
     it('joins the shared painter with its own gate, paint and editor lane', () => {
         expect(boundarySource).toContain('import { resolveEchoSurface, disposeEchoLayout, resolveTideSurface, disposeTideLayout } from \'./echo-message-layout.js\';');
         expect(boundarySource).toContain('const tide = !echo && body.classList?.contains(\'tidestyle\') === true;');
-        expect(boundarySource).toContain('tide ? \'.neconyan.tidestyle:not(.sbterm):not(.sbstory)\'');
+        expect(boundarySource).toContain('tide ? \'.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)\'');
         expect(boundarySource).toContain('const descriptor = row && echo ? resolveEchoSurface(row, y, windowRef) : row && tide ? resolveTideSurface(row, y, windowRef) : null;');
         expect(boundarySource).toContain('if (!row || (!echo && !cardStyle && !tide && row.querySelector(\'.edit_textarea, .reasoning_edit_textarea\'))) return;');
         expect(boundarySource).toContain('if ((echo || tide) && !descriptor) return;');

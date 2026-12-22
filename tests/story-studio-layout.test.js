@@ -52,7 +52,10 @@ describe('Story Studio per-device layout', () => {
             inspectorWidth: null,
             tab: null,
             zen: null,
+            chatTools: null,
         });
+        expect(normalizeLayout({ chatTools: 'yes' }).chatTools).toBeNull();
+        expect(normalizeLayout({ chatTools: true }).chatTools).toBe(true);
         expect(LAYOUT_TABS).toEqual(['codex', 'workshop', 'librarian', 'prompts']);
     });
 
@@ -68,6 +71,7 @@ describe('Story Studio per-device layout', () => {
             inspectorWidth: 420,
             tab: 'librarian',
             zen: true,
+            chatTools: null,
         });
     });
 
@@ -116,12 +120,14 @@ describe('Story Studio wiring contract', () => {
         expect(studio).not.toContain('{ id: \'memory\', label: \'Memory\' }');
     });
 
-    it('puts Prompt Blocks, Story Wizard, Export and the phone Connection switcher in the header', () => {
+    it('puts Prompt Blocks, Story Wizard, Export and, on phones, Connection and Paper & Type in the More menu', () => {
         const studio = read('src/studio.js');
         expect(studio).toContain('\'Prompt Blocks\'');
         expect(studio).toContain('\'Story Wizard\'');
         expect(studio).toContain('\'Export\'');
-        expect(studio).toContain('phonePresetSlot: \'sbstory-phone-preset-slot\'');
+        expect(studio).toMatch(/media\.phone[\s\S]{0,400}studioMenuItem\('Connection'[\s\S]{0,300}studioMenuItem\('Paper & Type'/);
+        expect(studio).toContain('studioMenuItem(\'Show chat tools\'');
+        expect(studio).not.toContain('phone-preset-slot');
         expect(studio).toContain('export function configureStudio(');
         expect(studio).toContain('export function runAction(');
     });

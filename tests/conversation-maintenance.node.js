@@ -349,7 +349,7 @@ test('automatic summaries retain the frozen history before release and pruning',
     fs.writeFileSync(file, JSON.stringify(retained));
     await finalizeConversationMaintenanceSubmission(request, getJob(directories, accepted.job.id));
     assert.equal(getJob(directories, accepted.job.id).state, 'queued');
-    mutateJobs(directories, ledger => { ledger.jobs = {}; });
+    mutateJobs(directories, jobLog => { jobLog.jobs = {}; });
     assert.equal((await acceptConversationSummary(request, { submissionKey: frozenKey, target }, { automatic: true })).skipped, 'already-accepted');
     assert.equal(listJobs(directories, { owner: 'tester' }).length, 0);
 });

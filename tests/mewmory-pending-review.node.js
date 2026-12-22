@@ -404,6 +404,16 @@ test('earlier skips offer only current eligible source revisions and retain old 
     assert.deepEqual(reviewInspection(finished, config).legacyReviews, []);
 });
 
+test('jobs saved with the old or new review marker are not offered as earlier skips', async t => {
+    const { directories, locator, config } = await fixture(t, { autoUpdate: false });
+    const state = await processBatch(directories, locator, {}, async () => model(empty));
+    const skipped = { status: 'complete', skipped: 1, skippedReasons: ['Source references must be a list.'], from: 0, through: 1 };
+    const saved = mutateState(directories, locator, current => {
+        current.jobs.push({ ...skipped, id: 'unmarked' }, { ...skipped, id: 'before', reviewLedger: true }, { ...skipped, id: 'after', reviewLog: true });
+    }, state.revision);
+    assert.deepEqual(reviewInspection(saved, config).legacyReviews.map(review => review.id), ['legacy:unmarked']);
+});
+
 test('an explicit checkpoint checks its content policy and the current group audience', async t => {
     const { directories, locator, config, rows, saveChat } = await fixture(t, { group: true, autoUpdate: false });
     let calls = 0;

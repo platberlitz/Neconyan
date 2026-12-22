@@ -66,10 +66,10 @@ describe('browser jobs observer sends the CSRF header and keeps caller headers',
     });
 
     test('a non-success response surfaces the server error and status', async () => {
-        globalThis.fetch = jest.fn(async () => jsonResponse({ error: 'The job ledger needs recovery.', code: 'JOB_STORE_RECOVERABLE' }, 409));
+        globalThis.fetch = jest.fn(async () => jsonResponse({ error: 'The job log needs recovery.', code: 'JOB_STORE_RECOVERABLE' }, 409));
         const { submitJob } = await import('../public/scripts/jobs.js');
         await expect(submitJob({ type: 'roleplay', intent: { a: 1 }, submissionKey: 'k1' }))
-            .rejects.toMatchObject({ status: 409, message: 'The job ledger needs recovery.' });
+            .rejects.toMatchObject({ status: 409, message: 'The job log needs recovery.' });
     });
 });
 

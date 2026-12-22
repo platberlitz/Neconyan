@@ -202,7 +202,7 @@ function unchangedRefusal(root, options = {}, owners = ['fixture']) {
     owners.forEach((owner, index) => assert.deepEqual(fs.readFileSync(statePath(root, owner)), states[index]));
 }
 
-test('copied native ledgers select stable identities before solo/group saves, restarts and a second Termux entry', t => {
+test('copied native account records select stable identities before solo/group saves, restarts and a second Termux entry', t => {
     const f = account(t);
     const phone = copy(t, f.root);
     const first = boot(phone, { save: 'phone-first' });
@@ -252,7 +252,7 @@ test('in-place, birthtime-only, absent-placement and same-path replacement evide
 });
 
 for (const variation of ['changed', 'missing', 'journal', 'untracked-journal', 'lock-named-chat-journal', 'hardlink', 'symlink', 'malformed', 'partial', 'missing-root', 'pending', 'reset', 'raw-collision', 'zero-collision']) {
-    test('clean handoff refuses ' + variation + ' without changing policy or ledger', t => {
+    test('clean handoff refuses ' + variation + ' without changing policy or account record', t => {
         const f = account(t);
         if (variation === 'pending') {
             assert.throws(() => commitSingleChatWrite(f.scope, { ...f.input(), operationKey: 'pending' },
@@ -329,11 +329,11 @@ test('historical backup journals are not active library journals', t => {
 test('marker publication failures abort before process and worker policy activation', t => {
     for (const failure of ['before-marker', 'marker-fsync', 'lock-cleanup']) {
         const f = account(t); const root = copy(t, f.root);
-        const ledger = fs.readFileSync(statePath(root));
+        const accountRecord = fs.readFileSync(statePath(root));
         const result = boot(root, { failure });
         assert.ok(result.error, failure);
         assert.equal(result.workerDevice, '');
-        assert.deepEqual(fs.readFileSync(statePath(root)), ledger);
+        assert.deepEqual(fs.readFileSync(statePath(root)), accountRecord);
         assert.equal(fs.existsSync(path.join(root, marker)), failure !== 'before-marker');
     }
 });
@@ -420,7 +420,7 @@ test('one complete metadata-only read disturbance retries the whole handoff befo
     }
 });
 
-test('persistent metadata disturbance exhausts one retry without marker or ledger publication', t => {
+test('persistent metadata disturbance exhausts one retry without marker or account record publication', t => {
     const f = account(t); const root = copy(t, f.root);
     const before = fs.readFileSync(statePath(root));
     const result = boot(root, { disturb: 'persistent', skipBootstrap: true });

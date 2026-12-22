@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { withStoryProviders } from './story-studio-providers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 const MODULES = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 const SAVE_WAIT_REASON = 'Wait for the passage to finish saving before retrying.';
@@ -109,7 +110,7 @@ async function openStoryRetryTest(page, { active }) {
             core.setOnlineStatus('Story fixture connection');
         }, { avatar, chatName });
 
-        await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+        await openStoryManuscript(page);
         const pending = () => page.evaluate(async () => (await import('/script.js')).storyRewriteSavePending());
         await expect.poll(pending).toBe(false);
         await expect(page.locator('#sbstory-retry')).toBeVisible();

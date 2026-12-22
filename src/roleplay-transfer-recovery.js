@@ -154,7 +154,7 @@ export function inspectTransferredRoleplayLocked(lease) {
     return inspect(lease);
 }
 
-/** Build the exact replacement state without mutating the active ledger. */
+/** Build the exact replacement state without mutating the active account record. */
 export function prepareTransferredRoleplayState(lease, checked, receipt, instanceIds, device = null) {
     const { state, identityFile } = roleplayLease(lease);
     if (!checked || !receipt || receipt.token !== checked.report.token || receipt.dataEpoch !== state.dataEpoch + 1
@@ -206,7 +206,7 @@ function relocationFilename(scope, resource) {
         resource.kind === 'character' ? resource.locator.avatar : resource.locator.groupId + '.json');
 }
 
-/** The exact content hash the ledger would have stored for these bytes. */
+/** The exact content hash the account record would have stored for these bytes. */
 function relocationContentHash(resource, bytes) {
     if (resource.kind === 'chat') {
         const parsed = parseChatJsonl(bytes);
@@ -279,7 +279,7 @@ function assertRelocationCollision(observations, candidates) {
     }
 }
 
-/** Guard against files changing between the scan and the single ledger publication. */
+/** Guard against files changing between the scan and the single account record publication. */
 function assertRelocationStable(candidates) {
     for (const candidate of candidates) {
         if (readRoleplayWriteJournal(candidate.filename, { allowMissingParent: true })) throw relocationChanged();
@@ -344,7 +344,7 @@ function observeCleanHandoff(lease, device) {
 
 /**
  * Publish only the existing stable-policy marker, under every account lease and the
- * original raw policy. Ordinary startup later reconnects each ledger atomically.
+ * original raw policy. Ordinary startup later reconnects each account record atomically.
  * Validation refusals return false; publication and lock-cleanup errors must escape.
  */
 export function publishCleanTermuxHandoff(dataRoot, device, publish, report = () => {}) {
@@ -411,7 +411,7 @@ export function publishCleanTermuxHandoff(dataRoot, device, publish, report = ()
  * journal-backed resources keep their recorded identity and stay refused. While no file
  * proves a moved placement, missing files leave it unrecorded so a later completed copy
  * can reconnect; the first candidate seals it and other refusals do not keep it open.
- * Any physical collision aborts the whole reconnection; one atomic ledger publication
+ * Any physical collision aborts the whole reconnection; one atomic account record publication
  * follows the re-inspection of every candidate. An unfinished transaction changes nothing.
  */
 export function reconnectRelocatedRoleplay(base) {
@@ -430,7 +430,7 @@ export function reconnectRelocatedRoleplay(base) {
         }
         const candidates = observations.filter(item => item.outcome === 'relocated');
         const matches = observations.filter(item => item.outcome === 'match').length;
-        // A ledger written before placement existed seeds the marker only when at least
+        // An account record written before placement existed seeds the marker only when at least
         // one live identity still matches. Mixed matching and mismatching evidence must
         // not rebind the mismatches: without an old marker they are indistinguishable from
         // same-path replacements. Empty records seed the marker as well.
@@ -444,7 +444,7 @@ export function reconnectRelocatedRoleplay(base) {
         }
         // No live file matched and none can be rebound. Recording the new placement here
         // would seal it while every tracked file is still unresolved, so a transfer that
-        // finishes later could never reconnect. Leave the ledger untouched and let a later
+        // finishes later could never reconnect. Leave the account record untouched and let a later
         // startup prove the move from exact files. This applies to legacy and moved
         // placements; a candidate that proves itself seals below even if other files
         // are still missing.
@@ -493,7 +493,7 @@ function writeBackupFile(filename, bytes, root) {
 
 /**
  * Explicit adoption, never an ordinary read fallback. No user file is rewritten.
- * A durable independent backup precedes one atomic ledger publication, so an
+ * A durable independent backup precedes one atomic account record publication, so an
  * interruption leaves either the old authority or the complete new authority.
  * The epoch fences captured saves/jobs; orphaned native markers are not authority.
  */

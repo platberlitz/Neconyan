@@ -1,7 +1,7 @@
 import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
 import { getContext } from '../host.js';
 import { element, emptyState, errorMessage, field, replace, statusRegion, button } from '../dom.js';
-import { isLedgerRecordingEnabled, setLedgerRecordingEnabled } from '../ledger.js';
+import { isLogRecordingEnabled, setLogRecordingEnabled } from '../log.js';
 import { getSettings, isSettingsReadOnly, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
 
@@ -25,7 +25,7 @@ function formatWhen(value) {
 }
 
 /** Mean total and the sections that cost the most, across recorded prompts. */
-export function summarizeLedger(entries, { topSections = SUMMARY_SECTIONS } = {}) {
+export function summarizeLog(entries, { topSections = SUMMARY_SECTIONS } = {}) {
     const totals = entries.map(entry => entry.total).filter(total => total > 0);
     const meanTotal = totals.length
         ? Math.round(totals.reduce((sum, total) => sum + total, 0) / totals.length)
@@ -47,7 +47,7 @@ export function summarizeLedger(entries, { topSections = SUMMARY_SECTIONS } = {}
     return { count: entries.length, meanTotal, sections };
 }
 
-export function createLedgerTab({ ledger }) {
+export function createLogTab({ tokenLog }) {
     let root = null;
     let status = null;
     let enableInput = null;
@@ -61,9 +61,9 @@ export function createLedgerTab({ ledger }) {
             replace(summaryHost);
             return;
         }
-        const summary = summarizeLedger(entries);
+        const summary = summarizeLog(entries);
         const locale = getContext();
-        const rows = element('div', { className: 'sbpl-ledger-summary-rows' });
+        const rows = element('div', { className: 'sbpl-log-summary-rows' });
         const row = (label, value, section = false) => {
             const node = element('div', { className: 'sbpl-readout-row' });
             node.append(
@@ -95,30 +95,30 @@ export function createLedgerTab({ ledger }) {
         const locale = getContext();
         const translate = locale?.translate ?? (english => english);
         const items = entries.slice(0, SHOWN_ENTRIES).map((entry) => {
-            const details = element('details', { className: 'sbpl-ledger-entry' });
+            const details = element('details', { className: 'sbpl-log-entry' });
             const summary = element('summary');
             summary.append(
-                element('span', { className: 'sbpl-ledger-when', text: formatWhen(entry.at) }),
-                element('span', { className: 'sbpl-ledger-name', text: entry.characterName || entry.api, attributes: { 'data-i18n-ignore': '' } }),
-                element('span', { className: 'sbpl-ledger-kind', text: KIND_LABEL[entry.kind] ?? entry.kind }),
+                element('span', { className: 'sbpl-log-when', text: formatWhen(entry.at) }),
+                element('span', { className: 'sbpl-log-name', text: entry.characterName || entry.api, attributes: { 'data-i18n-ignore': '' } }),
+                element('span', { className: 'sbpl-log-kind', text: KIND_LABEL[entry.kind] ?? entry.kind }),
                 element('span', {
-                    className: 'sbpl-ledger-total',
+                    className: 'sbpl-log-total',
                     attributes: { 'data-i18n-ignore': '' },
                     text: formatInterfaceCount(entry.estimated ? 'tokens_estimated' : 'tokens', entry.total, locale),
                 }),
             );
             details.append(summary);
-            const list = element('ul', { className: 'sbpl-ledger-sections' });
+            const list = element('ul', { className: 'sbpl-log-sections' });
             [...entry.sections]
                 .sort((left, right) => right.tokens - left.tokens)
                 .forEach(section => list.append(element('li', {
                     attributes: { 'data-i18n-ignore': '' },
-                    text: formatLocaleSlots(translate('${0}: ${1}', 'scoped.ledger.section_tokens'),
+                    text: formatLocaleSlots(translate('${0}: ${1}', 'scoped.log.section_tokens'),
                         section.label || section.id, formatInterfaceCount('tokens', section.tokens, locale)),
                 })));
             if (entry.wiEntryCount) {
                 list.append(element('li', {
-                    className: 'sbpl-ledger-wi',
+                    className: 'sbpl-log-wi',
                     text: `${entry.wiEntryCount} lorebook ${entry.wiEntryCount === 1 ? 'entry' : 'entries'} activated`,
                 }));
             }
@@ -142,7 +142,7 @@ export function createLedgerTab({ ledger }) {
         const epoch = ++reloadEpoch;
         let entries;
         try {
-            entries = await storage.listLedger();
+            entries = await storage.listLog();
         } catch (error) {
             if (epoch === reloadEpoch && status) {
                 status.textContent = `Recorded prompts could not be loaded: ${errorMessage(error)}`;
@@ -158,24 +158,24 @@ export function createLedgerTab({ ledger }) {
 
     function syncControls() {
         if (enableInput) {
-            enableInput.checked = isLedgerRecordingEnabled();
+            enableInput.checked = isLogRecordingEnabled();
         }
         if (retentionInput && document.activeElement !== retentionInput) {
-            retentionInput.value = String(getSettings().ledgerRetention);
+            retentionInput.value = String(getSettings().logRetention);
         }
     }
 
     function build() {
-        root = element('div', { className: 'sbpl-ledger-tab' });
+        root = element('div', { className: 'sbpl-log-tab' });
         const readOnly = isSettingsReadOnly();
         const settings = getSettings();
         status = statusRegion('');
 
         enableInput = element('input', { className: 'sbpl-checkbox', attributes: { type: 'checkbox' } });
-        enableInput.checked = isLedgerRecordingEnabled();
+        enableInput.checked = isLogRecordingEnabled();
         enableInput.addEventListener('change', () => {
-            setLedgerRecordingEnabled(enableInput.checked);
-            ledger.setEnabled(enableInput.checked);
+            setLogRecordingEnabled(enableInput.checked);
+            tokenLog.setEnabled(enableInput.checked);
             status.textContent = enableInput.checked
                 ? 'Recording is on, on this device. Each reply you send will be added here.'
                 : 'Recording is off on this device. Nothing new will be added.';
@@ -193,13 +193,13 @@ export function createLedgerTab({ ledger }) {
             className: 'text_pole sbpl-input',
             attributes: { type: 'number', min: '10', max: '2000', step: '1' },
         });
-        retentionInput.value = String(settings.ledgerRetention);
+        retentionInput.value = String(settings.logRetention);
         retentionInput.disabled = readOnly;
         retentionInput.addEventListener('change', () => {
-            const next = updateSettings({ ledgerRetention: Number(retentionInput.value) });
-            retentionInput.value = String(next.ledgerRetention);
-            status.textContent = `Keeping the newest ${next.ledgerRetention} recorded prompts.`;
-            void storage.pruneLedger(next.ledgerRetention).then(() => reload()).catch(() => {});
+            const next = updateSettings({ logRetention: Number(retentionInput.value) });
+            retentionInput.value = String(next.logRetention);
+            status.textContent = `Keeping the newest ${next.logRetention} recorded prompts.`;
+            void storage.pruneLog(next.logRetention).then(() => reload()).catch(() => {});
         });
 
         const clear = button('Delete everything recorded', async () => {
@@ -208,7 +208,7 @@ export function createLedgerTab({ ledger }) {
                 return;
             }
             try {
-                await storage.clearLedger();
+                await storage.clearLog();
                 status.textContent = 'Deleted everything recorded.';
                 await reload();
             } catch (error) {
@@ -216,8 +216,8 @@ export function createLedgerTab({ ledger }) {
             }
         });
 
-        summaryHost = element('div', { className: 'sbpl-ledger-summary' });
-        listHost = element('div', { className: 'sbpl-ledger-list' });
+        summaryHost = element('div', { className: 'sbpl-log-summary' });
+        listHost = element('div', { className: 'sbpl-log-list' });
 
         root.append(
             element('p', {
@@ -249,7 +249,7 @@ export function createLedgerTab({ ledger }) {
                 return;
             }
             syncControls();
-            ledger.sync();
+            tokenLog.sync();
             void reload();
         },
         dispose() {
