@@ -1,4 +1,3 @@
-/* global document, getComputedStyle */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { layoutProblems, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
@@ -55,13 +54,11 @@ for (const device of ['phone', 'desktop']) {
         expect((await build(page, made.id)).parts.facts.value).toEqual(PART_VALUES.facts);
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
-        // The box head, with the start of the words, under the sticky tab row.
-        await suggestion.evaluate(node => {
-            node.scrollIntoView({ block: 'start' });
-            let box = node.parentElement;
-            while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-            (box ?? document.scrollingElement).scrollTop -= 150;
-        });
+        // Check the automatic scroll before taking the picture, without repositioning the box.
+        const tabs = await page.locator(`${BUILDER} .bk-bld-tabs`).boundingBox();
+        const top = (await suggestion.boundingBox()).y;
+        expect(top).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+        expect(top).toBeLessThan((await page.locator(`${BUILDER} .bk-bld-bar`).boundingBox()).y);
         await screenshot(page, info, `after-${device}-builder-suggestion`);
         await suggestion.locator('.bk-bld-use').scrollIntoViewIfNeeded();
         await screenshot(page, info, `after-${device}-builder-suggestion-actions`);

@@ -564,7 +564,8 @@ export function renderTab(id, ctx) {
         draw();
         const box = asked && !ctx.jobs.busy && split.querySelector(`[data-bk-proposal='${ctx.jobs.arrived}']`);
         if (!box) return;
-        box.focus();
+        box.focus({ preventScroll: true });
+        box.scrollIntoView?.();
         asked = ctx.jobs.arrived = null;
     });
     draw();
