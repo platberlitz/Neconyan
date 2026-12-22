@@ -170,6 +170,25 @@ for (const device of ['phone', 'desktop']) {
         await shot('feed');
         await room.locator('.bk-room-log').evaluate(node => { node.scrollTop = node.scrollHeight; });
         await shot('poll');
+        if (!phone) {
+            // Scrolling the story keeps the switch in view, with the open side right below it and no gap above.
+            const scroller = page.locator(`${ROOT} .bk-scroll`);
+            await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
+            await settle(page);
+            const place = side => scroller.evaluate((node, name) => {
+                const [top, bar, panel] = [node, node.querySelector('.bk-room-tabs'), node.querySelector(name)].map(item => item.getBoundingClientRect());
+                return { scrolled: node.scrollTop > 24, above: Math.round(bar.top - top.top), below: Math.abs(panel.top - bar.bottom) <= 1 };
+            }, side);
+            expect(await place('.bk-room')).toEqual({ scrolled: true, above: 0, below: true });
+            await shot('scrolled');
+            await press(page, away, phone);
+            await settle(page);
+            expect(await place('.bk-right-inner')).toEqual({ scrolled: true, above: 0, below: true });
+            await shot('scrolled-sheet');
+            await press(page, tab, phone);
+            await scroller.evaluate(node => { node.scrollTop = 0; });
+            await settle(page);
+        }
 
         // A vote only fills the box; the post shows at once and the room answers below it.
         await press(page, room.getByRole('button', { name: 'The sea' }), phone);

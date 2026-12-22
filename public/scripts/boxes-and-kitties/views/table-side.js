@@ -433,7 +433,14 @@ export function createTableSide({
     let roomTabs = null;
     let roomLast = '';
     const rank = last => last.split(':').reduce((turn, rows) => turn * 1000 + Number(rows), 0);
-    const roomTab = (cls, id, label, name) => h('button', { type: 'button', class: cls, role: 'tab', dataset: { bkTab: id }, onclick: () => onSetTab(id) },
+    // The switch beside the story keeps the reader's place in it.
+    const swap = id => {
+        const scroller = journal.closest('.bk-scroll');
+        const top = scroller?.scrollTop;
+        onSetTab(id);
+        if (top) scroller.scrollTop = top;
+    };
+    const roomTab = (cls, id, label, name) => h('button', { type: 'button', class: cls, role: 'tab', dataset: { bkTab: id }, onclick: () => (cls === 'bk-tab' ? onSetTab : swap)(id) },
         [icon(name), h('span', { text: label }), id === 'chatroom' ? h('i', { class: 'bk-room-dot', 'aria-hidden': 'true' }) : null]);
 
     function syncRoom(event) {

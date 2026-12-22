@@ -354,7 +354,8 @@ body.reduced-motion #bk-root .bk-moment,#bk-root:is([data-bk-motion='off'],[data
 #bk-root [data-bk-unread='true'] > .bk-room-dot{display:block}
 #bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-right-inner{display:none}
 @media not all and (max-width: 768px){
-#bk-root .bk-room-tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--bk-rule)}
+#bk-root .bk-room-tabs{position:sticky;top:-1.5rem;z-index:2;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--bk-rule);background:var(--bk-page)}
+#bk-root .bk-room-tabs ~ .bk-right-inner{top:calc(46px - 1.5rem);max-height:calc(100cqh - 46px)}
 #bk-root .bk-room-tab{display:inline-flex;align-items:center;justify-content:center;gap:.375rem;min-height:44px;margin:0;border:0;background:transparent;color:var(--bk-ink-quiet);font:inherit;font-size:.875rem;cursor:pointer}
 #bk-root .bk-room-tab[aria-selected='true']{box-shadow:inset 0 -2px 0 var(--bk-accent-line);color:var(--bk-ink)}
 }

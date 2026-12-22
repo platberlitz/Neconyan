@@ -177,7 +177,7 @@
 #bk-root dialog.bk-shop-sheet.bk-style-ask[open]{display:grid;gap:.75rem;padding:1rem;text-align:start}
 @keyframes bk-room-in{from{opacity:0;translate:0 8px}}
 @media not all and (max-width: 768px){
-#bk-root .bk-table-view .bk-room{position:sticky;top:0;height:calc(100cqh - 46px);padding-block:.75rem 1rem}
+#bk-root .bk-table-view .bk-room{position:sticky;top:calc(46px - 1.5rem);height:calc(100cqh - 46px);padding-block:.75rem 1rem}
 }
 @media (max-width: 768px){
 #bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-room{flex:1 1 auto;padding:.75rem}
