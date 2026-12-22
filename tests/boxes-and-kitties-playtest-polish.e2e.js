@@ -517,6 +517,54 @@ test('playtest polish: a character stays on stage while a new expression loads o
     await runSlowExpressionCheck(app, info, { phone: false, tag: 'desktop' });
 });
 
+async function runLateRollCardCheck(app, { phone }) {
+    const { account, page } = await openAccount(app, { phone });
+    let release = () => {};
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+        await page.route('**/components/roll-card.js*', async (route) => {
+            await held;
+            await route.continue();
+        });
+        await openMode(page);
+        await page.route(STREAM, route => route.abort());
+        await beginCampaign(page, { phone, name: 'Kris', length: 'short' });
+        await waitForChoices(page);
+        const reading = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+        const place = await reading.evaluate((el) => {
+            for (let i = 0; i < 40; i += 1) {
+                const line = document.createElement('p');
+                line.textContent = 'Lantern light glints across the harbour mist.';
+                el.append(line);
+            }
+            el.scrollTop = 60;
+            return el.scrollTop;
+        });
+        expect(place).toBe(60);
+
+        // The dice card arrives while the player is part-way down a page with no roll on it.
+        const arrived = page.waitForResponse(/\/components\/roll-card\.js/);
+        release();
+        await (await arrived).finished();
+        await page.evaluate(() => import('/scripts/boxes-and-kitties/components/roll-card.js'));
+        await settleFrames(page, 10);
+        expect(await reading.evaluate(el => el.scrollTop)).toBe(60);
+    } finally {
+        release();
+        await account.context.close();
+    }
+}
+
+test('playtest polish: a late dice card leaves the page being read alone on phone', async ({ app }) => {
+    test.setTimeout(120000);
+    await runLateRollCardCheck(app, { phone: true });
+});
+
+test('playtest polish: a late dice card leaves the page being read alone on desktop', async ({ app }) => {
+    test.setTimeout(120000);
+    await runLateRollCardCheck(app, { phone: false });
+});
+
 test('playtest polish: battle portraits centered and choices compact on phone', async ({ app }, info) => {
     test.setTimeout(120000);
     await runBattlePortraitsAndChoicesCheck(app, info, { phone: true, tag: 'phone' });

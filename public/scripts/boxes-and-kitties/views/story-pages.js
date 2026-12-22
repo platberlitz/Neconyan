@@ -172,6 +172,7 @@ export function createStoryPages({
         const pages = [];
         const allBeats = [];
         const wasOnChoices = isOnChoicesPage();
+        const place = pager.track.children[pager.index()]?.scrollTop;
         const pageLimit = currentPaginationLimit();
         let contentKey = '';
         let baseKey = '';
@@ -283,20 +284,18 @@ export function createStoryPages({
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
         }
-        let jumpTo = 0;
-        if (sameContent) {
-            jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
-        } else if (sameBase && hasChoices && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
+        let jumpTo = sameContent || sameBase ? prevIndex : 0;
+        if (!sameContent && sameBase && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
             jumpTo = choicesPageIndex;
             returnToChoices = false;
-        } else if (sameBase) {
-            jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
         }
         lastContentKey = contentKey;
         lastBaseKey = baseKey;
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
+        // Redraws keep the scroll place.
+        if (sameContent && place) pager.track.children[prevIndex].scrollTop = place;
         syncJumpButton(pager.index());
         const current = pager.current();
         if (!sameContent && current?.kind === 'choices') {
