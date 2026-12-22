@@ -1,6 +1,6 @@
 {
     "version": 1,
-    "note": "PROPOSED default/content/preset-families.json. Paths are relative to default/content. The archive folder is not listed in index.json.",
+    "note": "Known versions of bundled presets. Paths are relative to default/content. The archive folder is not listed in index.json.",
     "originField": "extensions.neconyan_preset_origin",
     "families": [
         {
