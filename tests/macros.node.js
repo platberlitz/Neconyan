@@ -310,3 +310,20 @@ test('legacy mode supports nested variable writes, conditionals and deferred inn
     assert.doesNotMatch(out, /\{\{|\}\}|#if|\/if|getvar|setvar|BAD|NOPE/);
     assert.equal(env.evaluate('{{getvar::ignored}}', { legacy: true }), '');
 });
+
+test('legacy mode keeps its historical order for plain variable macros', () => {
+    // Expected values come from the evaluator before nested writes were supported: writes apply first, then reads.
+    const cases = [
+        ['{{getvar::x}}{{setvar::x::1}}', '1', { x: '1' }],
+        ['{{setvar::n::1}}{{getvar::n}}{{incvar::n}}', '22', { x: 'old', n: 2 }],
+        ['{{addvar::x::A}}{{setvar::x::B}}', '', { x: 'BA' }],
+        ['{{setvar::x::{a}}}', '}', { x: '{a' }],
+    ];
+    for (const [text, expected, variables] of cases) {
+        const env = createMacroEnvironment({ ...snapshot(), variables: { local: { x: 'old' }, global: {} } });
+        assert.equal(env.evaluate(text, { legacy: true }), expected, text);
+        for (const [name, value] of Object.entries(variables)) {
+            assert.equal(env.evaluate(`{{getvar::${name}}}`, { legacy: true }), String(value), text);
+        }
+    }
+});

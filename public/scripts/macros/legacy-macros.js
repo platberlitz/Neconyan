@@ -170,9 +170,8 @@ export function evaluateLegacyMacros(content, env, host, postProcessFn) {
         if (!content) break;
         if (!macro.regex.source.startsWith('<') && !content.includes('{{')) break;
         try {
-            content = typeof macro.transform === 'function'
-                ? macro.transform(content)
-                : content.replace(macro.regex, (...args) => postProcessFn(macro.replace(...args)));
+            content = macro.transform?.(content)
+                ?? content.replace(macro.regex, (...args) => postProcessFn(macro.replace(...args)));
         } catch (e) {
             console.warn(`Macro content can't be replaced: ${macro.regex} in ${content}`, e);
         }
@@ -199,7 +198,9 @@ export function sanitizeMacroValue(value) {
     return String(value);
 }
 
-const LEGACY_BLOCK_TRIGGER_REGEX = /\{\{(?:set(?:global)?var::|#if\s+!?[.$])/i;
+// Only text the flat patterns cannot read: a variable write holding another macro, or a variable condition.
+// Everything else keeps the historical pattern order, where writes apply before reads.
+const LEGACY_BLOCK_TRIGGER_REGEX = /\{\{(?:(?:set|add)(?:global)?var::[^:{}]+::[^}]*\{\{|#if\s+!?\s*[.$])/i;
 
 function findClosingBraces(text, startIndex) {
     let depth = 1;
@@ -330,7 +331,7 @@ function evaluateLegacyVariableBlocks(input, variables, postProcessFn) {
         if (addMatch) {
             const [, fn, name, value] = addMatch;
             const store = fn.toLowerCase() === 'addglobalvar' ? global : local;
-            store.add(name.trim(), value);
+            store.add(name.trim(), value.includes('{{') ? evaluateLegacyVariableBlocks(value, variables, x => x) : value);
             output += postProcessFn('');
             i = close + 2;
             continue;
@@ -361,7 +362,7 @@ export function getLegacyVariableMacros({ local, global }, postProcessFn = (x =>
             replace: (_, name, value) => { local.set(name.trim(), value); return ''; },
             transform: (content) => LEGACY_BLOCK_TRIGGER_REGEX.test(content)
                 ? evaluateLegacyVariableBlocks(content, variables, postProcessFn)
-                : content,
+                : null,
         },
         { regex: /{{addvar::([^:]+)::([^}]+)}}/gi, replace: (_, name, value) => { local.add(name.trim(), value); return ''; } },
         { regex: /{{incvar::([^}]+)}}/gi, replace: (_, name) => local.inc(name.trim()) },
