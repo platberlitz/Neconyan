@@ -16,3 +16,19 @@ export async function openStoryManuscript(page, { timeout } = {}) {
     }), { timeout }).toBe(true);
     await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
 }
+
+/**
+ * Finishes opening Story Mode after a mode button was pressed: a chat that is not a
+ * story yet shows the start panel over the chat, a story shows its manuscript.
+ * The extension loads on first use, so this waits longer than the default.
+ */
+export async function finishStoryEntry(page, { timeout = 15000 } = {}) {
+    const convert = page.locator('#sbstory-start-panel #sbstory-start-convert');
+    await expect(page.locator('#sbstory-start-panel #sbstory-start-convert:visible, #sbstory-bar:visible').first()).toBeVisible({ timeout });
+    if (await convert.isVisible()) {
+        await expect(page.locator('#chat')).toBeHidden();
+        await convert.click();
+    }
+    await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/, { timeout });
+    await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
+}

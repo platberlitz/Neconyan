@@ -2,7 +2,7 @@
 // Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, isScopedSettingsRead, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
-import { openStoryManuscript } from './story-mode-e2e-helpers.js';
+import { finishStoryEntry, openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -68,15 +68,7 @@ async function navigateRail(page, destination) {
         await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', destination);
         await expect(page.locator(home)).toBeHidden();
         if (destination === 'story') {
-            // A chat that is not a story yet opens on the start panel, which covers the chat.
-            const convert = page.locator('#sbstory-start-panel #sbstory-start-convert');
-            await expect(convert.or(page.locator('#sbstory-bar'))).toBeVisible();
-            if (await convert.isVisible()) {
-                await expect(page.locator('#chat')).toBeHidden();
-                await convert.click();
-            }
-            await expect(page.locator('body')).toHaveClass(/(^|\s)sbstory(\s|$)/);
-            await expect(page.locator('#sbstory-start-panel')).toHaveCount(0);
+            await finishStoryEntry(page);
         }
     }
     await settleNavigation(page);
