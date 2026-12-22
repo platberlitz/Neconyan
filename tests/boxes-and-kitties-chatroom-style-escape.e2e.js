@@ -1,7 +1,7 @@
 /* global document, getComputedStyle */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, layoutProblems, openAccount, openMode, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, layoutProblems, openAccount, openMode, openWebKitAccount, press, screenshot, settle, useStyle } from './boxes-and-kitties-e2e-helpers.js';
 
 // Leaving the Chatroom's style editor, with real key presses, on a phone (393x852, touch) and on desktop (1280x900), in
 // Chromium and in WebKit (Linux, so inferred for iPhones): Escape never drops what was typed, however often it is pressed,
@@ -162,5 +162,11 @@ for (const device of ['phone', 'desktop']) {
         expect.soft(await layoutProblems(page)).toEqual([]);
         await settle(page);
         await screenshot(page, info, `after-${device}-chatroom-styles-close`);
+        for (const style of ['windows-aero', 'macos-minimal']) {
+            await useStyle(page, style);
+            await settle(page);
+            await expect(shut).toBeVisible();
+            expect(await layoutProblems(page), style).toEqual([]);
+        }
     });
 }
