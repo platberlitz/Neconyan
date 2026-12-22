@@ -1,7 +1,9 @@
+import { uiText } from '../../../../../ui-text.js';
+
 /** Data only. installed as ordinary editable custom macros via the gallery. */
 export default {
     id: 'guards',
-    name: 'Prompt-style guards',
+    name: uiText('Prompt-style guards'),
     description: 'Format, point-of-view and length reminders to drop into a preset prompt or Author\'s Note.',
     macros: [
         {

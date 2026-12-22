@@ -1,5 +1,5 @@
 import { MAX_EXPORT_WITH_BASELINES_BYTES } from '../constants.js';
-import { button, element, errorMessage, field, replace, statusRegion } from '../dom.js';
+import { button, element, errorMessage, field, hostT, replace, statusRegion, translate, written } from '../dom.js';
 import { findCharactersWithTests, PRIVACY_NOTICE } from '../embed.js';
 import { getContext } from '../host.js';
 import * as lab from '../lab.js';
@@ -8,6 +8,8 @@ import { mountSavedPromptingResults, runPromptingLab } from '../native.js';
 import { getSettings, isSettingsReadOnly, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
 import { downloadExport, formatSize } from '../transfer.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 
 /**
  * Preferences, moving suites between installations, and storing tests inside a
@@ -43,7 +45,7 @@ export function createSettingsTab({ onChanged = null } = {}) {
         activeSuite = nextSuite;
         replace(suiteSelect, ...nextSuites.map(suite => element('option', {
             text: suite.name,
-            attributes: { value: suite.id },
+            attributes: { value: suite.id, 'data-i18n-ignore': '' },
         })));
         if (activeSuite) {
             suiteSelect.value = activeSuite.id;
@@ -63,9 +65,11 @@ export function createSettingsTab({ onChanged = null } = {}) {
             // Baseline runs hold the full built prompts. The card-embedding
             // path refuses to share captures outright; here the user decides,
             // but only after being told what the file will hold.
-            const confirmed = globalThis.confirm?.(
+            // The key is the same text with a space, as the catalogue stores it.
+            const confirmed = globalThis.confirm?.(translate(
                 'Baseline runs contain the complete prompts that were built, including chat messages, persona text, and lorebook entries. Anyone you give this file to can read them.\n\nExport them anyway?',
-            );
+                'Baseline runs contain the complete prompts that were built, including chat messages, persona text, and lorebook entries. Anyone you give this file to can read them. Export them anyway?',
+            ));
             if (!confirmed) {
                 status.textContent = 'Nothing was exported.';
                 return;
@@ -84,12 +88,13 @@ export function createSettingsTab({ onChanged = null } = {}) {
         let task = null;
         try {
             if (Number(file.size) > MAX_EXPORT_WITH_BASELINES_BYTES) {
-                throw new Error(`That file is ${formatSize(file.size)}, which is larger than the ${formatSize(MAX_EXPORT_WITH_BASELINES_BYTES)} import limit.`);
+                throw new Error(formatLocaleSlots(uiText('That file is ${0}, which is larger than the ${1} import limit.'),
+                    formatSize(file.size), formatSize(MAX_EXPORT_WITH_BASELINES_BYTES)));
             }
             task = registerActiveTask('suite import');
             const text = await file.text();
             const imported = await runPromptingLab('transfer', { operation: 'import', text }, { signal: task.signal });
-            status.textContent = `Imported '${imported.suite.name}' and its saved test definitions. Imported presets are available on the Presets tab.`;
+            status.textContent = hostT`Imported '${imported.suite.name}' and its saved test definitions. Imported presets are available on the Presets tab.`;
             await reload({ preferredSuiteId: imported.suite.id });
             onChanged?.();
         } catch (error) {
@@ -110,9 +115,11 @@ export function createSettingsTab({ onChanged = null } = {}) {
             const list = element('ul', { className: 'sbpl-case-list' });
             for (const carrier of carriers) {
                 const item = element('li', { className: 'sbpl-case-item' });
-                item.append(element('span', {
-                    text: `${carrier.name}: ${carrier.count} test case${carrier.count === 1 ? '' : 's'}`,
-                }));
+                const label = element('span');
+                label.append(written(carrier.name), ': ', carrier.count === 1
+                    ? translate('1 test case', 'scoped.prompting_lab.test_cases_one')
+                    : formatLocaleSlots(translate('${0} test cases', 'scoped.prompting_lab.test_cases_many'), carrier.count));
+                item.append(label);
                 item.append(button('Copy into this suite', async () => {
                     if (!activeSuite) {
                         status.textContent = 'Create a suite first.';
@@ -122,7 +129,7 @@ export function createSettingsTab({ onChanged = null } = {}) {
                     const task = registerActiveTask('embedded case adoption');
                     try {
                         const adopted = await runPromptingLab('embed', { operation: 'adopt', suiteId, avatar: carrier.avatar }, { signal: task.signal });
-                        status.textContent = `Copied ${adopted.cases.length} test cases from ${carrier.name}.`;
+                        status.textContent = hostT`Copied ${adopted.cases.length} test cases from ${carrier.name}.`;
                         await reload();
                         onChanged?.();
                     } finally {
@@ -162,7 +169,7 @@ export function createSettingsTab({ onChanged = null } = {}) {
                 const name = names.get(avatar) || avatar;
                 characterSelect.append(element('option', {
                     text: nameCounts.get(name) > 1 ? `${name} (${avatar})` : name,
-                    attributes: { value: avatar },
+                    attributes: { value: avatar, 'data-i18n-ignore': '' },
                 }));
             }
             embedHost.append(field('Character card', characterSelect, {
@@ -197,9 +204,11 @@ export function createSettingsTab({ onChanged = null } = {}) {
     }
 
     function showEmbeddedProposal(proposal, record) {
-        replace(reviewHost, element('p', { text: `${proposal.count} tests (${formatSize(proposal.size)}) will replace ${proposal.previousCount} stored tests in ${proposal.avatar}.` }),
+        const text = formatLocaleSlots(translate('${0} tests (${1}) will replace ${2} stored tests in ${3}.'),
+            proposal.count, formatSize(proposal.size), proposal.previousCount, proposal.avatar);
+        replace(reviewHost, element('p', { text }),
             button('Apply reviewed character tests', async () => {
-                if (!globalThis.confirm?.(`${PRIVACY_NOTICE}\n\nApply these reviewed test definitions?`)) return;
+                if (!globalThis.confirm?.(`${translate(PRIVACY_NOTICE)}\n\n${translate('Apply these reviewed test definitions?')}`)) return;
                 try {
                     await runPromptingLab('embed-apply', { proposalKey: record.key, resultHash: record.resultHash });
                     await getContext().getCharacters?.();
@@ -349,7 +358,7 @@ export function createSettingsTab({ onChanged = null } = {}) {
         savedDisposers.push(mountSavedPromptingResults(root, { kind: 'transfer', label: 'Saved suite transfers', onResult: result => {
             savedTransfer.replaceChildren();
             if (typeof result.text === 'string') savedTransfer.append(button('Download saved suite export', () => downloadExport(result.fileName, result.text)));
-            else if (result.suite) { status.textContent = `Imported suite: ${result.suite.name}`; void reload({ preferredSuiteId: result.suite.id }); }
+            else if (result.suite) { status.textContent = hostT`Imported suite: ${result.suite.name}`; void reload({ preferredSuiteId: result.suite.id }); }
         }, onError: error => { status.textContent = errorMessage(error); } }));
         return root;
     }

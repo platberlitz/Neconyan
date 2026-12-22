@@ -6,6 +6,9 @@
  * redraw from storage when onPronounsChanged() reports a write from elsewhere.
  */
 import { button, el } from './dom.js';
+import { hostT, translate } from './localize.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { PRESETS, parsePronounSet, previewSentence } from './pronoun-impl.js';
 import { getSettings } from './settings.js';
 import {
@@ -88,7 +91,7 @@ function renderField(container) {
 
     function showProblem(text) {
         problem.hidden = false;
-        problem.textContent = `"${text}" is not a pronoun set. Use one of the buttons above, or write all five forms: she/her/her/hers/herself.`;
+        problem.textContent = formatLocaleSlots(translate('"${0}" is not a pronoun set. Use one of the buttons above, or write all five forms: she/her/her/hers/herself.'), text);
     }
 
     function refreshPreview() {
@@ -147,15 +150,15 @@ function renderField(container) {
     container.appendChild(preview);
 
     container.appendChild(el('div', 'me-drawer-hint',
-        'Used by {{sub}}, {{obj}}, {{poss}}, {{poss_p}}, {{ref}} and {{pverb}}. '
-        + 'Same setting as Macro Enhanced, Setup tab; changing either changes both. Empty means they/them.'));
+        uiText('Used by {{sub}}, {{obj}}, {{poss}}, {{poss_p}}, {{ref}} and {{pverb}}. '
+            + 'Same setting as Macro Enhanced, Setup tab; changing either changes both. Empty means they/them.')));
 
     // A {{setpronouns}} override outranks the saved value in this chat, so say
     // so rather than leaving someone editing a value that has no effect here.
     if (override) {
         const notice = el('div', 'me-drawer-warning');
         notice.appendChild(document.createTextNode(
-            `This chat is overriding the setting with ${override}, set by {{setpronouns}}. `));
+            `${hostT`This chat is overriding the setting with ${override}, set by {{setpronouns}}.`} `));
         notice.appendChild(button('menu_button', 'Use the saved setting', () => {
             clearOverride(SUBJECTS.user);
         }));

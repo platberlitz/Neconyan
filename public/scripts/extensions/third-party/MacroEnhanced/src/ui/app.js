@@ -4,6 +4,8 @@
  * Included tool page and back again without losing this DOM or its state.
  */
 import { announce, announceError, button, el, helpButton } from '../dom.js';
+import { translate } from '../localize.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 import { getRemaps } from '../registration.js';
 import { createTabs } from './tabs.js';
 import { renderReferenceTab } from '../help/reference-ui.js';
@@ -177,7 +179,7 @@ function createApp(container, { engineAvailable }) {
             const warning = el('div', 'me-warning me-remap-warning');
             warning.appendChild(el('b', undefined, 'Renamed because Neconyan already uses the name: '));
             warning.appendChild(document.createTextNode(
-                [...remaps.values()].map(({ requested, actual }) => `{{${requested}}} is {{${actual}}} here`).join(', ')));
+                [...remaps.values()].map(({ requested, actual }) => formatLocaleSlots(translate('{{${0}}} is {{${1}}} here'), requested, actual)).join(', ')));
             statusHost.appendChild(warning);
         }
 

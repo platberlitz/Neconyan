@@ -1,8 +1,9 @@
 import { EXTENSION_LABEL, EXTENSION_NAME, TAB, TAB_LABEL, TAB_META, TAB_ORDER } from '../constants.js';
-import { button, element, emptyState, replace } from '../dom.js';
+import { button, element, emptyState, readerLocale, replace, translate } from '../dom.js';
 import { hostT } from '../host.js';
 import { createTokenLog } from '../log.js';
 import { createWorkbench } from './workbench.js';
+import { formatLocaleSlots, formatLocalizedList } from '../../../../../localization-format.js';
 
 let tabModulesPromise = null;
 
@@ -50,11 +51,13 @@ function loadTabModules() {
 const TOKEN_SPEND_TAB_LABELS = Object.entries(TAB_META)
     .filter(([, meta]) => meta.sends)
     .map(([id]) => TAB_LABEL[id]);
-const TOKEN_SPEND_TAB_NAMES = new Intl.ListFormat('en', { type: 'conjunction' })
-    .format(TOKEN_SPEND_TAB_LABELS);
-const TOKEN_SPEND_SUMMARY = `${TOKEN_SPEND_TAB_NAMES} ${TOKEN_SPEND_TAB_LABELS.length === 1 ? 'is' : 'are'}`
-    + ` the only ${TOKEN_SPEND_TAB_LABELS.length === 1 ? 'tab' : 'tabs'} that send requests and use tokens,`
-    + ` and only when you press ${TOKEN_SPEND_TAB_LABELS.length === 1 ? 'its button' : 'their buttons'}.`;
+
+/** Built when shown, in the reader's language. */
+function tokenSpendSummary() {
+    const names = formatLocalizedList(TOKEN_SPEND_TAB_LABELS.map(label => translate(label)), readerLocale(), 'conjunction', () => translate('and'));
+    return formatLocaleSlots(translate('${0} are the only tabs that send requests and use tokens, and only when you press their buttons.'), names);
+}
+
 const TABBABLE_SELECTOR = [
     'a[href]', 'area[href]', 'button', 'input', 'select', 'textarea',
     'iframe', 'object', 'embed', 'summary', 'audio[controls]', 'video[controls]',
@@ -128,7 +131,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
         } else if (availability?.ok === true) {
             host = pill('Host ready, with notes', {
                 variant: 'sbpl-pill-warning',
-                title: availability.warnings.join(' '),
+                title: availability.warnings.map(text => translate(text)).join(' '),
             });
         } else if (availability?.ok === false) {
             host = pill('Host not compatible', {
@@ -143,7 +146,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
             host,
             pill(`Only ${TOKEN_SPEND_TAB_LABELS.length} tabs use tokens`, {
                 variant: 'sbpl-pill-quiet',
-                title: TOKEN_SPEND_SUMMARY,
+                title: tokenSpendSummary(),
             }),
         );
     }
@@ -471,7 +474,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
             attributes: {
                 role: 'dialog',
                 'aria-modal': 'true',
-                'aria-label': `${EXTENSION_LABEL} workspace`,
+                'aria-label': formatLocaleSlots(translate('${0} workspace'), translate(EXTENSION_LABEL)),
                 tabindex: '-1',
             },
         });
@@ -692,7 +695,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
             drawerStatus,
             element('p', {
                 className: 'sbpl-settings-note',
-                text: `Prompt tests build prompts without sending a message or using tokens. ${TOKEN_SPEND_SUMMARY}`,
+                text: `Prompt tests build prompts without sending a message or using tokens. ${tokenSpendSummary()}`,
             }),
             element('p', {
                 className: 'sbpl-settings-note',

@@ -1,5 +1,39 @@
 /** Retained submissions and read-only observation of native Labs work. */
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
+import { formatLocaleSlots } from './localization-format.js';
+import { uiText } from './ui-text.js';
+
+const LAB_LABELS = new Set([
+    uiText('Compare prompts and model replies'), uiText('Save Prompting Lab records'), uiText('Run saved prompt tests'),
+    uiText('Check saved prompt test sources'), uiText('Compare complete scenes'), uiText('Publish reviewed preset draft'),
+    uiText('Transfer saved prompt tests'), uiText('Prepare character test definitions'), uiText('Save reviewed tests into a character card'),
+    uiText('Prepare saved test changes'), uiText('Run saved lorebook tests'), uiText('Preview lorebook batch changes'),
+    uiText('Scan saved lorebooks'), uiText('Check lorebook health'), uiText('Apply reviewed Labs changes'),
+]);
+const LAB_STATES = new Map([
+    ['completed', translate => translate('completed', 'scoped.labs.state_completed')],
+    ['queued', translate => translate('queued', 'scoped.labs.state_queued')],
+    ['running', translate => translate('running', 'scoped.labs.state_running')],
+    ['failed', translate => translate('failed', 'scoped.labs.state_failed')],
+    ['refused', translate => translate('refused', 'scoped.labs.state_refused')],
+    ['preparing', translate => translate('preparing', 'scoped.labs.state_preparing')],
+    ['accepted', translate => translate('accepted', 'scoped.labs.state_accepted')],
+    ['interrupted', translate => translate('interrupted', 'scoped.labs.state_interrupted')],
+    ['cancelled', translate => translate('cancelled', 'scoped.labs.state_cancelled')],
+]);
+
+/**
+ * What a saved record is and its state, in the reader's language; an unknown one as saved.
+ * @param {{label: string, state: string}} record
+ * @param {(text: string, key?: string) => string} translate
+ * @returns {{label: string, state: string}}
+ */
+export function labRecordCaption(record, translate) {
+    return {
+        label: LAB_LABELS.has(record.label) ? translate(record.label) : record.label,
+        state: LAB_STATES.get(record.state)?.(translate) ?? record.state,
+    };
+}
 
 export function createLabClient({ request, observeJob, account, storage, uuid = () => crypto.randomUUID(),
     basePath = '/api/labs', storagePrefix = 'neconyan-labs', label = 'Labs' }) {
@@ -19,7 +53,12 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
         }
     };
     const list = (kind = '') => request(`${basePath}/records?kind=${encodeURIComponent(kind)}`);
-    const refusal = record => Object.assign(new Error(record.error || 'This reviewed change was refused. Review the current records before trying again.'), { refused: true });
+    const refusal = record => Object.assign(new Error(record.error || uiText('This reviewed change was refused. Review the current records before trying again.')), { refused: true });
+
+    // Other code reads the word "cancelled" as a stop, so it stays in the first sentence.
+    const endedMessage = state => formatLocaleSlots(state === 'cancelled'
+        ? uiText('${0} work was cancelled.')
+        : uiText('${0} work did not finish. Some of it may already be done, so check before trying again.'), label);
 
     async function observationClosed(record, signal) {
         let cancelled = false;
@@ -33,7 +72,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
                 }
                 cancelled = true;
             } catch (cause) {
-                throw Object.assign(new Error('Stop could not be saved. The server may still be working.', { cause }), { code: 'LABS_STOP_FAILED' });
+                throw Object.assign(new Error(uiText('Stop could not be saved. The server may still be working.'), { cause }), { code: 'LABS_STOP_FAILED' });
             }
         }
         throw Object.assign(new DOMException(cancelled ? 'Stopped.' : 'Observation closed', 'AbortError'), { cancelled });
@@ -52,7 +91,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
         if (record.state === 'completed') return record;
         if (lifecycle === 'distill' && record.lifecycle?.retired) throw distillError(record);
         if (record.state === 'refused') throw refusal(record);
-        if (!record.jobId) throw new Error(`${label} acceptance is incomplete. Submit the retained request again.`);
+        if (!record.jobId) throw new Error(formatLocaleSlots(uiText('${0} acceptance is incomplete. Submit the retained request again.'), label));
         return new Promise((resolve, reject) => {
             let completed;
             observeJob(record.jobId, { account, signal, intervalMs: 750,
@@ -63,7 +102,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
                 onDone: job => completed?.state === 'completed' ? resolve(completed)
                     : reject(completed?.state === 'refused' ? refusal(completed)
                         : lifecycle === 'distill' && completed ? Object.assign(distillError(completed, job), { phase: 'generation', generationMessage: job.error?.message })
-                            : Object.assign(new Error(job.error?.message || `${label} work is ${job.state}. Review it in Jobs before retrying.`),
+                            : Object.assign(new Error(job.error?.message || endedMessage(job.state)),
                                 { phase: 'generation', jobId: record.jobId, requestKey: record.key, status: job.error?.status, code: job.error?.code, jobState: job.state })),
                 onStop: async reason => {
                     if (reason === 'done') return;
@@ -71,7 +110,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
                         read(record.key).then(saved => saved.state === 'completed' ? resolve(saved)
                             : reject(lifecycle === 'distill' ? distillError(saved)
                                 : saved.state === 'refused' ? refusal(saved)
-                                    : Object.assign(new Error(`The job is unavailable. Its saved ${label} record has been retained.`), { jobState: 'missing' })), reject);
+                                    : Object.assign(new Error(formatLocaleSlots(uiText('The job is unavailable. Its saved ${0} record has been retained.'), label)), { jobState: 'missing' })), reject);
                     } else if (reason === 'aborted') {
                         try { resolve(await observationClosed(record, signal)); } catch (error) { reject(error); }
                     } else reject(new Error(reason));
@@ -190,7 +229,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
         const raw = storage.getItem(storageKey);
         let pending = raw ? JSON.parse(raw) : null;
         if (pending && (typeof pending.key !== 'string' || !pending.key || (pending.body && pending.body.kind !== kind))) {
-            throw new Error(`The retained ${label} request is invalid. It has not been repeated.`);
+            throw new Error(formatLocaleSlots(uiText('The retained ${0} request is invalid. It has not been repeated.'), label));
         }
         if (validateSubmission && pending?.body) {
             validateSubmission(pending.body, pending.key);
@@ -318,10 +357,10 @@ export async function getNativeOperationClient({ basePath = '/api/labs', storage
         if (user.getCurrentUserHandle() !== account) throw new Error('account_changed');
         let body;
         try { body = JSON.parse(text); } catch { body = null; }
-        if (!response.ok) throw Object.assign(new Error(body?.error || `${label} request failed with ${response.status}.`),
+        if (!response.ok) throw Object.assign(new Error(body?.error || formatLocaleSlots(uiText('${0} request failed with ${1}.'), label, response.status)),
             { status: response.status, code: body?.code ?? null, notAccepted: body?.notAccepted === true,
                 recordKey: body?.recordKey, replacementKey: body?.replacementKey });
-        if (!body) throw new Error(`The ${label} response was not readable. The request has been retained.`);
+        if (!body) throw new Error(formatLocaleSlots(uiText('The ${0} response was not readable. The request has been retained.'), label));
         return body;
     };
     return createLabClient({ request, observeJob: jobs.observeJob, account, storage: localStorage, basePath, storagePrefix, label });

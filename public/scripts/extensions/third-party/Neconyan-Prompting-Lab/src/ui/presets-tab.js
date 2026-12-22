@@ -1,7 +1,8 @@
-import { formatInterfaceCount } from '../../../../../localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
 import { copyPrompt, onClipboardChange, readClipboard } from '../clipboard.js';
 import { debounce } from './debounce.js';
-import { button, confirmButton, element, emptyState, errorMessage, field, promptField, replace, statusRegion } from '../dom.js';
+import { roleOption } from './options.js';
+import { button, confirmButton, element, emptyState, errorMessage, field, hostT, joined, promptField, replace, shownError, statusRegion, translate, written } from '../dom.js';
 import { countTokens, getContext, listInstalledPresets, readInstalledPreset } from '../host.js';
 import { runPromptingLab } from '../native.js';
 import { registerActiveTask } from '../operations.js';
@@ -28,8 +29,24 @@ import {
 import { createDraft, newId, validateDraft } from '../schema.js';
 import * as storage from '../storage.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
+import { uiText } from '../../../../../ui-text.js';
 
 const ROLES = ['system', 'user', 'assistant'];
+
+/** A module's name: what somebody typed stays as written, a part that Neconyan fills in keeps the app's own name. */
+function moduleNameNode(prompt) {
+    return element('span', {
+        className: 'sbpl-module-name',
+        text: prompt.name || prompt.identifier,
+        attributes: { 'data-i18n-ignore': canEditPrompt(prompt) ? '' : null },
+    });
+}
+
+/** The same name inside a sentence or a tooltip. */
+function shownModuleName(prompt) {
+    const name = prompt.name || prompt.identifier;
+    return canEditPrompt(prompt) ? name : translate(name);
+}
 
 /**
  * The preset workshop.
@@ -75,7 +92,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         const task = registerActiveTask('prompt module save');
         try {
             await storage.savePromptDraft(draft);
-            status.textContent = `Saved "${draft.title}" to the Prompts tab.`;
+            status.textContent = hostT`Saved "${draft.title}" to the Prompts tab.`;
             onPromptSaved?.();
         } finally {
             task.release();
@@ -95,7 +112,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         const editor = editing;
         const payload = installed ? structuredClone(installed) : null;
         if (!payload) {
-            status.textContent = `"${name}" could not be read from Neconyan.`;
+            status.textContent = formatLocaleSlots(translate('"${0}" could not be read from Neconyan.'), name);
             return;
         }
         const task = registerActiveTask('preset copy');
@@ -111,7 +128,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                 editing = draft;
                 expanded = '';
             }
-            status.textContent = `Copied "${name}" into your drafts.`;
+            status.textContent = hostT`Copied "${name}" into your drafts.`;
             await reload();
         } finally {
             task.release();
@@ -134,7 +151,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                 const row = element('div', { className: 'sbpl-module-row' });
                 const label = element('div', { className: 'sbpl-preset-label' });
                 label.append(
-                    element('span', { className: 'sbpl-preset-name', text: name }),
+                    written(name, { className: 'sbpl-preset-name' }),
                     element('span', { className: 'sbpl-preset-meta', text: labelForApiId(apiId) }),
                 );
                 const actions = element('div', { className: 'sbpl-preset-actions' });
@@ -149,7 +166,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                         renderLibrary();
                     }, {
                         className: 'menu_button sbpl-button',
-                        title: `Copy single prompts out of "${name}" without copying the whole preset`,
+                        title: hostT`Copy single prompts out of "${name}" without copying the whole preset`,
                     }));
                 }
                 row.append(label, actions);
@@ -179,7 +196,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         if (!payload) {
             panel.append(element('p', {
                 className: 'sbpl-field-hint',
-                text: `"${name}" could not be read from Neconyan.`,
+                text: formatLocaleSlots(translate('"${0}" could not be read from Neconyan.'), name),
             }));
             return panel;
         }
@@ -195,16 +212,18 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
             const row = element('div', { className: 'sbpl-module-row' });
             const label = element('div', { className: 'sbpl-module-label' });
             label.append(
-                element('span', { className: 'sbpl-module-name', text: prompt.name || prompt.identifier }),
+                moduleNameNode(prompt),
                 element('span', {
                     className: 'sbpl-module-meta',
-                    text: canEditPrompt(prompt) ? (module.enabled ? '' : 'turned off') : 'filled in by Neconyan',
+                    text: canEditPrompt(prompt)
+                        ? (module.enabled ? '' : translate('turned off', 'scoped.prompting_lab.turned_off'))
+                        : translate('filled in by Neconyan'),
                 }),
             );
             const actions = element('div', { className: 'sbpl-module-actions' });
             actions.append(button('Copy', () => {
                 copyPrompt(prompt, `"${name}"`);
-                status.textContent = `Copied "${prompt.name || prompt.identifier}" from "${name}". Paste it into the preset draft you are editing.`;
+                status.textContent = hostT`Copied "${shownModuleName(prompt)}" from "${name}". Paste it into the preset draft you are editing.`;
             }, { className: 'menu_button sbpl-button sbpl-button-quiet' }));
             if (canEditPrompt(prompt)) {
                 actions.append(button('To Prompts tab', () => {
@@ -225,13 +244,15 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
     }
 
     function describeDraft(draft) {
+        let origin;
         if (draft.publishedAs) {
-            return `${labelForApiId(draft.apiId)} · published as "${draft.publishedAs}"`;
+            origin = written(formatLocaleSlots(translate('published as "${0}"', 'scoped.prompting_lab.published_as'), draft.publishedAs));
+        } else if (draft.source?.name) {
+            origin = written(formatLocaleSlots(translate('copied from "${0}"', 'scoped.prompting_lab.copied_from'), draft.source.name));
+        } else {
+            origin = translate('not published yet');
         }
-        if (draft.source?.name) {
-            return `${labelForApiId(draft.apiId)} · copied from "${draft.source.name}"`;
-        }
-        return `${labelForApiId(draft.apiId)} · not published yet`;
+        return joined([labelForApiId(draft.apiId), origin], ' · ');
     }
 
     function renderDrafts() {
@@ -249,8 +270,9 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         for (const draft of shown) {
             const item = element('li', { className: 'sbpl-preset-item' });
             const label = element('div', { className: 'sbpl-preset-label' });
-            const meta = element('span', { className: 'sbpl-preset-meta', text: describeDraft(draft) });
-            label.append(element('span', { className: 'sbpl-preset-name', text: draft.name }), meta);
+            const meta = element('span', { className: 'sbpl-preset-meta' });
+            meta.append(...describeDraft(draft));
+            label.append(written(draft.name, { className: 'sbpl-preset-name' }), meta);
             void markSourceChanges(draft, meta);
             const actions = element('div', { className: 'sbpl-preset-actions' });
             actions.append(
@@ -265,7 +287,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                     const task = registerActiveTask('preset duplication');
                     try {
                         await storage.saveDraft(copy);
-                        status.textContent = `Duplicated "${source.name}".`;
+                        status.textContent = hostT`Duplicated "${source.name}".`;
                         await reload();
                     } finally {
                         task.release();
@@ -281,7 +303,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                         if (editing === editor && editing?.id === draftId) {
                             editing = null;
                         }
-                        status.textContent = `Deleted "${draft.name}". Published copies in Neconyan are not affected.`;
+                        status.textContent = hostT`Deleted "${draft.name}". Published copies in Neconyan are not affected.`;
                         await reload();
                     } finally {
                         task.release();
@@ -302,11 +324,11 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         }
         const installed = readInstalledPreset(draft.apiId, draft.source.name);
         if (!installed) {
-            meta.textContent = `${meta.textContent}, which is no longer installed`;
+            meta.append(', ', translate('which is no longer installed'));
             return;
         }
         if (await fingerprint(installed) !== draft.source.fingerprint) {
-            meta.textContent = `${meta.textContent}, which has changed since`;
+            meta.append(', ', translate('which has changed since'));
         }
     }
 
@@ -366,7 +388,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                 const editor = editing;
                 const payload = structuredClone(editor);
                 const found = validateDraft(payload);
-                replace(problems, ...found.map(text => element('li', { text })));
+                replace(problems, ...found.map(text => element('li', { text: shownError(text) })));
                 if (found.length) {
                     return;
                 }
@@ -376,7 +398,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                     if (editing === editor) {
                         editing = saved;
                     }
-                    status.textContent = `Saved "${saved.name}".`;
+                    status.textContent = hostT`Saved "${saved.name}".`;
                     await reload({ keepEditor: editing !== saved && Boolean(editing) });
                 } finally {
                     task.release();
@@ -387,7 +409,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                     return;
                 }
                 const found = validateDraft(editing);
-                replace(problems, ...found.map(text => element('li', { text })));
+                replace(problems, ...found.map(text => element('li', { text: shownError(text) })));
                 if (!found.length) {
                     void publish().catch((error) => {
                         status.textContent = errorMessage(error);
@@ -458,7 +480,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         const held = readClipboard();
         pasteButton.disabled = !held;
         pasteButton.title = held
-            ? `Paste "${held.prompt.name || held.prompt.identifier}", copied from ${held.sourceName}`
+            ? hostT`Paste "${shownModuleName(held.prompt)}", copied from ${held.sourceName}`
             : 'Copy a prompt from another preset first';
     }
 
@@ -467,13 +489,13 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         const head = element('div', { className: 'sbpl-modules-head' });
         const paste = button('Paste', () => {
             const clip = readClipboard();
-            const result = pastePromptModule(editing.payload, clip?.prompt);
+            const result = pastePromptModule(editing.payload, clip?.prompt, shownModuleName);
             if (result.problem) {
-                status.textContent = result.problem;
+                status.textContent = shownError(result.problem);
                 return;
             }
             editing.payload = result.payload;
-            status.textContent = `Pasted "${clip.prompt.name || clip.prompt.identifier}" from ${clip.sourceName}.`;
+            status.textContent = hostT`Pasted "${shownModuleName(clip.prompt)}" from ${clip.sourceName}.`;
             renderEditor();
         }, { className: 'menu_button sbpl-button' });
         pasteButton = paste;
@@ -518,22 +540,17 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         const toggle = element('input', { className: 'sbpl-checkbox', attributes: { type: 'checkbox' } });
         toggle.checked = module.enabled;
         // Preserve names when the localiser revisits translated captions.
+        const moduleName = shownModuleName(prompt);
+        toggle.setAttribute('aria-label', hostT`Use ${moduleName}`);
         // Without the host's t the caption stays English and unmarked, as before.
-        const hostT = getContext()?.t;
-        const moduleName = prompt.name || prompt.identifier;
-        if (typeof hostT === 'function') {
-            toggle.setAttribute('aria-label', hostT`Use ${moduleName}`);
-            toggle.setAttribute('data-i18n-ignore', '');
-        } else {
-            toggle.setAttribute('aria-label', `Use ${moduleName}`);
-        }
+        if (typeof getContext()?.t === 'function') toggle.setAttribute('data-i18n-ignore', '');
         toggle.addEventListener('change', () => {
             editing.payload = setPromptModuleEnabled(editing.payload, prompt.identifier, toggle.checked);
         });
 
         const label = element('div', { className: 'sbpl-module-label' });
-        const tokens = element('span', { className: 'sbpl-module-meta', text: canEditPrompt(prompt) ? '' : 'filled in by Neconyan' });
-        label.append(element('span', { className: 'sbpl-module-name', text: prompt.name || prompt.identifier }), tokens);
+        const tokens = element('span', { className: 'sbpl-module-meta', text: canEditPrompt(prompt) ? '' : translate('filled in by Neconyan') });
+        label.append(moduleNameNode(prompt), tokens);
         if (canEditPrompt(prompt) && typeof prompt.content === 'string') {
             void countTokens(prompt.content).then((count) => {
                 if (!Number.isFinite(count)) return;
@@ -543,12 +560,12 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         }
 
         const actions = element('div', { className: 'sbpl-module-actions' });
-        const move = (offset, text) => button(text, () => {
+        const move = (offset, text, title) => button(text, () => {
             editing.payload = movePromptModule(editing.payload, prompt.identifier, offset);
             renderEditor();
-        }, { className: 'menu_button sbpl-button sbpl-button-quiet', title: `Move ${prompt.name || prompt.identifier} ${offset < 0 ? 'up' : 'down'}` });
-        const up = move(-1, 'Up');
-        const down = move(1, 'Down');
+        }, { className: 'menu_button sbpl-button sbpl-button-quiet', title });
+        const up = move(-1, 'Up', hostT`Move ${moduleName} up`);
+        const down = move(1, 'Down', hostT`Move ${moduleName} down`);
         up.disabled = index === 0;
         down.disabled = index === total - 1;
         actions.append(up, down);
@@ -560,10 +577,10 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         }
         actions.append(button('Copy', () => {
             copyPrompt(prompt, `"${editing.name}"`);
-            status.textContent = `Copied "${prompt.name || prompt.identifier}". Paste it into any preset draft, or into this one.`;
+            status.textContent = hostT`Copied "${shownModuleName(prompt)}". Paste it into any preset draft, or into this one.`;
         }, {
             className: 'menu_button sbpl-button sbpl-button-quiet',
-            title: `Copy ${prompt.name || prompt.identifier} for pasting into another preset draft`,
+            title: hostT`Copy ${moduleName} for pasting into another preset draft`,
         }));
         if (canEditPrompt(prompt) && canRemovePrompt(prompt)) {
             actions.append(button('Duplicate', () => {
@@ -624,7 +641,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
 
         const roleSelect = element('select', { className: 'text_pole sbpl-select' });
         for (const role of ROLES) {
-            roleSelect.append(element('option', { text: role, attributes: { value: role } }));
+            roleSelect.append(roleOption(role));
         }
         roleSelect.value = ROLES.includes(prompt.role) ? prompt.role : 'system';
         roleSelect.addEventListener('change', () => change({ role: roleSelect.value }));
@@ -718,7 +735,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
             if (editing === editor) {
                 editing = saved;
             }
-            status.textContent = `Published "${savedName}". Neconyan reads its preset lists while starting, so reload before using it.`;
+            status.textContent = hostT`Published "${savedName}". Neconyan reads its preset lists while starting, so reload before using it.`;
             replace(
                 reloadHost,
                 button('Reload Neconyan', () => {
@@ -750,7 +767,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         renderEditor();
         const panel = element('div', { className: 'sbpl-review' });
         panel.append(
-            element('h3', { className: 'sbpl-preset-heading', text: `Before sharing "${draft.name}"` }),
+            element('h3', { className: 'sbpl-preset-heading', text: hostT`Before sharing "${draft.name}"` }),
             element('p', {
                 text: 'This preset holds settings that describe where your requests go. They are left out unless you tick them.',
             }),
@@ -768,11 +785,10 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
             });
             const item = element('li', { className: 'sbpl-review-item' });
             const label = element('label', { className: 'sbpl-field sbpl-field-inline' });
-            label.append(input, element('span', {
-                className: 'sbpl-field-label',
-                text: entry.sensitive ? `${entry.field} (private)` : entry.field,
-            }));
-            item.append(label, element('span', { className: 'sbpl-preset-meta', text: entry.value }));
+            const name = element('span', { className: 'sbpl-field-label' });
+            name.append(written(entry.field), ...(entry.sensitive ? [' ', translate('(private)')] : []));
+            label.append(input, name);
+            item.append(label, written(entry.value, { className: 'sbpl-preset-meta' }));
             list.append(item);
         }
         const actions = element('div', { className: 'sbpl-editor-actions' });
@@ -794,7 +810,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         const link = element('a', { attributes: { href: url, download: `${draft.name.replace(/[^\w.-]+/g, '_')}.json` } });
         link.click();
         URL.revokeObjectURL(url);
-        status.textContent = `Exported "${draft.name}". It can be imported here or by Neconyan itself.`;
+        status.textContent = hostT`Exported "${draft.name}". It can be imported here or by Neconyan itself.`;
     }
 
     async function importFile(file) {
@@ -804,7 +820,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
             const text = await file.text();
             const payload = JSON.parse(text);
             if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-                throw new Error('That file does not hold a preset.');
+                throw new Error(uiText('That file does not hold a preset.'));
             }
             const draft = createDraft({
                 apiId: guessApiId(payload),
@@ -816,7 +832,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
                 editing = draft;
                 expanded = '';
             }
-            status.textContent = `Imported "${draft.name}" as a draft. Check the kind is right, then publish it.`;
+            status.textContent = hostT`Imported "${draft.name}" as a draft. Check the kind is right, then publish it.`;
             await reload();
         } finally {
             task.release();

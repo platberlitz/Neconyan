@@ -150,6 +150,8 @@ export function tokenizeMacroText(input) {
  */
 export function renderMacroText(text, { tag = 'code', className = 'me-mt' } = {}) {
     const node = el(tag, className);
+    // Macro text is code or the person's own, never a caption of the page.
+    node.setAttribute('data-i18n-ignore', '');
     for (const token of tokenizeMacroText(text)) {
         if (token.kind === 'text') {
             node.appendChild(document.createTextNode(token.text));

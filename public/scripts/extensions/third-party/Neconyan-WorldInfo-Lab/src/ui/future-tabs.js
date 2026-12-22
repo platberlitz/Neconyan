@@ -1,16 +1,35 @@
+import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
+import { uiText } from '../../../../../ui-text.js';
 import { getContext, hostMessage, hostT } from '../host.js';
 import { LOGIC_LABEL, POSITION_LABEL } from '../constants.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { snapshotLorebooks } from '../sources.js';
 import { mountSavedWorldInfoResults, restoredSnapshot } from '../native.js';
 import {
+    asWritten,
     element,
+    entryTitle,
     errorMessage,
     field,
     formatValue,
+    hasOwnTitle,
+    joined,
     replace,
+    shownError,
     statusRegion,
+    translate,
 } from './dom.js';
+
+// What changed since a test was saved. The server names the parts in English.
+const DIFFERENCE_LABEL = Object.freeze({
+    fingerprint: () => translate('fingerprint', 'scoped.world_info_lab.changed_fingerprint'),
+    'activated entries': () => translate('activated entries', 'scoped.world_info_lab.changed_entries'),
+    placements: () => translate('placements', 'scoped.world_info_lab.changed_placements'),
+    'token budget': () => translate('token budget', 'scoped.world_info_lab.changed_budget'),
+});
+
+// This message is built with hostT below. The list of captions misses a text that begins with a value, so it stands here too.
+uiText('"${0}" could not be loaded. Try again. Technical details: ${1}');
 
 function exported(module, names) {
     for (const name of names) {
@@ -78,8 +97,12 @@ function caseKey(item, index) {
     ]);
 }
 
+function hasOwnName(item) {
+    return (item?.name ?? item?.label ?? item?.id) != null;
+}
+
 function caseName(item, index) {
-    return String(item?.name ?? item?.label ?? item?.id ?? `Test ${index + 1}`);
+    return String(item?.name ?? item?.label ?? item?.id ?? hostT`Test ${index + 1}`);
 }
 
 function formatDate(value) {
@@ -124,7 +147,7 @@ export function createTestsTab({
             tabIntroduction(
                 'Saved scan tests',
                 'Save a scan result, run it again later, and see whether activation, token use, or insertion changed.',
-                'SAVED CHECKS',
+                translate('SAVED CHECKS', 'scoped.world_info_lab.saved_checks'),
             ),
             status,
         );
@@ -331,8 +354,27 @@ export function createTestsTab({
         let reviewedCase = null;
         function showCasePreview(preview) {
             reviewedCase = preview;
-            reviewText.textContent = `${preview.operation === 'delete' ? 'Delete' : 'Save'} test '${preview.item.name}' in '${preview.target.name}'. ${preview.item.expected?.activated?.length ?? 0} expected activations. Review this change before applying it.`;
+            const { name } = preview.item;
+            const book = preview.target.name;
+            const expected = preview.item.expected?.activated?.length ?? 0;
+            reviewText.replaceChildren(...joined([
+                preview.operation === 'delete' ? hostT`Delete test '${name}' in '${book}'.` : hostT`Save test '${name}' in '${book}'.`,
+                expected === 1 ? uiText('1 expected activation.') : formatLocaleSlots(uiText('${0} expected activations.'), expected),
+                'Review this change before applying it.',
+            ], ' '));
             reviewButton.hidden = false;
+        }
+        /** The result of one saved test, as nodes; an old result only has the server's summary. */
+        function testResult(test) {
+            const item = cases.find(candidate => candidate.id === test.caseId && candidate.bookName === test.bookName);
+            if (!item || !Array.isArray(test.differences)) {
+                return [String(test.summary ?? '')];
+            }
+            const differences = test.differences.map(difference => DIFFERENCE_LABEL[difference]?.() ?? difference).join(', ');
+            const outcome = test.passed
+                ? translate('saved scan matched', 'scoped.world_info_lab.test_matched')
+                : formatLocaleSlots(translate('changed ${0}', 'scoped.world_info_lab.test_changed'), differences);
+            return [asWritten(caseName(item)), ': ', `${outcome}.`];
         }
         void mountSavedWorldInfoResults(section, { kinds: ['world-info.case', 'world-info.tests'], signal: controller.signal,
             onError: error => { status.textContent = errorMessage(error); }, onResult: result => {
@@ -341,7 +383,7 @@ export function createTestsTab({
                     const test = result.tests[0];
                     const scan = { ...test.result, labRecord: { ...result.labRecord, caseId: test.caseId } };
                     acceptResult(scan, beginResultRun(), restoredSnapshot(scan));
-                    status.textContent = result.tests.map(test => test.summary).join(' ');
+                    status.replaceChildren(...joined(result.tests.map(testResult), ' ').flat());
                 }
             } }).catch(error => { status.textContent = errorMessage(error); });
         reviewButton.addEventListener('click', async () => {
@@ -360,8 +402,8 @@ export function createTestsTab({
         }, { signal: controller.signal });
 
         function updateConsentText() {
-            const name = bookSelect.value || 'the selected lorebook';
-            consentText.textContent = `I understand that this test will be stored inside "${name}" and shared with that lorebook.`;
+            const name = bookSelect.value || translate('the selected lorebook');
+            consentText.textContent = hostT`I understand that this test will be stored inside "${name}" and shared with that lorebook.`;
         }
 
         function resultNeedsNewScan(result) {
@@ -422,14 +464,17 @@ export function createTestsTab({
             cases.forEach((item, index) => {
                 const key = caseKey(item, index);
                 select.append(element('option', {
-                    text: `${caseName(item, index)} · ${item.bookName ?? 'lorebook unknown'}`,
-                    attributes: { value: key },
+                    text: `${caseName(item, index)} · ${item.bookName ?? translate('lorebook unknown', 'scoped.world_info_lab.lorebook_unknown')}`,
+                    attributes: { value: key, 'data-i18n-ignore': '' },
                 }));
                 const listItem = element('li');
                 listItem.append(
-                    element('strong', { text: caseName(item, index) }),
+                    hasOwnName(item)
+                        ? asWritten(caseName(item, index), 'strong')
+                        : element('strong', { text: caseName(item, index) }),
                     element('span', {
                         className: 'sbwil-list-meta',
+                        attributes: { 'data-i18n-ignore': '' },
                         text: [item?.bookName, formatDate(item?.updatedAt ?? item?.createdAt), item?.fingerprint]
                             .filter(Boolean)
                             .join(' · '),
@@ -490,9 +535,11 @@ export function createTestsTab({
                 const failures = recordsFrom(value, ['failures']);
                 knownBooks = names ?? [];
                 loadWarning.hidden = failures.length === 0;
-                loadWarning.textContent = failures.length
-                    ? `Saved-test results are incomplete. ${failures.map(failure => `${failure.bookName}: ${failure.message}`).join('; ')}`
-                    : '';
+                loadWarning.replaceChildren(...(failures.length ? [
+                    'Saved-test results are incomplete.',
+                    ' ',
+                    ...joined(failures.map(failure => [asWritten(failure.bookName), ': ', shownError(failure.message)]), '; ').flat(),
+                ] : []));
                 renderCases();
                 syncBookOptions();
                 if (!operationBusy) {
@@ -502,7 +549,7 @@ export function createTestsTab({
             } catch (error) {
                 const warning = `Saved tests could not be reloaded. Technical details: ${errorMessage(error)}`;
                 if (!disposed && sequence === refreshSequence && !operationBusy) {
-                    status.textContent = `${warning} Try again.`;
+                    status.replaceChildren(warning, ' ', 'Try again.');
                 }
                 return warning;
             } finally {
@@ -536,7 +583,7 @@ export function createTestsTab({
             const bookName = bookSelect.value;
             operationBusy = true;
             updateDisabled();
-            status.textContent = `Preparing test '${testName}' for review...`;
+            status.textContent = hostT`Preparing test '${testName}' for review...`;
             try {
                 const saved = await saveCase({
                     name: testName,
@@ -568,7 +615,7 @@ export function createTestsTab({
             activeCaseController = runController;
             operationBusy = true;
             updateDisabled();
-            status.textContent = `Running saved test "${caseName(selected, index)}"...`;
+            status.textContent = hostT`Running saved test "${caseName(selected, index)}"...`;
             try {
                 const response = await runCase(selected, { signal: runController.signal });
                 if (disposed || runController.signal.aborted || sequence !== caseRunSequence) {
@@ -581,13 +628,16 @@ export function createTestsTab({
                         return;
                     }
                 }
-                status.textContent = String(
-                    response?.summary
-                    ?? response?.message
-                    ?? (response?.passed === false
-                        ? 'The saved test did not match. Open Scan and Trace to inspect the new result.'
-                        : 'Saved test complete.'),
-                );
+                if (response?.summary != null) {
+                    status.replaceChildren(...testResult(response));
+                } else {
+                    status.textContent = String(
+                        response?.message
+                        ?? (response?.passed === false
+                            ? 'The saved test did not match. Open Scan and Trace to inspect the new result.'
+                            : 'Saved test complete.'),
+                    );
+                }
             } catch (error) {
                 if (disposed || runController.signal.aborted || sequence !== caseRunSequence) {
                     return;
@@ -623,7 +673,7 @@ export function createTestsTab({
             }
             operationBusy = true;
             updateDisabled();
-            status.textContent = `Deleting saved test "${name}"...`;
+            status.textContent = hostT`Deleting saved test "${name}"...`;
             try {
                 const removed = await removeCase(selected.id ?? selected.key ?? selected.name, {
                     bookName: selected.bookName,
@@ -686,20 +736,20 @@ export function createTestsTab({
                 history.forEach((item, index) => {
                     const row = element('li');
                     const timestamp = item?.createdAt ?? item?.timestamp;
+                    const ownName = item?.name ?? item?.label;
+                    const activatedCount = item?.activated ?? 0;
+                    const tokenCount = item?.tokens ?? 0;
+                    const meta = element('span', { className: 'sbwil-list-meta' });
+                    meta.append(...joined([
+                        activatedCount === 1 ? uiText('1 entry activated') : formatLocaleSlots(uiText('${0} entries activated'), activatedCount),
+                        tokenCount === 1 ? uiText('1 lorebook token') : formatLocaleSlots(uiText('${0} lorebook tokens'), tokenCount),
+                        item?.fingerprint ? `Result ID ${item.fingerprint}` : '',
+                    ].filter(Boolean), ' · '));
                     row.append(
-                        element('strong', {
-                            text: String(item?.name ?? item?.label ?? (timestamp
-                                ? `Scan on ${formatDate(timestamp)}`
-                                : `Scan ${index + 1}`)),
-                        }),
-                        element('span', {
-                            className: 'sbwil-list-meta',
-                            text: [
-                                `${item?.activated ?? 0} entries activated`,
-                                `${item?.tokens ?? 0} lorebook tokens`,
-                                item?.fingerprint ? `Result ID ${item.fingerprint}` : '',
-                            ].filter(Boolean).join(' · '),
-                        }),
+                        ownName != null
+                            ? asWritten(ownName, 'strong')
+                            : element('strong', { text: timestamp ? `Scan on ${formatDate(timestamp)}` : `Scan ${index + 1}` }),
+                        meta,
                     );
                     list.append(row);
                 });
@@ -746,8 +796,12 @@ function previewChanges(value) {
     return recordsFrom(value, ['changes', 'entries', 'preview']);
 }
 
-function changeLabel(change, index) {
-    return String(change?.label ?? change?.comment ?? change?.id ?? change?.uid ?? `Change ${index + 1}`);
+/** The entry a change belongs to, as an element. */
+function changeTitle(change, index) {
+    const label = change?.label ?? change?.comment ?? change?.id ?? change?.uid;
+    return label != null
+        ? entryTitle({ label: String(label), uid: change.uid })
+        : element('span', { text: `Change ${index + 1}` });
 }
 
 const BATCH_FIELD_LABEL = Object.freeze({
@@ -775,7 +829,7 @@ function renderBatchPreview(container, preview) {
     container.replaceChildren();
     container.append(element('p', {
         className: 'sbwil-preview-count',
-        text: `${count} ${count === 1 ? 'entry would' : 'entries would'} change.`,
+        text: count === 1 ? uiText('1 entry would change.') : formatLocaleSlots(uiText('${0} entries would change.'), count),
     }));
 
     if (!changes.length) {
@@ -790,9 +844,12 @@ function renderBatchPreview(container, preview) {
     changes.forEach((change, index) => {
         const details = element('details', { className: 'sbwil-change' });
         const setting = change?.field === 'content' ? 'Content' : humanFieldName(change?.field);
-        details.append(element('summary', {
-            text: setting ? `${changeLabel(change, index)}: ${setting}` : changeLabel(change, index),
-        }));
+        const summary = element('summary');
+        summary.append(changeTitle(change, index));
+        if (setting) {
+            summary.append(': ', setting);
+        }
+        details.append(summary);
         const before = change?.before ?? change?.oldValue ?? change?.previous;
         const after = change?.after ?? change?.newValue ?? change?.next;
         if (before !== undefined) {
@@ -833,7 +890,7 @@ export function createBatchTab({ panel }) {
             tabIntroduction(
                 'Edit many lorebook entries',
                 'Change content or settings in one lorebook, review every proposed change, then save only the reviewed preview.',
-                'LOREBOOK MAINTENANCE',
+                translate('LOREBOOK MAINTENANCE', 'scoped.world_info_lab.lorebook_maintenance'),
             ),
             status,
         );
@@ -1032,7 +1089,7 @@ export function createBatchTab({ panel }) {
 
         function updateApprovalText() {
             approvalText.textContent = bookSelect.value
-                ? `I reviewed every proposed change and want to save it to "${bookSelect.value}".`
+                ? hostT`I reviewed every proposed change and want to save it to "${bookSelect.value}".`
                 : 'I reviewed every proposed change and want to save it to this lorebook.';
         }
 
@@ -1056,10 +1113,10 @@ export function createBatchTab({ panel }) {
             } else if (fieldName === 'selectiveLogic') {
                 activeValueControl = choiceValueSelect;
                 setChoiceOptions([
-                    ['0', `${LOGIC_LABEL[0]}: at least one secondary key must match`],
-                    ['1', `${LOGIC_LABEL[1]}: not every secondary key may match`],
-                    ['2', `${LOGIC_LABEL[2]}: no secondary key may match`],
-                    ['3', `${LOGIC_LABEL[3]}: every secondary key must match`],
+                    ['0', formatLocaleSlots(uiText('${0}: at least one secondary key must match'), LOGIC_LABEL[0])],
+                    ['1', formatLocaleSlots(uiText('${0}: not every secondary key may match'), LOGIC_LABEL[1])],
+                    ['2', formatLocaleSlots(uiText('${0}: no secondary key may match'), LOGIC_LABEL[2])],
+                    ['3', formatLocaleSlots(uiText('${0}: every secondary key must match'), LOGIC_LABEL[3])],
                 ]);
                 hint = 'This rule is checked after a primary key matches.';
             } else if (['disable', 'matchWholeWords', 'useProbability'].includes(fieldName)) {
@@ -1157,7 +1214,7 @@ export function createBatchTab({ panel }) {
                 status.textContent = 'No lorebooks were found. Create or import a lorebook, then reload this tab.';
                 return;
             }
-            status.textContent = `Loading "${name}"...`;
+            status.textContent = hostT`Loading "${name}"...`;
             const nextSnapshot = preloaded?.books?.has(name)
                 ? preloaded
                 : await snapshotLorebooks({ context: getContext(), bookNames: [name] });
@@ -1166,13 +1223,15 @@ export function createBatchTab({ panel }) {
             }
             const book = nextSnapshot.books.get(name);
             if (!book || !book.entries || typeof book.entries !== 'object' || Array.isArray(book.entries)) {
-                const warning = `"${name}" could not be loaded as a valid lorebook. Reload it in Neconyan and try again.`;
+                const warning = formatLocaleSlots(translate('"${0}" could not be loaded as a valid lorebook. Reload it in Neconyan and try again.'), name);
                 status.textContent = warning;
                 return warning;
             }
             snapshot = nextSnapshot;
             const count = Object.keys(book.entries).length;
-            status.textContent = `Loaded "${name}": ${count} ${count === 1 ? 'entry' : 'entries'} ready to review.`;
+            status.textContent = count === 1
+                ? hostT`Loaded "${name}": 1 entry ready to review.`
+                : hostT`Loaded "${name}": ${count} entries ready to review.`;
             return '';
         }
 
@@ -1332,20 +1391,24 @@ export function createBatchTab({ panel }) {
             updateDisabled();
             const bookName = previewPayload.bookName;
             const changeCount = previewChanges(preview).length;
-            status.textContent = `Saving ${changeCount} reviewed ${changeCount === 1 ? 'change' : 'changes'} to "${bookName}"...`;
+            status.textContent = changeCount === 1
+                ? hostT`Saving 1 reviewed change to "${bookName}"...`
+                : hostT`Saving ${changeCount} reviewed changes to "${bookName}"...`;
             try {
                 const response = await applyBatch(preview, {
                     payload: previewPayload,
                     signal: controller.signal,
                 });
                 const localWarning = await refreshBooks(false);
-                invalidatePreview(`Changes saved to "${bookName}". Select Preview changes to make another edit.`);
+                invalidatePreview(hostT`Changes saved to "${bookName}". Select Preview changes to make another edit.`);
                 const warnings = [response?.refreshWarning, localWarning].filter(Boolean);
-                status.textContent = warnings.length ? warnings.join(' ') : `Changes saved to "${bookName}".`;
+                status.replaceChildren(...(warnings.length ? joined(warnings, ' ') : [hostT`Changes saved to "${bookName}".`]));
             } catch (error) {
                 if (error?.name === 'BatchConflictError' || Array.isArray(error?.conflicts)) {
                     const count = error?.conflicts?.length ?? 1;
-                    const message = `Nothing was saved because ${count} reviewed ${count === 1 ? 'entry changed' : 'entries changed'} after this preview was created. Build and review a new preview.`;
+                    const message = count === 1
+                        ? 'Nothing was saved because 1 reviewed entry changed after this preview was created. Build and review a new preview.'
+                        : `Nothing was saved because ${count} reviewed entries changed after this preview was created. Build and review a new preview.`;
                     status.textContent = message;
                     invalidatePreview(message);
                 } else {
@@ -1366,7 +1429,7 @@ export function createBatchTab({ panel }) {
                 preview = count ? result : null;
                 previewPayload = count ? { bookName: result.target.name } : null;
                 approvalInput.checked = false;
-                approvalText.textContent = `I reviewed every proposed change and want to save it to '${result.target.name}'.`;
+                approvalText.textContent = hostT`I reviewed every proposed change and want to save it to '${result.target.name}'.`;
                 status.textContent = 'Saved preview loaded. Review every change before applying.';
                 updateDisabled();
             } });
@@ -1386,14 +1449,21 @@ export function createBatchTab({ panel }) {
     };
 }
 
+/** `describe` gives the nodes of one line. */
 function healthSection(title, items, describe) {
     if (!items.length) {
         return null;
     }
     const section = element('section', { className: 'sbwil-health-section' });
-    section.append(element('h4', { text: `${title} (${items.length})` }));
+    const heading = element('h4');
+    heading.append(title, ` (${items.length})`);
+    section.append(heading);
     const list = element('ul', { className: 'sbwil-health-list' });
-    items.forEach(item => list.append(element('li', { text: describe(item) })));
+    items.forEach((item) => {
+        const line = element('li');
+        line.append(...describe(item));
+        list.append(line);
+    });
     section.append(list);
     return section;
 }
@@ -1402,7 +1472,7 @@ function renderHealthReport(output, report) {
     const metrics = element('div', { className: 'sbwil-metrics' });
     const enabledLabel = report.enabledCount === report.entryCount
         ? String(report.entryCount)
-        : `${report.enabledCount} of ${report.entryCount}`;
+        : formatLocaleSlots(translate('${0} of ${1}'), report.enabledCount, report.entryCount);
     metrics.append(
         healthMetric('Entries in use', enabledLabel),
         healthMetric('Tokens if every entry fired', String(report.tokens.enabledTotal)),
@@ -1411,32 +1481,43 @@ function renderHealthReport(output, report) {
     );
 
     const sections = [
-        healthSection('May cover more than one concept', report.multiConcept, item => (
-            `${item.label}: ${item.reasons.join('; ')}. One concept per entry keeps activation predictable.`
-        )),
-        healthSection('Very short keys', report.shortKeys, item => (
-            `${item.label}: ${listQuoted(item.keys)}. Keys under 3 characters match inside almost any word.`
-        )),
-        healthSection('Entries that activate together', report.overlaps, item => (
-            `"${item.a.label}" and "${item.b.label}": key "${item.aKey}" also matches wherever key "${item.bKey}" appears.`
-        )),
-        healthSection('Can never activate', report.neverActivates, item => (
+        healthSection('May cover more than one concept', report.multiConcept, item => [
+            entryTitle(item), ': ', ...joined(item.reasons, '; '), '. ', 'One concept per entry keeps activation predictable.',
+        ]),
+        healthSection('Very short keys', report.shortKeys, item => [
+            entryTitle(item), ': ', asWritten(listQuoted(item.keys)), '. ', 'Keys under 3 characters match inside almost any word.',
+        ]),
+        healthSection('Entries that activate together', report.overlaps, item => [
+            formatLocaleSlots(
+                translate('"${0}" and "${1}": key "${2}" also matches wherever key "${3}" appears.'),
+                titleText(item.a), titleText(item.b), item.aKey, item.bKey,
+            ),
+        ]),
+        healthSection('Can never activate', report.neverActivates, item => [
+            entryTitle(item),
+            ': ',
             item.reason === 'dont-activate'
-                ? `${item.label}: blocked by an @@dont_activate directive.`
-                : `${item.label}: has no usable activation keys and is not set to always-on.`
-        )),
+                ? uiText('blocked by an @@dont_activate directive.')
+                : uiText('has no usable activation keys and is not set to always-on.'),
+        ]),
         report.chatMessageCount > 0
-            ? healthSection(`Never matched in this chat (${report.chatMessageCount} messages checked)`, report.neverMatched, item => (
-                `${item.label}: no key matches anything said so far. The keys may be misspelled, or the topic just has not come up.`
-            ))
+            ? healthSection(`Never matched in this chat (${report.chatMessageCount} messages checked)`, report.neverMatched, item => [
+                entryTitle(item),
+                ': ',
+                uiText('no key matches anything said so far.'),
+                ' ',
+                'The keys may be misspelled, or the topic just has not come up.',
+            ])
             : null,
-        healthSection('Disabled entries', report.disabled, item => `${item.label}`),
-        healthSection('Costliest entries', report.tokens.perEntry.slice(0, 15), item => (
-            `${item.label}: ${item.tokens} tokens`
-            + (item.constant ? ' (always included)' : '')
-            + (item.disabled ? ' (disabled)' : '')
-            + (report.tokens.outliers.has(item.id) ? '. Much larger than this lorebook’s other entries' : '')
-        )),
+        healthSection('Disabled entries', report.disabled, item => [entryTitle(item)]),
+        healthSection('Costliest entries', report.tokens.perEntry.slice(0, 15), item => [
+            entryTitle(item),
+            ': ',
+            formatInterfaceCount('tokens', item.tokens, getContext()),
+            ...(item.constant ? [' ', uiText('(always included)')] : []),
+            ...(item.disabled ? [' ', uiText('(disabled)')] : []),
+            ...(report.tokens.outliers.has(item.id) ? ['. ', 'Much larger than this lorebook’s other entries'] : []),
+        ]),
     ].filter(Boolean);
     if (report.tokens.perEntry.length > 15) {
         const rest = report.tokens.perEntry.slice(15);
@@ -1469,6 +1550,11 @@ function healthMetric(label, value) {
     return node;
 }
 
+/** An entry's title inside a finished sentence. */
+function titleText(entry) {
+    return hasOwnTitle(entry) ? entry.label : hostT`Entry ${entry.uid}`;
+}
+
 function listQuoted(values) {
     return values.map(value => `"${value}"`).join(', ');
 }
@@ -1493,7 +1579,7 @@ export function createHealthTab({ panel }) {
             tabIntroduction(
                 'Check a lorebook for problems',
                 'Find entries that mix concepts, keys that overlap other entries, entries that never activate, and what each entry costs in tokens. The report is saved; your lorebook stays unchanged.',
-                'LOREBOOK HEALTH',
+                translate('LOREBOOK HEALTH', 'scoped.world_info_lab.lorebook_health'),
             ),
             status,
         );
@@ -1601,15 +1687,19 @@ export function createHealthTab({ panel }) {
             busy = true;
             runButton.disabled = true;
             const bookName = bookSelect.value;
-            status.textContent = `Checking "${bookName}"...`;
+            status.textContent = hostT`Checking "${bookName}"...`;
             try {
                 const report = await auditLorebook({ bookName, signal: controller.signal });
                 if (!disposed) {
                     const problemCount = renderHealthReport(output, report);
                     hasResults = true;
-                    status.textContent = problemCount === 0
-                        ? `Health check finished: no problems found in "${bookName}".`
-                        : `Health check finished: ${plural(problemCount, 'finding')} in "${bookName}" to review.`;
+                    if (problemCount === 0) {
+                        status.textContent = hostT`Health check finished: no problems found in "${bookName}".`;
+                    } else {
+                        status.textContent = problemCount === 1
+                            ? hostT`Health check finished: 1 finding in "${bookName}" to review.`
+                            : hostT`Health check finished: ${problemCount} findings in "${bookName}" to review.`;
+                    }
                 }
             } catch (error) {
                 if (!disposed) {
@@ -1629,7 +1719,7 @@ export function createHealthTab({ panel }) {
             onError: error => { status.textContent = errorMessage(error); }, onResult: result => {
                 renderHealthReport(output, { ...result, tokens: { ...result.tokens, outliers: new Set(result.tokens.outliers) } });
                 hasResults = true;
-                status.textContent = `Saved health check for '${result.bookName}' loaded.`;
+                status.textContent = hostT`Saved health check for '${result.bookName}' loaded.`;
             } });
         if (!disposed && bookSelect.value) {
             status.textContent = 'Ready. Choose a lorebook, then run the health check.';
@@ -1649,8 +1739,4 @@ export function createHealthTab({ panel }) {
             controller.abort();
         },
     };
-}
-
-function plural(count, singular, pluralForm = `${singular}s`) {
-    return `${count} ${count === 1 ? singular : pluralForm}`;
 }

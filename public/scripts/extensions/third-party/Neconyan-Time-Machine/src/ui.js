@@ -19,7 +19,10 @@ import {
     restoreLorebook,
     restorePreset,
 } from './api.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { canonicalJson, diffFields, diffLorebook, formatBytes, formatWhen, sortSnapshots } from './core.js';
+import { translate } from './localize.js';
 import {
     commitSettings,
     getSettings,
@@ -61,6 +64,13 @@ function el(tag, className = '', text = '') {
     return node;
 }
 
+/** An element that shows only a person's own text or a raw setting name, which the page must not translate. */
+function ownText(tag, className, text) {
+    const node = el(tag, className, text);
+    node.setAttribute('data-i18n-ignore', '');
+    return node;
+}
+
 function button(className, label, onClick) {
     const node = el('button', className, label);
     node.type = 'button';
@@ -98,15 +108,11 @@ function invalidateUi(generation) {
     }
 }
 
-/** A value shown in a diff: whole enough to read, capped so a huge card stays usable. */
+const notSet = () => translate('(not set)', 'scoped.time_machine.not_set');
+
+/** A saved value shown in a diff: whole enough to read, capped so a huge card stays usable. */
 function preview(value) {
-    if (value === undefined) {
-        return '(not set)';
-    }
     const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-    if (text === '') {
-        return '(empty)';
-    }
     return text.length > 2000 ? `${text.slice(0, 1999)}…` : text;
 }
 
@@ -146,14 +152,18 @@ const CHARACTER_FIELD_LABELS = {
     extensions: 'Extensions',
     talkativeness: 'Talkativeness',
     fav: 'Favourite',
+    Tags: 'Tags',
 };
 
-function characterFieldLabel(key) {
-    return CHARACTER_FIELD_LABELS[key] ?? key;
-}
+/** A size for the reader. Bytes are translated here; KB and MB read the same everywhere. */
+const sizeText = value => Number(value) < 1024
+    ? formatLocaleSlots(translate('${0} bytes'), Number(value))
+    : formatBytes(value);
 
 function versionCount(count) {
-    return `${count} version${count === 1 ? '' : 's'}`;
+    return count === 1
+        ? translate('1 version', 'scoped.time_machine.versions_one')
+        : formatLocaleSlots(translate('${0} versions', 'scoped.time_machine.versions_many'), count);
 }
 
 export async function openTimeMachine() {
@@ -326,9 +336,10 @@ export async function openTimeMachine() {
             art.append(icon(KIND_ICONS[row.kind]));
         }
         const text = el('span', 'sbctm-target-text');
-        const meta = el('span', 'sbctm-target-meta', `${versionCount(count)} · ${formatWhen(row.ts)}`);
+        const meta = el('span', 'sbctm-target-meta');
+        meta.append(versionCount(count), ' · ', formatWhen(row.ts));
         meta.title = new Date(row.ts).toLocaleString();
-        text.append(el('span', 'sbctm-target-name', row.label), meta);
+        text.append(ownText('span', 'sbctm-target-name', row.label), meta);
         const chevron = icon('fa-chevron-right');
         chevron.classList.add('sbctm-target-chevron');
         card.append(art, text, chevron);
@@ -393,15 +404,15 @@ export async function openTimeMachine() {
         return back;
     }
 
+    /** Each part of the subtitle is a text node of its own, so the page can translate it. */
     function detailHead(title, subtitle, kind) {
         const head = el('div', 'sbctm-detail-head');
         const art = el('span', 'sbctm-detail-art');
         art.append(icon(KIND_ICONS[kind] ?? 'fa-clock-rotate-left'));
         const text = el('div', 'sbctm-detail-text');
-        text.append(el('h4', 'sbctm-heading', title));
-        if (subtitle) {
-            text.append(el('p', 'sbctm-sub', subtitle));
-        }
+        const sub = el('p', 'sbctm-sub');
+        sub.append(...subtitle);
+        text.append(ownText('h4', 'sbctm-heading', title), sub);
         head.append(art, text);
         return head;
     }
@@ -418,7 +429,8 @@ export async function openTimeMachine() {
 
         const { kind, target } = state.selected;
         const rows = sortSnapshots(listSnapshots().filter(r => r.kind === kind && r.target === target));
-        detail.append(backToList(), detailHead(rows[0]?.label ?? target, `${versionCount(rows.length)} saved`, kind));
+        detail.append(backToList(), detailHead(rows[0]?.label ?? target,
+            [rows.length === 1 ? uiText('1 version saved') : formatLocaleSlots(uiText('${0} versions saved'), rows.length)], kind));
 
         const list = el('ol', 'sbctm-timeline');
         rows.forEach((row, index) => {
@@ -432,7 +444,7 @@ export async function openTimeMachine() {
             if (index === 0) {
                 whenLine.append(el('span', 'sbctm-badge sbctm-badge-latest', 'Latest'));
             }
-            text.append(whenLine, el('span', 'sbctm-version-meta', `${new Date(row.ts).toLocaleString()} · ${formatBytes(row.size)}`));
+            text.append(whenLine, el('span', 'sbctm-version-meta', `${new Date(row.ts).toLocaleString()} · ${sizeText(row.size)}`));
             entry.append(text);
 
             const controls = el('div', 'sbctm-version-actions');
@@ -447,7 +459,7 @@ export async function openTimeMachine() {
                 }
                 const ok = await confirmAction(
                     'Delete this snapshot?',
-                    `${row.label}, saved ${new Date(row.ts).toLocaleString()}. This version will be permanently deleted.`,
+                    formatLocaleSlots(translate('${0}, saved ${1}. This version will be permanently deleted.'), row.label, new Date(row.ts).toLocaleString()),
                 );
                 if (!ok) {
                     return;
@@ -517,7 +529,7 @@ export async function openTimeMachine() {
         }
 
         detail.replaceChildren(backToList());
-        const head = detailHead(row.label, `${formatWhen(row.ts)} · ${formatBytes(row.size)}`, row.kind);
+        const head = detailHead(row.label, [formatWhen(row.ts), ' · ', sizeText(row.size)], row.kind);
         head.querySelector('.sbctm-sub').title = new Date(row.ts).toLocaleString();
         detail.append(head);
 
@@ -571,7 +583,7 @@ export async function openTimeMachine() {
     function fieldDiff(live, snapshot) {
         // "Now" first, then the snapshot: the question is "what would restoring
         // change", so the current state is the starting point.
-        return renderFieldDiff(diffFields(live ?? {}, snapshot ?? {}), key => key);
+        return renderFieldDiff(diffFields(live ?? {}, snapshot ?? {}));
     }
 
     function characterDiff(live, snapshot) {
@@ -595,10 +607,10 @@ export async function openTimeMachine() {
                 { tags: snapshot.tags },
             ).map(change => ({ ...change, key: 'Tags' })));
         }
-        return renderFieldDiff(rows, characterFieldLabel);
+        return renderFieldDiff(rows, CHARACTER_FIELD_LABELS);
     }
 
-    function renderFieldDiff(rows, labelFor) {
+    function renderFieldDiff(rows, labels = {}) {
         if (rows.length === 0) {
             return el('div', 'sbctm-empty', 'Identical to what is there now.');
         }
@@ -611,7 +623,9 @@ export async function openTimeMachine() {
             const card = el('div', `sbctm-change sbctm-${change.kind}`);
             const head = el('div', 'sbctm-change-head');
             head.append(
-                el('span', 'sbctm-change-key', labelFor(change.key)),
+                Object.hasOwn(labels, change.key)
+                    ? el('span', 'sbctm-change-key', labels[change.key])
+                    : ownText('span', 'sbctm-change-key', change.key),
                 el('span', `sbctm-badge sbctm-badge-${change.kind}`, CHANGE_LABELS[change.kind] ?? CHANGE_LABELS.changed),
             );
             const sides = el('div', 'sbctm-change-sides');
@@ -624,10 +638,9 @@ export async function openTimeMachine() {
 
     function diffSide(className, label, value) {
         const side = el('div', `sbctm-side ${className}`);
-        const text = el('div', 'sbctm-side-text', preview(value));
-        if (value === undefined || value === '') {
-            text.classList.add('sbctm-side-unset');
-        }
+        const text = value === undefined || value === ''
+            ? el('div', 'sbctm-side-text sbctm-side-unset', value === undefined ? notSet() : translate('(empty)'))
+            : ownText('div', 'sbctm-side-text', preview(value));
         side.append(el('span', 'sbctm-side-label', label), text);
         return side;
     }
@@ -641,35 +654,40 @@ export async function openTimeMachine() {
         wrapper.append(el('p', 'sbctm-diff-legend',
             `Restoring would bring back ${added.length}, remove ${removed.length}, change ${changed.length} entries, and change ${metadata.length} book settings.`));
         const list = el('ul', 'sbctm-entries');
-        const line = (kind, badge, title, extra = '') => {
+        const line = (kind, badge, title, titleIsOwn, extra = []) => {
             const item = el('li', `sbctm-entry sbctm-${kind}`);
             const text = el('span', 'sbctm-entry-text');
-            text.append(el('span', 'sbctm-entry-title', title));
-            if (extra) {
-                text.append(el('span', 'sbctm-entry-detail', extra));
+            text.append((titleIsOwn ? ownText : el)('span', 'sbctm-entry-title', title));
+            if (extra.length > 0) {
+                const detail = el('span', 'sbctm-entry-detail');
+                detail.append(...extra);
+                text.append(detail);
             }
             item.append(el('span', `sbctm-badge sbctm-badge-${kind}`, badge), text);
             list.append(item);
         };
         for (const entry of added) {
-            line('added', 'Comes back', entry.title);
+            line('added', 'Comes back', entry.title, entry.named);
         }
         for (const entry of removed) {
-            line('removed', 'Goes away', entry.title);
+            line('removed', 'Goes away', entry.title, entry.named);
         }
         for (const entry of changed) {
-            line('changed', 'Changes', entry.title, entry.fields.map(field => field.key).join(', '));
+            line('changed', 'Changes', entry.title, entry.named, [ownText('span', '', entry.fields.map(field => field.key).join(', '))]);
         }
         for (const field of metadata) {
-            line(field.kind, 'Book setting', field.key, `${shortPreview(field.from)} → ${shortPreview(field.to)}`);
+            line(field.kind, 'Book setting', field.key, true, [shortPreview(field.from), ' → ', shortPreview(field.to)]);
         }
         wrapper.append(list);
         return wrapper;
     }
 
     function shortPreview(value) {
-        const text = value === undefined ? '(not set)' : typeof value === 'string' ? value : JSON.stringify(value);
-        return text.length > 120 ? `${text.slice(0, 119)}…` : text;
+        if (value === undefined) {
+            return notSet();
+        }
+        const text = typeof value === 'string' ? value : JSON.stringify(value);
+        return ownText('span', '', text.length > 120 ? `${text.slice(0, 119)}…` : text);
     }
 
     async function confirmRestore(row, payload, control) {
@@ -689,7 +707,7 @@ export async function openTimeMachine() {
         try {
             const ok = await confirmAction(
                 'Restore this version?',
-                `${row.label}, saved ${new Date(row.ts).toLocaleString()}. The current item will be snapshotted first when it exists. Recreating a deleted item cannot be undone automatically.`,
+                formatLocaleSlots(translate('${0}, saved ${1}. The current item will be snapshotted first when it exists. Recreating a deleted item cannot be undone automatically.'), row.label, new Date(row.ts).toLocaleString()),
             );
             if (!ok) {
                 return;
@@ -732,9 +750,9 @@ export async function openTimeMachine() {
                 cleanupFailed = true;
                 console.error('[Time Machine] restore succeeded, but retention failed', error);
             }
-            status.textContent = cleanupFailed
-                ? `${row.label} restored; old snapshot cleanup needs attention.`
-                : `${row.label} restored.`;
+            status.textContent = formatLocaleSlots(cleanupFailed
+                ? translate('${0} restored; old snapshot cleanup needs attention.')
+                : translate('${0} restored.'), row.label);
             globalThis.toastr?.success('Version restored.');
             unpinSnapshots(pinned);
             state.comparison++;
@@ -849,13 +867,13 @@ function hostBackupsSection() {
             }
             const select = el('select', 'text_pole');
             for (const backup of backups) {
-                const option = el('option', '', `${new Date(backup.date).toLocaleString()} · ${formatBytes(backup.size)}`);
+                const option = el('option', '', `${new Date(backup.date).toLocaleString()} · ${sizeText(backup.size)}`);
                 option.value = backup.name;
                 select.append(option);
             }
             const parts = el('div', 'sbctm-host-parts');
             const selectLabel = el('label', 'sbctm-host-select');
-            selectLabel.append(el('span', '', 'Settings backup'), select);
+            selectLabel.append(el('span', '', translate('Settings backup', 'scoped.time_machine.settings_backup')), select);
             select.addEventListener('change', () => {
                 request++;
                 parts.replaceChildren();
@@ -864,7 +882,7 @@ function hostBackupsSection() {
                 const token = ++request;
                 const selectedName = select.value;
                 const backup = backups.find(item => item.name === selectedName);
-                parts.replaceChildren(el('div', 'sbctm-empty', 'Reading...'));
+                parts.replaceChildren(el('div', 'sbctm-empty', translate('Reading...', 'scoped.time_machine.reading')));
                 try {
                     const settings = await loadHostSnapshot(selectedName);
                     if (token !== request || select.value !== selectedName) {
@@ -910,14 +928,15 @@ function renderParts(host, settings, backup) {
         const line = el('div', 'sbctm-host-part');
         const text = el('span', 'sbctm-target-text');
         const meta = el('span', 'sbctm-target-meta',
-            rows.length === 0 ? 'Same as now' : `${rows.length} setting${rows.length === 1 ? '' : 's'} differ`);
-        text.append(el('span', 'sbctm-target-name', part.label), meta);
+            rows.length === 0 ? 'Same as now'
+                : rows.length === 1 ? uiText('1 setting differs') : formatLocaleSlots(uiText('${0} settings differ'), rows.length));
+        text.append(ownText('span', 'sbctm-target-name', part.label), meta);
         line.append(text);
         if (rows.length > 0) {
             const restore = button('menu_button sbctm-small', 'Restore this block', async () => {
                 const ok = await confirmAction(
                     'Restore this extension settings block?',
-                    `${part.label}, from ${backupWhen}. The block will be replaced with this backup's version. Reload Neconyan afterwards for it to take effect.`,
+                    formatLocaleSlots(translate('${0}, from ${1}. The block will be replaced with this backup\'s version. Reload Neconyan afterwards for it to take effect.'), part.label, backupWhen),
                 );
                 if (!ok) {
                     return;
@@ -999,10 +1018,17 @@ export function renderDrawer(hostElement) {
         }),
     );
 
-    const used = listSnapshots().reduce((sum, row) => sum + (row.size ?? 0), 0);
-    hostElement.append(el('div', 'sbctm-hint',
-        `${listSnapshots().length} snapshots, ${formatBytes(used)} used. `
-        + 'Snapshots are files on the server, so they are included in whatever backs up your Neconyan data directory.'));
+    const rows = listSnapshots();
+    const used = sizeText(rows.reduce((sum, row) => sum + (row.size ?? 0), 0));
+    const hint = el('div', 'sbctm-hint');
+    hint.append(
+        rows.length === 1
+            ? formatLocaleSlots(uiText('1 snapshot, ${0} used.'), used)
+            : formatLocaleSlots(uiText('${0} snapshots, ${1} used.'), rows.length, used),
+        ' ',
+        'Snapshots are files on the server, so they are included in whatever backs up your Neconyan data directory.',
+    );
+    hostElement.append(hint);
 }
 
 function settingsSaveError(error) {

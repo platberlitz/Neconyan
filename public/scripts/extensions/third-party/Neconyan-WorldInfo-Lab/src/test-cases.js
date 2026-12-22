@@ -1,4 +1,5 @@
 import { getLabClient } from '../../../../labs-client.js';
+import { uiText } from '../../../../ui-text.js';
 import { applyWorldInfoLab, runWorldInfoLab } from './native.js';
 
 export async function listTestCases({ bookNames = null } = {}) {
@@ -7,7 +8,7 @@ export async function listTestCases({ bookNames = null } = {}) {
 }
 
 export function saveTestCase(input) {
-    if (!input.result?.labRecord) throw new Error('Reopen a saved native scan before preparing this test.');
+    if (!input.result?.labRecord) throw new Error(uiText('Reopen a saved native scan before preparing this test.'));
     return runWorldInfoLab('case', { operation: 'save', book: input.bookName, name: input.name,
         scanKey: input.result.labRecord.key, scanHash: input.result.labRecord.resultHash, ...(input.result.labRecord.caseId ? { caseId: input.result.labRecord.caseId } : {}),
         confirmReplayStorage: input.confirmReplayStorage });

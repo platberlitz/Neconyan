@@ -119,7 +119,9 @@ export function createLogTab({ tokenLog }) {
             if (entry.wiEntryCount) {
                 list.append(element('li', {
                     className: 'sbpl-log-wi',
-                    text: `${entry.wiEntryCount} lorebook ${entry.wiEntryCount === 1 ? 'entry' : 'entries'} activated`,
+                    text: entry.wiEntryCount === 1
+                        ? translate('1 lorebook entry activated')
+                        : formatLocaleSlots(translate('${0} lorebook entries activated'), entry.wiEntryCount),
                 }));
             }
             if (!entry.sections.length) {

@@ -14,6 +14,37 @@ export function el(tag, className, text) {
 }
 
 /**
+ * Text the page must leave as it is: a name, a value or the person's own words.
+ *
+ * @param {string} text
+ * @param {string} [className]
+ */
+export function asWritten(text, className) {
+    const node = el('span', className, text);
+    node.setAttribute('data-i18n-ignore', '');
+    return node;
+}
+
+/**
+ * Fills an element with one text node per message, so the page can translate
+ * each message by itself. Nodes in the list are put in as they are.
+ *
+ * @param {HTMLElement} node
+ * @param {(string|Node)[]} parts
+ * @param {string} [separator]
+ */
+export function fillParts(node, parts, separator = '') {
+    node.replaceChildren();
+    parts.forEach((part, index) => {
+        if (index && separator) {
+            node.appendChild(document.createTextNode(separator));
+        }
+        node.appendChild(typeof part === 'string' ? document.createTextNode(part) : part);
+    });
+    return node;
+}
+
+/**
  * A real `<button type="button">`, so Enter and Space work without a keyboard
  * shim. Host `.menu_button` classes are allowed on ordinary buttons; they are
  * never used on tabs or pressed-filter chips.

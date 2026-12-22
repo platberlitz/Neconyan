@@ -3,6 +3,8 @@
  * as the leftovers of a deleted preset. The server does the checking, because
  * presets, characters, lorebooks, Quick Replies, Agents and chats live on disk.
  */
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { areVariablesReadOnly } from '../../../../variable-read-only.js';
 
 export const UNUSED_GLOBALS_ENDPOINT = '/api/global-variables/unused';
@@ -23,7 +25,7 @@ export async function findUnusedGlobals(ctx, fetchFn = globalThis.fetch) {
         body: JSON.stringify({ names }),
     });
     if (!response.ok) {
-        throw new Error(`The server could not check global variables (${response.status}).`);
+        throw new Error(formatLocaleSlots(uiText('The server could not check global variables (${0}).'), response.status));
     }
     const result = await response.json();
     const current = new Set(Object.keys(ctx.extensionSettings?.variables?.global ?? {}));
@@ -35,15 +37,28 @@ export async function findUnusedGlobals(ctx, fetchFn = globalThis.fetch) {
     };
 }
 
+/** The kinds of file the server counts (src/global-variable-usage.js), as captions. */
+const CHECKED_CAPTIONS = {
+    'Preset': 'Presets',
+    'Lorebook': 'Lorebooks',
+    'Quick Reply set': uiText('Quick Reply sets'),
+    'Agent': 'Agents',
+    'Agent group': uiText('Agent groups'),
+    'Group': 'Groups',
+    'Character': 'Characters',
+    'Chat': 'Chats',
+    'Settings': uiText('Settings files'),
+};
+
 /**
- * Plain-language summary of what the server looked through.
+ * What the server looked through: a caption and a number for each kind of file.
  * @param {Record<string, number>} checked
+ * @returns {{caption: string, count: number}[]}
  */
 export function describeChecked(checked) {
-    const parts = Object.entries(checked ?? {})
+    return Object.entries(checked ?? {})
         .filter(([, count]) => count > 0)
-        .map(([label, count]) => `${count} ${label === 'Settings' ? 'settings file' : label.toLowerCase()}${count === 1 ? '' : 's'}`);
-    return parts.length ? parts.join(', ') : 'nothing';
+        .map(([label, count]) => ({ caption: CHECKED_CAPTIONS[label] ?? label, count }));
 }
 
 /**

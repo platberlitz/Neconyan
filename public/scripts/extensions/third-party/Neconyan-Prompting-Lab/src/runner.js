@@ -6,6 +6,8 @@ import { isPromptTagsAvailable, readPromptTagsGlobalState } from './integrations
 import { acquireHostOperation } from './operations.js';
 import { labelForApiId } from './presets.js';
 import { createRun, newId, resolveStatus } from './schema.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 /**
  * Runs test cases one at a time and guarantees the user's configuration is put
@@ -38,11 +40,19 @@ export function orderCasesByCharacter(cases) {
     return [...groups.values()].flat();
 }
 
-/** Pinned presets Neconyan does not have, described in plain language. */
+/** Pinned presets Neconyan does not have. */
 function missingPresets(context, testCase) {
     return presetRefs(testCase?.pins)
-        .filter(ref => !listInstalledPresets(ref.apiId, ctxOf(context)).includes(ref.name))
-        .map(ref => `the ${labelForApiId(ref.apiId).toLowerCase()} preset "${ref.name}"`);
+        .filter(ref => !listInstalledPresets(ref.apiId, ctxOf(context)).includes(ref.name));
+}
+
+function missingPresetsReason(missing) {
+    if (missing.length === 1) {
+        return formatLocaleSlots(uiText('Neconyan does not have the ${0} preset "${1}". Install the preset, then reload Neconyan.'),
+            labelForApiId(missing[0].apiId), missing[0].name);
+    }
+    const list = missing.map(ref => `"${ref.name}" (${labelForApiId(ref.apiId)})`).join(', ');
+    return formatLocaleSlots(uiText('Neconyan does not have these presets: ${0}. Install them, then reload Neconyan.'), list);
 }
 
 /**
@@ -78,7 +88,7 @@ export async function preflight(cases, {
             blocked.push({
                 caseId: testCase?.id,
                 caseName: testCase?.name ?? '',
-                reason: `Neconyan does not have ${missing.join(' or ')}. Install the preset, then reload Neconyan.`,
+                reason: missingPresetsReason(missing),
             });
             continue;
         }

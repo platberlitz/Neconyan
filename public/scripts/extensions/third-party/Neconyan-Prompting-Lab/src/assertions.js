@@ -1,6 +1,8 @@
 import { ASSERTION, MAX_REGEX_LENGTH, SECTION_LABEL } from './constants.js';
 import { contentToText, messagesToText } from './message-content.js';
 import { regexSafetyProblem, testRegexSafely } from './safe-regex.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 const INEXACT_CAPTURE_MESSAGE = 'The observed dry-run prompt did not match its section metrics, so this check was left unchecked.';
 
@@ -69,8 +71,8 @@ const EVALUATORS = {
             pass: present,
             actual: present ? section.tokens : 0,
             message: present
-                ? `"${sectionLabel(assertion.section)}" is in the prompt.`
-                : `"${sectionLabel(assertion.section)}" is not in the prompt.`,
+                ? formatLocaleSlots(uiText('"${0}" is in the prompt.'), sectionLabel(assertion.section))
+                : formatLocaleSlots(uiText('"${0}" is not in the prompt.'), sectionLabel(assertion.section)),
         };
     },
 
@@ -81,8 +83,8 @@ const EVALUATORS = {
             pass: !present,
             actual: present ? section.tokens : 0,
             message: present
-                ? `"${sectionLabel(assertion.section)}" is in the prompt, but should not be.`
-                : `"${sectionLabel(assertion.section)}" is not in the prompt, as expected.`,
+                ? formatLocaleSlots(uiText('"${0}" is in the prompt, but should not be.'), sectionLabel(assertion.section))
+                : formatLocaleSlots(uiText('"${0}" is not in the prompt, as expected.'), sectionLabel(assertion.section)),
         };
     },
 
@@ -93,7 +95,7 @@ const EVALUATORS = {
             return {
                 pass: null,
                 actual: 0,
-                message: `"${sectionLabel(assertion.section)}" is not in the prompt, so it could not be checked for duplicates.`,
+                message: formatLocaleSlots(uiText('"${0}" is not in the prompt, so it could not be checked for duplicates.'), sectionLabel(assertion.section)),
             };
         }
         const count = countOccurrences(finalText(run), content);
@@ -101,8 +103,8 @@ const EVALUATORS = {
             pass: count <= 1,
             actual: count,
             message: count <= 1
-                ? `"${sectionLabel(assertion.section)}" appears once.`
-                : `"${sectionLabel(assertion.section)}" appears ${count} times in the prompt.`,
+                ? formatLocaleSlots(uiText('"${0}" appears once.'), sectionLabel(assertion.section))
+                : formatLocaleSlots(uiText('"${0}" appears ${1} times in the prompt.'), sectionLabel(assertion.section), count),
         };
     },
 
@@ -117,42 +119,61 @@ const EVALUATORS = {
                 return {
                     pass: null,
                     actual: 0,
-                    message: `"${sectionLabel(scope)}" is not in the prompt, so its size could not be checked.`,
+                    message: formatLocaleSlots(uiText('"${0}" is not in the prompt, so its size could not be checked.'), sectionLabel(scope)),
                 };
             }
             used = Number(section.tokens ?? 0);
         }
-        const label = scope === 'total' ? 'The whole prompt' : `"${sectionLabel(scope)}"`;
+        const within = used <= assertion.max;
+        const numbers = [used.toLocaleString(), assertion.max.toLocaleString()];
+        let message;
+        if (scope === 'total') {
+            message = formatLocaleSlots(within
+                ? uiText('The whole prompt uses ${0} tokens, within the limit of ${1}.')
+                : uiText('The whole prompt uses ${0} tokens, over the limit of ${1}.'), ...numbers);
+        } else {
+            message = formatLocaleSlots(within
+                ? uiText('"${0}" uses ${1} tokens, within the limit of ${2}.')
+                : uiText('"${0}" uses ${1} tokens, over the limit of ${2}.'), sectionLabel(scope), ...numbers);
+        }
         return {
-            pass: used <= assertion.max,
+            pass: within,
             actual: used,
-            message: used <= assertion.max
-                ? `${label} uses ${used.toLocaleString()} tokens, within the limit of ${assertion.max.toLocaleString()}.`
-                : `${label} uses ${used.toLocaleString()} tokens, over the limit of ${assertion.max.toLocaleString()}.`,
+            message,
         };
     },
 
     [ASSERTION.CONTENT_MATCH](assertion, run, regex = {}) {
         const { text, missing } = scopeText(run, assertion.scope);
-        const where = !assertion.scope || assertion.scope === 'final'
-            ? 'the prompt'
-            : `"${sectionLabel(assertion.scope)}"`;
+        const wholePrompt = !assertion.scope || assertion.scope === 'final';
+        // Only a section can be missing, never the whole prompt.
         if (missing) {
             return {
                 pass: null,
                 actual: null,
-                message: `${where} is not in the prompt, so the text could not be looked for.`,
+                message: formatLocaleSlots(uiText('"${0}" is not in the prompt, so the text could not be looked for.'), sectionLabel(assertion.scope)),
             };
         }
         const finish = (found) => {
             const pass = assertion.negate ? !found : found;
-            const expectation = assertion.negate ? 'should not appear' : 'should appear';
+            let message;
+            if (wholePrompt && pass) {
+                message = found ? uiText('"${0}" appears in the prompt.') : uiText('"${0}" does not appear in the prompt.');
+            } else if (pass) {
+                message = found ? uiText('"${0}" appears in "${1}".') : uiText('"${0}" does not appear in "${1}".');
+            } else if (wholePrompt) {
+                message = found
+                    ? uiText('"${0}" should not appear in the prompt, but it does.')
+                    : uiText('"${0}" should appear in the prompt, but it does not.');
+            } else {
+                message = found
+                    ? uiText('"${0}" should not appear in "${1}", but it does.')
+                    : uiText('"${0}" should appear in "${1}", but it does not.');
+            }
             return {
                 pass,
                 actual: found,
-                message: pass
-                    ? `"${assertion.value}" ${assertion.negate ? 'does not appear' : 'appears'} in ${where}.`
-                    : `"${assertion.value}" ${expectation} in ${where}, but ${found ? 'it does' : 'it does not'}.`,
+                message: formatLocaleSlots(message, String(assertion.value), ...(wholePrompt ? [] : [sectionLabel(assertion.scope)])),
             };
         };
         if (assertion.mode === 'regex') {
@@ -225,12 +246,20 @@ const EVALUATORS = {
         });
         const found = matches.length > 0;
         const pass = assertion.negate ? !found : found;
+        let message;
+        if (pass) {
+            message = found
+                ? uiText('The lorebook entry "${0}" was used, as expected.')
+                : uiText('The lorebook entry "${0}" was not used, as expected.');
+        } else {
+            message = found
+                ? uiText('The lorebook entry "${0}" was used but should not have been.')
+                : uiText('The lorebook entry "${0}" was not used.');
+        }
         return {
             pass,
             actual: matches.length,
-            message: pass
-                ? `The lorebook entry "${wanted}" ${found ? 'was used' : 'was not used'}, as expected.`
-                : `The lorebook entry "${wanted}" ${found ? 'was used but should not have been' : 'was not used'}.`,
+            message: formatLocaleSlots(message, wanted),
         };
     },
 
@@ -251,12 +280,16 @@ const EVALUATORS = {
             };
         }
         const unstable = (cache.volatileSpans ?? []).filter(span => span?.aboveBreakpoint);
+        let message = 'The cached part of the prompt stays the same between runs.';
+        if (unstable.length === 1) {
+            message = uiText('1 piece of the cached part of the prompt changes between runs, so the server cannot reuse its cache.');
+        } else if (unstable.length) {
+            message = formatLocaleSlots(uiText('${0} pieces of the cached part of the prompt change between runs, so the server cannot reuse its cache.'), unstable.length);
+        }
         return {
             pass: unstable.length === 0,
             actual: unstable.length,
-            message: unstable.length === 0
-                ? 'The cached part of the prompt stays the same between runs.'
-                : `${unstable.length} piece${unstable.length === 1 ? '' : 's'} of the cached part of the prompt change between runs, so the server cannot reuse its cache.`,
+            message,
         };
     },
 };

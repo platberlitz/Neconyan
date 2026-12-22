@@ -3,6 +3,29 @@
  * from the browser fixture tests.
  */
 
+const host = name => {
+    const value = globalThis.SillyTavern?.getContext?.()?.[name];
+    return typeof value === 'function' ? value : null;
+};
+
+/** A caption in the reader's language; plain English without the host. */
+export const translate = (text, key = null) => host('translate')?.(text, key) ?? text;
+
+/** An error's text for the reader. The error itself stays English for the console. */
+export const shownError = error => host('shownError')?.(error) || String(error?.message || error || 'Unknown error');
+
+const MODE_REASON = /^This test case pins (?:Chat|Text) Completion presets, but /;
+
+/** An error or a reason on a line of its own. The one about the generation mode holds no name, so the page translates it with its two modes. */
+export function shownReason(error) {
+    const message = String(error?.message ?? error ?? '');
+    return MODE_REASON.test(message) ? message : shownError(error);
+}
+
+/** A sentence in the reader's language with its values, such as names, put in as written. */
+export const hostT = (strings, ...values) => host('t')?.(strings, ...values)
+    ?? strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
+
 export function element(tagName, {
     className = '',
     id = '',
@@ -26,6 +49,19 @@ export function element(tagName, {
     }
     return node;
 }
+
+/** Text the page must not translate: something a person named or wrote, or a line that is already in the reader's language. */
+export function written(text, options = {}) {
+    return element('span', { ...options, text, attributes: { ...options.attributes, 'data-i18n-ignore': '' } });
+}
+
+/** The pieces of one line, each a node of its own so the page finds its caption, with a separator between them. */
+export function joined(pieces, separator = ' ') {
+    return pieces.flatMap((piece, index) => (index ? [separator, piece] : [piece]));
+}
+
+/** The reader's language code; English without the host. */
+export const readerLocale = () => host('getCurrentLocale')?.() ?? 'en';
 
 export function replace(node, ...children) {
     node.replaceChildren(...children.filter(Boolean));
@@ -143,7 +179,7 @@ export function confirmButton(label, onConfirm, {
             try {
                 await onConfirm();
             } catch (error) {
-                node.textContent = `${label} failed: ${errorMessage(error)}`;
+                node.textContent = hostT`Delete failed: ${errorMessage(error)}`;
             } finally {
                 node.disabled = false;
             }
@@ -183,8 +219,24 @@ export function emptyState(title, body) {
     return wrapper;
 }
 
+/** Only for display: the text is in the reader's language. */
 export function errorMessage(error) {
-    return String(error?.message ?? error ?? 'Unknown error');
+    return shownError(error);
+}
+
+/**
+ * One saved check result, for a span marked data-i18n-ignore. The server built the English message, so the app's
+ * section label is found in it and translated; a searched text, a lorebook entry and a number stay as written.
+ * @param {{message?: string}} result
+ * @param {string[]} labels Object.values(SECTION_LABEL)
+ */
+export function checkMessage(result, labels) {
+    const message = String(result?.message ?? '');
+    const found = /^"([^"]*)" (?:is (?:not )?in the prompt|appears (?:once|\d+ times)|uses )/.exec(message)
+        ?? / in "([^"]*)"(?:\.|, but it does(?: not)?\.)$/.exec(message);
+    if (!found || !labels.includes(found[1])) return shownError(message);
+    const at = found.index + found[0].indexOf(`"${found[1]}"`) + 1;
+    return shownError(message.slice(0, at) + translate(found[1]) + message.slice(at + found[1].length));
 }
 
 export function formatTokens(value) {

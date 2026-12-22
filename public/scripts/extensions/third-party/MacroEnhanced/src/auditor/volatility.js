@@ -1,6 +1,6 @@
 /**
- * Pure macro-volatility classification for the Cache Auditor. No Neconyan
- * imports. directly testable under `node --test`.
+ * Pure macro-volatility classification for the Cache Auditor. Its only Neconyan
+ * import is a plain marker. directly testable under `node --test`.
  *
  * Classes, from worst to harmless:
  *  - random:   different output on every single evaluation
@@ -10,6 +10,8 @@
  *  - periodic: changes only on coarse boundaries (cache-friendly by design)
  *  - stable:   deterministic (cache-safe)
  */
+
+import { uiText } from '../../../../../ui-text.js';
 
 export const CLASS_RANDOM = 'random';
 export const CLASS_TIME = 'time';
@@ -39,10 +41,10 @@ export const CLASS_WHY = {
 
 /** Extra nuance for names whose class depends on how they are called. */
 export const NAME_NOTES = {
-    dateformat: 'volatile only when its date argument is empty (empty means "now")',
-    listshuffle: 'volatile unless you give it a seed',
-    lorecount: 'the default "active" scope changes per generation; "bound"/"all" are steadier',
-    loretokens: 'the default "active" scope changes per generation; "bound" is steadier',
+    dateformat: uiText('volatile only when its date argument is empty (empty means "now")'),
+    listshuffle: uiText('volatile unless you give it a seed'),
+    lorecount: uiText('the default "active" scope changes per generation; "bound"/"all" are steadier'),
+    loretokens: uiText('the default "active" scope changes per generation; "bound" is steadier'),
 };
 
 const VARIABLE_NAMES = [

@@ -1,7 +1,9 @@
+import { uiText } from '../../../../../ui-text.js';
+
 /** Data only. installed as ordinary editable custom macros via the gallery. */
 export default {
     id: 'timescene',
-    name: 'Time & scene helpers',
+    name: uiText('Time & scene helpers'),
     description: 'Cache-safe scene setters built on the coarse time macros.',
     macros: [
         {

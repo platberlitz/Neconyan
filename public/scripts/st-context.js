@@ -99,6 +99,7 @@ import {
 } from './extensions.js';
 import { groups, openGroupChat, selected_group, unshallowGroupMembers } from './group-chats.js';
 import { addLocaleData, getCurrentLocale, t, translate } from './i18n.js';
+import { shownError } from './shown-error.js';
 import { hideLoader, showLoader } from './loader.js';
 import { loader } from './action-loader.js';
 import { MacrosParser } from './macros.js';
@@ -278,6 +279,7 @@ export function getContext() {
         isMobile,
         t,
         translate,
+        shownError,
         getCurrentLocale,
         addLocaleData,
         tags,

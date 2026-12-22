@@ -11,6 +11,7 @@ const runMock = jest.fn(async (_kind, input, options) => {
 
 jest.unstable_mockModule('../public/scripts/labs-client.js', () => ({
     getLabClient: jest.fn(async () => ({ run: runMock })),
+    labRecordCaption: jest.fn(record => ({ label: record.label, state: record.state })),
     mountLabRecovery: jest.fn(),
 }));
 

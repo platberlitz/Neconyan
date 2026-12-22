@@ -1,12 +1,14 @@
+import { uiText } from '../../../../../ui-text.js';
+
 /** Data only. installed as ordinary editable custom macros via the gallery. */
 export default {
     id: 'rp-state',
-    name: 'RP state trackers',
+    name: uiText('RP state trackers'),
     description: 'Mood, relationship and outfit trackers backed by chat variables, so they persist per story.',
     macros: [
         {
             name: 'mood',
-            description: 'The character\'s current mood (neutral until set). Set it with {{moodset::...}}.',
+            description: uiText('The character\'s current mood (neutral until set). Set it with {{moodset::...}}.'),
             template: '{{default::{{getvar::me_mood}}::neutral}}',
             args: [],
         },
@@ -18,7 +20,7 @@ export default {
         },
         {
             name: 'affinity',
-            description: 'A relationship meter, 0 until changed. Move it with {{affinityadd::...}}.',
+            description: uiText('A relationship meter, 0 until changed. Move it with {{affinityadd::...}}.'),
             template: '{{default::{{getvar::me_affinity}}::0}}',
             args: [],
         },
@@ -30,7 +32,7 @@ export default {
         },
         {
             name: 'outfit',
-            description: 'The tracked outfit (everyday clothes until set). Set it with {{outfitset::...}}.',
+            description: uiText('The tracked outfit (everyday clothes until set). Set it with {{outfitset::...}}.'),
             template: '{{default::{{getvar::me_outfit}}::everyday clothes}}',
             args: [],
         },

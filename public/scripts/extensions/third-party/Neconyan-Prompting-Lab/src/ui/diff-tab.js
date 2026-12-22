@@ -1,14 +1,15 @@
-import { STATUS, STATUS_LABEL } from '../constants.js';
+import { SECTION_LABEL, STATUS, STATUS_LABEL } from '../constants.js';
 import { compareRuns } from '../compare.js';
-import { button, element, emptyState, errorMessage, formatTokens, replace, statusRegion } from '../dom.js';
+import { button, element, emptyState, errorMessage, formatTokens, hostT, replace, shownError, shownReason, statusRegion, translate, written } from '../dom.js';
 import { collapseUnchanged, diffSection, isUnchanged, PART } from '../diff.js';
-import { loadHost } from '../host.js';
+import { getContext, loadHost } from '../host.js';
 import { macroConfigDiffers } from '../integrations/macroenhanced.js';
 import * as lab from '../lab.js';
 import { registerActiveTask } from '../operations.js';
 import { CC_API_ID, isSupportedApiId, labelForApiId, PRESET_API_IDS } from '../presets.js';
 import { getSettings, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
 
 /**
  * Compares two runs of the same test case and shows what changed, section by
@@ -17,6 +18,8 @@ import * as storage from '../storage.js';
  */
 const LETTERS = 'ABCDEF';
 const MAX_SETUPS = LETTERS.length;
+/** The setup labels that are the app's own wording; the rest are preset and connection names. */
+const APP_SETUP_LABELS = ['As the test case is saved', 'This setup'];
 
 export function createDiffTab() {
     let root = null;
@@ -56,7 +59,7 @@ export function createDiffTab() {
         activeSuite = nextSuites.find(suite => suite.id === suiteId) ?? nextSuites[0] ?? null;
         replace(suiteSelect, ...nextSuites.map(suite => element('option', {
             text: suite.name,
-            attributes: { value: suite.id },
+            attributes: { value: suite.id, 'data-i18n-ignore': '' },
         })));
         if (activeSuite) {
             suiteSelect.value = activeSuite.id;
@@ -77,7 +80,7 @@ export function createDiffTab() {
         activeCase = nextCases.find(item => item.id === caseId) ?? nextCases[0] ?? null;
         replace(caseSelect, ...nextCases.map(item => element('option', {
             text: item.name,
-            attributes: { value: item.id },
+            attributes: { value: item.id, 'data-i18n-ignore': '' },
         })));
         if (activeCase) {
             caseSelect.value = activeCase.id;
@@ -108,8 +111,13 @@ export function createDiffTab() {
         const has = id => nextRunIndex.some(entry => entry.id === id);
         const baselineId = suite?.baselines?.[testCase?.id ?? ''] ?? '';
         const options = nextRunIndex.map(entry => element('option', {
-            text: `${entry.variantLabel ? `${entry.variantLabel} · ` : ''}${describeWhen(entry.startedAt)} · ${STATUS_LABEL[entry.status] ?? entry.status}${entry.id === baselineId ? ' · baseline' : ''}`,
-            attributes: { value: entry.id },
+            text: [
+                APP_SETUP_LABELS.includes(entry.variantLabel) ? translate(entry.variantLabel) : entry.variantLabel,
+                entry.startedAt ? describeWhen(entry.startedAt) : translate('Unknown time'),
+                STATUS_LABEL[entry.status] ? translate(STATUS_LABEL[entry.status]) : entry.status,
+                entry.id === baselineId ? translate('baseline', 'scoped.prompting_lab.baseline') : '',
+            ].filter(Boolean).join(' · '),
+            attributes: { value: entry.id, 'data-i18n-ignore': '' },
         }));
         replace(baseSelect, ...options.map(node => node.cloneNode(true)));
         replace(compareSelect, ...options);
@@ -194,9 +202,8 @@ export function createDiffTab() {
                 volatileSpans: spans,
                 normalize,
             }),
-            label: occurrenceCounts.get(delta.id) > 1
-                ? `${delta.label} (occurrence ${delta.occurrence + 1} of ${occurrenceCounts.get(delta.id)})`
-                : delta.label,
+            label: delta.label,
+            occurrences: occurrenceCounts.get(delta.id),
             baselineTokens: delta.baseline,
             currentTokens: delta.current,
             onlyInBaseline: delta.status === 'removed',
@@ -205,15 +212,24 @@ export function createDiffTab() {
         const changed = rows.filter(row => row.onlyInBaseline || row.onlyInCurrent || !isUnchanged(row.parts));
 
         const summary = element('p', { className: 'sbpl-summary' });
-        summary.textContent = changed.length
-            ? `${changed.length} section${changed.length === 1 ? '' : 's'} differ, ${describeDelta(comparison.totalDelta)}.`
-            : comparison.outboundChanged || comparison.sectionOrderChanged
+        if (changed.length) {
+            summary.append(
+                changed.length === 1
+                    ? translate('1 section differs')
+                    : formatLocaleSlots(translate('${0} sections differ'), changed.length),
+                ', ',
+                describeDelta(comparison.totalDelta),
+                '.',
+            );
+        } else {
+            summary.textContent = comparison.outboundChanged || comparison.sectionOrderChanged
                 ? "The section text is unchanged, but the final outbound prompt's structure, message order, or protocol fields changed."
                 : comparison.identical
                     ? normalize
                         ? 'These two runs produce the same prompt, ignoring parts that change every time.'
                         : 'These two runs produce exactly the same prompt.'
                     : comparison.summary;
+        }
         output.append(summary);
 
         output.append(renderTokenTable(rows));
@@ -228,9 +244,21 @@ export function createDiffTab() {
 
     function describeDelta(delta) {
         if (delta === 0) {
-            return 'using the same number of tokens';
+            return translate('using the same number of tokens');
         }
-        return `using ${Math.abs(delta).toLocaleString()} ${delta > 0 ? 'more' : 'fewer'} tokens`;
+        return formatLocaleSlots(delta > 0
+            ? translate('using ${0} more tokens')
+            : translate('using ${0} fewer tokens'), Math.abs(delta).toLocaleString());
+    }
+
+    /** A section's label for one place on screen: the app's own label, or the name of a prompt as written. */
+    function sectionName(row) {
+        const own = Boolean(SECTION_LABEL[row.id]);
+        if (row.occurrences > 1) {
+            return written(formatLocaleSlots(translate('${0} (occurrence ${1} of ${2})'),
+                own ? translate(row.label) : row.label, row.occurrence + 1, row.occurrences));
+        }
+        return own ? row.label : written(row.label);
     }
 
     function renderEnvironmentDelta(baseline, current) {
@@ -243,16 +271,16 @@ export function createDiffTab() {
         ];
         for (const [label, before, after] of pairs) {
             if (before && after && before !== after) {
-                differences.push(`${label}: ${before} → ${after}`);
+                differences.push([label, ': ', written(`${before} → ${after}`)]);
             }
         }
         if (macroConfigDiffers(baseline.environment?.macroEnhanced ?? null, current.environment?.macroEnhanced ?? null)) {
-            differences.push('The Macro Enhanced configuration changed between these runs.');
+            differences.push(['The Macro Enhanced configuration changed between these runs.']);
         }
         const tagsBefore = baseline.environment?.promptTagsProfile?.profileName ?? '';
         const tagsAfter = current.environment?.promptTagsProfile?.profileName ?? '';
         if (tagsBefore !== tagsAfter) {
-            differences.push(`Prompt Tags profile: ${tagsBefore || 'none'} → ${tagsAfter || 'none'}`);
+            differences.push([hostT`Prompt Tags profile: ${tagsBefore || translate('none')} → ${tagsAfter || translate('none')}`]);
         }
         if (!differences.length) {
             return;
@@ -263,8 +291,10 @@ export function createDiffTab() {
             text: 'These runs were made with different settings, which may explain the difference:',
         }));
         const list = element('ul', { className: 'sbpl-caveat-list' });
-        for (const line of differences) {
-            list.append(element('li', { text: line }));
+        for (const pieces of differences) {
+            const item = element('li');
+            item.append(...pieces);
+            list.append(item);
         }
         note.append(list);
         output.append(note);
@@ -283,7 +313,9 @@ export function createDiffTab() {
         for (const row of rows) {
             const delta = row.currentTokens - row.baselineTokens;
             const tr = element('tr');
-            tr.append(element('td', { text: row.label }));
+            const name = element('td');
+            name.append(sectionName(row));
+            tr.append(name);
             tr.append(element('td', { className: 'sbpl-number', text: formatTokens(row.baselineTokens) }));
             tr.append(element('td', { className: 'sbpl-number', text: formatTokens(row.currentTokens) }));
             tr.append(element('td', {
@@ -301,24 +333,30 @@ export function createDiffTab() {
         const wrapper = element('details', { className: 'sbpl-diff-section' });
         wrapper.open = true;
         const delta = row.currentTokens - row.baselineTokens;
-        const suffix = row.onlyInBaseline
-            ? ' (removed)'
-            : (row.onlyInCurrent ? ' (added)' : '');
-        wrapper.append(element('summary', {
-            className: 'sbpl-diff-summary',
-            text: `${row.label}${suffix}: ${delta === 0 ? 'same size' : `${delta > 0 ? '+' : '−'}${Math.abs(delta).toLocaleString()} tokens`}`,
-        }));
+        const heading = element('summary', { className: 'sbpl-diff-summary' });
+        heading.append(sectionName(row));
+        if (row.onlyInBaseline) {
+            heading.append(' ', translate('(removed)'));
+        } else if (row.onlyInCurrent) {
+            heading.append(' ', translate('(added)'));
+        }
+        heading.append(': ', delta === 0
+            ? translate('same size', 'scoped.prompting_lab.same_size')
+            : written(`${delta > 0 ? '+' : '−'}${formatInterfaceCount('tokens', Math.abs(delta), getContext())}`));
+        wrapper.append(heading);
 
         const pre = element('pre', { className: 'sbpl-diff-body' });
         for (const part of collapseUnchanged(row.parts)) {
             const span = element('span', {
                 className: `sbpl-diff-${part.type}`,
-                text: part.text,
+                text: part.collapsed
+                    ? `${part.head}\n${formatLocaleSlots(translate('… ${0} unchanged characters …'), part.hidden.toLocaleString())}\n${part.tail}`
+                    : part.text,
             });
             if (part.type === PART.ADDED) {
-                span.setAttribute('aria-label', `Added: ${part.text}`);
+                span.setAttribute('aria-label', hostT`Added: ${part.text}`);
             } else if (part.type === PART.REMOVED) {
-                span.setAttribute('aria-label', `Removed: ${part.text}`);
+                span.setAttribute('aria-label', hostT`Removed: ${part.text}`);
             }
             pre.append(span);
         }
@@ -361,7 +399,7 @@ export function createDiffTab() {
                 attributes: { value: '' },
             }), ...(options.presets[kindSelect.value] ?? []).map(name => element('option', {
                 text: name,
-                attributes: { value: name },
+                attributes: { value: name, 'data-i18n-ignore': '' },
             })));
             presetSelect.value = selected;
         };
@@ -377,7 +415,7 @@ export function createDiffTab() {
             attributes: { value: '' },
         }), ...options.profiles.map(profile => element('option', {
             text: profile.name,
-            attributes: { value: profile.id },
+            attributes: { value: profile.id, 'data-i18n-ignore': '' },
         })));
         profileSelect.value = defaults.connectionProfileId ?? '';
 
@@ -509,7 +547,10 @@ export function createDiffTab() {
         const body = element('tbody');
         for (const row of rows) {
             const tr = element('tr');
-            tr.append(element('td', { text: row.label }));
+            tr.append(element('td', {
+                text: row.label,
+                attributes: { 'data-i18n-ignore': APP_SETUP_LABELS.includes(row.label) ? null : '' },
+            }));
             const statusCell = element('td');
             statusCell.append(element('span', {
                 className: `sbpl-chip sbpl-chip-${row.status}`,
@@ -524,7 +565,7 @@ export function createDiffTab() {
                 className: 'sbpl-number',
                 text: row.delta === null
                     ? '—'
-                    : (row.delta === 0 ? 'same' : `${row.delta > 0 ? '+' : '−'}${formatTokens(Math.abs(row.delta))}`),
+                    : (row.delta === 0 ? translate('same', 'scoped.prompting_lab.same') : `${row.delta > 0 ? '+' : '−'}${formatTokens(Math.abs(row.delta))}`),
             }));
             tr.append(element('td', { text: describeChecks(row) }));
             body.append(tr);
@@ -536,17 +577,17 @@ export function createDiffTab() {
 
     function describeChecks(row) {
         if (row.error) {
-            return row.error;
+            return shownReason(row.error);
         }
         const parts = [];
         if (row.passed) {
-            parts.push(`${row.passed} passed`);
+            parts.push(formatLocaleSlots(translate('${0} passed', 'scoped.prompting_lab.passed'), row.passed));
         }
         if (row.failed) {
-            parts.push(`${row.failed} failed`);
+            parts.push(formatLocaleSlots(translate('${0} failed', 'scoped.prompting_lab.failed'), row.failed));
         }
         if (row.unchecked) {
-            parts.push(`${row.unchecked} unchecked`);
+            parts.push(formatLocaleSlots(translate('${0} unchecked', 'scoped.prompting_lab.unchecked'), row.unchecked));
         }
         return parts.join(', ') || 'No checks';
     }
@@ -565,7 +606,8 @@ export function createDiffTab() {
         running = true;
         updateSetupControls();
         replace(summaryHost);
-        status.textContent = `Building this test case under ${setupInputs.length} setups. Your character, persona, preset and connection change while it runs, and are put back afterwards.`;
+        const building = `Building this test case under ${setupInputs.length} setups. Your character, persona, preset and connection change while it runs, and are put back afterwards.`;
+        status.textContent = building;
         let presetWarning = '';
         try {
             const report = await lab.preflightSuite(suite);
@@ -578,7 +620,7 @@ export function createDiffTab() {
             }
             if (report.unsavedPresetEdits) {
                 presetWarning = 'Neconyan could not confirm whether the preset panel has unsaved changes; any unsaved changes may be discarded.';
-                status.textContent = `${presetWarning} ${status.textContent}`;
+                status.replaceChildren(presetWarning, ' ', building);
             }
             const host = await loadHost();
             if (epoch !== setupRunEpoch || setupController !== controller || !root || controller.signal.aborted) {
@@ -601,18 +643,20 @@ export function createDiffTab() {
             renderSetupSummary(result.runs);
 
             const failed = result.runs.filter(run => run?.status === STATUS.ERROR);
-            const reason = failed[0]?.error?.message ?? 'the run did not finish.';
+            const message = failed[0]?.error?.message;
+            const reason = message ? shownError(message) : translate('the run did not finish.');
             let completion;
             if (result.aborted) {
                 completion = 'Stopped the setup comparison.';
             } else if (failed.length === result.runs.length) {
-                completion = `No setup could be built: ${reason}`;
+                completion = hostT`No setup could be built: ${reason}`;
             } else if (failed.length) {
-                completion = `${failed.length} of ${result.runs.length} setups could not be built: ${reason}`;
+                completion = formatLocaleSlots(translate('${0} of ${1} setups could not be built: ${2}'),
+                    failed.length, result.runs.length, reason);
             } else {
                 completion = `All ${result.runs.length} setups were built.`;
             }
-            status.textContent = `${completion}${presetWarning ? ` ${presetWarning}` : ''}`;
+            status.replaceChildren(completion, ...(presetWarning ? [' ', presetWarning] : []));
         } catch (error) {
             if (epoch === setupRunEpoch && setupController === controller && root) {
                 status.textContent = error.cancelled

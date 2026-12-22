@@ -4,6 +4,8 @@
  * data refresh cannot wipe it.
  */
 import { announce as defaultAnnounce, announceError, button, el } from '../dom.js';
+import { hostT, shownError, translate } from '../localize.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 import { createEditorDraft, renderMacroEditor } from '../custom/editor-ui.js';
 import { renderTemplateGallery } from '../custom/gallery-ui.js';
 import { syncRegistrations } from '../custom/registrar.js';
@@ -17,11 +19,14 @@ import {
     saveDefsForScope,
 } from '../custom/store.js';
 import { SCOPE_COPY, snapshotContext, validateScopeForSave } from '../custom/scopes.js';
+import { TEMPLATE_PACKS } from '../templates/index.js';
 import { renderMacroText } from './macro-text.js';
 import { uiState } from './ui-state.js';
 
+const TEMPLATE_DESCRIPTIONS = new Set(TEMPLATE_PACKS.flatMap(pack => pack.macros.map(macro => macro.description)));
+
 function scopeName(scope) {
-    return SCOPE_COPY[scope]?.title ?? 'that scope';
+    return SCOPE_COPY[scope]?.title ?? translate('that scope', 'scoped.macro_enhanced.that_scope');
 }
 
 async function persistScope(scope, defs) {
@@ -130,16 +135,22 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
         cardHead.appendChild(el('span', 'me-pill', scopeName(scope)));
         card.appendChild(cardHead);
         if (def.description) {
-            card.appendChild(el('p', 'me-card-description', def.description));
+            const description = el('p', 'me-card-description', def.description);
+            // The person's own words, unless they are still a ready-made macro's in English.
+            if (!TEMPLATE_DESCRIPTIONS.has(def.description)) {
+                description.setAttribute('data-i18n-ignore', '');
+            }
+            card.appendChild(description);
         }
 
         const footer = el('div', 'me-macro-footer');
         const useRow = el('label', 'me-switch-row');
-        useRow.appendChild(el('span', 'me-switch-label', `Use {{${def.name}}}`));
+        const useLabel = formatLocaleSlots(translate('Use {{${0}}}'), def.name);
+        useRow.appendChild(el('span', 'me-switch-label', useLabel));
         const enabled = document.createElement('input');
         enabled.type = 'checkbox';
         enabled.checked = def.enabled !== false;
-        enabled.setAttribute('aria-label', `Use {{${def.name}}}`);
+        enabled.setAttribute('aria-label', useLabel);
         enabled.addEventListener('change', async () => {
             // Read the list once: the browser scope parses a new array on every
             // read, so a mutation on a separately read copy would not be saved.
@@ -148,7 +159,7 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
                 defs = getDefsForScope(scope);
             } catch (error) {
                 enabled.checked = def.enabled !== false;
-                announceError(`Could not read this scope to change {{${def.name}}}: ${error?.message ?? error}`);
+                announceError(formatLocaleSlots(translate('Could not read this scope to change {{${0}}}: ${1}'), def.name, shownError(error)));
                 return;
             }
             const current = defs.find(candidate => candidate.id === def.id);
@@ -161,12 +172,13 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
             current.enabled = enabled.checked;
             try {
                 await persistScope(scope, defs);
-                announce(`${enabled.checked ? 'Turned on' : 'Turned off'} {{${def.name}}}.`);
+                const name = `{{${def.name}}}`;
+                announce(enabled.checked ? hostT`Turned on ${name}.` : hostT`Turned off ${name}.`);
                 focusSwitch(def.id);
             } catch (error) {
                 current.enabled = previous;
                 enabled.checked = previous !== false;
-                announceError(`Could not save the switch for {{${def.name}}}: ${error?.message ?? error}`);
+                announceError(formatLocaleSlots(translate('Could not save the switch for {{${0}}}: ${1}'), def.name, shownError(error)));
             }
         });
         useRow.appendChild(enabled);
@@ -194,9 +206,10 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
         const nextId = cards[index + 1]?.dataset.meDefId ?? cards[index - 1]?.dataset.meDefId ?? null;
         const ctx = SillyTavern.getContext();
         const confirmFn = ctx.Popup?.show?.confirm;
+        const question = formatLocaleSlots(translate('Delete {{${0}}}?'), def.name);
         const confirmed = confirmFn
-            ? !!(await confirmFn('Delete custom macro', `Delete {{${def.name}}}?`))
-            : globalThis.confirm(`Delete {{${def.name}}}?`);
+            ? !!(await confirmFn('Delete custom macro', question))
+            : globalThis.confirm(question);
         if (!confirmed) {
             return;
         }
@@ -211,12 +224,12 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
         }
         try {
             await persistScope(scope, getDefsForScope(scope).filter(other => other.id !== def.id));
-            announce(`Deleted {{${def.name}}}.`);
+            announce(formatLocaleSlots(translate('Deleted {{${0}}}.'), def.name));
             renderList();
             gallery.refresh();
             focusAfterDelete(nextId);
         } catch (error) {
-            announceError(`Deleting {{${def.name}}} failed: ${error?.message ?? error}`);
+            announceError(formatLocaleSlots(translate('Deleting {{${0}}} failed: ${1}'), def.name, shownError(error)));
         }
     }
 
@@ -230,7 +243,7 @@ export function createMyMacrosPanel({ onTry, announce = defaultAnnounce } = {}) 
             browserProblem = browserProblem || error?.message || String(error);
         }
         if (browserProblem) {
-            listHost.appendChild(el('p', 'me-form-problem', browserProblem));
+            listHost.appendChild(el('p', 'me-form-problem', shownError(browserProblem)));
         }
         const groups = [
             [SCOPE_GLOBAL, getDefsForScope(SCOPE_GLOBAL)],
