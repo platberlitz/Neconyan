@@ -78,8 +78,14 @@ export function createChatroom(deps) {
         };
     }
 
+    /** Names the newest post, so a browser can tell whether it has been read. */
+    function lastPost(room) {
+        const feed = room.feeds.at(-1);
+        return feed ? `${feed.turn}:${feed.rows.length}` : '';
+    }
+
     function announce(root, id, room, turn) {
-        deps.publish(root, id, { type: 'chatroom', revision: room.revision, enabled: room.enabled, turn, state: liveJob(root, id) ? 'writing' : room.quiet ? 'quiet' : 'idle' });
+        deps.publish(root, id, { type: 'chatroom', revision: room.revision, enabled: room.enabled, last: lastPost(room), turn, state: liveJob(root, id) ? 'writing' : room.quiet ? 'quiet' : 'idle' });
     }
 
     function checkRevision(root, id, room, state, revision) {
@@ -223,7 +229,7 @@ export function createChatroom(deps) {
             if (!next) return;
             const saved = writeRoom(dir, next);
             // The job is done writing, even though the runner settles it a moment later.
-            deps.publish(root, id, { type: 'chatroom', revision: saved.revision, enabled: true, turn: job.turn, state: saved.quiet ? 'quiet' : 'idle' });
+            deps.publish(root, id, { type: 'chatroom', revision: saved.revision, enabled: true, last: lastPost(saved), turn: job.turn, state: saved.quiet ? 'quiet' : 'idle' });
         });
     }
 
@@ -307,7 +313,7 @@ export function createChatroom(deps) {
     /** What the table's view carries, only for a campaign that has had the Chatroom on. */
     function summary(dir) {
         const room = readRoom(dir);
-        return room ? { chatroom: { enabled: room.enabled, revision: room.revision, style: room.style } } : {};
+        return room ? { chatroom: { enabled: room.enabled, revision: room.revision, style: room.style, last: lastPost(room) } } : {};
     }
 
     return { get, put, reply, retry, afterCommit, beforeTurn, execute, fail, summary };

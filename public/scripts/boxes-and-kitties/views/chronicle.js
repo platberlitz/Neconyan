@@ -381,6 +381,20 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         },
     }) : null;
 
+    // The room beside a finished story, when it had one; the Chronicle itself never holds it.
+    const roomBtn = result?.chatroom?.last && api.call ? button('Read the Chatroom', {
+        iconName: 'fa-comments',
+        className: 'bk-chronicle-room',
+        onclick: async event => {
+            const trigger = event.currentTarget;
+            try {
+                (await import('./table-chatroom.js')).openChatroomDialog({ api, campaignId, trigger });
+            } catch {
+                status.textContent = 'The Chatroom could not load. Try again.';
+            }
+        },
+    }) : null;
+
     const removeBtn = actions.remove
         ? button('Delete campaign', {
             iconName: 'fa-trash-can',
@@ -392,7 +406,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
-            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, restartBtn, keepBtn, copy, exportLink, removeBtn].filter(Boolean)),
+            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, restartBtn, roomBtn, keepBtn, copy, exportLink, removeBtn].filter(Boolean)),
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio bk-custom-look-scope', dataset: { bkLookScope: 'history' } }, [
             bookPager.element,

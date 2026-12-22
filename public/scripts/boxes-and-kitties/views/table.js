@@ -21,7 +21,7 @@ const TABS = Object.freeze([
     { id: 'journal', label: 'Journal', icon: 'fa-feather' },
     { id: 'items', label: 'Items', icon: 'fa-box-open' },
 ]);
-const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items' });
+const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items', chatroom: 'Chatroom' });
 
 function namesFor(view) {
     const names = {};
@@ -164,7 +164,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (destroyed) return;
         Object.assign(menuItems, fillTableMenu(menu, {
             actions, api, say, snd, menuButton, toggleMenu, openStoryLog, forfeit, doSafeLook, refetch,
-            getView: () => view, onViewUpdate, onSaved: onModelsSaved,
+            getView: () => view, onViewUpdate, onSaved: onModelsSaved, roomStyle: () => callSide('roomStyle'),
         }));
         syncSaveMenuItems();
     }).catch(() => {
@@ -417,6 +417,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         scroller.scrollTop = 0;
         const inner = right.querySelector('.bk-right-inner');
         if (inner) inner.scrollTop = 0;
+        sideController?.syncRoom();
     }
 
     function toggleMenu(force) {
@@ -1437,6 +1438,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 announcer.textContent = info.error;
             }
         },
+        onRoom: room => sideController?.syncRoom(room),
         onRemoved: () => {
             if (destroyed) return;
             follower?.close();

@@ -88,6 +88,7 @@ export function fillTableMenu(menu, ctx) {
     });
     const chatOnItem = chatroomItem(true);
     const chatOffItem = chatroomItem(false);
+    const chatStyleItem = mi('Chatroom style', 'fa-palette', 'bk-menu-chatroom-style', () => ctx.roomStyle?.());
     // A running campaign is kept sealed, and only its beginning: never its progress or its save (plan 2.7).
     const keepItem = mi('Keep as a build', 'fa-cubes-stacked', 'bk-menu-keep-build', async () => {
         try {
@@ -114,9 +115,10 @@ export function fillTableMenu(menu, ctx) {
         levelsItem,
         chatOnItem,
         chatOffItem,
+        chatStyleItem,
         api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ].filter(Boolean));
-    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem };
+    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem, chatStyleItem };
 }

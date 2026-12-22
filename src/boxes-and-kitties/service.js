@@ -6948,6 +6948,7 @@ export async function getArchive(accountRoot, id) {
             verification: verification.status,
             problems: verification.problems,
             save,
+            ...chatroom.summary(archiveDir(root, id)),
             ...(verification.verified ? { restart: restartOptionsFor(save) } : {}),
         };
     });

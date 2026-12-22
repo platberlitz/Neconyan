@@ -211,7 +211,7 @@ test('off is exactly today\'s calls, on is exactly one more, sent once the reply
         { kind: 'post', name: 'Ada Marsh', label: 'Lighthouse', tone: 42, text: 'That bell has not rung in years.' },
         { kind: 'reply', name: 'Netmender', label: 'Dockside', tone: 150, to: 'Ada Marsh', text: 'You say that every spring.' },
     ]);
-    assert.deepEqual((await viewOf(server, id)).chatroom, { enabled: true, revision: room.revision, style: 'in-world' });
+    assert.deepEqual((await viewOf(server, id)).chatroom, { enabled: true, revision: room.revision, style: 'in-world', last: '2:2' });
 
     const offAgain = await call(server, 'PUT', `/campaigns/${id}/chatroom`, { revision: room.revision, enabled: false });
     assert.equal(offAgain.data.feeds.length, 1, 'turning it off keeps the saved feeds');
@@ -520,6 +520,9 @@ test('an ended campaign keeps its feeds read only, and its seal still verifies',
     assert.deepEqual([refused.status, refused.data.error], [409, 'campaign_sealed']);
     const exported = await call(server, 'GET', `/archive/${id}/export?format=json`);
     assert.ok(!JSON.stringify(exported.data).includes('Netmender'), 'the Chronicle and its export leave the room out');
+    const archived = (await call(server, 'GET', `/archive/${id}`)).data;
+    assert.equal(archived.chatroom.last, '1:2', 'the Chronicle\'s page knows there is a room to read');
+    assert.equal(archived.chronicle.chatroom, undefined);
 });
 
 test('a save carries the feeds told so far; loading it drops the later ones, and a save without a room has none', async t => {

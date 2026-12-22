@@ -426,8 +426,74 @@ export function createTableSide({
         );
     }
 
+    // The Chatroom's tab (plan 10.2), only while the campaign has it on: a phone's fifth tab, and on desktop,
+    // where the sheet stands beside the story without tabs, a two-way switch over that column.
+    let roomLoading = null;
+    let roomPage = null;
+    let roomTabs = null;
+    let roomLast = '';
+    const rank = last => last.split(':').reduce((turn, rows) => turn * 1000 + Number(rows), 0);
+    const roomTab = (cls, id, label, name) => h('button', { type: 'button', class: cls, role: 'tab', dataset: { bkTab: id }, onclick: () => onSetTab(id) },
+        [icon(name), h('span', { text: label }), id === 'chatroom' ? h('i', { class: 'bk-room-dot', 'aria-hidden': 'true' }) : null]);
+
+    function syncRoom(event) {
+        if (isDestroyed()) return;
+        const view = getView();
+        // Switched on another device: the next view brings the tab, or takes it away.
+        if (event && event.enabled !== (view.chatroom?.enabled === true)) return void onRefetch();
+        if (!view.chatroom?.enabled || view.state?.status !== 'active') {
+            for (const node of roomTabs ?? []) node.remove();
+            if (roomTabs) tabButtons.splice(tabButtons.indexOf(roomTabs[0]), 1);
+            roomPage?.destroy();
+            roomTabs = roomPage = roomLoading = null;
+            if (getTab() === 'chatroom') onSetTab('story');
+            return;
+        }
+        const right = journal.parentNode.parentNode;
+        if (!roomTabs) {
+            const [tab, sheet, room] = [['bk-tab', 'chatroom', 'Chatroom', 'fa-comments'], ['bk-room-tab', 'story', 'Sheet', 'fa-user'], ['bk-room-tab', 'chatroom', 'Chatroom', 'fa-comments']].map(item => roomTab(...item));
+            const bar = h('div', { class: 'bk-room-tabs', role: 'tablist', 'aria-label': 'Beside the story' }, [sheet, room]);
+            tabButtons[0].parentNode.append(tab);
+            right.prepend(bar);
+            roomTabs = [tab, sheet, room, bar];
+            tabButtons.push(tab);
+        }
+        const open = getTab() === 'chatroom';
+        for (const last of [event?.last, view.chatroom.last]) if (last && rank(last) > rank(roomLast)) roomLast = last;
+        let seen = {};
+        try {
+            seen = JSON.parse(localStorage.getItem('bk-room-seen')) ?? {};
+            if (open && roomLast && seen[view.id] !== roomLast) {
+                seen[view.id] = roomLast;
+                localStorage.setItem('bk-room-seen', JSON.stringify(Object.fromEntries(Object.entries(seen).slice(-40))));
+            }
+        } catch { /* Without storage the dot simply comes back after a reload. */ }
+        const fresh = !open && roomLast !== '' && seen[view.id] !== roomLast;
+        for (const node of [roomTabs[0], roomTabs[2]]) {
+            node.dataset.bkUnread = fresh;
+            node.setAttribute('aria-label', fresh ? 'Chatroom, new posts' : 'Chatroom');
+            node.setAttribute('aria-selected', open);
+        }
+        roomTabs[1].setAttribute('aria-selected', !open);
+        roomPage?.setOpen(open);
+        if (open && event) void roomPage?.refresh();
+        if (!open || roomLoading) return;
+        roomLoading = Promise.all([import('./table-chatroom.js'), actions?.ensurePlayStyles?.()]).then(([{ createChatroomPage }]) => {
+            if (isDestroyed() || !roomTabs) return;
+            roomPage = createChatroomPage({ api, campaignId: view.id, getName: () => getView().state?.sheet?.name });
+            right.append(roomPage.element);
+            roomPage.setOpen(getTab() === 'chatroom');
+        }).catch(() => { roomLoading = null; onSetTab('story'); say('The Chatroom could not load. Try again.'); });
+    }
+
+    function roomStyle() {
+        onSetTab('chatroom');
+        void roomLoading?.then(() => roomPage?.focusStyle());
+    }
+
     function syncSaveMenuItems() {
-        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem } = menuItems;
+        syncRoom();
+        const { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem, chatStyleItem } = menuItems;
         const view = getView();
         const save = view.save || null;
         if (adventureItem) adventureItem.hidden = Boolean(view.state?.adventure) || view.state?.status !== 'active' || !actions.confirm;
@@ -437,6 +503,7 @@ export function createTableSide({
         const canChat = view.state?.status === 'active' && api.call && actions.confirm;
         if (chatOnItem) chatOnItem.hidden = !canChat || view.chatroom?.enabled === true;
         if (chatOffItem) chatOffItem.hidden = !canChat || !view.chatroom?.enabled;
+        if (chatStyleItem) chatStyleItem.hidden = chatOffItem.hidden || document.documentElement.classList.contains('neconyan-simple-mode');
         if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
@@ -749,6 +816,7 @@ export function createTableSide({
         workingCard?.destroy();
         bag?.destroy();
         leads?.destroy();
+        roomPage?.destroy();
         workingCard = null;
     }
 
@@ -760,6 +828,8 @@ export function createTableSide({
         renderNotice,
         syncParkedBanner,
         syncSaveMenuItems,
+        syncRoom,
+        roomStyle,
         confirmForfeit,
         ensureTrackers,
         hasJournalPages,
