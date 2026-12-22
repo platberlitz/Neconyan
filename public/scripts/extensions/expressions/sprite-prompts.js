@@ -351,6 +351,11 @@ function getFraming(value) {
     return Object.hasOwn(FRAMING, value) ? value : 'bust';
 }
 
+/** A saved prompt that is one of the standard texts counts as standard; anything else is the person's own. */
+export function usesStandardSpritePrompt(promptTemplate) {
+    return ['', STEADY_DEFAULT_EXPRESSION_SPRITE_PROMPT, LIVELY_DEFAULT_EXPRESSION_SPRITE_PROMPT].includes(String(promptTemplate || '').trim());
+}
+
 function build(labels, context, grid) {
     const characterName = context.characterName || 'character';
     const characterCard = String(context.characterCard || '').trim();
@@ -362,7 +367,8 @@ function build(labels, context, grid) {
         lively ? 'Give each cell a head angle and upper-body pose that fits its expression, with hands close to the body and every figure fully inside its own cell.' : '',
         artCueLine(context),
     ] : [
-        lively ? `Create one picture of ${characterName}: a single figure, shown once.`
+        // A custom prompt written for the steady pose keeps the wording it was written against.
+        lively || usesStandardSpritePrompt(context.promptTemplate) ? `Create one picture of ${characterName}: a single figure, shown once.`
             : `Create one image in a matching character expression sprite set for ${characterName}.`,
         `Expression to show: ${labels[0]}.`,
         ...(lively ? actingLines(labels[0], framing) : []),
