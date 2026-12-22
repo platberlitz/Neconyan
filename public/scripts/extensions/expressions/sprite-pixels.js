@@ -66,6 +66,21 @@ function backgroundPalette({ data, width, height }) {
     return palette;
 }
 
+/** One flat border colour that leans towards the requested key but is too dull for the ordinary key detection. */
+function flatKeyPalette({ data, width, height }, key) {
+    const border = [];
+    const sample = (x, y) => { const i = (y * width + x) * 4; if (data[i + 3] >= 250) border.push(i); };
+    for (let x = 0; x < width; x++) { sample(x, 0); sample(x, height - 1); }
+    for (let y = 1; y < height - 1; y++) { sample(0, y); sample(width - 1, y); }
+    if (border.length < Math.max(6, (width + height) * 1.2)) return [];
+    const colour = [0, 1, 2].map(channel => border.map(i => data[i + channel]).sort((a, b) => a - b)[border.length >> 1]);
+    if (keyStrength(...colour, key) < 32) return [];
+    const near = border.filter(i => colourDistance(data, i, colour) <= 24 ** 2).length;
+    return near >= border.length * 0.65 ? [colour] : [];
+}
+
+const colourDistance = (data, i, [r, g, b]) => (data[i] - r) ** 2 + (data[i + 1] - g) ** 2 + (data[i + 2] - b) ** 2;
+
 function isBackground(data, i, palette) {
     const red = data[i], green = data[i + 1], blue = data[i + 2], alpha = data[i + 3];
     if (alpha < ALPHA_THRESHOLD) return true;
@@ -210,11 +225,13 @@ function removeCornerSpecks(bitmap, check) {
 }
 
 /** Remove confidently sampled, edge-connected backgrounds while protecting enclosed white detail. */
-export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly = false } = {}) {
+export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly = false, flatKey } = {}) {
     validateBitmap(bitmap);
     const { data, width, height } = bitmap;
     check();
-    const palette = backgroundPalette(bitmap);
+    let palette = backgroundPalette(bitmap);
+    const flat = !palette.length && !mask && flatKey ? flatKeyPalette(bitmap, flatKey) : [];
+    if (flat.length) palette = flat;
     if (mask) {
         if (!(mask instanceof Uint8Array) || mask.length !== width * height) throw new Error('The sprite foreground mask is invalid.');
         const background = new Uint8Array(mask.length);
@@ -252,6 +269,12 @@ export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly
     };
     for (let x = 0; x < width; x++) { enqueue(x, 0); enqueue(x, height - 1); }
     for (let y = 1; y < height - 1; y++) { enqueue(0, y); enqueue(width - 1, y); }
+    // The backdrop also shows through gaps, such as between an arm and the body.
+    if (flat.length) {
+        for (let pixel = 0; pixel < visited.length; pixel++) {
+            if (colourDistance(data, pixel * 4, flat[0]) <= 14 ** 2) enqueue(pixel % width, Math.floor(pixel / width));
+        }
+    }
     let processed = 0;
     while (count) {
         if ((processed++ & 4095) === 0) check();
@@ -300,9 +323,9 @@ export function centreSprite(bitmap) {
     return bitmap;
 }
 
-export function cleanSpriteBitmap(bitmap, { removeBackground = false, mask, keyOnly = false, centre = true, check = () => {} } = {}) {
+export function cleanSpriteBitmap(bitmap, { removeBackground = false, mask, keyOnly = false, flatKey, centre = true, check = () => {} } = {}) {
     check();
-    if (removeBackground || mask) removeSpriteBackground(bitmap, check, { mask, keyOnly });
+    if (removeBackground || mask) removeSpriteBackground(bitmap, check, { mask, keyOnly, flatKey });
     if (centre) centreSprite(bitmap);
     check();
     return bitmap;

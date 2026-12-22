@@ -5,7 +5,7 @@ import sanitize from 'sanitize-filename';
 import { acceptJob, dismissJob, setJobState } from '../jobs/store.js';
 import { decodeServerImage, encodeServerImage } from '../media-codecs.js';
 import { initialiseRoleplayAccount, roleplayAccountBase, roleplayAccountStamp } from '../roleplay-store.js';
-import { cleanSpriteImage } from '../boxes-and-kitties/art/sprite-cleanup.js';
+import { cleanSpriteImage, hasMeaningfulAlpha } from '../boxes-and-kitties/art/sprite-cleanup.js';
 import { cleanSpriteBitmap } from '../../public/scripts/extensions/expressions/sprite-pixels.js';
 import {
     EXPRESSION_ART_CUES_LIMIT,
@@ -179,6 +179,10 @@ async function finishSprite(bytes, { background, pose }, { removeBackground, mat
         if (cleaned.keyLeft) refuse(SPRITE_QUEUE_KEY_LEFT, { status: 502, code: 'SPRITE_BACKDROP_LEFT' });
         const { data, width, height } = cleaned.image.bitmap;
         bitmap = { data: new Uint8ClampedArray(data), width, height };
+        if (!cleaned.cutoutApplied && !hasMeaningfulAlpha(bitmap)) {
+            cleanSpriteBitmap(bitmap, { removeBackground: true, flatKey: background, centre, check });
+            if (!hasMeaningfulAlpha(bitmap)) refuse(SPRITE_QUEUE_KEY_LEFT, { status: 502, code: 'SPRITE_BACKDROP_LEFT' });
+        }
     } else {
         bitmap = await decodeServerImage(bytes);
         const mask = matting ? (await processModel('matting', bitmap, { signal })).data : undefined;

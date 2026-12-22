@@ -214,6 +214,41 @@ test('a backdrop that cannot be removed fails without touching the current pictu
     assert.deepEqual(fs.readFileSync(path.join(f.folder, 'joy.png')), f.bytes);
 });
 
+// Flat but dull green, as some providers draw it, straddling the colour steps the general remover groups by.
+function dullBackdrop(colour) {
+    const image = { width: 240, height: 360, data: new Uint8ClampedArray(240 * 360 * 4) };
+    for (let y = 0; y < 360; y++) for (let x = 0; x < 240; x++) {
+        const body = x >= 80 && x < 160 && y >= 60 && y < 330;
+        const gap = x >= 100 && x < 120 && y >= 150 && y < 190;
+        const noise = (x * 7 + y * 3) % 4 - 2;
+        image.data.set(body && !gap ? [200, 90, 60, 255] : [...colour(x, y).map(value => value + noise), 255], (y * 240 + x) * 4);
+    }
+    return image;
+}
+
+test('a flat dull green backdrop is removed, gaps included', async t => {
+    const bytes = Buffer.from(await encodeServerImage(dullBackdrop(() => [64, 114, 64])));
+    const f = await setup(t, { run: () => bytes });
+    f.draw();
+    await f.idle();
+    assert.equal(f.statuses().joy, 'done');
+    const saved = await decodeServerImage(fs.readFileSync(path.join(f.folder, 'joy.png')));
+    const alpha = (x, y) => saved.data[(y * saved.width + x) * 4 + 3];
+    assert.deepEqual([alpha(2, 2), alpha(237, 357), alpha(110, 170), alpha(140, 200)], [0, 0, 0, 255]);
+});
+
+test('a picture that is still opaque after the cutout is refused', async t => {
+    const bytes = Buffer.from(await encodeServerImage(dullBackdrop((x, y) => [40 + x % 160, 60 + y % 160, 90])));
+    const f = await setup(t, { run: () => bytes });
+    f.put('joy.png', f.bytes);
+    f.draw({ replace: true });
+    await f.idle();
+    const [job] = f.queue.list(f.directories, 'Nova').jobs;
+    assert.equal(job.status, 'failed');
+    assert.equal(job.error, SPRITE_QUEUE_KEY_LEFT);
+    assert.deepEqual(fs.readFileSync(path.join(f.folder, 'joy.png')), f.bytes);
+});
+
 test('matting runs before enlargement', async t => {
     const kinds = [];
     const f = await setup(t, { processModel: async (kind, image) => {
