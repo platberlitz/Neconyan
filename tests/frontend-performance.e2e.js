@@ -126,7 +126,7 @@ test.describe('frontend performance smoke', () => {
 
         const activeTabSelector = [
             '.sbpl-cases-tab', '.sbpl-presets-tab', '.sbpl-prompts-tab', '.sbpl-run-tab',
-            '.sbpl-ledger-tab', '.sbpl-diff-tab', '.sbpl-experiment-tab', '.sbpl-ab-tab',
+            '.sbpl-log-tab', '.sbpl-diff-tab', '.sbpl-experiment-tab', '.sbpl-ab-tab',
             '.sbpl-scenes-tab', '.sbpl-settings-tab',
         ].join(', ');
 

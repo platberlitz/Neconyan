@@ -448,6 +448,8 @@ export const refreshedKnowledgeCases = [
     ['Is there a pure black AMOLED theme?', 'appearance.amoled-black', 'suits OLED phone screens'],
     ['How do I copy a chat link or bookmark a chat?', 'chat.links', 'does not share or publish it'],
     ['How do I make Neconyan resume my last chat on launch?', 'chat.links', 'a link always wins'],
+    ['What does the Token log in Prompting Lab record?', 'tools.prompting-lab', 'Token log (formerly Token ledger) records which prompt sections'],
+    ['Where is the Token ledger in Prompting Lab?', 'tools.prompting-lab', 'Run (Run tests, Token log)'],
     ['Messages fail saying Too many jobs for this account are still unfinished', 'recovery.job-history', 'removes finished and failed jobs from the server\'s job list'],
     ['Messages fail saying the job ledger for this account is full', 'recovery.job-history', 'failed replies can no longer be retried afterwards'],
     ['Where is my data folder?', 'admin.operations', 'Neconyan folder and Your data folder paths'],

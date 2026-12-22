@@ -2,7 +2,7 @@ import {
     ASSERTION,
     CASE_VERSION,
     DRAFT_VERSION,
-    LEDGER_VERSION,
+    LOG_VERSION,
     MAX_REGEX_LENGTH,
     PROMPT_DRAFT_VERSION,
     RUN_VERSION,
@@ -635,21 +635,21 @@ export function migrateRun(value) {
     return normalizeRun(source);
 }
 
-/* ---------------------------------------------------------- ledger entry */
+/* ------------------------------------------------------------- log entry */
 
-export function createLedgerEntry(patch = {}) {
-    return normalizeLedgerEntry({
-        v: LEDGER_VERSION,
+export function createLogEntry(patch = {}) {
+    return normalizeLogEntry({
+        v: LOG_VERSION,
         id: newId(),
         at: new Date().toISOString(),
         ...patch,
     });
 }
 
-export function normalizeLedgerEntry(value) {
+export function normalizeLogEntry(value) {
     const source = plainObject(value);
     return {
-        v: LEDGER_VERSION,
+        v: LOG_VERSION,
         id: text(source.id) || newId(),
         at: text(source.at),
         kind: text(source.kind, 'normal') || 'normal',
@@ -667,12 +667,12 @@ export function normalizeLedgerEntry(value) {
     };
 }
 
-export function migrateLedgerEntry(value) {
+export function migrateLogEntry(value) {
     const source = plainObject(value);
-    if (integer(source.v, 0, 0) > LEDGER_VERSION) {
+    if (integer(source.v, 0, 0) > LOG_VERSION) {
         return null;
     }
-    return normalizeLedgerEntry(source);
+    return normalizeLogEntry(source);
 }
 
 /**

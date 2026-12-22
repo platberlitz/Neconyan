@@ -1,15 +1,19 @@
 import path from 'node:path';
-import { createPromptingStorage } from '../../public/scripts/extensions/third-party/Neconyan-Prompting-Lab/src/storage-core.js';
+import { createPromptingStorage, currentRecordKey, currentRecords } from '../../public/scripts/extensions/third-party/Neconyan-Prompting-Lab/src/storage-core.js';
 import { createRoleplayDirectory, readRoleplayFile, roleplayHash, roleplayLease, roleplayStoreDirectory, withRoleplayAccount } from '../roleplay-store.js';
 import { tryWriteFileSync } from '../util.js';
 import { labError, withLabRecord } from './store.js';
 
 const LIMIT = 64 * 1024 * 1024;
-const READS = new Set(['getDraft', 'listDrafts', 'getPromptDraft', 'listPromptDrafts', 'listLedger', 'countLedger',
+const READS = new Set(['getDraft', 'listDrafts', 'getPromptDraft', 'listPromptDrafts', 'listLog', 'countLog',
     'getCase', 'listCases', 'getSuite', 'listSuites', 'getRun', 'listRuns', 'countRuns', 'getLatestRun', 'getInventory']);
-const WRITES = new Set(['saveDraft', 'deleteDraft', 'savePromptDraft', 'deletePromptDraft', 'saveLedgerEntry', 'pruneLedger',
-    'clearLedger', 'saveCase', 'deleteCase', 'saveSuite', 'deleteSuite', 'updateSuite', 'saveRun', 'deleteRun', 'pruneRuns',
+const WRITES = new Set(['saveDraft', 'deleteDraft', 'savePromptDraft', 'deletePromptDraft', 'saveLogEntry', 'pruneLog',
+    'clearLog', 'saveCase', 'deleteCase', 'saveSuite', 'deleteSuite', 'updateSuite', 'saveRun', 'deleteRun', 'pruneRuns',
     'saveImportBatch', 'clearAll', 'importLegacy', 'clearRuns']);
+// Tabs opened and jobs accepted before the Token ledger became the Token log still use its old names.
+const OLD_METHODS = new Map([['listLedger', 'listLog'], ['countLedger', 'countLog'], ['saveLedgerEntry', 'saveLogEntry'],
+    ['pruneLedger', 'pruneLog'], ['clearLedger', 'clearLog']]);
+const currentMethod = method => OLD_METHODS.get(method) ?? method;
 const stamp = scope => ({ accountId: scope.accountId, dataEpoch: scope.dataEpoch });
 
 export function readPromptingDatabaseLocked(lease) {
@@ -65,19 +69,19 @@ function writeDatabase(lease, current, value) {
 }
 
 export function promptingMemory(data = {}) {
-    const memory = createPromptingStorage(null).createMemoryStore(data);
+    const memory = createPromptingStorage(null).createMemoryStore(currentRecords(data));
     return { memory, storage: createPromptingStorage(memory) };
 }
 
 export async function readPromptingStorage(base, account, method, args = []) {
-    if (!READS.has(method) || !Array.isArray(args)) throw labError('Choose a supported Prompting Lab read.', 400);
+    if (!READS.has(currentMethod(method)) || !Array.isArray(args)) throw labError('Choose a supported Prompting Lab read.', 400);
     const current = withRoleplayAccount(base, account, readPromptingDatabaseLocked);
     const { storage } = promptingMemory(current.value.data);
-    return { value: await storage[method](...args), revision: current.value.revision };
+    return { value: await storage[currentMethod(method)](...args), revision: current.value.revision };
 }
 
 export function capturePromptingStorage(base, account, input) {
-    if (!WRITES.has(input.method) || !Array.isArray(input.args)) throw labError('Choose a supported Prompting Lab write.', 400);
+    if (!WRITES.has(currentMethod(input.method)) || !Array.isArray(input.args)) throw labError('Choose a supported Prompting Lab write.', 400);
     const current = withRoleplayAccount(base, account, readPromptingDatabaseLocked);
     return { method: input.method, args: structuredClone(input.args), revision: current.value.revision };
 }
@@ -86,7 +90,8 @@ async function migrateLegacy(memory, entries) {
     if (!Array.isArray(entries) || entries.length > 50000) throw labError('The legacy Prompting Lab records are invalid.', 400);
     for (const entry of entries) {
         if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || entry[0] === 'meta:transaction') throw labError('The legacy Prompting Lab record needs recovery.');
-        const [key, value] = entry;
+        const key = currentRecordKey(entry[0]);
+        const value = entry[1];
         const previous = await memory.getItem(key);
         if (previous == null) await memory.setItem(key, value);
         else if (roleplayHash(previous) !== roleplayHash(value)) {
@@ -130,7 +135,7 @@ export async function runPromptingStorage(context, plan, { beforeStoragePublish 
         if (roleplayHash(suite) !== roleplayHash(before)) throw refused('The suite changed before its embedded cases could be added.');
         for (const item of cases) await storage.saveCase(item);
         result = { cases, suite: await storage.saveSuite({ ...suite, caseIds: [...suite.caseIds, ...cases.map(item => item.id)] }) };
-    } else result = await storage[plan.method](...plan.args);
+    } else result = await storage[currentMethod(plan.method)](...plan.args);
     result = result === undefined ? null : JSON.parse(JSON.stringify(result));
     const data = Object.fromEntries(await Promise.all((await memory.keys()).map(async key => [key, await memory.getItem(key)])));
     context.signal.throwIfAborted();

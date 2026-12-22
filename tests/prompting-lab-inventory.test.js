@@ -29,7 +29,7 @@ describe('Prompting Lab inventory', () => {
             runs: 3,
             drafts: 0,
             prompts: 0,
-            ledger: 0,
+            log: 0,
         });
     });
 

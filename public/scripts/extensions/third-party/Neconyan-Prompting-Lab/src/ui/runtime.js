@@ -1,7 +1,7 @@
 import { EXTENSION_LABEL, EXTENSION_NAME, TAB, TAB_LABEL, TAB_META, TAB_ORDER } from '../constants.js';
 import { button, element, emptyState, replace } from '../dom.js';
 import { hostT } from '../host.js';
-import { createLedger } from '../ledger.js';
+import { createTokenLog } from '../log.js';
 import { createWorkbench } from './workbench.js';
 
 let tabModulesPromise = null;
@@ -12,7 +12,7 @@ function loadTabModules() {
         import('./cases-tab.js'),
         import('./diff-tab.js'),
         import('./experiment-tab.js'),
-        import('./ledger-tab.js'),
+        import('./log-tab.js'),
         import('./presets-tab.js'),
         import('./prompts-tab.js'),
         import('./run-tab.js'),
@@ -23,7 +23,7 @@ function loadTabModules() {
         { createCasesTab },
         { createDiffTab },
         { createExperimentTab },
-        { createLedgerTab },
+        { createLogTab },
         { createPresetsTab },
         { createPromptsTab },
         { createRunTab },
@@ -34,7 +34,7 @@ function loadTabModules() {
         createCasesTab,
         createDiffTab,
         createExperimentTab,
-        createLedgerTab,
+        createLogTab,
         createPresetsTab,
         createPromptsTab,
         createRunTab,
@@ -181,15 +181,15 @@ export function mountRuntimeUi({ signal = null } = {}) {
 
     let tabsRegistered = false;
     let tabsLoadingPromise = null;
-    let ledgerTab = null;
+    let logTab = null;
 
-    const ledger = createLedger({
+    const tokenLog = createTokenLog({
         onRecorded: () => {
-            ledgerTab?.refresh();
+            logTab?.refresh();
             workbench.refreshReadout();
         },
     });
-    ledger.sync();
+    tokenLog.sync();
 
     function registerPlaceholderTabs(title, body) {
         for (const id of TAB_ORDER) {
@@ -219,7 +219,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
             createCasesTab,
             createDiffTab,
             createExperimentTab,
-            createLedgerTab,
+            createLogTab,
             createPresetsTab,
             createPromptsTab,
             createRunTab,
@@ -289,8 +289,8 @@ export function mountRuntimeUi({ signal = null } = {}) {
                 createdControllers.push(abTab);
                 const scenesTab = createScenesTab();
                 createdControllers.push(scenesTab);
-                const nextLedgerTab = createLedgerTab({ ledger });
-                createdControllers.push(nextLedgerTab);
+                const nextLogTab = createLogTab({ tokenLog });
+                createdControllers.push(nextLogTab);
                 const settingsTab = createSettingsTab({
                     onChanged: () => {
                         casesTab.refresh();
@@ -303,16 +303,16 @@ export function mountRuntimeUi({ signal = null } = {}) {
                 workbench.registerTab(TAB.PRESETS, presetsTab);
                 workbench.registerTab(TAB.PROMPTS, promptsTab);
                 workbench.registerTab(TAB.RUN, runTab);
-                workbench.registerTab(TAB.LEDGER, nextLedgerTab);
+                workbench.registerTab(TAB.LOG, nextLogTab);
                 workbench.registerTab(TAB.DIFF, diffTab);
                 workbench.registerTab(TAB.EXPERIMENT, experimentTab);
                 workbench.registerTab(TAB.AB, abTab);
                 workbench.registerTab(TAB.SCENES, scenesTab);
                 workbench.registerTab(TAB.SETTINGS, settingsTab);
-                ledgerTab = nextLedgerTab;
+                logTab = nextLogTab;
                 tabsRegistered = true;
             } catch (error) {
-                ledgerTab = null;
+                logTab = null;
                 for (const controller of createdControllers) {
                     try {
                         controller?.dispose?.();
@@ -753,7 +753,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
             disposed = true;
             deactivatePageModal();
             drawerObserver?.disconnect();
-            ledger.dispose();
+            tokenLog.dispose();
             workbench.dispose();
             menuItem?.remove();
             settingsRoot?.remove();
