@@ -637,7 +637,7 @@ describe('Conversation extension media integration', () => {
         const bridge = await import('../public/scripts/extensions/expressions/expression-sprite-bridge.js');
 
         // Without an activated capability the bridge declines instead of importing QIG.
-        await expect(bridge.generateExpressionSprite('joy', { characterName: 'Mona' })).resolves.toBeNull();
+        await expect(bridge.generateExpressionSpriteSheet(['joy'], { characterName: 'Mona' })).resolves.toBeNull();
 
         const qig = {
             ensureReady: jest.fn(async () => {}),
@@ -646,7 +646,7 @@ describe('Conversation extension media integration', () => {
         };
         installCapabilityRegistry([['quick-image-gen', qig]]);
 
-        await expect(bridge.generateExpressionSprite('joy', { characterName: 'Mona' })).resolves.toBe('sprite.png');
+        await expect(bridge.generateExpressionSpriteSheet(['joy'], { characterName: 'Mona' })).resolves.toEqual({ imageUrl: 'sprite.png', grid: { columns: 1, rows: 1 } });
         expect(qig.generateImage).toHaveBeenCalledWith(
             expect.stringContaining('Mona'),
             expect.stringContaining('blurry'),
@@ -664,7 +664,7 @@ describe('Conversation extension media integration', () => {
             if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
             return { url: 'late.png' };
         });
-        const pending = bridge.generateExpressionSprite('sad', { characterName: 'Mona' });
+        const pending = bridge.generateExpressionSpriteSheet(['sad'], { characterName: 'Mona' });
         await Promise.resolve();
         expect(bridge.stopExpressionSpriteGeneration()).toBe(true);
         await expect(pending).rejects.toThrow('Aborted');

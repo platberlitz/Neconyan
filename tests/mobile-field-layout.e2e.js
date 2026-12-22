@@ -75,7 +75,7 @@ test('memory corrections and expression actions fit phone, tablet and desktop wi
     // Keep the real controls exposed while the extension polls for a saved chat.
     await page.addStyleTag({ content: '#open_chat_expressions { display: block !important; } #no_chat_expressions { display: none !important; }' });
     const toolGroups = page.locator('#open_chat_expressions .expression_set_tools .expression_buttons');
-    const primaryActions = page.locator('#open_chat_expressions .expression_primary_actions');
+    const queue = page.locator('#expression_queue');
     const stop = page.locator('#expressions_stop_sprite_generation');
     for (const width of [320, 393, 820, 1280]) {
         await page.setViewportSize({ width, height: width <= 393 ? 852 : 900 });
@@ -116,14 +116,18 @@ test('memory corrections and expression actions fit phone, tablet and desktop wi
             }
         }
         if (width <= 393) {
-            await stop.evaluate(element => element.classList.add('active'));
-            await primaryActions.scrollIntoViewIfNeeded();
-            const [generate, activeBox, rowBox] = await Promise.all([
-                page.locator('#expressions_generate_missing_sprites').boundingBox(), stop.boundingBox(), primaryActions.boundingBox()]);
-            expect(Math.abs(activeBox.width - rowBox.width)).toBeLessThanOrEqual(1);
-            expect(activeBox.y).toBeGreaterThanOrEqual(generate.y + generate.height - 1);
-            expect(activeBox.height).toBeGreaterThanOrEqual(44);
-            await stop.evaluate(element => element.classList.remove('active'));
+            await queue.evaluate(element => { for (const node of [element, element.querySelector('#expression_queue_pause'), element.querySelector('#expressions_stop_sprite_generation')]) node.hidden = false; });
+            await queue.scrollIntoViewIfNeeded();
+            const [generate, pauseBox, stopBox] = await Promise.all([
+                page.locator('#expressions_generate_missing_sprites').boundingBox(),
+                page.locator('#expression_queue_pause').boundingBox(), stop.boundingBox()]);
+            for (const box of [pauseBox, stopBox]) {
+                expect(box.height).toBeGreaterThanOrEqual(44);
+                expect(box.y).toBeGreaterThanOrEqual(generate.y + generate.height - 1);
+            }
+            expect(Math.abs(pauseBox.width - stopBox.width)).toBeLessThanOrEqual(1);
+            expect(Math.abs(pauseBox.y - stopBox.y)).toBeLessThanOrEqual(1);
+            await queue.evaluate(element => { element.hidden = true; });
             await expect(stop).toBeHidden();
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

@@ -1,8 +1,9 @@
 import { Fuse } from '../../../lib.js';
 import { MacrosParser } from '../../macros.js';
 
-import { characters, eventSource, event_types, generateQuietPrompt, generateRaw, getRequestHeaders, online_status, saveSettingsDebounced, substituteParams, substituteParamsExtended, system_message_types, this_chid, captureExpressionTarget, isExpressionTargetCurrent, recordMessageExpression, getSavedMessageExpression, getMessageExpressionAvatar, getChatGeneration, getCurrentChatId, is_send_press } from '../../../script.js';
+import { characters, eventSource, event_types, generateQuietPrompt, generateRaw, getRequestHeaders, online_status, saveSettingsDebounced, substituteParams, substituteParamsExtended, system_message_types, this_chid, captureExpressionTarget, isExpressionTargetCurrent, recordMessageExpression, getSavedMessageExpression, getMessageExpressionAvatar, getChatGeneration, getCurrentChatId, getThumbnailUrl, is_send_press } from '../../../script.js';
 import { dragElement, isMobile } from '../../RossAscends-mods.js';
+import { user_avatar } from '../../personas.js';
 import { getContext, extension_settings, ModuleWorkerWrapper, renderExtensionTemplateAsync } from '../../extensions.js';
 import { canUseMovingUI, loadMovingUIState, performFuzzySearch, power_user } from '../../power-user.js';
 import { foldSearchText } from '../../util/fuzzy-search.js';
@@ -31,6 +32,8 @@ import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPromp
 import { defaultSpriteFolderName } from './sprite-folder.js';
 import { getCharacterChatName } from '../../character-names.js';
 import { bindExpressionSets, renderExpressionSets } from './expression-sets-ui.js';
+import { buildDrawRequest, createSpriteWorkshop, drawAndWait } from './sprite-workshop-ui.js';
+import { keepLoadedImages } from '../../loaded-images.js';
 import { personaExpressionFolder, personaExpressionSelection } from './persona-expressions.js';
 import { isAgentWorkPending } from '../in-chat-agents/agent-work-state.js';
 import {
@@ -41,7 +44,6 @@ import {
     getExpressionsAgentStatus,
     getExpressionSpritePromptContext,
     getPersonaExpressionSpritePromptContext,
-    maybeGenerateExpressionSprite,
     maybeGenerateExpressionSpriteSheet,
     stopExpressionSpriteGeneration,
     cleanupExpressionAgentSpinner,
@@ -178,14 +180,62 @@ async function refreshExpressionOwners() {
     if (!personaTargets.has(managedPersonaAvatar)) managedPersonaAvatar = '';
     select.value = managedPersonaAvatar;
     await refreshManagedExpressions();
+    void spriteWorkshop.renderPeople();
 }
 
 async function refreshManagedExpressions() {
     const persona = getManagedPersona();
     $('#expression_persona_hint').prop('hidden', !persona);
-    $('#expression_member_controls, .expression_override_label, .expression_override_controls, #expression_override_cleanup_button').toggle(!persona);
+    $('#expression_member_controls, #expression_member_add, .expression_override_label, .expression_override_controls, #expression_override_cleanup_button').toggle(!persona);
     const folder = persona?.folder || getSpriteFolderName();
     if (folder) await validateImages(folder, true);
+}
+
+/** The people of the open chat: the card, the characters inside it and the persona in use. */
+function getExpressionPeople() {
+    const people = [];
+    const managed = getManagedPersona();
+    const listed = $('#image_list').data('name');
+    const character = managed ? getExpressionCharacter() : getManagedExpressionCharacter();
+    if (character) {
+        const picture = getThumbnailUrl('avatar', character.avatar);
+        const override = extension_settings.expressionOverrides.find(item => item.name === getCharaFilename(null, { manualAvatarKey: character.avatar }));
+        const { members } = readExpressionSets(character);
+        const folder = override?.path || defaultSpriteFolderName(character.name, character.avatar);
+        const memberListed = members.some(member => member.folder === listed);
+        people.push({ key: 'card', avatar: '', member: '', name: getCharacterChatName(character) || character.name, folder, picture,
+            kind: members.length ? t`Whole card` : t`Chat character`, selected: !managed && !memberListed });
+        for (const member of members) {
+            people.push({ key: `member:${member.id}`, avatar: '', member: member.id, name: member.name, folder: member.folder, picture,
+                kind: t`In this card`, selected: !managed && member.folder === listed });
+        }
+    }
+    for (const avatar of new Set([user_avatar, managed?.avatar])) {
+        const persona = personaTargets.get(avatar);
+        if (persona) {
+            people.push({ key: `persona:${avatar}`, avatar, member: '', name: t`You: ${persona.name}`, folder: persona.folder,
+                picture: getThumbnailUrl('persona', avatar), kind: t`Persona`, selected: managed?.avatar === avatar });
+        }
+    }
+    return people;
+}
+
+async function onExpressionOwnerChange() {
+    managedPersonaAvatar = String($('#expression_owner').val() || '');
+    spriteListLoadRevision++;
+    await refreshManagedExpressions();
+    void spriteWorkshop.renderPeople();
+}
+
+/** The two hidden selects stay the source of truth, so a chip only sets them. */
+async function selectExpressionPerson({ avatar, member, folder }) {
+    const owner = $('#expression_owner');
+    if (String(owner.val() || '') !== avatar) {
+        owner.val(avatar);
+        await onExpressionOwnerChange();
+    }
+    if (avatar || $('#image_list').data('name') === folder) return;
+    $('#expression_member').val(member).trigger('change');
 }
 
 async function selectPersonaExpression(src) {
@@ -1149,12 +1199,10 @@ async function uploadSpriteCommand({ name, label, folder = null, spriteName = nu
 function setExpressionGenerationBusy(isBusy) {
     inSpriteGeneration = !!isBusy;
     $('#expressions_agent_sprite_matting, #expressions_agent_sprite_upscale, #expressions_agent_sprite_background, #expressions_agent_sprite_remove_background').prop('disabled', inSpriteGeneration);
-    $('#expressions_generate_missing_sprites, #expressions_upload_sprite_sheet, #expressions_redo_sprite_cleanup, #expressions_remove_all_sprites, .expression_list_generate, .expression_list_regenerate')
+    $('#expressions_upload_sprite_sheet, #expressions_redo_sprite_cleanup, #expressions_remove_all_sprites')
         .toggleClass('disabled', inSpriteGeneration)
         .attr('aria-disabled', String(inSpriteGeneration));
-    $('#expressions_stop_sprite_generation')
-        .toggleClass('active', inSpriteGeneration)
-        .attr('aria-disabled', String(!inSpriteGeneration));
+    spriteWorkshop.busyChanged();
 
     if (!inSpriteGeneration) {
         expressionGenerationCancelRequested = false;
@@ -1208,72 +1256,44 @@ function getExpressionGenerationTarget(spriteFolderName, currentLastMessage = ge
         promptContext: applyExpressionMemberPrompt(getExpressionSpritePromptContext(characterName, characterAvatar), member) };
 }
 
-async function generateAndUploadExpressionSprite(expression, spriteFolderName, { showToast = true, spriteName = null, replaceExisting = false, generationTarget = null } = {}) {
-    if (!expression || !spriteFolderName) {
-        toastr.warning(t`Open a chat before generating expression sprites.`, t`Sprite Generation`);
-        return false;
-    }
-
-    const existingFiles = spriteCache[spriteFolderName]?.find(x => x.label === expression)?.files || [];
-    if (!replaceExisting && existingFiles.length > 0 && !extension_settings.expressions.allowMultiple) {
-        toastr.warning(t`Enable multiple sprites per expression before generating another sprite for ${expression}.`, t`Sprite Generation`);
-        return false;
-    }
-
-    const targetSpriteName = spriteName || generateUniqueSpriteName(expression, spriteFolderName);
-    const { characterName, characterAvatar, uploadName, promptContext } = generationTarget ?? getExpressionGenerationTarget(spriteFolderName);
+/** Queues one missing face while chatting. An existing neutral picture is its reference; a base is never drawn unasked. */
+async function generateAndUploadExpressionSprite(expression, spriteFolderName, { generationTarget = null } = {}) {
+    if (!expression || !spriteFolderName) return false;
     throwIfExpressionGenerationStopped();
-    const imageUrl = await maybeGenerateExpressionSprite(expression, characterName, characterAvatar, promptContext);
-    throwIfExpressionGenerationStopped();
-
-    if (!imageUrl) {
-        if (showToast) toastr.warning(t`Quick Image Gen did not create an image. Check its settings, then try again.`, t`Sprite Generation`);
-        return false;
-    }
-
-    // Run background removal / centering on individually generated sprites too, not just sheet
-    // tiles. Without this, the "Remove background" option never applies to single sprites.
-    let uploadUrl = imageUrl;
-    let processedUrl = null;
-    if (shouldRemoveSpriteBackground() || extension_settings.expressions.agentSpriteMatting || Number(extension_settings.expressions.agentSpriteUpscale)) {
-        try {
-            processedUrl = await postProcessSpriteImage(imageUrl);
-            uploadUrl = processedUrl;
-        } catch (error) {
-            if (isExpressionGenerationAbortError(error)) throw error;
-            console.error('[Expressions] Failed to post-process generated sprite:', error);
-            toastr.error(shownError(error), t`Sprite Generation`);
-            return false;
-        }
-    }
-
-    try {
-        throwIfExpressionGenerationStopped();
-        let uploadedSpriteName = '';
-        try {
-            uploadedSpriteName = await uploadSpriteCommand({
-                name: uploadName,
-                label: expression,
-                folder: spriteFolderName,
-                spriteName: targetSpriteName,
-            }, uploadUrl);
-        } catch (error) {
-            if (isExpressionGenerationAbortError(error)) throw error;
-            console.error('[Expressions] Sprite upload failed:', error);
-        }
-        throwIfExpressionGenerationStopped();
-        setExpressionGenerationBusy(inSpriteGeneration);
-
-        if (!uploadedSpriteName) return false;
-        if (showToast) {
-            const message = replaceExisting ? t`Regenerated sprite for ${expression}.` : t`Generated sprite for ${expression}.`;
-            toastr.success(message, t`Sprite Generation`);
-        }
-        return true;
-    } finally {
-        if (processedUrl) URL.revokeObjectURL(processedUrl);
-    }
+    const target = generationTarget ?? getExpressionGenerationTarget(spriteFolderName);
+    const drawn = await drawAndWait(buildDrawRequest(extension_settings.expressions, spriteFolderName, target, [{ label: expression }], false),
+        { check: throwIfExpressionGenerationStopped });
+    if (drawn) await refreshSpriteFolder(spriteFolderName);
+    return drawn;
 }
+
+/** Reads one folder again after its pictures changed, and redraws the page only when it shows that folder. */
+async function refreshSpriteFolder(name) {
+    const generation = getChatGeneration();
+    delete spriteCache[name];
+    if ($('#image_list').data('name') !== name) return;
+    await fetchImagesNoCache();
+    if (generation === getChatGeneration() && $('#image_list').data('name') === name) await validateImages(name);
+}
+
+const spriteWorkshop = createSpriteWorkshop({
+    settings: () => extension_settings.expressions,
+    save: () => saveSettingsDebounced(),
+    getPeople: getExpressionPeople,
+    selectPerson: selectExpressionPerson,
+    loadSprites: async folder => spriteCache[folder] ?? await getSpritesList(folder),
+    getTarget: folder => getExpressionGenerationTarget(folder),
+    refresh: refreshSpriteFolder,
+    showInChat: tile => showExpressionImage(tile),
+    upload: (label, fileName) => uploadExpressionImage(label, fileName),
+    deleteFace: (label, fileName) => confirmDeleteExpression(label, fileName),
+    deleteFaces: deleteExpressionFaces,
+    nextSpriteName: generateUniqueSpriteName,
+    isSheetMode: () => getExpressionSpriteGenerationMode() === EXPRESSION_SPRITE_GENERATION_MODE.sheet,
+    runSheet: generateExpressionSheets,
+    isBusy: () => inSpriteGeneration,
+    stopBrowserRun: requestExpressionGenerationStop,
+});
 
 function loadImageElement(src) {
     return new Promise((resolve, reject) => {
@@ -1294,11 +1314,6 @@ function canvasToPngObjectUrl(canvas) {
             resolve(URL.createObjectURL(blob));
         }, 'image/png');
     });
-}
-
-function shouldRemoveSpriteBackground() {
-    return extension_settings.expressions.agentSpriteRemoveBackground
-        || getExpressionSpriteBackground(extension_settings.expressions.agentSpriteBackground) !== 'white';
 }
 
 async function postProcessSpriteCanvas(canvas) {
@@ -1556,49 +1571,6 @@ async function reprocessExpressionSpriteFile(name, uploadName, file) {
     }
 }
 
-async function onClickExpressionGenerate(event) {
-    event.stopPropagation();
-
-    const expressionListItem = $(this).closest('.expression_list_item');
-    const expression = String(expressionListItem.data('expression') || '');
-    const spriteFolderName = $('#image_list').data('name');
-
-    await withExpressionGenerationLock(async () => generateAndUploadExpressionSprite(expression, spriteFolderName));
-}
-
-async function onClickExpressionRegenerate(event) {
-    event.stopPropagation();
-
-    const expressionListItem = $(this).closest('.expression_list_item');
-    const expression = String(expressionListItem.data('expression') || '');
-    const fileName = String(expressionListItem.attr('data-filename') || '');
-    const spriteFolderName = $('#image_list').data('name');
-    const spriteName = withoutExtension(fileName);
-    const generationTarget = getExpressionGenerationTarget(spriteFolderName);
-
-    if (!spriteName) {
-        toastr.warning(t`Choose an existing sprite before regenerating.`, t`Sprite Generation`);
-        return;
-    }
-
-    const confirmed = await Popup.show.confirm(
-        t`Regenerate Sprite`,
-        t`Replace ${escapeHtml(fileName)} for ${escapeHtml(expression)} with a new Quick Image Gen sprite? This can use provider credits.`,
-    );
-
-    if (!confirmed) return;
-
-    await withExpressionGenerationLock(async () => generateAndUploadExpressionSprite(expression, spriteFolderName, {
-        spriteName,
-        replaceExisting: true,
-        generationTarget,
-    }));
-}
-
-async function onClickStopExpressionGeneration(event) {
-    event.stopPropagation();
-    await requestExpressionGenerationStop();
-}
 
 async function onClickRemoveAllSprites(event) {
     event.stopPropagation();
@@ -1803,49 +1775,21 @@ async function onClickUploadSpriteSheet(event) {
         .trigger('click');
 }
 
-async function onClickGenerateMissingSprites(event) {
-    event.stopPropagation();
-
-    const spriteFolderName = $('#image_list').data('name');
+/** Sheet mode draws in this page, one sheet of up to 64 faces at a time. */
+async function generateExpressionSheets(missingLabels, spriteFolderName) {
     const generationTarget = getExpressionGenerationTarget(spriteFolderName);
-    if (!spriteFolderName) {
-        toastr.warning(t`Open a chat before generating expression sprites.`, t`Sprite Generation`);
-        return;
-    }
-
-    const missingLabels = await getMissingSpriteLabels(spriteFolderName);
-    if (missingLabels.length === 0) {
-        toastr.success(t`This sprite set already has images for every expression.`, t`Sprite Generation`);
-        return;
-    }
-
-    const confirmed = await Popup.show.confirm(
-        t`Generate Missing Sprites`,
-        getExpressionSpriteGenerationMode() === EXPRESSION_SPRITE_GENERATION_MODE.sheet && missingLabels.length > 1
-            ? t`Generate one character sheet for ${missingLabels.length} missing sprite(s) in ${escapeHtml(spriteFolderName)}, then split it into individual expression images? This can use provider credits.`
-            : t`Generate ${missingLabels.length} missing sprite(s) for ${escapeHtml(spriteFolderName)} with Quick Image Gen? This may take a while and can use provider credits.`,
-    );
-
-    if (!confirmed) return;
-
+    const { spriteCues, spriteGlobalCues } = extension_settings.expressions;
+    generationTarget.promptContext = { ...generationTarget.promptContext, cues: spriteCues?.[spriteFolderName] || '', globalCues: spriteGlobalCues || '' };
     await withExpressionGenerationLock(async () => {
         const generationToast = toastr.info(t`Generating missing expression sprites...`, t`Sprite Generation`, { timeOut: 0, extendedTimeOut: 0 });
         let generatedCount = 0;
         let failedCount = 0;
 
         try {
-            if (getExpressionSpriteGenerationMode() === EXPRESSION_SPRITE_GENERATION_MODE.sheet && missingLabels.length > 1) {
-                for (let start = 0; start < missingLabels.length; start += 64) {
-                    const result = await generateAndUploadExpressionSpriteSheet(missingLabels.slice(start, start + 64), spriteFolderName, generationTarget);
-                    generatedCount += result.generatedCount;
-                    failedCount += result.failedCount;
-                }
-            } else {
-                for (const expression of missingLabels) {
-                    const generated = await generateAndUploadExpressionSprite(expression, spriteFolderName, { showToast: false, generationTarget });
-                    if (generated) generatedCount++;
-                    else failedCount++;
-                }
+            for (let start = 0; start < missingLabels.length; start += 64) {
+                const result = await generateAndUploadExpressionSpriteSheet(missingLabels.slice(start, start + 64), spriteFolderName, generationTarget);
+                generatedCount += result.generatedCount;
+                failedCount += result.failedCount;
             }
         } finally {
             toastr.clear(generationToast);
@@ -2248,11 +2192,22 @@ async function drawSpritesList(spriteFolderName, labels, sprites, isCurrent = ()
     $('#open_chat_expressions').show();
     const persona = getManagedPersona();
     const character = persona ? null : getExpressionFolderCharacter(spriteFolderName);
-    $('#image_list').empty().data('name', spriteFolderName).data('avatar', persona?.avatar || character?.avatar || '').append(items);
+    const list = $('#image_list');
+    const next = $('<div>').append(items);
+    const focused = list[0]?.contains(document.activeElement) ? document.activeElement.closest('.expression_list_item') : null;
+    if (list[0]) keepLoadedImages(list[0], next[0], { selector: '.expression_list_image' });
+    list.empty().data('name', spriteFolderName).data('avatar', persona?.avatar || character?.avatar || '').append(next.contents());
+    if (focused) {
+        const same = list.children().toArray().filter(tile => tile.dataset.expression === focused.dataset.expression);
+        (same.find(tile => tile.dataset.filename === focused.dataset.filename) ?? same[0])?.focus({ preventScroll: true });
+    }
     $('#image_list_header_name').text(persona?.name || spriteFolderName);
     if (!persona) renderExpressionSets(character, spriteFolderName);
     updateExpressionProgress(validExpressions.length, sorted.length);
     filterExpressionImages();
+    const person = getExpressionPeople().find(item => item.selected);
+    spriteWorkshop.drawn({ folder: spriteFolderName, labels: sorted, sprites: validExpressions, name: person?.name || spriteFolderName,
+        kind: persona ? t`Persona` : person?.member ? t`In this card` : t`Chat character`, picture: person?.picture || '' });
     return validExpressions;
 }
 
@@ -2265,10 +2220,9 @@ function updateExpressionProgress(ready, total) {
     const missing = Math.max(0, total - ready);
     const fraction = total > 0 ? Math.min(1, ready / total) : 0;
     $('#expression_progress_label').attr('data-i18n-ignore', '').text(formatInterfaceSlots(
-        translate('Expressions with an image: ${0} / ${1}', 'scoped.expressions.image_progress', { fallbackKey: '${0} of ${1} expressions have an image' }),
+        translate('${0} of ${1} ready', 'scoped.expressions.image_progress', { fallbackKey: '${0} of ${1} expressions have an image' }),
         i18n, ready, total,
     ));
-    $('#expression_progress_hint').text(missing > 0 ? t`${missing} still missing` : t`Every expression has an image`);
     $('#expression_progress_bar')
         .attr({ 'aria-valuemax': total, 'aria-valuenow': ready })
         .css('--expression-progress', fraction.toFixed(4))
@@ -2277,7 +2231,6 @@ function updateExpressionProgress(ready, total) {
     $('#expression_visibility .expression_filter_count').each(function () {
         $(this).text(String(counts[this.dataset.count] ?? ''));
     });
-    $('#expressions_generate_missing_sprites').attr('data-missing', missing);
 }
 
 function getExpressionVisibility() {
@@ -2319,20 +2272,7 @@ function filterExpressionImages() {
  * @returns {Promise<string>} Rendered list item template
  */
 async function getListItem(expression, { images, isCustom = false } = {}) {
-    const decorated = (images ?? []).map(image => {
-        const isMissing = image.type === 'failure';
-        const name = image.title || expression;
-        return {
-            ...image,
-            isMissing,
-            isExtra: image.type === 'additional',
-            pickLabel: isMissing ? t`Use ${expression} in chat now` : t`Show ${name} in chat now`,
-            uploadLabel: t`Upload an image for ${expression}`,
-            generateLabel: t`Generate ${expression} with Quick Image Gen`,
-            regenerateLabel: t`Regenerate ${name} with Quick Image Gen`,
-            deleteLabel: t`Delete ${name}`,
-        };
-    });
+    const decorated = (images ?? []).map(image => ({ ...image, isMissing: image.type === 'failure', isExtra: image.type === 'additional' }));
     return renderExtensionTemplateAsync(MODULE_NAME, 'list-item', { expression, images: decorated, isCustom: isCustom ?? false });
 }
 
@@ -2595,10 +2535,10 @@ function isLatestSpeakerMessage(target, vnMode) {
     return !latest || latest === target.message;
 }
 
-function onClickExpressionImage() {
+function showExpressionImage(tile) {
     const persona = getManagedPersona();
     if (persona) {
-        const filename = $(this).attr('data-filename');
+        const filename = $(tile).attr('data-filename');
         const file = spriteCache[persona.folder]?.flatMap(expression => expression.files).find(file => file.fileName === filename);
         if (file) void selectPersonaExpression(file.imageSrc);
         return;
@@ -2606,9 +2546,9 @@ function onClickExpressionImage() {
     // The tile belongs to the set on screen, which can be a card member's set rather than the last speaker's.
     const folder = String($('#image_list').data('name') || '') || null;
     // If there is no expression image and we clicked on the placeholder, we remove the sprite by calling via the expression label
-    const request = $(this).attr('data-expression-type') === 'failure'
-        ? setSpriteSlashCommand({ type: 'expression' }, String($(this).attr('data-expression') || ''), { folder })
-        : setSpriteSlashCommand({ type: 'sprite' }, String($(this).attr('data-filename') || ''), { folder });
+    const request = $(tile).attr('data-expression-type') === 'failure'
+        ? setSpriteSlashCommand({ type: 'expression' }, String($(tile).attr('data-expression') || ''), { folder })
+        : setSpriteSlashCommand({ type: 'sprite' }, String($(tile).attr('data-filename') || ''), { folder });
     request.catch(error => {
         console.error('Expressions: could not show the chosen image', error);
         toastr.error(t`That image could not be shown. Try again.`);
@@ -2803,14 +2743,7 @@ function validateExpressionSpriteName(expression, spriteName) {
     return isExpressionSpriteName(expression, spriteName, extension_settings.expressions.custom || []);
 }
 
-async function onClickExpressionUpload(event) {
-    // Prevents the expression from being set
-    event.stopPropagation();
-
-    const expressionListItem = $(this).closest('.expression_list_item');
-
-    const clickedFileName = expressionListItem.attr('data-expression-type') !== 'failure' ? expressionListItem.attr('data-filename') : null;
-    const expression = expressionListItem.data('expression');
+function uploadExpressionImage(expression, clickedFileName = null) {
     const name = $('#image_list').data('name');
 
     const handleExpressionUploadChange = async (e) => {
@@ -3022,36 +2955,26 @@ async function onClickExpressionUploadPackButton() {
         .trigger('click');
 }
 
-async function onClickExpressionDelete(event) {
-    // Prevents the expression from being set
-    event.stopPropagation();
-
-    const expressionListItem = $(this).closest('.expression_list_item');
-    const expression = expressionListItem.data('expression');
-
-    if (expressionListItem.attr('data-expression-type') === 'failure') {
-        return;
-    }
-
-    const fileName = withoutExtension(expressionListItem.attr('data-filename'));
+async function confirmDeleteExpression(expression, fileName) {
     const name = $('#image_list').data('name');
-    const generation = getChatGeneration();
     const confirmation = await Popup.show.confirm(t`Delete Expression`, $('<div>')
         .append($('<p>').text(t`Are you sure you want to delete this expression? Once deleted, it's gone forever!`))
-        .append($('<code>').text(expressionListItem.attr('data-filename'))));
-    if (!confirmation) {
-        return;
-    }
+        .append($('<code>').text(fileName)));
+    if (confirmation) await deleteExpressionFaces(name, [{ label: expression, fileName }]);
+}
 
-    try {
-        await deleteExpressionSpriteFile(name, expression, fileName);
-    } catch (error) {
-        toastr.error(t`Could not delete the image. Try again in a moment.`);
+async function deleteExpressionFaces(name, faces) {
+    let failed = 0;
+    for (const { label, fileName } of faces) {
+        try {
+            await deleteExpressionSpriteFile(name, label, withoutExtension(fileName));
+        } catch (error) {
+            console.error('[Expressions] Could not delete a picture:', error);
+            failed++;
+        }
     }
-
-    // Refresh sprites list
-    delete spriteCache[name];
-    if (generation === getChatGeneration() && $('#image_list').data('name') === name) await validateImages(name);
+    if (failed) toastr.error(faces.length === 1 ? t`Could not delete the image. Try again in a moment.` : t`${failed} pictures could not be deleted. Try again in a moment.`);
+    await refreshSpriteFolder(name);
 }
 
 function setExpressionOverrideHtml(forceClear = false) {
@@ -3187,6 +3110,9 @@ function migrateSettings() {
         extension_settings.expressions.spritePoseVariety = String(extension_settings.expressions.agentSpritePrompt).trim() ? 'steady' : 'lively';
         saveSettingsDebounced();
     }
+    if (!extension_settings.expressions.spriteCues || typeof extension_settings.expressions.spriteCues !== 'object') extension_settings.expressions.spriteCues = {};
+    extension_settings.expressions.spriteGlobalCues ??= '';
+    extension_settings.expressions.spriteBatchScope ??= 'core';
 }
 
 // Moving UI restores the holder while it is hidden. Once a sprite is visible,
@@ -3310,11 +3236,7 @@ export async function init() {
     async function addSettings() {
         const template = await renderExtensionTemplateAsync(MODULE_NAME, 'settings');
         $('#expressions_container').append(template);
-        $('#expression_owner').on('change', async function () {
-            managedPersonaAvatar = String(this.value);
-            spriteListLoadRevision++;
-            await refreshManagedExpressions();
-        });
+        $('#expression_owner').on('change', onExpressionOwnerChange);
         $('#expression_persona_clear').on('click', () => selectPersonaExpression(null));
         $('#expression_add_many').on('click', onClickExpressionAddCustom);
         $('#expression_search').on('input', filterExpressionImages);
@@ -3331,10 +3253,8 @@ export async function init() {
         $('#expression_override_button').on('click', onClickExpressionOverrideButton);
         $('#expression_upload_pack_button').on('click', onClickExpressionUploadPackButton);
         $('#expressions_export_sprites').on('click', onClickExportSprites);
-        $('#expressions_generate_missing_sprites').on('click', onClickGenerateMissingSprites);
         $('#expressions_upload_sprite_sheet').on('click', onClickUploadSpriteSheet);
         $('#expressions_redo_sprite_cleanup').on('click', onClickRedoSpriteCleanup);
-        $('#expressions_stop_sprite_generation').on('click', onClickStopExpressionGeneration);
         $('#expressions_remove_all_sprites').on('click', onClickRemoveAllSprites);
         setExpressionGenerationBusy(inSpriteGeneration);
         $('#expressions_mobile_portraits').prop('checked', !!extension_settings.expressions.mobilePortraits).on('input', function () {
@@ -3365,11 +3285,6 @@ export async function init() {
             e.preventDefault();
             return false;
         });
-        $(document).on('click', '.expression_list_item', onClickExpressionImage);
-        $(document).on('click', '.expression_list_upload', onClickExpressionUpload);
-        $(document).on('click', '.expression_list_generate', onClickExpressionGenerate);
-        $(document).on('click', '.expression_list_regenerate', onClickExpressionRegenerate);
-        $(document).on('click', '.expression_list_delete', onClickExpressionDelete);
         $(window).on('resize', () => updateVisualNovelModeDebounced());
         $('#open_chat_expressions').hide();
 
@@ -3460,9 +3375,9 @@ export async function init() {
             });
         $('#expressions_agent_sprite_prompt_restore').on('click', function () {
             extension_settings.expressions.agentSpritePrompt = '';
-            $('#expressions_agent_sprite_prompt').val(getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety));
-            saveSettingsDebounced();
+            $('#expressions_agent_sprite_prompt').val(getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety)).trigger('input');
         });
+        spriteWorkshop.bind();
         updateExpressionsAgentStatus();
         $('#expression_llm_prompt').val(extension_settings.expressions.llmPrompt ?? '');
         $('#expression_llm_prompt').on('input', function () {

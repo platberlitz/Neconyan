@@ -10,7 +10,7 @@ export function bindExpressionSets({ getCharacter, refresh }) {
     const save = async (character, next) => {
         if (saving) return false;
         saving = true;
-        $('#expression_member_controls :input').prop('disabled', true);
+        $('#expression_member_controls :input, #expression_member_add').prop('disabled', true);
         try {
             const index = getContext().characters.findIndex(item => item.avatar === character.avatar);
             if (index < 0) throw new Error('The character card is no longer available.');
@@ -23,7 +23,7 @@ export function bindExpressionSets({ getCharacter, refresh }) {
             return false;
         } finally {
             saving = false;
-            $('#expression_member_controls :input').prop('disabled', false);
+            $('#expression_member_controls :input, #expression_member_add').prop('disabled', false);
             renderExpressionSets(getCharacter(), $('#image_list').data('name'));
         }
     };
@@ -82,6 +82,6 @@ export function renderExpressionSets(character, folder) {
     $('#expression_member_description').val(member?.description || '');
     $('#expression_member_details').prop('hidden', !member);
     $('#expression_member_follow').prop('hidden', !sets.members.length);
-    $('#expression_member_controls').prop('hidden', !character);
+    $('#expression_member_controls, #expression_member_add').prop('hidden', !character);
     $('.expression_override_controls, .expression_override_label').toggle(!member);
 }

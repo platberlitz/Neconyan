@@ -294,23 +294,28 @@ describe('expression asset snapshots', () => {
         let context = { characters: [character], characterId: 0 };
         let release;
         const generation = new Promise(resolve => { release = resolve; });
-        const generate = jest.fn(() => generation);
-        const upload = jest.fn(async () => 'joy');
+        const build = jest.fn(() => ({}));
+        const draw = jest.fn(() => generation);
+        const refresh = jest.fn(async () => {});
         const runtime = vm.createContext({ getContext: () => context, getLastCharacterMessage: () => ({ name: 'Mira and Sol', original_avatar: 'cast.png' }),
             getExpressionCharacter: () => context.characters[context.characterId],
             readExpressionSets, applyExpressionMemberPrompt, getExpressionSpritePromptContext: () => ({ characterName: 'Mira and Sol', characterCard: 'Shared history' }), defaultSpriteFolderName, getCharacterChatName,
-            spriteCache: {}, extension_settings: { expressions: {}, expressionOverrides: [] }, personaTargets: new Map(), nextExpressionSpriteName, maybeGenerateExpressionSprite: generate, uploadSpriteCommand: upload,
-            throwIfExpressionGenerationStopped: () => {}, setExpressionGenerationBusy: () => {}, shouldRemoveSpriteBackground: () => false, inSpriteGeneration: true,
+            spriteCache: {}, extension_settings: { expressions: {}, expressionOverrides: [] }, personaTargets: new Map(), buildDrawRequest: build, drawAndWait: draw, refreshSpriteFolder: refresh,
+            throwIfExpressionGenerationStopped: () => {},
         });
-        vm.runInContext(['getExpressionFolderCharacter', 'getExpressionGenerationTarget', 'generateUniqueSpriteName', 'generateAndUploadExpressionSprite'].map(name => extract(expressions, name)).join('\n'), runtime);
-        const pending = runtime.generateAndUploadExpressionSprite('joy', member.folder, { showToast: false });
+        vm.runInContext(['getExpressionFolderCharacter', 'getExpressionGenerationTarget', 'generateAndUploadExpressionSprite'].map(name => extract(expressions, name)).join('\n'), runtime);
+        const pending = runtime.generateAndUploadExpressionSprite('joy', member.folder);
         context = { characters: [{ name: 'Another character', avatar: 'other.png' }], characterId: 0 };
         member.description = 'Changed during generation';
-        release('/generated/mira.png');
+        release(true);
         expect(await pending).toBe(true);
-        expect(generate.mock.calls[0][3].characterName).toBe('Mira');
-        expect(generate.mock.calls[0][3].characterCard).toContain('Silver hair.');
-        expect(upload).toHaveBeenCalledWith({ name: 'cast.png', label: 'joy', folder: 'cast/mira', spriteName: 'joy' }, '/generated/mira.png');
+        expect(build).toHaveBeenCalledTimes(1);
+        const [, folder, target, faces] = build.mock.calls[0];
+        expect(folder).toBe('cast/mira');
+        expect(target.promptContext.characterName).toBe('Mira');
+        expect(target.promptContext.characterCard).toContain('Silver hair.');
+        expect(faces).toEqual([{ label: 'joy' }]);
+        expect(refresh).toHaveBeenCalledWith('cast/mira');
     });
 });
 

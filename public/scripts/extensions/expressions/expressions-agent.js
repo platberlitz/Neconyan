@@ -382,36 +382,6 @@ export async function classifyPersonaExpression(target, allowedExpressions, desc
 }
 
 /**
- * Trigger Quick Image Gen to create a sprite for the given expression. This is best-effort:
- * failures are logged but never block the expression update. The caller is responsible for
- * saving the returned URL into the character's sprite folder via the existing upload path.
- *
- * @param {string} expression - The expression label to generate a sprite for.
- * @param {string} [characterName] - Optional character name to include in the image prompt.
- * @param {string} [characterAvatar] - Optional avatar filename used to resolve the character card.
- * @returns {Promise<string|null>} A URL/data-URI for the generated image, or null on failure.
- */
-export async function maybeGenerateExpressionSprite(expression, characterName = null, characterAvatar = null, promptContext = getExpressionSpritePromptContext(characterName, characterAvatar)) {
-    if (!expression) return null;
-
-    const qigBridge = await getQigBridge();
-    if (!qigBridge?.generateExpressionSprite) {
-        console.debug('[Expressions Agent] Quick Image Gen sprite generator is not available');
-        return null;
-    }
-
-    try {
-        console.debug(`[Expressions Agent] Requesting sprite for ${expression} from QIG`);
-        const imageUrl = await qigBridge.generateExpressionSprite(expression, promptContext);
-        return imageUrl || null;
-    } catch (error) {
-        if (error?.name === 'AbortError') throw error;
-        console.error('[Expressions Agent] Failed to generate sprite:', error);
-        return null;
-    }
-}
-
-/**
  * Trigger Quick Image Gen to create a sprite sheet for multiple expressions.
  * @param {string[]} expressions - Expression labels to generate in sheet order.
  * @param {string} [characterName] - Optional character name to include in the image prompt.
