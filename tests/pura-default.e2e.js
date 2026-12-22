@@ -68,7 +68,8 @@ async function openPrompts(page) {
 
 async function send(app, page, text) {
     await page.locator('#left-nav-panel .sb-shell-close').click();
-    const own = () => app.provider.calls.filter(call => call.messages.at(-1)?.content === text);
+    // Pura places prompts after the chat, so the new message is not the last one in the request.
+    const own = () => app.provider.calls.filter(call => call.messages.some(message => String(message.content).includes(text)));
     await page.locator('#send_textarea').fill(text);
     await page.locator('#send_but').click();
     await expect.poll(() => own().length, { timeout: 60000 }).toBe(1);
