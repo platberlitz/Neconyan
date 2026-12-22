@@ -476,6 +476,37 @@ describe('Campaign builds in Mine', () => {
         expect(card.querySelector('[data-bk-build-export]').getAttribute('download')).toBe('the-salt-road.bk-build.json');
     });
 
+    test('builds that arrive late leave the ready-made cards alone, so a press under way still counts', async () => {
+        const api = galleryApi();
+        let arrive;
+        api.call = () => new Promise(resolve => { arrive = () => resolve({ builds: [SALT], limits: { builds: 40 } }); });
+        const picked = [];
+        const view = gallery.createScenarioGallery({
+            scenarios: { ...await api.scenarios(), bundled: [{ id: 'crown', title: 'Crown', genre: 'high-fantasy', length: 'short' }] },
+            api,
+            onPick: card => { picked.push(card.id); },
+            onBuild: async () => {},
+            srp: { slot: globalThis.document.createElement('div'), settings: () => null, context: () => ({}) },
+        });
+        dom.mount(view.element);
+        const card = view.element.querySelector('[data-scenario-id=\'crown\']');
+        arrive();
+        await settle();
+        expect(view.element.querySelector('[data-bk-scn-tab=\'mine\']').textContent).toBe('Mine (2)');
+        expect(view.element.querySelector('[data-scenario-id=\'crown\']') === card).toBe(true);
+        card.querySelector('.bk-scn-pick').click();
+        expect(picked).toEqual(['crown']);
+        // Mine, open while the list is read again, only redraws for a real change.
+        view.element.querySelector('[data-bk-scn-tab=\'mine\']').click();
+        const build = view.element.querySelector(`[data-build-id='${ID}']`);
+        const again = view.showBuild(ID);
+        const shown = view.element.querySelector(`[data-build-id='${ID}']`);
+        arrive();
+        await again;
+        expect(build).not.toBeNull();
+        expect(view.element.querySelector(`[data-build-id='${ID}']`) === shown).toBe(true);
+    });
+
     test('\'Build a campaign\', \'Build out\' and Edit open the builder', async () => {
         const { root, opened } = await mount({ builds: [SALT] });
         const toolbar = root.querySelector('.bk-scn-toolbar');

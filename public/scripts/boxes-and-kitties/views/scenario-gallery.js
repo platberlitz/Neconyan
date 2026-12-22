@@ -169,6 +169,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
 
     async function loadBuilds() {
         if (!builder) return;
+        const was = JSON.stringify(builds);
         try {
             const listed = await builder.list();
             builds = Array.isArray(listed?.builds) ? listed.builds : [];
@@ -176,7 +177,8 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         } catch {
             // Mine keeps its scenarios meanwhile.
         }
-        render();
+        // A redraw drops a press already under way.
+        render(tab === 'mine' && JSON.stringify(builds) !== was);
     }
 
     async function refresh(keepId = selected, quiet = false) {
@@ -452,7 +454,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         ]);
     }
 
-    function render() {
+    function render(cards = true) {
         const surprising = tab === 'surprise';
         list.hidden = surprising;
         if (toolbar) toolbar.hidden = surprising;
@@ -471,6 +473,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             .map(({ item }) => item);
         const items = tab === 'mine' ? mineItems : bundled;
         tabLabels[1].textContent = mineItems.length ? `Mine (${mineItems.length})` : 'Mine';
+        if (!cards) return;
         const previous = [...list.childNodes];
         const nextNodes = items.length
             ? items.map(card)
