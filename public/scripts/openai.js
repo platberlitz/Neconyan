@@ -899,6 +899,14 @@ function setupChatCompletionPromptManager(openAiSettings) {
             jailbreak: default_jailbreak_prompt,
             enhanceDefinitions: default_enhance_definitions_prompt,
         },
+        getDefaultPrompt: (promptId) => {
+            const presetIndex = openai_setting_names?.[oai_settings.preset_settings_openai];
+            const preset = presetIndex !== undefined ? openai_settings?.[presetIndex] : null;
+            const match = Array.isArray(preset?.prompts)
+                ? preset.prompts.find(item => item?.identifier === promptId)
+                : null;
+            return match ? structuredClone(match) : null;
+        },
         promptOrder: {
             strategy: 'global',
             dummyId: 100001,
