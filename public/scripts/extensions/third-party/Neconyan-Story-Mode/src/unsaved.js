@@ -338,8 +338,10 @@ async function enter(scope, { offer = true } = {}) {
     }
     const putBack = boxText();
     if (!typedHere && putBack.trim() && !text?.value?.startsWith?.(putBack)) {
-        // The app keeps one text for the whole account, so after a reload it can belong to another story.
-        const elsewhere = await draftStore().heldElsewhere(scope, TEXT, putBack);
+        // The app keeps one text for the whole account, so after a reload it can belong to another story,
+        // or be a passage that was added just before the page closed.
+        const added = (api.ctx().chat ?? []).slice(-RECENT_PASSAGES).some((message) => message?.mes?.trim() === putBack.trim());
+        const elsewhere = added || await draftStore().heldElsewhere(scope, TEXT, putBack);
         if (mine !== ticket || current !== story) {
             return;
         }

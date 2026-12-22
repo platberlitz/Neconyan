@@ -555,7 +555,10 @@ function restoreUserInput() {
     }
 }
 
+let userInputPending = false;
+
 function saveUserInput() {
+    userInputPending = false;
     const userInput = String($('#send_textarea').val());
     try {
         localStorage.setItem(getUserInputKey(), userInput);
@@ -565,6 +568,13 @@ function saveUserInput() {
     console.debug('User Input -- ', userInput);
 }
 const saveUserInputDebounced = debounce(saveUserInput);
+
+// A page closed inside the delay would otherwise bring back older text, such as a message already sent.
+window.addEventListener('pagehide', () => {
+    if (userInputPending) {
+        saveUserInput();
+    }
+});
 
 // Make the DIV element draggable:
 
@@ -998,6 +1008,7 @@ export function initRossMods() {
     let lastSendTextAreaLength = sendTextArea?.value?.length ?? 0;
     let pendingSendTextAreaFit = 0;
     sendTextArea.addEventListener('input', () => {
+        userInputPending = true;
         saveUserInputDebounced();
 
         if (cssAutofit) {

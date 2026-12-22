@@ -1,4 +1,4 @@
-/* global indexedDB, localStorage */
+/* global indexedDB, localStorage, PageTransitionEvent, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
@@ -170,4 +170,30 @@ test('a generated passage whose save failed can be put back after a reload', asy
     await expect.poll(() => savedPassages(folder).join('')).toContain('Then the bell rang twice.');
     expect(savedPassages(folder)).toEqual(await passages(page));
     await expect.poll(() => heldDrafts(page)).toEqual([]);
+});
+
+test('a passage that was already added never comes back as unsaved text', async ({ app }) => {
+    const account = await app.account({ seedConversation: false, configureSettings: withoutModel });
+    const page = await openPage(account);
+    const hostText = () => page.evaluate(() => localStorage.getItem('default-user_userInput'));
+    await openStart(page);
+    await startBlank(page, 'The Lamplighter');
+    await add(page, FIRST);
+    await expect.poll(hostText).toBe('');
+
+    // Closed right after typing: the app keeps the newest text, not what it stored before.
+    await box(page).fill(HALF);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    expect(await hostText()).toBe(HALF);
+    await box(page).fill('');
+    await expect.poll(hostText).toBe('');
+
+    // Crashed before the app stored anything: its older text is a passage by now.
+    await page.evaluate((text) => localStorage.setItem('default-user_userInput', text), FIRST);
+    await reload(page);
+    await openStart(page);
+    await openStory(page, 'The Lamplighter');
+    await expect(box(page)).toHaveValue('');
+    await expect(notice(page, 'typing')).toHaveCount(0);
+    expect(await passages(page)).toEqual([FIRST]);
 });
