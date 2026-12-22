@@ -141,8 +141,8 @@ for (const group of [false, true]) {
         assert.deepEqual(repaired.body, loaded.body);
         assert.deepEqual(repaired.evidence, loaded.evidence);
         assert.deepEqual(fs.readFileSync(f.filename), original);
-        const ledger = readRoleplayAccount(f.scope);
-        const receipt = Object.values(ledger.submissions)[0];
+        const accountRecord = readRoleplayAccount(f.scope);
+        const receipt = Object.values(accountRecord.submissions)[0];
         assert.equal(receipt.outcome.changed, false);
         assert.equal(receipt.outcome.revision, loaded.evidence.source.revision);
         const corrupt = path.join(roleplayStoreDirectory(f.scope), 'pending', receipt.outcome.writeId, 'chat.corrupt.jsonl');

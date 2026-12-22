@@ -155,7 +155,7 @@ export async function runConversationWorkerTick({ directoriesFor, owners, now = 
                     // A composer send cannot be finalised until the submitted
                     // message is saved. Autonomous jobs have no composer input.
                     if (job.intent?.mode === 'send' && job.inputDurable !== true) {
-                        // The initial request body isn't in the ledger. Allow its
+                        // The initial request body isn't in the job log. Allow its
                         // original submission to retry, but don't block automatic
                         // replies forever if that browser never comes back.
                         if (now - Number(job.coalesce?.deadline || job.createdAt) >= 60000) {

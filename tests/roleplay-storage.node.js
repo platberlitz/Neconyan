@@ -277,11 +277,11 @@ for (const [name, alter] of [
         fs.writeFileSync(f.filename, '!same corruption');
         alter(f, input);
         const before = readRoleplayFile(f.filename);
-        const ledgerPath = path.join(roleplayStoreDirectory(f.scope), 'state.json');
-        const ledger = fs.readFileSync(ledgerPath);
+        const accountRecordPath = path.join(roleplayStoreDirectory(f.scope), 'state.json');
+        const accountRecord = fs.readFileSync(accountRecordPath);
         assert.throws(() => withRoleplayAccount(f.scope, account(f), lease => repairSingleChatWriteLocked(lease, input, roleplayNativeHost)));
         assert.deepEqual(readRoleplayFile(f.filename), before);
-        assert.deepEqual(fs.readFileSync(ledgerPath), ledger);
+        assert.deepEqual(fs.readFileSync(accountRecordPath), accountRecord);
         assert.equal(fs.existsSync(path.join(roleplayStoreDirectory(f.scope), 'pending')), false);
     });
 }

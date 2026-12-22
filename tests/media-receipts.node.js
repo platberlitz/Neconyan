@@ -43,7 +43,7 @@ test('accepted receipts whose job was pruned stop reserving capacity they cannot
     }
 });
 
-test('an interrupted job still in the ledger keeps its full reservation', t => {
+test('an interrupted job still in the job log keeps its full reservation', t => {
     const f = fixture(t);
     const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
     for (let index = 0; index < 32; index++) {

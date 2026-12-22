@@ -24,7 +24,7 @@ function backup(t) {
     return directory;
 }
 
-test('read-only checks bind a stable token and retain the original ledger and files', t => {
+test('read-only checks bind a stable token and retain the original account record and files', t => {
     const f = fixture(t);
     f.source();
     const outside = backup(t);

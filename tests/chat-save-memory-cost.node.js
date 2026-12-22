@@ -163,7 +163,7 @@ function savedChat(t) {
 // Limits are what was measured, so one more whole-chat text, parse or serialisation fails. Counts of texts and
 // clones are exact integers. The ratios are rounded up to the third decimal, about 3,000 characters of this
 // 2.9 million character chat: the only run-to-run variation is the digits of file ids inside the account
-// ledger, which is read a few times (tens of characters).
+// account record, which is read a few times (tens of characters).
 function measureSave(t, operationKey, makeRecords) {
     const { f, first } = savedChat(t);
     const input = { operationKey, mode: 'update', source: f.source(), records: makeRecords(first), backup: { deferBackup: false } };
@@ -271,7 +271,7 @@ test('a patch of a large chat parses it once, to know its lines, and then does n
     const readLimits = { cold: 7.14, warm: 7.175, edited: 7.192, unchanged: 9.152 };
     for (const [label, cost] of Object.entries({ cold, warm, edited, unchanged })) assert.ok(cost.readChats <= readLimits[label], `${label}: chats read ${cost.readChats}`);
     // The first patch of a file version reads each line once, for its index; later ones read only what the patch carries and
-    // the account ledger. Limits are what was measured, rounded up to the third decimal, as above.
+    // the account record. Limits are what was measured, rounded up to the third decimal, as above.
     assert.ok(cold.parsedChats <= 1.03, `cold: chats parsed ${cold.parsedChats}`);
     assert.ok(cold.stringifiedChats <= 0.85, `cold: chats serialised ${cold.stringifiedChats}`);
     const limits = { warm: [0.025, 0.08], edited: [0.032, 0.098], unchanged: [0.01, 0.097] };

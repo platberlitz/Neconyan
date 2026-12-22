@@ -47,7 +47,7 @@ test('offline repair, fresh verification, save and another restart preserve the 
     assert.equal(read.content, true);
 });
 
-for (const point of ['orphan', 'prepared', 'ledger-after', 'policy-installed']) {
+for (const point of ['orphan', 'prepared', 'record-after', 'policy-installed']) {
     test(`durable source comparison tolerates ctime-only drift at ${point}`, t => {
         const f = fixture(t); f.source();
         const backup = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-identity-ctime-'));
@@ -58,7 +58,7 @@ for (const point of ['orphan', 'prepared', 'ledger-after', 'policy-installed']) 
         else if (point === 'orphan') assert.equal(run(crashChild, [f.root, backup, check.token, 'gate-before']).signal, 'SIGKILL');
         else {
             assert.equal(run(crashChild, [f.root, backup, check.token, 'prepare']).status, 0);
-            if (point === 'ledger-after') assert.equal(run(crashChild, [f.root, backup, check.token, point]).signal, 'SIGKILL');
+            if (point === 'record-after') assert.equal(run(crashChild, [f.root, backup, check.token, point]).signal, 'SIGKILL');
         }
         const before = fs.statSync(f.filename, { bigint: true });
         fs.chmodSync(f.filename, Number(before.mode & 0o777n));
@@ -143,7 +143,7 @@ test('durable comparison refuses malformed ctime and retains strict off-device c
     assert.equal(compare({ ...expected, ctimeNs: '7', extra: true }, expected, '1'), false);
 });
 
-for (const point of ['ledger-before', 'ledger-after', 'marker-before', 'marker-after']) {
+for (const point of ['record-before', 'record-after', 'marker-before', 'marker-after']) {
     test(`a killed publisher resumes safely ${point}`, t => {
         const f = fixture(t);
         f.source();
@@ -241,7 +241,7 @@ test('multiple ready, empty and retired accounts resume once after a partial pub
     assert.equal(check.accounts.length, 4);
     const prepared = run(crashChild, [first.root, backup, check.token, 'prepare']);
     assert.equal(prepared.status, 0, prepared.stderr + prepared.stdout);
-    const killed = run(crashChild, [first.root, backup, check.token, 'second-ledger-before']);
+    const killed = run(crashChild, [first.root, backup, check.token, 'second-record-before']);
     assert.equal(killed.signal, 'SIGKILL', killed.stderr + killed.stdout);
     assert.equal(output(run(cli, ['resume', '--dataRoot', first.root])).phase, 'policy-installed');
     assert.ok(fs.existsSync(output(run(cli, ['resume', '--dataRoot', first.root])).backup));
@@ -257,7 +257,7 @@ test('multiple ready, empty and retired accounts resume once after a partial pub
     assert.equal(output(run(child, [first.root, first.scope.owner, 'save'])).content, true);
 });
 
-test('changed source after check refuses without creating a repair gate or changing its ledger', t => {
+test('changed source after check refuses without creating a repair gate or changing its account record', t => {
     const f = fixture(t); f.source();
     const backup = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-identity-source-change-'));
     t.after(() => fs.rmSync(backup, { recursive: true, force: true }));
@@ -294,7 +294,7 @@ test('a damaged later publication copy prevents every account publication', t =>
     assert.equal(fs.existsSync(path.join(first.root, '_termux-file-identity.json')), false);
 });
 
-test('a changed backup blocks publication and leaves the original ledger untouched', t => {
+test('a changed backup blocks publication and leaves the original account record untouched', t => {
     const f = fixture(t); f.source();
     const backup = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-identity-backup-change-'));
     t.after(() => fs.rmSync(backup, { recursive: true, force: true }));

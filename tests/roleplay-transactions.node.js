@@ -158,10 +158,10 @@ for (const [name, finish] of [
         assert.ok(maximum > 60000);
         const tooLarge = inputWithIntegrity(maximum + 1);
         const before = fs.readFileSync(f.filename);
-        const ledger = fs.readFileSync(statePath);
+        const accountRecord = fs.readFileSync(statePath);
         const staged = fs.readdirSync(path.join(root, 'pending')).sort();
         assert.throws(() => commitSingleChatWrite(f.scope, tooLarge, host), { code: 'ROLEPLAY_STORE_FULL' });
-        assert.deepEqual(fs.readFileSync(statePath), ledger);
+        assert.deepEqual(fs.readFileSync(statePath), accountRecord);
         assert.deepEqual(fs.readFileSync(f.filename), before);
         assert.deepEqual(fs.readdirSync(path.join(root, 'pending')).sort(), staged);
         const result = finish(f, inputWithIntegrity(maximum));
@@ -741,7 +741,7 @@ test('a pending write refuses changed intent, another operation and a changed de
 });
 
 for (const phase of ['pending', 'receipt']) {
-    test(`retry confirms an uncertain ${phase} ledger before writing or acknowledging`, t => {
+    test(`retry confirms an uncertain ${phase} account record before writing or acknowledging`, t => {
         const f = fixture(t);
         const input = f.input();
         const root = roleplayStoreDirectory(f.scope);
@@ -753,7 +753,7 @@ for (const phase of ['pending', 'receipt']) {
                 const { state } = JSON.parse(fs.readFileSync(path.join(root, 'state.json'), 'utf8'));
                 if ((phase === 'pending' && state.pending) || (phase === 'receipt' && Object.keys(state.submissions).length)) {
                     failures++;
-                    throw Object.assign(new Error('Ledger directory flush failed'), { code: 'EIO' });
+                    throw Object.assign(new Error('Account record directory flush failed'), { code: 'EIO' });
                 }
             }
             return fsync(fd);
@@ -797,7 +797,7 @@ test('malformed pending source, anchors and bindings are refused without touchin
             mutate(roleplayLease(lease).state.pending);
             saveRoleplayAccount(lease);
         }), { code: 'ROLEPLAY_STORE_DAMAGED' }, `${name} must not save`);
-        assert.deepEqual(fs.readFileSync(statePath), baseline, `${name} must leave the ledger untouched`);
+        assert.deepEqual(fs.readFileSync(statePath), baseline, `${name} must leave the account record untouched`);
         assert.deepEqual(fs.readFileSync(f.filename), chat, `${name} must leave the chat untouched`);
         const malformed = JSON.parse(baseline.toString());
         mutate(malformed.state.pending);

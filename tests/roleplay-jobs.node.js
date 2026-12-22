@@ -144,14 +144,14 @@ test('moved anchors, foreign jobs, withdrawn jobs and older incarnations are ref
 
 test('a new admission returns the room held by cancelled and pruned jobs, but keeps retryable and live ones', async t => {
     const f = fixture(t);
-    const { mutateJobs, jobKey: ledgerKey, setJobState } = await import('../src/jobs/store.js');
+    const { mutateJobs, jobKey: logKey, setJobState } = await import('../src/jobs/store.js');
     const receipt = (key) => readRoleplayAccount(f.scope).submissions[roleplayHashFor(f, key)];
     const cancelled = admit(f, 'cancelled', 'append');
     const pruned = admit(f, 'pruned', 'append');
     const failed = admit(f, 'failed', 'append');
     const live = admit(f, 'live', 'append');
     requestCancellation(f.scope.directories, cancelled.jobId);
-    mutateJobs(f.scope.directories, store => { delete store.jobs[ledgerKey(pruned.jobId)]; return {}; });
+    mutateJobs(f.scope.directories, store => { delete store.jobs[logKey(pruned.jobId)]; return {}; });
     setJobState(f.scope.directories, failed.jobId, 'failed', { error: { message: 'Provider error' } });
     for (const key of ['cancelled', 'pruned', 'failed', 'live']) assert.equal(receipt(key).state, 'accepted');
 
@@ -175,7 +175,7 @@ test('stopped replies whose jobs were pruned no longer fill the store and refuse
     const count = Math.floor((ROLEPLAY_STORE_MAX_BYTES - 128 * 1024) / reserved);
     const keys = Array.from({ length: count }, (_, index) => roleplayHashFor(f, `stopped-${index}`));
     const { instanceId } = captureRoleplaySource(f.scope, { locator: f.locator });
-    // Admitted replies that stopped without output, long after the jobs ledger dropped them.
+    // Admitted replies that stopped without output, long after the job log dropped them.
     withRoleplayAccountLock(f.scope, lease => {
         const { state } = roleplayLease(lease);
         for (const key of keys) {
@@ -276,7 +276,7 @@ test('a completed job replays after its chat is deleted without recreating it', 
     assert.ok(receipts.length >= 2);
 });
 
-test('jobs follow a renamed chat, may shrink explicit ranges, normalise swipes and refuse a tampered ledger intent', async t => {
+test('jobs follow a renamed chat, may shrink explicit ranges, normalise swipes and refuse a tampered job log intent', async t => {
     const f = fixture(t);
     for (let index = 0; index < 8; index++) {
         const next = admit(f, `grow-${index}`, 'append');
@@ -300,10 +300,10 @@ test('jobs follow a renamed chat, may shrink explicit ranges, normalise swipes a
     assert.equal(renamed[1].swipe_info.length, renamed[1].swipes.length);
 
     const tampered = admit({ ...f, locator: destination }, 'tampered', 'append');
-    const ledger = `${f.scope.directories.root}/jobs/index.json`;
-    const store = JSON.parse(fs.readFileSync(ledger, 'utf8'));
+    const jobLog = `${f.scope.directories.root}/jobs/index.json`;
+    const store = JSON.parse(fs.readFileSync(jobLog, 'utf8'));
     Object.values(store.jobs).find(job => job.id === tampered.jobId).intent.request = { prompt: 'swapped' };
-    fs.writeFileSync(ledger, JSON.stringify(store));
+    fs.writeFileSync(jobLog, JSON.stringify(store));
     assert.throws(() => applyRoleplayJobEffect(f.scope, stamp(f.scope), { operationKey: 'tampered', jobId: tampered.jobId, output: { message: { mes: 'x' } } }, host),
         { code: 'ROLEPLAY_JOB_REJECTED', message: /intent it was admitted with/ });
 });

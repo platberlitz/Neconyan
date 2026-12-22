@@ -16,8 +16,8 @@ function fresh(specPath, mode) {
 }
 
 for (const boundary of ['before-record', 'after-record', 'record-returned']) {
-    test(`ledger error at ${boundary} closes handles and fresh retry uses only persisted authority`, t => {
-        const f = fixture(t, false, 'ledger-error');
+    test(`account record error at ${boundary} closes handles and fresh retry uses only persisted authority`, t => {
+        const f = fixture(t, false, 'record-error');
         const specPath = path.join(f.root, 'spec.json');
         fs.writeFileSync(specPath, JSON.stringify({ scope: f.scope, stable: false, boundary, failure: true }));
         const failed = fresh(specPath, 'write');

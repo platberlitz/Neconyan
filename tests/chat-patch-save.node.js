@@ -1,7 +1,7 @@
 /* eslint playwright/expect-expect: off -- Uses node:assert against real disposable storage. */
 /* global globalThis */
 // A patch save sends only the messages between the unchanged start and end of the chat, and must leave the
-// same file, hashes, ledger and backups a whole-chat save of the same final chat leaves. The intent hash is
+// same file, hashes, account record and backups a whole-chat save of the same final chat leaves. The intent hash is
 // the one thing allowed to differ: it names the request, which is not the same request.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -496,7 +496,7 @@ test('records that are not plain JSON are refused as a whole save refuses them',
 });
 
 // ---------------------------------------------------------------------------------------------
-// Retry, conflict and the ledger.
+// Retry, conflict and the account record.
 // ---------------------------------------------------------------------------------------------
 test('the same patch sent again returns the finished result and a different one with the same key is a conflict', t => {
     clearChatPatchIndexes();

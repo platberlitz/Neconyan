@@ -10,7 +10,7 @@ import { notifyJobsChanged } from './notifications.js';
 export const JOB_SCHEMA = 1;
 export const JOB_LIMIT = 200;
 export const JOB_RETAINED_LIMIT = 100;
-export const JOB_LEDGER_MAX_BYTES = 4 * 1024 * 1024;
+export const JOB_LOG_MAX_BYTES = 4 * 1024 * 1024;
 // Matches the endpoint body limit so an accepted intent always fits on disk.
 export const JOB_INTENT_LIMIT_BYTES = 3 * 1024 * 1024;
 export const JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -23,7 +23,7 @@ const PROCESS_STARTED_AT = Date.now();
 
 // Typed limits. They are enforced on both halves of the boundary: the HTTP
 // endpoint cannot be handed an object that would not fit on disk, and the
-// writer refuses to persist a ledger that grew past the read limit.
+// writer refuses to persist a job log that grew past the read limit.
 export const JOB_TYPE_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 export const JOB_SUBMISSION_KEY_MAX = 256;
 export const JOB_PART_MAX_BYTES = 512 * 1024;
@@ -46,63 +46,63 @@ export function registerJobRecoveryLifecycle(lifecycle) { recoveryLifecycle = li
 
 /**
  * The jobs runner polls every 500 ms per owner, and every artifact read checks
- * that its job exists. Keep both the ledger text and its parsed object while
+ * that its job exists. Keep both the job log text and its parsed object while
  * the file identity is unchanged. Accessors hand out clones (or a key check)
  * so a caller can never mutate the shared store; `mutateJobs` always parses its
  * own copy before applying a patch.
  */
-const ledgerTextCache = new Map();
-const ledgerStoreCache = new Map();
-const LEDGER_CACHE_MAX_ENTRIES = 16;
+const jobLogTextCache = new Map();
+const jobLogStoreCache = new Map();
+const JOB_LOG_CACHE_MAX_ENTRIES = 16;
 // Parsed stores take roughly 1.5 times their source bytes. Bound them by source
-// bytes as well as accounts so many full ledgers cannot grow unbounded.
-const LEDGER_STORE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
-let ledgerStoreCacheBytes = 0;
+// bytes as well as accounts so many full job logs cannot grow unbounded.
+const JOB_LOG_STORE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+let jobLogStoreCacheBytes = 0;
 
-function ledgerIdentity(stat) {
+function jobLogIdentity(stat) {
     return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs };
 }
 
-function sameLedgerIdentity(cached, stat) {
+function sameJobLogIdentity(cached, stat) {
     return cached.dev === stat.dev && cached.ino === stat.ino && cached.size === stat.size
         && cached.mtimeMs === stat.mtimeMs && cached.ctimeMs === stat.ctimeMs;
 }
 
-function deleteLedgerStore(filename) {
-    const cached = ledgerStoreCache.get(filename);
+function deleteJobLogStore(filename) {
+    const cached = jobLogStoreCache.get(filename);
     if (!cached) return;
-    ledgerStoreCache.delete(filename);
-    ledgerStoreCacheBytes -= cached.bytes;
+    jobLogStoreCache.delete(filename);
+    jobLogStoreCacheBytes -= cached.bytes;
 }
 
-function trimLedgerStore() {
-    while (ledgerStoreCache.size > LEDGER_CACHE_MAX_ENTRIES || ledgerStoreCacheBytes > LEDGER_STORE_CACHE_MAX_BYTES) {
-        const oldest = ledgerStoreCache.keys().next().value;
+function trimJobLogStore() {
+    while (jobLogStoreCache.size > JOB_LOG_CACHE_MAX_ENTRIES || jobLogStoreCacheBytes > JOB_LOG_STORE_CACHE_MAX_BYTES) {
+        const oldest = jobLogStoreCache.keys().next().value;
         if (oldest === undefined) break;
-        deleteLedgerStore(oldest);
+        deleteJobLogStore(oldest);
     }
 }
 
-function invalidateLedger(filename) {
-    ledgerTextCache.delete(filename);
-    deleteLedgerStore(filename);
+function invalidateJobLog(filename) {
+    jobLogTextCache.delete(filename);
+    deleteJobLogStore(filename);
 }
 
-function readLedgerText(filename) {
+function readJobLogText(filename) {
     let stat;
     try {
         stat = fs.statSync(filename);
     } catch (error) {
         if (error.code === 'ENOENT') {
-            invalidateLedger(filename);
+            invalidateJobLog(filename);
             return null;
         }
         throw fail(500, 'JOB_STORE_UNREADABLE', 'Neconyan could not read the saved job list. Try again in a moment.');
     }
     if (!stat.isFile()) throw fail(500, 'JOB_STORE_UNREADABLE', 'The saved job list is not a file. Ask the server owner to fix it.');
-    if (stat.size > JOB_LEDGER_MAX_BYTES) throw fail(409, 'JOB_STORE_RECOVERABLE', 'The saved job list is damaged and was left untouched, so recent job history cannot be trusted. The server owner needs to repair or remove the saved job list file.');
-    const cached = ledgerTextCache.get(filename);
-    if (cached && sameLedgerIdentity(cached, stat)) {
+    if (stat.size > JOB_LOG_MAX_BYTES) throw fail(409, 'JOB_STORE_RECOVERABLE', 'The saved job list is damaged and was left untouched, so recent job history cannot be trusted. The server owner needs to repair or remove the saved job list file.');
+    const cached = jobLogTextCache.get(filename);
+    if (cached && sameJobLogIdentity(cached, stat)) {
         return { text: cached.text, identity: cached };
     }
     let text;
@@ -111,10 +111,10 @@ function readLedgerText(filename) {
     } catch {
         throw fail(409, 'JOB_STORE_RECOVERABLE', 'The saved job list is damaged and was left untouched, so recent job history cannot be trusted. The server owner needs to repair or remove the saved job list file.');
     }
-    const identity = ledgerIdentity(stat);
-    ledgerTextCache.set(filename, { ...identity, text });
-    while (ledgerTextCache.size > LEDGER_CACHE_MAX_ENTRIES) {
-        ledgerTextCache.delete(ledgerTextCache.keys().next().value);
+    const identity = jobLogIdentity(stat);
+    jobLogTextCache.set(filename, { ...identity, text });
+    while (jobLogTextCache.size > JOB_LOG_CACHE_MAX_ENTRIES) {
+        jobLogTextCache.delete(jobLogTextCache.keys().next().value);
     }
     return { text, identity };
 }
@@ -317,25 +317,25 @@ function emptyStore() {
 }
 
 /**
- * Read the owner's ledger. Damage fails closed for that owner only: the file is
+ * Read the owner's job log. Damage fails closed for that owner only: the file is
  * left untouched and an actionable error is raised, because silently replacing
- * a ledger with an empty one would drop receipts and permit replay of effects.
+ * a job log with an empty one would drop receipts and permit replay of effects.
  */
 function readStore(directories, { mutable = false } = {}) {
     const filename = storePath(directories);
     let raw;
     try {
-        raw = readLedgerText(filename);
+        raw = readJobLogText(filename);
     } catch (error) {
         if (error.status) throw error;
         throw fail(500, 'JOB_STORE_UNREADABLE', 'Neconyan could not read the saved job list. Try again in a moment.');
     }
     if (raw === null) return emptyStore();
     if (!mutable) {
-        const cached = ledgerStoreCache.get(filename);
-        if (cached && sameLedgerIdentity(cached, raw.identity)) {
-            ledgerStoreCache.delete(filename);
-            ledgerStoreCache.set(filename, cached);
+        const cached = jobLogStoreCache.get(filename);
+        if (cached && sameJobLogIdentity(cached, raw.identity)) {
+            jobLogStoreCache.delete(filename);
+            jobLogStoreCache.set(filename, cached);
             return cached.store;
         }
     }
@@ -349,11 +349,11 @@ function readStore(directories, { mutable = false } = {}) {
         throw fail(409, 'JOB_STORE_INCOMPATIBLE', 'The saved job list uses a format this version of Neconyan cannot read.');
     }
     if (!mutable) {
-        deleteLedgerStore(filename);
+        deleteJobLogStore(filename);
         const bytes = Number(raw.identity.size);
-        ledgerStoreCache.set(filename, { ...raw.identity, bytes, store });
-        ledgerStoreCacheBytes += bytes;
-        trimLedgerStore();
+        jobLogStoreCache.set(filename, { ...raw.identity, bytes, store });
+        jobLogStoreCacheBytes += bytes;
+        trimJobLogStore();
     }
     return store;
 }
@@ -362,7 +362,7 @@ const finishedCleanly = job => ['completed', 'cancelled'].includes(job.state);
 const unresolvedFailure = job => isTerminal(job) && !finishedCleanly(job) && !job.dismissed;
 // `retainedReply` only marks records from releases that showed the Recovered
 // reply card; new jobs never set it. An old record is neither expired nor
-// evicted, so no ordinary ledger write can discard the last copy of a paid
+// evicted, so no ordinary job log write can discard the last copy of a paid
 // reply before the upgrade migration has claimed it.
 const failureExpired = (job, at = now()) => unresolvedFailure(job) && !job.retainedReply
     && (job.finishedAt ?? job.updatedAt ?? 0) <= at - JOB_FAILURE_RETENTION_MS;
@@ -385,7 +385,7 @@ function familyLocked(job, jobs) {
 }
 
 const removable = (job, jobs = {}) => !pruneHolds.has(job.owner) && !historyLifecycle?.keep(job) && baseRemovable(job) && !familyLocked(job, jobs);
-// Last resort when the ledger is over a limit: a recent unresolved failure may
+// Last resort when the job log is over a limit: a recent unresolved failure may
 // go so new work is never refused because of old mistakes.
 const evictableFailure = (job, jobs = {}) => !pruneHolds.has(job.owner) && unresolvedFailure(job)
     && !historyLifecycle?.keep(job) && !job.retainedReply && !familyLocked(job, jobs);
@@ -429,7 +429,7 @@ function dismissExpiredFailures(jobs) {
 
 function writeStore(directories, store, protectedId, previousJobs = { ...store.jobs }) {
     // The server accepts requests before startup recovery runs, and any write
-    // here expires and prunes. Claim old Recovered copies on this ledger's first
+    // here expires and prunes. Claim old Recovered copies on this job log's first
     // write before that race can discard the last saved reply.
     ensureRetainedReplyProtection(directories, store);
     dismissExpiredFailures(store.jobs);
@@ -439,13 +439,13 @@ function writeStore(directories, store, protectedId, previousJobs = { ...store.j
     let text = JSON.stringify(ordered);
     for (const canDrop of [removable, evictableFailure]) {
         for (const [key, job] of Object.entries(ordered.jobs).sort(([, a], [, b]) => a.updatedAt - b.updatedAt)) {
-            if (Buffer.byteLength(text) <= JOB_LEDGER_MAX_BYTES) break;
+            if (Buffer.byteLength(text) <= JOB_LOG_MAX_BYTES) break;
             if (job.id === protectedId || !canDrop(job, ordered.jobs)) continue;
             delete ordered.jobs[key];
             text = JSON.stringify(ordered);
         }
     }
-    if (Buffer.byteLength(text) > JOB_LEDGER_MAX_BYTES) {
+    if (Buffer.byteLength(text) > JOB_LOG_MAX_BYTES) {
         throw fail(413, 'JOB_STORE_FULL', 'Too many jobs for this account are still unfinished. Wait for some to finish, or use User Settings > Clear job history.');
     }
     const removed = Object.entries(previousJobs).filter(([key]) => !ordered.jobs[key]).map(([, job]) => job);
@@ -455,16 +455,16 @@ function writeStore(directories, store, protectedId, previousJobs = { ...store.j
     writeFileAtomicSync(filename, text, { mode: 0o600 });
     // The returned job objects belong to the caller, so never share the written
     // store. Keep the immutable text; the next reader parses one fresh copy.
-    invalidateLedger(filename);
+    invalidateJobLog(filename);
     try {
         const stat = fs.statSync(filename);
-        const identity = ledgerIdentity(stat);
-        ledgerTextCache.set(filename, { ...identity, text });
-        while (ledgerTextCache.size > LEDGER_CACHE_MAX_ENTRIES) {
-            ledgerTextCache.delete(ledgerTextCache.keys().next().value);
+        const identity = jobLogIdentity(stat);
+        jobLogTextCache.set(filename, { ...identity, text });
+        while (jobLogTextCache.size > JOB_LOG_CACHE_MAX_ENTRIES) {
+            jobLogTextCache.delete(jobLogTextCache.keys().next().value);
         }
     } catch { /* The next read reports the real problem. */ }
-    // Delete artifacts only after the ledger no longer references their job.
+    // Delete artifacts only after the job log no longer references their job.
     for (const key of Object.keys(previousJobs)) {
         if (ordered.jobs[key]) continue;
         try {
@@ -517,9 +517,9 @@ function mutateJobsLocked(directories, mutate) {
 }
 
 /**
- * Move the account's job ledger and artefacts aside for a data reset. Renames keep
+ * Move the account's job log and artefacts aside for a data reset. Renames keep
  * already-durable bytes, repeat safely after a crash, and leave late writers an
- * empty ledger that no longer knows their job.
+ * empty job log that no longer knows their job.
  */
 export function retireJobStore(directories, destination) {
     const release = acquireChatFileLock(storePath(directories));
@@ -531,7 +531,7 @@ export function retireJobStore(directories, destination) {
             if (fs.existsSync(source) && !fs.existsSync(target)) fs.renameSync(source, target);
         }
         fsyncDirectorySync(destination);
-        invalidateLedger(storePath(directories));
+        invalidateJobLog(storePath(directories));
         for (const name of fs.readdirSync(stateDir(directories))) {
             if (!name.endsWith('.lock')) fs.rmSync(path.join(stateDir(directories), name), { recursive: true, force: true });
         }
@@ -557,8 +557,8 @@ export function listJobs(directories, { owner, includeDismissed = false } = {}) 
 }
 
 /**
- * Filter the shared read-only ledger and clone only the jobs that match. The
- * runner polls every owner; parsing the whole ledger each time costs more than
+ * Filter the shared read-only job log and clone only the jobs that match. The
+ * runner polls every owner; parsing the whole job log each time costs more than
  * the few matching jobs it actually needs.
  */
 export function selectJobs(directories, predicate) {
@@ -623,8 +623,8 @@ export function acceptJob(directories, input, { beforeAccept } = {}) {
             }
             return { job, created: false, changed: false, revision: store.revision };
         }
-        // Server-only admission checks share the ledger lock with generic Jobs retry.
-        // No ledger references are exposed, and an already accepted key bypasses the guard.
+        // Server-only admission checks share the job log lock with generic Jobs retry.
+        // No job log references are exposed, and an already accepted key bypasses the guard.
         if (beforeAccept !== undefined) {
             if (typeof beforeAccept !== 'function' || types.isAsyncFunction(beforeAccept)) throw new TypeError('Job acceptance guards must be synchronous functions.');
             const result = beforeAccept();
@@ -683,7 +683,7 @@ export function acceptJob(directories, input, { beforeAccept } = {}) {
 }
 
 /**
- * Materialise a parent job's participants as child jobs in one ledger mutation.
+ * Materialise a parent job's participants as child jobs in one job log mutation.
  * Children start paused so the parent can freeze each participant request before
  * any provider work; repeating materialisation with the same keys returns the
  * existing children instead of duplicating them. Only server-side callers use
@@ -940,7 +940,7 @@ export function dismissJob(directories, id) {
         job.dismissedReason = 'user';
         job.updatedAt = now();
         // The client only ever sees the root, so dismissing it must also dismiss
-        // the participants that would otherwise keep the family in the ledger.
+        // the participants that would otherwise keep the family in the job log.
         for (const childId of job.children ?? []) {
             const child = store.jobs[jobKey(childId)];
             if (!child) continue;
@@ -1203,10 +1203,10 @@ function protectLegacyRoleplayReplies(directories, jobs, { previewOnly = false }
     return changed;
 }
 
-/** Claim old replies once, before this ledger's first expiry or prune, and persist that fact. */
+/** Claim old replies once, before this job log's first expiry or prune, and persist that fact. */
 function ensureRetainedReplyProtection(directories, store) {
     if (store.retainedReplyMigration === RETAINED_REPLY_MIGRATION) return false;
-    // An absent ledger must stay absent until real work is accepted.
+    // An absent job log must stay absent until real work is accepted.
     if (Object.keys(store.jobs).length === 0) return false;
     protectLegacyRoleplayReplies(directories, store.jobs, { previewOnly: true });
     store.retainedReplyMigration = RETAINED_REPLY_MIGRATION;
@@ -1351,7 +1351,7 @@ function upgradeLegacyRoleplayReplies(directories, jobs, { hold = false } = {}) 
         const status = job[LEGACY_REPLY_UPGRADE];
         if (status === 'queued' || status === 'preserved') continue;
         // A restart or expiry dismissal is automatic, even when the one-time
-        // scan has already marked this ledger. Only a real owner dismissal is final.
+        // scan has already marked this job log. Only a real owner dismissal is final.
         if (job.dismissed && retryableDismissal(job.dismissedReason)) {
             job.dismissed = false;
             delete job.dismissedReason;
@@ -1472,7 +1472,7 @@ export function recoverJobs(directories, { startedAt = PROCESS_STARTED_AT, hold 
         const recoverable = [];
         // Claim old Recovered replies once, in the same mutation that would
         // otherwise expire or prune them, before any state below can dismiss
-        // the root. The marker rides the same atomic ledger write.
+        // the root. The marker rides the same atomic job log write.
         let changed = ensureRetainedReplyProtection(directories, store);
         // Safe start: work that would run again on its own is paused for a
         // deliberate retry, because replaying it may be what stopped the server.

@@ -404,7 +404,7 @@ export function applyRoleplayJobEffect(base, account, { operationKey, jobId, out
         const job = getJob(scope.directories, jobId);
         if (!job || job.cancellation?.requested || job.intent?.roleplay?.operationKey !== operationKey) throw rejected('This Roleplay job is no longer active.');
         const { effect, source, request } = job.intent;
-        // The jobs ledger is ordinary storage: its intent must be the one the receipt admitted.
+        // The job log is ordinary storage: its intent must be the one the receipt admitted.
         if (roleplayHash({ accountId: state.accountId, dataEpoch: state.dataEpoch, intent: { effect, source, request } }) !== receipt.intentHash) {
             throw rejected('This Roleplay job no longer carries the intent it was admitted with.');
         }

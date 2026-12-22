@@ -1,6 +1,6 @@
 /* eslint playwright/expect-expect: off -- Uses node:assert against real disposable storage. */
 /* global globalThis */
-// Saving a chat must write the same bytes, hashes and ledger entries, and refuse the same input with the
+// Saving a chat must write the same bytes, hashes and account record entries, and refuse the same input with the
 // same error, as it did before its memory use was cut. GOLDEN holds what the code before that change
 // produced for these exact scenarios (random ids are replaced by a counter); the reference functions below
 // are the replaced implementations, kept to compare against over many inputs.
@@ -310,7 +310,7 @@ test('roleplayParsedContentHash keeps the hash and the refusal of the clone-and-
 });
 
 // ---------------------------------------------------------------------------------------------
-// Saving: same bytes, same hashes, same ledger, same refusals.
+// Saving: same bytes, same hashes, same account record, same refusals.
 // ---------------------------------------------------------------------------------------------
 
 const initial = [
@@ -450,7 +450,7 @@ function preparation(prepare, records, beforeBytes) {
     });
 }
 
-test('same as before: saving writes the bytes, hashes and ledger it always has', t => {
+test('same as before: saving writes the bytes, hashes and account record it always has', t => {
     const observed = {};
     for (const [name, scenario] of Object.entries(scenarios)) observed[name] = observe(t, scenario);
     observed['create with non-ASCII text'] = observe(t, { create: true, next: append(initial) });
@@ -459,7 +459,7 @@ test('same as before: saving writes the bytes, hashes and ledger it always has',
 });
 
 // A patch of the same final chat leaves what the recorded whole saves left: GOLDEN was made by the code before
-// patching existed, so this holds the patch path to the bytes, hashes and ledger of the reference and not only to
+// patching existed, so this holds the patch path to the bytes, hashes and account record of the reference and not only to
 // the whole-save path of today. The intent hash is the one thing that differs, because it names the request.
 function observePatched(t, { start, next, then = [], deferBackup = false, host = roleplayBrowserHost }) {
     counter = 0;
@@ -483,7 +483,7 @@ function observePatched(t, { start, next, then = [], deferBackup = false, host =
     };
 }
 
-test('same as before: a patch of the same final chat writes the bytes, hashes and ledger the whole saves always wrote', t => {
+test('same as before: a patch of the same final chat writes the bytes, hashes and account record the whole saves always wrote', t => {
     const golden = JSON.parse(fs.readFileSync(new URL('./chat-save-memory.golden.json', import.meta.url), 'utf8')).saves;
     const withoutIntent = observed => ({ ...observed, receipts: observed.receipts.map(receipt => receipt.split(' ').at(-1)) });
     for (const [name, scenario] of Object.entries(scenarios)) {

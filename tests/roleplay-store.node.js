@@ -35,7 +35,7 @@ test('explicit bootstrap persists account identity outside resettable user data'
     assert.notEqual(path.dirname(f.directory), scope.directories.root);
 });
 
-test('missing ready ledger and changed checksum fail closed, including bootstrap', t => {
+test('missing ready account record and changed checksum fail closed, including bootstrap', t => {
     const f = fixture(t);
     const scope = f.initialise();
     const state = path.join(f.directory, 'state.json');
@@ -51,7 +51,7 @@ test('missing ready ledger and changed checksum fail closed, including bootstrap
     assert.throws(f.initialise, { code: 'ROLEPLAY_STORE_DAMAGED' });
 });
 
-test('reused ledger verification still returns fresh state and refuses changed bytes', t => {
+test('reused account record verification still returns fresh state and refuses changed bytes', t => {
     const f = fixture(t);
     const scope = f.initialise();
     const state = path.join(f.directory, 'state.json');
@@ -241,7 +241,7 @@ test('initialisation preserves an existing invalid JSON value instead of treatin
     assert.equal(fs.readFileSync(statePath, 'utf8'), 'null');
 });
 
-test('changed ledger evidence is not overwritten by an earlier lease', t => {
+test('changed account record evidence is not overwritten by an earlier lease', t => {
     const f = fixture(t);
     const scope = f.initialise();
     const statePath = path.join(f.directory, 'state.json');
@@ -254,7 +254,7 @@ test('changed ledger evidence is not overwritten by an earlier lease', t => {
     assert.equal(fs.readFileSync(statePath, 'utf8'), replacement);
 });
 
-test('short writes are completed before the new ledger is published', t => {
+test('short writes are completed before the new account record is published', t => {
     const f = fixture(t);
     const scope = f.initialise();
     const original = fs.writeSync;
@@ -367,7 +367,7 @@ test('the final pathname observation refuses a newly linked file', t => {
     assert.equal(seen, 2);
 });
 
-test('failed creation retains a changed ready ledger instead of deleting it by inode', t => {
+test('failed creation retains a changed ready account record instead of deleting it by inode', t => {
     const f = fixture(t);
     const fsync = fs.fsyncSync;
     let changed = false;
@@ -483,7 +483,7 @@ test('exact maintenance publication can be confirmed without lifting its barrier
     assert.throws(() => reconcileRoleplayAccount({ ...scope, dataEpoch: 2 }, failure.intendedHash), { code: 'ROLEPLAY_ACCOUNT_CHANGED' });
 });
 
-test('separate processes serialise ledger publications through the account lock', { timeout: 15000 }, async t => {
+test('separate processes serialise account record publications through the account lock', { timeout: 15000 }, async t => {
     const f = fixture(t);
     const scope = f.initialise();
     const release = path.join(f.input.directories.root, 'release');
@@ -511,7 +511,7 @@ test('separate processes serialise ledger publications through the account lock'
             process.on('error', reject);
             process.on('exit', code => {
                 if (code === 0) resolve();
-                else reject(new Error(`Ledger child failed: ${code}: ${errors}`));
+                else reject(new Error(`Account record child failed: ${code}: ${errors}`));
             });
         });
         return { done, wait: text => output.includes(text) ? Promise.resolve() : new Promise(resolve => waiters.push({ text, resolve })) };
@@ -597,7 +597,7 @@ test('malformed persisted resources and receipts fail closed on load and before 
             mutate(roleplayLease(lease).state);
             saveRoleplayAccount(lease);
         }), { code: 'ROLEPLAY_STORE_DAMAGED' }, `${name} must not save`);
-        assert.deepEqual(fs.readFileSync(statePath), before, `${name} must leave the ledger untouched`);
+        assert.deepEqual(fs.readFileSync(statePath), before, `${name} must leave the account record untouched`);
     }
 });
 

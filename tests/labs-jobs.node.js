@@ -921,7 +921,7 @@ test('count pruning and expiry preserve distillation outcome classification befo
     }
 });
 
-test('abandoned Distiller reservations are released at the ledger threshold without deleting records or unrelated reservations', async () => {
+test('abandoned Distiller reservations are released at the job log threshold without deleting records or unrelated reservations', async () => {
     const f = fixture();
     for (let index = 0; index < LAB_STORE_LIMIT / LAB_RECORD_LIMIT; index++) {
         const accepted = admitLabJob(f.base, f.account, { key: `abandoned-${index}`, kind: index === 0 ? 'prompting.requests' : 'distill', input: {}, plan: { frozen: true }, label: 'Test' });

@@ -2,7 +2,7 @@
  * User Settings > "Clear job history". Every reply, image or memory task is a
  * saved job on the server, and failed ones keep their whole prompt until they
  * are dismissed. This button dismisses failures and deletes finished records
- * so a full job ledger never blocks new messages.
+ * so a full job log never blocks new messages.
  */
 import { clearJobHistory } from './jobs.js';
 import { Popup, POPUP_RESULT } from './popup.js';

@@ -9,12 +9,12 @@ import { parse } from 'acorn';
 import { load } from 'cheerio';
 import { createNotifier } from '../public/scripts/extensions/quick-image-gen/lib/notifications.js';
 
-// Wording of the everyday image controls and refusals (E1 stage 2). Each ledger row's English is pinned whole, because
+// Wording of the everyday image controls and refusals (E1 stage 2). Each wording row's English is pinned whole, because
 // the text is the key: a changed word changes the key, and a translator then has to start again.
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
-// Rows whose English is its own key, by ledger id. A row with two messages has .1 and .2.
+// Rows whose English is its own key, by row id. A row with two messages has .1 and .2.
 const WORDING = {
     'SET-01': 'Don\'t send chat images to the model',
     'SET-02': 'Images stay visible in your chats, but the model receives neither the images nor their saved descriptions when it writes new replies. This works like choosing Show only for every image. It does not change message text or saved memories.',

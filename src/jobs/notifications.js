@@ -1,6 +1,6 @@
 const listeners = new Set();
 
-/** Hints only: callers must read the saved ledger before acting. */
+/** Hints only: callers must read the saved job log before acting. */
 export function subscribeJobsChanged(listener) {
     listeners.add(listener);
     return () => listeners.delete(listener);

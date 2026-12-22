@@ -392,7 +392,7 @@ test('safe start pauses the upgrade without losing the reply, then a normal star
     assert.equal(getJob(f.dirs, child.id).state, 'queued');
 });
 
-test('a preview-only old family survives a full ledger before its first write', t => {
+test('a preview-only old family survives a full job log before its first write', t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-retained-limit-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const directories = { root };
@@ -406,20 +406,20 @@ test('a preview-only old family survives a full ledger before its first write', 
         intent: { media: { accountId: 'account', dataEpoch: 1, operationKey: 'old' }, source: { instanceId: 'chat' } } }).job;
     const child = acceptJob(directories, { owner: 'alice', type: 'roleplay.candidate', submissionKey: 'old-preview-child',
         intent: {} }).job;
-    const ledgerFile = path.join(root, 'jobs', 'index.json');
-    const ledger = JSON.parse(fs.readFileSync(ledgerFile, 'utf8'));
-    const savedParent = ledger.jobs[jobKey(parent.id)];
-    const savedChild = ledger.jobs[jobKey(child.id)];
+    const jobLogFile = path.join(root, 'jobs', 'index.json');
+    const jobLog = JSON.parse(fs.readFileSync(jobLogFile, 'utf8'));
+    const savedParent = jobLog.jobs[jobKey(parent.id)];
+    const savedChild = jobLog.jobs[jobKey(child.id)];
     Object.assign(savedParent, { children: [child.id], state: 'failed', finishedAt: old, updatedAt: old });
     Object.assign(savedChild, { parentId: parent.id, state: 'completed', finishedAt: old, updatedAt: old });
-    delete ledger.retainedReplyMigration;
-    fs.writeFileSync(ledgerFile, JSON.stringify(ledger));
+    delete jobLog.retainedReplyMigration;
+    fs.writeFileSync(jobLogFile, JSON.stringify(jobLog));
     writeArtifact(directories, parent.id, 'roleplay-preview', { stage: 'agents', text: REPLY, childId: child.id });
     assert.equal(getJob(directories, parent.id).retainedReply, undefined);
 
     recoverJobs(directories, { startedAt: Date.now() });
     const retained = getJob(directories, parent.id);
-    assert.ok(retained, 'the old preview-only root survives a full ledger');
+    assert.ok(retained, 'the old preview-only root survives a full job log');
     assert.equal(retained.retainedReply, true);
     assert.equal(retained.retainedReplyUpgrade, 'queued');
     assert.equal(retained.state, 'queued');
@@ -463,10 +463,10 @@ test('the one-time protection scan does not repeat on later progress writes', t 
         writeArtifact(directories, job.id, 'roleplay-preview', { stage: 'agents', text: `${REPLY} ${index}` });
         ids.push(job.id);
     }
-    const ledgerFile = path.join(root, 'jobs', 'index.json');
-    const ledger = JSON.parse(fs.readFileSync(ledgerFile, 'utf8'));
-    delete ledger.retainedReplyMigration;
-    fs.writeFileSync(ledgerFile, JSON.stringify(ledger));
+    const jobLogFile = path.join(root, 'jobs', 'index.json');
+    const jobLog = JSON.parse(fs.readFileSync(jobLogFile, 'utf8'));
+    delete jobLog.retainedReplyMigration;
+    fs.writeFileSync(jobLogFile, JSON.stringify(jobLog));
 
     const originalStat = fs.statSync;
     let artifactReads = 0;
@@ -502,10 +502,10 @@ test('a real owner dismissal keeps its user reason through recovery', t => {
     updateJob(directories, child.id, { parentId: parent.id, state: 'interrupted', dismissed: true,
         dismissedReason: 'restart', finishedAt: old, updatedAt: old });
     writeArtifact(directories, parent.id, 'roleplay-preview', { stage: 'agents', text: REPLY, childId: child.id });
-    const ledgerFile = path.join(root, 'jobs', 'index.json');
-    const ledger = JSON.parse(fs.readFileSync(ledgerFile, 'utf8'));
-    delete ledger.retainedReplyMigration;
-    fs.writeFileSync(ledgerFile, JSON.stringify(ledger));
+    const jobLogFile = path.join(root, 'jobs', 'index.json');
+    const jobLog = JSON.parse(fs.readFileSync(jobLogFile, 'utf8'));
+    delete jobLog.retainedReplyMigration;
+    fs.writeFileSync(jobLogFile, JSON.stringify(jobLog));
 
     dismissJob(directories, parent.id);
     assert.equal(getJob(directories, parent.id).dismissed, true);

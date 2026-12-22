@@ -164,7 +164,7 @@ export function admitBoundModelToolCall(context, index, { lineageIndex } = {}) {
     });
 }
 
-/** Prove a child's saved completion, even if the ordinary jobs ledger has already pruned it. */
+/** Prove a child's saved completion, even if the ordinary job log has already pruned it. */
 export function readBoundModelToolResult(context, index) {
     if (!Number.isSafeInteger(index) || index < 0 || index >= 32) throw invalid('The selected tool call index is invalid.');
     const { base, account } = bound(context);
