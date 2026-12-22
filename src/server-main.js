@@ -549,6 +549,8 @@ app.use('/api/roleplay/images', express.json({ limit: '64kb', inflate: false }))
 app.use('/api/roleplay', express.json({ limit: '256kb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/notebooks', express.json({ limit: '8mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/scratchpad', express.json({ limit: '4mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
+// A story file may be 8 MiB. The request that carries it needs a little more room than the file.
+app.use('/api/story-studio/manuscripts/save', express.json({ limit: '9mb' }));
 app.use('/api/story-studio', express.json({ limit: '4mb' }));
 // Picture uploads (campaign art and Workshop faces) take 10 MiB, scenarios 512 KiB, the rest 256 KiB.
 useBoxesAndKittiesBodyParsers(app);
