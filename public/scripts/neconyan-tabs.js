@@ -930,8 +930,14 @@ async function closeActiveNeconyanMode(targetMode, expectedContext, { presentati
         if (!isNeconyanModeContextCurrent(expectedContext)) {
             return false;
         }
-        const disabled = await conversationModule.disableConversationModeForCurrentCharacter?.({ focusRoleplay: false });
-        return disabled !== false && isNeconyanModeContextCurrent(expectedContext);
+        const disabling = conversationModule.disableConversationModeForCurrentCharacter?.({ focusRoleplay: false });
+        // Without a Roleplay character the expected avatar is the Conversation pal, which closing has just cleared.
+        const roleplayAvatar = characters?.[this_chid]?.avatar || '';
+        if (expectedContext && getActiveNeconyanAvatar() === roleplayAvatar
+            && isNeconyanModeContextCurrent({ ...expectedContext, avatar: roleplayAvatar })) {
+            expectedContext.avatar = roleplayAvatar;
+        }
+        return await disabling !== false && isNeconyanModeContextCurrent(expectedContext);
     }
 
     if (activeMode === 'story') {

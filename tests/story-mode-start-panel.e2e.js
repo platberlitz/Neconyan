@@ -166,3 +166,16 @@ for (const [size, options] of Object.entries(SIZES)) {
         });
     });
 }
+
+        for (const mode of ['story', 'meower', 'boxes-and-kitties']) {
+            test(`one choice leaves Conversation for ${mode} without a Roleplay character`, async ({ page }) => {
+                await openChat(page, { selectCharacter: false });
+                expect(await page.evaluate(() => window.NeconyanShell.activateMode('conversation'))).toBe(true);
+                await expect.poll(() => page.evaluate(async () => {
+                    const { conversationState } = await import('/scripts/neconyan-conversation/state.js');
+                    return Boolean(conversationState.conversationSelectedAvatar);
+                })).toBe(true);
+                expect(await page.evaluate(target => window.NeconyanShell.activateMode(target), mode)).toBe(true);
+                await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', mode);
+            });
+        }
