@@ -1480,6 +1480,7 @@ class PromptManager {
         // Re-render prompt manager on openai preset change
         eventSource.on(event_types.OAI_PRESET_CHANGED_BEFORE, () => {
             this.isPresetChanging = true;
+            this.#lockReplacedRows();
             this.syncPinnedPromptControls();
             this.notifyUpdated('preset-before');
         });
@@ -1501,6 +1502,7 @@ class PromptManager {
             this.clearInspectForm();
             this.selectedPromptId = null;
             this.activePopupArea = '';
+            this.#drawReplacedRows();
             this.renderDebounced();
         });
 
@@ -1629,6 +1631,71 @@ class PromptManager {
         return true;
     }
 
+    #rowsReplaced = false;
+    #tokensCounted = true;
+
+    /**
+     * The rows on screen belong to prompts that are being replaced. They cannot act on the new
+     * prompts, so they stop taking presses until the new rows are drawn.
+     */
+    #lockReplacedRows() {
+        this.#rowsReplaced = true;
+        this.#syncRowLock();
+    }
+
+    #syncRowLock() {
+        if (!this.listElement) return;
+        this.listElement.inert = this.#rowsReplaced;
+        this.listElement.setAttribute?.('aria-busy', String(this.#rowsReplaced));
+    }
+
+    /** Draws the new rows at once. The dry run and its token counts follow in the usual render. */
+    #drawReplacedRows() {
+        const { shouldRender, shouldWaitForGeneration } = resolvePromptManagerRenderState({
+            mainApi: main_api,
+            promptOrderStrategy: this.configuration.promptOrder.strategy,
+            hasActiveCharacter: this.activeCharacter !== null,
+            isSendPressed: is_send_press,
+            isGroupGenerating: is_group_generating,
+        });
+        if (!shouldRender && !shouldWaitForGeneration) return;
+        // A hidden list is drawn by the render that runs when it is shown.
+        if (this.containerElement?.checkVisibility?.() === false) return;
+        this.#drawPromptManager(++this.renderRequestId, { counted: false }).catch(error => console.error('Could not draw the prompt list', error));
+    }
+
+    /**
+     * @param {number} renderRequestId
+     * @param {{ counted?: boolean }} [options] Without counts the rows show no numbers, as the last ones belong to other prompts.
+     */
+    async #drawPromptManager(renderRequestId, { counted = true } = {}) {
+        this.profileStart('render');
+        try {
+            const scrollPosition = this.#getScrollPosition();
+            if (counted) await this.populateSourcePromptTokenCounts();
+            if (!this.#isRenderCurrent(renderRequestId)) {
+                return;
+            }
+
+            this.#tokensCounted = counted;
+            const renderedPromptManager = await this.renderPromptManager(renderRequestId);
+            if (!renderedPromptManager || !this.#isRenderCurrent(renderRequestId)) {
+                return;
+            }
+
+            const renderedListItems = await this.renderPromptManagerListItems(renderRequestId);
+            if (!renderedListItems || !this.#isRenderCurrent(renderRequestId)) {
+                return;
+            }
+
+            this.makeDraggable();
+            this.#setScrollPosition(scrollPosition);
+            this.#revealPendingPrompt();
+        } finally {
+            this.profileEnd('render');
+        }
+    }
+
     /**
      * Main rendering function
      *
@@ -1649,36 +1716,13 @@ class PromptManager {
         if (this.#deferRenderWhileHidden(afterTryGenerate)) return;
         this.error = null;
 
-        const renderPromptManagerDom = async () => {
-            this.profileStart('render');
-            try {
-                const scrollPosition = this.#getScrollPosition();
-                await this.populateSourcePromptTokenCounts();
-                if (!this.#isRenderCurrent(renderRequestId)) {
-                    return;
-                }
-
-                const renderedPromptManager = await this.renderPromptManager(renderRequestId);
-                if (!renderedPromptManager || !this.#isRenderCurrent(renderRequestId)) {
-                    return;
-                }
-
-                const renderedListItems = await this.renderPromptManagerListItems(renderRequestId);
-                if (!renderedListItems || !this.#isRenderCurrent(renderRequestId)) {
-                    return;
-                }
-
-                this.makeDraggable();
-                this.#setScrollPosition(scrollPosition);
-                this.#revealPendingPrompt();
-            } finally {
-                this.profileEnd('render');
-            }
-        };
+        const renderPromptManagerDom = () => this.#drawPromptManager(renderRequestId);
 
         // First opening during a reply still needs usable controls. Only the dry run
         // waits for generation; display-only counts cannot change chat variables.
-        const initialRender = renderState.shouldWaitForGeneration ? renderPromptManagerDom() : Promise.resolve();
+        // Rows of replaced prompts are redrawn first too, as they no longer accept presses.
+        const initialRender = this.#rowsReplaced && !this.isPresetChanging ? this.#drawPromptManager(renderRequestId, { counted: false })
+            : renderState.shouldWaitForGeneration ? renderPromptManagerDom() : Promise.resolve();
         Promise.all([initialRender, waitUntilCondition(() => !is_send_press && !is_group_generating, 1024 * 1024, 100)]).then(async () => {
             if (!this.#isRenderCurrent(renderRequestId)) {
                 return;
@@ -2681,9 +2725,9 @@ class PromptManager {
                 </div>
         ` : '';
 
-        const totalActiveTokens = this.getDisplayTokenUsage();
-        const totalChatHistoryTokens = this.getActivePromptTokenCounts()?.chatHistory ?? this.tokenHandler?.getCounts().chatHistory ?? 0;
-        const totalAgentTokens = this.getInChatAgentTokenUsage();
+        const totalActiveTokens = this.#tokensCounted ? this.getDisplayTokenUsage() : '-';
+        const totalChatHistoryTokens = !this.#tokensCounted ? '-' : this.getActivePromptTokenCounts()?.chatHistory ?? this.tokenHandler?.getCounts().chatHistory ?? 0;
+        const totalAgentTokens = this.#tokensCounted ? this.getInChatAgentTokenUsage() : 0;
 
         const headerHtml = await renderTemplateAsync('promptManagerHeader', { error: this.error, errorDiv, prefix: this.configuration.prefix, totalActiveTokens, totalChatHistoryTokens, totalAgentTokens, dragLocked: power_user.prompt_manager_drag_locked });
         if (!this.#isRenderCurrent(renderRequestId)) {
@@ -2806,14 +2850,14 @@ class PromptManager {
             const enabledClass = listEntry.enabled ? '' : `${prefix}prompt_manager_prompt_disabled`;
             const draggableClass = `${prefix}prompt_manager_prompt_draggable`;
             const markerClass = prompt.marker ? `${prefix}prompt_manager_marker` : '';
-            const tokens = displayTokenCounts?.[prompt.identifier] ?? this.tokenHandler?.getCounts()[prompt.identifier] ?? 0;
+            const tokens = !this.#tokensCounted ? 0 : displayTokenCounts?.[prompt.identifier] ?? this.tokenHandler?.getCounts()[prompt.identifier] ?? 0;
 
             // Warn the user if the chat history goes below certain token thresholds.
             let warningClass = '';
             let warningTitle = '';
 
             const tokenBudget = this.serviceSettings.openai_max_context - this.serviceSettings.openai_max_tokens;
-            if (this.tokenUsage > tokenBudget * 0.8 &&
+            if (this.#tokensCounted && this.tokenUsage > tokenBudget * 0.8 &&
                 'chatHistory' === prompt.identifier) {
                 const warningThreshold = this.configuration.warningTokenThreshold;
                 const dangerThreshold = this.configuration.dangerTokenThreshold;
@@ -2918,7 +2962,7 @@ class PromptManager {
             `;
         });
 
-        const runtimeAgentTokens = this.getInChatAgentTokenUsage();
+        const runtimeAgentTokens = this.#tokensCounted ? this.getInChatAgentTokenUsage() : 0;
         const runtimeSelectedClass = this.selectedPromptId === RUNTIME_AGENTS_IDENTIFIER && this.activePopupArea
             ? `${prefix}prompt_manager_prompt_selected`
             : '';
@@ -2980,6 +3024,8 @@ class PromptManager {
             el.addEventListener('click', this.handlePromptRowClick, true);
         });
 
+        this.#rowsReplaced = Boolean(this.isPresetChanging);
+        this.#syncRowLock();
         this.syncListSelection();
         this.syncPinnedPromptControls();
         const focus = this.pendingListFocus;
@@ -3077,6 +3123,8 @@ class PromptManager {
         }
 
         toastr.success(t`Prompt import complete.`);
+        this.#lockReplacedRows();
+        this.#drawReplacedRows();
         this.saveServiceSettings().then(() => this.render());
     }
 

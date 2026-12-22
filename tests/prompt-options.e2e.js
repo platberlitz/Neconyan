@@ -1,4 +1,4 @@
-/* global document, window, getComputedStyle */
+/* global document, window, getComputedStyle, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -102,6 +102,8 @@ for (const phone of [true, false]) {
         await row(page, 'style').locator('.prompt-manager-edit-action').click();
         const editor = page.locator('#completion_prompt_manager_options_block');
         await page.locator(`${form}_options_jump`).click();
+        // The shared text_muted class fades text that is already muted.
+        await expect(page.locator('#completion_prompt_manager_options_block .text_muted').first()).toHaveCSS('opacity', '1');
         const genre = editor.locator('.prompt-options-set').nth(0);
         await genre.locator('.prompt-options-set-name').fill('Genre');
         await addOption(genre, 0, 'Comedy', 'Play it for laughs.', false);
@@ -186,13 +188,122 @@ for (const phone of [true, false]) {
         expect(exported.prompts.find(prompt => prompt.identifier === 'style').content).toContain('Build dread.');
         await page.locator('#openai_preset_import_file').setInputFiles(file);
         await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().chatCompletionSettings.preset_settings_openai), { timeout: 20000 }).toBe('Options imported');
-        await expect.poll(pressed).toEqual(['Comedy', 'Horror', 'Fast']);
-        // The rows of the previous preset ignore presses until the list has been redrawn.
-        await expect.poll(() => chip(page, 'Horror').evaluate(node => node.promptScope?.name), { timeout: 20000 }).toBe('Options imported');
         await chip(page, 'Horror').click();
         await expect(chip(page, 'Horror')).toHaveAttribute('aria-pressed', 'false');
         sent = await send(app, page, 'Third.');
         expect(sent).toContain('READER[STYLE_START Play it for laughs.\nMove fast. STYLE_END]');
+        expect(errors).toEqual([]);
+    });
+}
+
+/** Imports a file and, in the first frame after the change in which the target can be hit, presses it. */
+async function importAndPress(page, file, selector) {
+    await page.evaluate(selector => {
+        const { eventSource, eventTypes } = window.SillyTavern.getContext();
+        window.nnPress = new Promise(resolve => {
+            const listener = () => {
+                eventSource.removeListener(eventTypes.OAI_PRESET_CHANGED_AFTER, listener);
+                const start = performance.now();
+                const old = document.querySelector(selector);
+                const press = () => {
+                    const node = document.querySelector(selector);
+                    node?.scrollIntoView({ block: 'center' });
+                    const box = node?.getBoundingClientRect();
+                    const hit = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                    if (!hit || !node.contains(hit)) { requestAnimationFrame(press); return; }
+                    const before = node.getAttribute('aria-pressed') ?? node.getAttribute('aria-checked');
+                    const waited = Math.round(performance.now() - start);
+                    hit.click();
+                    // The pinned panel redraws right after the click, not during it.
+                    requestAnimationFrame(() => {
+                        const now = document.querySelector(selector);
+                        resolve({ before, after: now?.getAttribute('aria-pressed') ?? now?.getAttribute('aria-checked'), oldRow: node === old, waited });
+                    });
+                };
+                press();
+            };
+            eventSource.on(eventTypes.OAI_PRESET_CHANGED_AFTER, listener);
+        });
+    }, selector);
+    await page.locator('#openai_preset_import_file').setInputFiles(file);
+    return page.evaluate(() => Promise.race([window.nnPress, new Promise(resolve => setTimeout(() => {
+        resolve({ blocked: document.querySelector('dialog[open]')?.textContent.trim().slice(0, 300) ?? 'no dialog' });
+    }, 45000))]));
+}
+
+for (const phone of [true, false]) {
+    test(`${phone ? 'phone' : 'desktop'}: the first press after a preset import counts and stays`, async ({ app }) => {
+        const account = await seededAccount(app, phone);
+        const page = await account.open({ workspace: false });
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.addStyleTag({ content: '#nn-update-toast, #toast-container, #qig-setup-wizard { display: none !important; }' });
+        await selectRoleplay(page, account.avatar);
+        await openPrompts(page);
+        const files = await Promise.all(['One', 'Two', 'Three', 'Four'].map(async name => {
+            const preset = await page.evaluate(name => {
+                const settings = structuredClone(window.SillyTavern.getContext().chatCompletionSettings);
+                const style = settings.prompts.find(prompt => prompt.identifier === 'style');
+                style.content = `STYLE ${name}\n{{// nn-options}}Funny.{{// /nn-options}}`;
+                style.neconyan_options = { version: 1, sets: [{ id: 'genre1', name: 'Genre', pick: 'any', options: [
+                    { id: 'comedy', name: 'Comedy', text: 'Funny.', on: true }, { id: 'horror', name: 'Horror', text: 'Dread.', on: false }] }] };
+                settings.extensions = { ...settings.extensions, neconyan_pinned_prompts: { version: 1, identifiers: ['style', 'plain'] } };
+                // Provider addresses would make the import stop at a question first.
+                for (const field of ['reverse_proxy', 'proxy_password', 'custom_url', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers', 'vertexai_region', 'vertexai_express_project_id', 'azure_base_url', 'azure_deployment_name', 'workers_ai_account_id']) delete settings[field];
+                return settings;
+            }, name);
+            const file = path.join(app.directory, `Import ${name}.json`);
+            await fs.writeFile(file, JSON.stringify(preset));
+            return file;
+        }));
+        const list = '#completion_prompt_manager_list [data-pm-identifier';
+        const state = () => page.evaluate(() => {
+            const { chatCompletionSettings: settings, promptManager: manager } = window.SillyTavern.getContext();
+            return { preset: settings.preset_settings_openai, content: manager.getPromptById('style').content,
+                plain: manager.getPromptOrderEntry(manager.activeCharacter, 'plain').enabled };
+        });
+
+        // The same rows are on screen before and after the second import, so an old row could be pressed by mistake.
+        const horror = `${list}="style"] .prompt-manager-option-chip[data-option-id="horror"]`;
+        expect(await importAndPress(page, files[0], horror)).toMatchObject({ before: 'false', after: 'true', oldRow: false });
+        expect((await state()).content).toMatch(/STYLE One[\s\S]*Funny\.\nDread\./);
+        expect(await importAndPress(page, files[1], horror)).toMatchObject({ before: 'false', after: 'true', oldRow: false });
+        expect((await state()).content).toMatch(/STYLE Two[\s\S]*Funny\.\nDread\./);
+        expect(await importAndPress(page, files[2], `${list}="plain"] .prompt-manager-toggle-action`)).toMatchObject({ before: 'true', after: 'false', oldRow: false });
+
+        // The later dry run, token counts and settings save must not bring the imported state back.
+        await expect(row(page, 'style').locator('.prompt_manager_prompt_tokens')).toHaveText(/\d/, { timeout: 60000 });
+        expect(await state()).toMatchObject({ preset: 'Import Three', plain: false });
+        await expect(row(page, 'plain').locator('.prompt-manager-toggle-action')).toHaveAttribute('aria-checked', 'false');
+
+        if (!phone) {
+            await page.locator('#left-nav-panel .sb-shell-close').click();
+            const pinned = '#neconyan-pinned-prompts [data-pm-identifier';
+            await expect(page.locator(`${pinned}="style"]`)).toBeVisible();
+            expect(await importAndPress(page, files[3], `${pinned}="style"] .prompt-manager-option-chip[data-option-id="horror"]`)).toMatchObject({ before: 'false', after: 'true', oldRow: false });
+            expect((await state()).content).toMatch(/STYLE Four[\s\S]*Funny\.\nDread\./);
+            await page.locator(`${pinned}="plain"] .nn-pinned-switch`).click();
+            await expect(page.locator(`${pinned}="plain"] .nn-pinned-switch`)).toHaveAttribute('aria-checked', 'false');
+            // The list was hidden during that import, so it still has to be drawn when it opens.
+            await page.evaluate(() => window.NeconyanShell.openTab('left', 'presets'));
+            await chip(page, 'Comedy').click();
+            await expect(chip(page, 'Comedy')).toHaveAttribute('aria-pressed', 'false');
+            await expect(chip(page, 'Horror')).toHaveAttribute('aria-pressed', 'true');
+            expect(await state()).toMatchObject({ preset: 'Import Four', plain: false });
+        }
+        const before = await state();
+        // The app's own delayed save, not a forced one, has to store the presses.
+        await expect.poll(async () => page.evaluate(async () => {
+            const { getRequestHeaders } = window.SillyTavern.getContext();
+            const response = await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' });
+            const settings = JSON.parse((await response.json()).settings).oai_settings;
+            return { preset: settings.preset_settings_openai, content: settings.prompts.find(prompt => prompt.identifier === 'style').content,
+                plain: settings.prompt_order.find(order => String(order.character_id) === '100001').order.find(entry => entry.identifier === 'plain').enabled };
+        }), { timeout: 60000 }).toEqual(before);
+        await page.reload();
+        await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: 60000 });
+        await selectRoleplay(page, account.avatar);
+        expect(await state()).toEqual(before);
         expect(errors).toEqual([]);
     });
 }
