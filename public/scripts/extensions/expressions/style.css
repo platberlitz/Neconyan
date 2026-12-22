@@ -124,7 +124,6 @@ img.expression.default {
 /* Character Expressions workspace: images first, then how they are picked, then display choices. */
 #expressions_container {
     --expression-gap: 12px;
-    --expression-tile-min: 132px;
     --expression-control: 44px;
 }
 
@@ -186,17 +185,10 @@ img.expression.default {
     white-space: nowrap;
 }
 
-#expressions_container .expression_owner_block,
 #expressions_container #expression_member_controls {
     display: grid;
     gap: 6px;
     min-width: 0;
-}
-
-#expressions_container #expression_owner,
-#expressions_container #expression_member {
-    min-width: 0;
-    margin: 0;
 }
 
 #expressions_container .expression_member_row {
@@ -206,18 +198,10 @@ img.expression.default {
     gap: 8px;
 }
 
-#expressions_container #expression_member {
-    flex: 1 1 160px;
-}
-
 #expressions_container #expression_persona_hint {
     display: grid;
     gap: 8px;
     justify-items: start;
-}
-
-#expressions_container #expression_persona_hint[hidden] {
-    display: none;
 }
 
 #expressions_container #no_chat_expressions {
@@ -248,33 +232,248 @@ img.expression.default {
     display: flex;
 }
 
-/* Progress: how much of the set has artwork. */
-#expressions_container .expression_progress {
+/* Tabs, people and the paired choices share one selected look. */
+#expressions_container .expression_tabs,
+#expressions_container .expression_pair {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    padding: 12px 14px;
+    min-width: 0;
+}
+
+#expressions_container .expression_tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 420px;
+    margin-bottom: 12px;
+}
+
+#expressions_container .expression_choice,
+#expressions_container .expression_person_chip {
+    min-width: 0;
+    min-height: var(--expression-control);
+    margin: 0;
+    padding: 6px 10px;
     border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
-    border-radius: 12px;
+    border-radius: var(--neconyan-control-radius, 8px);
     background: var(--neco-surface, transparent);
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
 }
 
-#expressions_container .expression_progress_text {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px 12px;
-}
-
-#expressions_container #expression_progress_label {
-    font-size: 15px;
-    font-weight: 700;
+#expressions_container .expression_settings :is(.expression_choice, .expression_person_chip):is([aria-selected='true'], [aria-pressed='true']),
+#expressions_container #image_list .expression_list_item[aria-pressed='true'] {
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: color-mix(in srgb, var(--neco-ginger, transparent) 16%, var(--neco-surface, transparent));
     color: var(--neco-ink, var(--SmartThemeBodyColor));
 }
 
-#expressions_container #expression_progress_hint {
+@media (hover: hover) {
+    #expressions_container :is(.expression_choice, .expression_person_chip):hover {
+        border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    }
+}
+
+#expressions_container .expression_section_intro {
+    margin: 0;
     color: var(--neco-muted, var(--SmartThemeBodyColor));
-    font-size: 12px;
+}
+
+#expressions_container .expression_people_row,
+#expressions_container #expression_people {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+}
+
+#expressions_container #expression_people:empty {
+    display: none;
+}
+
+#expressions_container .expression_person_chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 4px 14px 4px 5px;
+    border-radius: 999px;
+    text-align: left;
+}
+
+#expressions_container .expression_person_chip_text {
+    display: grid;
+    min-width: 0;
+}
+
+#expressions_container .expression_person_chip_text > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#expressions_container .expression_person_picture {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--neco-ink, currentColor) 10%, transparent);
+    font-weight: 700;
+}
+
+#expressions_container .expression_person_picture > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 8%;
+}
+
+/* The person on the page: who, how far along, then the base picture and the faces. */
+#expressions_container .expression_person {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 12px;
+}
+
+#expressions_container .expression_person > .expression_person_picture {
+    width: 48px;
+    height: 48px;
+}
+
+#expressions_container .expression_person_text :is(h2, p) {
+    margin: 0;
+}
+
+#expressions_container #expression_person_name {
+    overflow-wrap: anywhere;
+    font-size: 18px;
+}
+
+#expressions_container .expression_person_text > p {
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: 13px;
+}
+
+#expressions_container .expression_person > .expression_progress_bar {
+    grid-column: 1 / -1;
+}
+
+#expressions_container .expression_workshop,
+#expressions_container .expression_faces,
+#expressions_container .expression_base_controls,
+#expressions_container .expression_choice_block,
+#expressions_container .expression_batch,
+#expressions_container .expression_cues {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+}
+
+#expressions_container .expression_workshop {
+    gap: 18px;
+}
+
+#expressions_container .expression_faces {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+#expressions_container .expression_base {
+    display: grid;
+    grid-template-columns: 144px minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+    gap: 12px;
+    min-width: 0;
+}
+
+#expressions_container .expression_stand {
+    margin: 0;
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: 13px;
+    text-align: center;
+}
+
+#expressions_container .expression_stand_picture {
+    display: grid;
+    place-items: center;
+    height: 216px;
+    margin-bottom: 6px;
+    overflow: hidden;
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 8px;
+    background: repeating-conic-gradient(color-mix(in srgb, var(--neco-ink, currentColor) 7%, var(--neco-surface, transparent)) 0 25%, var(--neco-surface, transparent) 0 50%) 0 0 / 20px 20px;
+}
+
+#expressions_container .expression_stand_picture > img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+#expressions_container .expression_stand_picture > i {
+    font-size: 28px;
+}
+
+#expressions_container .expression_settings .expression_pair > .menu_button,
+#expressions_container .expression_settings #expressions_generate_missing_sprites {
+    width: 100%;
+}
+
+#expressions_container .expression_settings .expression_pair > .menu_button {
+    padding-inline: 8px;
+}
+
+#expressions_container .expression_settings .expression_pair > .menu_button > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#expressions_container .expression_face_actions,
+#expressions_container .expression_queue {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 8px;
+}
+
+#expressions_container :is(.expression_face_actions, .expression_queue) > p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#expressions_container .expression_pair:has(> #expression_face_another:not([hidden])) > #expression_face_generate {
+    grid-column: 1 / -1;
+}
+
+#expressions_container .expression_queue {
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: color-mix(in srgb, var(--neco-ginger, transparent) 8%, var(--neco-surface, transparent));
+}
+
+#expressions_container #expression_queue_status {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+#expressions_container .expression_cues > textarea {
+    min-height: 64px;
+    margin: 0;
+}
+
+#expressions_container .expression_cue_count {
+    justify-self: end;
+    font-variant-numeric: tabular-nums;
 }
 
 #expressions_container .expression_progress_bar {
@@ -334,30 +533,14 @@ img.expression.default {
     color: color-mix(in srgb, var(--neco-ginger, currentColor) 75%, var(--neco-ink, currentColor));
 }
 
-#expressions_container .expression_settings .menu_button[aria-disabled='true'],
-#expressions_container .expression_settings .menu_button.disabled {
+#expressions_container .expression_settings button.menu_button > span:not(.sr-only) {
+    flex: 0 1 auto;
+    width: auto;
+}
+
+#expressions_container .expression_settings .menu_button:is([aria-disabled='true'], .disabled, :disabled) {
     opacity: 0.45;
     pointer-events: none;
-}
-
-#expressions_container .expression_primary_actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-#expressions_container #expressions_stop_sprite_generation {
-    display: none;
-}
-
-#expressions_container #expressions_stop_sprite_generation.active {
-    display: flex;
-    border-color: color-mix(in srgb, var(--sb-color-error, var(--neco-ginger)) 55%, var(--neco-border, currentColor));
-    color: color-mix(in srgb, var(--sb-color-error, var(--neco-ginger)) 70%, var(--neco-ink, currentColor));
-}
-
-#expressions_container #expressions_stop_sprite_generation.active > i {
-    color: inherit;
 }
 
 /* Find and filter. */
@@ -480,9 +663,10 @@ img.expression.default {
 /* The grid: the picture stays clear, actions sit underneath. */
 #expressions_container #image_list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--expression-tile-min), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(9rem, 30%), 1fr));
+    grid-auto-rows: max-content;
     align-content: start;
-    gap: var(--expression-gap);
+    gap: 8px;
     max-height: min(640px, 70vh);
     margin: 0;
     padding: 2px;
@@ -495,41 +679,41 @@ img.expression.default {
     flex-direction: column;
     min-width: 0;
     max-width: none;
-    min-height: 0;
+    min-height: var(--expression-control);
     max-height: none;
+    margin: 0;
+    padding: 6px;
     aspect-ratio: auto;
     overflow: hidden;
-    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
-    border-radius: 12px;
+    border: 2px solid var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 8px;
     background: var(--neco-surface, transparent);
-    cursor: default;
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
     transition: border-color 160ms ease, opacity 160ms ease;
 }
 
-#expressions_container #image_list .expression_list_item:is(:hover, :focus-within) {
+#expressions_container #image_list .expression_list_item:hover {
     border-color: color-mix(in srgb, var(--neco-ginger, currentColor) 60%, var(--neco-border, transparent));
+}
+
+#expressions_container #image_list .expression_list_item:focus-visible {
+    outline-offset: -2px;
 }
 
 #expressions_container #image_list .expression_list_image_container {
     position: relative;
     display: grid;
+    flex: none;
     place-items: center;
     width: 100%;
     height: auto;
-    aspect-ratio: 4 / 5;
-    margin: 0;
-    padding: 0;
+    aspect-ratio: 1;
     overflow: hidden;
-    border: 0;
-    border-radius: 0;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--neco-ink, currentColor) 5%, var(--neco-canvas, transparent));
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-}
-
-#expressions_container #image_list .expression_list_image_container:focus-visible {
-    outline-offset: -3px;
 }
 
 #expressions_container #image_list .expression_list_image {
@@ -537,30 +721,28 @@ img.expression.default {
     width: 100%;
     max-width: 100%;
     height: 100%;
-    object-fit: contain;
-}
-
-#expressions_container #image_list .expression_list_placeholder {
-    display: grid;
-    justify-items: center;
-    gap: 6px;
-    color: var(--neco-muted, currentColor);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-#expressions_container #image_list .expression_list_placeholder > i {
-    font-size: 26px;
-    opacity: 0.7;
-}
-
-#expressions_container #image_list .expression_list_item[data-expression-type='failure'] {
-    border-style: dashed;
-    background: transparent;
+    min-height: 0;
+    object-fit: cover;
+    object-position: 50% 8%;
 }
 
 #expressions_container #image_list .expression_list_item[data-expression-type='failure'] .expression_list_image_container {
+    border: 1px dashed var(--neco-border, var(--SmartThemeBorderColor));
     background: transparent;
+}
+
+#expressions_container #image_list .expression_list_placeholder {
+    color: var(--neco-muted, currentColor);
+    font-size: 20px;
+}
+
+#expressions_container #image_list .expression_list_state {
+    color: var(--neco-muted, currentColor);
+    font-size: 12px;
+}
+
+#expressions_container #image_list .expression_list_item:is([data-state='queued'], [data-state='paused'], [data-state='drawing'], [data-state='saving']) .expression_list_image {
+    opacity: 0.55;
 }
 
 #expressions_container #image_list .expression_list_badge {
@@ -576,38 +758,26 @@ img.expression.default {
     font-weight: 700;
 }
 
-#expressions_container #image_list .expression_list_footer {
-    display: grid;
-    gap: 4px;
-    padding: 6px;
-    border-top: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
-}
-
 #expressions_container #image_list .expression_list_title {
     position: static;
     display: flex;
     align-items: baseline;
-    gap: 6px;
-    width: auto;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
     height: auto;
     min-width: 0;
-    padding: 0 4px;
+    padding: 4px 0 0;
     background: none;
     color: var(--neco-ink, var(--SmartThemeBodyColor));
     font-size: 13px;
     font-weight: 700;
     line-height: 1.3;
-    text-align: left;
 }
 
 #expressions_container #image_list .expression_list_name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#expressions_container #image_list .expression_list_item[data-expression-type='failure'] .expression_list_name {
-    color: var(--neco-muted, currentColor);
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 #expressions_container #image_list .expression_list_custom {
@@ -615,35 +785,6 @@ img.expression.default {
     color: var(--neco-muted, currentColor);
     font-size: 11px;
     font-weight: 600;
-}
-
-#expressions_container #image_list .expression_list_buttons {
-    position: static;
-    display: flex;
-    gap: 2px;
-    width: auto;
-    padding: 0;
-}
-
-#expressions_container #image_list .expression_list_buttons .menu_button {
-    flex: 1 1 0;
-    min-width: 32px;
-    min-height: 32px;
-    width: auto;
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--neco-muted, var(--SmartThemeBodyColor));
-}
-
-#expressions_container #image_list .expression_list_buttons .menu_button > i {
-    color: inherit;
-}
-
-#expressions_container #image_list .expression_list_buttons .menu_button:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--neco-ginger, transparent) 14%, transparent);
-    color: var(--neco-ink, var(--SmartThemeBodyColor));
 }
 
 #expressions_container:has(#expressions_allow_multiple:not(:checked)) #image_list .expression_list_item[data-expression-type='additional'] {
@@ -837,7 +978,7 @@ img.expression.default {
     outline-offset: 2px;
 }
 
-#expressions_container [hidden] {
+#expressions_container .expression_settings [hidden][hidden] {
     display: none;
 }
 
@@ -856,27 +997,53 @@ img.expression.default {
         padding-inline: 6px;
     }
 
-    #expressions_container .expression_primary_actions {
-        display: grid;
+    #expressions_container .expression_settings .expression_library_actions > .menu_button {
+        flex: 1 1 auto;
+    }
+
+    /* The picture column already uses 144px, so these stack at full width. */
+    #expressions_container .expression_base .expression_pair {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #expressions_container .expression_base .expression_choice_block .expression_pair {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    #expressions_container .expression_primary_actions > .menu_button {
-        width: auto;
+    #expressions_container .expression_base .expression_choice {
+        padding-inline: 4px;
     }
 
-    #expressions_container .expression_primary_actions > :is(#expressions_generate_missing_sprites, #expressions_stop_sprite_generation) {
-        grid-column: 1 / -1;
+    #expressions_container #image_list .expression_list_item {
+        padding: 4px;
+    }
+
+    #expressions_container #image_list .expression_list_title {
+        font-size: 11px;
+    }
+}
+
+@container expression-settings (min-width: 720px) {
+    #expressions_container .expression_workshop {
+        grid-template-columns: 17rem minmax(0, 1fr);
+        gap: 20px;
+    }
+
+    #expressions_container .expression_base {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #expressions_container .expression_stand_picture {
+        width: 260px;
+        max-width: 100%;
+        height: 390px;
+        margin-inline: auto;
     }
 }
 
 @media (pointer: coarse) {
     #expressions_container .expression_filter_option {
-        min-height: 40px;
-    }
-
-    #expressions_container #image_list .expression_list_buttons .menu_button {
-        min-height: 40px;
+        min-height: 44px;
     }
 }
 
@@ -924,4 +1091,205 @@ body.reduced-motion #expressions_container .expression_filter_option,
 body.reduced-motion #expressions_container details > summary::after {
     animation: none;
     transition: none;
+}
+
+/* The Library copy screen also opens from Boxes & Kitties, so nothing here depends on this page. */
+dialog.popup.expression_copy_dialog .popup-body {
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+}
+
+.expression_copy {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-align: start;
+    color: var(--neco-ink);
+}
+
+.expression_copy :is(p, h3) {
+    margin: 0;
+}
+
+.expression_copy_quiet {
+    display: block;
+    color: var(--neco-muted);
+}
+
+.expression_copy_who {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.expression_copy_avatar {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.expression_copy_note {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface));
+}
+
+.expression_copy_rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.expression_copy_row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 1em minmax(0, 1fr) 10em;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px 6px 6px;
+    border-radius: 8px;
+    background: var(--neco-raised);
+}
+
+.expression_copy_thumb {
+    display: block;
+    width: 44px;
+    height: 44px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--neco-ink) 8%, transparent);
+}
+
+.expression_copy_thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 8%;
+}
+
+.expression_copy .expression_copy_picker {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+}
+
+.expression_copy_name {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.expression_copy_badge {
+    justify-self: end;
+    font-size: 0.9em;
+    text-align: end;
+    color: var(--neco-muted);
+}
+
+.expression_copy_row:is([data-state='new'], [data-state='replace']) .expression_copy_badge {
+    font-weight: 600;
+    color: var(--neco-ink);
+}
+
+.expression_copy_check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+}
+
+.expression_copy_summary {
+    font-weight: 600;
+}
+
+.expression_copy_error {
+    padding: 10px 12px;
+    border: 1px solid currentcolor;
+    border-radius: 8px;
+}
+
+.expression_copy_actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.expression_copy .expression_copy_actions .menu_button {
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    white-space: normal;
+}
+
+@media (max-width: 768px) {
+    dialog.popup.expression_copy_dialog {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border-width: 0;
+        border-radius: 0;
+        --sb-popup-fills-screen: 1;
+    }
+
+    dialog.popup.expression_copy_dialog .popup-body {
+        padding-block: max(16px, env(safe-area-inset-top)) max(12px, var(--sb-popup-safe-area-bottom, env(safe-area-inset-bottom)));
+        padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
+    }
+
+    dialog.popup.expression_copy_dialog :is(.popup-body, .popup-content) {
+        block-size: auto;
+        flex: 1 1 auto;
+        min-block-size: 0;
+        max-block-size: none;
+    }
+
+    .expression_copy_row {
+        grid-template-columns: 44px minmax(0, 1fr) auto;
+    }
+
+    .expression_copy_arrow {
+        display: none;
+    }
+
+    .expression_copy_thumb,
+    .expression_copy_name,
+    .expression_copy_badge {
+        grid-row: 1;
+    }
+
+    .expression_copy .expression_copy_picker {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+}
+
+.expression_phone_sprite {
+    display: grid;
+    gap: 8px;
+    max-width: 26rem;
+    margin-block: 4px 8px;
+}
+
+.expression_phone_sprite > label {
+    justify-content: space-between;
+}
+
+.expression_load_error {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--neco-border, currentColor);
+    border-radius: 10px;
+    color: var(--neco-ink);
+}
+
+#expressions_container .expression_unloaded > :not(#expression_load_error) {
+    display: none;
 }

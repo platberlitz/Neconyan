@@ -191,14 +191,16 @@ const TOOL_PAGES = Object.freeze({
             {
                 id: 'sprites',
                 targets: ['.expression_section_sprites'],
+                tab: '#expression_tab_sprites',
                 title: 'This character\'s sprites',
-                body: 'Every feeling has a tile here, and the bar shows how many already have a picture. Tap a picture to show it in chat now. The buttons under each tile **upload** a picture, **generate** one with Quick Image Gen, or **delete** it.\n**Generate missing** draws every empty tile at once. Use the search box and **All**, **Ready** or **Missing** to find a tile. **More image tools** holds the rarer jobs: uploading a character sheet or a ZIP, redoing cleanup and choosing another image folder.',
+                body: 'Every feeling has a tile here, and the bar shows how many already have a picture. Start with **Generate base** or **Upload**: that neutral picture is the reference for all the others. Tap a tile to select it, then use the buttons under the tiles to draw it, upload a picture, delete it or press **Show in chat**.\n**Batch generate expressions** draws the empty tiles for you, and it carries on if you leave this page. **More image tools** holds the rarer jobs: uploading a character sheet or a ZIP, redoing cleanup and choosing another image folder.',
                 emptyBody: 'Every feeling gets a tile here once a chat is open. Open a chat with a character, then come back to upload, generate or delete their sprites.',
-                hint: 'Generate missing is my favourite button. Pictures appear and I did not even have to get up.',
+                hint: 'Batch generate is my favourite button. Pictures appear and I did not even have to get up.',
             },
             {
                 id: 'classifier',
                 targets: ['.expression_api_block'],
+                tab: '#expression_tab_picking',
                 title: 'Who reads the mood',
                 body: '**Classifier API** chooses what reads each reply and picks the feeling.\n**[ None ]** never changes the picture by itself; you set it by hand. **Local** runs a small mood reader on your Neconyan server for free, and it understands English only. **Main API** asks your chat model. **WebLLM** runs a model inside this browser tab, so keep the page open. **In-Chat Agent** uses the bundled Expressions Agent, which can also draw missing sprites for you.',
                 hint: 'Local is free and quick. Like me finding the treat cupboard.',
@@ -207,14 +209,16 @@ const TOOL_PAGES = Object.freeze({
                 id: 'agent',
                 optional: true,
                 targets: ['.expression_agent_block'],
+                tab: '#expression_tab_picking',
                 title: 'The Expressions Agent',
-                body: 'These settings appear when the Classifier API is **In-Chat Agent**. The status line says whether the agent is ready.\n**Auto-generate missing sprites during chat** asks **Quick Image Gen** to draw a sprite the first time a feeling has no picture. **Sprite framing** keeps every picture at the same crop, so the faces line up.',
+                body: 'These settings appear when the Classifier API is **In-Chat Agent**. The status line says whether the agent is ready.\n**Auto-generate missing sprites during chat** asks **Quick Image Gen** to draw a sprite the first time a feeling has no picture. It uses your neutral picture as the reference when there is one.',
                 hint: 'If the status says it is not ready, switch on the Expressions Agent on the Agents page. I believe in you!',
             },
             {
                 id: 'prompt',
                 optional: true,
                 targets: ['.expression_llm_prompt_block'],
+                tab: '#expression_tab_picking',
                 title: 'The mood question',
                 body: 'These settings appear for **Main API** and **WebLLM**. **LLM Prompt** is the instruction the model gets when it picks a feeling; the **{{labels}}** macro becomes the list of feelings it may choose from.\n**Filter expressions for available sprites** only offers feelings that have a picture, so the model never picks one you cannot show.',
                 hint: 'Fewer choices means quicker answers. That is how I order dinner.',
@@ -222,6 +226,7 @@ const TOOL_PAGES = Object.freeze({
             {
                 id: 'translate',
                 targets: ['label[for="expression_translate"]'],
+                tab: '#expression_tab_picking',
                 title: 'Chats in other languages',
                 body: '**Translate text to English before classification** sends each reply through the Chat Translation extension first. Turn it on with **Local** if your chats are not in English, because that mood reader only understands English.',
                 hint: 'I understand every language as long as the word is "dinner".',
@@ -229,8 +234,9 @@ const TOOL_PAGES = Object.freeze({
             {
                 id: 'choices',
                 targets: ['.expression_section_behaviour'],
+                tab: '#expression_tab_display',
                 title: 'Display and choices',
-                body: '**Show expressions in phone chat** puts each reply\'s picture above its text on a phone. **Allow multiple sprites per expression** lets one feeling have several pictures, and one is picked at random each time. **Re-roll if same sprite is used again** avoids showing the same one twice in a row.\n**Default / Fallback Expression** is shown when no feeling matches. **Custom Expressions** adds your own feelings beyond the built-in list; you can also switch to one with the **/emote** command.',
+                body: '**Show expressions in phone chat** puts each reply\'s picture beside its text on a phone. It turns on by itself for characters with sprites, and you can tap a picture to resize it or move it to the other side. **Allow multiple sprites per expression** lets one feeling have several pictures, and one is picked at random each time. **Re-roll if same sprite is used again** avoids showing the same one twice in a row.\n**Default / Fallback Expression** is shown when no feeling matches. **Custom Expressions** adds your own feelings beyond the built-in list; you can also switch to one with the **/emote** command.',
                 hint: 'My custom expression is "belly rub, please". It gets used a lot.',
             },
             {
@@ -1897,6 +1903,15 @@ function isDialogStepShown(step) {
     return step.targets.some(selector => tour.dialog.querySelector(selector));
 }
 
+// A target in a closed tab counts, unless the page hides the target itself.
+function isShownInItsTab(target) {
+    const panel = target?.closest('[role="tabpanel"]');
+    for (let node = target; panel && node !== panel; node = node.parentElement) {
+        if (getComputedStyle(node).display === 'none') return false;
+    }
+    return Boolean(target);
+}
+
 function currentSteps() {
     const root = tour.root;
     const emptyWhen = TOOL_PAGES[tour.key]?.emptyWhen;
@@ -1904,7 +1919,7 @@ function currentSteps() {
     return getToolTourSteps(tour.key, {
         empty,
         isShown: step => step.dialog ? isDialogStepShown(step) : Boolean(root && (step.targets.some(selector => findShown(root, selector))
-            || (step.tab && findShown(root, step.tab) && step.targets.some(selector => root.querySelector(selector))))),
+            || (step.tab && findShown(root, step.tab) && step.targets.some(selector => isShownInItsTab(root.querySelector(selector)))))),
     });
 }
 

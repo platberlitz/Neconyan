@@ -52,6 +52,10 @@ export function renderMessageExpression(row, message, avatar) {
         if (!text) return;
         portrait = document.createElement('div');
         portrait.className = 'neconyan-mobile-expression';
+        portrait.setAttribute('role', 'button');
+        portrait.setAttribute('aria-expanded', 'false');
+        portrait.setAttribute('aria-label', 'Mood picture. Tap to resize or move.');
+        portrait.tabIndex = 0;
         text.before(portrait);
     }
     renderExpressionImage(portrait, src, 'neconyan-expression-portrait');
@@ -82,5 +86,5 @@ function renderExpressionImage(holder, src, className = 'neconyan-expression-ava
         if (image.parentElement === holder) holder.classList.remove('has-expression');
     };
     image.src = src;
-    holder.append(image);
+    holder.prepend(image);
 }

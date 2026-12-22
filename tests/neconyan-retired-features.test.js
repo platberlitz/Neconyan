@@ -69,7 +69,7 @@ test.each([1, '1'])('a retired expression provider %p does not silently start pa
         EXPRESSION_API: { local: 0, llm: 2, none: 99 }, PROMPT_TYPE: { raw: 'raw' },
         EXPRESSION_SPRITE_FRAMING: { bust: 'bust' }, DEFAULT_EXPRESSION_SPRITE_FRAMING: 'bust',
         EXPRESSION_SPRITE_GENERATION_MODE: { individual: 'individual' }, DEFAULT_EXPRESSION_SPRITE_GENERATION_MODE: 'individual',
-        DEFAULT_EXPRESSION_SPRITE_REMOVE_BACKGROUND: false, DEFAULT_EXPRESSION_SPRITE_PROMPT: 'default',
+        DEFAULT_EXPRESSION_SPRITE_REMOVE_BACKGROUND: false, STEADY_DEFAULT_EXPRESSION_SPRITE_PROMPT: 'steady', LIVELY_DEFAULT_EXPRESSION_SPRITE_PROMPT: 'lively',
         LEGACY_DEFAULT_EXPRESSION_SPRITE_PROMPT: 'legacy', TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT: 'transparent', syncExpressionsAgentProfile: async () => {},
     });
     expect(settings).toMatchObject({ api: 99, fallback_expression: 'joy', llmPrompt: 'User prompt', agentSpritePrompt: 'User artwork prompt' });

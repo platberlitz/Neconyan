@@ -14,6 +14,15 @@ export { spriteFolderParts };
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
+/** Node file-system errors carry absolute server paths; keep those out of responses. */
+export function publicErrorMessage(error) {
+    if (error?.syscall || typeof error?.path === 'string') {
+        console.error('Sprite request failed.', error);
+        return 'The server could not complete this file operation.';
+    }
+    return error?.message;
+}
+
 function invalid(message) { throw roleplayError('SPRITE_INVALID', message, 409); }
 
 function folderParts(name) {
@@ -106,10 +115,30 @@ export function deleteSpriteFiles(directories, name, spriteName) {
     }, { mutate: true });
 }
 
+function customLabels(directories) {
+    const settings = readAccountSettingsFile(directories);
+    return settings ? JSON.parse(settings.bytes.toString('utf8')).extension_settings?.expressions?.custom ?? [] : [];
+}
+
+/** What is stored now, so a waiting drawing can tell whether its target changed. */
+export function spriteFileStates(directories, name) {
+    return withSprites(directories, name, false, (_lease, folder, files) => {
+        const labels = customLabels(directories);
+        return files.map(filename => {
+            const { size, mtimeMs } = fs.statSync(path.join(folder, filename));
+            return { filename, stem: path.parse(filename).name, label: expressionLabelFromFilename(filename, labels), size, mtimeMs };
+        });
+    });
+}
+
+export function readSpriteFile(directories, name, filename) {
+    return withSprites(directories, name, false, (_lease, folder, files) => files.includes(filename)
+        ? readRoleplayFile(path.join(folder, filename), MAX_IMAGE_BYTES)?.bytes ?? null : null);
+}
+
 export function listSpriteFiles(directories, name) {
     return withSprites(directories, name, false, (_lease, folder, files) => {
-        const settings = readAccountSettingsFile(directories);
-        const labels = settings ? JSON.parse(settings.bytes.toString('utf8')).extension_settings?.expressions?.custom ?? [] : [];
+        const labels = customLabels(directories);
         return files.map(file => {
             const mtime = fs.statSync(path.join(folder, file)).mtimeMs;
             return { label: expressionLabelFromFilename(file, labels),

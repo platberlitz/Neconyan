@@ -43,6 +43,7 @@ function setup() {
         setExpressionGenerationBusy: value => { runtime.inSpriteGeneration = value; },
         throwIfExpressionGenerationStopped: () => {}, isExpressionGenerationAbortError: error => error?.name === 'AbortError',
         MODULE_NAME: 'expressions', EXPRESSION_API: { agent: 4, none: 99 },
+        failedSpriteFolders: new Set(),
         spriteCache: { Cat: [{ label: 'joy', files: [{ imageSrc: '/characters/Cat/joy.png' }] }] },
         inApiCall: false, inSpriteGeneration: false, processedExpressions: new WeakMap(),
     });
@@ -249,6 +250,16 @@ describe('Expressions Agent lifecycle', () => {
         expect(runtime.generateAndUploadExpressionSprite).toHaveBeenCalledWith('anger', 'Cat', expect.objectContaining({ generationTarget: { characterName: 'Cat', characterAvatar: 'Cat.png', uploadName: 'Cat.png' } }));
         await runtime.moduleWorker();
         expect(runtime.generateAndUploadExpressionSprite).toHaveBeenCalledTimes(1);
+    });
+
+    test('a folder that could not be read never starts an automatic draw', async () => {
+        const { runtime, add, settings } = setup();
+        settings.expressions.agentAutoGenerateSprites = true;
+        delete runtime.spriteCache.Cat;
+        runtime.failedSpriteFolders.add('Cat');
+        add('done', 'anger');
+        await runtime.moduleWorker();
+        expect(runtime.generateAndUploadExpressionSprite).not.toHaveBeenCalled();
     });
 
     test('a missing sprite waits for an occupied generation slot instead of being forgotten', async () => {

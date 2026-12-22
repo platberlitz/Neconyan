@@ -23,7 +23,7 @@ async function fixture(page, palette = theme, preferences = {}) {
     const character = { name: 'Mira and Sol', avatar: 'mira-and-sol.png', chat: 'expressions-workspace', first_mes: 'Mira: Hello!',
         mes_example: '', shallow: false, tags: [], data: { name: 'Mira and Sol', first_mes: 'Mira: Hello!',
             description: 'Mira has silver hair. Sol has red hair.', extensions: {} } };
-    const state = { character, errors: [], folders: [], failSave: false, spriteNames: ['joy.png', 'neutral.png'], uploads: [], uploadFolders: [], uploadSizes: [], exports: [], savedSettings: null };
+    const state = { character, errors: [], folders: [], failSave: false, spriteNames: ['joy.png', 'neutral.png'], uploads: [], uploadFolders: [], uploadSizes: [], exports: [], draws: [], hold: false, jobs: [], controls: [], savedSettings: null };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/api/settings/get', async route => {
         if (isScopedSettingsRead(route.request())) return route.continue();
@@ -75,8 +75,27 @@ async function fixture(page, palette = theme, preferences = {}) {
         const spriteName = body.match(/name="spriteName"\r\n\r\n([^\r]+)/)[1];
         state.uploads.push(spriteName);
         state.uploadFolders.push(body.match(/name="name"\r\n\r\n([^\r]+)/)[1]);
-        state.spriteNames.push(`${spriteName}.png`);
+        if (!state.spriteNames.includes(`${spriteName}.png`)) state.spriteNames.push(`${spriteName}.png`);
         return route.fulfill({ json: {} });
+    });
+    const qig = { available: true, reason: '', provider: 'proxy', edit: true, pixai: false };
+    await page.route('**/api/sprites/draw/jobs?**', route => route.fulfill({ json: { jobs: state.jobs, pending: 0, qig } }));
+    await page.route('**/api/sprites/draw/control', route => {
+        const { action } = requestJson(route.request());
+        state.controls.push(action);
+        if (action === 'cancel') state.jobs = [];
+        else if (action === 'retry') state.jobs = state.jobs.map(job => job.status === 'failed' ? { ...job, status: 'queued', error: '' } : job);
+        else state.jobs = state.jobs.map(job => ({ ...job, paused: action === 'pause' }));
+        return route.fulfill({ json: { jobs: state.jobs, pending: 0, qig } });
+    });
+    await page.route('**/api/sprites/draw', route => {
+        const body = requestJson(route.request());
+        state.draws.push(body);
+        const names = body.targets?.map(target => target.spriteName) ?? body.labels;
+        if (!state.hold) for (const name of names) if (!state.spriteNames.includes(`${name}.png`)) state.spriteNames.push(`${name}.png`);
+        const jobs = body.labels.map((label, index) => ({ jobId: `job-${state.draws.length}-${index}`, groupId: 'group', label, spriteName: names[index], status: 'queued', paused: false, error: '', isBase: false, baseJobId: null, replace: Boolean(body.replace), createdAt: Date.now() }));
+        if (state.hold) state.jobs = [...state.jobs, ...jobs];
+        return route.fulfill({ status: 202, json: { groupId: 'group', jobs, requests: jobs.length, reference: 'base' } });
     });
     await page.route('**/api/sprites/export', route => {
         state.exports.push(requestJson(route.request()).name);
@@ -96,7 +115,7 @@ async function fixture(page, palette = theme, preferences = {}) {
         await window.SillyTavern.getContext().selectCharacterById(0, { switchMenu: false });
         window.NeconyanShell.openExtensionSettings('expressions');
     });
-    await expect(page.locator('#expression_api')).toBeVisible();
+    await expect(page.locator('#expression_panel_sprites')).toBeVisible();
     return state;
 }
 
@@ -108,6 +127,21 @@ async function expectJoy(page) {
     expect(await sprite.evaluate(image => image.naturalWidth > 0 && image.naturalHeight > 0)).toBe(true);
     await settleCssTransitions(page);
 }
+
+async function selectFace(page, selector) {
+    const tile = page.locator(`#image_list ${selector}`);
+    await tile.click();
+    await expect(tile).toHaveAttribute('aria-pressed', 'true');
+}
+
+async function showInChat(page, filename) {
+    await selectFace(page, `[data-filename="${filename}"]`);
+    await page.locator('#expression_face_show').click();
+}
+
+// The people row drives this hidden list, which stays the source of truth.
+const chooseOwner = (page, value) => page.locator('#expression_owner').selectOption(value, { force: true });
+const chooseMember = (page, value) => page.locator('#expression_member').selectOption(value, { force: true });
 
 async function setSidebar(page, expanded) {
     const toggle = page.locator('#neconyan-sidebar-toggle');
@@ -145,9 +179,9 @@ test.describe('MoveUI expression grip and resize', () => {
         }));
         const original = { left: 956, top: 70, width: 196, height: 810, right: 128, bottom: 20, margin: 'unset' };
         const state = await fixture(page, theme, { movingUI: true, movingUIState: { 'expression-holder': original }, movingUIViewport, waifuMode: false, chat_display: 0 });
-        await page.locator('#image_list [data-filename="joy.png"]').click();
+        await showInChat(page, 'joy.png');
         await page.getByRole('button', { name: 'Close Settings', exact: true }).click();
-        await expect(page.locator('#expression_api')).toBeHidden();
+        await expect(page.locator('#expression_panel_sprites')).toBeHidden();
         await setSidebar(page, true);
         await expectJoy(page);
 
@@ -184,10 +218,10 @@ test.describe('MoveUI expression grip and resize', () => {
             const gestures = first === 'resize' ? [['resize', -18, -18], ['drag', 100, -210]] : [['drag', 100, -210]];
             test(`${rail} ${first} first`, async ({ page }) => {
                 const state = await fixture(page, theme, { movingUI: true, movingUIState: {}, movingUIViewport: null, waifuMode: false, chat_display: 0 });
-                await page.locator('#image_list [data-filename="joy.png"]').click();
+                await showInChat(page, 'joy.png');
                 await expectJoy(page);
                 await page.getByRole('button', { name: 'Close Settings', exact: true }).click();
-                await expect(page.locator('#expression_api')).toBeHidden();
+                await expect(page.locator('#expression_panel_sprites')).toBeHidden();
                 await setSidebar(page, rail === 'expanded');
                 await expectJoy(page);
 
@@ -341,11 +375,11 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             expect(sol).not.toBe(mira);
             const sets = state.character.data.extensions.expression_sets;
             expect(new Set(sets.members.map(member => member.folder)).size).toBe(2);
-            await page.locator('#expression_member').selectOption(mira);
+            await chooseMember(page, mira);
             await expect(page.locator('#expression_member_description')).toHaveValue('Silver hair, green eyes and a white coat.');
             await expect.poll(() => state.folders.at(-1)).toBe(sets.members[0].folder);
             state.failSave = true;
-            await page.locator('#expression_member').selectOption(sol);
+            await chooseMember(page, sol);
             await expect(page.locator('.toast-error').last()).toContainText('Could not save');
             await expect(page.locator('#expression_member')).toHaveValue(mira);
             state.failSave = false;
@@ -355,7 +389,7 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             await page.evaluate(() => { window.SillyTavern.getContext().chat.at(-1).mes = 'Sol: Good evening.'; });
             await expect(page.locator('#expression_member')).toHaveValue(sol, { timeout: 10000 });
             await expect(page.locator('#image_list_header_name')).toHaveText(sets.members[1].folder);
-            await page.locator('#expression_member').selectOption(mira);
+            await chooseMember(page, mira);
             await expect.poll(() => state.character.data.extensions.expression_sets.auto).toBe(false);
             await page.reload();
             await page.waitForFunction(() => window.SillyTavern?.getContext().characters.length && window.NeconyanShell?.openExtensionSettings);
@@ -366,7 +400,7 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             await expect(page.locator('#expression_member')).toHaveValue(mira);
             await expect(page.locator('#image_list [data-expression="surprised_2"]')).toHaveCount(1);
             await page.locator('#expression_member_details').evaluate(element => { element.open = false; });
-            await page.locator('#expression_member').scrollIntoViewIfNeeded();
+            await page.locator('#expression_people').scrollIntoViewIfNeeded();
             await page.screenshot({ path: `../screenshots/expressions-${name}-${process.env.EXPRESSIONS_SCREENSHOT_PHASE || 'after'}.png` });
             expect(state.errors).toEqual([]);
         });
@@ -377,9 +411,12 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             await page.locator('#expression_add_many').click();
             await inputPopup(page, 'joy-1, joy-2');
             await expect(page.locator('#image_list [data-expression="joy-1"][data-expression-type="success"]')).toHaveCount(1);
+            await page.locator('#expression_tab_display').click();
             await page.locator('#expressions_allow_multiple').check();
+            await page.locator('#expression_tab_sprites').click();
+            await selectFace(page, '[data-expression="joy"]');
             const chooser = page.waitForEvent('filechooser');
-            await page.locator('#image_list [data-expression="joy"] .expression_list_upload').click();
+            await page.locator('#expression_face_upload').click();
             await (await chooser).setFiles({ name: 'another.png', mimeType: 'image/png', buffer: readFileSync(avatar) });
             const popup = page.locator('dialog[open]').last();
             await expect(popup.locator('.popup-input')).toHaveValue('joy-3');
@@ -392,7 +429,8 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
 
         test('the delete confirmation names the image instead of [object Object]', async ({ page }) => {
             const state = await fixture(page);
-            await page.locator('#image_list [data-filename="joy.png"] .expression_list_delete').click();
+            await selectFace(page, '[data-filename="joy.png"]');
+            await page.locator('#expression_face_delete').click();
             const popup = page.locator('dialog[open]').last();
             await expect(popup.locator('h3')).toHaveText('Delete Expression');
             await expect(popup).toContainText('Are you sure you want to delete this expression?');
@@ -417,23 +455,18 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
 
         test('persona sets generate, upload, export and retain independent user-message portraits', async ({ page }) => {
             const state = await fixture(page);
-            await page.locator('#expression_owner').selectOption('robin.png');
+            await chooseOwner(page, 'robin.png');
             await expect(page.locator('#expression_member_controls')).toBeHidden();
             await expect(page.locator('#image_list_header_name')).toHaveText('Robin');
             const folder = await page.locator('#image_list').evaluate(element => window.$(element).data('name'));
             expect(folder).toMatch(/^__personas\/[a-f0-9]{64}$/);
-            await page.evaluate(async () => {
-                const { registerExtensionCapability } = await import('/scripts/neconyan-conversation/extension-capabilities.js');
-                window.expressionPrompts = [];
-                registerExtensionCapability('quick-image-gen', { ensureReady: async () => {}, getSettingsSnapshot: () => ({}),
-                    generateImage: async prompt => { window.expressionPrompts.push(prompt); return { url: '/img/neconyan-character.png' }; } });
-            });
-            await page.locator('#image_list [data-expression="anger"] .expression_list_generate').click();
-            await expect.poll(() => state.uploadFolders).toContain(folder);
-            const prompts = await page.evaluate(() => window.expressionPrompts);
-            expect(prompts[0]).toContain('Robin');
-            expect(prompts[0]).toContain('Blue eyes and a green coat.');
-            expect(prompts[0]).not.toContain('Mira has silver hair');
+            await selectFace(page, '[data-expression="anger"]');
+            await page.locator('#expression_face_generate').click();
+            await expect.poll(() => state.draws.length).toBe(1);
+            expect(state.draws[0]).toMatchObject({ name: folder, labels: ['anger'], context: { characterName: 'Robin' } });
+            expect(state.draws[0].context.characterCard).toContain('Blue eyes and a green coat.');
+            expect(state.draws[0].context.characterCard).not.toContain('Mira has silver hair');
+            await expect(page.locator('#image_list [data-filename="anger.png"]')).toHaveCount(1);
             const download = page.waitForEvent('download');
             await page.locator('#expressions_export_sprites').click();
             expect((await download).suggestedFilename()).toBe('Robin-expressions.zip');
@@ -443,7 +476,7 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 const core = await import('/script.js');
                 await core.sendMessageAsUser('My first reply.', '', null, false, 'Robin', 'robin.png');
             });
-            await page.locator('#image_list [data-filename="joy.png"]').click();
+            await showInChat(page, 'joy.png');
             await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().chat.at(-1).extra.neconyanExpression?.avatar)).toBe('persona:robin.png');
             await page.evaluate(async () => {
                 const core = await import('/script.js');
@@ -454,15 +487,15 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             expect(history[0].src).toBe(`/characters/${folder}/joy.png`);
             expect(history[1]).toEqual(history[0]);
             expect(history[2]).toBeUndefined();
-            await page.locator('#expression_owner').selectOption('robin-alt.png');
+            await chooseOwner(page, 'robin-alt.png');
             await expect.poll(() => page.locator('#image_list').evaluate(element => window.$(element).data('name'))).not.toBe(folder);
-            await page.locator('#image_list [data-filename="neutral.png"]').click();
+            await showInChat(page, 'neutral.png');
             await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().chat.at(-1).extra.neconyanExpression?.avatar)).toBe('persona:robin-alt.png');
             await page.locator('#expression_persona_clear').click();
             await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().chat.at(-1).extra.neconyanExpression?.src)).toBeNull();
             await expect.poll(() => state.savedSettings?.extension_settings.expressions.personaSelections?.['robin.png']).toBe(history[0].src);
-            await page.locator('#expression_owner').selectOption('robin.png');
-            await page.locator('#expression_owner').scrollIntoViewIfNeeded();
+            await chooseOwner(page, 'robin.png');
+            await page.locator('#expression_people').scrollIntoViewIfNeeded();
             await expect(page.locator('#toast-container .toast')).toHaveCount(0, { timeout: 20000 });
             await page.screenshot({ path: `../screenshots/expressions-persona-${name}-after.png`, animations: 'disabled' });
             await page.reload();
@@ -471,11 +504,12 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 await window.SillyTavern.getContext().selectCharacterById(0, { switchMenu: false });
                 window.NeconyanShell.openExtensionSettings('expressions');
             });
-            await page.locator('#expression_owner').selectOption('robin.png');
+            await chooseOwner(page, 'robin.png');
             await expect.poll(() => page.locator('#image_list').evaluate(element => window.$(element).data('name'))).toBe(folder);
             await expect(page.locator('#chat .mes[is_user="true"] .neconyan-expression-avatar')).toHaveCount(2);
-            await page.locator('#expression_owner').selectOption('');
-            await expect(page.locator('#expression_member_controls')).toBeVisible();
+            await expect(page.locator('#expression_member_add')).toBeHidden();
+            await chooseOwner(page, '');
+            await expect(page.locator('#expression_member_add')).toBeVisible();
             expect(state.errors).toEqual([]);
         });
 
@@ -497,12 +531,16 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 const scale = Number(query.get('scale'));
                 return route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(width * height * scale * scale * 4, 150) });
             });
-            await page.evaluate(async () => {
-                const { registerExtensionCapability } = await import('/scripts/neconyan-conversation/extension-capabilities.js');
-                window.expressionPrompts = [];
-                registerExtensionCapability('quick-image-gen', { ensureReady: async () => {}, getSettingsSnapshot: () => ({}),
-                    generateImage: async prompt => { window.expressionPrompts.push(prompt); return { url: '/img/neconyan-character.png' }; } });
-            });
+            const redoCleanup = async () => {
+                const tools = page.locator('.expression_set_tools');
+                if (await tools.getAttribute('open') === null) await tools.locator('summary').click();
+                await page.locator('#expressions_redo_sprite_cleanup').click();
+                await page.locator('dialog[open] .popup-button-ok').click();
+            };
+            const drawFace = async label => {
+                await selectFace(page, `[data-expression="${label}"]`);
+                await page.locator('#expression_face_generate').click();
+            };
             await page.locator('.expression_generation_options summary').click();
             const background = page.locator('#expressions_agent_sprite_background');
             const matting = page.locator('#expressions_agent_sprite_matting'), upscale = page.locator('#expressions_agent_sprite_upscale');
@@ -510,10 +548,15 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             await expect(matting).not.toBeChecked();
             await expect(upscale).toHaveValue('0');
             expect(installs).toEqual([]);
-            await page.locator('#image_list [data-expression="anger"] .expression_list_generate').click();
-            await expect.poll(() => state.uploads.length).toBe(1);
+            await drawFace('anger');
+            await expect.poll(() => state.draws.length).toBe(1);
+            expect(state.draws[0].options).toMatchObject({ background: 'green', matting: false, upscale: 0 });
+            await expect(page.locator('#image_list [data-filename="anger.png"]')).toBeVisible();
+            await redoCleanup();
+            await expect.poll(() => state.uploads.length).toBe(3);
+            await expect(upscale).toBeEnabled();
             expect(calls).toEqual([]);
-            expect((await page.evaluate(() => window.expressionPrompts))[0]).toContain('#00FF00');
+            const plainSize = state.uploadSizes[0];
             await background.selectOption('magenta');
             await matting.click();
             await expect(page.locator('#expressions_model_status')).toContainText('downloads are disabled');
@@ -524,11 +567,17 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
             await upscale.selectOption('2');
             await expect(upscale).toBeEnabled();
             expect(installs).toEqual(['matting', 'matting', 'upscale']);
-            await page.locator('#image_list [data-expression="caring"] .expression_list_generate').click();
-            await expect.poll(() => state.uploads.length).toBe(2);
-            expect(calls).toEqual(['matting', 'upscale']);
-            expect(state.uploadSizes.at(-1)).toEqual(state.uploadSizes[0].map(size => size * 2));
-            expect((await page.evaluate(() => window.expressionPrompts))[1]).toContain('#FF00FF');
+            await drawFace('caring');
+            await expect.poll(() => state.draws.length).toBe(2);
+            expect(state.draws[1].options).toMatchObject({ background: 'magenta', matting: true, upscale: 2 });
+            await expect(page.locator('#image_list [data-filename="caring.png"]')).toBeVisible();
+            await redoCleanup();
+            // Four files are cleaned one after another, so each one gets its own wait.
+            for (const done of [4, 5, 6, 7]) await expect.poll(() => state.uploads.length).toBeGreaterThanOrEqual(done);
+            expect(state.uploads).toHaveLength(7);
+            await expect(upscale).toBeEnabled();
+            expect(calls).toEqual(Array(4).fill(['matting', 'upscale']).flat());
+            expect(state.uploadSizes.at(-1)).toEqual(plainSize.map(size => size * 2));
             await expect.poll(() => state.savedSettings?.extension_settings.expressions.agentSpriteUpscale).toBe(2);
             await matting.scrollIntoViewIfNeeded();
             await expect(page.locator('#toast-container .toast')).toHaveCount(0, { timeout: 20000 });
@@ -541,17 +590,17 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 expect(box.x + box.width).toBeLessThanOrEqual(phone ? 393 : 1280);
             }
             failProcessing = true;
-            await page.locator('#image_list [data-expression="fear"] .expression_list_generate').click();
-            await expect(page.locator('.toast-error').last()).toContainText('could not process');
+            await redoCleanup();
+            await expect(page.locator('.toast-warning').last()).toContainText('could not be cleaned up');
             await expect(upscale).toBeEnabled();
-            expect(state.uploads).toHaveLength(2);
+            expect(state.uploads).toHaveLength(7);
             failProcessing = false; holdProcessing = true;
-            await page.locator('#image_list [data-expression="fear"] .expression_list_generate').click();
+            await redoCleanup();
             await expect.poll(() => Boolean(held)).toBe(true);
             await page.locator('#expressions_stop_sprite_generation').click();
             await held.abort();
             await expect(upscale).toBeEnabled();
-            expect(state.uploads).toHaveLength(2);
+            expect(state.uploads).toHaveLength(7);
             await page.reload();
             await page.waitForFunction(() => window.SillyTavern?.getContext().characters.length && window.NeconyanShell?.openExtensionSettings);
             await page.evaluate(async () => {
@@ -572,15 +621,15 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 await addMember(page, 'Mira');
                 await page.locator('#expression_member_details summary').click();
                 for (const accent of [null, 'Pearl', 'Midnight Ink']) {
-                    await page.locator('#expression_owner').selectOption('');
+                    await chooseOwner(page, '');
                     if (accent) await page.locator(`.sb-accent-profile-apply[aria-label="Apply ${accent} accent profile"]`).evaluate(element => element.click());
-                    for (const id of ['expression_add_many', 'expressions_export_sprites', 'expression_member_save', 'expression_member_add', 'expression_member_remove', 'expression_persona_clear']) {
-                        if (id === 'expression_persona_clear') await page.locator('#expression_owner').selectOption('robin.png');
+                    for (const id of ['expression_base_generate', 'expressions_generate_missing_sprites', 'expression_select', 'expression_add_many', 'expressions_export_sprites', 'expression_member_save', 'expression_member_add', 'expression_member_remove', 'expression_persona_clear']) {
+                        if (id === 'expression_persona_clear') await chooseOwner(page, 'robin.png');
                         const button = page.locator(`#${id}`);
                         await button.scrollIntoViewIfNeeded();
                         for (const hover of [false, true]) {
                             if (hover) await button.hover();
-                            else await page.locator('#expression_owner').hover();
+                            else await page.locator('#expression_person_name').hover();
                             const result = await button.evaluate(async element => {
                                 const { contrastRatio } = await import('/scripts/theme-contrast.js');
                                 const ctx = document.createElement('canvas').getContext('2d');
@@ -603,5 +652,211 @@ for (const [name, phone] of [['desktop', false], ['phone', true]]) {
                 }
             });
         }
+    });
+}
+
+test.describe('phone › drawing queue', () => {
+    test.use({ serviceWorkers: 'block', viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+    test.setTimeout(120000);
+    const confirm = page => page.locator('dialog.popup[open] .popup-button-ok').click();
+
+    test('the queue card, busy faces and failures follow the drawing queue', async ({ page }) => {
+        const state = await fixture(page);
+        state.hold = true;
+        const queue = page.locator('#expression_queue');
+        const cancel = page.locator('#expressions_stop_sprite_generation');
+        const batch = page.locator('#expressions_generate_missing_sprites');
+        await page.locator('#expression_batch_scope [data-value="all"]').click();
+        await expect(batch).toContainText('(26)');
+        await page.locator('#expression_batch_scope [data-value="core"]').click();
+        await expect(batch).toContainText('(4)');
+        await expect(cancel).toBeHidden();
+        await selectFace(page, '[data-filename="joy.png"]');
+        const face = name => page.locator(`#expression_face_${name}`);
+        for (const control of [batch, ...await page.locator('#expression_face_actions button:visible').all(), page.locator('#image_list [data-filename="joy.png"]')]) {
+            const box = await control.boundingBox();
+            expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        }
+
+        await batch.click();
+        await expect(page.locator('#expression_queue_status')).toHaveText('Drawing: 0 of 4 ready.');
+        expect([...state.draws[0].labels].sort()).toEqual(['anger', 'embarrassment', 'sadness', 'surprise']);
+        expect(state.draws[0].replace).toBe(false);
+        await expect(cancel).toBeVisible();
+        await expect(batch).toBeDisabled();
+
+        await face('generate').click();
+        await confirm(page);
+        await expect.poll(() => state.draws.length).toBe(2);
+        expect(state.draws[1]).toMatchObject({ labels: ['joy'], replace: true });
+        for (const name of ['generate', 'upload', 'delete']) await expect(face(name)).toBeDisabled();
+        await expect(face('show')).toBeEnabled();
+        await selectFace(page, '[data-filename="neutral.png"]');
+        for (const name of ['generate', 'upload', 'delete']) await expect(face(name)).toBeEnabled();
+
+        const pause = page.locator('#expression_queue_pause');
+        await pause.click();
+        await expect(page.locator('#expression_queue_status')).toContainText('Paused:');
+        await expect(pause).toContainText('Resume');
+        await pause.click();
+        await expect(pause).toContainText('Pause');
+
+        state.spriteNames.push('sadness.png', 'surprise.png', 'embarrassment.png');
+        state.jobs = state.jobs.map(job => job.label === 'anger' ? { ...job, status: 'failed', error: 'No credit left.' } : { ...job, status: 'done' });
+        await expect(page.locator('#image_list [data-filename="sadness.png"]')).toBeVisible({ timeout: 20000 });
+        const anger = page.locator('#image_list [data-expression="anger"]');
+        await expect(anger).toHaveAttribute('data-state', 'failed');
+        await expect(page.locator('#expression_queue_error')).toHaveText('No credit left.');
+        await selectFace(page, '[data-expression="anger"]');
+        await expect(face('note')).toHaveText('No credit left.');
+        await page.locator('#expression_queue_retry').click();
+        await expect(anger).toHaveAttribute('data-state', 'queued');
+        await cancel.click();
+        await expect(queue).toBeHidden();
+        expect(state.controls).toEqual(['pause', 'resume', 'retry', 'cancel']);
+        expect(state.errors).toEqual([]);
+    });
+
+    test('tabs, cues, pose and several faces at once', async ({ page }) => {
+        const state = await fixture(page);
+        await page.locator('#expression_tab_sprites').press('ArrowRight');
+        await expect(page.locator('#expression_tab_picking')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#expression_api')).toBeVisible();
+        await expect(page.locator('#expression_panel_sprites')).toBeHidden();
+        await page.locator('#expression_tab_sprites').click();
+
+        await page.locator('#expression_cues').fill('red scarf');
+        await page.locator('#expression_pose [data-value="steady"]').click();
+        await selectFace(page, '[data-expression="anger"]');
+        await page.locator('#expression_face_generate').click();
+        await expect.poll(() => state.draws.length).toBe(1);
+        expect(state.draws[0]).toMatchObject({ labels: ['anger'], cues: 'red scarf', options: { pose: 'steady' } });
+        await page.locator('#expression_pose [data-value="lively"]').click();
+
+        await page.locator('#expression_select').click();
+        await page.locator('#image_list [data-filename="joy.png"]').click();
+        await page.locator('#image_list [data-filename="neutral.png"]').click();
+        await expect(page.locator('#expression_selection_count')).toHaveText('2 selected');
+        await page.locator('#expression_selection_redo').click();
+        await confirm(page);
+        await expect.poll(() => state.draws.length).toBe(2);
+        expect([...state.draws[1].labels].sort()).toEqual(['joy', 'neutral']);
+        expect(state.draws[1]).toMatchObject({ replace: true, options: { pose: 'lively' } });
+        expect(state.errors).toEqual([]);
+    });
+
+    test('a set that cannot be read is not shown as empty', async ({ page }) => {
+        await fixture(page);
+        const refuse = route => route.fulfill({ status: 500, json: { error: 'No.' } });
+        await page.route('**/api/sprites/get?**', refuse);
+        await chooseOwner(page, 'robin.png');
+        const retry = page.locator('#expression_load_retry');
+        await expect(retry).toBeVisible();
+        await expect(page.locator('#expressions_generate_missing_sprites')).toBeHidden();
+        await expect(page.locator('#expression_people [aria-selected="true"] small')).toHaveText('Persona');
+        await page.unroute('**/api/sprites/get?**', refuse);
+        await retry.click();
+        await expect(retry).toBeHidden();
+        await expect(page.locator('#expression_people [aria-selected="true"] small')).toContainText('2 of 28');
+    });
+});
+
+for (const [name, phone] of [['desktop', false], ['phone', true]]) {
+    test.describe(`${name} › Boxes & Kitties Library copy`, () => {
+        test.use({ serviceWorkers: 'block', viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, hasTouch: phone, isMobile: phone });
+        test.setTimeout(120000);
+
+        async function openCopy(page, button, { chat, faces, result }) {
+            const sent = [];
+            const picture = '/img/No-Image-Placeholder.png';
+            await page.route('**/api/sprites/library/preview', route => route.fulfill({ json: {
+                expressions: chat.map(item => ({ path: picture, copyable: true, reason: '', ...item })),
+                faces: faces.map(face => ({ face, url: picture, width: 512, height: 768 })),
+                allFaces: [], toLibrary: [], fromLibrary: [],
+            } }));
+            await page.route('**/api/sprites/library/copy', route => {
+                sent.push(requestJson(route.request()));
+                return route.fulfill({ json: result });
+            });
+            await page.locator('.expression_set_tools > summary').click();
+            await page.locator(button).click();
+            const dialog = page.locator('dialog.expression_copy_dialog[open]');
+            await expect(dialog.locator('.expression_copy_submit')).toBeVisible();
+            await settleCssTransitions(page);
+            for (const control of await dialog.locator('.expression_copy_picker, .expression_copy_check, .expression_copy_actions button').all()) {
+                expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
+            }
+            if (phone) {
+                const box = await dialog.boundingBox();
+                expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 393, 852]);
+            }
+            const submit = dialog.locator('.expression_copy_submit');
+            await submit.scrollIntoViewIfNeeded();
+            // A disabled button takes no pointer, so only an enabled one can be tested for something lying over it.
+            if (await submit.isEnabled()) {
+                expect(await submit.evaluate(element => {
+                    const { x, y, width, height } = element.getBoundingClientRect();
+                    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+                })).toBe(true);
+            }
+            return { sent, dialog, submit, row: face => dialog.locator('.expression_copy_row').filter({ has: page.locator('.expression_copy_name').getByText(face, { exact: true }) }) };
+        }
+
+        test('copies into the Library and asks before replacing', async ({ page }) => {
+            await fixture(page);
+            const { sent, dialog, submit, row } = await openCopy(page, '#expression_library_to', {
+                chat: [{ label: 'neutral' }, { label: 'surprise' }, { label: 'joy' }, { label: 'fear', copyable: false, reason: 'file is larger than 6 MiB' }],
+                faces: ['neutral'], result: { copied: 4, kept: 0, unchanged: 0, skipped: [{ face: 'worried', label: 'fear', reason: 'file is larger than 6 MiB' }] },
+            });
+            await expect(dialog.locator('.expression_copy_row')).toHaveCount(14);
+            await expect(dialog).toContainText('fear (file is larger than 6 MiB)');
+            await expect(row('neutral').locator('.expression_copy_badge')).toHaveText('Kept');
+            await expect(row('shocked').locator('.expression_copy_badge')).toHaveText('New');
+            await expect(row('smug').locator('.expression_copy_badge')).toHaveText('Not copied');
+            const count = async () => Number((await submit.textContent()).match(/\d+/)[0]);
+            const before = await count();
+            await row('smug').locator('select').selectOption('joy');
+            await expect(row('smug').locator('.expression_copy_badge')).toHaveText('New');
+            expect(await count()).toBe(before + 1);
+            await dialog.locator('.expression_copy_check input').first().check();
+            await expect(row('neutral').locator('.expression_copy_badge')).toHaveText('Replaces a picture');
+            expect(await count()).toBe(before + 2);
+            await expect(dialog.locator('.expression_copy_summary')).toContainText(`Copies ${before + 2} pictures.`);
+            await submit.click();
+            const question = page.locator('dialog.popup[open]').last();
+            await expect(question).toContainText('Replace 1 picture of');
+            await question.locator('.popup-button-cancel').click();
+            expect(sent).toEqual([]);
+            await submit.click();
+            await page.locator('dialog.popup[open]').last().locator('.popup-button-ok').click();
+            await expect(dialog).toHaveCount(0);
+            expect(sent).toHaveLength(1);
+            expect(sent[0]).toMatchObject({ direction: 'to-library', replace: true, fillSimilar: false });
+            expect(sent[0].map).toContainEqual({ face: 'smug', label: 'joy' });
+            expect(sent[0].map.every(item => item.label)).toBe(true);
+            await expect(page.locator('#expression_library_note')).toHaveText('Copied 4 pictures to your Boxes & Kitties Library. 1 could not be copied: fear (file is larger than 6 MiB).');
+        });
+
+        test('copies out of the Library, with a new custom expression', async ({ page }) => {
+            const state = await fixture(page);
+            const { sent, dialog, submit, row } = await openCopy(page, '#expression_library_from', {
+                chat: [{ label: 'neutral' }], faces: ['neutral', 'smug'], result: { copied: 1, kept: 1, unchanged: 0, skipped: [] },
+            });
+            await expect(dialog.locator('.expression_copy_row')).toHaveCount(2);
+            const smug = row('smug').locator('select');
+            await expect(smug).toHaveValue('');
+            await expect(submit).toBeDisabled();
+            await smug.selectOption('neutral');
+            await expect(row('neutral').locator('select')).toHaveValue('');
+            await smug.selectOption({ label: 'New custom expression \'smug\'' });
+            await row('neutral').locator('select').selectOption('neutral');
+            await expect(submit).toHaveText('Copy 1 picture');
+            await submit.click();
+            await expect(dialog).toHaveCount(0);
+            expect(sent[0]).toMatchObject({ direction: 'from-library', replace: false, map: [{ face: 'neutral', label: 'neutral' }, { face: 'smug', label: 'smug' }] });
+            await expect(page.locator('#expression_library_note')).toHaveText('Copied 1 picture to Character Expressions. 1 already there and left alone.');
+            await expect(page.locator('#image_list [data-expression="smug"]')).toHaveCount(1);
+            await expect.poll(() => state.savedSettings?.extension_settings.expressions.custom).toContain('smug');
+        });
     });
 }

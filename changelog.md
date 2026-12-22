@@ -154,6 +154,7 @@
 - Message screenshots now tell you what they're doing, with a **Cancel** button for when you change your mind, and **Split long screenshots into several images** cuts a long chat between messages instead of handing you one endless strip.
 - **Boxes & Kitties** now draws both figures in a two-person scene at the same head size, plays its sounds when Neconyan is installed under a hidden folder such as `~/.local/share`, keeps **Storyteller Fallbacks** right under **Models**, shows the provider's own error when a scenario **Generate** fails, never shows a new speaker with the previous character's picture while their art loads, keeps a character on stage while their next expression loads on a slow connection, no longer flashes a page-tall Beau in the Hall before the tour styles load, keeps **New game** in one place when the Hall opens, no longer jumps back to the top of a story page while you're reading it, and opens **Table Studio** fully styled every time; **Agents** progress toasts in one-to-one chats no longer add the character's name to the title.
 - **Custom (OpenAI-compatible)** connections now fill their model list as soon as you finish entering the URL, without pressing **Connect** or sending your saved key to a new address, and **Reasoning Effort** and the sampler sliders follow what the endpoint says each model accepts; Agents and background work step a saved level the model does not report down to the nearest one it does and tell you once, while chat still refuses it.
+- **Character Expressions** now makes sprites the Boxes & Kitties way: draw a base, then every expression from that base so your character stays the same, with livelier poses, **Extra art cues**, a queue you can pause, retry or walk away from, copying to and from the Workshop Library, and phone sprites that sit beside the text at the size you like.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -334,6 +335,7 @@
 - PR #1295 (2026-12-22) `feat(custom): follow what each Custom endpoint model accepts`
 - PR #1296 (2026-12-22) `feat(chat): show screenshot progress and split long captures`
 - PR #1297 (2026-12-22) `feat(presets): add switchable options inside a prompt`
+- PR #1299 (2026-12-22) `feat(expressions): make sprites the Boxes & Kitties Workshop way`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

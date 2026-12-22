@@ -66,6 +66,21 @@ function backgroundPalette({ data, width, height }) {
     return palette;
 }
 
+/** One flat border colour that leans towards the requested key but is too dull for the ordinary key detection. */
+function flatKeyPalette({ data, width, height }, key) {
+    const border = [];
+    const sample = (x, y) => { const i = (y * width + x) * 4; if (data[i + 3] >= 250) border.push(i); };
+    for (let x = 0; x < width; x++) { sample(x, 0); sample(x, height - 1); }
+    for (let y = 1; y < height - 1; y++) { sample(0, y); sample(width - 1, y); }
+    if (border.length < Math.max(6, (width + height) * 1.2)) return [];
+    const colour = [0, 1, 2].map(channel => border.map(i => data[i + channel]).sort((a, b) => a - b)[border.length >> 1]);
+    if (keyStrength(...colour, key) < 32) return [];
+    const near = border.filter(i => colourDistance(data, i, colour) <= 24 ** 2).length;
+    return near >= border.length * 0.65 ? [colour] : [];
+}
+
+const colourDistance = (data, i, [r, g, b]) => (data[i] - r) ** 2 + (data[i + 1] - g) ** 2 + (data[i + 2] - b) ** 2;
+
 function isBackground(data, i, palette) {
     const red = data[i], green = data[i + 1], blue = data[i + 2], alpha = data[i + 3];
     if (alpha < ALPHA_THRESHOLD) return true;
@@ -210,11 +225,13 @@ function removeCornerSpecks(bitmap, check) {
 }
 
 /** Remove confidently sampled, edge-connected backgrounds while protecting enclosed white detail. */
-export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly = false } = {}) {
+export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly = false, flatKey } = {}) {
     validateBitmap(bitmap);
     const { data, width, height } = bitmap;
     check();
-    const palette = backgroundPalette(bitmap);
+    let palette = backgroundPalette(bitmap);
+    const flat = !palette.length && !mask && flatKey ? flatKeyPalette(bitmap, flatKey) : [];
+    if (flat.length) palette = flat;
     if (mask) {
         if (!(mask instanceof Uint8Array) || mask.length !== width * height) throw new Error('The sprite foreground mask is invalid.');
         const background = new Uint8Array(mask.length);
@@ -252,6 +269,12 @@ export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly
     };
     for (let x = 0; x < width; x++) { enqueue(x, 0); enqueue(x, height - 1); }
     for (let y = 1; y < height - 1; y++) { enqueue(0, y); enqueue(width - 1, y); }
+    // The backdrop also shows through gaps, such as between an arm and the body.
+    if (flat.length) {
+        for (let pixel = 0; pixel < visited.length; pixel++) {
+            if (colourDistance(data, pixel * 4, flat[0]) <= 14 ** 2) enqueue(pixel % width, Math.floor(pixel / width));
+        }
+    }
     let processed = 0;
     while (count) {
         if ((processed++ & 4095) === 0) check();
@@ -264,6 +287,51 @@ export function removeSpriteBackground(bitmap, check = () => {}, { mask, keyOnly
     softenSpriteEdges(bitmap, background, palette, check);
     removeKeySpill(bitmap, background, palette.key, check);
     removeCornerSpecks(bitmap, check);
+    return bitmap;
+}
+
+/** The usual opaque colour along the top and bottom of a picture, read before its backdrop is cut away. */
+export function spriteBackdropColour({ data, width, height }) {
+    const border = [];
+    for (let x = 0; x < width; x++) {
+        for (const pixel of [x, (height - 1) * width + x]) if (data[pixel * 4 + 3] >= 250) border.push(pixel * 4);
+    }
+    return border.length < width ? null
+        : [0, 1, 2].map(channel => border.map(i => data[i + channel]).sort((a, b) => a - b)[border.length >> 1]);
+}
+
+/**
+ * Clear the soft light some providers paint between the figure and a key backdrop.
+ * It only works inwards from the cut edge, a short way, through backdrop colour mixed with white, so clothing in the key colour stays.
+ */
+export function clearBackdropGlow(bitmap, backdrop, key, check = () => {}) {
+    validateBitmap(bitmap);
+    if (!backdrop) return bitmap;
+    const { data, width, height } = bitmap;
+    const line = backdrop.map(value => 255 - value);
+    const length = line.reduce((sum, value) => sum + value * value, 0);
+    if (!length) return bitmap;
+    const isGlow = i => {
+        if (keyStrength(data[i], data[i + 1], data[i + 2], key) < 40) return false;
+        const along = line.reduce((sum, value, channel) => sum + (data[i + channel] - backdrop[channel]) * value, 0) / length;
+        const lightness = Math.max(0, Math.min(0.6, along));
+        return colourDistance(data, i, backdrop.map((value, channel) => value + line[channel] * lightness)) <= 28 ** 2;
+    };
+    let edge = [];
+    for (let pixel = 0; pixel < width * height; pixel++) if (data[pixel * 4 + 3] < 8) edge.push(pixel);
+    for (let step = Math.round(Math.min(width, height) * 0.03); step > 0 && edge.length; step--) {
+        check();
+        const next = [];
+        for (const pixel of edge) {
+            const x = pixel % width;
+            for (const near of [x ? pixel - 1 : -1, x < width - 1 ? pixel + 1 : -1, pixel - width, pixel + width]) {
+                if (near < 0 || near >= width * height || data[near * 4 + 3] < 8 || !isGlow(near * 4)) continue;
+                data[near * 4 + 3] = 0;
+                next.push(near);
+            }
+        }
+        edge = next;
+    }
     return bitmap;
 }
 
@@ -300,10 +368,10 @@ export function centreSprite(bitmap) {
     return bitmap;
 }
 
-export function cleanSpriteBitmap(bitmap, { removeBackground = false, mask, keyOnly = false, check = () => {} } = {}) {
+export function cleanSpriteBitmap(bitmap, { removeBackground = false, mask, keyOnly = false, flatKey, centre = true, check = () => {} } = {}) {
     check();
-    if (removeBackground || mask) removeSpriteBackground(bitmap, check, { mask, keyOnly });
-    centreSprite(bitmap);
+    if (removeBackground || mask) removeSpriteBackground(bitmap, check, { mask, keyOnly, flatKey });
+    if (centre) centreSprite(bitmap);
     check();
     return bitmap;
 }
@@ -331,4 +399,79 @@ export function splitSpriteBitmap(bitmap, grid, tileCount, options = {}) {
         tiles.push(cleanSpriteBitmap({ data, width, height }, options));
     }
     return tiles;
+}
+
+const FIGURE_COLUMNS = 6;
+const FIGURE_ROWS = 12;
+
+/** The separate solid shapes of a cut-out picture, largest first, measured on a coarse copy. */
+function solidShapes({ data, width, height }) {
+    const step = Math.max(1, Math.ceil(Math.max(width, height) / 256));
+    const [columns, rows] = [Math.floor(width / step), Math.floor(height / step)];
+    const offset = cell => ((Math.floor(cell / columns) * step + (step >> 1)) * width + (cell % columns) * step + (step >> 1)) * 4;
+    const open = Uint8Array.from({ length: columns * rows }, (_, cell) => data[offset(cell) + 3] >= 128 ? 1 : 0);
+    const shapes = [];
+    for (let start = 0; start < open.length; start++) {
+        if (!open[start]) continue;
+        const cells = [start];
+        open[start] = 0;
+        let [left, right, top, bottom] = [columns, 0, rows, 0];
+        for (let index = 0; index < cells.length; index++) {
+            const x = cells[index] % columns;
+            const y = Math.floor(cells[index] / columns);
+            [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+            for (let ny = Math.max(0, y - 1); ny <= Math.min(rows - 1, y + 1); ny++) {
+                for (let nx = Math.max(0, x - 1); nx <= Math.min(columns - 1, x + 1); nx++) {
+                    const next = ny * columns + nx;
+                    if (open[next]) { open[next] = 0; cells.push(next); }
+                }
+            }
+        }
+        shapes.push({ cells, left, top, width: right - left + 1, height: bottom - top + 1 });
+    }
+    const tiles = shape => {
+        const sums = Array.from({ length: FIGURE_COLUMNS * FIGURE_ROWS }, () => [0, 0, 0, 0]);
+        for (const cell of shape.cells) {
+            const column = Math.floor((cell % columns - shape.left) * FIGURE_COLUMNS / shape.width);
+            const row = Math.floor((Math.floor(cell / columns) - shape.top) * FIGURE_ROWS / shape.height);
+            const sum = sums[row * FIGURE_COLUMNS + column];
+            for (let channel = 0; channel < 3; channel++) sum[channel] += data[offset(cell) + channel];
+            sum[3]++;
+        }
+        const full = shape.width * shape.height / sums.length;
+        return sums.map(([r, g, b, count]) => ({ colour: count ? [r / count, g / count, b / count] : [0, 0, 0], cover: Math.min(1, count / full) }));
+    };
+    return { shapes: shapes.sort((a, b) => b.cells.length - a.cells.length), tiles, total: columns * rows };
+}
+
+function looksTheSame(first, second) {
+    let [colour, weight, cover] = [0, 0, 0];
+    first.forEach((tile, index) => {
+        const other = second[index];
+        const shared = Math.min(tile.cover, other.cover);
+        colour += shared * tile.colour.reduce((sum, value, channel) => sum + Math.abs(value - other.colour[channel]), 0) / 3;
+        weight += shared;
+        cover += Math.abs(tile.cover - other.cover);
+    });
+    return weight > 0 && colour / weight <= 12 && cover / first.length <= 0.12;
+}
+
+/**
+ * True when a cut-out picture holds the same figure more than once, clearly apart. Only a near copy counts: the same size,
+ * shape and colours, mirrored or not. Hands, props, companions and figures that touch are never reported.
+ */
+export function hasRepeatedFigure(bitmap) {
+    const { shapes, tiles, total } = solidShapes(bitmap);
+    const [main, ...others] = shapes;
+    if (!main || main.cells.length < total * 0.01) return false;
+    const copies = others.filter(shape => shape.cells.length >= main.cells.length * 0.85
+        && Math.min(shape.height, main.height) >= Math.max(shape.height, main.height) * 0.92
+        && Math.min(shape.width, main.width) >= Math.max(shape.width, main.width) * 0.85);
+    if (!copies.length) return false;
+    const figure = tiles(main);
+    const mirrored = figure.map((_, index) => figure[Math.floor(index / FIGURE_COLUMNS) * FIGURE_COLUMNS + FIGURE_COLUMNS - 1 - index % FIGURE_COLUMNS]);
+    return copies.some(shape => {
+        const copy = tiles(shape);
+        return looksTheSame(figure, copy) || looksTheSame(mirrored, copy);
+    });
 }
