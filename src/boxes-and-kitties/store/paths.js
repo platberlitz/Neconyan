@@ -38,6 +38,13 @@ export function isCampaignId(id) {
     return typeof id === 'string' && ID_PATTERN.test(id);
 }
 
+// A Chatroom style of the player's own, as rooms, feeds and builds name it.
+export const CUSTOM_STYLE_PREFIX = 'custom:';
+
+export function isCustomStyleId(id) {
+    return typeof id === 'string' && id.startsWith(CUSTOM_STYLE_PREFIX) && ID_PATTERN.test(id.slice(CUSTOM_STYLE_PREFIX.length));
+}
+
 export function isBundledId(id) {
     return typeof id === 'string' && BUNDLED_ID_PATTERN.test(id);
 }
@@ -85,6 +92,11 @@ export function registerPath(root) {
 
 export function settingsPath(root) {
     return inside(root, 'settings.json');
+}
+
+// The account's own Chatroom styles and changed platform prompts.
+export function chatroomStylesPath(root) {
+    return inside(root, 'chatroom-styles.json');
 }
 
 // Account-level sprite Library shared by every campaign (Workshop).

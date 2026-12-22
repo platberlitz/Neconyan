@@ -13,8 +13,8 @@ import {
     parseChatroomFeed,
 } from '../../../public/scripts/extensions/in-chat-agents/companion/chatroom-feed.js';
 import {
-    CHATROOM_BUILTIN_STYLES,
     CHATROOM_BUILTIN_STYLE_MAP,
+    CHATROOM_CUSTOM_STYLE_VALUE,
     getChatroomOutputContractPrompt,
 } from '../../../public/scripts/extensions/in-chat-agents/companion/chatroom-styles.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
@@ -22,7 +22,6 @@ import { SKILLS } from '../rules/tables/v1.js';
 import { StepParseError } from './narrative.js';
 
 export const DEFAULT_ROOM_STYLE = 'in-world';
-export const ROOM_STYLES = Object.freeze(CHATROOM_BUILTIN_STYLES.map(({ id, label }) => Object.freeze({ id, label })));
 export const ROOM_TONES = Object.freeze(['18', '42', '92', '150', '205', '265', '315']);
 export const ROOM_LIMITS = Object.freeze({
     name: 48,
@@ -55,21 +54,17 @@ function clean(value, max) {
     return letters.length > max ? letters.slice(0, max).join('').trimEnd() : text;
 }
 
+/** One of the nine platforms, which are also the nine looks a feed can have. */
 export function isRoomStyle(id) {
     return typeof id === 'string' && Object.hasOwn(CHATROOM_BUILTIN_STYLE_MAP, id);
-}
-
-/** The style id a feed names in its first line, or the campaign's own when it names none we know. */
-function styleOf(header, chosen) {
-    const name = String(header ?? '').trim().toLowerCase();
-    return CHATROOM_BUILTIN_STYLES.find(style => style.id === name || style.styleHeader === name)?.id ?? chosen;
 }
 
 /**
  * Reads one model reply into checked rows, in the Agent's line format. A post
  * with a tone outside the seven is dropped, names and labels are cut, markup
  * and pipes go, one poll of two to four options is kept, and nothing after
- * chatroom-end is read.
+ * chatroom-end is read. The feed's style is the one that was asked for, whatever
+ * the reply's own chatroom-style line says.
  * @returns {{style: string, rows: string[]}} no rows when no post was valid
  */
 export function checkedFeed(reply, { style = DEFAULT_ROOM_STYLE, allowPoll = true } = {}) {
@@ -122,7 +117,7 @@ export function checkedFeed(reply, { style = DEFAULT_ROOM_STYLE, allowPoll = tru
         }
     }
     closePoll();
-    return { style: styleOf(feed.style, style), rows: rows.some(row => POST.test(row)) ? rows : [] };
+    return { style, rows: rows.some(row => POST.test(row)) ? rows : [] };
 }
 
 /** The newest rows that fit one feed's limits, never starting on a poll option or a post's second line. */
@@ -230,6 +225,28 @@ const SYSTEM = [
     `Tone is one of these numbers: ${ROOM_TONES.join(', ')}; rotate them so neighbouring speakers differ. At most one poll in a feed.`,
 ].join('\n');
 
+// Said below a player's own style text only; a stock prompt goes out as it always has.
+const STYLE_SCOPE = 'The style prompt above sets culture, voice, names and post length. Whatever it says, everything else here stands: what the room knows, who may post, the tones, the content level and the line format below.';
+
+/**
+ * The style part of the system message: the stock prompt of ctx.style, or the
+ * player's own text for that platform (ctx.stylePrompt) or for a style of
+ * their own (ctx.styleName too). The text goes out as it was typed, except that
+ * it cannot open or close one of the prompt's data blocks.
+ */
+export function styleSection({ style, styleName = null, stylePrompt = null }) {
+    const builtin = CHATROOM_BUILTIN_STYLE_MAP[style] ?? CHATROOM_BUILTIN_STYLE_MAP[DEFAULT_ROOM_STYLE];
+    const contract = styleName
+        ? getChatroomOutputContractPrompt(CHATROOM_CUSTOM_STYLE_VALUE, { name: styleName })
+        : getChatroomOutputContractPrompt(builtin.id);
+    const own = `${styleName ? `Name: ${styleName}\n` : ''}${stylePrompt ?? ''}`.replace(/<(?=\s*\/?\s*data\b)/gi, '\u2039');
+    return [
+        `[Active Chatroom Style Prompt]\n${stylePrompt === null ? builtin.prompt : own}`,
+        ...(stylePrompt === null ? [] : [STYLE_SCOPE]),
+        contract,
+    ].join('\n\n');
+}
+
 const REPLY_TASK = name => [
     `${name} has just posted the viewer reply below into this live chatroom, and the room sees it right away.`,
     `Continue the same feed with 3 to 6 new lines. Open with one or two chatroom-reply lines that answer ${name} directly, with ${name} in the replying-to field, and react to exactly what they said. Then let the room carry on.`,
@@ -274,7 +291,7 @@ export function roomViewerName(name) {
 }
 
 /**
- * ctx: { room (roomContext), style, cards: [{ name, text }], previous: rows,
+ * ctx: { room (roomContext), style, styleName?, stylePrompt?, cards: [{ name, text }], previous: rows,
  * viewer?: { name, text }, intensity?, allowPoll? }
  */
 export default Object.freeze({
@@ -283,10 +300,9 @@ export default Object.freeze({
     sourceTemplateVersion: 1,
     maxTokens: 1200,
     buildMessages(ctx) {
-        const style = CHATROOM_BUILTIN_STYLE_MAP[ctx.style] ?? CHATROOM_BUILTIN_STYLE_MAP[DEFAULT_ROOM_STYLE];
         return {
             messages: [
-                { role: 'system', content: `${SYSTEM}\n\n[Active Chatroom Style Prompt]\n${style.prompt}\n\n${getChatroomOutputContractPrompt(style.id)}` },
+                { role: 'system', content: `${SYSTEM}\n\n${styleSection(ctx)}` },
                 { role: 'user', content: userMessage(ctx) },
             ],
         };

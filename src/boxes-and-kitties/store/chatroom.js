@@ -1,11 +1,13 @@
 // The optional Chatroom's own file beside a campaign (plan 10.8),
 // chatroom.json, bk.chatroom/1. It is not part of the event log, holds no
 // rules state and touches no rules hash. A campaign without the file has the
-// Chatroom off and an empty page; so has one whose file is damaged.
+// Chatroom off and an empty page; so has one whose file is damaged. A style is
+// kept by its id, never its prompt, and each feed keeps the look it was told in.
 
 import path from 'node:path';
 
 import { DEFAULT_ROOM_STYLE, ROOM_LIMITS, fitRows, isRoomStyle } from '../modules/chatroom.js';
+import { isStyleId } from './chatroom-styles.js';
 import { readJson, writeJsonAtomic } from './files.js';
 import { CHATROOM_SCHEMA } from './schemas.js';
 
@@ -24,14 +26,16 @@ export function emptyRoom() {
     return { schema: CHATROOM_SCHEMA, enabled: false, style: DEFAULT_ROOM_STYLE, extraCards: [], revision: 0, feeds: [], quiet: null };
 }
 
-function cleanFeed(feed, style) {
+function cleanFeed(feed, roomStyle) {
     const turn = turnOf(feed?.turn);
     if (turn === null || !Array.isArray(feed.rows)) return null;
+    const style = isStyleId(feed.style) ? feed.style : roomStyle;
     const rows = fitRows(feed.rows.filter(row => typeof row === 'string' && row && !row.includes('\n')));
     if (!rows.length) return null;
     return {
         turn,
-        style: isRoomStyle(feed.style) ? feed.style : style,
+        style,
+        look: [feed.look, style, DEFAULT_ROOM_STYLE].find(isRoomStyle),
         rows,
         viewerPosts: rows.filter(row => row.startsWith('chatroom-you|')).length,
         createdAt: typeof feed.createdAt === 'string' ? feed.createdAt : null,
@@ -51,7 +55,7 @@ function cleanQuiet(quiet) {
 
 /** Anything saved, read as a whole room: unknown or broken values become their defaults, over-long feeds are trimmed. */
 export function cleanRoom(saved) {
-    const style = isRoomStyle(saved?.style) ? saved.style : DEFAULT_ROOM_STYLE;
+    const style = isStyleId(saved?.style) ? saved.style : DEFAULT_ROOM_STYLE;
     const byTurn = new Map();
     for (const entry of Array.isArray(saved?.feeds) ? saved.feeds : []) {
         const feed = cleanFeed(entry, style);

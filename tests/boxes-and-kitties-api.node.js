@@ -85,6 +85,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'DELETE /campaigns/:id',
         'DELETE /campaigns/:id/assets/:assetId',
         'DELETE /cast-selections/:id',
+        'DELETE /chatroom-styles/:styleId',
         'DELETE /drafts/:id',
         'DELETE /notes/:id',
         'DELETE /scenarios/:id',
@@ -127,6 +128,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/voices',
         'GET /cast-library',
         'GET /cast-selections/:id',
+        'GET /chatroom-styles',
+        'GET /chatroom-styles/library',
         'GET /drafts/:id',
         'GET /drafts/:id/powers',
         'GET /drafts/:id/sheet',
@@ -208,6 +211,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/trading',
         'POST /cast-selections',
         'POST /cast-selections/:id/freeze',
+        'POST /chatroom-styles',
+        'POST /chatroom-styles/platforms/reset',
         'POST /drafts',
         'POST /drafts/:id/begin',
         'POST /drafts/:id/powers/compile',
@@ -252,6 +257,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'PUT /campaigns/:id/table',
         'PUT /campaigns/:id/voices',
         'PUT /cast-selections/:id',
+        'PUT /chatroom-styles/:styleId',
+        'PUT /chatroom-styles/platforms',
         'PUT /drafts/:id',
         'PUT /drafts/:id/powers',
         'PUT /drafts/:id/sheet',
@@ -290,6 +297,12 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
     assert.deepEqual([...SCHEMAS.chatroom.fields].sort(), ['enabled', 'extraCards', 'revision', 'style']);
     assert.deepEqual([...SCHEMAS.chatroomReply.fields].sort(), ['revision', 'text']);
     assert.deepEqual([...SCHEMAS.chatroomRetry.fields], ['revision']);
+    // The account's style library is the one place a style's instructions are taken, and it names no campaign.
+    assert.deepEqual([...SCHEMAS.chatroomStyle.fields].sort(), ['look', 'name', 'prompt', 'revision']);
+    assert.deepEqual([...SCHEMAS.chatroomStyleUpdate.fields].sort(), ['look', 'name', 'prompt', 'revision']);
+    assert.deepEqual([...SCHEMAS.chatroomStyleRemove.fields], ['revision']);
+    assert.deepEqual([...SCHEMAS.chatroomPlatform.fields].sort(), ['platform', 'prompt', 'revision']);
+    assert.deepEqual([...SCHEMAS.chatroomPlatformReset.fields].sort(), ['platform', 'revision']);
 });
 
 test('P0-05: the Generate genre outfit body passes the real route validator with empty and written cues', () => {

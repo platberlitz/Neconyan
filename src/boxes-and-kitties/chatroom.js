@@ -8,15 +8,27 @@ import fs from 'node:fs';
 
 import roomModule, {
     ROOM_LIMITS,
-    ROOM_STYLES,
     answeredRows,
     publicRows,
     roomContext,
     roomViewerName,
+    styleSection,
 } from './modules/chatroom.js';
 import { buildChatroomViewerRow } from '../../public/scripts/extensions/in-chat-agents/companion/chatroom-feed.js';
 import { BK_OUTPUT_FLOOR, contextFitsBudget, fallbackReason, runBkModelStep } from './run-step.js';
 import { emptyRoom, readRoom, writeRoom } from './store/chatroom.js';
+import {
+    addStyle,
+    listStyles,
+    readStyles,
+    removeStyle,
+    resetPlatformPrompt,
+    resolveStyle,
+    setPlatformPrompt,
+    styleChoices,
+    styleLibrary,
+    updateStyle,
+} from './store/chatroom-styles.js';
 import { StoreError, archiveDir, assertCampaignId, campaignDir } from './store/paths.js';
 
 /** One call, answered within this or not at all (plan 10.4). */
@@ -27,6 +39,22 @@ const toldTurns = state => (state?.turns ?? []).map(turn => turn.n);
 // The latest told turn is still the player's present until they choose again or a fight begins.
 const isPresent = (state, turn) => state?.status === 'active' && state.mode !== 'battle'
     && toldTurns(state).at(-1) === turn && state.phase !== 'narrating';
+
+/**
+ * A generate that leaves the player's own style text as typed: a text
+ * completion connection expands macros in every message it is given.
+ */
+function keepingLiteral(generate, text) {
+    const guard = environment => {
+        const { evaluate, fork } = environment;
+        environment.evaluate = (value, ...options) => (typeof value === 'string' && value.includes(text)
+            ? value.split(text).map(part => evaluate(part, ...options)).join(text)
+            : evaluate(value, ...options));
+        if (fork) environment.fork = () => guard(fork());
+        return environment;
+    };
+    return request => generate({ ...request, macroEnvironment: guard(request.macroEnvironment) });
+}
 
 /**
  * @param {object} deps service wiring: runner, ready, withLock,
@@ -60,13 +88,18 @@ export function createChatroom(deps) {
         const doc = room ?? emptyRoom();
         const job = readOnly ? null : liveJob(root, id);
         const waiting = doc.enabled && !readOnly && !job ? waitingFor(doc, state) : null;
+        const library = readStyles(root);
+        const chosen = resolveStyle(library, doc.style);
         return {
             campaignId: id,
             revision: doc.revision,
             enabled: doc.enabled,
             readOnly,
-            style: doc.style,
-            styles: ROOM_STYLES,
+            // The style the next feed is told in. The room keeps the id of a style this account no longer has
+            // until the player picks another, and styleMissing says so.
+            style: chosen.id,
+            styleMissing: chosen.missing && !readOnly,
+            styles: styleChoices(library),
             extraCards: doc.extraCards,
             latestTurn: toldTurns(state).at(-1) ?? null,
             // 'quiet' when a call failed or was cut off; 'idle' with canRetry when the present turn simply has no feed yet.
@@ -138,7 +171,10 @@ export function createChatroom(deps) {
 
     /** On or off, the style and the extra library characters. Turning it off keeps the saved feeds. */
     function put(accountRoot, id, { revision, ...patch }) {
-        return change(accountRoot, id, revision, ({ root, room }) => {
+        return change(accountRoot, id, revision, ({ root, loaded, room }) => {
+            if (patch.style !== undefined && resolveStyle(readStyles(root), patch.style).missing) {
+                throw new StoreError(409, 'chatroom_style_missing', 'That Chatroom style no longer exists. Pick another.', { chatroom: viewOf(root, id, room, loaded.state) });
+            }
             if (patch.enabled === false) for (const key of [turnKey(root, id), replyKey(root, id)]) runner.abort(key, 'chatroom_off');
             return { next: { ...room, ...patch, ...(patch.enabled === false ? { quiet: null } : {}) } };
         });
@@ -149,6 +185,8 @@ export function createChatroom(deps) {
         if (liveJob(root, id)) throw new StoreError(409, 'chatroom_busy', 'The room is still writing. Wait for it to finish.');
     }
 
+    const newFeed = (turn, style) => ({ turn, style: style.id, look: style.look, rows: [], createdAt: deps.now() });
+
     /** The player's own post: saved at once, then answered by one call. Never a game action. */
     function reply(accountRoot, id, { revision, text }) {
         return change(accountRoot, id, revision, ({ root, loaded, room }) => {
@@ -157,7 +195,7 @@ export function createChatroom(deps) {
             if (turn === undefined) throw new StoreError(409, 'nothing_to_answer', 'The room opens after the first turn has been told.');
             const row = buildChatroomViewerRow(roomViewerName(loaded.state.sheet?.name), text);
             if (!row) throw new StoreError(400, 'bad_reply', 'Type a reply first.');
-            const feed = room.feeds.find(entry => entry.turn === turn) ?? { turn, style: room.style, rows: [], createdAt: deps.now() };
+            const feed = room.feeds.find(entry => entry.turn === turn) ?? newFeed(turn, resolveStyle(readStyles(root), room.style));
             const feeds = [...room.feeds.filter(entry => entry.turn !== turn), { ...feed, rows: [...feed.rows, row] }];
             return { next: { ...room, feeds, quiet: null }, turn, status: 202, start: () => accept(root, id, 'chatroom-reply', turn) };
         });
@@ -256,9 +294,13 @@ export function createChatroom(deps) {
         const earlier = isReply ? feed.rows.slice(0, -1) : [];
         const past = [...room.feeds.filter(entry => entry.turn < job.turn).flatMap(entry => entry.rows), ...earlier];
         const [, viewerName, ...viewerText] = viewerRow?.split('|') ?? [];
+        // Read once: a style changed or deleted while the room writes changes the next feed, not this one.
+        const style = resolveStyle(readStyles(root), isReply ? feed.style : room.style);
         const ctx = {
             room: told,
-            style: isReply ? feed.style : room.style,
+            style: style.id,
+            styleName: style.name,
+            stylePrompt: style.prompt,
             cards: await cardsFor(root, loaded.dir, view, room, [...told.before, ...told.reply].join('\n')),
             previous: past.slice(-ROOM_LIMITS.promptRows),
             viewer: isReply ? { name: viewerName, text: viewerText.join('|') } : null,
@@ -280,7 +322,7 @@ export function createChatroom(deps) {
             ctx,
             binding: narrator.binding ?? null,
             route: candidate ? { role: 'chatroom', offline: false, candidates: [candidate] } : null,
-            generate: narrator.generate ?? null,
+            generate: narrator.generate && style.prompt !== null ? keepingLiteral(narrator.generate, styleSection(ctx)) : narrator.generate ?? null,
             namespace: `bk-chatroom:${id}:${job.turn}:${job.id}`,
             allowRetry: false,
             countFallback: false,
@@ -299,7 +341,7 @@ export function createChatroom(deps) {
             // The player's post may only gain an answer; a feed that changed meanwhile is left alone.
             if (isReply && kept?.rows.at(-1) !== viewerRow) return null;
             if (!isReply && kept) rows = [...rows, ...kept.rows];
-            const next = { turn: job.turn, style: kept?.style ?? step.value.style, rows, createdAt: kept?.createdAt ?? deps.now() };
+            const next = { ...(kept ?? newFeed(job.turn, style)), rows };
             const settledQuiet = current.quiet?.turn === job.turn || current.quiet?.kind === 'turn' ? null : current.quiet;
             return { ...current, feeds: [...current.feeds.filter(entry => entry.turn !== job.turn), next], quiet: settledQuiet };
         });
@@ -316,5 +358,18 @@ export function createChatroom(deps) {
         return room ? { chatroom: { enabled: room.enabled, revision: room.revision, style: room.style, last: lastPost(room) } } : {};
     }
 
-    return { get, put, reply, retry, afterCommit, beforeTurn, execute, fail, summary };
+    const onAccount = work => async (accountRoot, ...args) => work(await deps.ready(accountRoot), ...args);
+
+    /** The account's style library; only 'library' and the changes made to it answer with prompts. */
+    const styles = Object.freeze({
+        list: onAccount(listStyles),
+        library: onAccount(root => styleLibrary(root)),
+        add: onAccount(async (root, body) => ({ status: 201, body: await addStyle(root, body) })),
+        update: onAccount(updateStyle),
+        remove: onAccount(removeStyle),
+        setPlatform: onAccount(setPlatformPrompt),
+        resetPlatform: onAccount(resetPlatformPrompt),
+    });
+
+    return { get, put, reply, retry, afterCommit, beforeTurn, execute, fail, summary, styles };
 }

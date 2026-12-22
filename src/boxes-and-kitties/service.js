@@ -3875,6 +3875,7 @@ export const getChatroom = (accountRoot, id) => chatroom.get(accountRoot, id);
 export const putChatroom = (accountRoot, id, body) => chatroom.put(accountRoot, id, body);
 export const replyInChatroom = (accountRoot, id, body) => chatroom.reply(accountRoot, id, body);
 export const retryChatroom = (accountRoot, id, body) => chatroom.retry(accountRoot, id, body);
+export const chatroomStyles = chatroom.styles;
 
 export function draftSheet(accountRoot, id, body) {
     return sheetJobs.start(accountRoot, id, body);

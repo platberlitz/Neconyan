@@ -136,7 +136,13 @@ test('the feed checker clamps style, tone, lengths, markup and polls, and stops 
     assert.deepEqual(rows[2], { kind: 'poll', name: 'Ada', question: 'Who rang it?', options: [{ label: 'The sea', percent: 70 }, { label: 'Tam', percent: 30 }] });
     assert.equal(rows[3].text, '> be me\n> hear bell');
     assert.ok(!JSON.stringify(rows).includes('After the end'));
-    assert.equal(checkedFeed('chatroom-style|4chan\nchatroom|Anonymous|No.1|18|hi').style, 'thread-board/4chan');
+    // The chosen style decides, whatever platform the reply's own first line names.
+    for (const header of ['4chan', 'thread-board/4chan', 'mixed', 'Reddit', 'custom', '']) {
+        for (const style of ['reddit', 'in-world', 'custom:abcdefghijklmnopqrst']) {
+            assert.equal(checkedFeed(`chatroom-style|${header}\nchatroom|Anonymous|No.1|18|hi`, { style }).style, style, `${header} under ${style}`);
+        }
+    }
+    assert.equal(checkedFeed('chatroom-style|4chan\nchatroom|Anonymous|No.1|18|hi').style, 'in-world');
     assert.deepEqual(checkedFeed('The room falls silent.').rows, []);
     assert.deepEqual(checkedFeed('chatroom-event|Only an event').rows, [], 'a feed needs at least one post');
     assert.deepEqual(checkedFeed('chatroom|A||18|hi\nchatroom-poll|A|One option?\nchatroom-option|Yes|100').rows, ['chatroom|A||18|hi'], 'a poll needs two options');

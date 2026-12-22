@@ -55,6 +55,7 @@ import {
 import { ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
 import { ROOM_LIMITS, isRoomStyle } from '../boxes-and-kitties/modules/chatroom.js';
 import { isRoomCard } from '../boxes-and-kitties/store/chatroom.js';
+import { isStyleId } from '../boxes-and-kitties/store/chatroom-styles.js';
 
 export const router = express.Router();
 
@@ -432,6 +433,8 @@ const gmOutfitChoiceShape = closed({
 });
 
 const ROOM_REVISION = { required: true, check: isSeq, code: 'bad_revision' };
+// Room for over-long text to reach the style library, which says how long it may be.
+const STYLE_TEXT_MAX = 16 * 1024;
 
 export const SCHEMAS = Object.freeze({
     draft: closed({
@@ -543,7 +546,7 @@ export const SCHEMAS = Object.freeze({
     chatroom: closed({
         revision: ROOM_REVISION,
         enabled: { check: value => typeof value === 'boolean' },
-        style: { check: isRoomStyle, code: 'bad_chatroom_style' },
+        style: { check: isStyleId, code: 'bad_chatroom_style' },
         extraCards: { check: value => Array.isArray(value) && value.length <= ROOM_LIMITS.extraCards && value.every(isRoomCard), code: 'bad_extra_cards' },
     }),
     chatroomReply: closed({
@@ -551,6 +554,30 @@ export const SCHEMAS = Object.freeze({
         text: { required: true, check: value => isString(ROOM_LIMITS.viewerPost)(value) && value.trim() !== '', code: 'bad_reply' },
     }),
     chatroomRetry: closed({ revision: ROOM_REVISION }),
+    // The account's own Chatroom styles, under the library's own revision.
+    chatroomStyle: closed({
+        revision: ROOM_REVISION,
+        name: { required: true, check: isString(STYLE_TEXT_MAX), code: 'bad_style_name' },
+        prompt: { required: true, check: isString(STYLE_TEXT_MAX), code: 'bad_style_prompt' },
+        look: { check: isRoomStyle, code: 'bad_style_look' },
+    }),
+    chatroomStyleUpdate: closed({
+        revision: ROOM_REVISION,
+        name: { check: isString(STYLE_TEXT_MAX), code: 'bad_style_name' },
+        prompt: { check: isString(STYLE_TEXT_MAX), code: 'bad_style_prompt' },
+        look: { check: isRoomStyle, code: 'bad_style_look' },
+    }),
+    chatroomStyleRemove: closed({ revision: ROOM_REVISION }),
+    chatroomPlatform: closed({
+        revision: ROOM_REVISION,
+        platform: { required: true, check: isRoomStyle, code: 'bad_chatroom_platform' },
+        prompt: { required: true, check: isString(STYLE_TEXT_MAX), code: 'bad_style_prompt' },
+    }),
+    // One platform back to stock, or every one for null.
+    chatroomPlatformReset: closed({
+        revision: ROOM_REVISION,
+        platform: { required: true, check: value => value === null || isRoomStyle(value), code: 'bad_chatroom_platform' },
+    }),
     powerUpgrade: closed({
         seq: SEQ,
         cardId: { required: true, check: isString(80), code: 'bad_upgrade' },
@@ -957,6 +984,7 @@ function sendError(response, error) {
     if (error.save !== undefined) body.save = error.save;
     if (error.job !== undefined) body.job = error.job;
     if (error.chatroom !== undefined) body.chatroom = error.chatroom;
+    if (error.chatroomStyles !== undefined) body.chatroomStyles = error.chatroomStyles;
     if (error.disk !== undefined) body.disk = error.disk;
     if (error.generation !== undefined) body.generation = error.generation;
     if (!response.headersSent) response.status(status).json(body);
@@ -1856,6 +1884,34 @@ router.put('/campaigns/:id/chatroom', playRoute(SCHEMAS.chatroom, bk.putChatroom
 router.post('/campaigns/:id/chatroom/reply', playRoute(SCHEMAS.chatroomReply, bk.replyInChatroom));
 router.post('/campaigns/:id/chatroom/retry', playRoute(SCHEMAS.chatroomRetry, bk.retryChatroom));
 
+// The account's Chatroom styles. The list holds no prompts; the library, and each change to it, is the style editor's.
+router.get('/chatroom-styles', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.chatroomStyles.list(accountRoot(request)));
+}));
+router.get('/chatroom-styles/library', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.chatroomStyles.library(accountRoot(request)));
+}));
+router.post('/chatroom-styles', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomStyle(request.body);
+    sendResult(response, await bk.chatroomStyles.add(accountRoot(request), body));
+}));
+router.put('/chatroom-styles/platforms', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomPlatform(request.body);
+    response.json(await bk.chatroomStyles.setPlatform(accountRoot(request), body));
+}));
+router.post('/chatroom-styles/platforms/reset', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomPlatformReset(request.body);
+    response.json(await bk.chatroomStyles.resetPlatform(accountRoot(request), body));
+}));
+router.put('/chatroom-styles/:styleId', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomStyleUpdate(request.body);
+    response.json(await bk.chatroomStyles.update(accountRoot(request), request.params.styleId, body));
+}));
+router.delete('/chatroom-styles/:styleId', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomStyleRemove(request.body);
+    response.json(await bk.chatroomStyles.remove(accountRoot(request), request.params.styleId, body));
+}));
+
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
     const id = request.params.id;
@@ -2267,6 +2323,13 @@ export const ROUTE_TABLE = Object.freeze([
     'PUT /campaigns/:id/chatroom',
     'POST /campaigns/:id/chatroom/reply',
     'POST /campaigns/:id/chatroom/retry',
+    'GET /chatroom-styles',
+    'GET /chatroom-styles/library',
+    'POST /chatroom-styles',
+    'PUT /chatroom-styles/platforms',
+    'POST /chatroom-styles/platforms/reset',
+    'PUT /chatroom-styles/:styleId',
+    'DELETE /chatroom-styles/:styleId',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/jobs',
