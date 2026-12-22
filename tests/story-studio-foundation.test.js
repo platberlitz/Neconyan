@@ -16,7 +16,7 @@ describe('Story Studio paper stocks', () => {
 
     it('ships five light and five dark stocks with the expected ids and names', () => {
         expect(stocks.map(paper => paper.id)).toEqual(['parchment', 'vellum', 'cotton', 'linen', 'sage', 'midnight', 'espresso', 'sepia-dusk', 'charcoal', 'forest-ink']);
-        expect(stocks.map(paper => paper.name)).toEqual(['Warm Parchment', 'Cream Vellum', 'Crisp Cotton', 'Laid Linen', 'Sage Ledger', 'Fountain Midnight', 'Espresso Rag', 'Warm Sepia Dusk', 'Charcoal Vellum', 'Forest Ink']);
+        expect(stocks.map(paper => paper.name)).toEqual(['Warm Parchment', 'Cream Vellum', 'Crisp Cotton', 'Laid Linen', 'Sage Bond', 'Fountain Midnight', 'Espresso Rag', 'Warm Sepia Dusk', 'Charcoal Vellum', 'Forest Ink']);
         expect(stocks.filter(paper => paper.tone === 'light')).toHaveLength(5);
         expect(stocks.filter(paper => paper.tone === 'dark')).toHaveLength(5);
         for (const paper of stocks) {

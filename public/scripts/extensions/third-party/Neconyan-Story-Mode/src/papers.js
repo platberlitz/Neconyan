@@ -43,7 +43,7 @@ export const PAPERS = Object.freeze({
         accent: '#55664e', onAccent: '#f8f9f5',
     },
     sage: {
-        id: 'sage', name: 'Sage Ledger', tone: 'light',
+        id: 'sage', name: 'Sage Bond', tone: 'light',
         desk: '#c9d2c0', sheet: '#eef2e6', chrome: '#e1e8d7', raised: '#f8faf3',
         ink: '#1f2a20', muted: '#55634f', border: '#728568', highlight: '#d3e0c4', tint: '#dde6d2',
         accent: '#3f6b4a', onAccent: '#f6faf5',
