@@ -166,6 +166,7 @@
 - On a computer, **Connections** now uses the full width: your saved connections sit along the top, with the provider on the left and its models on the right. **Presets** is easier to read too, with plainer section names and Import, Export, Rename and Delete tucked under **More**. **New** starts a fresh Chat Completion preset without touching your connection, and Miso can set it up from three quick questions.
 - **Agents** now try once with a smaller output limit when your provider says the request would exceed its context window, as **Companions** already did, and both recognise that error from more providers.
 - In Conversation, characters with their own connection profile now get macros such as {{user}} and {{char}} filled in, as they already were on the active connection.
+- **Macro Enhanced**'s guides, macro descriptions and slash command help now appear in all 17 languages, and the Reference search finds words in your language. Its guides now say which macros work in prompts built on the server.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -359,6 +360,7 @@
 - PR #1308 (2026-12-22) `fix(agents): fit every agent output limit to the context window`
 - PR #1309 (2026-12-22) `feat(model-pages): declutter Connections and Presets`
 - PR #1310 (2026-12-22) `fix(conversation): fill in macros on saved connection profiles`
+- PR #1311 (2026-12-22) `fix(i18n): translate Macro Enhanced's guides in all 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

@@ -1,1 +1,0 @@
-**Macro Enhanced**'s guides, macro descriptions and slash command help now appear in all 17 languages, and the Reference search finds words in your language. Its guides now say which macros work in prompts built on the server.
