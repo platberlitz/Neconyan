@@ -45,8 +45,15 @@ export function bindPhoneSpriteResize({ get, preview, save, label }) {
         open?.querySelectorAll('[data-side]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.side === side)));
     }
 
+    /** The size on screen, which a narrow chat style can hold below the saved one. */
+    function shownSize(size) {
+        const width = open?.getBoundingClientRect().width;
+        return width ? Math.min(size, clampPhoneSpriteSize(width / window.innerWidth * 100)) : size;
+    }
+
     function drag(handle) {
         let start = null;
+        let moved = false;
         let frame = 0;
         let size = 0;
         const draw = () => {
@@ -58,33 +65,41 @@ export function bindPhoneSpriteResize({ get, preview, save, label }) {
             start = null;
             cancelAnimationFrame(frame);
             frame = 0;
-            if (commit) save({ size });
-            else preview(get().size);
+            if (commit) {
+                preview(size);
+                save({ size: shownSize(size) });
+            } else preview(get().size);
         };
         handle.addEventListener('pointerdown', event => {
             if (event.button) return;
             event.preventDefault();
             event.stopPropagation();
-            size = get().size;
+            size = shownSize(get().size);
+            moved = false;
             start = { x: event.clientX, size, width: document.querySelector('#chat')?.clientWidth || window.innerWidth };
             handle.setPointerCapture(event.pointerId);
         });
         handle.addEventListener('pointermove', event => {
             if (!start) return;
+            moved = true;
             size = sizeFromDrag(start.size, event.clientX - start.x, start.width, get().side);
             frame ||= requestAnimationFrame(draw);
         });
-        handle.addEventListener('pointerup', () => stop(true));
+        handle.addEventListener('pointerup', () => stop(moved));
         handle.addEventListener('pointercancel', () => stop(false));
         handle.addEventListener('lostpointercapture', () => stop(false));
         // A drag on the handle must not also count as a swipe between replies.
         for (const type of ['touchstart', 'touchmove']) handle.addEventListener(type, event => event.stopPropagation(), { passive: true });
         handle.addEventListener('keydown', event => {
-            const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[event.key];
+            // Sideways keys follow the drag, which grows the picture towards the text.
+            const towardsText = get().side === 'right' ? -1 : 1;
+            const step = { ArrowLeft: -towardsText, ArrowRight: towardsText, ArrowUp: 1, ArrowDown: -1 }[event.key];
             if (!step) return;
             event.preventDefault();
             event.stopPropagation();
-            save({ size: clampPhoneSpriteSize(get().size + step * 2, document.querySelector('#chat')?.clientWidth) });
+            const next = clampPhoneSpriteSize(shownSize(get().size) + step * 2, document.querySelector('#chat')?.clientWidth);
+            preview(next);
+            save({ size: shownSize(next) });
         });
     }
 

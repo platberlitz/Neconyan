@@ -201,7 +201,6 @@
 
     body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression {
         display: none;
-        position: relative;
         float: left;
         box-sizing: border-box;
         width: min(var(--nn-phone-sprite-width, 28vw), 100% - 152px);
@@ -209,15 +208,39 @@
         min-height: 44px;
         margin: 0 12px 6px 0;
         border-radius: 8px;
+        /* Above the text box beside it, so a tap reaches the picture. */
+        position: relative;
+        z-index: 1;
+    }
+    /* Echo keeps its avatar on the far side of the text, so the picture leaves room for both. */
+    body.neconyan.neconyan-mobile-expressions.echostyle #sheld #chat .mes .mes_block > .neconyan-mobile-expression {
+        width: min(var(--nn-phone-sprite-width, 28vw), 100% - 190px);
     }
     body.neconyan.neconyan-mobile-expressions.neconyan-mobile-expressions-right:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression {
         float: right;
         margin: 0 0 6px 12px;
     }
     body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression.has-expression { display: block; }
+    /* Tide draws each paragraph as its own bubble, so a short one has to reach past the picture. */
+    body.neconyan.neconyan-mobile-expressions.tidestyle:not(.neconyan-mobile-expressions-right) #sheld #chat .mes .neconyan-mobile-expression.has-expression ~ .mes_text > p {
+        box-sizing: border-box;
+        min-width: 100%;
+    }
+
     /* The reply is at least as tall as its picture, and its text wraps beside it in every style. */
     body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block:has(> .neconyan-mobile-expression.has-expression) { display: flow-root; }
-    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression.has-expression ~ .mes_text { display: block; width: auto; clear: none; float: none; }
+    body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #sheld #chat .mes .mes_block > .neconyan-mobile-expression.has-expression ~ .mes_text { display: block; width: auto; clear: none; float: none; overflow: visible; }
+
+    /* Whisper and Hush line their name, portrait and actions up on one grid, so the picture gets a column beside the text. */
+    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .sbstory) #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
+        > .mes_reasoning_details { grid-row: 4; }
+        > .neconyan-mobile-expression { grid-row: 5; justify-self: start; align-self: start; }
+        > .mes_text { grid-row: 5; box-sizing: border-box; border: 0 solid transparent; border-inline-start-width: calc(min(var(--nn-phone-sprite-width, 28vw), 100vw - 206px) + 12px); }
+    }
+    body.neconyan.neconyan-mobile-expressions:is(.whisperstyle, .hushstyle):not(.sbterm, .sbstory).neconyan-mobile-expressions-right #sheld #chat .mes:not(.smallSysMes) > .mes_block:has(> .neconyan-mobile-expression.has-expression) {
+        > .neconyan-mobile-expression { justify-self: end; }
+        > .mes_text { border-inline-start-width: 0; border-inline-end-width: calc(min(var(--nn-phone-sprite-width, 28vw), 100vw - 206px) + 12px); }
+    }
     body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .mes .mes_block > .neconyan-mobile-expression.has-expression ~ :is(.mes_media_wrapper, .mes_file_wrapper, .ica--companion-ledger, .mes_bias) { clear: both; }
     body.neconyan.neconyan-mobile-expressions:not(.ripplestyle) #chat .neconyan-mobile-expression > img {
         display: block;
