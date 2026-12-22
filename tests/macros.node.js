@@ -292,3 +292,21 @@ test('server group snapshots name the scene and hide Agent variables from a spea
     assert.equal(env.evaluate('{{groupPresent}}|{{groupAway}}|{{sceneLocation}}|{{groupHeard::0}}|{{groupHeard::1}}'),
         'Kit, Mira|Nova|The archive|Kit, Mira|');
 });
+
+test('legacy mode supports nested variable writes, conditionals and deferred inner macros', () => {
+    const env = createMacroEnvironment({
+        ...snapshot(),
+        variables: { local: {}, global: {} },
+    });
+    const out = [
+        '{{// comment with setvar::ignored::no}}{{#if .ignored}}BAD{{/if}}',
+        '{{setvar::genre::Adaptive}}{{// nn-options}}{{#if .genre}}{{setvar::genre::\n## Genre\n{{getvar::genre}}\n}}{{/if}}',
+        '{{setvar::empty::}}{{#if .empty}}{{setvar::empty::\n## Genre\n{{getvar::empty}}\n}}{{/if}}',
+        '{{setvar::custom::Muffin {{random::will::will not}} be buttered.}}',
+        '{{setglobalvar::flag::yes}}{{#if $flag}}G{{else}}N{{/if}}{{#if !.empty}}E{{else}}X{{/if}}',
+        '{{#if .genre}}{{getvar::genre}}{{/if}}{{#if .empty}}NOPE{{/if}}{{#if .custom}}{{getvar::custom}}{{/if}}',
+    ].map(part => env.evaluate(part, { legacy: true })).join('|');
+    assert.match(out, /^\|\|\|\|GE\|\n## Genre\nAdaptive\nMuffin (?:will|will not) be buttered\.$/);
+    assert.doesNotMatch(out, /\{\{|\}\}|#if|\/if|getvar|setvar|BAD|NOPE/);
+    assert.equal(env.evaluate('{{getvar::ignored}}', { legacy: true }), '');
+});
