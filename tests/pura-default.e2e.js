@@ -327,6 +327,10 @@ for (const phone of [true, false]) {
 
         await openPrompts(page);
         await selectPreset(page, OTHER_PRESET);
+        // This preset carries regex scripts, so the app asks about them once per account.
+        const consent = page.locator('dialog.popup[open]').filter({ hasText: 'This preset has embedded regex script(s).' });
+        await consent.locator('.popup-button-cancel').click();
+        await expect(consent).toHaveCount(0);
         const others = (await activeSettings(page)).prompts.filter(prompt => prompt.identifier !== CUSTOM);
         await editPrompt(page, CUSTOM);
         await page.locator(`${form}_reset`).click();
