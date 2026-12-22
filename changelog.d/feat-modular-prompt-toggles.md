@@ -1,0 +1,1 @@
+A prompt in **Presets** can now hold **Options**: named pieces such as genres or pacing that you switch on and off with chips right in the prompt list and in **Pinned prompts** beside the desktop chat, in **Any of these** or **Only one** sets, and only the ones switched on are sent.

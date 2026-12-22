@@ -4,6 +4,7 @@ import { jest } from '@jest/globals';
 import * as helpers from '../public/scripts/pinned-prompt-toggles.js';
 import * as inspection from '../public/scripts/in-chat-agent-inspection.js';
 import { getPromptPreview } from '../public/scripts/prompt-preview.js';
+import * as promptOptions from '../public/scripts/prompt-options.js';
 
 export const translate = (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
 export const escapeHtml = text => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -22,6 +23,7 @@ export async function loadIsolated(filename, overrides = {}, globals = {}, extra
         './pinned-prompt-toggles.js': helpers,
         './in-chat-agent-inspection.js': inspection,
         './prompt-preview.js': { getPromptPreview },
+        './prompt-options.js': promptOptions,
         ...overrides,
     };
     const makeDependency = (specifier, names = []) => {
@@ -46,9 +48,10 @@ export async function loadIsolated(filename, overrides = {}, globals = {}, extra
 export async function managerFixture(overrides = {}, globals = {}) {
     const emit = jest.fn();
     const cleanup = jest.fn();
+    const cleanupStale = jest.fn();
     const { PromptManager } = await loadIsolated('scripts/PromptManager.js', {
         '../script.js': { eventSource: { emit }, event_types: { PROMPT_MANAGER_UPDATED: 'updated' } },
-        './prompt-variable-cleanup.js': { clearPromptSetVariables: cleanup }, ...overrides,
+        './prompt-variable-cleanup.js': { clearPromptSetVariables: cleanup, clearStalePromptVariables: cleanupStale }, ...overrides,
     }, globals);
     const manager = new PromptManager();
     manager.activeCharacter = { id: 42 };
@@ -61,7 +64,7 @@ export async function managerFixture(overrides = {}, globals = {}) {
     manager.tokenHandler = { getCounts: () => counts };
     manager.render = jest.fn();
     manager.saveServiceSettings = jest.fn(async () => true);
-    return { manager, counts, emit, cleanup, PromptManager };
+    return { manager, counts, emit, cleanup, cleanupStale, PromptManager };
 }
 
 /** Minimal native-control DOM: exercise the real list renderer and its click listeners. */
@@ -82,7 +85,7 @@ export async function renderedManagerFixture(overrides = {}, globals = {}) {
                     const attrs = Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]));
                     const label = { textContent: '' };
                     const listeners = new Map();
-                    const button = { attrs, className: attrs.class, getAttribute: name => attrs[name] ?? null, setAttribute: (name, value) => { attrs[name] = String(value); },
+                    const button = { attrs, dataset: { setId: attrs['data-set-id'], optionId: attrs['data-option-id'] }, className: attrs.class, getAttribute: name => attrs[name] ?? null, setAttribute: (name, value) => { attrs[name] = String(value); },
                         matches: selector => selector.split(',').some(part => part.trim().startsWith('.') && button.className.split(' ').includes(part.trim().slice(1))),
                         closest: () => row, querySelector: () => label,
                         addEventListener: (name, callback) => listeners.set(name, callback),

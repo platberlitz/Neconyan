@@ -5,6 +5,7 @@ import { PRESET_FIELDS } from './preset-fields.js';
 import { t } from '../i18n.js';
 import { refuseUndo, UndoConflictError } from './undo-errors.js';
 import { isAllowedUndoField } from './undo-fields.js';
+import { reconcilePromptOptions, stripPromptOptionMarkers } from '../prompt-options.js';
 
 const conflict = 'This preset changed while the review was open. Review the suggestion again before saving.';
 const undoConflict = 'This preset was edited after Scratchpad saved it, so automatic undo was stopped to avoid overwriting your later changes. Open Change history to see the previous text.';
@@ -56,11 +57,12 @@ export function preparePresetChange(change, shared, guard, { globalOnly = false 
             const slot = readField(next);
             const previous = Object.hasOwn(slot, change.field) ? structuredClone(slot[change.field]) : undefined;
             slot[change.field] = proposal.value;
+            if (change.field === 'content') reconcilePromptOptions(slot);
             await manager.savePreset(change.preset, next, { expectedPreset: expected, quiet: true, isCurrent: () => {
                 try { check(); return JSON.stringify(manager.getPresetSettings(change.preset)) === JSON.stringify(live); } catch { return false; }
             } });
             return { undo: { kind: 'preset', api: change.api, preset: change.preset, module: change.module ?? null, field: change.field,
-                orderId, ...(globalOnly ? { globalOnly: true } : {}), missing: previous === undefined, before: previous ?? null, after: structuredClone(proposal.value) } };
+                orderId, ...(globalOnly ? { globalOnly: true } : {}), missing: previous === undefined, before: previous ?? null, after: structuredClone(slot[change.field]) } };
         },
     };
 }
@@ -84,5 +86,6 @@ export async function undoPresetChange(undo) {
     const target = presetField(next, undo);
     if (undo.missing) delete target[undo.field];
     else target[undo.field] = structuredClone(undo.before);
+    if (undo.field === 'content' && typeof target.content === 'string' && stripPromptOptionMarkers(target.content) === target.content) reconcilePromptOptions(target);
     await manager.savePreset(undo.preset, next, { expectedPreset: expected, quiet: true, isCurrent: () => JSON.stringify(manager.getPresetSettings(undo.preset)) === JSON.stringify(live) });
 }
