@@ -834,7 +834,7 @@ for (const width of [1280, 390, 320]) {
                 await (await modeButton(page, width, 'story')).click();
                 // The first visit offers the start panel; later widths reopen the chat as a story.
                 await finishStoryEntry(page);
-                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Inter/);
+                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /^"?Nunito"?,/);
                 await expect(page.locator('#sbstory-bar')).toBeVisible();
                 await dismissStoryHint(page);
                 await expect(page.locator('#send_textarea')).toHaveValue('Keep this draft while I explore the native tools.');
