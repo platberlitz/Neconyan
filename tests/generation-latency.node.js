@@ -266,8 +266,8 @@ test('a refused sibling neither clears nor restores a genuinely uncertain active
     assert.deepEqual(restored.recoverySteps, ['provider:' + names.uncertain]);
 });
 
-test('the parsed job ledger is shared read-only, invalidated by writes and replaced files, and announces its state', t => {
-    const area = temporary('neconyan-ledger-cache-');
+test('the parsed job log is shared read-only, invalidated by writes and replaced files, and announces its state', t => {
+    const area = temporary('neconyan-job-log-cache-');
     t.after(area.remove);
     const directories = { root: area.root };
     const accepted = acceptJob(directories, { owner: 'cache-owner', type: 'cache-check', submissionKey: 'cache', intent: {},
@@ -290,18 +290,18 @@ test('the parsed job ledger is shared read-only, invalidated by writes and repla
     assert.equal(changes.at(-1).state, 'completed');
     assert.equal(getJob(directories, accepted.id).state, 'completed', 'a write is visible on the next read');
 
-    // Replace the ledger from outside with a same-sized label and the same mtime.
-    const ledger = path.join(area.root, 'jobs', 'index.json');
-    const raw = fs.readFileSync(ledger, 'utf8');
-    const stat = fs.statSync(ledger);
+    // Replace the job log from outside with a same-sized label and the same mtime.
+    const jobLog = path.join(area.root, 'jobs', 'index.json');
+    const raw = fs.readFileSync(jobLog, 'utf8');
+    const stat = fs.statSync(jobLog);
     const parsed = JSON.parse(raw);
     parsed.jobs[jobKey(accepted.id)].label = 'replaced';
     const text = JSON.stringify(parsed);
     assert.equal(Buffer.byteLength(text), Buffer.byteLength(raw));
-    const replacement = ledger + '.replacement';
+    const replacement = jobLog + '.replacement';
     fs.writeFileSync(replacement, text);
     fs.utimesSync(replacement, stat.atime, stat.mtime);
-    fs.renameSync(replacement, ledger);
+    fs.renameSync(replacement, jobLog);
     assert.equal(getJob(directories, accepted.id).label, 'replaced', 'a new inode is read even with matching size and times');
 });
 
@@ -311,7 +311,7 @@ test('both parsed caches stay bounded and rebuild an evicted entry', async t => 
     const original = JSON.parse;
     const directories = [];
     for (let index = 0; index < 17; index++) {
-        const root = path.join(area.root, `ledger-${index}`);
+        const root = path.join(area.root, `job-log-${index}`);
         fs.mkdirSync(root, { recursive: true });
         const entry = { root };
         directories.push(entry);
@@ -323,7 +323,7 @@ test('both parsed caches stay bounded and rebuild an evicted entry', async t => 
     const first = listJobs(directories[0], { owner: 'evict-owner' })[0];
     parses = 0;
     getJob(directories[0], first.id);
-    assert.ok(parses > 0, 'the oldest parsed ledger was evicted after 17 accounts');
+    assert.ok(parses > 0, 'the oldest parsed job log was evicted after 17 accounts');
     const afterFirst = parses;
     getJob(directories[0], first.id);
     assert.equal(parses, afterFirst, 'the rebuilt entry is cached again');

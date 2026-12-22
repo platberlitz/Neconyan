@@ -2,6 +2,7 @@
 // Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
 import { expect, test } from '@playwright/test';
 import { acknowledgeSettingsSave, isScopedSettingsRead, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
+import { finishStoryEntry, openConnection, openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -9,6 +10,13 @@ test.setTimeout(120000);
 const draft = 'Meet me at the harbour';
 const passages = ['Mara waited by the rail.', 'Which boat is ours?', 'The one with the lantern.'];
 const home = '#neconyan-home-host';
+/** Opens a side pane unless it is open already. */
+async function openPane(page, side) {
+    const pane = page.locator(`#sbstory-${side}`);
+    if (!await pane.isVisible()) await page.locator(`#sbstory-${side}-toggle`).click();
+    await expect(pane).toBeVisible();
+}
+
 const studioRoots = '#sbstory-studio-header, #sbstory-binder, #sbstory-inspector, [data-sbstory-resize], #sbstory-scrim';
 
 async function openNavigationChat(page) {
@@ -66,6 +74,9 @@ async function navigateRail(page, destination) {
         await rail.locator('[data-neconyan-chat-mode="' + destination + '"]').click();
         await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', destination);
         await expect(page.locator(home)).toBeHidden();
+        if (destination === 'story') {
+            await finishStoryEntry(page);
+        }
     }
     await settleNavigation(page);
 }
@@ -197,6 +208,8 @@ for (const width of [393, 1280]) {
                 await page.locator('#sbstory-binder-toggle').tap();
                 await expect(scrim).toBeVisible();
             } else {
+                // On desktop both panes start open beside the manuscript.
+                await expect(binder).toBeVisible();
                 await expect(inspector).toBeVisible();
                 await workshop.click();
                 await expect(workshop).toHaveAttribute('aria-selected', 'true');
@@ -252,15 +265,15 @@ for (const width of [393, 1280]) {
                 await expect(inspector).toBeVisible();
                 await expect(workshop).toHaveAttribute('aria-selected', 'true');
             }
-            const trigger = page.locator('.sbstory-route-trigger:visible').first();
+            const trigger = phone ? page.locator('#sbstory-more-button') : page.locator('.sbstory-route-trigger:visible').first();
             const picker = page.locator('.sbstory-route');
-            await trigger.click();
+            await openConnection(page, phone);
             await expect(picker).toBeVisible();
             expect(await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'))).toBe(true);
             await expect(picker).toBeHidden();
             await navigateRail(page, 'story');
             await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-            await trigger.click();
+            await openConnection(page, phone);
             await expect(picker).toBeVisible();
         });
 
@@ -376,7 +389,7 @@ for (const width of [393, 1280]) {
             await openSettings();
             const ordinaryEscape = await closeSettings();
             const connection = page.locator('.sbstory-route');
-            await page.locator('.sbstory-route-trigger:visible').first().click();
+            await openConnection(page, phone);
             await expect(connection).toBeVisible();
             await openSettings();
             await expect(connection).toHaveJSProperty('hidden', false);
@@ -421,7 +434,7 @@ for (const width of [393, 1280]) {
             for (const [mode, surface] of [['conversation', '#sb_conversation_stage'], ['meower', '.sbtw-shell']]) {
                 await navigateRail(page, 'story');
                 const binder = page.locator('#sbstory-binder');
-                if (phone && !await binder.isVisible()) await page.locator('#sbstory-binder-toggle').tap();
+                await openPane(page, 'binder');
                 await expect(binder).toBeVisible();
                 await navigateRail(page, mode);
                 await expect(page.locator(surface)).toBeVisible();
@@ -465,7 +478,7 @@ for (const width of [393, 1280]) {
             await expect(list).toHaveAttribute('aria-pressed', 'true');
             await navigateRail(page, 'story');
             const binder = page.locator('#sbstory-binder');
-            if (phone) await page.locator('#sbstory-binder-toggle').tap();
+            await openPane(page, 'binder');
             await expect(binder).toBeVisible();
             const savedLayout = await layout(page);
             const composer = page.locator('#send_textarea');
@@ -507,7 +520,7 @@ for (const width of [393, 1280]) {
             if (phone) await page.locator('#sbstory-binder-toggle').tap();
 
             // No outside pointer press between opening Connection and sending Escape to Home.
-            await page.locator('.sbstory-route-trigger:visible').first().click();
+            await openConnection(page, phone);
             await expect(page.locator('.sbstory-route')).toBeVisible();
             await page.evaluate(() => window.NeconyanShell.showHome());
             await expect(list).toBeVisible();
@@ -583,7 +596,7 @@ for (const width of [393, 1280]) {
                 }
                 await context.printMessages();
             });
-            await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+            await openStoryManuscript(page, { timeout: 30000 });
             await expect(page.locator('body')).toHaveClass(/sbstory/);
             const rows = page.locator('#chat > .mes');
             await expect(rows).toHaveCount(4);
@@ -611,44 +624,64 @@ for (const width of [393, 1280]) {
             }
             expect(header.title.clipped, 'the character name is not cut short').toBe(false);
             const ids = header.chips.map(chip => chip.id);
-            expect(ids).toEqual(expect.arrayContaining(['#sbstory-binder-toggle', '#sbstory-inspector-toggle', '#sbstory-paper-toggle'].map(id => id.slice(1))));
-            if (phone) {
-                expect(ids).toContain('sbstory-more-button');
-                expect(ids).not.toContain('sbstory-prompts-button');
-                expect(ids).not.toContain('sbstory-wizard-button');
-                expect(ids).not.toContain('sbstory-export-button');
-                expect(header.centre, 'the title keeps its room').toBeGreaterThanOrEqual(140);
-            } else {
-                expect(ids).not.toContain('sbstory-more-button');
-                expect(ids).toEqual(expect.arrayContaining(['sbstory-prompts-button', 'sbstory-wizard-button', 'sbstory-export-button', 'sbstory-zen-toggle']));
+            // Phones keep one pane toggle on each side and More; Connection and Paper & Type join them where there is room.
+            if (phone) expect(ids).toEqual(['sbstory-binder-toggle', 'sbstory-inspector-toggle', 'sbstory-more-button']);
+            else expect(ids).toEqual(expect.arrayContaining(['sbstory-binder-toggle', 'sbstory-paper-toggle', 'sbstory-inspector-toggle', 'sbstory-more-button']));
+            for (const id of ['sbstory-prompts-button', 'sbstory-wizard-button', 'sbstory-export-button', 'sbstory-zen-toggle']) {
+                expect(ids).not.toContain(id);
             }
+            if (phone) expect(header.centre, 'the title keeps its room').toBeGreaterThanOrEqual(140);
 
-            // Phone tools sit in the `...` menu, which stays inside the screen with full-size rows.
+            // The word count sits beside the title, not in the Story bar, and Export left the bar.
+            const words = page.locator('#sbstory-studio-header #sbstory-words');
+            await expect(words).toBeVisible();
+            await expect(words.locator('.sbstory-words-num')).toHaveText(/^[1-9]\d*$/);
+            await expect(page.locator('#sbstory-bar #sbstory-words, #sbstory-bar #sbstory-export')).toHaveCount(0);
+
+            // The More menu stays inside the screen, with full-size rows on phones.
+            const more = page.locator('#sbstory-more-button');
+            await expect(more).toHaveAttribute('aria-expanded', 'false');
+            if (phone) await more.tap();
+            else await more.click();
+            const menu = page.locator('#sbstory-studio-menu');
+            await expect(menu).toBeVisible();
+            await expect(more).toHaveAttribute('aria-expanded', 'true');
+            const items = menu.locator('button');
+            await expect(items).toHaveText([
+                ...(phone ? ['Connection', 'Paper & Type'] : []),
+                'Prompt Blocks', 'Story Wizard', 'Export', 'Clarify & Brief', 'Directions', 'Show chat tools', 'Zen Focus Mode', 'Settings',
+            ]);
+            const box = await menu.boundingBox();
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.y).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+            expect(box.y + box.height).toBeLessThanOrEqual(phone ? 852 : 900);
             if (phone) {
-                const more = page.locator('#sbstory-more-button');
-                await expect(more).toHaveAttribute('aria-expanded', 'false');
-                await more.tap();
-                const menu = page.locator('#sbstory-studio-menu');
-                await expect(menu).toBeVisible();
-                await expect(more).toHaveAttribute('aria-expanded', 'true');
-                const items = menu.locator('button');
-                await expect(items).toHaveCount(6);
-                const box = await menu.boundingBox();
-                expect(box.x).toBeGreaterThanOrEqual(0);
-                expect(box.y).toBeGreaterThanOrEqual(0);
-                expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-                expect(box.y + box.height).toBeLessThanOrEqual(852);
                 for (const item of await items.all()) {
                     const itemBox = await item.boundingBox();
                     expect(itemBox.height).toBeGreaterThanOrEqual(44);
                 }
-                await page.keyboard.press('Escape');
-                await expect(menu).toBeHidden();
-                await expect(more).toHaveAttribute('aria-expanded', 'false');
+            }
+            await page.keyboard.press('Escape');
+            await expect(menu).toBeHidden();
+            await expect(more).toHaveAttribute('aria-expanded', 'false');
 
-                // A closed prewrite tray takes no room above the Story bar.
-                const tray = page.locator('#sbstory-prewrite-tray');
-                await expect(tray).toBeHidden();
+            // A closed prewrite tray takes no room above the text box.
+            const tray = page.locator('#sbstory-prewrite-tray');
+            await expect(tray).toBeHidden();
+            if (phone) {
+                // Paper & Type hangs from More, whose menu opened it, and hands the focus back there.
+                await more.tap();
+                await menu.locator('button', { hasText: 'Paper & Type' }).tap();
+                const paper = page.locator('#sbstory-paper-popover');
+                await expect(paper).toBeVisible();
+                const paperBox = await paper.boundingBox();
+                expect(paperBox.x).toBeGreaterThanOrEqual(0);
+                expect(paperBox.x + paperBox.width).toBeLessThanOrEqual(width + 1);
+                await page.keyboard.press('Escape');
+                await expect(paper).toBeHidden();
+                await expect(more).toBeFocused();
+
                 const bar = page.locator('#sbstory-bar');
                 const gap = await page.evaluate(() => {
                     const tray = document.querySelector('#sbstory-prewrite-tray');
@@ -671,6 +704,15 @@ for (const width of [393, 1280]) {
                 await expect(tray).toBeHidden();
                 await expect(bar).toBeInViewport();
             } else {
+                // Clarify & Brief opens the tray from the menu here too.
+                await more.click();
+                await menu.locator('button', { hasText: 'Clarify & Brief' }).click();
+                await expect(tray).toBeVisible();
+                await tray.locator('.sbstory-prewrite-toggle[aria-expanded="true"]').click();
+                await expect(tray).toBeHidden();
+
+                await openPane(page, 'binder');
+                await openPane(page, 'inspector');
                 // Binder views and Inspector tabs each sit on one line without clipping.
                 const rowsOnOneLine = await page.evaluate(() => {
                     const read = selector => [...document.querySelectorAll(selector)].map(n => {
@@ -791,7 +833,7 @@ for (const width of [393, 1280]) {
                             swipe_id: 1, swipes: ['An earlier take.', last], swipe_info: [{}, {}] });
                         await context.printMessages();
                     }, last);
-                    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+                    await openStoryManuscript(page, { timeout: 30000 });
                     const message = page.locator('#chat .last_mes');
                     const add = message.locator(':scope > .sbstory-beat-add');
                     await expect(add).toBeVisible();
@@ -825,6 +867,120 @@ for (const width of [393, 1280]) {
             }
             // This page acknowledges settings saves without writing them, so the styles above stay local.
             await page.locator('#chat_display').selectOption('0', { force: true });
+        });
+
+        test('keeps desktop panes open by default and separates phone sheets', async ({ page }) => {
+            await openNavigationChat(page);
+            await page.evaluate(() => window.localStorage.removeItem('sbstory-studio-layout'));
+            await openStoryManuscript(page);
+
+            const binder = page.locator('#sbstory-binder');
+            const inspector = page.locator('#sbstory-inspector');
+            const binderToggle = page.locator('#sbstory-binder-toggle');
+            const inspectorToggle = page.locator('#sbstory-inspector-toggle');
+            const readLayout = () => page.evaluate(() => JSON.parse(window.localStorage.getItem('sbstory-studio-layout') || '{}'));
+
+            if (phone) {
+                await expect(binder).toBeHidden();
+                await expect(inspector).toBeHidden();
+                await expect(binderToggle).toHaveAttribute('aria-expanded', 'false');
+                await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'false');
+
+                await inspectorToggle.click();
+                await expect(inspector).toBeVisible();
+                await page.locator('[data-sbstory-close="inspector"]').click();
+                await expect(inspector).toBeHidden();
+                expect((await readLayout()).inspector ?? null).toBeNull();
+
+                // Widening after closing a phone sheet must not hide the desktop pane.
+                await page.setViewportSize({ width: 1280, height: 900 });
+                await expect(binder).toBeVisible();
+                await expect(inspector).toBeVisible();
+                await expect(binderToggle).toHaveAttribute('aria-expanded', 'true');
+                await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'true');
+
+                // Narrowing back never opens a sheet over the prose by itself.
+                await page.setViewportSize({ width: 393, height: 852 });
+                await expect(binder).toBeHidden();
+                await expect(inspector).toBeHidden();
+                expect((await readLayout()).binder ?? null).toBeNull();
+                expect((await readLayout()).inspector ?? null).toBeNull();
+                return;
+            }
+
+            // Fresh desktop view starts with both panes open without writing defaults.
+            await expect(binder).toBeVisible();
+            await expect(inspector).toBeVisible();
+            await expect(binderToggle).toHaveAttribute('aria-expanded', 'true');
+            await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'true');
+            expect((await readLayout()).binder ?? null).toBeNull();
+            expect((await readLayout()).inspector ?? null).toBeNull();
+
+            // Check no horizontal page overflow at 1280, 1150, and 1100 with both panes open.
+            for (const narrow of [1280, 1150, 1100]) {
+                await page.setViewportSize({ width: narrow, height: 900 });
+                await expect(binder).toBeVisible();
+                await expect(inspector).toBeVisible();
+                const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+                expect(overflow, `page overflow at ${narrow}px`).toBeLessThanOrEqual(0);
+            }
+            await page.setViewportSize({ width: 1280, height: 900 });
+
+            // Closing Outline with X hides only Outline and remembers that choice.
+            await page.locator('[data-sbstory-close="binder"]').click();
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeVisible();
+            await expect(binderToggle).toHaveAttribute('aria-expanded', 'false');
+            await expect(inspectorToggle).toHaveAttribute('aria-expanded', 'true');
+            expect((await readLayout()).binder).toBe('closed');
+            expect((await readLayout()).inspector ?? null).toBeNull();
+
+            // Switching modes and returning keeps the explicit choice.
+            await navigateRail(page, 'roleplay');
+            await navigateRail(page, 'story');
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeVisible();
+
+            // Reloading keeps the explicit choice.
+            await page.reload();
+            await openNavigationChat(page);
+            await openStoryManuscript(page);
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeVisible();
+
+            // Reopening via the header toggle updates and saves the choice.
+            await binderToggle.click();
+            await expect(binder).toBeVisible();
+            expect((await readLayout()).binder).toBe('open');
+
+            // A saved 'closed' choice is still respected when the page loads narrow and then widens.
+            await page.locator('[data-sbstory-close="inspector"]').click();
+            await expect(inspector).toBeHidden();
+            expect((await readLayout()).inspector).toBe('closed');
+            await page.setViewportSize({ width: 393, height: 852 });
+            await page.reload();
+            await openNavigationChat(page);
+            await openStoryManuscript(page);
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeHidden();
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await expect(binder).toBeVisible();
+            await expect(inspector).toBeHidden();
+
+            // Zen hides both panes and restores the previous desktop choices on exit.
+            await page.locator('#sbstory-more-button').click();
+            await page.locator('[data-sbstory-menu-zen]').click();
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeHidden();
+            await page.locator('#sbstory-more-button').click();
+            await page.locator('[data-sbstory-menu-zen]').click();
+            await expect(binder).toBeVisible();
+            await expect(inspector).toBeHidden();
+
+            // Narrowing from desktop never auto-opens a sheet over the prose.
+            await page.setViewportSize({ width: 1099, height: 900 });
+            await expect(binder).toBeHidden();
+            await expect(inspector).toBeHidden();
         });
     });
 }

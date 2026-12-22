@@ -155,6 +155,7 @@
 - **Boxes & Kitties** now draws both figures in a two-person scene at the same head size, plays its sounds when Neconyan is installed under a hidden folder such as `~/.local/share`, keeps **Storyteller Fallbacks** right under **Models**, shows the provider's own error when a scenario **Generate** fails, never shows a new speaker with the previous character's picture while their art loads, keeps a character on stage while their next expression loads on a slow connection, no longer flashes a page-tall Beau in the Hall before the tour styles load, keeps **New game** in one place when the Hall opens, no longer jumps back to the top of a story page while you're reading it, and opens **Table Studio** fully styled every time; **Agents** progress toasts in one-to-one chats no longer add the character's name to the title.
 - **Custom (OpenAI-compatible)** connections now fill their model list as soon as you finish entering the URL, without pressing **Connect** or sending your saved key to a new address, and **Reasoning Effort** and the sampler sliders follow what the endpoint says each model accepts; Agents and background work step a saved level the model does not report down to the nearest one it does and tell you once, while chat still refuses it.
 - **Character Expressions** now makes sprites the Boxes & Kitties way: draw a base, then every expression from that base so your character stays the same, with livelier poses, **Extra art cues**, a queue you can pause, retry or walk away from, copying to and from the Workshop Library, and phone sprites that sit beside the text at the size you like.
+- **Story Mode** is now **Meownuscript**. It opens on its own start page instead of taking over the roleplay chat you had open, and a chat you've turned into a story stays one until you say otherwise. Miso's waiting there too, and **Show me around** gets you a quick tour out of him. The header and buttons are calmer, with the rarer tools tucked under one **More** menu, and they're easier to hit on a phone. The page is mostly prose now, with one text box and one row of buttons under it - **Show chat tools** in **More** brings the usual chat buttons back. On a computer, **Outline** and **Inspector** start open beside the page, and you can close either one. Prompting Lab's **Token ledger** is now the **Token log**, and what you'd saved under the old names comes with you.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -335,6 +336,7 @@
 - PR #1295 (2026-12-22) `feat(custom): follow what each Custom endpoint model accepts`
 - PR #1296 (2026-12-22) `feat(chat): show screenshot progress and split long captures`
 - PR #1297 (2026-12-22) `feat(presets): add switchable options inside a prompt`
+- PR #1298 (2026-12-22) `feat(story): rename Story Mode to Meownuscript and give it a start page`
 - PR #1299 (2026-12-22) `feat(expressions): make sprites the Boxes & Kitties Workshop way`
 
 ### Local Commits

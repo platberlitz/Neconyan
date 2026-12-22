@@ -67,8 +67,8 @@ async function waitForPreviewCompanions(page, companionResults) {
     const preview = page.locator('#neconyan-roleplay-preview');
     const entries = Object.entries(companionResults ?? {}).filter(([, result]) => result && typeof result === 'object');
     if (entries.length === 0) {
-        // A preview without notes removes the previous ledger in the same render.
-        await expect(preview.locator('.ica--companion-ledger')).toHaveCount(0);
+        // A preview without notes removes the previous notes in the same render.
+        await expect(preview.locator('.ica--companion-notes')).toHaveCount(0);
         return;
     }
     for (const [agentId, result] of entries) {
@@ -112,15 +112,15 @@ async function previewCompanionDiagnostics(page) {
             textHeight: Math.round((preview.querySelector('.mes_text') || preview).getBoundingClientRect().height),
             cards: [...preview.querySelectorAll('.ica--companion-card')].map(card => {
                 const body = card.querySelector('.ica--companion-body');
-                const ledger = card.closest('.ica--companion-ledger');
+                const notes = card.closest('.ica--companion-notes');
                 return {
                     agentId: card.getAttribute('data-agent-id'),
                     cardClass: card.className,
                     statusText: card.querySelector('.ica--companion-status')?.textContent ?? null,
                     bodyHeight: body ? Math.round(body.getBoundingClientRect().height) : 0,
                     bodyCharacters: body?.textContent?.trim().length ?? 0,
-                    ledgerHeight: ledger ? Math.round(ledger.getBoundingClientRect().height) : 0,
-                    ledgerTop: ledger ? Math.round(ledger.getBoundingClientRect().top - chatTop) : null,
+                    notesHeight: notes ? Math.round(notes.getBoundingClientRect().height) : 0,
+                    notesTop: notes ? Math.round(notes.getBoundingClientRect().top - chatTop) : null,
                 };
             }),
         };
@@ -225,11 +225,11 @@ async function startMarkerPostPaint(page, messageId) {
             const saved = chat.querySelector(`.mes[mesid="${savedId}"]`);
             const preview = chat.querySelector('#neconyan-roleplay-preview');
             const text = (saved || preview)?.querySelector('.mes_text');
-            const ledger = (saved || preview)?.querySelector('.ica--companion-ledger');
+            const notes = (saved || preview)?.querySelector('.ica--companion-notes');
             const chatTop = chat.getBoundingClientRect().top;
             return {
                 text: text ? text.getBoundingClientRect().top - chatTop : null,
-                ledger: ledger ? ledger.getBoundingClientRect().top - chatTop : null,
+                notes: notes ? notes.getBoundingClientRect().top - chatTop : null,
             };
         };
         window.handoverMarkerInitial = read();
@@ -263,16 +263,16 @@ async function stopMarkerPostPaint(page) {
 
 function expectMarkerStable(marker) {
     expect(marker.initial.text).not.toBeNull();
-    expect(marker.initial.ledger).not.toBeNull();
+    expect(marker.initial.notes).not.toBeNull();
     expect(marker.samples.length).toBeGreaterThan(0);
-    expect(marker.samples.every(sample => Number.isFinite(sample.text) && Number.isFinite(sample.ledger))).toBe(true);
+    expect(marker.samples.every(sample => Number.isFinite(sample.text) && Number.isFinite(sample.notes))).toBe(true);
     const shifts = key => marker.samples.map(sample => Math.abs(sample[key] - marker.initial[key]));
     const textShifts = shifts('text');
-    const ledgerShifts = shifts('ledger');
+    const notesShifts = shifts('notes');
     expect(textShifts.length).toBeGreaterThan(0);
-    expect(ledgerShifts.length).toBeGreaterThan(0);
+    expect(notesShifts.length).toBeGreaterThan(0);
     expect(Math.max(...textShifts)).toBeLessThanOrEqual(4);
-    expect(Math.max(...ledgerShifts)).toBeLessThanOrEqual(4);
+    expect(Math.max(...notesShifts)).toBeLessThanOrEqual(4);
 }
 
 // Mirrors the workflow's readback: freeze the preview, hand its place to the
@@ -468,7 +468,7 @@ for (const phone of [false, true]) {
             const textBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .mes_text');
 
             await updatePreview(page, { stage: 'agents', lines: 12, companionResults: companionNote('pending') });
-            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-ledger')).toHaveCount(1);
+            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-notes')).toHaveCount(1);
             await waitForAnimationFrames(page, 4);
             await updatePreview(page, { stage: 'agents', lines: 12, companionResults: companionNote('done', 30) });
             await waitForAnimationFrames(page, 8);
@@ -570,7 +570,7 @@ for (const phone of [false, true]) {
             await startActiveSavedReply(page);
             await updatePreview(page, { stage: 'agents', lines: 28 });
             await updatePreview(page, { stage: 'agents', lines: 34, companionResults: companionNote('pending') });
-            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-ledger')).toHaveCount(1);
+            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-notes')).toHaveCount(1);
             await updatePreview(page, { stage: 'agents', lines: 34, companionResults: companionNote('done', 30) });
             await waitForAnimationFrames(page, 8);
             const messageId = await installSavedReplyRoute(page, {
@@ -591,7 +591,7 @@ for (const phone of [false, true]) {
             expect(finished.savedTextTop).not.toBeNull();
             expect(Math.abs(finished.savedTextTop - finished.previewTextTop)).toBeLessThanOrEqual(4);
             expectMarkerStable(marker);
-            await expect(page.locator(`.mes[mesid="${messageId}"] .ica--companion-ledger`)).toHaveCount(1);
+            await expect(page.locator(`.mes[mesid="${messageId}"] .ica--companion-notes`)).toHaveCount(1);
         });
 
         test('saving a short reply whose top is visible keeps the row top and earlier messages in place', async ({ page }) => {
@@ -624,7 +624,7 @@ for (const phone of [false, true]) {
             await updatePreview(page, { stage: 'agents', lines: 12 });
             await updatePreview(page, { stage: 'agents', lines: 18, companionResults: companionNote('pending') });
             await updatePreview(page, { stage: 'agents', lines: 18, companionResults: companionNote('done', 30) });
-            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-ledger')).toHaveCount(1);
+            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-notes')).toHaveCount(1);
             await page.evaluate(() => {
                 const chat = document.querySelector('#chat');
                 chat.scrollTop = chat.scrollHeight;
@@ -633,7 +633,7 @@ for (const phone of [false, true]) {
             await waitForAnimationFrames(page, 6);
 
             const textBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .mes_text');
-            const ledgerBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .ica--companion-ledger');
+            const notesBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .ica--companion-notes');
             const messageId = await installSavedReplyRoute(page, {
                 text: replyText(18),
                 extra: { inChatAgentCompanionResults: companionNote('done', 30) },
@@ -649,10 +649,10 @@ for (const phone of [false, true]) {
             });
 
             const textAfter = await previewMarkerTop(page, `.mes[mesid="${messageId}"] .mes_text`);
-            const ledgerAfter = await previewMarkerTop(page, `.mes[mesid="${messageId}"] .ica--companion-ledger`);
+            const notesAfter = await previewMarkerTop(page, `.mes[mesid="${messageId}"] .ica--companion-notes`);
             expect(Math.abs(finished.savedTextTop - finished.previewTextTop)).toBeLessThanOrEqual(4);
             expect(Math.abs(textAfter - textBefore)).toBeLessThanOrEqual(4);
-            expect(Math.abs(ledgerAfter - ledgerBefore)).toBeLessThanOrEqual(4);
+            expect(Math.abs(notesAfter - notesBefore)).toBeLessThanOrEqual(4);
             expectMarkerStable(marker);
         });
 
@@ -661,7 +661,7 @@ for (const phone of [false, true]) {
             await updatePreview(page, { stage: 'agents', lines: 12 });
             await updatePreview(page, { stage: 'agents', lines: 18, companionResults: companionNote('pending') });
             await updatePreview(page, { stage: 'agents', lines: 18, companionResults: companionNote('done', 30) });
-            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-ledger')).toHaveCount(1);
+            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-notes')).toHaveCount(1);
             await page.evaluate(() => {
                 const chat = document.querySelector('#chat');
                 chat.scrollTop = chat.scrollHeight;
@@ -670,7 +670,7 @@ for (const phone of [false, true]) {
             await waitForAnimationFrames(page, 6);
 
             const textBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .mes_text');
-            const ledgerBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .ica--companion-ledger');
+            const notesBefore = await previewMarkerTop(page, '#neconyan-roleplay-preview .ica--companion-notes');
             const messageId = await installSavedReplyRoute(page, {
                 text: replyText(18),
                 extra: { inChatAgentCompanionResults: companionNote('done', 30) },
@@ -679,10 +679,10 @@ for (const phone of [false, true]) {
             const finished = await finishSavedReply(page, messageId);
 
             const textAfter = await previewMarkerTop(page, `.mes[mesid="${messageId}"] .mes_text`);
-            const ledgerAfter = await previewMarkerTop(page, `.mes[mesid="${messageId}"] .ica--companion-ledger`);
+            const notesAfter = await previewMarkerTop(page, `.mes[mesid="${messageId}"] .ica--companion-notes`);
             expect(Math.abs(finished.savedTextTop - finished.previewTextTop)).toBeLessThanOrEqual(4);
             expect(Math.abs(textAfter - textBefore)).toBeLessThanOrEqual(4);
-            expect(Math.abs(ledgerAfter - ledgerBefore)).toBeLessThanOrEqual(4);
+            expect(Math.abs(notesAfter - notesBefore)).toBeLessThanOrEqual(4);
             expect((await getChatScrollSnapshot(page)).bottomDelta).toBeGreaterThanOrEqual(224);
         });
 
@@ -691,7 +691,7 @@ for (const phone of [false, true]) {
             await updatePreview(page, { stage: 'agents', lines: 12 });
             await updatePreview(page, { stage: 'agents', lines: 18, companionResults: companionNote('pending') });
             await updatePreview(page, { stage: 'agents', lines: 18, companionResults: companionNote('done', 30) });
-            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-ledger')).toHaveCount(1);
+            await expect(page.locator('#neconyan-roleplay-preview .ica--companion-notes')).toHaveCount(1);
             await waitForAnimationFrames(page, 6);
             expect((await getChatScrollSnapshot(page)).bottomDelta).toBeGreaterThan(120);
 

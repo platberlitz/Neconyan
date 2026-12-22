@@ -124,7 +124,7 @@ const COMMAND_OPTIONS = [
     ['conversation', 'Open Conversation Mode'],
     ['roleplay', 'Return to Roleplay Mode'],
     ['meower', 'Open Meower'],
-    ['story', 'Open Story Mode'],
+    ['story', 'Open Meownuscript'],
 ];
 
 /* Top-level /open-* aliases for every page destination. The native /api and
@@ -159,7 +159,7 @@ const COMMAND_GLOSSARY = [
     ['/open-conversation', 'Open Conversation Mode'],
     ['/open-roleplay', 'Return to Roleplay Mode'],
     ['/open-meower', 'Open Meower'],
-    ['/open-story', 'Open Story Mode'],
+    ['/open-story', 'Open Meownuscript'],
     ['/hide-top-navbar', 'Hide the navigation top bar'],
     ['/show-top-navbar', 'Show the navigation top bar'],
     ['/hide-home', 'Close Home and return to the current mode'],

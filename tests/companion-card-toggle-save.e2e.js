@@ -33,7 +33,7 @@ test('redrawing open Companion cards never changes the saved chat', async ({ app
     for (let pass = 0; pass < 2; pass++) {
         await page.evaluate(async () => {
             const { renderCompanionResultsForMessage } = await import('/scripts/extensions/in-chat-agents/companion/companion-ui.js');
-            document.querySelectorAll('#chat > .mes[mesid="0"] .ica--companion-ledger').forEach(node => node.remove());
+            document.querySelectorAll('#chat > .mes[mesid="0"] .ica--companion-notes').forEach(node => node.remove());
             renderCompanionResultsForMessage(0);
         });
         await expect(cards).toHaveCount(2);

@@ -805,12 +805,12 @@ describe('companion card ui', () => {
 
     test('removes stale Dice Roller cards from every row except the newest assistant reply', async () => {
         const staleCard = { remove: jest.fn() };
-        const staleLedger = { querySelector: jest.fn(() => null), remove: jest.fn() };
+        const staleNotes = { querySelector: jest.fn(() => null), remove: jest.fn() };
         const latestCard = { remove: jest.fn() };
         const staleRow = {
             getAttribute: jest.fn(() => '1'),
             querySelectorAll: jest.fn(() => [staleCard]),
-            querySelector: jest.fn(() => staleLedger),
+            querySelector: jest.fn(() => staleNotes),
         };
         const latestRow = {
             getAttribute: jest.fn(() => '2'),
@@ -824,7 +824,7 @@ describe('companion card ui', () => {
         pruneDiceCardsExcept(2);
 
         expect(staleCard.remove).toHaveBeenCalledTimes(1);
-        expect(staleLedger.remove).toHaveBeenCalledTimes(1);
+        expect(staleNotes.remove).toHaveBeenCalledTimes(1);
         expect(latestCard.remove).not.toHaveBeenCalled();
     });
 

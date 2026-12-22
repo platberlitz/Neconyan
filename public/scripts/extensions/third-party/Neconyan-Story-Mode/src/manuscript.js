@@ -10,7 +10,7 @@
  * (`outline` and `beats`); no prose is ever copied there.
  */
 import * as api from './api.js';
-import { storyOwnsKey } from './dom.js';
+import { button, h, storyOwnsKey } from './dom.js';
 import { BODY_CLASS, countWords } from './core.js';
 import { getCurrentLocale, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
@@ -45,17 +45,6 @@ let binderView = 'outline';
 let archiveLoading = null;
 const expandedBeats = new Set();
 
-function h(tag, className = '', text = '', attrs = {}) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    for (const [key, value] of Object.entries(attrs)) {
-        if (value === null || value === undefined || value === false) continue;
-        node.setAttribute(key, value === true ? '' : String(value));
-    }
-    return node;
-}
-
 function label(text, key) {
     return translate(text, `scoped.story_mode.${key}`);
 }
@@ -69,10 +58,7 @@ function wordsLabel(words) {
 }
 
 function toolButton(text, icon, attrs) {
-    const node = h('button', 'menu_button sbstory-mini', '', { type: 'button', 'aria-label': text, title: text, ...attrs });
-    node.append(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }));
-    node.addEventListener('mousedown', (event) => event.preventDefault());
-    return node;
+    return button(text, { icon, iconOnly: true, base: 'sbstory-mini', variant: 'quiet', attrs });
 }
 
 /** Serialises metadata saves so two quick actions cannot overwrite each other. */
@@ -593,7 +579,7 @@ function ensureDraftCard() {
     for (const length of Object.values(BEAT_LENGTHS)) {
         lengths.append(h('button', 'menu_button sbstory-chip', '', {
             type: 'button', 'data-sbstory-length': length.id, 'aria-pressed': 'false', 'data-i18n-ignore': '',
-            title: length.words ? `~${length.words}w` : label('Use the length set in Story Mode settings', 'beat_length_preset'),
+            title: length.words ? `~${length.words}w` : label('Use the length set in Meownuscript settings', 'beat_length_preset'),
         }));
     }
     const actions = h('div', 'sbstory-draft-actions');

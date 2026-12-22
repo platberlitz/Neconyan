@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
 
-// Wording and keys of the image review dialogs (E2-D). The key lists are the ledger's key plan for the dialog rows: each English sentence is its
+// Wording and keys of the image review dialogs (E2-D). The key lists are the wording list's key plan for the dialog rows: each English sentence is its
 // own key, except the short labels and the sentences with a hole, which have scoped keys that only an explicit lookup reaches. A changed word
 // is a changed key, and a translator then has to start again, so the lists are pinned whole.
 const root = fileURLToPath(new URL('../', import.meta.url));

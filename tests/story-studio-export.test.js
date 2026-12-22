@@ -29,6 +29,7 @@ import {
     toHtml,
     toMarkdown,
     toPlainText,
+    defaultStoryTitle,
 } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/export.js';
 import { buildManuscript } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
 import { FONT_STACKS, PAPERS, contrast } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/papers.js';
@@ -189,12 +190,12 @@ describe('Story Studio export formats', () => {
         const light = toHtml(model, { paper: { ...PAPERS.sage, mode: 'auto' }, font: 'sans' });
         expect(light).toContain(`background: ${PAPERS.sage.sheet}`);
         expect(light).toContain('color-scheme: light');
-        expect(light).toContain(FONT_STACKS['clean-sans'].stack);
+        expect(light).toContain(FONT_STACKS['plain-sans'].stack);
         expect(light).not.toContain(FONT_STACKS['book-serif'].stack);
         expect(exportPalette({ id: 'linen', ink: 'red; } body { background: url(x)', sheet: '#ffffff' })).toMatchObject({ ink: PAPERS.linen.ink, sheet: '#ffffff' });
         expect(exportPalette('nonsense')).toBe(PAPERS.parchment);
         expect(exportFont('typewriter-mono')).toBe(FONT_STACKS['typewriter-mono']);
-        expect(exportFont('comic')).toBe(FONT_STACKS['clean-sans']);
+        expect(exportFont('comic')).toBe(FONT_STACKS['plain-sans']);
         for (const paper of Object.values(PAPERS)) {
             expect(contrast(paper.ink, paper.sheet)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(paper.muted, paper.sheet)).toBeGreaterThanOrEqual(4.5);
@@ -263,7 +264,7 @@ describe('Story Bundle', () => {
         expect(() => parseStoryBundle(JSON.stringify([1, 2]))).toThrow('This file is not a Story Bundle.');
         expect(() => parseStoryBundle({ format: BUNDLE_FORMAT, version: 0 })).toThrow('This file is not a Story Bundle.');
         expect(() => parseStoryBundle(null)).toThrow('This file is not a Story Bundle.');
-        expect(() => parseStoryBundle({ format: BUNDLE_FORMAT, version: 2 })).toThrow('newer Story Studio');
+        expect(() => parseStoryBundle({ format: BUNDLE_FORMAT, version: 2 })).toThrow('newer version of Meownuscript');
         expect(() => parseStoryBundle(' '.repeat(MAX_BUNDLE_BYTES + 1))).toThrow('That file is too large for a Story Bundle.');
     });
 
@@ -309,7 +310,7 @@ describe('Story Bundle import', () => {
             ['Dice (script)', false, true],
         ]);
         expect(saved[0].note).toBe('Imported from Errata as a read-only note. It is never sent to the model.');
-        expect(saved[1].note).toBe('Imported from Errata as text. Scripts never run in Story Studio.');
+        expect(saved[1].note).toBe('Imported from Errata as text. Scripts never run in Meownuscript.');
         expect(context.chat).toEqual(before);
         expect(context.saveChat).not.toHaveBeenCalled();
         expect(context.chatMetadata.story_mode.outline).toEqual(storyOutline());
@@ -388,4 +389,12 @@ describe('Story Studio export dialog', () => {
         expect(code).not.toMatch(/\u2014/u);
         expect(code).not.toMatch(/\$\{[^}]+\}\s*\$\{/u);
     });
+});
+
+test('an export is named after the saved story title, then the group or character', () => {
+    const titled = title => ({ name2: 'Mara', chatMetadata: { story_mode: { title } } });
+    expect(defaultStoryTitle(titled('  The Twelfth\n Lantern '))).toBe('The Twelfth Lantern');
+    expect(defaultStoryTitle(titled(''))).toBe('Mara');
+    expect(defaultStoryTitle({ groupId: '1', groups: [{ id: '1', name: 'Harbour crew' }], name2: 'Mara' })).toBe('Harbour crew');
+    expect(defaultStoryTitle({})).toBe('Story');
 });

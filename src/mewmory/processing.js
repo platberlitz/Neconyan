@@ -765,7 +765,7 @@ async function runBatch(directories, locator, options, call) {
                 }
             }
             Object.assign(current.jobs.find(job => job.id === jobId), { status: 'complete', finishedAt: Date.now(), usage,
-                reviewLedger: true, skipped: skipped.length, skippedReasons: [...new Set(skipped)].slice(0, 3) });
+                reviewLog: true, skipped: skipped.length, skippedReasons: [...new Set(skipped)].slice(0, 3) });
             if (unresolved.length && refs.every(ref => sourceAt(current, ref).sequence >= (current.groupStart || 0))) {
                 createReviewBatch(current, unresolved, {
                     jobId, refs, input, memoryRefs: reviewMemorySources(state, input), policy: admittedReviewPolicy,

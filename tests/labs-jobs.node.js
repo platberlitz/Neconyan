@@ -23,7 +23,7 @@ const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
 const { assertNativeMediaTargetIdle } = await import('../src/generation/media-jobs.js');
 const { storedCases } = await import('../public/scripts/extensions/third-party/Neconyan-WorldInfo-Lab/src/test-case-core.js');
 const { listWorldInfoCases } = await import('../src/labs/world-info-cases.js');
-const { readPromptingStorage } = await import('../src/labs/prompting-storage.js');
+const { readPromptingDatabaseLocked, readPromptingStorage } = await import('../src/labs/prompting-storage.js');
 const { mutateState, statePath } = await import('../src/mewmory/store.js');
 const { defaultConfig, readConfig } = await import('../src/mewmory/models.js');
 const { syncSources, putRecord, validateRecord, refKey } = await import('../src/mewmory/core.js');
@@ -592,6 +592,47 @@ test('Prompting Lab storage refuses concurrent stale writes and retains legacy i
     assert.equal((await readPromptingStorage(f.base, f.account, 'getSuite', ['suite'])).value.name, 'First');
 });
 
+test('Prompting Lab side rail can read its saved counts', async () => {
+    const f = fixture();
+    await savedSuite(f);
+    const inventory = (await readPromptingStorage(f.base, f.account, 'getInventory', [])).value;
+    assert.equal(inventory.cases, 1);
+    assert.equal(inventory.suites, 1);
+    assert.equal(inventory.runs, 0);
+    assert.equal((await readPromptingStorage(f.base, f.account, 'countRuns', [])).value, 0);
+});
+
+test('Prompting Lab keeps prompts recorded while the Token log was the Token ledger', async () => {
+    const f = fixture();
+    const entry = (id, total) => ({ id, at: '2026-12-01T10:00:00.000Z', kind: 'normal', apiType: 'cc', characterName: 'Miso', total, sections: [{ id: 'main', label: 'Main', tokens: total }] });
+    const write = async (key, method, args) => runLabJob(f.context(await acceptLabJob(f.request, { key, kind: 'prompting.storage', method, args })));
+    const read = async (method, args = []) => (await readPromptingStorage(f.base, f.account, method, args)).value;
+    const database = () => withRoleplayAccount(f.base, f.account, readPromptingDatabaseLocked);
+
+    await write('first', 'saveLogEntry', [entry('one', 10)]);
+    const { filename, value } = database();
+    const data = Object.fromEntries(Object.entries(value.data).map(([key, item]) => [key === 'index:log' ? 'index:ledger' : key.replace(/^log:/, 'ledger:'), item]));
+    assert.deepEqual(Object.keys(data).filter(key => key.includes('ledger')).sort(), ['index:ledger', 'ledger:one']);
+    fs.writeFileSync(filename, JSON.stringify({ ...value, data }));
+
+    assert.deepEqual((await read('listLog')).map(item => [item.id, item.total]), [['one', 10]]);
+    assert.equal(await read('countLedger'), 1, 'a tab opened before the update still reads its recordings');
+
+    await write('second', 'saveLedgerEntry', [entry('two', 20)]);
+    assert.deepEqual((await read('listLedger')).map(item => item.id).sort(), ['one', 'two']);
+    assert.deepEqual(Object.keys(database().value.data).filter(key => key.includes('ledger')), [], 'the next write saves the current names');
+
+    await write('browser-copy', 'importLegacy', [[['index:ledger', ['zero', 'one']], ['ledger:zero', entry('zero', 5)]]]);
+    assert.equal(await read('countLog'), 3);
+    assert.equal((await read('listLog')).length, 3);
+    assert.deepEqual(Object.keys(database().value.data).filter(key => key.includes('ledger')), []);
+
+    await write('prune', 'pruneLedger', [1]);
+    assert.equal(await read('countLog'), 1);
+    await write('clear', 'clearLedger', []);
+    assert.equal(await read('countLog'), 0);
+});
+
 test('saved scan tests use retained server evidence, reviewed metadata writes and frozen native replay batches', async () => {
     const f = fixture();
     const scan = await acceptLabJob(f.request, { key: 'scan', kind: 'world-info.scan', book: 'Garden', mode: 'text', text: 'Earth' });
@@ -921,7 +962,7 @@ test('count pruning and expiry preserve distillation outcome classification befo
     }
 });
 
-test('abandoned Distiller reservations are released at the ledger threshold without deleting records or unrelated reservations', async () => {
+test('abandoned Distiller reservations are released at the job log threshold without deleting records or unrelated reservations', async () => {
     const f = fixture();
     for (let index = 0; index < LAB_STORE_LIMIT / LAB_RECORD_LIMIT; index++) {
         const accepted = admitLabJob(f.base, f.account, { key: `abandoned-${index}`, kind: index === 0 ? 'prompting.requests' : 'distill', input: {}, plan: { frozen: true }, label: 'Test' });

@@ -3,6 +3,7 @@
  * so every field is validated and clamped on read rather than merged once at install.
  */
 
+import { currentTemplateId } from '../../../in-chat-agents/template-renames.js';
 import { SETTINGS_KEY, STOCK_THEME } from './constants.js';
 import { THEME_BY_SLUG } from './themes/index.js';
 import { THEMABLE_TEMPLATE_IDS } from './specs.js';
@@ -32,7 +33,7 @@ export const DEFAULTS = Object.freeze({
         glyphs: 'theme',
     }),
     autoReapply: true,
-    ledger: {},
+    applied: {},
     customThemes: {},
 });
 
@@ -49,7 +50,12 @@ function validOverrides(raw, customThemes) {
     if (!raw || typeof raw !== 'object') {
         return out;
     }
-    for (const [templateId, slug] of Object.entries(raw)) {
+    for (const [savedId, slug] of Object.entries(raw)) {
+        const templateId = currentTemplateId(savedId);
+        // A choice saved under the template's current id wins over one kept under its former id.
+        if (templateId !== savedId && Object.hasOwn(raw, templateId)) {
+            continue;
+        }
         if (!THEMABLE_TEMPLATE_IDS.includes(templateId)) {
             continue;
         }
@@ -106,7 +112,7 @@ function validOriginals(raw) {
     return out;
 }
 
-function validLedger(raw) {
+function validApplied(raw) {
     const out = {};
     if (!raw || typeof raw !== 'object') {
         return out;
@@ -117,7 +123,7 @@ function validLedger(raw) {
         }
         out[agentId] = {
             agentId,
-            templateId: String(entry.templateId ?? ''),
+            templateId: currentTemplateId(String(entry.templateId ?? '')),
             theme: String(entry.theme ?? ''),
             engine: Number(entry.engine) || 0,
             appliedAt: Number(entry.appliedAt) || 0,
@@ -170,7 +176,8 @@ export function getSettings() {
             glyphs: clampEnum(options.glyphs, GLYPH_MODES, DEFAULTS.options.glyphs),
         },
         autoReapply: raw.autoReapply !== false,
-        ledger: validLedger(raw.ledger),
+        // Settings saved before the rename keep these records under `ledger`.
+        applied: validApplied(raw.applied ?? raw.ledger),
         customThemes,
     };
 
@@ -207,12 +214,12 @@ export function resolveThemeSlug(templateId, settings = getSettings()) {
     return settings.overrides[templateId] ?? settings.theme;
 }
 
-/** Drops ledger entries whose agent no longer exists. */
-export function pruneLedger(existingAgentIds) {
+/** Drops applied-theme records whose agent no longer exists. */
+export function pruneApplied(existingAgentIds) {
     const settings = getSettings();
     const keep = {};
     let removed = 0;
-    for (const [agentId, entry] of Object.entries(settings.ledger)) {
+    for (const [agentId, entry] of Object.entries(settings.applied)) {
         if (existingAgentIds.includes(agentId)) {
             keep[agentId] = entry;
         } else {
@@ -220,7 +227,7 @@ export function pruneLedger(existingAgentIds) {
         }
     }
     if (removed > 0) {
-        updateSettings({ ledger: keep });
+        updateSettings({ applied: keep });
     }
     return removed;
 }

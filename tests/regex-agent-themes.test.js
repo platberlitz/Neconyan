@@ -45,15 +45,15 @@ function withStockProof(render, themeSettings) {
     }
 }
 
-function renderRecorded(input, rules) {
+function renderRecorded(input, rules, recordsKey = 'applied') {
     const scripts = rules.map(([name, findRegex, replaceString]) => ({ id: 'rat:meter:' + name, findRegex, replaceString }));
-    const ledger = { fixture: { scripts: Object.fromEntries(scripts.map(script =>
+    const applied = { fixture: { scripts: Object.fromEntries(scripts.map(script =>
         [script.id, { findRegex: script.findRegex, applied: script.replaceString }])) } };
     const values = { heart: 'Cardiac', vitals: 'Readings', change: 'Delta' };
     return withStockProof(() => applyRegexScriptList(input, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
         isMarkdown: true,
         localizeDisplay: (source, key) => values[key.slice('scoped.regex_display.'.length)] ?? source,
-    }), { ledger });
+    }), { [recordsKey]: applied });
 }
 
 describe('bundled tracker contracts', () => {
@@ -131,6 +131,8 @@ describe('bundled tracker contracts', () => {
         ];
         expect(renderRecorded('START Heart', rules))
             .toBe('<i class="Heart" data-name="Heart" title="Cardiac" aria-label="❤ Cardiac">Cardiac</i><em>Heart</em>');
+        // The extension may be off, so records can still sit under the key used before the rename.
+        expect(renderRecorded('START Heart', rules, 'ledger')).toBe(renderRecorded('START Heart', rules));
         const intoText = [
             ['source', 'START', '<i data-name="Heart" title="Heart"></i>'],
             ['move', '<i data-name="(Heart)" title="(Heart)"></i>', '<b>$1</b><b>$2</b>'],
@@ -395,7 +397,7 @@ describe('bundled tracker contracts', () => {
     });
 
     for (const [id, text, values, parts] of [
-        ['tpl-the-ledger', '[LEDGER|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/LEDGER]', ['Mira', 'A lost hour', 'Before dawn', 'The clerk is waiting', 'OWED TO THE STRANGE', 'What Is Owed', 'audit'], { row: 2 }],
+        ['tpl-the-tally', '[TALLY|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/TALLY]', ['Mira', 'A lost hour', 'Before dawn', 'The clerk is waiting', 'OWED TO THE STRANGE', 'What Is Owed', 'audit'], { row: 2 }],
         ['tpl-the-census', '[CENSUS:LODGER|Mira]\nb: Archivist\n[/CENSUS]', ['Mira', 'Archivist', 'LODGER', 'filed, provisionally'], { section: 1 }],
         ['tpl-doors-fate-checks', '[DOORS]\n1. Take the stairs [LUCK 12]\n2. Knock\n[/DOORS]', ['Take the stairs [LUCK 12]', 'Knock', 'THE CORRIDOR', 'one is ajar'], { row: 1 }],
         ['tpl-four-winds', '[WINDS]\nA. North\nB. South\n[/WINDS]', ['A. North', 'B. South', 'The Four Winds', 'choose a weather'], { slot: 2 }],
@@ -412,7 +414,7 @@ describe('bundled tracker contracts', () => {
             const rendered = applyList(text, built.scripts);
             expect(rendered).toContain('data-rat=');
             for (const value of values) expect(rendered).toContain(value);
-            expect(rendered).not.toMatch(/\[\/?(?:LEDGER|CENSUS|DOORS|WINDS|DRIFT|HOUR|CERT|VOICE|THOUGHT|BECOMING|ELSEWHERE)/);
+            expect(rendered).not.toMatch(/\[\/?(?:TALLY|LEDGER|CENSUS|DOORS|WINDS|DRIFT|HOUR|CERT|VOICE|THOUGHT|BECOMING|ELSEWHERE)/);
             for (const [part, count] of Object.entries(parts)) expect(rendered.match(new RegExp(`data-rat-part="${part}"`, 'g'))).toHaveLength(count);
         });
     }
@@ -646,17 +648,42 @@ describe('tracker-family selection through the real apply path', () => {
             updateSettings({ trackerScope });
             expect(getSettings().trackerScope).toBe('both');
         }
-        updateSettings({ trackerScope: 'pura', overrides: { 'tpl-the-ledger': THEMES[1].slug } });
-        expect(resolveThemeSlug('tpl-the-ledger')).toBe(STOCK_THEME);
+        updateSettings({ trackerScope: 'pura', overrides: { 'tpl-the-tally': THEMES[1].slug } });
+        expect(resolveThemeSlug('tpl-the-tally')).toBe(STOCK_THEME);
         expect(resolveThemeSlug('tpl-scene-tracker')).toBe(theme.slug);
         expect(resolveThemeSlug('tpl-chatroom-companion')).toBe(theme.slug);
         updateSettings({ trackerScope: 'ethereal' });
-        expect(resolveThemeSlug('tpl-the-ledger')).toBe(THEMES[1].slug);
+        expect(resolveThemeSlug('tpl-the-tally')).toBe(THEMES[1].slug);
+    });
+
+    test('a theme choice and record saved under the former template id move to the current one', () => {
+        const bag = context => context.extensionSettings[SETTINGS_KEY];
+        const context = global.SillyTavern.getContext();
+        const record = { templateId: 'tpl-the-ledger', theme: THEMES[1].slug, scripts: {} };
+        context.extensionSettings[SETTINGS_KEY] = { overrides: { 'tpl-the-ledger': THEMES[1].slug }, applied: { kept: record } };
+        expect(resolveThemeSlug('tpl-the-tally')).toBe(THEMES[1].slug);
+        expect(bag(context).overrides).toEqual({ 'tpl-the-tally': THEMES[1].slug });
+        expect(bag(context).applied.kept.templateId).toBe('tpl-the-tally');
+
+        for (const ids of [['tpl-the-ledger', 'tpl-the-tally'], ['tpl-the-tally', 'tpl-the-ledger']]) {
+            context.extensionSettings[SETTINGS_KEY] = { overrides: Object.fromEntries(ids.map(id => [id, id === 'tpl-the-tally' ? THEMES[2].slug : THEMES[1].slug])) };
+            expect(resolveThemeSlug('tpl-the-tally')).toBe(THEMES[2].slug);
+        }
+    });
+
+    test('cards from messages written before the tag was renamed still render', () => {
+        const built = buildAgentScripts('tpl-the-tally', scriptsFor('tpl-the-tally'), theme).scripts;
+        const block = '[TALLY|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/TALLY]';
+        expect(applyList(block.replaceAll('TALLY', 'LEDGER'), built)).toBe(applyList(block, built));
+        const doors = buildAgentScripts('tpl-doors-fate-checks', scriptsFor('tpl-doors-fate-checks'), theme).scripts;
+        for (const tag of ['TALLY', 'LEDGER']) {
+            expect(applyList(`[DOORS]\n1. Knock\n[${tag}|Mira|A lost hour|Soon]`, doors)).toContain(`[${tag}|Mira|A lost hour|Soon]`);
+        }
     });
 
     test('applies both, restores excluded trackers exactly, resumes overrides and persists scope', async () => {
         const original = structuredClone(agents);
-        updateSettings({ overrides: { 'tpl-the-ledger': THEMES[1].slug } });
+        updateSettings({ overrides: { 'tpl-the-tally': THEMES[1].slug } });
         expect(await applyAll()).toMatchObject({ ok: true, applied: original.length, blocked: [], failed: [] });
         for (const agent of agents) expect(inspectAgent(agent).status).toBe('pristine');
         saveAgent.mockClear();
@@ -673,7 +700,7 @@ describe('tracker-family selection through the real apply path', () => {
             });
             for (const agent of excluded) {
                 expect(agent).toEqual(original.find(item => item.id === agent.id));
-                expect(getSettings().ledger[agent.id]).toBeUndefined();
+                expect(getSettings().applied[agent.id]).toBeUndefined();
             }
             for (const agent of agents.filter(item => !excluded.includes(item))) {
                 expect(inspectAgent(agent).status).toBe('pristine');
@@ -681,7 +708,7 @@ describe('tracker-family selection through the real apply path', () => {
                 expect(agent.version).toBe(original.find(item => item.id === agent.id).version);
             }
         }
-        expect(resolveThemeSlug('tpl-the-ledger')).toBe(THEMES[1].slug);
+        expect(resolveThemeSlug('tpl-the-tally')).toBe(THEMES[1].slug);
         updateSettings({ theme: STOCK_THEME, overrides: {} });
         expect(await applyAll()).toMatchObject({ reverted: original.length, blocked: [], failed: [] });
         expect(agents).toEqual(original);
@@ -690,9 +717,9 @@ describe('tracker-family selection through the real apply path', () => {
     test('direct apply and reload reconciliation honour selection', async () => {
         await applyAll();
         updateSettings({ trackerScope: 'pura' });
-        const ledger = agents.find(agent => agent.sourceTemplateId === 'tpl-the-ledger');
-        expect(await applyToAgent(ledger)).toMatchObject({ ok: true });
-        expect(ledger.regexScripts).toEqual(scriptsFor('tpl-the-ledger'));
+        const tally = agents.find(agent => agent.sourceTemplateId === 'tpl-the-tally');
+        expect(await applyToAgent(tally)).toMatchObject({ ok: true });
+        expect(tally.regexScripts).toEqual(scriptsFor('tpl-the-tally'));
         expect(await reconcile()).toMatchObject({ repaired: 0, reverted: 20, needsAttention: [] });
         updateSettings({ trackerScope: 'ethereal' });
         expect(await reconcile()).toMatchObject({ repaired: 21, reverted: 16, needsAttention: [] });
@@ -700,16 +727,16 @@ describe('tracker-family selection through the real apply path', () => {
 
     test('scope changes protect manual edits and altered source patterns', async () => {
         await applyAll();
-        const ledger = agents.find(agent => agent.sourceTemplateId === 'tpl-the-ledger');
-        ledger.regexScripts[0].replaceString = '<div>My custom card</div>';
+        const tally = agents.find(agent => agent.sourceTemplateId === 'tpl-the-tally');
+        tally.regexScripts[0].replaceString = '<div>My custom card</div>';
         updateSettings({ trackerScope: 'pura' });
         const result = await applyAll();
-        expect(result.blocked.map(entry => entry.agentId)).toContain(ledger.id);
-        expect(ledger.regexScripts[0].replaceString).toBe('<div>My custom card</div>');
+        expect(result.blocked.map(entry => entry.agentId)).toContain(tally.id);
+        expect(tally.regexScripts[0].replaceString).toBe('<div>My custom card</div>');
         updateSettings({ trackerScope: 'both' });
-        ledger.regexScripts[0].findRegex = '/custom (pattern)/g';
-        expect(await applyToAgent(ledger, { force: true })).toMatchObject({ ok: false });
-        expect(ledger.regexScripts[0].findRegex).toBe('/custom (pattern)/g');
+        tally.regexScripts[0].findRegex = '/custom (pattern)/g';
+        expect(await applyToAgent(tally, { force: true })).toMatchObject({ ok: false });
+        expect(tally.regexScripts[0].findRegex).toBe('/custom (pattern)/g');
     });
 
     test('reconciles, switches, protects manual edits and reverts terminal companions without mutating messages', async () => {
@@ -1071,11 +1098,108 @@ describe('Memory Shard companion theming', () => {
             expect(agents[0].regexScripts.find(s => s.id === 'memory-shard-styles').replaceString).toContain('ratms-delft-porcelain-hero');
             expect(context.chat).toEqual(initialChat);
 
-            // Clean revert restores exact stock scripts and removes ledger entry without mutating messages
+            // Clean revert restores exact stock scripts and removes the applied record without mutating messages
             expect(await revertAgent(agents[0])).toMatchObject({ ok: true, reverted: 30 });
             expect(agents[0].regexScripts).toEqual(stockScripts);
-            expect(getSettings().ledger[agents[0].id]).toBeUndefined();
+            expect(getSettings().applied[agents[0].id]).toBeUndefined();
             expect(context.chat).toEqual(initialChat);
+        });
+
+        test('themes applied before the ledger was renamed are still recognised and revert cleanly', async () => {
+            const stockScripts = scriptsFor(id);
+            expect(await reconcile()).toMatchObject({ repaired: 1 });
+            const bag = context.extensionSettings;
+            const { applied, ...rest } = getSettings();
+            expect(Object.keys(applied)).toEqual([agents[0].id]);
+
+            bag[SETTINGS_KEY] = { ...rest, ledger: structuredClone(applied) };
+            expect(getSettings().applied).toEqual(applied);
+            expect(bag[SETTINGS_KEY]).not.toHaveProperty('ledger');
+            expect(inspectAgent(agents[0]).status).toBe('pristine');
+
+            bag[SETTINGS_KEY] = { ...rest, applied: structuredClone(applied), ledger: { stale: { templateId: id } } };
+            expect(getSettings().applied).toEqual(applied);
+
+            bag[SETTINGS_KEY] = { ...rest, ledger: structuredClone(applied) };
+            expect(await revertAgent(agents[0])).toMatchObject({ ok: true, reverted: 30 });
+            expect(agents[0].regexScripts).toEqual(stockScripts);
+            expect(bag[SETTINGS_KEY].applied).toEqual({});
+            expect(bag[SETTINGS_KEY]).not.toHaveProperty('ledger');
+        });
+
+        describe.each([
+            ['tpl-the-tally', 'e1a1f5ca-9f2b-418d-a13c-d259b746507a'],
+            ['tpl-doors', '2499f4e2-2e16-4b5b-b00f-d1a19879cd33'],
+            ['tpl-doors-fate-checks', '2499f4e2-2e16-4b5b-b00f-d1a19879cd33-fate'],
+            ['tpl-almanac-generator', '2d65af99-f6f0-4a30-a956-0a2866e4e753'],
+            ['tpl-the-turning', 'bef7746f-e03f-46a5-acd9-8e49a6697ac7'],
+        ])('a copy of %s installed before the tag was renamed', (templateId, scriptId) => {
+            const formerPattern = value => value.replaceAll('(?:TALLY|LEDGER)', 'LEDGER').replace('LEDGER|TALLY|RUMOR', 'LEDGER|RUMOR');
+            const formerStyle = value => value.replaceAll('tally-phase', 'ledger-phase').replaceAll('tally-ink', 'ledger-ink');
+            const target = () => agents[0].regexScripts.find(script => script.id === scriptId);
+            const stock = getStock(templateId, scriptId);
+
+            beforeEach(() => {
+                agents[0] = agentFor(templateId);
+                target().findRegex = formerPattern(target().findRegex);
+                target().replaceString = formerStyle(target().replaceString);
+                expect(target().findRegex).not.toBe(stock.findRegex);
+            });
+
+            async function themeFormerCopy({ recordPattern }) {
+                const former = target().findRegex;
+                agents[0] = agentFor(templateId);
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: true });
+                target().findRegex = former;
+                const record = context.extensionSettings[SETTINGS_KEY].applied[agents[0].id].scripts[scriptId];
+                if (recordPattern) record.findRegex = former;
+                else delete record.findRegex;
+            }
+
+            test('is recognised as stock and can be themed', async () => {
+                expect(inspectAgent(agents[0]).status).toBe('stock');
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: true });
+                expect(target().findRegex).toBe(stock.findRegex);
+                expect(inspectAgent(agents[0]).status).toBe('pristine');
+                expect(await revertAgent(agents[0])).toMatchObject({ ok: true });
+                expect(agents[0].regexScripts).toEqual(scriptsFor(templateId));
+            });
+
+            test('switches theme when it was themed before', async () => {
+                await themeFormerCopy({ recordPattern: true });
+                const before = target().replaceString;
+                expect(inspectAgent(agents[0]).status).toBe('outdated');
+                updateSettings({ overrides: { [templateId]: 'delft-porcelain' } });
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: true });
+                expect(target().replaceString).not.toBe(before);
+                expect(target().findRegex).toBe(stock.findRegex);
+                expect(await revertAgent(agents[0])).toMatchObject({ ok: true });
+                expect(agents[0].regexScripts).toEqual(scriptsFor(templateId));
+            });
+
+            test('goes back to stock even when its record holds no pattern', async () => {
+                await themeFormerCopy({ recordPattern: false });
+                expect(await revertAgent(agents[0])).toMatchObject({ ok: true });
+                expect(agents[0].regexScripts).toEqual(scriptsFor(templateId));
+            });
+
+            test('stays protected when its pattern or its markup was edited by hand', async () => {
+                const former = structuredClone(agents[0]);
+                target().findRegex = target().findRegex.replace('AFFLICT|', '').replace('[ \\t]*', '[ ]*');
+                expect(target().findRegex).not.toBe(former.regexScripts.find(script => script.id === scriptId).findRegex);
+                const editedPattern = structuredClone(agents[0]);
+                expect(inspectAgent(agents[0]).perScript.find(row => row.scriptId === scriptId).status).toBe('upstream-changed');
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: false });
+                expect(agents[0]).toEqual(editedPattern);
+
+                agents[0] = former;
+                target().replaceString += '<!-- mine -->';
+                const editedMarkup = structuredClone(agents[0]);
+                expect(inspectAgent(agents[0]).perScript.find(row => row.scriptId === scriptId).status).toBe('foreign');
+                expect(await applyToAgent(agents[0])).toMatchObject({ ok: false });
+                expect(agents[0]).toEqual(editedMarkup);
+                expect(saveAgent).not.toHaveBeenCalled();
+            });
         });
 
         test('a hand-edited field matcher remains upstream-changed and cannot be projected or overwritten', async () => {
@@ -1128,10 +1252,10 @@ describe('Memory Shard companion theming', () => {
             expect(inspectAgent(agents[0]).status).toBe('pristine');
             expect(agents[0].regexScripts[styleIdx].replaceString).toContain('ratms-adaptive-native-hero');
 
-            // Reverting after a forced overwrite restores the backed-up manual edit and clears the ledger
+            // Reverting after a forced overwrite restores the backed-up manual edit and clears the applied record
             expect(await revertAgent(agents[0])).toMatchObject({ ok: true, reverted: 30 });
             expect(agents[0].regexScripts[styleIdx].replaceString).toBe(customCss);
-            expect(getSettings().ledger[agents[0].id]).toBeUndefined();
+            expect(getSettings().applied[agents[0].id]).toBeUndefined();
             expect(context.chat).toEqual(initialChat);
         });
     });

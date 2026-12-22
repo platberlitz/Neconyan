@@ -160,9 +160,10 @@ describe('Story Mode /story command', () => {
         expect(registerStoryCommand({ onToggle: entry })).toBe(true);
         expect(slash.added).toHaveLength(1);
         expect(slash.added[0]).toMatchObject({
-            name: 'story',
+            name: 'meownuscript',
+            aliases: ['story'],
             returns: 'on or off',
-            helpString: 'Turns Story Mode on or off for the current chat. With no argument it toggles.',
+            helpString: 'Makes the current chat a Meownuscript story or stops treating it as one. With no argument it switches.',
         });
         expect(slash.added[0].unnamedArgumentList).toHaveLength(1);
         expect(slash.added[0].unnamedArgumentList[0]).toMatchObject({
@@ -215,6 +216,6 @@ describe('Story Mode entry stays light', () => {
     it('the writing tools keep the startup chrome through the shell', () => {
         expect(source('src/ui.js')).toContain('from \'./shell.js\'');
         expect(source('src/api.js')).toContain('from \'./shell.js\'');
-        expect(source('src/main.js')).toContain('import { assertCapabilities, observeHostBusy } from \'./shell.js\'');
+        expect(source('src/main.js')).toContain('import { assertCapabilities, observeHostBusy, openStoryMode } from \'./shell.js\'');
     });
 });

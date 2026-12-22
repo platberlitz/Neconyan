@@ -3,7 +3,7 @@ import { getCharacterChatName } from '../../character-names.js';
 import { stripPromptOptionMarkers } from '../../prompt-options.js';
 // Shared by the browser runner and the server Roleplay runner, so keep it free of DOM and app imports.
 
-import { getTrackerMetadataKey } from './tracker-state.js';
+import { getTrackerMetadataKey, readTrackerMetadataValue } from './tracker-state.js';
 import { CONTINUITY_CORRECTIONS_MACRO, CONTINUITY_NOTES_MACRO } from './continuity-link.js';
 
 export const GROUP_CARDS_MACRO = 'group-cards';
@@ -181,7 +181,7 @@ export function captureTrackerState(agents, metadata) {
         .filter(agent => agent?.postProcess?.enabled !== false && agent?.postProcess?.type === 'extract')
         .map(agent => {
             const key = getTrackerMetadataKey(agent);
-            return { name: String(agent.name ?? '').trim() || key, value: key ? text(metadata.variables?.[key] ?? metadata[key]) : '' };
+            return { name: String(agent.name ?? '').trim() || key, value: key ? text(readTrackerMetadataValue(metadata, key)) : '' };
         })
         .filter(tracker => tracker.value);
 }

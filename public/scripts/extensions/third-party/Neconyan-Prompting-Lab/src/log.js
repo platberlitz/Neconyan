@@ -1,6 +1,6 @@
 import { readChatCompletionSections, readTextCompletionSections } from './capture.js';
 import { getContext, loadHost } from './host.js';
-import { createLedgerEntry } from './schema.js';
+import { createLogEntry } from './schema.js';
 import { getSettings } from './settings.js';
 import * as storage from './storage.js';
 
@@ -9,14 +9,18 @@ import * as storage from './storage.js';
  * syncs across devices, and turning recording on here must not silently turn
  * it on everywhere.
  */
-const ENABLED_KEY = 'SBPromptingLab_ledgerEnabled';
+const ENABLED_KEY = 'SBPromptingLab_logEnabled';
+/** The switch's name while this feature was called the Token ledger. */
+const OLD_ENABLED_KEY = 'SBPromptingLab_ledgerEnabled';
 
-export function isLedgerRecordingEnabled(context = getContext()) {
-    return context?.accountStorage?.getItem?.(ENABLED_KEY) === 'true';
+export function isLogRecordingEnabled(context = getContext()) {
+    const saved = context?.accountStorage;
+    return (saved?.getItem?.(ENABLED_KEY) ?? saved?.getItem?.(OLD_ENABLED_KEY)) === 'true';
 }
 
-export function setLedgerRecordingEnabled(value, context = getContext()) {
+export function setLogRecordingEnabled(value, context = getContext()) {
     context?.accountStorage?.setItem?.(ENABLED_KEY, value ? 'true' : 'false');
+    context?.accountStorage?.removeItem?.(OLD_ENABLED_KEY);
 }
 
 /**
@@ -26,9 +30,9 @@ export function setLedgerRecordingEnabled(value, context = getContext()) {
  * start, so it is off by default and attaches its listeners only while the
  * user has recording switched on. It stores section names and token counts,
  * never the prompt text. Dry runs — including this extension's own captures —
- * are skipped: the ledger is about what was actually sent.
+ * are skipped: the log is about what was actually sent.
  */
-export function createLedger({ onRecorded = null } = {}) {
+export function createTokenLog({ onRecorded = null } = {}) {
     const attached = [];
     let enabled = false;
     let pending = null;
@@ -103,7 +107,7 @@ export function createLedger({ onRecorded = null } = {}) {
         const characterName = context?.groupId
             ? String(context?.groups?.find?.(group => group?.id === context.groupId)?.name ?? 'Group chat')
             : String(context?.characters?.[context?.characterId]?.name ?? context?.name2 ?? '');
-        const entry = createLedgerEntry({
+        const entry = createLogEntry({
             kind: state.kind,
             apiType,
             api: String(context?.mainApi ?? ''),
@@ -113,8 +117,8 @@ export function createLedger({ onRecorded = null } = {}) {
             sections: (sections ?? []).map(({ id, label, tokens }) => ({ id, label, tokens })),
             wiEntryCount: state.wiEntries.size,
         });
-        await storage.saveLedgerEntry(entry);
-        await storage.pruneLedger(getSettings().ledgerRetention);
+        await storage.saveLogEntry(entry);
+        await storage.pruneLog(getSettings().logRetention);
         onRecorded?.(entry);
     }
 
@@ -143,7 +147,7 @@ export function createLedger({ onRecorded = null } = {}) {
         listen(events.GENERATE_BEFORE_COMBINE_PROMPTS, onBeforeCombine);
         listen(events.WORLDINFO_SCAN_DONE, onWorldInfoScanDone);
         // makeLast so anything that rewrites the prompt has already run and the
-        // ledger records what Neconyan really sent.
+        // log records what Neconyan really sent.
         listen(events.GENERATE_AFTER_DATA, onAfterData, { last: true });
     }
 
@@ -165,7 +169,7 @@ export function createLedger({ onRecorded = null } = {}) {
             }
         },
         sync() {
-            this.setEnabled(isLedgerRecordingEnabled());
+            this.setEnabled(isLogRecordingEnabled());
         },
         isEnabled() {
             return enabled;

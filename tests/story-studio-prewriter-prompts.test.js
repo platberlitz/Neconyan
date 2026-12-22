@@ -153,7 +153,7 @@ describe('Story Studio role routing for the new roles', () => {
         const presets = source('src/presets.js');
         expect(presets).toContain('temperatureControl(row)');
         expect(presets).toContain('\'Edit Prompt Blocks\'');
-        expect(presets).toContain('export function mountPhonePresetButton(');
+        expect(presets).toContain('export function openConnection(');
         expect(presets).toContain('registerHeaderSlot(\'presetSlot\'');
         expect(presets).not.toContain('accountStorage');
         const api = source('src/api.js');
@@ -247,8 +247,8 @@ describe('Story Studio prompt blocks', () => {
         const [style, dice] = result.blocks;
         expect(style).toMatchObject({ name: 'Style', roles: ['continuation'], position: 'before_chat', enabled: true });
         expect(dice).toMatchObject({ name: 'Dice (script)', enabled: false, readOnly: true, content: 'return roll(20);' });
-        expect(dice.note).toBe('Imported from Errata as text. Scripts never run in Story Studio.');
-        expect(blocks.importErrataBlocks('nope', []).error).toBe('That file has no prompt blocks Story Studio can read.');
+        expect(dice.note).toBe('Imported from Errata as text. Scripts never run in Meownuscript.');
+        expect(blocks.importErrataBlocks('nope', []).error).toBe('That file has no prompt blocks Meownuscript can read.');
     });
 
     it('reads JSON arrays from untidy replies', () => {

@@ -92,7 +92,7 @@ test('a failed start-up recovery is tried again, so interrupted work does not st
     const job = acceptJob(directories, { owner: 'retry-owner', type: 'latency-check', submissionKey: 'orphan', intent: {} }).job;
     updateJob(directories, job.id, { state: 'running' });
     const { acquireChatFileLock } = await import('../src/chat-file-lock.js');
-    // Hold the ledger lock so the one start-up recovery attempt fails.
+    // Hold the job log lock so the one start-up recovery attempt fails.
     const held = acquireChatFileLock(path.join(root, 'jobs', 'index.json'));
     const stop = startJobsRunner({ directoriesFor: () => directories, owners: () => ['retry-owner'] });
     t.after(() => { stop(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -124,7 +124,7 @@ test('a waiting job whose recovery fails does not hold back queued work or overw
     const stop = startJobsRunner({ directoriesFor: () => directories, owners: () => ['conflict-owner'],
         recoverWaiting: async ({ job }) => {
             if (job.id === stopped.id) requestCancellation(directories, job.id);
-            // The conflict write for this job meets a held ledger lock.
+            // The conflict write for this job meets a held job log lock.
             else if (!started.length) held = acquireChatFileLock(path.join(root, 'jobs', 'index.json'));
             throw Object.assign(new Error('The saved review needs recovery.'), { status: 503 });
         } });

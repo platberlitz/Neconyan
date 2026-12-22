@@ -43,7 +43,7 @@ async function measure(row) {
         return { row: box(el), text: box(text), header: box(el.querySelector('.ch_name')), buttons: box(el.querySelector('.ch_name .mes_buttons')), avatar: box(el.querySelector('.mesAvatarWrapper')), picture: box(el.querySelector('.mesAvatarWrapper > .avatar img')), stats: box(el.querySelector('.mesAvatarWrapper > .mes_stats')),
             reasoning: box(el.querySelector('.mes_reasoning_details')), summary: box(el.querySelector('.mes_reasoning_summary')),
             name: box(el.querySelector('.ch_name > .flex-container')),
-            notes: el.querySelector('.ica--companion-ledger') ? box(el.querySelector('.ica--companion-ledger')) : null,
+            notes: el.querySelector('.ica--companion-notes') ? box(el.querySelector('.ica--companion-notes')) : null,
             regex: el.querySelector('.mes_text details') ? box(el.querySelector('.mes_text details')) : null,
             ink: rgb(rs.getPropertyValue('--neco-ink')),
             controls: [...el.querySelectorAll('.fa-chevron-left, .fa-chevron-right, .swipes-counter')].filter(visible).map(n => ({ classes: n.className, colour: rgb(getComputedStyle(n).color), opacity: getComputedStyle(n).opacity, ...box(n) })),

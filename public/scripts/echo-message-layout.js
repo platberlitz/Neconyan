@@ -1,7 +1,7 @@
 /** Echo decoration measures native boxes; it never moves a message control. */
 export function isEchoMessage(message, windowRef = window, documentRef = document) {
     const body = documentRef.body, shell = documentRef.getElementById('sheld');
-    return windowRef.innerWidth > 768 && body.matches('.neconyan.echostyle:not(.sbterm):not(.sbstory)')
+    return windowRef.innerWidth > 768 && body.matches('.neconyan.echostyle:not(.sbterm):not(.neco-own-surface)')
         && body.dataset.neconyanChatMode === 'roleplay' && shell?.dataset.sbtwMode !== 'on'
         && shell?.dataset.sbConversationMode !== 'on' && message?.matches('.mes:not(.smallSysMes):not([is_system="true"])');
 }
@@ -78,7 +78,7 @@ function measureEchoFooter(message, text, windowRef, enabled) {
         clearEchoFooter(message); return;
     }
     footer.classList.add('nn-echo-reading-footer');
-    const notes = text.nextElementSibling?.matches('.ica--companion-ledger') ? text.nextElementSibling : null;
+    const notes = text.nextElementSibling?.matches('.ica--companion-notes') ? text.nextElementSibling : null;
     const end = notes?.getBoundingClientRect().height ? notes : text;
     let adjacent = true;
     for (let element = end.nextElementSibling; element && element !== footer; element = element.nextElementSibling) {
@@ -188,7 +188,7 @@ export function resolveEchoSurface(row, y, windowRef = window) {
     if (windowRef.innerWidth <= 1000) return { box: row.getBoundingClientRect(), paint: row, radius: row, targets: [row] };
     const text = row.querySelector(':scope > .mes_block > .mes_text');
     if (!text) return null;
-    const notes = text.nextElementSibling?.matches('.ica--companion-ledger') ? text.nextElementSibling : null;
+    const notes = text.nextElementSibling?.matches('.ica--companion-notes') ? text.nextElementSibling : null;
     const first = text.getBoundingClientRect(), last = notes?.getBoundingClientRect() || first;
     const candidate = row.querySelector(':scope > .mes_block > .nn-response-controls.nn-echo-reading-footer');
     const footer = candidate?.matches?.('.nn-echo-reading-footer') && !candidate.classList.contains('nn-echo-overlay-footer') ? candidate : null;
@@ -207,7 +207,7 @@ export function resolveEchoSurface(row, y, windowRef = window) {
 /** Tide decoration measures the same native boxes as Echo, from the header plate to the last bubble. */
 export function isTideMessage(message, windowRef = window, documentRef = document) {
     const body = documentRef.body, shell = documentRef.getElementById('sheld');
-    return windowRef.innerWidth > 768 && body.matches('.neconyan.tidestyle:not(.sbterm):not(.sbstory)')
+    return windowRef.innerWidth > 768 && body.matches('.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)')
         && body.dataset.neconyanChatMode === 'roleplay' && shell?.dataset.sbtwMode !== 'on'
         && shell?.dataset.sbConversationMode !== 'on' && message?.matches('.mes:not(.smallSysMes):not([is_system="true"])');
 }
@@ -216,7 +216,7 @@ const tideProperties = ['cat-top', 'cat-left', 'plate-top', 'plate-left', 'plate
 
 function tideRoleplayActive(documentRef) {
     const body = documentRef.body;
-    return body?.matches('.neconyan.tidestyle:not(.sbterm):not(.sbstory)') === true && body.dataset.neconyanChatMode === 'roleplay';
+    return body?.matches('.neconyan.tidestyle:not(.sbterm):not(.neco-own-surface)') === true && body.dataset.neconyanChatMode === 'roleplay';
 }
 
 /** CSS :has() cannot see text nodes, so the marker names empty paragraphs that only contain breaks. */

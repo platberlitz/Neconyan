@@ -248,7 +248,7 @@ test('desktop Companion agents progress toast follows a server Roleplay reply', 
     await account.settled(jobId);
     await expect(page.locator('#neconyan-roleplay-preview')).toHaveCount(0);
     await expect(page.locator('#chat .mes[mesid]').last()).toContainText(MAIN_REPLY);
-    await expect(page.locator('#chat .mes[mesid]').last().locator('.ica--companion-ledger')).toContainText('Mood note: calm and cosy.');
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.ica--companion-notes')).toContainText('Mood note: calm and cosy.');
     await expect(toasts).toHaveCount(0);
 });
 

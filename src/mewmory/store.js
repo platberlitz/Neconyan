@@ -145,7 +145,7 @@ function serializedArchive(filename, identity, shared) {
     return serialized;
 }
 
-/** Recover only source revisions independently vouched for by the saved, prose-free ledger. */
+/** Recover only source revisions independently vouched for by the saved, prose-free recovery record. */
 export function recoveryState(directories, locator, backup) {
     const guard = readJson(recoveryPath(directories, locator), null);
     if (!guard || guard.format !== 1 || hash(guard.locator) !== hash(normalizeLocator(locator))) {

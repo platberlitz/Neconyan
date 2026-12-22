@@ -3,7 +3,7 @@ import { generationBlockedNotice } from '../generation-outcome-ui.js';
  * Observe server-owned Conversation jobs without re-running their work.
  *
  * The browser accepted a submission; the server appends the user messages and,
- * later, the reply bubbles. Observation only polls the job ledger and reads the
+ * later, the reply bubbles. Observation only polls the job log and reads the
  * authoritative store back, then repaints. It never calls a generation or
  * delivery function, so a reload or a second tab cannot execute a reply twice.
  */

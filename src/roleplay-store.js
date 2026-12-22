@@ -642,7 +642,7 @@ function validateState(state, identity) {
         || !['ready', 'maintenance', 'deleted', 'recovery-required'].includes(state.status)
         || !object(state.paths) || !object(state.resources) || !object(state.submissions)
         || (state.pending !== null && !object(state.pending))) throw damaged();
-    // Absent keeps ledgers written before folder placement was recorded readable. A
+    // Absent keeps account records written before folder placement was recorded readable. A
     // present value must be a complete physical identity; startup may then reconnect a
     // stopped copy only after proving stored content and single-link files.
     if (state.placement !== undefined && !validPhysical(state.placement)) throw damaged();
@@ -734,9 +734,9 @@ function validateState(state, identity) {
 }
 
 /**
- * Hashing and validating a large ledger costs hundreds of milliseconds and every
+ * Hashing and validating a large account record costs hundreds of milliseconds and every
  * protected read repeats it, including once a second per open reply preview. The
- * result depends only on the ledger bytes and the identity it is checked against,
+ * result depends only on the account record bytes and the identity it is checked against,
  * so identical bytes already verified skip that work. Files are still read, their
  * physical checks still run and callers still get a freshly decoded state.
  */
@@ -1135,9 +1135,9 @@ export function largestRoleplayJournal(pending) {
 /** Leave emergency capacity for bounded reconciliation rather than evicting older evidence. */
 /**
  * An admitted job holds its reservation until it writes. A job that was
- * cancelled, or that has left the jobs ledger, can never write, so its room is
+ * cancelled, or that has left the job log, can never write, so its room is
  * returned and the receipt stays as void evidence. Failed and interrupted jobs
- * can still be retried, so they keep theirs until the ledger prunes them.
+ * can still be retried, so they keep theirs until the job log prunes them.
  * Returns the released receipt keys; the caller's next save persists them.
  */
 export function releaseUnwritableRoleplayReservations(lease) {
@@ -1151,7 +1151,7 @@ export function releaseUnwritableRoleplayReservations(lease) {
             releasable.push(key);
         }
     } catch (error) {
-        // An unreadable ledger proves nothing about its jobs; keep every reservation.
+        // An unreadable job log proves nothing about its jobs; keep every reservation.
         console.warn('[Roleplay] Could not check admitted jobs for released space:', error.message);
         return [];
     }
@@ -1258,7 +1258,7 @@ function locked(scope, operation, initialise = false) {
     return result;
 }
 
-/** Explicit startup bootstrap only; receipt reads never create an empty ledger. */
+/** Explicit startup bootstrap only; receipt reads never create an empty account record. */
 export function initialiseRoleplayAccount(scope) {
     const result = locked(scope, root => {
         const markerPath = path.join(root, 'identity.json');
@@ -1337,7 +1337,7 @@ function finishAccountReset(scope, root, identity, state, stateFile) {
     // Check room for completion before removing any data. Reset evidence is never evicted.
     encodeState(identity, next);
     preserveMeowerReceipts(scope, root, state, { readFile: readRoleplayFile, createDirectory: createRoleplayDirectory });
-    // Old jobs and artefacts stay beside the ledger; late callbacks then find neither their job nor their epoch.
+    // Old jobs and artefacts stay beside the account record; late callbacks then find neither their job nor their epoch.
     retireJobStore(scope.directories, path.join(root, 'retired', `${state.dataEpoch}-${pending.id}`, 'jobs'));
     const userRoot = scope.directories.root;
     // 'retire' (user deleted without purge) keeps the files; they start new identities if the name is created again.
@@ -1465,11 +1465,11 @@ export function readRoleplayAccount(scope) {
 
 /** Confirm an exact uncertain publication under a fresh lock without rewriting it. */
 export function reconcileRoleplayAccount(scope, expectedHash) {
-    if (typeof expectedHash !== 'string' || !HASH.test(expectedHash)) throw new TypeError('An exact intended ledger hash is required.');
+    if (typeof expectedHash !== 'string' || !HASH.test(expectedHash)) throw new TypeError('An exact intended account record hash is required.');
     return locked(scope, root => {
         const loaded = load(scope);
         assertAccountIdentity(scope, loaded.state);
-        if (loaded.stateFile.rawHash !== expectedHash) throw roleplayError('ROLEPLAY_PUBLICATION_DIFFERENT', 'The current protected ledger is not the intended publication.');
+        if (loaded.stateFile.rawHash !== expectedHash) throw roleplayError('ROLEPLAY_PUBLICATION_DIFFERENT', 'The current protected record is not the intended publication.');
         assertSameFile(readRoleplayFile(path.join(root, 'identity.json'), 4096, { flush: true }), loaded.identityFile);
         assertSameFile(readRoleplayFile(path.join(root, 'state.json'), ROLEPLAY_STORE_MAX_BYTES, { flush: true }), loaded.stateFile);
         return loaded.state;
@@ -1537,7 +1537,7 @@ export function withOwnedOfflineRoleplayAccount(rootOwner, base, operation) {
     return withValidatedRoleplayAccount(base, null, operation, true, rootOwner);
 }
 
-/** Encode a proposed next ledger with the same validator and bytes as the guarded writer. */
+/** Encode a proposed next account record with the same validator and bytes as the guarded writer. */
 export function encodePreparedRoleplayState(lease, state) {
     const held = roleplayLease(lease);
     if (state.accountId !== held.state.accountId || state.storageId !== held.state.storageId
@@ -1546,7 +1546,7 @@ export function encodePreparedRoleplayState(lease, state) {
     return Buffer.from(JSON.stringify(encodeState(held.identity, { ...state, revision: held.persistedRevision + 1 })));
 }
 
-/** Publish only the exact staged offline repair ledger under its existing account lock. */
+/** Publish only the exact staged offline repair account record under its existing account lock. */
 export function publishPreparedRoleplayState(lease, bytes, oldHash, newHash, candidatePath) {
     const held = roleplayLease(lease);
     const dataRoot = path.dirname(path.dirname(held.root));

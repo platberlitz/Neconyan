@@ -1,6 +1,6 @@
 /**
  * The Playground: sandboxed macro evaluation in the page itself. These are the
- * old Workbench's Playground, Trace and pending-change ledger, with the sandbox
+ * old Workbench's Playground, Trace and pending-change list, with the sandbox
  * opening no live state and the read-only host guard around every evaluation.
  */
 import { formatInterfaceSlots, formatLocaleSlots } from '../../../../../localization-format.js';
@@ -47,7 +47,7 @@ function checkedText(checked) {
     return hostT`Checked: ${looked.join(', ')}.`;
 }
 
-function ledgerRows(pending) {
+function changeRows(pending) {
     const rows = [];
     const add = (scope, name, change) => {
         rows.push({ scope, name, before: change.before, after: change.after });
@@ -131,14 +131,14 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
     const traceResults = el('div', 'me-trace-results');
     left.appendChild(traceResults);
 
-    const ledger = el('section', 'me-section me-ledger');
-    ledger.setAttribute('aria-labelledby', 'me-ledger-title');
-    const ledgerTitle = el('h3', 'me-section-title', 'Would change (not saved)');
-    ledgerTitle.id = 'me-ledger-title';
-    const ledgerSummary = el('p', 'me-section-note', 'Nothing would change.');
-    const ledgerRowsHost = el('div', 'me-ledger-rows');
-    ledger.append(ledgerTitle, ledgerSummary, ledgerRowsHost);
-    right.appendChild(ledger);
+    const changesSection = el('section', 'me-section me-changes');
+    changesSection.setAttribute('aria-labelledby', 'me-changes-title');
+    const changesTitle = el('h3', 'me-section-title', 'Would change (not saved)');
+    changesTitle.id = 'me-changes-title';
+    const changesSummary = el('p', 'me-section-note', 'Nothing would change.');
+    const changeRowsHost = el('div', 'me-changes-rows');
+    changesSection.append(changesTitle, changesSummary, changeRowsHost);
+    right.appendChild(changesSection);
 
     const variables = el('div', 'me-variables');
     right.appendChild(variables);
@@ -182,27 +182,27 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         return withReadOnlyVariables(() => evaluateSandboxed(text));
     }
 
-    function renderLedger() {
-        const rows = ledgerRows(sandbox.pendingChanges());
-        ledgerRowsHost.replaceChildren();
+    function renderChanges() {
+        const rows = changeRows(sandbox.pendingChanges());
+        changeRowsHost.replaceChildren();
         if (!rows.length) {
-            ledgerSummary.removeAttribute('data-i18n-ignore');
-            ledgerSummary.textContent = 'Nothing would change.';
+            changesSummary.removeAttribute('data-i18n-ignore');
+            changesSummary.textContent = 'Nothing would change.';
             return;
         }
         const i18n = currentContext();
         const { translate = text => text } = i18n;
-        ledgerSummary.setAttribute('data-i18n-ignore', '');
-        ledgerSummary.textContent = formatInterfaceSlots(translate('Values that would change: ${0}. Nothing is saved.', 'scoped.macro_enhanced.dry_run_values',
+        changesSummary.setAttribute('data-i18n-ignore', '');
+        changesSummary.textContent = formatInterfaceSlots(translate('Values that would change: ${0}. Nothing is saved.', 'scoped.macro_enhanced.dry_run_values',
             { fallbackKey: rows.length === 1 ? 'Would change 1 value. Nothing is saved.' : 'Would change ${0} values. Nothing is saved.' }), i18n, rows.length);
         for (const row of rows) {
-            const item = el('div', 'me-ledger-row');
-            item.appendChild(el('span', 'me-ledger-scope', SCOPE_TEXT[row.scope]?.() ?? row.scope));
-            const name = el('code', 'me-ledger-name');
+            const item = el('div', 'me-changes-row');
+            item.appendChild(el('span', 'me-changes-scope', SCOPE_TEXT[row.scope]?.() ?? row.scope));
+            const name = el('code', 'me-changes-name');
             name.appendChild(renderMacroText(row.name, { tag: 'span', className: 'me-mt me-mt-plain' }));
             item.appendChild(name);
-            item.appendChild(fillParts(el('span', 'me-ledger-change'), changeParts(row.before, row.after)));
-            ledgerRowsHost.appendChild(item);
+            item.appendChild(fillParts(el('span', 'me-changes-change'), changeParts(row.before, row.after)));
+            changeRowsHost.appendChild(item);
         }
     }
 
@@ -343,7 +343,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         if (!text.trim()) {
             output.textContent = '';
             evalMeta.textContent = '';
-            renderLedger();
+            renderChanges();
             return;
         }
         const started = performance.now();
@@ -354,7 +354,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
             output.textContent = hostT`Evaluation failed: ${shownError(error)}`;
             evalMeta.textContent = '';
         }
-        renderLedger();
+        renderChanges();
     }
 
     function runTiming() {
@@ -375,7 +375,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
             });
             if (!rows.length) {
                 traceResults.appendChild(el('p', 'me-section-note', 'No macros found in the Playground text.'));
-                renderLedger();
+                renderChanges();
                 return;
             }
             for (const row of rows) {
@@ -390,7 +390,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         } catch (error) {
             traceResults.appendChild(el('div', 'me-warning', hostT`Timing failed: ${shownError(error)}`));
         }
-        renderLedger();
+        renderChanges();
     }
 
     let debounceTimer = null;
@@ -414,7 +414,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         copyButton.title = 'Copies the result text';
     }
 
-    renderLedger();
+    renderChanges();
     renderVariables();
     if (state.playgroundText) {
         evaluateNow();
@@ -439,7 +439,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         },
         refresh(kind) {
             if (kind === 'values' || kind === 'chat' || kind === 'all') {
-                renderLedger();
+                renderChanges();
                 renderVariables();
             }
         },
@@ -449,7 +449,7 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
             traceResults.replaceChildren();
             output.textContent = '';
             evalMeta.textContent = '';
-            renderLedger();
+            renderChanges();
             renderVariables();
             if (input.value.trim()) {
                 evaluateNow();

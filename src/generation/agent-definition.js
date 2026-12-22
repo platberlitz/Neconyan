@@ -1,6 +1,7 @@
 import { normalizeRegexScript } from '../../public/scripts/extensions/in-chat-agents/regex-scripts.js';
 import { normalizePromptTransformContextMessages } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
 import { isDiceRollerAgent } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { currentTemplateId } from '../../public/scripts/extensions/in-chat-agents/template-renames.js';
 import { normalizeGroupMembersCondition } from '../../public/scripts/extensions/in-chat-agents/group-agent-policy.js';
 import { roleplayError } from '../roleplay-store.js';
 
@@ -41,7 +42,7 @@ export function nativeAgentDefinition(raw) {
     const definition = {
         id: raw.id, name: text(raw.name) || 'Agent', icon: text(raw.icon), description: text(raw.description), prompt: text(raw.prompt),
         category, execution: raw.execution === 'companion' || category === 'companion' ? 'companion' : 'inline',
-        sourceTemplateId: text(raw.sourceTemplateId), phase: oneOf(raw.phase, ['pre', 'post', 'both'], 'pre'),
+        sourceTemplateId: currentTemplateId(text(raw.sourceTemplateId)), phase: oneOf(raw.phase, ['pre', 'post', 'both'], 'pre'),
         connectionProfile: text(raw.connectionProfile).trim(), modelOverride: text(raw.modelOverride).trim(),
         injection: { position: number(injection.position, 1, 0, 2), depth: number(injection.depth, 1, 0, 99),
             role: number(injection.role, 0, 0, 2), order: Number.isFinite(order) ? order : 100, scan: Boolean(injection.scan) },

@@ -287,7 +287,7 @@ export function initToolReplyGroups({ getChat, busy, deleting, onNavigate, event
         cancelAnimationFrame(frame);
         frame = 0;
         const body = document.body;
-        const active = body.matches('.neconyan:not(.sbterm, .sbstory)') && body.dataset.neconyanChatMode === 'roleplay'
+        const active = body.matches('.neconyan:not(.sbterm, .neco-own-surface)') && body.dataset.neconyanChatMode === 'roleplay'
             && shell.dataset.sbtwMode !== 'on' && shell.dataset.sbConversationMode !== 'on';
         const records = getChat();
         const rows = Array.from(chat.querySelectorAll(':scope > .mes[mesid]'));

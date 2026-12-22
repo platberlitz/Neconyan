@@ -87,7 +87,7 @@ const LEGACY_REVIEW_LIMIT = 24;
 
 function legacyReviews(state, config) {
     return (state.jobs || []).slice().reverse().flatMap(job => {
-        if (job.status !== 'complete' || job.reviewLedger || job.reviewed || !job.skipped
+        if (job.status !== 'complete' || job.reviewLog || job.reviewLedger || job.reviewed || !job.skipped
             || !job.skippedReasons?.some(reason => /(?:source reference|citat|missing refs?|no (?:eligible )?sources?|based on at least one|must be copied word for word)/i.test(reason))
             || !Number.isSafeInteger(job.from) || !Number.isSafeInteger(job.through) || job.from < 0 || job.through < job.from) return [];
         if (lookupReview(state, 'legacy:' + job.id)) return [];

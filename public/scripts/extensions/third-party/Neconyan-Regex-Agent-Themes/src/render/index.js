@@ -7,11 +7,12 @@ import { ARCHETYPES } from '../specs.js';
 import { OWNED_SCRIPT_PREFIX } from '../constants.js';
 import { accentAt, alpha, resolveTheme } from '../tokens.js';
 import { pairSlot, section, slot } from './parts.js';
-import { renderChip, renderPanel, renderProfile, renderSlots, renderStatcard } from './trackers.js';
+import {
+    renderChip, renderMemoryShard, renderPanel, renderProfile, renderSlots, renderStatcard,
+    renderTrackerCompanion,
+} from './trackers.js';
 import { censusSection, windSlot } from './ethereality.js';
 import { renderBold, renderStream, renderTerminal, renderTranscript } from './companions.js';
-import { renderTrackerCompanion } from './tracker-companions.js';
-import { renderMemoryShard } from './memory-shard.js';
 
 const RENDERERS = Object.freeze({
     [ARCHETYPES.PANEL]: renderPanel,

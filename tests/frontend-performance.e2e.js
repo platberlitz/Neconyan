@@ -130,7 +130,7 @@ test.describe('frontend performance smoke', () => {
 
         const activeTabSelector = [
             '.sbpl-cases-tab', '.sbpl-presets-tab', '.sbpl-prompts-tab', '.sbpl-run-tab',
-            '.sbpl-ledger-tab', '.sbpl-diff-tab', '.sbpl-experiment-tab', '.sbpl-ab-tab',
+            '.sbpl-log-tab', '.sbpl-diff-tab', '.sbpl-experiment-tab', '.sbpl-ab-tab',
             '.sbpl-scenes-tab', '.sbpl-settings-tab',
         ].join(', ');
 
@@ -181,15 +181,15 @@ test.describe('frontend performance smoke', () => {
         // First-use Story Mode through its settings page: the writing tools load once and fill the drawer.
         await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
         await page.locator('[data-extensions-scope="built-in"]').click();
-        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Meownuscript' }).click();
         const storyDrawer = page.locator('.neconyan-included-tool-content #sbstory-settings');
-        await expect(storyDrawer).toContainText('Story Mode in this chat');
+        await expect(storyDrawer).toContainText(/Turn this chat into a story|Stop treating this chat as a story/);
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .some(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')))).toBe(true);
         await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
         await page.locator('[data-extensions-scope="built-in"]').click();
-        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
-        await expect(storyDrawer).toContainText('Story Mode in this chat');
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Meownuscript' }).click();
+        await expect(storyDrawer).toContainText(/Turn this chat into a story|Stop treating this chat as a story/);
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .filter(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')).length)).toBe(1);
     });

@@ -999,7 +999,7 @@ function renderCodex(container) {
     const character = context.characterId != null ? context.characters?.[context.characterId] : null;
     const cardInstruction = h('textarea', 'sbstory-codex-card-instruction');
     cardInstruction.value = api.getCardConfig()?.instruction ?? '';
-    cardInstruction.placeholder = 'Notes about how this character plays in Story Mode. They join every reply.';
+    cardInstruction.placeholder = 'Notes about how this character plays in Meownuscript. They join every reply.';
     function saveCardInstruction() {
         // Auto-naming can change the chat ID in place. These notes belong to the card.
         const current = captureSource(api.ctx());
@@ -1029,7 +1029,7 @@ function renderCodex(container) {
         list,
         h('h4', 'sbstory-codex-heading', 'Add an entry'),
         createControls(),
-        character ? h('h4', 'sbstory-codex-heading', 'Character notes') : h('p', 'sbstory-codex-note', 'Open a character to edit its Story Mode notes.'),
+        character ? h('h4', 'sbstory-codex-heading', 'Character notes') : h('p', 'sbstory-codex-note', 'Open a character to edit its Meownuscript notes.'),
         character ? cardInstruction : h('span', '', ''),
     );
     container.firstElementChild.append(search, highlightLabel);

@@ -3235,7 +3235,7 @@ test('HTTP recovery handles missing and corrupt archives without restoring delet
         event(state, { id: 'event:removed', text: 'Must never return', refs: [state.timeline[2]] });
         event(state, { id: 'event:kept', text: 'Still supported', refs: [state.timeline[0]] });
     });
-    assert.equal(JSON.parse(fs.readFileSync(guardFile, 'utf8')).storyId, initial.storyId, 'a healthy archive repairs a damaged recovery ledger');
+    assert.equal(JSON.parse(fs.readFileSync(guardFile, 'utf8')).storyId, initial.storyId, 'a healthy archive repairs a damaged recovery record');
     const backup = { format: 'mewmory-export-1', state: structuredClone(initial) };
     write(messages.filter((_, index) => index !== 2));
     await loadCurrentState(directories, locator);
@@ -3275,12 +3275,12 @@ test('HTTP recovery handles missing and corrupt archives without restoring delet
     assert.equal(chatPath(directories, { ...locator, avatar: 'part.png.extra.png' }), path.join(directories.chats, 'part.extra.png', 'Gift.jsonl'));
 });
 
-test('inspection retains readable memory when its job ledger needs recovery', async t => {
+test('inspection retains readable memory when its job log needs recovery', async t => {
     const { directories } = disk(t);
     await loadCurrentState(directories, locator);
     fs.mkdirSync(path.join(directories.root, 'jobs'));
-    const ledger = path.join(directories.root, 'jobs', 'index.json');
-    fs.writeFileSync(ledger, '{broken');
+    const jobLog = path.join(directories.root, 'jobs', 'index.json');
+    fs.writeFileSync(jobLog, '{broken');
     const express = (await import('express')).default;
     const { router } = await import('../src/endpoints/mewmory.js');
     const app = express();
@@ -3297,7 +3297,7 @@ test('inspection retains readable memory when its job ledger needs recovery', as
     assert.ok(inspection.health.totalMessages > 0);
     assert.deepEqual(inspection.operations, []);
     assert.match(inspection.operationsError, /server owner needs to repair the saved job list/);
-    assert.equal(fs.readFileSync(ledger, 'utf8'), '{broken');
+    assert.equal(fs.readFileSync(jobLog, 'utf8'), '{broken');
 });
 
 for (const operation of ['rename', 'delete']) test('finishing work cannot recreate an archive after chat ' + operation, async t => {
@@ -4691,8 +4691,8 @@ test('a daily token limit pauses automatic updates but keeps today\'s total acro
     assert.equal(status.reached, true);
     assert.deepEqual(spendToday(directories, now + 86_400_000), { requests: 0, input: 0, output: 0, roles: {} }, 'a new day starts from zero');
     for (let day = 1; day <= SPEND_DAYS + 3; day++) recordSpend(directories, { input: 1, output: 0 }, now + day * 86_400_000);
-    const ledger = JSON.parse(fs.readFileSync(path.join(directories.root, 'mewmory', 'usage.json'), 'utf8'));
-    assert.equal(Object.keys(ledger.days).length, SPEND_DAYS, 'old days are dropped');
+    const usage = JSON.parse(fs.readFileSync(path.join(directories.root, 'mewmory', 'usage.json'), 'utf8'));
+    assert.equal(Object.keys(usage.days).length, SPEND_DAYS, 'old days are dropped');
 });
 
 test('automatic updates wait once the daily limit is reached, and pressed buttons still run', async t => {

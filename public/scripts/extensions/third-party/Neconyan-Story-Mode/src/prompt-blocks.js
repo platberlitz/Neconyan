@@ -575,7 +575,7 @@ export function importErrataBlocks(raw, existing = []) {
     const parsed = parseImport(raw);
     const items = Array.isArray(parsed) ? parsed : (parsed?.blocks ?? parsed?.prompts ?? parsed?.customBlocks ?? parsed?.entries ?? null);
     const blocks = normalizeBlocks(existing);
-    if (!Array.isArray(items)) return { blocks, imported: 0, scripts: 0, skipped: 0, error: 'That file has no prompt blocks Story Studio can read.' };
+    if (!Array.isArray(items)) return { blocks, imported: 0, scripts: 0, skipped: 0, error: 'That file has no prompt blocks Meownuscript can read.' };
     const taken = new Set(blocks.map((block) => block.id));
     let imported = 0;
     let scripts = 0;
@@ -597,7 +597,7 @@ export function importErrataBlocks(raw, existing = []) {
                 roles: importedRoles(item),
                 content: code,
                 readOnly: true,
-                note: 'Imported from Errata as text. Scripts never run in Story Studio.',
+                note: 'Imported from Errata as text. Scripts never run in Meownuscript.',
             }, blocks.length));
             scripts++;
             imported++;

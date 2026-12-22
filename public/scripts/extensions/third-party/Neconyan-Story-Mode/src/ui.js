@@ -6,15 +6,15 @@
  * index.js keeps on the page before these writing tools have loaded.
  */
 import * as api from './api.js';
-import { storyOwnsKey } from './dom.js';
-import { openRoleRouting } from './presets.js';
+import { button, storyOwnsKey } from './dom.js';
+import { openConnection, openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse, manuscriptWordCount } from './core.js';
-import { PAPERS } from './papers.js';
-import { applyStudio, runAction, typographyChanged, unmountStudio } from './studio.js';
+import { STUDIO_MOUNTS, applyStudio, configureStudio, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
+import { syncWritingBox } from './writing-box.js';
 import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
 import { el, ensureEntryChrome, getEntryDrawer, refreshEntryChrome, releaseEntryChrome } from './shell.js';
 
@@ -28,6 +28,7 @@ let bar = null;
 let directionWrap = null;
 let directionInput = null;
 let wordCount = null;
+let stopExportFallback = null;
 let barStatus = null;
 let barStatusSaveWait = false;
 let thinkingPopup = null;
@@ -54,23 +55,26 @@ function containPopupKeys(event) {
     event.stopPropagation();
 }
 
-function iconButton({ id, icon, label, title, className = 'menu_button menu_button_icon sbstory-btn', onClick }) {
-    const button = el('button', { className, attrs: { type: 'button', id, title: title || label, 'aria-label': label } });
-    button.append(
-        el('i', { className: `fa-solid ${icon}`, attrs: { 'aria-hidden': 'true' } }),
-        el('span', { className: 'sbstory-btn-label', text: label }),
-    );
-    button.addEventListener('mousedown', (event) => event.preventDefault());
-    button.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-            event.stopPropagation();
-        }
+/** A bar button. Enter stays on the button, so the host's composer never sends with it. */
+function iconButton({ id, icon, label, title, variant = 'secondary', base = 'menu_button_icon sbstory-btn', onClick }) {
+    return button(label, {
+        icon,
+        variant,
+        base,
+        labelClass: 'sbstory-btn-label',
+        attrs: {
+            id,
+            title: title || label,
+            'aria-label': label,
+            onkeydown: (event) => {
+                if (event.key === 'Enter') event.stopPropagation();
+            },
+        },
+        onClick: (event) => {
+            event.preventDefault();
+            void onClick(event);
+        },
     });
-    button.addEventListener('click', (event) => {
-        event.preventDefault();
-        void onClick(event);
-    });
-    return button;
 }
 
 // ---------------------------------------------------------------- story bar
@@ -80,7 +84,7 @@ export function mountBar() {
         placeBar();
         return bar;
     }
-    bar = el('div', { className: 'flex-container flexGap5 sbstory-bar', attrs: { id: BAR_ID, hidden: true, role: 'group', 'aria-label': 'Story Mode', 'aria-busy': 'false' } });
+    bar = el('div', { className: 'flex-container flexGap5 sbstory-bar', attrs: { id: BAR_ID, hidden: true, role: 'group', 'aria-label': 'Meownuscript', 'aria-busy': 'false' } });
     directionWrap = el('div', { className: 'sbstory-direction-wrap', attrs: { id: 'sbstory-direction-wrap', hidden: true } });
     directionInput = el('input', {
         className: 'text_pole sbstory-direction',
@@ -115,19 +119,23 @@ export function mountBar() {
     directionToggle.setAttribute('aria-expanded', 'false');
     wordCount = el('small', { className: 'sbstory-words', attrs: { id: 'sbstory-words', title: 'Words in the manuscript (hidden blocks left out)' } });
     barStatus = el('span', { className: 'sbstory-status', attrs: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' } });
+    // Reading order: the direction line, the small tools, then Continue at the end of the row.
     bar.append(
-        iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
+        directionWrap,
         iconButton({ id: 'sbstory-retry', icon: 'fa-arrows-rotate', label: 'Retry', title: 'Redo the last continuation (Alt+R)', onClick: () => runHistoryAction('retry', 'Retry') }),
         iconButton({ id: 'sbstory-undo', icon: 'fa-rotate-left', label: 'Undo', title: 'Remove the last continuation (Alt+Z)', onClick: () => runHistoryAction('undo', 'Undo') }),
         iconButton({ id: 'sbstory-redo', icon: 'fa-rotate-right', label: 'Redo', title: 'Put the last removed continuation back (Alt+Y)', onClick: () => runHistoryAction('redo', 'Redo') }),
         directionToggle,
-        wordCount,
-        iconButton({ id: 'sbstory-export', icon: 'fa-file-arrow-down', label: 'Export', title: 'Export the story as Markdown, HTML, plain text or a Story Bundle', onClick: () => runAction('onExport') || exportManuscript() }),
-        directionWrap,
+        iconButton({ id: 'sbstory-continue', icon: 'fa-feather-pointed', label: 'Continue', variant: 'primary', title: 'Continue the story from where the text stops. Text in the box is added first. (Alt+Enter)', onClick: onContinue }),
         barStatus,
         el('span', { className: 'sbstory-status', attrs: { id: 'sbstory-retry-reason' } }),
     );
     bar.querySelector('#sbstory-retry').setAttribute('aria-describedby', 'sbstory-retry-reason');
+    // The More menu's Export falls back to a plain-text download until the export dialog claims it.
+    stopExportFallback ??= configureStudio({
+        onExport: exportManuscript,
+        onConnection: () => openConnection(document.getElementById('sbstory-more-button')),
+    });
     placeBar();
     return bar;
 }
@@ -152,16 +160,16 @@ function placeBar() {
         return;
     }
     if (anchor && anchor.parentElement === sendForm) {
-        if (bar.nextElementSibling !== anchor) {
-            sendForm.insertBefore(bar, anchor);
+        if (bar.previousElementSibling !== anchor) {
+            anchor.after(bar);
         }
     } else if (bar.parentElement !== sendForm) {
-        sendForm.prepend(bar);
+        sendForm.append(bar);
     }
     placePrewriteTray();
 }
 
-/** Track C renders its pre-write suggestions into this tray, which always sits directly above the Story bar. */
+/** Track C renders its pre-write suggestions into this tray, which always sits directly above the text box. */
 function placePrewriteTray() {
     if (!bar?.parentElement) {
         return;
@@ -173,8 +181,10 @@ function placePrewriteTray() {
         });
         prewriteTray.hidden = bar.hidden;
     }
-    if (prewriteTray.nextElementSibling !== bar) {
-        bar.parentElement.insertBefore(prewriteTray, bar);
+    const box = document.getElementById('nonQRFormItems');
+    const below = box?.parentElement === bar.parentElement ? box : bar;
+    if (prewriteTray.nextElementSibling !== below) {
+        below.before(prewriteTray);
     }
 }
 
@@ -284,7 +294,7 @@ export function clearDirectionInput(submitted) {
 }
 
 export function setBusy(busy) {
-    refreshMenuItem(api.isEnabled());
+    refreshMenuItem();
     if (!bar) {
         return;
     }
@@ -301,8 +311,23 @@ export function setBusy(busy) {
     }
 }
 
+/** The word count sits in the studio header beside the title; the header is rebuilt after Story Mode is left. */
+/** The count sits beside the Studio title; without the Studio header it stays at the end of the bar. */
+function placeWordCount() {
+    if (!wordCount) return;
+    const slot = document.getElementById(STUDIO_MOUNTS.words);
+    if (slot) {
+        if (wordCount.parentNode !== slot) slot.append(wordCount);
+    } else if (bar && wordCount.parentNode !== bar) {
+        const wrap = bar.querySelector('#sbstory-direction-wrap');
+        if (wrap) wrap.before(wordCount);
+        else bar.append(wordCount);
+    }
+}
+
 /** Undo/Retry/Redo only light up when the last block can actually be taken back or put back; the word count follows the chat. */
 export function refreshBar() {
+    placeWordCount();
     if (!bar || bar.hidden || bar.hasAttribute('data-busy')) {
         return;
     }
@@ -356,7 +381,7 @@ export function refreshBar() {
             setBarStatus('');
         }
     }
-    for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-redo', api.canRedo()], ['sbstory-export', words > 0]]) {
+    for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-redo', api.canRedo()]]) {
         const button = document.getElementById(id);
         if (button) {
             button.disabled = !enabled;
@@ -938,12 +963,12 @@ export function bindEscapeSave() {
 // ---------------------------------------------------------------- wand entry
 
 /** Hands the mode button and the wand entry, already on the page, this module's handlers. */
-export function ensureMenuItem({ onToggle }) {
-    ensureEntryChrome({ onToggle, refresh: () => refreshMenuItem(api.isEnabled()) });
+export function ensureMenuItem({ onOpen }) {
+    ensureEntryChrome({ onOpen, refresh: refreshMenuItem });
 }
 
-export function refreshMenuItem(enabled) {
-    refreshEntryChrome({ enabled, hasChat: api.hasChat(), busy: api.isBusy() });
+export function refreshMenuItem() {
+    refreshEntryChrome({ busy: api.isBusy() });
 }
 
 // ---------------------------------------------------------------- settings drawer
@@ -984,7 +1009,7 @@ function checkboxRow({ id, label, checked, onChange }) {
         } catch (error) {
             console.error('[Story Mode] setting could not be saved', error);
             input.checked = !next;
-            api.toast('error', 'That Story Mode setting could not be saved.');
+            api.toast('error', 'That Meownuscript setting could not be saved.');
         } finally {
             input.disabled = false;
             input.removeAttribute('data-sbstory-saving');
@@ -993,6 +1018,54 @@ function checkboxRow({ id, label, checked, onChange }) {
     });
     wrap.append(input, el('span', { text: label }));
     return wrap;
+}
+
+/** Words for the chat row: whether this chat is a story and the one button that changes it. */
+function chatStoryCopy(hasChat, isStory) {
+    if (!hasChat) {
+        return { status: 'Open a chat to make it a story.', action: 'Turn this chat into a story' };
+    }
+    return isStory
+        ? { status: 'This chat is a story, so it opens as a manuscript.', action: 'Stop treating this chat as a story' }
+        : { status: 'This chat is not a story yet.', action: 'Turn this chat into a story' };
+}
+
+function syncChatStoryRow(row) {
+    const hasChat = api.hasChat();
+    const isStory = hasChat && api.isStoryChat();
+    const copy = chatStoryCopy(hasChat, isStory);
+    const button = row.querySelector('#sbstory-opt-chat');
+    row.querySelector('.sbstory-chat-story-status').textContent = copy.status;
+    if (button.hasAttribute('data-sbstory-saving')) {
+        return;
+    }
+    button.querySelector('span').textContent = copy.action;
+    button.dataset.sbstoryNext = String(!isStory);
+    button.disabled = !hasChat;
+}
+
+/** Only this button changes whether the chat is a story; leaving through the mode switcher keeps it one. */
+function chatStoryRow() {
+    const row = el('div', { className: 'sbstory-chat-story' });
+    const button = el('button', { className: 'menu_button sbstory-chat-story-button', attrs: { id: 'sbstory-opt-chat', type: 'button' } });
+    button.append(el('span'));
+    button.addEventListener('click', async () => {
+        const next = button.dataset.sbstoryNext === 'true';
+        button.disabled = true;
+        button.setAttribute('data-sbstory-saving', '');
+        try {
+            await drawerHandlers.onChatToggle?.(next, { renderDrawer: true });
+        } catch (error) {
+            console.error('[Story Mode] setting could not be saved', error);
+            api.toast('error', 'That Meownuscript setting could not be saved.');
+        } finally {
+            button.removeAttribute('data-sbstory-saving');
+            if (button.isConnected) renderDrawer();
+        }
+    });
+    row.append(el('p', { className: 'sbstory-chat-story-status', attrs: { role: 'status' } }), button);
+    syncChatStoryRow(row);
+    return row;
 }
 
 function field(labelText, control, hint = '') {
@@ -1007,37 +1080,10 @@ function field(labelText, control, hint = '') {
     return wrap;
 }
 
-function paperSelect(settings) {
-    const select = el('select', { className: 'text_pole', attrs: { id: 'sbstory-opt-paper' } });
-    select.append(el('option', { text: 'Auto (light or dark)', attrs: { value: 'auto' } }));
-    for (const paper of Object.values(PAPERS)) {
-        select.append(el('option', { text: `${paper.name} (${paper.tone})`, attrs: { value: paper.id } }));
-    }
-    select.value = settings.paper;
-    select.addEventListener('change', () => {
-        changeTypography({ paper: select.value });
-        drawerHandlers.onChange?.();
-    });
-    return select;
-}
-
-/** Applies a paper or typography setting to the page at once, then keeps the body classes in step. */
-function changeTypography(patch) {
-    typographyChanged(patch);
-    syncAppearanceClasses();
-}
-
-function syncAppearanceClasses() {
-    if (!document.body.classList.contains(BODY_CLASS)) return;
-    const settings = api.getSettings();
-    document.body.classList.toggle('sbstory-serif', settings.serif);
-    document.body.classList.toggle('sbstory-shade', settings.shading);
-}
-
 function agentLabel(agent) {
     // Every branch is the agent's name or a caption built with t; the row's label is marked as data where it is made.
     return !agent.enabled ? t`${agent.name} (switched off in Agents)`
-        : agent.paused ? t`${agent.name} (paused by Story Mode)` : agent.name;
+        : agent.paused ? t`${agent.name} (paused by Meownuscript)` : agent.name;
 }
 
 export function renderDrawer() {
@@ -1051,21 +1097,15 @@ export function renderDrawer() {
     const settings = api.getSettings();
     const character = api.currentCharacter();
     const card = api.getCardConfig();
-    const hasChat = api.hasChat();
     const cardRulesActive = Boolean(character && (card?.instruction ?? '').trim());
     const rulesLabel = cardRulesActive ? 'General rules (not used while this card has its own)' : 'Rules sent before the block being continued';
-    const chatLabel = hasChat ? 'Story Mode in this chat' : 'Story Mode in this chat (open a chat first)';
     // Keep the actual focused node and caret. Labels can refresh without rebuilding the form.
     const focused = document.activeElement;
     const editing = focused instanceof HTMLElement && content.contains(focused) && focused.matches('textarea, input:not([type="checkbox"]), select');
     if (character === drawerCharacter && (editing || content.querySelector('[data-sbstory-saving]'))) {
         drawerRerenderPending = true;
-        const chatToggle = content.querySelector('#sbstory-opt-chat');
-        if (chatToggle && !chatToggle.hasAttribute('data-sbstory-saving')) {
-            chatToggle.checked = hasChat && api.isEnabled();
-            chatToggle.disabled = !hasChat;
-            chatToggle.closest('label').querySelector('span').textContent = chatLabel;
-        }
+        const chatRow = content.querySelector('.sbstory-chat-story');
+        if (chatRow) syncChatStoryRow(chatRow);
         const label = content.querySelector('label[for="sbstory-opt-rules"]');
         if (label) label.textContent = rulesLabel;
         content.querySelector('#sbstory-opt-rules')?.classList.toggle('sbstory-muted', cardRulesActive);
@@ -1080,18 +1120,11 @@ export function renderDrawer() {
     drawerCharacter = character;
     content.replaceChildren();
 
-    const chatToggle = checkboxRow({
-        id: 'sbstory-opt-chat',
-        label: chatLabel,
-        checked: hasChat && api.isEnabled(),
-        onChange: (value) => drawerHandlers.onChatToggle?.(value, { renderDrawer: true }),
-    });
-    chatToggle.querySelector('input').disabled = !hasChat;
-    content.append(chatToggle);
+    content.append(chatStoryRow());
 
     content.append(checkboxRow({
         id: 'sbstory-opt-default',
-        label: 'Start chats in Story Mode unless the card or chat says otherwise',
+        label: 'Open new chats in Meownuscript unless the card or chat says otherwise',
         checked: settings.defaultOn,
         onChange: (value) => {
             api.updateSettings({ defaultOn: value });
@@ -1138,7 +1171,7 @@ export function renderDrawer() {
                 if (cardDefault.isConnected) renderDrawer();
             }
         });
-        section.append(field('Story Mode for this card', cardDefault, 'A saved choice for an individual chat still takes priority.'));
+        section.append(field('Open chats with this card in Meownuscript', cardDefault, 'A saved choice for an individual chat still takes priority.'));
 
         const instruction = el('textarea', { className: 'text_pole sbstory-textarea', attrs: { id: 'sbstory-opt-card-rules', rows: '4', placeholder: 'Leave empty to use the rules below.' } });
         instruction.value = cardDrafts.get(cardKey)?.value ?? card?.instruction ?? '';
@@ -1170,7 +1203,7 @@ export function renderDrawer() {
                 if (instruction.isConnected) renderDrawer();
             }
         };
-        const saveRulesButton = iconButton({ id: 'sbstory-save-card-rules', icon: 'fa-check', label: 'Save rules', title: 'Save these card rules', className: 'menu_button sbstory-reset sbstory-save-rules', onClick: saveRules });
+        const saveRulesButton = iconButton({ id: 'sbstory-save-card-rules', icon: 'fa-check', label: 'Save rules', title: 'Save these card rules', base: 'sbstory-reset sbstory-save-rules', onClick: saveRules });
         const refreshDraft = () => {
             const draft = cardDrafts.get(cardKey);
             const text = draft ? draft.error || 'Unsaved changes.' : '';
@@ -1260,36 +1293,6 @@ export function renderDrawer() {
         },
     }));
 
-    content.append(el('h4', { text: 'Appearance' }));
-    content.append(checkboxRow({
-        id: 'sbstory-opt-shading',
-        label: 'Shade the model\'s text',
-        checked: settings.shading,
-        onChange: (value) => {
-            changeTypography({ shading: value });
-            drawerHandlers.onChange?.();
-        },
-    }));
-    content.append(checkboxRow({
-        id: 'sbstory-opt-serif',
-        label: 'Serif font in the manuscript',
-        checked: settings.serif,
-        onChange: (value) => {
-            changeTypography({ font: value ? 'book-serif' : 'clean-sans' });
-            drawerHandlers.onChange?.();
-        },
-    }));
-    content.append(field('Paper stock', paperSelect(settings), 'Auto follows the light or dark tone of the app. The Paper & Type button in the studio header has the full gallery.'));
-    content.append(checkboxRow({
-        id: 'sbstory-opt-grain',
-        label: 'Paper grain',
-        checked: settings.grain,
-        onChange: (value) => {
-            changeTypography({ grain: value });
-            drawerHandlers.onChange?.();
-        },
-    }));
-
     const agentSection = el('div');
     agentSection.append(el('h4', { text: 'In-Chat Agents' }));
     const agents = api.listAgents();
@@ -1298,7 +1301,7 @@ export function renderDrawer() {
     } else {
         agentSection.append(checkboxRow({
             id: 'sbstory-opt-agent-gate',
-            label: 'Only the agents ticked below run while Story Mode is on',
+            label: 'Only the agents ticked below run while Meownuscript is open',
             checked: settings.agentGate,
             onChange: (value) => {
                 api.updateSettings({ agentGate: value });
@@ -1329,7 +1332,7 @@ export function renderDrawer() {
             agentSection.append(agentRow);
         }
         if (agents.length > 0) {
-            agentSection.append(el('small', { text: 'Unticked agents are paused while Story Mode is on. Their saved on/off settings do not change.' }));
+            agentSection.append(el('small', { text: 'Unticked agents are paused while Meownuscript is open. Their saved on/off settings do not change.' }));
         }
     }
     content.append(agentSection);
@@ -1343,6 +1346,7 @@ export function applyState(enabled) {
     document.body.classList.toggle('sbstory-serif', enabled && settings.serif);
     document.body.classList.toggle('sbstory-shade', enabled && settings.shading);
     applyStudio(enabled);
+    syncWritingBox(enabled, onContinue);
     if (!enabled) cleanupManuscript();
     if (bar) {
         placeBar();
@@ -1350,7 +1354,7 @@ export function applyState(enabled) {
         if (prewriteTray) prewriteTray.hidden = !enabled;
         refreshBar();
     }
-    refreshMenuItem(enabled);
+    refreshMenuItem();
     if (enabled) {
         mountVariations();
         showEditHintOnce();
@@ -1376,6 +1380,7 @@ export function unmountAll() {
         delete chat.dataset.sbstoryBound;
     }
     document.body.classList.remove(BODY_CLASS, 'sbstory-serif', 'sbstory-shade');
+    syncWritingBox(false);
     unmountStudio();
     cleanupManuscript();
     cleanupStamps();
@@ -1386,8 +1391,11 @@ export function unmountAll() {
     prewriteTray = null;
     bar?.remove();
     bar = null;
+    stopExportFallback?.();
+    stopExportFallback = null;
     directionWrap = null;
     directionInput = null;
+    wordCount?.remove();
     wordCount = null;
     barStatus = null;
     barStatusSaveWait = false;

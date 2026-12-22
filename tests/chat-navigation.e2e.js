@@ -286,9 +286,11 @@ test('Story links change only presentation, and a disabled Story extension stays
     await navigateInPage(page, story);
     await assertRoleplay(page, 'Nav A');
     await expect(page.locator('body')).toHaveClass(/sbstory/);
+    await expect(page.locator('body')).toHaveClass(/neco-own-surface/);
     await expect(page.locator('#sbstory-bar')).toBeVisible();
     await navigateInPage(page, a);
     await expect(page.locator('body')).not.toHaveClass(/sbstory/);
+    await expect(page.locator('body')).not.toHaveClass(/neco-own-surface/);
     expect(await fs.readFile(path.join(folder, 'Nav A.jsonl'), 'utf8')).toBe(before);
     expect(writes).toEqual([]);
     await page.evaluate(async () => {

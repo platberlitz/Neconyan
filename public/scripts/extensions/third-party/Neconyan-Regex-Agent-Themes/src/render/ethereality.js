@@ -3,8 +3,8 @@
  * trackers and cards:
  *   - Aurora / Metallic sheen banners (`drift`, `clock-is-lying`)
  *   - Collapsible Liminal Lore cards (`motif`, `omen`, `thin-places`, `entanglement`,
- *     `improbable-effects`, `afflictions`, `the-ledger`, `rumor`)
- *   - Ledger baseline report cards (`thought-cabinet`, `the-becoming`)
+ *     `improbable-effects`, `afflictions`, `the-tally`, `rumor`)
+ *   - Report cards on a ruled baseline (`thought-cabinet`, `the-becoming`)
  *   - Certificate of Miracle (`small-miracles`)
  *   - Parliament / Committee floor card (`the-committee`)
  *   - Meanwhile Impossibly bulleted vignette (`meanwhile`)
@@ -285,7 +285,7 @@ export function renderLiminalBanner(spec, tokens) {
 /**
  * 2. Collapsible Liminal Lore trackers (`motif-tracker`, `omen-tracker`,
  *    `thin-places-tracker`, `entanglement-tracker`, `improbable-effects`,
- *    `afflictions-blessings`, `the-ledger`, `what-the-town-knows`).
+ *    `afflictions-blessings`, `the-tally`, `what-the-town-knows`).
  */
 export function renderLiminalLore(spec, tokens, options = {}) {
     const open = resolveOpen(spec, options);
@@ -381,9 +381,9 @@ export function renderLiminalLore(spec, tokens, options = {}) {
 }
 
 /**
- * 3. Collapsible Ledger-row trackers (`thought-cabinet` & `the-becoming`).
+ * 3. Collapsible record-row trackers (`thought-cabinet` & `the-becoming`).
  */
-export function renderLiminalLedgerRow(spec, tokens, options = {}) {
+export function renderLiminalRecordRow(spec, tokens, options = {}) {
     const open = resolveOpen(spec, options);
     const accent = accentAt(tokens, spec.accent ?? 1);
     const secondary = accentAt(tokens, ((spec.accent ?? 1) + 1) % 7);

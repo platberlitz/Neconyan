@@ -26,7 +26,7 @@ test.beforeEach(async ({ page }) => {
         window.dictionary = {
             'scoped.key.tab': 'KEY', 'scoped.autocomplete.scoped_optional': '${2} maybe ${0} in ${1}',
             'scoped.autocomplete.scoped_required': '${1} needs ${2} for ${0}', 'scoped.autocomplete.scoped_content': 'emphasis',
-            'scoped.creator.characters_and_tokens': '${1} / ${0}', 'scoped.ledger.section_tokens': '${1} / ${0}',
+            'scoped.creator.characters_and_tokens': '${1} / ${0}', 'scoped.log.section_tokens': '${1} / ${0}',
             'scoped.tags.select_entity': '${0} choose', 'scoped.tags.remove_chip': '${0} detach',
             'scoped.tags.remove_named_tag': 'untag ${0}', 'scoped.scratchpad.source_line': '${0} line',
             'scoped.scratchpad.feedback_tone': '${1} with ${0}', Nicer: 'gentle',
@@ -217,7 +217,7 @@ test('tag summaries, selections, chip labels and the bulk badge survive repeated
     await expect(page.locator('#other')).toHaveText('Not selected');
 });
 
-test('swipe picker labels its numeric badge and the ledger localises every count writer', async ({ page }) => {
+test('swipe picker labels its numeric badge and the Token log localises every count writer', async ({ page }) => {
     await renderers(page, 'swipe-picker', ['openSwipePicker', 'canOpenSwipePickerForMessage', 'canJumpToSwipeForMessage', 'createSwipeAction'], {
         declarations: true, setup: `
             const chat = [{ swipes: ['a','b'], swipe_id: 0 }];
@@ -235,24 +235,24 @@ test('swipe picker labels its numeric badge and the ledger localises every count
     });
     const lab = 'extensions/third-party/Neconyan-Prompting-Lab/src';
     await renderers(page, lab + '/dom', ['button', 'element', 'emptyState', 'errorMessage', 'field', 'replace', 'statusRegion']);
-    await renderers(page, lab + '/ui/ledger-tab', ['createLedgerTab'], { setup: `
-        const getContext = () => window.i18n, isSettingsReadOnly = () => true, getSettings = () => ({ ledgerRetention: 20 });
-        const isLedgerRecordingEnabled = () => false;
-        const storage = { listLedger: async () => [
+    await renderers(page, lab + '/ui/log-tab', ['createLogTab'], { setup: `
+        const getContext = () => window.i18n, isSettingsReadOnly = () => true, getSettings = () => ({ logRetention: 20 });
+        const isLogRecordingEnabled = () => false;
+        const storage = { listLog: async () => [
             { total: 2, estimated: true, characterName: 'Recap', kind: 'normal', sections: [{ id: 'x', label: 'Recap', tokens: 2 }] },
             { total: 4, estimated: false, characterName: 'Recap', kind: 'normal', sections: [{ id: 'x', label: 'Recap', tokens: 4 }] },
         ] };` });
     await page.evaluate(async () => {
         await window.openSwipePicker(0);
-        document.body.append(window.createLedgerTab({ ledger: {} }).render());
+        document.body.append(window.createLogTab({ tokenLog: {} }).render());
     });
-    await expect(page.locator('.sbpl-ledger-total')).toHaveCount(2);
+    await expect(page.locator('.sbpl-log-total')).toHaveCount(2);
     await page.evaluate(() => window.relocalize());
     await expect(page.locator('.swipe_picker_count')).toHaveText('2');
     await expect(page.locator('.swipe_picker_count')).toHaveAttribute('title', 'swipes_few [2]');
     await expect(page.locator('.sbpl-readout-value')).toHaveText(['2', 'tokens_few [3]', 'tokens_avg_few [3]']);
     await expect(page.locator('.sbpl-readout-label').last()).toHaveText('Recap');
-    await expect(page.locator('.sbpl-ledger-name')).toHaveText(['Recap', 'Recap']);
-    await expect(page.locator('.sbpl-ledger-total')).toHaveText(['tokens_estimated_few [2]', 'tokens_few [4]']);
-    await expect(page.locator('.sbpl-ledger-sections li')).toHaveText(['tokens_few [2] / Recap', 'tokens_few [4] / Recap']);
+    await expect(page.locator('.sbpl-log-name')).toHaveText(['Recap', 'Recap']);
+    await expect(page.locator('.sbpl-log-total')).toHaveText(['tokens_estimated_few [2]', 'tokens_few [4]']);
+    await expect(page.locator('.sbpl-log-sections li')).toHaveText(['tokens_few [2] / Recap', 'tokens_few [4] / Recap']);
 });

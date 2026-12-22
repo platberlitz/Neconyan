@@ -721,18 +721,18 @@ body.neconyan img.neconyan-message-sleeper {
     pointer-events: auto; cursor: pointer; touch-action: pan-y; user-select: none; object-fit: contain;
 }
 body.neconyan img.neconyan-message-sleeper.is-user { left: auto; right: -17px; }
-body.neconyan.whisperstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes:not(.smallSysMes, [is_system='true']) > .neconyan-message-sleeper.is-user { right: -13px; }
+body.neconyan.whisperstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes:not(.smallSysMes, [is_system='true']) > .neconyan-message-sleeper.is-user { right: -13px; }
 body.neconyan img.neconyan-message-sleeper.is-mirrored { scale: -1 1; }
 body.neconyan img.neconyan-message-sleeper:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
 
 @media (min-width: 769px) {
     /* Saved rows and drafts share the checkbox spacer, two 18px gaps and the 17px tail overhang. */
-    body.neconyan.flatchat[data-neconyan-chat-mode='roleplay']:not(.nnchat):not(.sbterm):not(.sbstory) #chat .mes[is_user='false']:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper { left: calc(var(--avatar-base-width, 50px) + 19px); }
+    body.neconyan.flatchat[data-neconyan-chat-mode='roleplay']:not(.nnchat):not(.sbterm):not(.neco-own-surface) #chat .mes[is_user='false']:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper { left: calc(var(--avatar-base-width, 50px) + 19px); }
     /* Screenshot export also removes .for_checkbox, while the message stays under #chat until html2canvas clones computed positions. */
-    body.neconyan.flatchat[data-neconyan-chat-mode='roleplay']:not(.nnchat):not(.sbterm):not(.sbstory) #chat .sb-message-screenshot-surface .mes[is_user='false'][mesid] > .neconyan-message-sleeper { left: calc(var(--avatar-base-width, 50px) + 1px); }
+    body.neconyan.flatchat[data-neconyan-chat-mode='roleplay']:not(.nnchat):not(.sbterm):not(.neco-own-surface) #chat .sb-message-screenshot-surface .mes[is_user='false'][mesid] > .neconyan-message-sleeper { left: calc(var(--avatar-base-width, 50px) + 1px); }
     /* Document row padding/block margin: toggle-dependent.css; last-row padding: style.css. Paws sit 41px below the image top; tails overhang 17px. */
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper { top: -37px; left: -9px; right: auto; }
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes.last_mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper { top: -41px; left: calc(10px * var(--messageMarginScale, 1) - 17px); }
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper.is-user { left: auto; right: 15px; }
-    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.sbstory) #chat .mes.last_mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper.is-user { left: auto; right: calc(10px * var(--messageMarginScale, 1) + 7px); }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper { top: -37px; left: -9px; right: auto; }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes.last_mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper { top: -41px; left: calc(10px * var(--messageMarginScale, 1) - 17px); }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper.is-user { left: auto; right: 15px; }
+    body.neconyan.documentstyle[data-neconyan-chat-mode='roleplay']:not(.sbterm):not(.neco-own-surface) #chat .mes.last_mes:is([mesid], [data-roleplay-draft]) > .neconyan-message-sleeper.is-user { left: auto; right: calc(10px * var(--messageMarginScale, 1) + 7px); }
 }

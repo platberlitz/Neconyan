@@ -11,7 +11,7 @@ acceptance case is unproven), `pending` (not started).
 
 - Accepted locally on top of Stage 12 at `5eedc53` after one whole-stage self-review, batched corrections and correction-only follow-up. Translation, vectors, maintenance, archive, backup, reset, imports, chat backup cleanup, custom CSS, supported quiet/raw prompts, Time Machine full snapshots and ordinary group turns run as native accepted jobs with permanent records.
 - Checks: 351 Jest suites (4,608 passing, 2 skipped, 1 snapshot), 1,405 Node tests, root lint, budgets and whitespace; tests-folder lint keeps 183 existing errors. Browser acceptance passed for translation, vectors, archive/maintenance/backup/reset, imports, group turns and the retired Conversation route on desktop and touch Chromium. iOS is inferred.
-- Documented page-owned residuals: WebLLM, browser Kokoro, Quick Reply auto-run chains, unsupported quiet/raw shapes, group swipe/continue/impersonate/quiet turns, Token Ledger, Time Machine per-item actions and the BotSearcher bulk queue. No push or deployment is authorised.
+- Documented page-owned residuals: WebLLM, browser Kokoro, Quick Reply auto-run chains, unsupported quiet/raw shapes, group swipe/continue/impersonate/quiet turns, Token log, Time Machine per-item actions and the BotSearcher bulk queue. No push or deployment is authorised.
 
 ## Historical checkpoint: Stage 12 Labs (verified)
 
@@ -295,14 +295,14 @@ The older results below describe earlier checkpoints, not the latest totals.
   intent validation, submission-key acceptance with canonical intent hashing and
   duplicate semantics, server-only resume decisions, cancellation request,
   completion receipts (a before-receipt and an after-receipt for mutating tools),
-  provider-uncertainty markers, newest-first terminal pruning, a write-time ledger
-  cap, and start-up recovery. A damaged ledger fails closed for that one account:
+  provider-uncertainty markers, newest-first terminal pruning, a write-time job log
+  cap, and start-up recovery. A damaged job log fails closed for that one account:
   the file is kept untouched and an actionable recovery error is returned.
 - `done` `src/jobs/runner.js`: in-process dispatcher with one active mutating
   operation per target, a global running limit, a per-user limit, a reserved
   slot for interactive work, rotating fair dispatch across accounts, slot and
   target release on every failure path, explicit cancellation, restart
-  reconciliation, and per-account error isolation so one damaged ledger cannot
+  reconciliation, and per-account error isolation so one damaged job log cannot
   stop the dispatcher.
 - `done` `src/endpoints/jobs.js`: authenticated submit, list, get, cancel and
   dismiss endpoints. The account handle is validated before any path is built.
@@ -312,12 +312,12 @@ The older results below describe earlier checkpoints, not the latest totals.
   saved snapshots, with subscribe helpers and no generation logic. It sends the
   CSRF header through the shared `getRequestHeaders()` helper.
 - `done` `tests/jobs.node.js`: runnable checks for durable recovery, duplicate
-  submission, cancel, real concurrency caps, fair dispatch, damaged-ledger
+  submission, cancel, real concurrency caps, fair dispatch, damaged-log
   isolation, failed-write release, provider-uncertainty crash windows and
   isolation.
 - `done` `tests/jobs-endpoints.node.js`: HTTP-level checks for oversize and
   ill-typed bodies, cross-account read, cancel and capacity isolation, and a
-  damaged ledger for one account not affecting another.
+  damaged job log for one account not affecting another.
 - `done` `tests/jobs-client.test.js`: Jest checks that the observer sends the
   CSRF header and that an options spread cannot drop it.
 - `done` Router mounted at `/api/jobs` in `src/server-startup.js` after the other
@@ -512,10 +512,10 @@ Continuation instructions and the next integration boundary are recorded in
 
 ### Review findings and their fixes
 
-- Oversize and ill-typed intents could exceed the ledger read limit and crash
+- Oversize and ill-typed intents could exceed the job log read limit and crash
   the dispatcher; fixed with a jobs-specific body limit registered before the
-  general parser, per-job intent and ledger caps, and per-account error
-  isolation in the runner and recovery. Damaged ledgers now fail closed for that
+  general parser, per-job intent and job log caps, and per-account error
+  isolation in the runner and recovery. Damaged job logs now fail closed for that
   account and are never silently reset, so receipts cannot be lost and effects
   replayed.
 - Pruning kept the oldest records and could discard a just-accepted job; fixed

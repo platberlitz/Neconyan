@@ -26,7 +26,7 @@ function identityOf(base) {
     return readRoleplayFile(path.join(roleplayStoreDirectory(base), 'identity.json'), 4096).physical;
 }
 
-/** A stopped copy of the whole account folder, including the ledger and the jobs folder. */
+/** A stopped copy of the whole account folder, including the account record and the jobs folder. */
 function copyTree(t, root, directories) {
     const copiedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-roleplay-relocation-'));
     t.after(() => fs.rmSync(copiedRoot, { recursive: true, force: true }));
@@ -103,9 +103,9 @@ for (const group of [false, true]) test(`a stopped ${group ? 'group' : 'solo'} a
     assert.notDeepEqual(state.resources[chatId].head.physical, chatHead.physical);
     assert.deepEqual(state.placement, identityOf(copy.base));
     readRoleplayEntity(scope, 'character', 'Nova.png');
-    const ledger = fs.readFileSync(statePath(copy.base));
+    const accountRecord = fs.readFileSync(statePath(copy.base));
     assert.equal(reconnectRelocatedRoleplay(copy.base).status, 'in-place');
-    assert.deepEqual(fs.readFileSync(statePath(copy.base)), ledger, 'a matching placement writes nothing');
+    assert.deepEqual(fs.readFileSync(statePath(copy.base)), accountRecord, 'a matching placement writes nothing');
     assert.deepEqual(readRoleplayAccount(f.scope).resources[chatId].head, chatHead, 'the original keeps its head');
     assert.equal(captureRoleplayStorageSource(f.scope, f.locator).revision, before.revision);
     assert.deepEqual(fs.readFileSync(f.filename), fs.readFileSync(f.filename.replace(f.root, copy.root)));
@@ -138,9 +138,9 @@ test('a byte-identical same-path replacement stays refused when the placement di
     const head = structuredClone(before.resources[chatId].head);
     const placement = structuredClone(before.placement);
     replaceFile(f.filename);
-    const ledger = fs.readFileSync(statePath(baseOf(f.scope)));
+    const accountRecord = fs.readFileSync(statePath(baseOf(f.scope)));
     assert.equal(reconnectRelocatedRoleplay(baseOf(f.scope)).status, 'in-place');
-    assert.deepEqual(fs.readFileSync(statePath(baseOf(f.scope))), ledger);
+    assert.deepEqual(fs.readFileSync(statePath(baseOf(f.scope))), accountRecord);
     assert.throws(() => captureRoleplayStorageSource(f.scope, f.locator), { code: 'ROLEPLAY_SOURCE_CHANGED' });
     const after = readRoleplayAccount(f.scope);
     assert.deepEqual(after.resources[chatId].head, head);
@@ -168,16 +168,16 @@ test('a changed chat stays refused while an unchanged card reconnects', t => {
     readRoleplayEntity(scope, 'character', 'Nova.png');
 });
 
-test('an unfinished transaction blocks relocation without changing the ledger', t => {
+test('an unfinished transaction blocks relocation without changing the account record', t => {
     const f = fixture(t);
     const host = { ...roleplayNativeHost, publish() { throw Object.assign(new Error('interrupted publication'), { code: 'EIO' }); } };
     assert.throws(() => commitSingleChatWrite(f.scope, f.input(), host), error => error.roleplayWritePending === true);
     assert.equal(readRoleplayAccount(f.scope).pending.kind, 'chat-write');
     const copy = copyAccount(t, f);
-    const ledger = fs.readFileSync(statePath(copy.base));
+    const accountRecord = fs.readFileSync(statePath(copy.base));
     const result = reconnectRelocatedRoleplay(copy.base);
     assert.equal(result.status, 'pending');
-    assert.deepEqual(fs.readFileSync(statePath(copy.base)), ledger);
+    assert.deepEqual(fs.readFileSync(statePath(copy.base)), accountRecord);
     const state = readRoleplayAccount({ ...f.scope, directories: copy.directories });
     assert.equal(state.pending.kind, 'chat-write');
     assert.equal(state.placement, undefined, 'an unfinished transaction also leaves legacy placement unseeded');
@@ -324,11 +324,11 @@ test('a live refused identity still aborts relocation without writing', t => {
     updateState(copy.base, state => {
         state.resources[instanceId(state, 'character', { avatar: 'Nova.png' })].head.physical = chatPhysical;
     });
-    const ledger = fs.readFileSync(statePath(copy.base));
+    const accountRecord = fs.readFileSync(statePath(copy.base));
     assert.throws(() => reconnectRelocatedRoleplay(copy.base), { code: 'ROLEPLAY_SOURCE_CHANGED' });
-    assert.deepEqual(fs.readFileSync(statePath(copy.base)), ledger);
+    assert.deepEqual(fs.readFileSync(statePath(copy.base)), accountRecord);
     const scope = bootstrapRoleplayAccount(copy.base, roleplayNativeHost);
-    assert.deepEqual(fs.readFileSync(statePath(copy.base)), ledger, 'startup keeps the refused ledger and keeps serving');
+    assert.deepEqual(fs.readFileSync(statePath(copy.base)), accountRecord, 'startup keeps the refused account record and keeps serving');
     assert.throws(() => captureRoleplayStorageSource(scope, f.locator), { code: 'ROLEPLAY_SOURCE_CHANGED' });
 });
 
@@ -342,10 +342,10 @@ test('a moved folder with no readable identity stays unsealed until exact files 
     const copiedCard = path.join(copy.directories.characters, 'Nova.png');
     fs.renameSync(copiedChat, copiedChat + '.later');
     fs.renameSync(copiedCard, copiedCard + '.later');
-    const ledger = fs.readFileSync(statePath(copy.base));
+    const accountRecord = fs.readFileSync(statePath(copy.base));
     const result = reconnectRelocatedRoleplay(copy.base);
     assert.equal(result.status, 'unverified');
-    assert.deepEqual(fs.readFileSync(statePath(copy.base)), ledger, 'no placement is recorded without proof');
+    assert.deepEqual(fs.readFileSync(statePath(copy.base)), accountRecord, 'no placement is recorded without proof');
     fs.copyFileSync(copiedChat + '.later', copiedChat); fs.rmSync(copiedChat + '.later');
     fs.copyFileSync(copiedCard + '.later', copiedCard); fs.rmSync(copiedCard + '.later');
     const scope = bootstrapRoleplayAccount(copy.base, roleplayNativeHost);
@@ -368,10 +368,10 @@ test('a partial copy waits only while no file proves the new placement', t => {
     fs.renameSync(copiedCard, copiedCard + '.later');
     const copiedScope = { ...f.scope, directories: copy.directories };
     const placement = structuredClone(readRoleplayAccount(copiedScope).placement);
-    const ledger = fs.readFileSync(statePath(copy.base));
+    const accountRecord = fs.readFileSync(statePath(copy.base));
     const result = reconnectRelocatedRoleplay(copy.base);
     assert.equal(result.status, 'incomplete');
-    assert.deepEqual(fs.readFileSync(statePath(copy.base)), ledger, 'a missing file leaves the ledger untouched');
+    assert.deepEqual(fs.readFileSync(statePath(copy.base)), accountRecord, 'a missing file leaves the account record untouched');
     assert.deepEqual(readRoleplayAccount(copiedScope).placement, placement);
     assert.equal(captureRoleplayStorageSource(copiedScope, f.locator).revision, 2);
     assert.throws(() => readRoleplayEntity(copiedScope, 'character', 'Nova.png'), { code: 'ROLEPLAY_SOURCE_MISSING' });
@@ -382,7 +382,7 @@ test('a partial copy waits only while no file proves the new placement', t => {
     assert.deepEqual(readRoleplayAccount(scope).placement, identityOf(copy.base));
 });
 
-test('a legacy ledger seeds placement only when a live identity still matches', t => {
+test('a legacy account record seeds placement only when a live identity still matches', t => {
     const f = fixture(t);
     commitSingleChatWrite(f.scope, f.input(), roleplayNativeHost);
     readRoleplayEntity(f.scope, 'character', 'Nova.png');
@@ -401,14 +401,14 @@ test('a legacy ledger seeds placement only when a live identity still matches', 
     assert.deepEqual(readRoleplayAccount(empty.scope).placement, identityOf(baseOf(empty.scope)));
 });
 
-test('a legacy ledger with no readable identity does not record an unproven placement', t => {
+test('a legacy account record with no readable identity does not record an unproven placement', t => {
     const f = fixture(t);
     captureRoleplayStorageSource(f.scope, f.locator);
     makeLegacy(f.scope);
     fs.unlinkSync(f.filename);
-    const ledger = fs.readFileSync(statePath(baseOf(f.scope)));
+    const accountRecord = fs.readFileSync(statePath(baseOf(f.scope)));
     assert.equal(reconnectRelocatedRoleplay(baseOf(f.scope)).status, 'unverified');
-    assert.deepEqual(fs.readFileSync(statePath(baseOf(f.scope))), ledger);
+    assert.deepEqual(fs.readFileSync(statePath(baseOf(f.scope))), accountRecord);
     assert.equal(readRoleplayAccount(f.scope).placement, undefined);
 });
 
@@ -425,7 +425,7 @@ test('a legacy single-resource byte-identical replacement is accepted once befor
     captureRoleplayStorageSource(f.scope, f.locator);
 });
 
-test('a copied legacy ledger reconnects all identities; a mixed legacy ledger stays refused', t => {
+test('a copied legacy account record reconnects all identities; a mixed legacy account record stays refused', t => {
     const copied = fixture(t);
     commitSingleChatWrite(copied.scope, copied.input(), roleplayNativeHost);
     readRoleplayEntity(copied.scope, 'character', 'Nova.png');
@@ -455,7 +455,7 @@ test('a copied legacy ledger reconnects all identities; a mixed legacy ledger st
     assert.throws(() => readRoleplayEntity(mixed.scope, 'character', 'Nova.png'), { code: 'ROLEPLAY_SOURCE_CHANGED' });
 });
 
-test('a malformed placement damages the ledger instead of being trusted', t => {
+test('a malformed placement damages the account record instead of being trusted', t => {
     const f = fixture(t);
     const filename = statePath(baseOf(f.scope));
     const saved = JSON.parse(fs.readFileSync(filename, 'utf8'));

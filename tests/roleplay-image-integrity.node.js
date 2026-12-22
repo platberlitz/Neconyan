@@ -22,7 +22,7 @@ const { repairDirectory, repairPath, readRepairJson, writeRepairJson, writeRepai
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE = 'ROLEPLAY_IMAGE_RECOVERY';
-// The 40 integrity diagnostics (ledger rows SRV-I01 to SRV-I31 and FIL-I01 to FIL-I09). Their English stays as written.
+// The 40 integrity diagnostics (wording rows SRV-I01 to SRV-I31 and FIL-I01 to FIL-I09). Their English stays as written.
 const INTEGRITY = {
     'SRV-I01': 'The original repair candidate is missing or changed.',
     'SRV-I02': 'The original repair candidate is unreadable.',

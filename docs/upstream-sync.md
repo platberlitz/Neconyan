@@ -54,7 +54,7 @@ git merge-tree --name-only origin/staging refs/remotes/upstream/release
 ```
 
 Conflicts must be confined to expected upstream-origin files and already
-protected by `docs/upstream-touch-ledger.md` entries and tests.
+protected by `docs/upstream-touch-log.md` entries and tests.
 
 For upcoming upstream work, also preview `upstream/staging`:
 

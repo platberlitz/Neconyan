@@ -55,6 +55,24 @@ describe('power user style writes', () => {
         expect(applyCustomCSS).toHaveBeenCalledTimes(2);
     });
 
+    test('custom CSS written for the old Companion notes class still applies and keeps its saved text', () => {
+        const saved = '.ica--companion-ledger > .ica--companion-card { color: red; }';
+        const style = { innerHTML: '' };
+        const context = vm.createContext({
+            power_user: { custom_css: saved },
+            document: { getElementById: () => style },
+            $: () => ({ val: () => saved }),
+            applyCustomThemeStyleEntries: () => {},
+        });
+        vm.runInContext(extractFunction('applyCustomCSS'), context);
+        context.applyCustomCSS();
+        expect(style.innerHTML).toBe('.ica--companion-notes > .ica--companion-card { color: red; }');
+        expect(context.power_user.custom_css).toBe(saved);
+        context.power_user.custom_css = undefined;
+        context.applyCustomCSS();
+        expect(style.innerHTML).toBe('');
+    });
+
     test('slider applications share one frame and repeat entries run once', () => {
         const frames = [];
         const context = vm.createContext({

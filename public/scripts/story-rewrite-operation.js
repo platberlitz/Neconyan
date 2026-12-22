@@ -4,6 +4,7 @@ import { getOperationClient } from './operations-client.js';
 import { matchesRewriteKey, rewriteDigest } from './story-rewrite-evidence.js';
 import { uuidv4 } from './utils.js';
 import { flushDebouncedMetadataSave } from './extensions.js';
+import { STORY_SUMMARIES_KEY } from './story-prompt-keys.js';
 
 /** One saved-solo quiet request. The retained body stays tied to the original selection and controls. */
 export async function runStoryRewrite({ storyRewrite, prompt, maxTokens, locator, prompts, signal, validate, runAcknowledged, acknowledge }) {
@@ -22,7 +23,7 @@ export async function runStoryRewrite({ storyRewrite, prompt, maxTokens, locator
     const page = await capturePagePrompts('story.rewrite', issue => { reason = issue; });
     current();
     if (!page) throw new Error(`The saved connection cannot reproduce this page prompt (${reason}). Choose Follow active or turn off story chat context.`);
-    const summaryKey = 'page_sbstory_summaries';
+    const summaryKey = STORY_SUMMARIES_KEY;
     const captured = page.filter(item => item.key !== summaryKey);
     if (summary) captured.push({ key: summaryKey, position: 0, depth: 0, role: 'system', content: summary });
     captured.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);

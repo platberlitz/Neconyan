@@ -1,4 +1,5 @@
 import { setGeneratedRegexDisplayVerifier } from './display-projection.js';
+import { withCurrentStock } from './drift.js';
 import { DEFAULT_OPTIONS, buildMeterScript, buildReplaceString } from './render/index.js';
 import { ARCHETYPES, SPECS } from './specs.js';
 import { getStock } from './stock.js';
@@ -41,7 +42,10 @@ setGeneratedRegexDisplayVerifier((script, preview, settings) => {
     const marker = script.replaceString.match(themeMarker);
     const current = preview?.options ?? settings?.options ?? DEFAULT_OPTIONS;
     return specs.some(spec => {
-        if (getStock(spec.templateId, script.id)?.findRegex !== script.findRegex) return false;
+        const stock = getStock(spec.templateId, script.id);
+        const currentScript = withCurrentStock(spec.templateId, script);
+        if (stock?.findRegex !== currentScript.findRegex) return false;
+        if (currentScript.replaceString === stock.replaceString) return true;
         const slug = marker?.[1] ?? marker?.[2] ?? settings?.overrides?.[spec.templateId] ?? settings?.theme;
         const theme = preview?.theme ?? getTheme(slug, settings?.customThemes ?? {});
         return theme && (matchesTheme(script, spec, theme, current) || matchesTheme(script, spec, theme, DEFAULT_OPTIONS));

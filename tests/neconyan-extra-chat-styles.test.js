@@ -86,9 +86,9 @@ describe('extra Neconyan chat styles', () => {
 
     it('gives swipe controls their own footer row instead of covering the last lines of text', () => {
         expect(chatStylesSource).toContain('body:is(.echostyle, .whisperstyle, .hushstyle, .tidestyle) #chat .mes:not(.smallSysMes):is(.last_mes, :has(.deep-swipe-right, .deep-swipe-counter)),');
-        expect(chatStylesSource).toContain('body.ripplestyle #chat .mes:not(.smallSysMes):has(> .mes_block > .ica--companion-ledger):is(.last_mes, :has(.deep-swipe-right, .deep-swipe-counter)),');
+        expect(chatStylesSource).toContain('body.ripplestyle #chat .mes:not(.smallSysMes):has(> .mes_block > .ica--companion-notes):is(.last_mes, :has(.deep-swipe-right, .deep-swipe-counter)),');
         // Notes and Compact's full-width box get the footer row on every screen size, not only phones.
-        expect(chatStylesSource).toContain('body:is(.flatchat, .documentstyle):not(.sbterm, .nnchat-messenger) #chat .mes:not(.smallSysMes):is(:has(> .mes_block > .ica--companion-ledger), body.nnchat-compact *):is(.last_mes, :has(.deep-swipe-right)),');
+        expect(chatStylesSource).toContain('body:is(.flatchat, .documentstyle):not(.sbterm, .nnchat-messenger) #chat .mes:not(.smallSysMes):is(:has(> .mes_block > .ica--companion-notes), body.nnchat-compact *):is(.last_mes, :has(.deep-swipe-right)),');
         expect(chatStylesSource).toContain('padding-bottom: calc(var(--moonlit-sb-swipe-control-size) + (var(--moonlit-sb-swipe-edge-offset) * 2)) !important;');
         const narrowFooter = chatStylesSource.match(/@media screen and \(max-width: 1000px\) \{\s*body:is\(\.flatchat:not\(\.nnchat\), \.bubblechat, \.documentstyle, \.nnchat-script, \.nnchat-storybook\)[^]*?\n\}/);
         expect(narrowFooter).not.toBeNull();
@@ -128,10 +128,10 @@ describe('extra Neconyan chat styles', () => {
     });
 
     it('keeps Companion Notes inside Echo and Tide messages', () => {
-        expect(chatStylesSource).toMatch(/body\.echostyle #chat \.mes:not\(\.smallSysMes\) \.mes_text \+ \.ica--companion-ledger \{[^}]*background-color: var\(--moonlit-sb-bot-message-bg\);/);
-        expect(chatStylesSource).toMatch(/body\.echostyle #chat \.mes:not\(\.smallSysMes\) \.mes_text:has\(\+ \.ica--companion-ledger\) \{[^}]*margin-bottom: 0;/);
-        expect(chatStylesSource).toMatch(/body\.tidestyle #chat \.mes:not\(\.smallSysMes\) \.ica--companion-ledger > \.ica--companion-card \{\s*background: var\(--moonlit-sb-bot-message-bg\);/);
-        expect(chatStylesSource).toMatch(/body\.tidestyle #chat \.mes\[is_user="true"\]:not\(\.smallSysMes\) \.ica--companion-ledger \{\s*clear: both;\s*margin-inline-start: auto;/);
+        expect(chatStylesSource).toMatch(/body\.echostyle #chat \.mes:not\(\.smallSysMes\) \.mes_text \+ \.ica--companion-notes \{[^}]*background-color: var\(--moonlit-sb-bot-message-bg\);/);
+        expect(chatStylesSource).toMatch(/body\.echostyle #chat \.mes:not\(\.smallSysMes\) \.mes_text:has\(\+ \.ica--companion-notes\) \{[^}]*margin-bottom: 0;/);
+        expect(chatStylesSource).toMatch(/body\.tidestyle #chat \.mes:not\(\.smallSysMes\) \.ica--companion-notes > \.ica--companion-card \{\s*background: var\(--moonlit-sb-bot-message-bg\);/);
+        expect(chatStylesSource).toMatch(/body\.tidestyle #chat \.mes\[is_user="true"\]:not\(\.smallSysMes\) \.ica--companion-notes \{\s*clear: both;\s*margin-inline-start: auto;/);
     });
 
     it('lets Companion Note headers wrap instead of cutting the title short', () => {

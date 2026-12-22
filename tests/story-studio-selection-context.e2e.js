@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { withStoryProviders } from './story-studio-providers.js';
+import { openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 const modules = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 test.use({ serviceWorkers: 'block' });
@@ -28,7 +29,7 @@ async function openStory(page, avatar, name) {
         await core.selectCharacterById(core.characters.findIndex(card => card.avatar === avatar), { switchMenu: false });
         if (core.getCurrentChatId() !== name) await core.openCharacterChat(name);
     }, { avatar, name });
-    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+    await openStoryManuscript(page);
 }
 
 async function selectRewriteWords(page, desktop) {

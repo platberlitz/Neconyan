@@ -10,6 +10,7 @@ import {
     CONNECT_API_MAP,
     create_save,
     deactivateSendButtons,
+    doNewChat,
     event_types,
     eventSource,
     extension_prompts,
@@ -208,6 +209,8 @@ export function getContext() {
          * @returns {() => void}
          */
         holdServerWrites,
+        /** Starts a new chat with the open character or group, as the Start new chat menu item does. */
+        doNewChat,
         openCharacterChat,
         openGroupChat,
         saveMetadata,

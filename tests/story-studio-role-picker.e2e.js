@@ -1,13 +1,14 @@
 /* global window, localStorage */
 import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { openConnection, openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 
 async function pickerFixture(page) {
     await openQuietChatForSmoke(page);
     await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
-    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+    await openStoryManuscript(page);
     await page.evaluate(async () => {
         const root = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
         const api = await import(root + 'api.js');
@@ -59,7 +60,6 @@ for (const [width, locale] of [[393, 'fr-fr'], [1280, 'en']]) {
         test('shows and repairs unavailable values and rejects obsolete backend lists', async ({ page }) => {
             await page.addInitScript(language => localStorage.setItem('language', language), locale);
             await pickerFixture(page);
-            const trigger = page.locator('.sbstory-route-trigger:visible').first();
             const profile = page.locator('[data-sbstory-role=selection]');
             const preset = page.locator('[data-sbstory-role-preset=selection]');
             const unavailable = await page.evaluate(() => {
@@ -69,10 +69,10 @@ for (const [width, locale] of [[393, 'fr-fr'], [1280, 'en']]) {
             const reopen = async () => {
                 await page.keyboard.press('Escape');
                 await expect(profile).toBeHidden();
-                await trigger.click();
+                await openConnection(page, width === 393);
                 await expect(profile).toBeVisible();
             };
-            await trigger.click();
+            await openConnection(page, width === 393);
             await expect(profile).toHaveValue('removed-editor');
             await expect(preset).toHaveValue('Harbour <prose>');
             await expect(profile.locator('option:checked')).toHaveText(unavailable[0]);

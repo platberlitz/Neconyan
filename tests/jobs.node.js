@@ -73,7 +73,7 @@ test('job acceptance deduplicates by submission key, conflicts on different inte
     }
 });
 
-test('selecting jobs filters the shared ledger and clones only the matches', () => {
+test('selecting jobs filters the shared job log and clones only the matches', () => {
     const directories = tempDirectories('select');
     const alice = acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'alice-queued', intent: intent() }).job;
     acceptJob(directories, { owner: 'bob', type: 'roleplay', submissionKey: 'bob-queued', intent: intent() });
@@ -86,7 +86,7 @@ test('selecting jobs filters the shared ledger and clones only the matches', () 
     assert.deepEqual(selectJobs(directories, job => job.owner === 'nobody'), []);
 });
 
-test('acceptance guards run once under the real ledger lock, after key resolution, and may inspect prior artifacts', () => {
+test('acceptance guards run once under the real job log lock, after key resolution, and may inspect prior artifacts', () => {
     const directories = tempDirectories('guard');
     const input = { owner: 'alice', type: 'guarded', submissionKey: 'first', intent: {} };
     const prior = acceptJob(directories, input).job;
@@ -112,8 +112,8 @@ test('a refused or asynchronous acceptance guard leaves exact bytes unchanged an
     const directories = tempDirectories('guard-refusal');
     const input = { owner: 'alice', type: 'guarded', submissionKey: 'first', intent: {} };
     const prior = acceptJob(directories, input).job;
-    const ledger = path.join(directories.root, 'jobs/index.json');
-    const before = fs.readFileSync(ledger, 'utf8');
+    const jobLog = path.join(directories.root, 'jobs/index.json');
+    const before = fs.readFileSync(jobLog, 'utf8');
     const revision = readJobStore(directories).revision;
     let asyncBody = false;
     for (const beforeAccept of [
@@ -124,7 +124,7 @@ test('a refused or asynchronous acceptance guard leaves exact bytes unchanged an
         'not callable',
     ]) {
         assert.throws(() => acceptJob(directories, { ...input, submissionKey: 'new' }, { beforeAccept }), /guard|synchronous|promise/i);
-        assert.equal(fs.readFileSync(ledger, 'utf8'), before);
+        assert.equal(fs.readFileSync(jobLog, 'utf8'), before);
         assert.equal(readJobStore(directories).revision, revision);
         assert.equal(getJob(directories, prior.id).state, 'queued');
     }
@@ -132,7 +132,7 @@ test('a refused or asynchronous acceptance guard leaves exact bytes unchanged an
     assert.equal(acceptJob(directories, { ...input, submissionKey: 'new' }).created, true);
 });
 
-test('idle recovery does not create or rewrite a job ledger', () => {
+test('idle recovery does not create or rewrite a job log', () => {
     const directories = tempDirectories('idle-recovery');
     recoverJobs(directories);
     assert.equal(fs.existsSync(path.join(directories.root, 'jobs', 'index.json')), false);
@@ -156,7 +156,7 @@ test('byte-cap pruning removes artifacts even below the job count limit', () => 
     assert.ok(getJob(directories, ids.at(-1)));
 });
 
-test('provider results survive cancellation and retry without growing the status ledger or repeating a call', async () => {
+test('provider results survive cancellation and retry without growing the status job log or repeating a call', async () => {
     const directories = tempDirectories('artifacts');
     const job = acceptJob(directories, { owner: 'alice', type: 'artifact-test', submissionKey: 'artifact', intent: {} }).job;
     const controller = new AbortController();
@@ -263,8 +263,8 @@ test('dismissal hides queued work from the list without stopping dispatch', asyn
     assert.equal(getJob(directories, job.id).result.ran, true);
 });
 
-test('every ledger accepted by the writer remains readable, and overflow leaves saved jobs intact', () => {
-    const directories = tempDirectories('ledger-limit');
+test('every job log accepted by the writer remains readable, and overflow leaves saved jobs intact', () => {
+    const directories = tempDirectories('job-log-limit');
     const input = { owner: 'alice', type: 'roleplay', intent: { text: 'x'.repeat(1100 * 1024) } };
     const first = acceptJob(directories, { ...input, submissionKey: 'first' }).job;
     acceptJob(directories, { ...input, submissionKey: 'second' });
@@ -278,7 +278,7 @@ test('every ledger accepted by the writer remains readable, and overflow leaves 
     assert.equal(listJobs(directories).length, 2);
 });
 
-test('a ledger full of failed replies makes room for new work by dropping the oldest failure', () => {
+test('a job log full of failed replies makes room for new work by dropping the oldest failure', () => {
     const directories = tempDirectories('failed-full');
     const input = { owner: 'alice', type: 'roleplay', intent: { text: 'x'.repeat(1100 * 1024) } };
     const oldest = acceptJob(directories, { ...input, submissionKey: 'oldest' }).job;
@@ -349,7 +349,7 @@ test('intents are typed and bounded, and key order does not defeat deduplication
     assert.throws(() => acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: { object: true }, intent: {} }), error => error.status === 400);
     assert.throws(() => acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'y'.repeat(300), intent: {} }), error => error.status === 400);
     assert.throws(() => acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'z', intent: {} , target: { kind: 'row', id: 'x'.repeat(300) } }), error => error.status === 400);
-    assert.throws(() => acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'w', intent: { blob: 'x'.repeat(2.5 * 1024 * 1024) } }), error => error.status === 400, 'an oversized intent is refused before it reaches the ledger');
+    assert.throws(() => acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'w', intent: { blob: 'x'.repeat(2.5 * 1024 * 1024) } }), error => error.status === 400, 'an oversized intent is refused before it reaches the job log');
     assert.throws(() => acceptJob(directories, { owner: '../escape', type: 'roleplay', submissionKey: 'v', intent: {} }), error => error.status === 400);
     assert.throws(() => acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'array', intent: [] }), error => error.status === 400);
     // Client-supplied resumption hints are ignored, never honoured.
@@ -430,18 +430,18 @@ test('restart recovery resumes only server-checkpointed work and interrupts unkn
     assert.equal(listJobs(directories, { owner: 'alice' }).some(job => job.id === queued.id), false);
 });
 
-test('a damaged ledger fails closed for that owner without stopping other accounts or the dispatcher', () => {
+test('a damaged job log fails closed for that owner without stopping other accounts or the dispatcher', () => {
     const broken = tempDirectories('broken');
     const healthy = tempDirectories('healthy');
     acceptJob(healthy, { owner: 'healthy', type: 'roleplay', submissionKey: 'ok', intent: intent() });
 
     fs.mkdirSync(path.join(broken.root, 'jobs'), { recursive: true });
-    const ledger = path.join(broken.root, 'jobs', 'index.json');
-    fs.writeFileSync(ledger, '{"schema":1,"jobs":');
-    const original = fs.readFileSync(ledger, 'utf8');
+    const jobLog = path.join(broken.root, 'jobs', 'index.json');
+    fs.writeFileSync(jobLog, '{"schema":1,"jobs":');
+    const original = fs.readFileSync(jobLog, 'utf8');
 
     assert.throws(() => readJobStore(broken), error => error.status === 409 && error.code === 'JOB_STORE_RECOVERABLE');
-    assert.equal(fs.readFileSync(ledger, 'utf8'), original, 'the damaged ledger is left untouched, never reset to an empty one');
+    assert.equal(fs.readFileSync(jobLog, 'utf8'), original, 'the damaged job log is left untouched, never reset to an empty one');
     assert.equal(readJobStore(healthy).jobs !== undefined, true, 'the healthy account is unaffected');
     assert.equal(listJobs(healthy, { owner: 'healthy' }).length, 1);
 
@@ -468,7 +468,7 @@ test('saved reviews survive restart and effect receipts are never truncated', ()
     assert.equal(getJob(directories, job.id).state, 'cancelled');
 });
 
-test('a ledger damaged after scheduling and a failed directory lookup cannot reject background dispatch', async () => {
+test('a job log damaged after scheduling and a failed directory lookup cannot reject background dispatch', async () => {
     const directories = tempDirectories('dispatch-race');
     const job = acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'read-failure', intent: {} }).job;
     fs.writeFileSync(path.join(directories.root, 'jobs', 'index.json'), 'broken');
@@ -572,7 +572,7 @@ test('a failed initial write releases its slot and target lock', async () => {
     const target = { kind: 'chat', id: 'locked', branchId: 0 };
     const job = acceptJob(directories, { owner: 'alice', type: 'blocked', submissionKey: 'f1', intent: intent(), target }).job;
     const release = (await import('../src/chat-file-lock.js')).acquireChatFileLock;
-    // Hold the job ledger lock so the runner's own running-state write fails.
+    // Hold the job log lock so the runner's own running-state write fails.
     const path = (await import('node:path')).join(directories.root, 'jobs', 'index.json');
     const held = release(path);
     setDirectoriesResolver(() => directories);

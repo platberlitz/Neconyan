@@ -2481,7 +2481,8 @@ function applyCustomCSS() {
         style.setAttribute('id', styleId);
         document.head.appendChild(style);
     }
-    style.innerHTML = power_user.custom_css;
+    // Custom CSS written before the Companion notes class was renamed still applies; the saved text stays as written.
+    style.innerHTML = String(power_user.custom_css ?? '').replaceAll('ica--companion-ledger', 'ica--companion-notes');
     applyCustomThemeStyleEntries();
 }
 

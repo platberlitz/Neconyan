@@ -25,7 +25,7 @@ const bytes = value => new TextEncoder().encode(String(value ?? '')).length;
 export function normaliseStoryStudioRequest(body = {}, fail) {
     const reject = (message, status = 400) => { throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', message, status); };
     if (body.storyStudio === undefined || body.storyStudio === false) return { storyStudio: false, manuscript: '' };
-    if (body.storyStudio !== true) return reject('The Story Studio choice must be true or false.');
+    if (body.storyStudio !== true) return reject('The Meownuscript choice must be true or false.');
     const manuscript = body.manuscript ?? '';
     if (typeof manuscript !== 'string') return reject('The manuscript must be text.');
     if (bytes(manuscript) > MAX_MANUSCRIPT_BYTES) return reject('The manuscript is too long.', 413);

@@ -67,7 +67,7 @@ function reserveReceipt(base, account, filename, targetHash, releaseStoppedTarge
             file = saveReceipt(path.join(directory, name), value, file);
         }
         // A record from another data epoch belongs to retired data, and an accepted record
-        // whose job has left the ledger cannot be run or written again: every receipt writer
+        // whose job has left the job log cannot be run or written again: every receipt writer
         // and retry needs the saved job. Keep both records and their proofs intact, but do
         // not reserve room that no future write can use.
         const settled = value.state === 'accepted'

@@ -2183,8 +2183,9 @@ function savePhoneSprite({ size, side }) {
 function updateMobileExpressionDisplay() {
     const { size, side } = getPhoneSprite();
     const enabled = phoneExpressionsOn();
-    const visible = enabled && window.matchMedia(PHONE_VIEWPORT).matches;
+    const visible = enabled && !document.body.classList.contains('neco-own-surface') && window.matchMedia(PHONE_VIEWPORT).matches;
     const changed = document.body.classList.contains('neconyan-mobile-expressions') !== visible;
+    if (!visible) phoneSpriteResize?.close();
     previewPhoneSprite(size);
     document.body.classList.toggle('neconyan-mobile-expressions-right', side === 'right');
     document.body.classList.toggle('neconyan-mobile-expressions', visible);
@@ -3281,7 +3282,7 @@ function bindExpressionMovement() {
         frame = 0;
         if (editing) return;
         const eligible = canUseMovingUI() && this_chid !== undefined && !selected_group
-            && document.body.matches('.neconyan[data-neconyan-chat-mode="roleplay"]:not(.waifuMode, .ripplestyle, .neconyan-home-visible, .sbterm, .sbstory)');
+            && document.body.matches('.neconyan[data-neconyan-chat-mode="roleplay"]:not(.waifuMode, .ripplestyle, .neconyan-home-visible, .sbterm, .neco-own-surface)');
         const ready = eligible && !!image.getAttribute('src') && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
         holder.classList.toggle('expression-empty', canUseMovingUI() && !power_user.waifuMode && !image.getAttribute('src'));
         holder.classList.toggle('expression-movable', ready);
@@ -3415,6 +3416,13 @@ export async function init() {
             savePhoneSprite({ side: this.dataset.value });
         });
         window.matchMedia(PHONE_VIEWPORT).addEventListener('change', updateMobileExpressionDisplay);
+        let phoneOwnSurface = document.body.classList.contains('neco-own-surface');
+        new MutationObserver(() => {
+            const current = document.body.classList.contains('neco-own-surface');
+            if (current === phoneOwnSurface) return;
+            phoneOwnSurface = current;
+            updateMobileExpressionDisplay();
+        }).observe(document.body, { attributeFilter: ['class'] });
         updateMobileExpressionDisplay();
         $('#expression_translate').prop('checked', extension_settings.expressions.translate).on('input', function () {
             extension_settings.expressions.translate = !!$(this).prop('checked');

@@ -42,15 +42,15 @@ if (['prepare', 'gate-before', 'gate-after'].includes(mode)) {
     throw new Error('Requested crash point was not reached.');
 } else {
     const rename = fs.renameSync;
-    let ledgerRenames = 0;
+    let accountRecordRenames = 0;
     fs.renameSync = (from, to) => {
-        const ledger = path.basename(to) === 'state.json' && String(from).includes(`${path.sep}publication${path.sep}`);
+        const accountRecord = path.basename(to) === 'state.json' && String(from).includes(`${path.sep}publication${path.sep}`);
         const marker = path.basename(to) === '_termux-file-identity.json' && path.basename(from) === 'policy';
-        if (ledger) ledgerRenames++;
-        if (mode === 'second-ledger-before' && ledger && ledgerRenames === 2) process.kill(process.pid, 'SIGKILL');
-        if ((mode === 'ledger-before' && ledger) || (mode === 'marker-before' && marker)) process.kill(process.pid, 'SIGKILL');
+        if (accountRecord) accountRecordRenames++;
+        if (mode === 'second-record-before' && accountRecord && accountRecordRenames === 2) process.kill(process.pid, 'SIGKILL');
+        if ((mode === 'record-before' && accountRecord) || (mode === 'marker-before' && marker)) process.kill(process.pid, 'SIGKILL');
         const result = rename(from, to);
-        if ((mode === 'ledger-after' && ledger) || (mode === 'marker-after' && marker)) process.kill(process.pid, 'SIGKILL');
+        if ((mode === 'record-after' && accountRecord) || (mode === 'marker-after' && marker)) process.kill(process.pid, 'SIGKILL');
         return result;
     };
     await publishIdentityRepair(owner.root, owner);

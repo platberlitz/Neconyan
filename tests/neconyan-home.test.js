@@ -1053,7 +1053,7 @@ describe('Home mode picker', () => {
         expect(group.getAttribute('aria-labelledby')).toBe(title.id);
         const buttons = grid.children;
         expect(buttons.map(button => button.dataset.neconyanChatMode)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
-        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Story Mode', 'Boxes & Kitties']);
+        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties']);
         for (const button of buttons) {
             expect(button.type).toBe('button');
             expect(button.dataset.action).toBe('open-home-mode');

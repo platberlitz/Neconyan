@@ -401,7 +401,7 @@ export async function renderArchive(panel, { onChange } = {}) {
     if (!state) {
         const retry = h('button', 'menu_button sbstory-archive-action', 'Refresh', { type: 'button',
             onclick: () => { if (current(source)) void renderArchive(panel, { onChange }); } });
-        panel.append(h('p', 'sbstory-empty', failure?.message || 'The archive needs the Story Studio server. Passages stay in the story until it is available.'), retry);
+        panel.append(h('p', 'sbstory-empty', failure?.message || 'The archive needs the Meownuscript server. Passages stay in the story until it is available.'), retry);
         return;
     }
     if (!list.length) {

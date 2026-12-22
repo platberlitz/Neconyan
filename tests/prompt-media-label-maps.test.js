@@ -47,7 +47,7 @@ describe('status and stage maps (C-6)', () => {
 });
 
 describe('the labels themselves', () => {
-    test('the English of each status and stage is the ledger\'s', () => {
+    test('the English of each status and stage is the agreed wording', () => {
         expect(labels.reviewStatusLabels()).toEqual({
             'saved-reference': 'Saved on this server', 'missing-file': 'Missing: its file is no longer on the server',
             'needs-compatible-copy': 'Needs a compatible copy: unsupported format, or larger than 2048 pixels',
@@ -133,7 +133,7 @@ describe('worker error codes (C-5)', () => {
         expect(workerSource).not.toMatch(/postMessage\(\{ error:/);
     });
 
-    test('each code maps to its ledger sentence', () => {
+    test('each code maps to its agreed sentence', () => {
         expect(labels.workerErrorMessages()).toEqual({
             'too-large': 'Choose an image smaller than 16 MiB.', animated: 'Animated images cannot be converted. Choose a still image.',
             'png-incomplete': 'This PNG file is incomplete. Choose another image.', 'webp-incomplete': 'This WebP file is incomplete. Choose another image.',

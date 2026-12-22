@@ -202,7 +202,7 @@ test('an oversized file elsewhere is named in the refusal', t => {
         && error.message.includes('_roleplay/media/huge.json'));
 });
 
-test('backup failure leaves the old ledger and original files untouched', t => {
+test('backup failure leaves the old account record and original files untouched', t => {
     const f = fixture(t);
     const check = inspectTransferredRoleplay(f.scope);
     const original = fs.writeFileSync;
@@ -241,7 +241,7 @@ test('session cookies are stable for one installation and distinct for other roo
     assert.notEqual(getCookieSessionName('/data/one', 8000), getCookieSessionName('/data/one', 8001));
 });
 
-for (const afterRename of [false, true]) test(`interruption ${afterRename ? 'after' : 'before'} ledger publication can be retried without losing files`, t => {
+for (const afterRename of [false, true]) test(`interruption ${afterRename ? 'after' : 'before'} account record publication can be retried without losing files`, t => {
     const f = fixture(t);
     f.source();
     const journal = writeJournal(f);

@@ -8,9 +8,9 @@ import {
     ENTRY_KEYS,
     assertCapabilities,
     ensureEntryChrome,
-    hasChat,
     hostBusy,
     observeHostBusy,
+    openStoryMode,
     refreshEntryChrome,
     registerStoryCommand,
     releaseEntryChrome,
@@ -19,7 +19,7 @@ import {
 
 // Set once Story Mode has been shown on this device, so its tools load during the next start.
 const TOOLS_USED_KEY = 'NeconyanStoryMode_writingToolsUsed';
-const LOAD_FAILED = 'Story Mode could not load. Try again.';
+const LOAD_FAILED = 'Meownuscript could not load. Try again.';
 
 const subscriptions = [];
 let active = false;
@@ -36,12 +36,17 @@ function ctx() {
 function registerModeLifecycle() {
     const lifecycles = globalThis.NeconyanModeLifecycle || {};
     modeLifecycle = {
+        open: async (options) => (await loadMain())?.open(options) ?? false,
         setEnabled,
         // Before the writing tools have run, only the host's own markers can be busy.
         isBusy: () => (main ? main.isBusy() : hostBusy(ctx())),
         // Resolves once the writing tools have started, so anything they show on start (the first-use
         // hint) is already in the page. Nothing waiting means it resolves at once.
         settled: () => mainLoading ?? Promise.resolve(),
+        // The manuscript replaces the host's chat layout while it is shown.
+        ownsSurface: true,
+        isPresented: () => Boolean(main?.isPresented()),
+        isStarting: () => Boolean(main?.isStarting()),
     };
     lifecycles.story = modeLifecycle;
     globalThis.NeconyanModeLifecycle = lifecycles;
@@ -77,12 +82,7 @@ function stopListening() {
 }
 
 function refreshEntry() {
-    const context = ctx();
-    refreshEntryChrome({
-        enabled: Boolean(main?.isEnabled()),
-        hasChat: hasChat(context),
-        busy: Boolean(main ? main.isBusy() : hostBusy(context)),
-    });
+    refreshEntryChrome({ busy: Boolean(main ? main.isBusy() : hostBusy(ctx())) });
 }
 
 /** The controls that open Story Mode; once the writing tools are in, they own these. */
@@ -91,7 +91,7 @@ function mountShell() {
         return;
     }
     ensureEntryChrome({
-        onToggle: async (forced) => (await loadMain())?.toggleEntry(forced),
+        onOpen: () => openStoryMode(async () => (await loadMain())?.open() ?? false),
         // The drawer's options live with the writing tools, so showing the drawer loads them.
         onDrawerOpen: () => {
             rememberToolsUse();
@@ -181,7 +181,7 @@ function rememberToolsUse() {
 }
 
 function onStoryStateChanged(event) {
-    if (event.detail?.enabled === true) {
+    if (event.detail?.enabled === true || event.detail?.starting === true) {
         rememberToolsUse();
     }
 }
@@ -206,7 +206,7 @@ function start() {
             onToggle: async (arg) => {
                 const tools = await loadMain();
                 if (!tools) {
-                    return active ? LOAD_FAILED : 'Story Mode is disabled.';
+                    return active ? LOAD_FAILED : 'Meownuscript is disabled.';
                 }
                 return tools.onStoryCommand(arg);
             },

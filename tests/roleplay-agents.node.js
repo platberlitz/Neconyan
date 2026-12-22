@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { fixture } from './roleplay-transactions-fixture.js';
 
 const { nativeAgentDefinition } = await import('../src/generation/agent-definition.js');
+const { reconcileAgentTrackerMetadata } = await import('../src/generation/agent-message-state.js');
 const { recentCompanionContext } = await import('../src/generation/companion-context.js');
 const { captureRoleplayAgents, readRoleplayAgents, readRoleplayAgentsLocked } = await import('../src/generation/roleplay-agents-source.js');
 const { readRoleplaySettingsJson } = await import('../src/generation/settings-cache.js');
@@ -446,6 +447,22 @@ test('a chat interceptor cannot inject unbound media or an incomplete tool excha
         await assert.rejects(runRoleplayAgentInterceptors(f.context, { ...options, value: [{ role: 'user', content: 'Original' }], format: 'chat',
             generate: modelResponse(() => ({ text: JSON.stringify(content) })) }));
     }
+});
+
+test('Owed to the Strange reads what chats saved under its former tag, key and template id', () => {
+    const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/the-tally.json', import.meta.url), 'utf8'));
+    const agent = nativeAgentDefinition({ ...template, id: 'installed', sourceTemplateId: 'tpl-the-ledger' });
+    assert.equal(agent.sourceTemplateId, 'tpl-the-tally');
+    const block = '[LEDGER|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/LEDGER]';
+    const chat = metadata => [{ chat_metadata: metadata }, { mes: `Rain.\n\n${block}`, is_user: false }];
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], chat({})), { variables: { agent_tally_data: block }, agent_tally_data: block });
+    const older = { agent_ledger_data: 'old', variables: { agent_ledger_data: 'old' } };
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], chat(older)), {
+        variables: { agent_ledger_data: block, agent_tally_data: block }, agent_ledger_data: block, agent_tally_data: block });
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: older }, { mes: 'Nothing owed.', is_user: false }]), {
+        variables: { agent_ledger_data: null, agent_tally_data: null }, agent_ledger_data: null, agent_tally_data: null });
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: {} }, { mes: 'Nothing owed.', is_user: false }]), {
+        variables: { agent_tally_data: null }, agent_tally_data: null });
 });
 
 test('native Agent defaults retain explicit regex identities and unbounded saved history choices', () => {
