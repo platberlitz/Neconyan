@@ -11,6 +11,7 @@ import {
     BUNDLE_FORMAT,
     BUNDLE_VERSION,
     MAX_BUNDLE_BYTES,
+    assertExportHolds,
     buildStoryBundle,
     bundleSummary,
     bundleZipEntries,
@@ -378,6 +379,39 @@ describe('Story Bundle import', () => {
     });
 });
 
+describe('Story Studio export check', () => {
+    const model = () => exportModel(context, { outline: storyOutline() }, { title: 'The Keeper' });
+
+    it('accepts every format that holds the whole story', () => {
+        installContext({ chat: [...storyChat(), { mes: '<b>"5 * 3 < 20" & \'more\'</b>\r\n\r\n\u706f\u53f0 \u{1F431}' }] });
+        const story = model();
+        const html = toHtml(story, {});
+        expect(() => assertExportHolds(story, toMarkdown(story), 'markdown')).not.toThrow();
+        expect(() => assertExportHolds(story, toPlainText(story), 'text')).not.toThrow();
+        expect(() => assertExportHolds(story, html, 'html')).not.toThrow();
+        const json = JSON.stringify(buildStoryBundle({ model: story }));
+        expect(() => assertExportHolds(story, parseStoryBundle(json), 'bundle')).not.toThrow();
+    });
+
+    it('refuses a file that lost or changed a passage', () => {
+        const story = model();
+        const cut = (text) => text.replace('Morning came grey.', '');
+        expect(() => assertExportHolds(story, cut(toMarkdown(story)), 'markdown')).toThrow('whole story');
+        expect(() => assertExportHolds(story, cut(toPlainText(story)), 'text')).toThrow('whole story');
+        expect(() => assertExportHolds(story, cut(toHtml(story, {})), 'html')).toThrow('whole story');
+        const bundle = buildStoryBundle({ model: story });
+        bundle.manuscript.chapters[0].scenes[0].passages[0].text = 'Something else.';
+        expect(() => assertExportHolds(story, bundle, 'bundle')).toThrow('whole story');
+    });
+
+    it('keeps a very long pasted passage whole in a Story Bundle', () => {
+        installContext({ chat: [{ mes: 'word '.repeat(60000) }] });
+        const story = exportModel(context, {}, { title: 'Long' });
+        const bundle = parseStoryBundle(JSON.stringify(buildStoryBundle({ model: story })));
+        expect(() => assertExportHolds(story, bundle, 'bundle')).not.toThrow();
+    });
+});
+
 describe('Story Studio export dialog', () => {
     it('uses Story Studio chips with one accent-filled primary action and plain UI copy', () => {
         const code = source('src/export.js');
@@ -397,4 +431,5 @@ test('an export is named after the saved story title, then the group or characte
     expect(defaultStoryTitle(titled(''))).toBe('Mara');
     expect(defaultStoryTitle({ groupId: '1', groups: [{ id: '1', name: 'Harbour crew' }], name2: 'Mara' })).toBe('Harbour crew');
     expect(defaultStoryTitle({})).toBe('Story');
+    expect(defaultStoryTitle({ name2: 'Narrator', standaloneStory: { title: 'The Lamplighter' } })).toBe('The Lamplighter');
 });
