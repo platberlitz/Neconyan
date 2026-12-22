@@ -1276,6 +1276,48 @@ async function refreshSpriteFolder(name) {
     if (generation === getChatGeneration() && $('#image_list').data('name') === name) await validateImages(name);
 }
 
+function updateExpressionLibraryControls() {
+    const person = getExpressionPeople().find(item => item.selected);
+    const reason = person?.member
+        ? t`The Library keeps one set per card, so sets for a single character inside a shared card cannot be copied.`
+        : '';
+    $('#expression_library_to, #expression_library_from').prop('disabled', !person || !!reason);
+    const note = $('#expression_library_note');
+    if (reason || note.data('folder') !== person?.folder) {
+        note.text(reason).prop('hidden', !reason).data('folder', person?.folder);
+    }
+}
+
+async function openExpressionLibrary(direction) {
+    const person = getExpressionPeople().find(item => item.selected);
+    if (!person || person.member) return;
+    const persona = personaTargets.get(person.avatar);
+    const character = getManagedPersona() ? getExpressionCharacter() : getManagedExpressionCharacter();
+    try {
+        const { openLibraryCopy } = await import('./library-copy-ui.js');
+        const result = await openLibraryCopy({
+            direction,
+            kind: persona ? 'persona' : 'character',
+            avatar: persona ? persona.avatar : character.avatar,
+            name: persona ? persona.name : person.name,
+            folder: person.folder,
+            picture: person.picture,
+        });
+        if (result) $('#expression_library_note').text(result).prop('hidden', false).data('folder', person.folder);
+    } catch (error) {
+        toastr.error(shownError(error), t`Character Expressions`);
+    }
+}
+
+async function onExpressionsCopiedFromLibrary({ detail: { folder, added } }) {
+    if (added.length) {
+        await renderAdditionalExpressionSettings();
+        expressionsList = null;
+        spriteCache = {};
+    }
+    await refreshSpriteFolder(folder);
+}
+
 const spriteWorkshop = createSpriteWorkshop({
     settings: () => extension_settings.expressions,
     save: () => saveSettingsDebounced(),
@@ -2206,6 +2248,7 @@ async function drawSpritesList(spriteFolderName, labels, sprites, isCurrent = ()
     updateExpressionProgress(validExpressions.length, sorted.length);
     filterExpressionImages();
     const person = getExpressionPeople().find(item => item.selected);
+    updateExpressionLibraryControls();
     spriteWorkshop.drawn({ folder: spriteFolderName, labels: sorted, sprites: validExpressions, name: person?.name || spriteFolderName,
         kind: persona ? t`Persona` : person?.member ? t`In this card` : t`Chat character`, picture: person?.picture || '' });
     return validExpressions;
@@ -3378,6 +3421,9 @@ export async function init() {
             $('#expressions_agent_sprite_prompt').val(getStandardExpressionSpritePrompt(extension_settings.expressions.spritePoseVariety)).trigger('input');
         });
         spriteWorkshop.bind();
+        $('#expression_library_to').on('click', () => openExpressionLibrary('to-library'));
+        $('#expression_library_from').on('click', () => openExpressionLibrary('from-library'));
+        document.addEventListener('neconyan:expressions-library-copied', onExpressionsCopiedFromLibrary);
         updateExpressionsAgentStatus();
         $('#expression_llm_prompt').val(extension_settings.expressions.llmPrompt ?? '');
         $('#expression_llm_prompt').on('input', function () {

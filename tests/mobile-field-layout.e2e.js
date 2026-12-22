@@ -97,7 +97,7 @@ test('memory corrections and expression actions fit phone, tablet and desktop wi
             box: group.getBoundingClientRect().toJSON(),
             buttons: [...group.querySelectorAll(':scope > .menu_button')].filter(button => button.offsetParent).map(button => button.getBoundingClientRect().toJSON()),
         })));
-        expect(groups.map(group => group.buttons.length)).toEqual([2, 3]);
+        expect(groups.map(group => group.buttons.length)).toEqual([2, 3, 2]);
         for (const { box: groupBox, buttons } of groups) {
             for (const box of buttons) {
                 expect(box.x).toBeGreaterThanOrEqual(0);

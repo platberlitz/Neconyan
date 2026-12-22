@@ -95,6 +95,20 @@ router.post('/draw', drawRoute(202, (queue, request) => queue.enqueue(request.us
 router.get('/draw/jobs', drawRoute(200, (queue, request) => queue.list(request.user.directories, request.query.name)));
 router.post('/draw/control', drawRoute(200, (queue, request) => queue.control(request.user.directories, request.body)));
 
+function libraryRoute(operation) {
+    return async (request, response) => {
+        try {
+            const library = await import('../generation/expression-library-copy.js');
+            return response.json(await operation(library, request));
+        } catch (error) {
+            return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? null });
+        }
+    };
+}
+
+router.post('/library/preview', libraryRoute((library, request) => library.previewLibraryCopy(request.user.directories, request.body)));
+router.post('/library/copy', libraryRoute((library, request) => library.copyWithLibrary(request.user.directories, request.body)));
+
 router.post('/export', async (request, response) => {
     try {
         const files = exportSpriteFiles(request.user.directories, request.body.name);
