@@ -53,6 +53,7 @@ import {
     INJECTION_POSITION,
     Prompt,
     PromptManager,
+    promptManagerDefaultPromptOrder,
     promptManagerDefaultPromptOrders,
 } from './PromptManager.js';
 import { createVariablePreview } from './variable-preview.js';
@@ -112,12 +113,14 @@ import { getNanoGptServiceTiers, isNanoGptPayg, updateServiceTierOptions } from 
 import { hasTextOrArrayPayload, shouldRetainContextAtDepth, stripHtmlTagsFromContext, stripOocBlocksFromContext } from './ooc-blocks.js';
 import { checkPostInterceptChatBudget, shouldCheckPostInterceptChatBudget } from './openai-prompt-budget.js';
 import {
+    buildChatCompletionPreset,
     buildChatCompletionPresetForSave,
     buildChatCompletionSamplingProfileKey,
     buildChatCompletionSamplingSettingsSnapshot,
     buildCustomEndpointPresetForSave,
     buildReverseProxyPresetForSave,
     coerceNumericPresetSetting,
+    getChatCompletionSamplingPresetKeys,
     getChatCompletionSamplingProfileLookupKeys,
     getCustomEndpointFavoritesKey,
     migrateNanoGptProviderSettings,
@@ -442,6 +445,8 @@ const sensitiveFields = [
     'azure_deployment_name',
     'workers_ai_account_id',
 ];
+
+const CLEAN_CHAT_PRESET_KEY = 'NeconyanCleanChatPreset';
 
 /**
  * preset_name -> [selector, setting_name, is_checkbox, is_connection, is_sampling]
@@ -7848,6 +7853,7 @@ async function saveOpenAIPreset(name, presetBody, triggerUi = true) {
     });
 
     if (savePresetSettings.ok) {
+        accountStorage.removeItem(CLEAN_CHAT_PRESET_KEY);
         const data = await savePresetSettings.json();
 
         if (Object.keys(openai_setting_names).includes(data.name)) {
@@ -8254,6 +8260,7 @@ function onSettingsPresetChange() {
 
     const presetName = $('#settings_preset_openai').find(':selected').text();
     oai_settings.preset_settings_openai = presetName;
+    accountStorage.removeItem(CLEAN_CHAT_PRESET_KEY);
 
     const preset = structuredClone(openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]);
 
@@ -8337,6 +8344,7 @@ function onSettingsPresetChange() {
             maybeApplyModelSamplingProfile();
             updateChatCompletionSamplerControlVisibility();
 
+            await rememberCleanChatPreset();
             await saveSettings();
         } finally {
             // Release prompt controls even when applying or saving the preset throws.
@@ -9385,6 +9393,158 @@ async function onNewPresetClick() {
     }
 
     await saveOpenAIPreset(name, preset);
+}
+
+/**
+ * Gathers what is needed to compare the live settings with the selected preset.
+ * @returns {{live: object, stored: object, options: object}|null} Null when the selected preset is not stored
+ */
+function getChatPresetComparison() {
+    const selected = openai_settings[openai_setting_names[oai_settings.preset_settings_openai]];
+    if (!selected) {
+        return null;
+    }
+
+    const stored = structuredClone(selected);
+    migrateChatCompletionSettings(stored);
+    const isOwnSampling = oai_settings.model_sampling_profiles_enabled || !shouldIncludeSamplingFieldsInPreset(oai_settings);
+    return {
+        live: getChatCompletionPreset(oai_settings),
+        stored,
+        options: {
+            // A new preset keeps the connection and context size, so those are never lost.
+            ignoredKeys: Object.entries(settingsToUpdate)
+                .filter(([, [, , , isConnection]]) => isConnection)
+                .map(([key]) => key)
+                .concat('openai_max_context', 'max_context_unlocked')
+                .concat(isOwnSampling ? getChatCompletionSamplingPresetKeys(settingsToUpdate) : []),
+            defaults: getChatCompletionPreset(default_settings),
+            defaultPrompts: chatCompletionDefaultPrompts.prompts,
+            defaultPromptOrder: promptManagerDefaultPromptOrder,
+            defaultBiasPresets: default_bias_presets,
+        },
+    };
+}
+
+/**
+ * Remembers settings that hold no edits, so a later change to the stored preset or the defaults does not make them look edited.
+ * @param {{isNewAccount?: boolean}} [options] A new account's settings are remembered as they are, because nobody has edited them yet
+ */
+export async function rememberCleanChatPreset({ isNewAccount = false } = {}) {
+    try {
+        const comparison = getChatPresetComparison();
+        if (!comparison) {
+            return;
+        }
+
+        const { createChatPresetRecord, getUnrecordedPresetStart, hasChatPresetChanges } = await import('./chat-preset-changes.js');
+        const { live, stored, options } = comparison;
+        const isClean = body => body && !hasChatPresetChanges(live, body, options);
+        if (isNewAccount || isClean(stored) || isClean(getUnrecordedPresetStart(live, stored, options.defaults))) {
+            accountStorage.setItem(CLEAN_CHAT_PRESET_KEY, JSON.stringify({
+                name: oai_settings.preset_settings_openai,
+                values: createChatPresetRecord(live, options.ignoredKeys),
+            }));
+        }
+    } catch (error) {
+        // Startup must go on without it. New then asks once about changes nobody made.
+        console.warn('Could not remember the unedited preset values', error);
+    }
+}
+
+/**
+ * Checks whether switching to a new preset would lose edits to the current one.
+ * @returns {Promise<boolean>} True when there are edits to lose
+ */
+async function hasUnsavedChatPresetChanges() {
+    const { getPresetManager } = await import('./preset-manager.js');
+    if (getPresetManager('openai')?.hasUnsavedChanges()) {
+        return true;
+    }
+
+    const comparison = getChatPresetComparison();
+    if (!comparison) {
+        return false;
+    }
+
+    const { live, stored, options } = comparison;
+    const { getUnrecordedPresetStart, hasChatPresetChanges, matchesChatPresetRecord } = await import('./chat-preset-changes.js');
+    if (!hasChatPresetChanges(live, stored, options)) {
+        return false;
+    }
+
+    const clean = JSON.parse(accountStorage.getItem(CLEAN_CHAT_PRESET_KEY) ?? 'null');
+    if (clean?.name === oai_settings.preset_settings_openai) {
+        return !matchesChatPresetRecord(live, clean.values, stored, options);
+    }
+
+    const start = getUnrecordedPresetStart(live, stored, options.defaults);
+    return !start || hasChatPresetChanges(live, start, options);
+}
+
+/**
+ * Builds a preset from the built-in defaults, without connection fields.
+ * @param {{mainPrompt: string|null, maxTokens: number, temperature: number}} start Starting values
+ * @returns {Record<string, any>} Preset body
+ */
+function buildFreshChatCompletionPreset(start) {
+    const settings = structuredClone(default_settings);
+    settings.openai_max_context = oai_settings.openai_max_context;
+    settings.max_context_unlocked = oai_settings.max_context_unlocked;
+    settings.openai_max_tokens = start.maxTokens;
+    settings.temp_openai = start.temperature;
+    if (start.mainPrompt) {
+        settings.prompts.find(prompt => prompt.identifier === 'main').content = start.mainPrompt;
+    }
+    return buildChatCompletionPreset(settings, settingsToUpdate, { includeConnection: false });
+}
+
+/**
+ * Saves a preset under a name nothing uses yet. The server refuses to replace an existing file.
+ * @param {string} name Preset name
+ * @param {Record<string, any>} preset Preset body
+ * @returns {Promise<{name?: string, error?: string}>} The saved name, or the reason it was refused
+ */
+async function saveNewChatCompletionPreset(name, preset) {
+    const response = await fetch('/api/presets/save', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ apiId: 'openai', name, preset, expected_preset: null }),
+    });
+
+    if (!response.ok) {
+        return { error: { 400: 'invalid', 409: 'taken' }[response.status] ?? 'failed' };
+    }
+
+    const data = await response.json();
+    openai_settings.push(preset);
+    openai_setting_names[data.name] = openai_settings.length - 1;
+    $('#settings_preset_openai').append(new Option(data.name, String(openai_settings.length - 1)));
+    return { name: data.name };
+}
+
+async function onCreatePresetClick() {
+    if (await hasUnsavedChatPresetChanges()) {
+        const confirm = await Popup.show.confirm(t`Unsaved changes`, t`You have unsaved changes to this preset. Discard them?`);
+        if (confirm !== POPUP_RESULT.AFFIRMATIVE) {
+            return;
+        }
+    }
+
+    const { openNewPresetDialog } = await import('./new-preset-dialog.js');
+    const normalize = name => name.trim().toLowerCase();
+    const createdName = await openNewPresetDialog({
+        isNameTaken: name => Object.keys(openai_setting_names).some(existing => normalize(existing) === normalize(name)),
+        createPreset: (name, start) => saveNewChatCompletionPreset(name, buildFreshChatCompletionPreset(start)),
+    });
+
+    if (!createdName) {
+        return;
+    }
+
+    const { getPresetManager } = await import('./preset-manager.js');
+    await getPresetManager('openai').selectPreset(String(openai_setting_names[createdName]));
+    toastr.success(t`Preset created`);
 }
 
 function onReverseProxyInput() {
@@ -11627,6 +11787,7 @@ export function initOpenAI() {
     $('#model_linkapi_select').on('change', onModelChange);
     $('#settings_preset_openai').on('change', onSettingsPresetChange);
     $('#new_oai_preset').on('click', onNewPresetClick);
+    $('#create_oai_preset').on('click', onCreatePresetClick);
     $('#delete_oai_preset').on('click', onDeletePresetClick);
     $('#openai_logit_bias_preset').on('change', onLogitBiasPresetChange);
     $('#openai_logit_bias_new_preset').on('click', createNewLogitBiasPreset);

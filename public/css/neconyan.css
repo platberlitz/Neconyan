@@ -3265,6 +3265,38 @@ body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-caption { grid-col
 body.neconyan #left-nav-panel .openai-tab-buttons .openai-tab-button[aria-selected='false'] > .openai-tab-caption { color: inherit; }
 body.neconyan #left-nav-panel .sb-openai-settings-group-label { margin: 18px 0 8px; }
 body.neconyan #left-nav-panel .sb-openai-settings-group-label > b { font-size: 12px; font-weight: 600; color: var(--neco-muted); }
+/* 'New preset' dialog. Everything hangs off the content root, .nn-new-preset. */
+body.neconyan dialog.popup .nn-new-preset { container: newpreset / inline-size; display: grid; gap: 12px; color: var(--neco-ink); font-size: 15px; line-height: 1.5; text-align: left; }
+body.neconyan dialog.popup .nn-new-preset :is(h3, p) { margin: 0; text-align: left; }
+body.neconyan dialog.popup .nn-new-preset > h3 { padding: 0; border: 0; background: none; color: var(--neco-ink); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-lead { color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-field { display: grid; gap: 4px; }
+body.neconyan dialog.popup .nn-new-preset :is(.nn-new-preset-field > label, .nn-new-preset-question-label) { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-new-preset #nn-new-preset-name { width: 100%; min-height: 44px; margin: 0; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--neco-border); border-radius: 6px; background: var(--neco-surface); color: var(--neco-ink); text-align: left; }
+body.neconyan dialog.popup .nn-new-preset #nn-new-preset-name[aria-invalid='true'] { border-color: var(--neco-ginger); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-error { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--neco-ink); }
+body.neconyan dialog.popup .nn-new-preset :is(.nn-new-preset-guide, .nn-new-preset-error, .nn-new-preset-summary)[hidden] { display: none; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-miso { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-portrait { width: 40px; height: 40px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-miso > p { font-size: 13px; line-height: 1.5; color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-new-preset :is(.nn-new-preset-help, .nn-new-preset-choice) { width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 0 12px; box-sizing: border-box; border-radius: 6px; font-size: 13px; line-height: 1.2; white-space: nowrap; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-guide { display: grid; gap: 12px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-question { display: grid; gap: 4px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-choice { padding: 0 4px; white-space: normal; }
+body.neconyan dialog.popup .nn-new-preset #nn-preset-miso-guide .nn-new-preset-choice[aria-pressed='true'] { border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface)); box-shadow: inset 0 -2px 0 var(--neco-ginger); color: var(--neco-ink); font-weight: 700; }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-summary { padding: 8px 12px; border-radius: 8px; background: var(--neco-raised); font-size: 13px; line-height: 1.5; color: var(--neco-ink); }
+body.neconyan dialog.popup .nn-new-preset .nn-new-preset-note { font-size: 12px; line-height: 1.5; color: var(--neco-muted); }
+html body.neconyan dialog.popup.popup:has(.nn-new-preset),
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-body { background: var(--neco-surface); }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls { flex-wrap: nowrap; margin-top: 16px; }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls > .menu_button { flex: 1 1 0; min-width: 0; font-size: 13px; }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls > .menu_button.menu_button_primary { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; }
+body.neconyan dialog.popup:has(.nn-new-preset) .popup-controls > .menu_button.menu_button_primary.disabled { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
+@container newpreset (max-width: 400px) {
+    body.neconyan dialog.popup .nn-new-preset .nn-new-preset-miso { grid-template-columns: auto minmax(0, 1fr); }
+    body.neconyan dialog.popup .nn-new-preset .nn-new-preset-help { grid-column: 1 / -1; }
+}
 /* Parameters tab: each group is a card, and every row reads label, help, then control. */
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-drawer { margin: 0 0 8px; border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-surface); }
 body.neconyan #openai-tab-content-parameters > .sb-openai-settings-group-label ~ .sb-openai-settings-drawer { background: transparent; }

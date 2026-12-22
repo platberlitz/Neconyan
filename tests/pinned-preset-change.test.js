@@ -18,6 +18,7 @@ async function fixture() {
         oai_settings: { preset_settings_openai: 'A', bind_preset_to_connection: false }, openai_settings: [{ temperature: 0.7 }], openai_setting_names: { B: 0 },
         settingsToUpdate: { temperature: ['#temperature', 'temperature', false, false, false] }, shouldIncludeSamplingFieldsInPreset: () => true,
         coerceNumericPresetSetting: (_, value) => value, saveSettings: jest.fn(async () => true), saveOpenAIPreset: jest.fn(),
+        accountStorage: { removeItem: jest.fn() }, CLEAN_CHAT_PRESET_KEY: 'clean', rememberCleanChatPreset: jest.fn(async () => {}),
         event_types: { OAI_PRESET_CHANGED_BEFORE: 'before', OAI_PRESET_CHANGED_AFTER: 'after', PRESET_CHANGED: 'changed' },
         eventSource: { emit: async type => {
             events.push(type);

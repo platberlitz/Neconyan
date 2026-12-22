@@ -526,7 +526,7 @@ const TOOL_PAGES = Object.freeze({
                 targets: ['#new_oai_preset', '#respective-presets-block [data-preset-manager-new]'],
                 optional: true,
                 title: 'Keeping the original',
-                body: '**Save preset as** saves the current setup under a name you choose. Use a new name to keep the original preset unchanged.\n**Rename current preset** changes the name of the selected preset; it isn\'t the same as making a second copy.',
+                body: '**Save preset as** saves the current setup under a name you choose. Use a new name to keep the original preset unchanged.\n**Rename current preset** changes the name of the selected preset; it isn\'t the same as making a second copy.\nWith Chat Completion, **New** starts a preset from scratch instead; **Help me choose** lets Miso set it up from three questions.',
                 hint: 'A personal version and an untouched original. Sensible. Almost suspiciously so.',
             },
             {

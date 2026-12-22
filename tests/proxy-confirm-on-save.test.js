@@ -206,6 +206,7 @@ describe('a Chat Completion preset confirms its proxy when it is saved or import
             fetch: jest.fn(async (_url, options) => { saved.push(JSON.parse(options.body).preset); return { ok: true, json: async () => ({ name: 'Fixture' }) }; }),
             getRequestHeaders: () => ({}), toastr: { error: jest.fn(), success: jest.fn() },
             openai_settings: [], openai_setting_names: {},
+            accountStorage: { removeItem: jest.fn() }, CLEAN_CHAT_PRESET_KEY: 'clean',
             $: () => selection, document: { createElement: () => ({}) },
             eventSource: { emit: jest.fn(async () => {}) }, event_types: { PRESET_CHANGED: 'changed' },
         });
