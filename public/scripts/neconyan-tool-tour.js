@@ -236,7 +236,7 @@ const TOOL_PAGES = Object.freeze({
                 targets: ['.expression_section_behaviour'],
                 tab: '#expression_tab_display',
                 title: 'Display and choices',
-                body: '**Show expressions in phone chat** puts each reply\'s picture above its text on a phone. **Allow multiple sprites per expression** lets one feeling have several pictures, and one is picked at random each time. **Re-roll if same sprite is used again** avoids showing the same one twice in a row.\n**Default / Fallback Expression** is shown when no feeling matches. **Custom Expressions** adds your own feelings beyond the built-in list; you can also switch to one with the **/emote** command.',
+                body: '**Show expressions in phone chat** puts each reply\'s picture beside its text on a phone. It turns on by itself for characters with sprites, and you can tap a picture to resize it or move it to the other side. **Allow multiple sprites per expression** lets one feeling have several pictures, and one is picked at random each time. **Re-roll if same sprite is used again** avoids showing the same one twice in a row.\n**Default / Fallback Expression** is shown when no feeling matches. **Custom Expressions** adds your own feelings beyond the built-in list; you can also switch to one with the **/emote** command.',
                 hint: 'My custom expression is "belly rub, please". It gets used a lot.',
             },
             {

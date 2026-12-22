@@ -27,6 +27,10 @@ run leaves the previous image intact.
 The normal generation background is green, with magenta available for characters
 wearing green. Choose a background colour absent from the character. These colours
 are removed automatically; white-background cleanup has a separate checkbox.
+New sprites are drawn one at a time in a queue on the server, which runs the
+chosen cleanup and enlargement before saving each picture, so the page can be
+closed meanwhile. Character sheets and **Redo cleanup** still need the page open.
+
 Separate images retain more pixels per expression than splitting a large sheet.
 Generation dimensions remain controlled by Quick Image Gen and its provider.
 Upscaling runs after cleanup and enlarges again each time it is applied.
