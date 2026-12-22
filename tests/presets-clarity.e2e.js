@@ -6,7 +6,7 @@ import { APP_URL, dismissOnboardingIfPresent, isolateSettingsSaves } from './cha
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.setTimeout(120000);
 
-const MOVED = ['Import', 'Export', 'Rename', 'Delete', 'Delete several'];
+const MOVED = ['Import', 'Export', 'Rename', 'Delete', 'Delete several', 'Check for updates'];
 const DRAWERS = [
     ['sb-openai-budget', 'Reply length and memory'],
     ['sb-openai-output', 'How replies are sent'],
