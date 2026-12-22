@@ -134,3 +134,65 @@ for (const device of ['phone', 'desktop']) {
         expect.soft(await onChoices(page), 'the page after Table Studio').toBe('true');
     });
 }
+
+for (const device of ['phone', 'desktop']) {
+    const phone = device === 'phone';
+
+    test(`a press counts when something is written in the background on ${device}`, async ({ app }) => {
+        test.setTimeout(240000);
+        const { account, page } = await openAccount(app, { phone });
+        await openMode(page);
+        await beginCampaign(page, { phone });
+        const id = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active[0].id);
+        const url = `/api/boxes-and-kitties/campaigns/${id}`;
+        const get = async () => (await account.context.request.get(url, { headers: account.headers })).json();
+        // Another device changes a table setting: the campaign moves on by an entry while its choices stay as they are.
+        let mode = 'off';
+        const writeBehind = async () => {
+            const { state } = await get();
+            mode = mode === 'off' ? 'brief' : 'off';
+            const answer = await account.context.request.put(`${url}/table`, { headers: account.headers, data: { seq: state.seq, personaMode: mode } });
+            expect(answer.status(), await answer.text()).toBeLessThan(300);
+            const { state: next } = await get();
+            expect(next.seq).toBeGreaterThan(state.seq);
+            expect(next.choices.offered).toEqual(state.choices.offered);
+            return next.seq;
+        };
+
+        // The change reaches the table while a press is held and the keyboard is on that choice.
+        await goToChoicesPage(page, phone);
+        let before = await currentTurnNumber(page);
+        const plaque = page.locator(PLAQUE).first();
+        const box = await plaque.boundingBox();
+        await plaque.focus();
+        await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 24));
+        await page.mouse.down();
+        await writeBehind();
+        await page.waitForTimeout(3000);
+        await page.mouse.up();
+        await page.waitForTimeout(3000);
+        await waitForChoices(page);
+        let after = await currentTurnNumber(page);
+        note(device, 'background change under a held press: counted =', after > before);
+        expect.soft(after, 'a press held through a background change').toBeGreaterThan(before);
+
+        // The change is written but has not reached the table, so the server refuses the press as out of date.
+        await goToChoicesPage(page, phone);
+        before = await currentTurnNumber(page);
+        const answers = [];
+        page.on('response', response => { if (response.url().endsWith('/choose')) answers.push(response.status()); });
+        await page.route(/\/choose$/, async route => {
+            await page.unroute(/\/choose$/);
+            await writeBehind();
+            await route.continue();
+        });
+        await press(page, page.locator(PLAQUE).first(), phone);
+        await page.waitForTimeout(5000);
+        await waitForChoices(page);
+        after = await currentTurnNumber(page);
+        note(device, 'refused as out of date: answers =', JSON.stringify(answers), 'counted =', after > before);
+        expect(answers[0]).toBe(409);
+        expect.soft(after, 'a press refused as out of date').toBeGreaterThan(before);
+        expect.soft(after, 'the press counts once').toBeLessThanOrEqual(before + 1);
+    });
+}

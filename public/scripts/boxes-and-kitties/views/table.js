@@ -492,7 +492,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const changed = stanceChanges();
         if (changed) body.stances = changed;
         choosing = true;
-        const result = await intent(() => api.choose(view.id, body)).finally(() => { choosing = false; });
+        // A note written behind the scenes can move the count on under a press: the very same choice is sent once more.
+        const result = await intent(() => api.choose(view.id, body).catch(error => {
+            const now = error?.code === 'stale_seq' && error.body?.state;
+            const { offered = [], leads = [], talks = [], encounter } = now?.choices || {};
+            const stands = [...offered, ...leads, ...talks, encounter].some(item => JSON.stringify(item) === JSON.stringify(choice));
+            if (now?.phase !== 'awaiting-choice' || !stands) throw error;
+            return api.choose(view.id, { ...body, seq: now.seq });
+        })).finally(() => { choosing = false; });
         if (!result) {
             renderChoices();
             return;
@@ -859,7 +866,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
-        const setKey = `${state.seq}:${state.choices?.set}`;
+        const setKey = JSON.stringify(offered);
         const sameSet = offered.length > 0 && setKey === lastSetKey;
         owed = pressed && sameSet;
         if (owed) return;
@@ -964,7 +971,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             ])
             : null;
         const deck = battle && battleView
-            ? battleView.deck(view, primary.map((choice, index) => ({ choice, node: plaques[index] })), setKey, offered)
+            ? battleView.deck(view, primary.map((choice, index) => ({ choice, node: plaques[index] })), `${state.seq}:${state.choices?.set}`, offered)
             : [h('div', { class: 'bk-plaques', role: 'group', 'aria-label': battle ? 'Battle moves' : 'Choices' }, plaques)];
         const encounter = !battle && state.choices?.encounter
             ? h('div', { class: 'bk-encounter' }, [
