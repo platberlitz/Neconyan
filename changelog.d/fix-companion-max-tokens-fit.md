@@ -1,1 +1,0 @@
-**Agents** now try once with a smaller output limit when your provider says the request would exceed its context window, as **Companions** already did, and both recognise that error from more providers.
