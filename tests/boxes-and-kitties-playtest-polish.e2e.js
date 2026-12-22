@@ -565,6 +565,49 @@ test('playtest polish: a late dice card leaves the page being read alone on desk
     await runLateRollCardCheck(app, { phone: false });
 });
 
+async function runReopenedStudioCheck(app, { phone }) {
+    const { account, page } = await openAccount(app, { phone });
+    const fetched = [];
+    try {
+        await page.route('**/css/neconyan-boxes-and-kitties*.css*', (route) => {
+            fetched.push(new URL(route.request().url()).pathname.split('/').pop());
+            return route.continue();
+        });
+        await openMode(page);
+        await page.route(STREAM, route => route.abort());
+        await beginCampaign(page, { phone, name: 'Kris', length: 'short' });
+        const order = () => page.evaluate(() => {
+            const ids = ['bk-stylesheet', 'bk-panels-stylesheet', 'bk-layouts-stylesheet', 'bk-effects-stylesheet', 'bk-studio-stylesheet', 'bk-ui-vars', 'bk-look-custom', 'bk-dialogue-colours', 'custom-style'];
+            const nodes = [...document.querySelectorAll('link, style')].map(node => node.id);
+            return { found: nodes.filter(id => ids.includes(id)), wanted: ids.filter(id => nodes.includes(id)) };
+        });
+        for (const visit of ['first', 'second', 'third']) {
+            await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+            await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+            await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible();
+            expect(await page.evaluate(() => Boolean(document.getElementById('bk-studio-stylesheet').sheet)), `${visit} visit is styled`).toBe(true);
+            const placed = await order();
+            expect(placed.found, `${visit} visit keeps the sheet order`).toEqual(placed.wanted);
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
+            await settleFrames(page, 4);
+        }
+        expect(fetched, 'every sheet is fetched once').toEqual([...new Set(fetched)]);
+    } finally {
+        await account.context.close();
+    }
+}
+
+test('playtest polish: reopening Table Studio keeps its styles on phone', async ({ app }) => {
+    test.setTimeout(120000);
+    await runReopenedStudioCheck(app, { phone: true });
+});
+
+test('playtest polish: reopening Table Studio keeps its styles on desktop', async ({ app }) => {
+    test.setTimeout(120000);
+    await runReopenedStudioCheck(app, { phone: false });
+});
+
 test('playtest polish: battle portraits centered and choices compact on phone', async ({ app }, info) => {
     test.setTimeout(120000);
     await runBattlePortraitsAndChoicesCheck(app, info, { phone: true, tag: 'phone' });
