@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { openAccount, openMode, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { readSourceAtCommit } from './git-history-source.js';
 
 const LAYOUTS = [
     'phantom-stage',
@@ -171,7 +172,7 @@ test('battle dice hold produces real motion GIF comparing compact before vs afte
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-dice-gif-'));
     const measures = {};
     try {
-        const oldTheatre = execFileSync('git', ['show', 'ff490e1a0:public/scripts/boxes-and-kitties/components/dice-theatre.js'], { encoding: 'utf8' });
+        const oldTheatre = readSourceAtCommit('ff490e1a0d516b4eb0aaca2c8d7eb76c24d7b7d5', 'public/scripts/boxes-and-kitties/components/dice-theatre.js');
         for (const phase of ['before', 'after']) {
             const { page } = await openAccount(app, {
                 phone: true,

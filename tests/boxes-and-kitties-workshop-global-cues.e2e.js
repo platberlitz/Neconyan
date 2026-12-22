@@ -1,10 +1,10 @@
 /* global document, fetch */
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { readSourceAtCommit } from './git-history-source.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, openAccount, openMode, press } from './boxes-and-kitties-e2e-helpers.js';
 
@@ -12,11 +12,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const SHOT_DIR = path.join(REPO_ROOT, 'screenshots');
 
 function loadBeforeWorkshopPersonJs() {
-    return execFileSync(
-        'git',
-        ['-c', `safe.directory=${REPO_ROOT}`, 'show', '7a90981dd:public/scripts/boxes-and-kitties/views/workshop-person.js'],
-        { cwd: REPO_ROOT, encoding: 'utf8' },
-    );
+    return readSourceAtCommit('7a90981dd279558c5956e7dbebdbfa32569c6ffa', 'public/scripts/boxes-and-kitties/views/workshop-person.js');
 }
 
 function shotPath(name) {

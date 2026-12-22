@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { readSourceAtCommit } from './git-history-source.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, goToChoicesPage, goToSetupStep, openAccount, openMode, press, waitForChoices,
@@ -21,11 +22,7 @@ const SHOT_DIR = path.join(REPO_ROOT, 'screenshots');
 const MOTION = { reducedMotion: 'no-preference' };
 
 function loadBeforeDiceJs() {
-    return execFileSync(
-        'git',
-        ['-c', `safe.directory=${REPO_ROOT}`, 'show', 'd18e41909~1:public/scripts/boxes-and-kitties/components/dice-theatre.js'],
-        { cwd: REPO_ROOT, encoding: 'utf8' },
-    );
+    return readSourceAtCommit('70d71c97b1929b92aa53cd523a0cc0e49574b4c7', 'public/scripts/boxes-and-kitties/components/dice-theatre.js');
 }
 
 function ensureShotDir() {
