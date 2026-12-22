@@ -16,6 +16,12 @@ async function openPane(page, side) {
     if (!await pane.isVisible()) await page.locator(`#sbstory-${side}-toggle`).click();
     await expect(pane).toBeVisible();
 }
+/** Opens Connection: from the header on desktop, from the More menu on phones. */
+async function openConnection(page, phone) {
+    if (!phone) return page.locator('.sbstory-route-trigger:visible').first().click();
+    await page.locator('#sbstory-more-button').tap();
+    await page.locator('#sbstory-studio-menu button', { hasText: 'Connection' }).tap();
+}
 
 const studioRoots = '#sbstory-studio-header, #sbstory-binder, #sbstory-inspector, [data-sbstory-resize], #sbstory-scrim';
 
@@ -267,15 +273,15 @@ for (const width of [393, 1280]) {
                 await expect(inspector).toBeVisible();
                 await expect(workshop).toHaveAttribute('aria-selected', 'true');
             }
-            const trigger = page.locator('.sbstory-route-trigger:visible').first();
+            const trigger = phone ? page.locator('#sbstory-more-button') : page.locator('.sbstory-route-trigger:visible').first();
             const picker = page.locator('.sbstory-route');
-            await trigger.click();
+            await openConnection(page, phone);
             await expect(picker).toBeVisible();
             expect(await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'))).toBe(true);
             await expect(picker).toBeHidden();
             await navigateRail(page, 'story');
             await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-            await trigger.click();
+            await openConnection(page, phone);
             await expect(picker).toBeVisible();
         });
 
@@ -391,10 +397,7 @@ for (const width of [393, 1280]) {
             await openSettings();
             const ordinaryEscape = await closeSettings();
             const connection = page.locator('.sbstory-route');
-            if (phone) {
-                await page.locator('#sbstory-more-button').tap();
-                await page.locator('#sbstory-studio-menu button', { hasText: 'Connection' }).tap();
-            } else await page.locator('.sbstory-route-trigger:visible').first().click();
+            await openConnection(page, phone);
             await expect(connection).toBeVisible();
             await openSettings();
             await expect(connection).toHaveJSProperty('hidden', false);
@@ -525,7 +528,7 @@ for (const width of [393, 1280]) {
             if (phone) await page.locator('#sbstory-binder-toggle').tap();
 
             // No outside pointer press between opening Connection and sending Escape to Home.
-            await page.locator('.sbstory-route-trigger:visible').first().click();
+            await openConnection(page, phone);
             await expect(page.locator('.sbstory-route')).toBeVisible();
             await page.evaluate(() => window.NeconyanShell.showHome());
             await expect(list).toBeVisible();

@@ -31,7 +31,8 @@ for (const [locale, prose, unit, tooltip] of [
         await openStoryManuscript(page);
         const badge = page.locator('#sbstory-studio-header #sbstory-words');
         const more = page.locator('#sbstory-more-button');
-        const button = page.locator('#sbstory-studio-menu .sbstory-studio-menu-item', { hasText: 'Export' });
+        // The menu is translated, so the item is found by its icon.
+        const button = page.locator('#sbstory-studio-menu .sbstory-studio-menu-item', { has: page.locator('.fa-file-export') });
         await expect(badge).toBeVisible();
         await expect(badge).toHaveText(`3 ${unit}`);
         await expect(badge).toHaveAttribute('title', tooltip);
