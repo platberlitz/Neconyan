@@ -1,7 +1,4 @@
-// The Campaign Builder screen (plan 1.2): a header with the save state, a
-// sideways tab row, the open tab and a bar at the bottom. It replaces the
-// wizard body in Setup, the way the scenario editor does, and loads each tab's
-// editors on first use; job.js runs the model work from the bar.
+// Campaign Builder loads each tab's editors on first use.
 
 import { loadStylesheetAsync } from '../../dynamic-styles.js';
 import { button, h } from '../ui.js';
@@ -12,7 +9,6 @@ export const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css?v=
 export const SIMPLE_MODE_CLASS = 'neconyan-simple-mode';
 export const SIMPLE_MODE_EVENT = 'neconyan:simple-mode-changed';
 export const NEW_TITLE = 'New campaign build';
-export const TABS = Object.freeze(['Brief', 'Questions', 'Premise', 'World', 'Cast', 'Story', 'Opening', 'Party'].map(label => ({ id: label.toLowerCase(), label })));
 // The parts on each tab, for the dot that marks a waiting suggestion.
 const TAB_PARTS = {
     premise: ['premise'],
@@ -62,30 +58,30 @@ function titleOf(state) {
     return state.title() || state.value('premise')?.title || NEW_TITLE;
 }
 
-/**
- * Opens a build: `target` is { id } for a saved build, { scenarioId, sealed? } for 'Build out', or {} for 'Build a campaign'.
- * Resolves to the screen, or rejects with the server's reason so the gallery can say it.
- */
+/** A saved build, 'Build out' from a scenario, or a new build. */
 export async function openBuilder(options) {
     const { api, target = {}, loadStyles = loadBuilderStyles } = options;
     const builderApi = options.builderApi || createBuilderApi(api);
-    const styles = Promise.all([import('./job.js').catch(() => null), loadStyles()]);
+    const ready = Promise.all([import('./job.js').catch(() => null), import('../../i18n.js').catch(() => ({})), loadStyles()]);
     let answer;
     if (target.id) answer = await builderApi.read(target.id);
     else if (target.scenarioId) answer = await builderApi.create({ scenarioId: target.scenarioId, sealed: target.sealed });
     else answer = { build: emptyBuild(), readOnly: false };
-    const [jobs] = await styles;
-    return renderBuilder({ ...options, builderApi, answer, jobs });
+    const [jobs, { translate }] = await ready;
+    return renderBuilder({ translate, ...options, builderApi, answer, jobs });
 }
 
 export function renderBuilder(options) {
-    const { answer, builderApi, onClose, storage, timers, signal = null } = options;
+    const { answer, builderApi, onClose, storage, timers, signal = null, translate = text => text } = options;
+    const TABS = ['Brief', 'Questions', 'Premise', 'World', 'cast', 'Story', 'Opening', 'Party'].map(label => ({
+        id: label.toLowerCase(), label: label === 'cast' ? translate('Cast', 'scoped.cast.title') : label,
+    }));
     const life = new AbortController();
     signal?.addEventListener('abort', () => close(false), { once: true, signal: life.signal });
     const readOnly = Boolean(answer?.readOnly);
     const build = readOnly ? { ...emptyBuild(), title: answer?.build?.title || '', id: answer?.build?.id ?? null } : answer.build;
     const state = createBuildState({ build, api: builderApi, storage, timers, readOnly });
-    const ctx = { ...options, state, builderApi, signal: life.signal, simple: isSimpleMode, tabParts: TAB_PARTS, select, reopen };
+    const ctx = { ...options, translate, state, builderApi, signal: life.signal, simple: isSimpleMode, tabParts: TAB_PARTS, select, reopen };
 
     const title = h('h2', { class: 'bk-heading bk-bld-title', 'data-i18n-ignore': 'true' });
     const saveLine = h('p', { class: 'bk-quiet bk-bld-save', role: 'status', 'aria-live': 'polite' });

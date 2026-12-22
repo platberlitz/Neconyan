@@ -209,7 +209,7 @@ function invitedCard(ctx) {
 }
 
 function tableCard(ctx) {
-    const { state } = ctx;
+    const { state, translate } = ctx;
     const gms = [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])];
     const gmName = () => gms.find(gm => gm.id === state.setup().gm)?.displayName || '';
     const pick = (key, label, options) => selectField({ name: `setup.${key}`, label, value: state.setup()[key] ?? '', options, onChange: value => state.editSetup({ [key]: value || null }) }).element;
@@ -222,7 +222,7 @@ function tableCard(ctx) {
         body: () => [
             gmName() ? h('p', { class: 'bk-bld-note' }, ['Game Master: ', h('strong', { 'data-i18n-ignore': 'true', text: gmName() })]) : note('Pick a Game Master on the Brief tab.'),
             checkField({ name: 'setup.gmInStory', label: 'Put your Game Master in the story', checked: state.setup().gmInStory === true, onChange: on => state.editSetup({ gmInStory: on }) }).element,
-            h('div', { class: 'bk-scn-row' }, [pick('tier', 'Difficulty', tiers(ctx)), pick('length', 'Length', lengths(ctx)), pick('webSearch', 'Web Search', WEB)]),
+            h('div', { class: 'bk-scn-row' }, [pick('tier', translate('Difficulty', 'scoped.dice.difficulty'), tiers(ctx)), pick('length', 'Length', lengths(ctx)), pick('webSearch', 'Web Search', WEB)]),
             note('These are filled in when you play, and you can still change them then.'),
         ],
     };

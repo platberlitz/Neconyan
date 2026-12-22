@@ -82,7 +82,7 @@ function fakeBuilderApi(answer) {
     };
 }
 
-async function open({ answer = { build: build() }, target = { id: ID }, storage = memoryStorage(), onClose = () => {}, settings = null, gms = { house: [{ id: 'beau', kind: 'house', displayName: 'Beau' }], custom: [] } } = {}) {
+async function open({ answer = { build: build() }, target = { id: ID }, storage = memoryStorage(), onClose = () => {}, settings = null, translate, gms = { house: [{ id: 'beau', kind: 'house', displayName: 'Beau' }], custom: [] } } = {}) {
     installPage();
     const builderApi = fakeBuilderApi(answer);
     const view = await builder.openBuilder({
@@ -91,6 +91,7 @@ async function open({ answer = { build: build() }, target = { id: ID }, storage 
         target,
         storage,
         loadStyles: () => null,
+        translate,
         gms,
         genres: [{ id: 'high-fantasy', label: 'High Fantasy', content: { allowed: ['mild', 'dark'] } }],
         rules: { lengths: { short: {}, standard: {} }, tiers: { housecat: {}, 'alley-cat': {} } },
@@ -115,6 +116,20 @@ async function openTab(view, id) {
 }
 
 describe('Campaign Builder screen', () => {
+    test('translates Cast and Difficulty in context without changing the tab or field IDs', async () => {
+        const labels = { 'scoped.cast.title': 'Distribution', 'scoped.dice.difficulty': 'Difficulté' };
+        const { view } = await open({ translate: (text, key) => labels[key] ?? text });
+        expect(view.querySelector('[data-bk-bld-tab="cast"][role="tab"]').textContent).toBe('Distribution');
+        await openTab(view, 'cast');
+        expect(view.querySelector('[data-bk-bld-card="invited"]')).not.toBeNull();
+        await openTab(view, 'party');
+        const table = view.querySelector('[data-bk-bld-card="table"]');
+        table.querySelector('.bk-bld-open').click();
+        await settle();
+        expect(view.textContent).toContain('Difficulté');
+        expect(view.querySelector('[data-bk-bld-field="setup.tier"]')).not.toBeNull();
+    });
+
     test('labels a sideways tab row with roles, roving focus and arrow keys', async () => {
         const { view } = await open();
         const list = view.querySelector('.bk-bld-tabs');
