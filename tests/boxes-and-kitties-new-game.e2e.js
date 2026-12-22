@@ -17,10 +17,13 @@ for (const device of ['phone', 'desktop']) {
     test(`the Hall fetches Setup, so New game waits for no file on ${device}`, async ({ app }) => {
         test.setTimeout(120000);
         const { page } = await openAccount(app, { phone });
+        const waiting = new Set();
+        page.on('request', request => { if (isScript(new URL(request.url()))) waiting.add(request); });
+        for (const done of ['requestfinished', 'requestfailed']) page.on(done, request => waiting.delete(request));
         const fetched = page.waitForResponse(response => isLast(new URL(response.url())), { timeout: 30000 });
         await openMode(page);
         await fetched;
-        await page.waitForLoadState('networkidle');
+        await expect.poll(() => waiting.size).toBe(0);
         // From here no Setup file can arrive: the press must already have everything it needs.
         const asked = [];
         await page.route(isScript, async route => {
