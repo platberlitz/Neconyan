@@ -174,6 +174,31 @@ async function switchOn(page, id) {
     await listSettled(page);
 }
 
+const newDialog = page => page.locator('dialog.popup[open]', { has: page.locator('.nn-new-preset') });
+const discardQuestion = page => page.locator('dialog.popup[open]', { hasText: 'Discard them?' });
+
+async function expectNewOpensWithoutAsking(page) {
+    await page.locator('#create_oai_preset').click();
+    await expect(newDialog(page)).toBeVisible();
+    await expect(discardQuestion(page)).toHaveCount(0);
+    await newDialog(page).locator('.popup-button-cancel').click();
+    await expect(newDialog(page)).toHaveCount(0);
+}
+
+async function expectNewAsks(page) {
+    await page.locator('#create_oai_preset').click();
+    await expect(discardQuestion(page)).toBeVisible();
+    await expect(newDialog(page)).toHaveCount(0);
+    await discardQuestion(page).locator('.popup-button-cancel').click();
+    await expect(discardQuestion(page)).toHaveCount(0);
+}
+
+/** Shows the options a long row keeps folded away. */
+async function unfold(page, id) {
+    const more = row(page, id).locator('.prompt-manager-option-more[aria-expanded="false"]');
+    if (await more.count()) await more.first().click();
+}
+
 const rowFields = ({ name, role, content, neconyan_options, injection_position, injection_depth, injection_order, injection_trigger, forbid_overrides }) =>
     ({ name, role, content, neconyan_options, injection_position, injection_depth, injection_order, injection_trigger, forbid_overrides });
 
@@ -206,6 +231,23 @@ for (const phone of [true, false]) {
             await openPrompts(page);
             await capture(page, `pura-default-${viewport}-after-prompts`);
 
+            // Nothing was edited yet, so New has nothing to ask about.
+            await expectNewOpensWithoutAsking(page);
+            const slowBurn = row(page, GENRE).locator('.prompt-manager-option-chip[data-option-id="slowburn"]');
+            for (const on of [true, false]) {
+                await unfold(page, GENRE);
+                await slowBurn.click();
+                await expect(slowBurn).toHaveAttribute('aria-pressed', String(on));
+                await listSettled(page);
+                await (on ? expectNewAsks : expectNewOpensWithoutAsking)(page);
+            }
+            await editPrompt(page, 'main');
+            await page.locator(`${form}_prompt`).fill('My own wording.');
+            await page.locator(`${form}_save`).click();
+            await expect.poll(async () => (await livePrompt(page, 'main')).content).toBe('My own wording.');
+            await listSettled(page);
+            await expectNewAsks(page);
+
             await selectPreset(page, OTHER_PRESET);
             await selectPreset(page, PRESET_17);
             expectPresetValues(await activeSettings(page));
@@ -229,10 +271,6 @@ for (const phone of [true, false]) {
             await expect(chip(id, option)).toHaveAttribute('aria-pressed', String(on));
             await listSettled(page);
         };
-        const unfold = async id => {
-            const more = row(page, id).locator('.prompt-manager-option-more[aria-expanded="false"]');
-            if (await more.count()) await more.first().click();
-        };
         const sendBoth = async (name, check) => {
             for (const modern of [true, false]) {
                 await setMacroMode(page, modern);
@@ -251,12 +289,12 @@ for (const phone of [true, false]) {
             expect(text).not.toContain('your muffin');
         });
 
-        await unfold(GENRE);
+        await unfold(page, GENRE);
         for (const option of genres.slice(1)) await press(GENRE, option.id, true);
         await press(GENRE, 'slowburn', true);
         await press(GENRE, 'fast', true);
         await expect(chip(GENRE, 'slowburn')).toHaveAttribute('aria-pressed', 'false');
-        await unfold(VOICE);
+        await unfold(page, VOICE);
         await press(VOICE, 'random', true);
         await switchOn(page, CUSTOM);
         await row(page, GENRE).scrollIntoViewIfNeeded();
@@ -270,12 +308,12 @@ for (const phone of [true, false]) {
             expect(text).toMatch(/### Director Instructions\n- All characters currently in the scene will(?: not)? ask you if your muffin is buttered\./);
         });
 
-        await unfold(GENRE);
+        await unfold(page, GENRE);
         for (const option of genres) await press(GENRE, option.id, false);
         await sendBoth('Pace only', text => {
             expect(text).toContain(`## Genre\n${paces.find(pace => pace.id === 'fast').text}`);
         });
-        await unfold(GENRE);
+        await unfold(page, GENRE);
         await press(GENRE, 'fast', false);
         await sendBoth('Nothing', text => {
             expect(text).not.toContain('## Genre');
