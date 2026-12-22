@@ -464,11 +464,12 @@ function showHall(state) {
                 workshop: () => void showAssetStudio(state, {}),
             },
         }));
+        viaRoutes('warmSetup', []).catch(() => {});
     });
 }
 
 function showSetup(state, overview) {
-    return viaRoutes('renderSetupRoute', [state, overview]);
+    return load(state, () => viaRoutes('renderSetupRoute', [state, overview]));
 }
 
 async function showTable(state, view, gen = state.generation) {
