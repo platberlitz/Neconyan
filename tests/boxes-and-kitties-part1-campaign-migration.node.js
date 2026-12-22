@@ -6,7 +6,9 @@
 // Today's app must load it and replay its log to the saved state byte for byte,
 // with no sheet and no levelling; declining both upgrades leaves every file as
 // it was; 'Add traits, perks and weaknesses' adds exactly what 8.9 lists and
-// 'Turn on levelling' exactly what 9.9 lists, and nothing else changes.
+// 'Turn on levelling' exactly what 9.9 lists, and nothing else changes. Both
+// are refused over HTTP on an ended campaign and during a battle, and a refusal
+// writes nothing.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,11 +19,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { getCampaign, optIn, testing } from '../src/boxes-and-kitties/service.js';
+import { startEncounter } from '../src/boxes-and-kitties/rules/battle-flow.js';
 import { canonicalJson } from '../src/boxes-and-kitties/rules/canonical.js';
-import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
+import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
 import { writeState } from '../src/boxes-and-kitties/store/state.js';
+import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/boxes-and-kitties/part1-campaign/', import.meta.url));
 const ID = 'rte5t2gvacofmrmp4t5h';
@@ -116,4 +121,50 @@ test('the two upgrades add exactly what 8.9 and 9.9 list, and nothing else chang
     assert.deepEqual(added.filter(type => type !== 'batch.end'), ['sheet.enabled', 'levels.enabled']);
     const view = await getCampaign(accountRoot, ID);
     assert.deepEqual(view.state.optIns, {});
+});
+
+// Both upgrades over HTTP, each refused with the same reason, leaving every file below the account's folder as it was.
+async function refusedOverHttp(server, { seq, error, message }) {
+    const tree = () => Object.fromEntries(fs.readdirSync(server.root, { recursive: true })
+        .filter(name => fs.statSync(path.join(server.root, name)).isFile()).sort()
+        .map(name => [name, digest(path.join(server.root, name))]));
+    const before = tree();
+    assert.ok(Object.keys(before).some(name => name.endsWith(path.join(ID, 'events.jsonl'))));
+    for (const kind of ['sheet', 'levels']) {
+        const refused = await call(server, 'POST', `/campaigns/${ID}/opt-in`, { seq, requestId: `refused-${kind}`, kind });
+        assert.equal(refused.status, 409, JSON.stringify(refused.data));
+        assert.equal(refused.data.error, error);
+        assert.equal(refused.data.message, message);
+    }
+    await testing.idle();
+    assert.deepEqual(tree(), before, 'a refusal writes nothing');
+}
+
+test('both upgrades are refused over HTTP on an ended campaign, and its files do not change', async t => {
+    const server = await startServer(t);
+    fs.cpSync(FIXTURE, server.root, { recursive: true });
+    const { seq } = loadCampaign(server.root, ID).state;
+    const ended = await call(server, 'POST', `/campaigns/${ID}/forfeit`, { seq, confirm: 'forfeit' });
+    assert.equal(ended.status, 202, JSON.stringify(ended.data));
+    await testing.idle();
+    const archive = (await call(server, 'GET', '/archive')).data;
+    assert.deepEqual(archive.items.map(item => item.id), [ID]);
+    await refusedOverHttp(server, { seq, error: 'campaign_sealed', message: 'That campaign has ended and is sealed.' });
+});
+
+test('both upgrades are refused over HTTP during a battle, and its files do not change', async t => {
+    const server = await startServer(t);
+    fs.cpSync(FIXTURE, server.root, { recursive: true });
+    const { campaign, state, dir } = loadCampaign(server.root, ID);
+    const world = readWorld(dir);
+    const encounter = world.sealed.encounters.find(entry => entry.act === state.act);
+    const { frozen } = campaign;
+    const game = { campaignId: ID, seed: campaignSeed(dir), tierId: frozen.tier, lengthId: frozen.length, genreId: frozen.genre, world, at: campaign.createdAt };
+    const { events } = startEncounter(state, game, { id: 'to-battle', encounterId: encounter.id }, { spoken: null, speechGuard: null });
+    commitEvents(server.root, ID, state, events, { campaign });
+    const view = (await call(server, 'GET', `/campaigns/${ID}`)).data;
+    assert.equal(view.state.mode, 'battle');
+    assert.deepEqual(view.state.optIns, { sheet: 'Finish the fight first, then try again.', levels: 'Finish the fight first, then try again.' });
+    await testing.idle();
+    await refusedOverHttp(server, { seq: view.state.seq, error: 'in_battle', message: 'Finish the fight first, then try again.' });
 });
