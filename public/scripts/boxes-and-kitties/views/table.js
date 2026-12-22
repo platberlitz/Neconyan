@@ -840,9 +840,30 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0 });
     }
 
+    // A late piece of the table draws the same choices again, once a press under way has landed.
+    let pressed = false;
+    let owed = false;
+    choicesBox.addEventListener('pointerdown', () => {
+        pressed = true;
+        const done = new AbortController();
+        const land = () => {
+            done.abort();
+            setTimeout(() => {
+                pressed = false;
+                if (owed && !destroyed) renderChoices();
+            });
+        };
+        for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, land, { signal: done.signal });
+    });
+
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
+        const setKey = `${state.seq}:${state.choices?.set}`;
+        const sameSet = offered.length > 0 && setKey === lastSetKey;
+        owed = pressed && sameSet;
+        if (owed) return;
+        const was = sameSet && choicesBox.contains(document.activeElement) ? document.activeElement : null;
         const sayFocused = document.activeElement?.id === 'bk-say-input';
         const freeFocused = document.activeElement?.id === 'bk-free-action-input';
         pillWanted = false;
@@ -917,7 +938,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             }),
         ]) : null;
         if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
-        const setKey = `${state.seq}:${state.choices?.set}`;
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
         const confirmable = (node, choice) => {
             if (submittingFreeAction) node.disabled = true;
@@ -966,6 +986,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         pill.textContent = choiceCountLabel(primary.length);
         if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
+        else if (was) {
+            const { choiceId } = was.dataset;
+            [...choicesBox.querySelectorAll('button')].find(node => (choiceId ? node.dataset.choiceId === choiceId : node.textContent === was.textContent))?.focus({ preventScroll: true });
+        }
         if (setKey !== lastSetKey) {
             if (lastSetKey) cue('choices');
             lastSetKey = setKey;

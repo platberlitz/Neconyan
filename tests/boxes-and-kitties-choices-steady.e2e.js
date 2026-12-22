@@ -52,7 +52,15 @@ for (const device of ['phone', 'desktop']) {
             };
         };
 
-        for (const [name, file] of [['roll card', /components\/roll-card\.js/]]) {
+        // A person to talk to, so the table also fetches its talk row.
+        await page.route(new RegExp(`/api/boxes-and-kitties/campaigns/${id}$`), async route => {
+            const response = await route.fetch();
+            const view = await response.json();
+            if (view.state?.choices) view.state.choices.talks = [{ id: 'talk-tam', label: 'Talk to Tam Wren', talk: { npc: 'tam', name: 'Tam Wren' } }];
+            await route.fulfill({ response, json: view });
+        });
+
+        for (const [name, file] of [['roll card', /components\/roll-card\.js/], ['composer', /components\/action-composer\.js/], ['talk row', /views\/table-talk\.js/]]) {
             // Left alone, with the keyboard on a choice: the page and the keyboard keep their place.
             let arrive = await openEarly(file);
             // A phone fetches the composer only once it is used, so nothing arrives late there.
