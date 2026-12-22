@@ -135,7 +135,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,553 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,557.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -212,7 +212,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1549.5 -> 1551 KiB (1,588,219 B measured) for the same steadier table redraws.
         // Raised 1551 -> 1552 KiB (1,588,826 B measured) for the same press.
         // Raised 1552 -> 1553 KiB (1,589,834 B measured) for the same two repairs.
-        expect(total).toBeLessThanOrEqual(1553 * KIB);
+        // Raised 1553 -> 1557.5 KiB (1,594,488 B measured) for the Chatroom's nine looks: the lazy components/room-feed.js,
+        // fetched with the page. Startup is unchanged.
+        expect(total).toBeLessThanOrEqual(1557.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
