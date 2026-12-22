@@ -179,10 +179,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261221-preset-arrows';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261222-screenshot-split';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261221-preset-arrows', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261222-screenshot-split', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -212,7 +212,7 @@ const NN_PANEL_STYLESHEETS = Object.freeze({
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
     ],
     'right:extensions': [
-        { href: 'css/extensions-panel.css?v=20261221-preset-arrows', id: 'deferred-extensions-panel-css' },
+        { href: 'css/extensions-panel.css?v=20261222-screenshot-split', id: 'deferred-extensions-panel-css' },
     ],
     'right:background': [
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
@@ -713,14 +713,14 @@ globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
     async open(options = {}) {
         const module = await loadBoxesAndKitties();
         boxesAndKittiesChatId = String(getCurrentChatId() || '');
-        const opened = await module.open({ ...options, activeProof: activeGenerationProof });
-        if (opened !== false) {
-            void import('./neconyan-bk-tour.js').then(tour => {
-                boxesAndKittiesTour = tour;
-                if (document.body?.classList.contains('bk-open')) tour.mountBkTour();
-            }).catch(() => {});
-        }
-        return opened;
+        const opening = module.open({ ...options, activeProof: activeGenerationProof });
+        // The tour loads while the mode opens. Hall controls added later would move New game under a tap.
+        void import('./neconyan-bk-tour.js').then(async tour => {
+            boxesAndKittiesTour = tour;
+            if (document.documentElement.dataset.sbTourButtonsHidden !== 'true') await tour.ensureBkTourStylesheet().catch(() => {});
+            if (document.body?.classList.contains('bk-open')) tour.mountBkTour();
+        }).catch(() => {});
+        return opening;
     },
     async close() {
         boxesAndKittiesTour?.unmountBkTour?.();

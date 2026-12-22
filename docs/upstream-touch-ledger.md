@@ -275,7 +275,7 @@ This ledger tracks intentional Neconyan divergence in upstream-origin files. Its
 | Field | Value |
 | --- | --- |
 | Area | Prompt manager lifecycle. |
-| Divergence reason | Neconyan Prompt Manager needs explicit render gating, generation-active waiting, dry-run/live render selection, and scroll restoration while keeping prompt assembly, token counting, and DOM rendering in the existing class. |
+| Divergence reason | Neconyan Prompt Manager needs explicit render gating, generation-active waiting, dry-run/live render selection, and scroll restoration while keeping prompt assembly, token counting, and DOM rendering in the existing class. Prompt options (named pieces switched on and off inside one prompt) are compiled into `prompt.content` by `public/scripts/prompt-options.js`; the class only wires the row chips and the edit form. |
 | Target seam | `public/scripts/prompt-manager-lifecycle/`. |
 | Adapter shape | PromptManager keeps prompt/render implementation and delegates render gating, render mode, and scroll-restore decisions to the lifecycle module. |
 | Protecting tests | `tests/prompt-manager-lifecycle.test.js`, `tests/prompt-manager-lifecycle-wiring.test.js`. |

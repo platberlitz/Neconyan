@@ -56,7 +56,8 @@ describe('Boxes & Kitties audio packs and bundled sounds', () => {
     const fantasyFixture = buildPackFixture(AUDIO_CHAPTER_MAP.get(FANTASY_CHAPTER), chapterFiles(FANTASY_CHAPTER, 20));
 
     before(async () => {
-        dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-audio-packs-'));
+        // A dot folder in the install path (~/.local/share/...) must not hide the sounds.
+        dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), '.bk-audio-packs-'));
         userRoot = path.join(dataRoot, 'default-user');
         fs.mkdirSync(userRoot, { recursive: true });
         coreDir = path.join(dataRoot, 'core-fixture');

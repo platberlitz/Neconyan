@@ -1,4 +1,4 @@
-import { showAgentProgressToast } from './agent-progress-toast.js';
+import { groupSpeakerSubject, showAgentProgressToast } from './agent-progress-toast.js';
 
 export const POST_GEN_PROGRESS_TITLE = 'Agent changes';
 
@@ -37,10 +37,11 @@ function readProgress(message) {
  * @param {object} [options]
  * @param {Document} [options.documentRef]
  * @param {() => boolean} [options.isEnabled]
+ * @param {() => boolean} [options.isGroupChat] A group chat is open, so the toast names the speaker.
  * @param {object} [options.toastOptions]
  * @returns {() => void} Removes the listeners.
  */
-export function installRoleplayPreviewPostGenProgress({ documentRef = globalThis.document, isEnabled = () => true, toastOptions = {} } = {}) {
+export function installRoleplayPreviewPostGenProgress({ documentRef = globalThis.document, isEnabled = () => true, isGroupChat = () => false, toastOptions = {} } = {}) {
     if (!documentRef || typeof documentRef.addEventListener !== 'function') return () => {};
     const jobs = new Map();
     const elements = new Map();
@@ -65,7 +66,7 @@ export function installRoleplayPreviewPostGenProgress({ documentRef = globalThis
             key: `post-gen:job:${id}`,
             kind: 'post-gen',
             title: POST_GEN_PROGRESS_TITLE,
-            subject: message?.original_avatar && !message.is_user ? String(message.name || '') : '',
+            subject: groupSpeakerSubject(message, isGroupChat()),
             agents: progress.agents.map(agent => ({ id: agent.id, name: agent.name || 'In-Chat Agent' })),
         });
         if (toast.dismissed) return null;

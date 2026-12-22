@@ -110,7 +110,9 @@ async function exerciseEditor({ browser, baseURL }, info, size, viewport) {
         await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok', version: Date.now(), settingsRevision: Date.now() } }));
         await page.route('**/api/settings/get', async route => {
             if (isScopedSettingsRead(route.request())) return route.continue();
-            const response = await route.fetch();
+            // In CI this read once failed with ECONNRESET (the connection was reset, cause unconfirmed).
+            // It only reads settings, so it may be sent once more on a fresh connection.
+            const response = await route.fetch({ maxRetries: 1 });
             const envelope = await response.json();
             if (typeof envelope.settings !== 'string') return route.fulfill({ response, json: envelope });
             const settings = JSON.parse(envelope.settings);

@@ -32,7 +32,8 @@ function storyReply(seen, opening) {
         if (/starting powers/.test(prompt)) {
             content = PC_POWERS.map((name, index) => `${index + 1} | ${['attack', 'guard', 'heal'][index]} | ${['melee', 'defence', 'medicine'][index]} | light | ${index ? 'ally' : 'single'} | close | 1 | 1 | none | fatigue | martial | name=${name} | from=player | text=${name} in one breath.`).join('\n');
         } else if (/Open the story\./.test(prompt)) {
-            content = `${opening} Pippa Briar breathes in cut briar and cold rain as the gate clicks shut.`;
+            // The opening brings in the scenario's main character, or it earns a rewrite request.
+            content = `${opening} Pippa Briar breathes in cut briar and cold rain as Sir Hesketh Marr lets the gate click shut.`;
         } else if (/Narrate this turn:/.test(prompt)) {
             content = 'The garden lanterns dip toward the flagstones as the court weighs the move.';
         }
@@ -81,9 +82,16 @@ async function pickCrown(page, phone) {
     await expect(pick).toHaveAttribute('aria-checked', 'true');
 }
 
-async function beginCrown(page, phone) {
+async function beginCrown(page, phone, { draftPowers = false } = {}) {
     await goToSetupStep(page, 'character', phone);
     await page.locator('#bk-setup-name').fill('Pippa Briar');
+    if (draftPowers) {
+        // The Character step drafts nothing on its own; Fit the setting asks the model.
+        const fit = page.locator(`${ROOT} .bk-powers-fit`);
+        await fit.scrollIntoViewIfNeeded();
+        await press(page, fit, phone);
+        await expect(page.locator(`${ROOT} .bk-powers .bk-working`)).toHaveAttribute('data-bk-working', 'idle', { timeout: 30000 });
+    }
     await goToSetupStep(page, 'rules', phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
@@ -157,7 +165,7 @@ for (const device of ['phone', 'desktop']) {
             await pickCrown(page, phone);
             await goToSetupStep(page, 'gm', phone);
             await expect(page.locator('#bk-setup-storyteller')).toHaveValue('profile:second');
-            await beginCrown(page, phone);
+            await beginCrown(page, phone, { draftPowers: true });
             // The powers panel drafted the sheet with the model before Begin; the campaign froze it.
             expect(secondStory.some(body => body.messages.some(message => /player character's starting powers/.test(String(message.content))))).toBe(true);
             const frozen = await page.evaluate(async () => {

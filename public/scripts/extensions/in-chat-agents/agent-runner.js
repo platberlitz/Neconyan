@@ -126,7 +126,7 @@ import { isStreamCompleted, setContinuationEmptyMarker } from '../../stream-comp
 import { runAgentActionOnServer } from './server-agent-actions.js';
 import { setAgentWorkProbe, waitForAgentWorkIdle } from './agent-work-state.js';
 import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from './request-concurrency.js';
-import { clearAllAgentProgressToasts, setAgentProgressToastTranslator, showAgentProgressToast } from './agent-progress-toast.js';
+import { clearAllAgentProgressToasts, groupSpeakerSubject, setAgentProgressToastTranslator, showAgentProgressToast } from './agent-progress-toast.js';
 import { describePromptTransformProgress, installRoleplayPreviewPostGenProgress, POST_GEN_PROGRESS_TITLE } from './post-gen-progress.js';
 
 setAgentProgressToastTranslator(text => translate(text));
@@ -4569,10 +4569,6 @@ async function runThinkingRecoveryAgent(agent, message, generationType, reasonin
 }
 
 /** Group replies name their speaker on progress toasts; solo replies keep the plain title. */
-function groupSpeakerSubject(message) {
-    return message?.original_avatar && !message.is_user ? String(message.name || '') : '';
-}
-
 function startPostGenProgressToast(agents, messageIndex) {
     if (!getGlobalSettings()?.promptTransformShowNotifications) return null;
     const shown = agents.filter(agent => isAgentRuntimeAllowed(agent)
@@ -4583,7 +4579,7 @@ function startPostGenProgressToast(agents, messageIndex) {
         key: `post-gen:${Number.isInteger(messageIndex) ? messageIndex : 'text'}`,
         kind: 'post-gen',
         title: POST_GEN_PROGRESS_TITLE,
-        subject: groupSpeakerSubject(Number.isInteger(messageIndex) ? chat[messageIndex] : null),
+        subject: groupSpeakerSubject(Number.isInteger(messageIndex) ? chat[messageIndex] : null, Boolean(getContext()?.groupId)),
         agents: shown.map(agent => ({ id: agent.id, name: agent.name || 'In-Chat Agent' })),
     });
     return progress.dismissed ? null : progress;
@@ -7220,6 +7216,7 @@ export function initAgentRunner() {
     setPromptStorePersistHook(() => { void persistPathfinderRuntimeSettingsToAgent(); });
     installRoleplayPreviewPostGenProgress({
         isEnabled: () => Boolean(getGlobalSettings()?.promptTransformShowNotifications),
+        isGroupChat: () => Boolean(getContext()?.groupId),
     });
 
     eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);

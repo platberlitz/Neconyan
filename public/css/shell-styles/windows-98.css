@@ -78,6 +78,11 @@
     --neco-muted: color-mix(in srgb, var(--neco-ink) 78%, var(--w98-face));
 }
 
+/* Muted ink on silver is too faint for the small prompt option labels and hints. */
+:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.prompt-manager-options, .prompt-options-pick, .prompt-options-editor .text_muted) {
+    --neco-muted: color-mix(in srgb, var(--neco-ink) 100%, var(--w98-face));
+}
+
 /* A chosen accent recolours the caption bars, like the Display Properties Appearance tab,
    darkened as far as the white title text needs. */
 :root[data-sb-theme='windows-98'][data-neconyan-accent='custom'] body.neconyan:not(.sbterm) {

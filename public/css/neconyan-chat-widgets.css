@@ -73,6 +73,21 @@
     body.neconyan #neconyan-pinned-prompts .nn-pinned-state { flex: 0 0 auto; font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--neco-ginger) 50%, var(--neco-ink)); background: var(--neco-raised); color: var(--neco-ink); }
     body.neconyan #neconyan-pinned-prompts [aria-checked='true'] .nn-pinned-state { background: var(--neco-ginger); color: var(--neco-on-accent); }
     body.neconyan #neconyan-pinned-prompts .nn-pinned-switch:hover { background: color-mix(in srgb, var(--neco-ginger-hover) 12%, var(--neco-surface)); }
+    body.neconyan #neconyan-pinned-prompts .nn-pinned-item { display: flex; flex: 0 0 auto; flex-direction: column; min-width: 0; }
+    body.neconyan #neconyan-pinned-prompts .nn-pinned-item.has-options > .nn-pinned-switch { border-end-start-radius: 0; border-end-end-radius: 0; }
+    body.neconyan #neconyan-pinned-prompts .nn-pinned-options { padding: 6px 5px 8px; border: 1px solid color-mix(in srgb, var(--neco-ginger) 50%, var(--neco-ink)); border-block-start: 0; border-radius: 0 0 6px 6px; background: var(--neco-surface); }
+    body.neconyan #neconyan-pinned-prompts .nn-pinned-options[hidden] { display: none; }
+    body.neconyan #neconyan-pinned-prompts .nn-pinned-item.is-off .prompt-manager-options { opacity: 0.62; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-options { display: flex; flex-direction: column; gap: 6px; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-set { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-set-name { overflow: hidden; color: var(--neco-muted); font: 600 11px/16px var(--mainFontFamily); text-overflow: ellipsis; white-space: nowrap; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+    body.neconyan #neconyan-pinned-prompts :is(.prompt-manager-option-chip, .prompt-manager-option-more) { display: inline-flex; max-width: 100%; min-height: 28px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-chip-face { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; min-width: 0; min-height: 28px; padding: 0 8px 0 6px; border: 1px solid var(--neco-border); border-radius: 10px; color: var(--neco-muted); font: 500 12px var(--mainFontFamily); white-space: nowrap; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-label { overflow: hidden; text-overflow: ellipsis; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-chip[aria-pressed='true'] > .prompt-manager-option-chip-face { border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 22%, var(--neco-surface)); color: var(--neco-ink); font-weight: 600; }
+    body.neconyan #neconyan-pinned-prompts .prompt-manager-option-more > .prompt-manager-option-chip-face { padding: 0 6px 0 8px; border-style: dashed; color: var(--neco-ink); }
+    body.neconyan #neconyan-pinned-prompts :is(.prompt-manager-option-chip, .prompt-manager-option-more):hover > .prompt-manager-option-chip-face { border-color: var(--neco-ginger-hover); }
     body.neconyan #neconyan-pinned-prompts button:focus-visible,
     body.neconyan #completion_prompt_manager #completion_prompt_manager_list li.completion_prompt_manager_prompt .prompt_manager_prompt_controls > button:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
     body.neconyan #completion_prompt_manager #completion_prompt_manager_list li.completion_prompt_manager_prompt .prompt_manager_prompt_controls > .prompt-manager-pin-action {

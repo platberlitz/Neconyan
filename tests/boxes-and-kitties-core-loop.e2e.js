@@ -106,7 +106,8 @@ for (const device of ['phone', 'desktop']) {
         await expect(ending).toBeVisible({ timeout: 30000 });
         await expect(ending.locator('.bk-finished')).toHaveText('This story is finished. You can read it, and you can start a new one.');
         await expect(ending.locator('.bk-verification')).toHaveText('Verified');
-        await expect(ending.locator('.bk-ending-actions button')).toHaveText(['Open the Chronicle']);
+        // Play again starts a separate copy; the finished story stays sealed.
+        await expect(ending.locator('.bk-ending-actions button')).toHaveText(['Open the Chronicle', 'Play again']);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-core-ending`);
 

@@ -31,7 +31,7 @@ export async function openAccount(app, { phone = false, activeConnection = false
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
-export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false } = {}) {
+export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false, beforeMode = null } = {}) {
     await app.account({
         phone,
         seedConversation: false,
@@ -64,6 +64,7 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
     if (await skip.isVisible().catch(() => false)) await skip.click();
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; } * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' });
     if (phone) await applyIOSOnlyCss(page);
+    await beforeMode?.(page);
     await openMode(page);
     if (phone) await applyIOSOnlyCss(page);
     return { browser, context, page };
@@ -299,6 +300,11 @@ export async function findEncounter(page, phone) {
     return false;
 }
 
+// Reads the top bar as it is now. A locator would wait for ever once the ending replaces the table.
+function topbarMeta(page) {
+    return page.evaluate(() => document.querySelector('#bk-root .bk-topbar-meta')?.textContent || '');
+}
+
 // Plays the campaign to its ending; returns what happened on the way.
 export async function playToEnd(page, { phone = false, maxSteps = 80, onActBreak } = {}) {
     const seen = { turns: 0, actBreaks: 0 };
@@ -318,14 +324,14 @@ export async function playToEnd(page, { phone = false, maxSteps = 80, onActBreak
             continue;
         }
         const before = await currentTurnNumber(page);
-        const beforeMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
+        const beforeMeta = await topbarMeta(page);
         await chooseBest(page, phone);
         seen.turns++;
         await expect.poll(async () => {
             const now = await tableState(page);
             if (now.view !== 'table') return true;
             if (await currentTurnNumber(page) > before) return true;
-            const nowMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
+            const nowMeta = await topbarMeta(page);
             return Boolean(beforeMeta && nowMeta && nowMeta !== beforeMeta);
         }, { timeout: 30000 }).toBe(true);
     }
@@ -350,11 +356,22 @@ export function layoutProblems(page) {
             const pageEl = node.closest('.bk-page');
             return Boolean(pageEl && pageEl.dataset.bkActive !== 'true');
         };
+        // A compact control can still take a full 44px tap through a touch hit area (the tour
+        // pill's coarse-pointer ::before), so probe the points a 44px target must own.
+        const ownsTapArea = (node, rect) => {
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const reach = 21.5;
+            return [[x, y - reach], [x, y + reach], [x - reach, y], [x + reach, y]].every(([px, py]) => {
+                const hit = document.elementFromPoint(px, py);
+                return Boolean(hit && (hit === node || node.contains(hit)));
+            });
+        };
         for (const node of root.querySelectorAll('button, a.menu_button, [role=tab]')) {
             if (offPage(node)) continue;
             const rect = node.getBoundingClientRect();
             if (!rect.width || !rect.height) continue;
-            if (phone && (rect.height < 44 || rect.width < 44)) problems.push(`small target ${node.className} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+            if (phone && (rect.height < 44 || rect.width < 44) && !ownsTapArea(node, rect)) problems.push(`small target ${node.className} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
             if (node.scrollWidth > node.clientWidth + 1) problems.push(`clipped text in ${node.className}`);
             if (!rail(node) && rect.right > innerWidth + 1) problems.push(`offscreen ${node.className}`);
         }

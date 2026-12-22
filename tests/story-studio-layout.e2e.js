@@ -544,7 +544,8 @@ for (const width of [393, 1280]) {
             const full = page.locator(home + ' [data-welcome-panel-mode-target="full"]');
             const bar = page.locator(home + ' .neconyan-home-layout-bar');
             await navigateRail(page, 'home');
-            await expect(page.locator('#welcome-recent-chat-list .recentChat')).toHaveCount(12);
+            // Conversation Mode chats left by earlier suites on the shared account also list here.
+            await expect(page.locator('#welcome-recent-chat-list .recentChat[data-file^="Home scroll "]')).toHaveCount(12);
             if (await full.getAttribute('aria-pressed') !== 'true') await press(phone, full);
             await expect(full).toHaveAttribute('aria-pressed', 'true');
 

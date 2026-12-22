@@ -99,7 +99,11 @@ test.describe('frontend performance smoke', () => {
         // 1.7.0 splits out small startup helpers for character cast editing, tool reply groups, assistant prefill,
         // quote contrast, chat server writes, agent/companion progress, trope guard controls and cast colour sync
         // (1084 files on an initialised profile; 1090 on a first-run profile with template seeding and tour images).
-        expect(snapshot.assetCount).toBeLessThan(1110);
+        // Group chat turns and member cards, natural lorebook activation, card exclusions, the reply recovery route,
+        // PixAI editing support, single-prompt Agents and accent gradient contrast add startup modules; the PixAI
+        // edit dialog loads only when opened (1108 to 1112 files on an initialised profile; 1115 on a first-run profile,
+        // measured against a local preview).
+        expect(snapshot.assetCount).toBeLessThan(1120);
         expect(snapshot.optionalSpeechRequests).toBe(0);
         expect(snapshot.extensionPrefetches).toBe(0);
         expect(snapshot.jsBytes).toBeGreaterThan(0);

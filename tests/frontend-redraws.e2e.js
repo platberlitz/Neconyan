@@ -234,6 +234,7 @@ for (const phone of [false, true]) {
                 const parseCount = () => 100;
                 const formatCount = String;
                 const cleanStatusPart = value => value;
+                const hostTranslate = text => text;
                 const currentRunState = () => disconnected ? 'disconnected' : 'idle';
                 const ensureConversationAutocomplete = () => { refreshes++; };
                 ${source('extensions/third-party/Neconyan-Terminal-UI/index.js', 'renderStatusline', 'observeConversationTimeline', 'queueConversationStatusRefresh')}

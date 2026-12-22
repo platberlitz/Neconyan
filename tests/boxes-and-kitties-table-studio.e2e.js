@@ -14,7 +14,7 @@ const PRESETS = [
     'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal',
 ];
 const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input):not(#bk-free-action-input)', 'textarea:not(#bk-free-action-input)', '[contenteditable]:not([contenteditable=false])'];
-const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not([type=color]):not([type=number]):not([type=search]):not(.bk-dialogue-hex-input):not(#bk-say-input):not(#bk-free-action-input)', 'textarea:not(#bk-custom-prompt-input):not(.bk-prose-textarea):not(.bk-tg-list-input):not(.bk-look-css-input):not(#bk-free-action-input)', '[contenteditable]:not([contenteditable=false])'];
+const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not([type=color]):not([type=number]):not([type=search]):not(.bk-dialogue-hex-input):not(.bk-prose-lang-input):not(#bk-say-input):not(#bk-free-action-input)', 'textarea:not(#bk-custom-prompt-input):not(.bk-prose-textarea):not(.bk-tg-list-input):not(.bk-look-css-input):not(#bk-free-action-input)', '[contenteditable]:not([contenteditable=false])'];
 const textFields = (scope, parts = TEXT_FIELD_PARTS) => parts.map(part => `${scope} ${part}`).join(', ');
 
 async function openStudioFromTable(page, phone) {

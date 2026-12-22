@@ -1,5 +1,5 @@
 import { uiText } from '../../../ui-text.js';
-import { showAgentProgressToast } from '../agent-progress-toast.js';
+import { groupSpeakerSubject, showAgentProgressToast } from '../agent-progress-toast.js';
 
 export const COMPANION_PROGRESS_TITLE = 'Companion agents';
 export const COMPANION_GROUP_TURN_SUBJECT = uiText('whole turn');
@@ -132,10 +132,11 @@ export function trackCompanionRunProgress({ key, agents = [], readResults, subsc
  * @param {object} [options]
  * @param {Document} [options.documentRef]
  * @param {() => boolean} [options.isEnabled]
+ * @param {() => boolean} [options.isGroupChat] A group chat is open, so the toast names the speaker.
  * @param {object} [options.toastOptions]
  * @returns {() => void} Removes the listeners.
  */
-export function installRoleplayPreviewCompanionProgress({ documentRef = globalThis.document, isEnabled = () => true, toastOptions = {} } = {}) {
+export function installRoleplayPreviewCompanionProgress({ documentRef = globalThis.document, isEnabled = () => true, isGroupChat = () => false, toastOptions = {} } = {}) {
     if (!documentRef || typeof documentRef.addEventListener !== 'function') return () => {};
     const jobs = new Map();
     const elements = new Map();
@@ -167,7 +168,7 @@ export function installRoleplayPreviewCompanionProgress({ documentRef = globalTh
                 agents: pending.map(([agentId, result]) => ({ id: agentId, name: result?.agentName })),
                 readResults: () => created.latest,
                 toastOptions,
-                subject: message?.original_avatar ? String(message.name || '') : '',
+                subject: groupSpeakerSubject(message, isGroupChat()),
             });
             if (created.tracker) {
                 jobs.set(id, created);

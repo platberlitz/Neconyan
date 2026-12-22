@@ -214,7 +214,6 @@ import {
     supportsPixaiToolbox,
 } from "./lib/pixai-editing.js";
 import { decodePixaiDataUrl } from "./lib/pixai-editing-pixels.js";
-import { openPixaiEditDialog } from "./lib/pixai-editing-ui.js";
 import {
     buildContextMediaCandidates,
     canDeleteContextMediaPath,
@@ -13898,6 +13897,8 @@ async function editImageWithPixAI({ source, prompt = "", popup }) {
     } catch (error) {
         log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
     }
+    // The editor and its canvas code load only when someone opens it.
+    const { openPixaiEditDialog } = await import("./lib/pixai-editing-ui.js");
     const spec = await openPixaiEditDialog({
         image: source,
         prompt,

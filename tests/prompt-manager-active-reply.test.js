@@ -13,7 +13,7 @@ async function fixture({ visible = true } = {}) {
         './utils.js': { debounce: fn => fn, waitUntilCondition: () => reply },
         './prompt-manager-lifecycle/index.js': lifecycle,
     }, {
-        document: { getElementById: () => null },
+        document: { getElementById: () => null }, toastr: { success: jest.fn() },
         IntersectionObserver: class {
             constructor(callback) { reveal = () => { visible = true; callback([{ isIntersecting: true }]); }; }
             observe() {}
@@ -66,4 +66,20 @@ test('a newer render replaces the pending post-reply refresh', async () => {
     await setImmediate();
     expect(manager.tryGenerate).toHaveBeenCalledTimes(1);
     expect(manager.renderPromptManagerListItems).toHaveBeenCalledTimes(3);
+});
+
+test('imported prompts are drawn before the save, the dry run and the token counts', async () => {
+    const { manager } = await fixture();
+    manager.serviceSettings = { prompts: [{ identifier: 'main', name: 'Old', content: 'Old.' }], prompt_order: [] };
+    manager.listElement = { inert: false, setAttribute: jest.fn() };
+    manager.saveServiceSettings = jest.fn(() => new Promise(() => {}));
+    let lockedWhileDrawing;
+    manager.renderPromptManagerListItems = jest.fn(async () => { lockedWhileDrawing = manager.listElement.inert; return true; });
+    manager.import({ version: 1, type: 'full', data: { prompts: [{ identifier: 'main', name: 'New', content: 'New.' }], prompt_order: [] } });
+    expect(manager.listElement.inert).toBe(true);
+    await setImmediate();
+    expect(lockedWhileDrawing).toBe(true);
+    expect(manager.renderPromptManagerListItems).toHaveBeenCalledTimes(1);
+    expect(manager.populateSourcePromptTokenCounts).not.toHaveBeenCalled();
+    expect(manager.tryGenerate).not.toHaveBeenCalled();
 });
