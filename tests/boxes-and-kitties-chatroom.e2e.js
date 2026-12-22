@@ -1,7 +1,7 @@
 /* global document, getComputedStyle, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, contrastProblems, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Chatroom (plan 10) at 393x852 with touch and at 1280x900, against the mock provider. The switch in the table
 // menu: turned on after a plain question, one feed written for the next turn while the table stays as it was, turned
@@ -194,6 +194,16 @@ for (const device of ['phone', 'desktop']) {
         expect((await get('')).state.seq).toBe(seq);
         await settle(page);
         await shot('answered');
+        // Readable with the default, a pale and a dark accent, on light and dark pages.
+        for (const theme of ['Neconyan Calico', 'Neconyan Calico Dark']) {
+            for (const [accent, rgba] of [['default', null], ['pale', 'rgba(110,231,183,1)'], ['dark', 'rgba(126,34,206,1)']]) {
+                await useTheme(page, theme);
+                if (rgba) await useAccent(page, rgba);
+                await settle(page);
+                expect(await contrastProblems(page, { text: ['.bk-room-name', '.bk-room-label', '.bk-room-to', '.bk-room-share', '.bk-room-text', '.bk-room-event', '.bk-room-turn span', '.bk-room-live', '.bk-room-tab'] }), `${theme}, ${accent} accent`).toEqual([]);
+                await shot(`accent-${accent}-${theme.endsWith('Dark') ? 'dark' : 'light'}`);
+            }
+        }
 
         // A failed answer keeps the post and offers another try.
         feed = 'Nobody posts a thing.';
