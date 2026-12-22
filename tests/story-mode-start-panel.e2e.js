@@ -245,8 +245,9 @@ for (const [size, options] of Object.entries(SIZES)) {
             const snapshot = () => page.evaluate(() => JSON.stringify([Object.entries(window.localStorage).filter(([key]) => !key.startsWith('neconyan.crash-session.v1:' /* its own 5 s heartbeat */)), window.SillyTavern.getContext().chatMetadata, window.SillyTavern.getContext().chat]));
             const before = await snapshot();
             const writes = [];
-            // The app itself keeps asking for these lists, with or without the tour; they only read.
-            const reads = ['/api/characters/chats', '/api/mewmory/config/get', '/api/mewmory/inspect'];
+            // The app itself keeps asking for these, with or without the tour; they only read. Card Time Machine
+            // reads the settings back to check its own save.
+            const reads = ['/api/characters/chats', '/api/mewmory/config/get', '/api/mewmory/inspect', '/api/settings/get'];
             page.on('request', request => { if (request.method() !== 'GET' && !/ping|heartbeat/.test(request.url()) && !reads.includes(new URL(request.url()).pathname)) writes.push(request.url()); });
 
             await page.locator('#sbstory-guide-open').focus();
