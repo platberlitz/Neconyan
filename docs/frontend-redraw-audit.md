@@ -17,7 +17,7 @@ rewriting the same page elements, while keeping actual changes immediate.
 | Message counts | Equal counts rewrote text, titles and accessibility attributes. | Write only changed values. |
 | Mewmory | Every notification rebuilt the panel, including hidden tabs and closed drawers. | Combine notification bursts into one frame, skip hidden panels and refresh on activation. Direct actions still render immediately. |
 | Termeownal | Conversation events queued duplicate refreshes, reattached the same observer and rewrote status details. | Combine pending refreshes, retain the observer for its current timeline, clear queued work on teardown and compare displayed values. |
-| Story Mode | Repeated message scans rewrote origin/join attributes and reasoning-editor labels. | Compare those values before writing. |
+| Meownuscript | Repeated message scans rewrote origin/join attributes and reasoning-editor labels. | Compare those values before writing. |
 | Guided Generations | The periodic guide check rewrote unchanged button labels, counts and accessibility attributes. | Compare values before writing. |
 
 ## Existing guards checked
