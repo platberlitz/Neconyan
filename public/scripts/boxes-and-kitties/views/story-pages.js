@@ -61,6 +61,7 @@ export function createStoryPages({
 } = {}) {
     let lastContentKey = '';
     let lastBaseKey = '';
+    let drawn = [];
     let returnToChoices = false;
     let choicesPageIndex = -1;
     let activeLayout = '';
@@ -274,11 +275,24 @@ export function createStoryPages({
 
         const urls = collectPortraitUrls(allBeats, view);
         warmPortraitUrls(urls);
-        keepLoadedImages([...pager.track.childNodes].filter(slide => !slide.contains(choicesPage)), pages.map(page => page.node).filter(node => node !== choicesPage));
-        setDockWorking(dockWorking ? workingNode : null, dockWorking);
-
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
+        // A late piece of the table draws the same story again: a page that comes out alike stays as it is, and one that
+        // does not keeps the reader's place.
+        const place = sameContent ? pager.track.childNodes[prevIndex]?.scrollTop : 0;
+        const next = pages.map(({ kind, node }) => ({ node, html: kind === 'beat' && !liveBuilt && node.outerHTML }));
+        const kept = [choicesPage];
+        if (sameContent) {
+            next.forEach((page, i) => {
+                if (!page.html || page.html !== drawn[i]?.html) return;
+                page.node = pages[i].node = drawn[i].node;
+                kept.push(page.node);
+            });
+        }
+        drawn = next;
+        keepLoadedImages([...pager.track.childNodes].filter(slide => !kept.includes(slide.firstChild)), pages.map(page => page.node).filter(node => !kept.includes(node)));
+        setDockWorking(dockWorking ? workingNode : null, dockWorking);
+
         const sameBase = Boolean(baseKey) && baseKey === lastBaseKey;
         // Turning the device pages the same turn afresh.
         const turnOf = key => key.replace(/:\d+$/, '');
@@ -302,6 +316,7 @@ export function createStoryPages({
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
+        if (place) pager.track.childNodes[jumpTo].scrollTop = place;
         syncJumpButton(pager.index());
         const current = pager.current();
         if (!sameContent && current?.kind === 'choices') {
