@@ -1,5 +1,5 @@
 import { compareProfiles, listComparableProfiles } from '../ab.js';
-import { button, element, emptyState, errorMessage, formatTokens, replace, statusRegion } from '../dom.js';
+import { button, element, emptyState, errorMessage, formatTokens, replace, shownError, statusRegion } from '../dom.js';
 import { profileOption } from './options.js';
 import { getContext } from '../host.js';
 import * as lab from '../lab.js';
@@ -224,7 +224,7 @@ export function createAbTab() {
             }
             panel.append(element('pre', {
                 className: reply.error ? 'sbpl-ab-body sbpl-ab-error' : 'sbpl-ab-body',
-                text: reply.error ?? reply.text,
+                text: reply.error ? shownError(reply.error) : reply.text,
             }));
             grid.append(panel);
         }

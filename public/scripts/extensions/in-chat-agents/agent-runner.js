@@ -25,6 +25,7 @@ import { resolveActiveAuthorsNote } from '../../authors-note-profiles.js';
 import { groupContextMembers } from '../../group-member-context.js';
 import { getCurrentLocale, t, translate } from '../../i18n.js';
 import { formatLocaleNumber, formatLocaleSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
 import { eventSource, event_types } from '../../events.js';
 import { is_group_generating } from '../../group-chats.js';
 import { getGroupMemberRole } from '../../group-chat-roles.js';
@@ -3250,7 +3251,7 @@ function showAgentFailureSummaryToast(failures) {
         ? t`The provider blocked this Agent request.`
         : String(result?.error ?? '').trim())));
     const [reason] = reasons;
-    const detail = reasons.size === 1 && reason ? reason : t`Check the connection each one uses, then try again.`;
+    const detail = reasons.size === 1 && reason ? shownError(reason) : t`Check the connection each one uses, then try again.`;
     const summary = formatLocaleSlots(translate('Agents that failed (${0}): ${1}.', 'scoped.ica.failed_agents'), formatLocaleNumber(failures.length, getCurrentLocale()), names);
     const shown = toastr.error(`${summary} ${detail}`, 'In-Chat Agents', {
         timeOut: 10000,

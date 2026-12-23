@@ -44,6 +44,7 @@ import { getCastNames } from '../../public/scripts/character-cast.js';
 import { createWorldInfoCardContext, getWorldInfoScanRejection } from '../../public/scripts/world-info-eligibility.js';
 import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../../public/scripts/world-info-card-exclusions.js';
 import { getNaturalReplyHistory, isValidNaturalSnapshot, normalizeNaturalSettings } from '../../public/scripts/world-info-natural.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 /**
  * Captures this card's hard lore exclusions and the natural activation inputs for one reply.
@@ -112,12 +113,12 @@ export function savedAttachments(directories, records) {
                 throw roleplayError('ROLEPLAY_INVALID', 'The saved Roleplay file name is invalid.', 409);
             }
             const saved = readRoleplayFile(path.join(directories.files, name), 1024 * 1024);
-            if (!saved) throw roleplayError('ROLEPLAY_SOURCE_MISSING', 'A saved Roleplay file attachment is missing.', 404);
+            if (!saved) throw roleplayError('ROLEPLAY_SOURCE_MISSING', uiText('A saved Roleplay file attachment is missing.'), 404);
             try {
                 return { text: new TextDecoder('utf-8', { fatal: true }).decode(saved.bytes),
                     rawHash: saved.rawHash, physical: saved.physical };
             } catch {
-                throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', 'A saved Roleplay file attachment is unreadable.', 409);
+                throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', uiText('A saved Roleplay file attachment is unreadable.'), 409);
             }
         }).filter(item => item?.text);
         return texts.length ? { index, text: `${texts.map(item => item.text).join('\n\n')}\n\n`, files: texts } : null;
@@ -176,7 +177,7 @@ export function captureSavedRoleplayImages(directories, records, display, captio
             const filename = path.join(directories.userImages ?? path.join(directories.root, 'user/images'), ...components);
             const video = item.type === 'video';
             const saved = readRoleplayFile(filename, (video ? 25 : 1) * 1024 * 1024);
-            if (!saved) throw roleplayError('ROLEPLAY_SOURCE_MISSING', 'A saved Roleplay image is missing.', 404);
+            if (!saved) throw roleplayError('ROLEPLAY_SOURCE_MISSING', uiText('A saved Roleplay image is missing.'), 404);
             const captioned = item.captioned === true && typeof item.title === 'string' && item.title.trim()
                 && (item.append_title === true || String(message.mes ?? '').includes(item.title));
             if (video) {
@@ -184,7 +185,7 @@ export function captureSavedRoleplayImages(directories, records, display, captio
                     throw roleplayError('ROLEPLAY_INVALID', 'This saved video needs a compatible caption connection.', 409);
                 }
                 const mimeType = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mpeg': 'video/mpeg', '.mpg': 'video/mpeg', '.ogv': 'video/ogg' }[path.extname(filename).toLowerCase()];
-                if (!mimeType || saved.bytes.length < 12) throw roleplayError('ROLEPLAY_INVALID', 'The saved video format is unsupported.', 409);
+                if (!mimeType || saved.bytes.length < 12) throw roleplayError('ROLEPLAY_INVALID', uiText('The saved video format is unsupported.'), 409);
                 const file = path.relative(directories.root, filename).split(path.sep).join('/');
                 if (file.split('/').some(part => !part || part === '..' || part === '.')) throw roleplayError('ROLEPLAY_INVALID', 'The saved video is outside this account.', 409);
                 return { index, file, url: item.url, mimeType, width: 0, height: 0, captionOnly: true,
@@ -192,13 +193,13 @@ export function captureSavedRoleplayImages(directories, records, display, captio
             }
             let dimensions;
             try { dimensions = imageSize(saved.bytes); } catch {
-                throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', 'A saved Roleplay image is unreadable.', 409);
+                throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', uiText('A saved Roleplay image is unreadable.'), 409);
             }
             const mime = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[dimensions.type];
             if (!mime || !Number.isSafeInteger(dimensions.width) || !Number.isSafeInteger(dimensions.height)
                 || dimensions.width < 1 || dimensions.height < 1
                 || dimensions.width > 2048 || dimensions.height > 2048) {
-                throw roleplayError('ROLEPLAY_INVALID', 'This saved image format is not supported in a bound prompt.', 409);
+                throw roleplayError('ROLEPLAY_INVALID', uiText('This saved image format is not supported in a bound prompt.'), 409);
             }
             return { index, url: `data:${mime};base64,${saved.bytes.toString('base64')}`, ...(captioned ? { captioned: true } : {}),
                 width: dimensions.width, height: dimensions.height, rawHash: saved.rawHash, physical: saved.physical };
@@ -223,11 +224,11 @@ export function readAvailableBooks(directories, names) {
             const filename = getExistingWorldInfoFilename(directories, name, { followSymlinks: false });
             file = filename && readRoleplayFile(path.join(directories.worlds, filename), 8 * 1024 * 1024);
         } catch {
-            throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', `A saved World Info book is unreadable: ${name}.`, 409);
+            throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', formatLocaleSlots(uiText('A saved World Info book is unreadable: ${0}.'), name), 409);
         }
         if (!file) continue;
         if ((totalBytes += file.bytes.length) > 16 * 1024 * 1024) {
-            throw roleplayError('ROLEPLAY_INVALID', 'The saved World Info books exceed their combined size limit.', 409);
+            throw roleplayError('ROLEPLAY_INVALID', uiText('The saved World Info books exceed their combined size limit.'), 409);
         }
         // Optional lore must not block a reply. Skip unusable content, not protected read failures.
         let book;
@@ -244,7 +245,7 @@ function boundBooks(directories, snapshot) {
         if (current[name]?.hash !== hash
             || roleplayHash({ rawHash: current[name].rawHash, physical: current[name].physical })
                 !== roleplayHash(snapshot.bookEvidence?.[name])) {
-            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'A World Info book changed after the request was accepted.');
+            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('A World Info book changed after the request was accepted.'));
         }
     }
     if (Object.keys(current).length !== Object.keys(snapshot.bookHashes).length) {
@@ -312,7 +313,7 @@ function selectedPersona(settings, saved, source, avatar, directories) {
     }
     const savedAvatar = readRoleplayFile(path.join(directories.avatars ?? path.join(directories.root, 'User Avatars'), selected),
         8 * 1024 * 1024, { allowMissingParent: true });
-    if (!savedAvatar) throw roleplayError('ROLEPLAY_SOURCE_MISSING', 'The selected persona avatar is missing.', 404);
+    if (!savedAvatar) throw roleplayError('ROLEPLAY_SOURCE_MISSING', uiText('The selected persona avatar is missing.'), 404);
     if (descriptor && (typeof descriptor !== 'object' || Array.isArray(descriptor))) {
         throw roleplayError('ROLEPLAY_INVALID', 'The selected persona description is invalid.', 409);
     }
@@ -897,7 +898,7 @@ export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.r
         ...result.EMEntries.map(entry => entry.content), ...result.WIDepthEntries.flatMap(entry => entry.entries),
         ...result.ANBeforeEntries, ...result.ANAfterEntries, ...Object.values(result.outletEntries).flat()].join('\n');
     if (await count(outputText) > snapshot.maxContext) {
-        throw roleplayError('ROLEPLAY_INVALID', 'The World Info text is longer than the saved context limit.', 409);
+        throw roleplayError('ROLEPLAY_INVALID', uiText('The World Info text is longer than the saved context limit.'), 409);
     }
     assertRoleplayWorldInfoCurrent(base, snapshot);
     const hookEvents = { ...result.hookEvents, entriesLoaded,

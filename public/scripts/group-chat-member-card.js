@@ -1,5 +1,5 @@
-import { t, translate } from './i18n.js';
-import { formatLocaleSlots } from './localization-format.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatLocaleNumber, formatLocaleSlots } from './localization-format.js';
 
 const CARD_ID = 'group_member_card';
 const PHONE_QUERY = '(max-width: 768px)';
@@ -16,6 +16,12 @@ export function speakingOrdinal(position) {
     return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'}`;
 }
 
+/** The place in the queue as it stands in a caption: '2nd' in English, a plain number in every other language. */
+export function speakingPlace(position) {
+    const locale = getCurrentLocale();
+    return /^en\b/i.test(locale) ? speakingOrdinal(position) : formatLocaleNumber(position, locale);
+}
+
 /** Joins names as 'A', 'A and B' or 'A, B and C'. */
 function joinNames(names) {
     if (names.length < 2) return names[0] || '';
@@ -27,10 +33,10 @@ function joinNames(names) {
  * @param {{ name: string, muted?: boolean, away?: boolean, narrator?: boolean, queuePosition?: number, queueNames?: string[], chattiness?: number|null, whispered?: boolean }} model
  */
 export function describeGroupMemberCard(model) {
-    const parts = [model.away ? t`Away` : t`Here`];
-    if (model.muted) parts.push(t`Muted`);
+    const parts = [model.away ? t`Away` : translate('Here', 'scoped.group.here')];
+    if (model.muted) parts.push(translate('Muted', 'scoped.group.member_muted'));
     if (model.narrator) parts.push(t`Narrator / GM`);
-    if (model.queuePosition) parts.push(t`speaks ${speakingOrdinal(model.queuePosition)}`);
+    if (model.queuePosition) parts.push(formatLocaleSlots(translate('speaks ${0}', 'scoped.group.speaks_position'), speakingPlace(model.queuePosition)));
     if (Number.isFinite(model.chattiness)) parts.push(t`Chattiness ${Math.round(model.chattiness)}%`);
     let hint = '';
     if (model.muted) hint = t`Muted: unmute to let them speak.`;
@@ -63,9 +69,9 @@ function buildCard() {
     );
     const hint = $('<small class="group_member_card_hint displayNone" aria-live="polite" data-i18n-ignore></small>');
     const tools = $('<div class="group_member_card_row group_member_card_tools"></div>').append(
-        cardButton('', 'fa-user-secret', t`Whisper`).attr('data-card-action', 'whisper'),
+        cardButton('', 'fa-user-secret', translate('Whisper', 'scoped.group.whisper_to_member')).attr('data-card-action', 'whisper'),
         cardButton('', 'fa-moon', t`Away`).attr('data-card-action', 'away'),
-        cardButton('', 'fa-volume-xmark', t`Mute`).attr('data-card-action', 'mute'),
+        cardButton('', 'fa-volume-xmark', translate('Mute', 'scoped.group.mute_member')).attr('data-card-action', 'mute'),
         cardButton('', 'fa-ellipsis', t`More`).attr('data-card-action', 'more'),
     );
     return card.append(head, primary, hint, tools);
@@ -85,7 +91,7 @@ function placeCard(card) {
     }
     card.addClass('is-popover');
     if (card[0].parentElement !== bar) bar.prepend(card[0]);
-    const width = card[0].offsetWidth || 380;
+    const width = card[0].offsetWidth || 408;
     const barWidth = bar.clientWidth;
     const anchor = anchorElement?.isConnected ? anchorElement : null;
     const centre = anchor ? anchor.offsetLeft + (anchor.offsetWidth / 2) : width / 2;
@@ -114,7 +120,7 @@ function renderCard() {
     card.find('[data-card-action="away"]').attr('aria-pressed', String(Boolean(model.away)))
         .find('span').text(model.away ? t`Bring back` : t`Away`);
     card.find('[data-card-action="mute"]').attr('aria-pressed', String(Boolean(model.muted)))
-        .find('span').text(model.muted ? t`Muted` : t`Mute`);
+        .find('span').text(model.muted ? translate('Muted', 'scoped.group.member_muted') : translate('Mute', 'scoped.group.mute_member'));
     placeCard(card);
 }
 

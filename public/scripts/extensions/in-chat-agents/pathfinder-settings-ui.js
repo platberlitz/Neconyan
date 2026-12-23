@@ -2,8 +2,8 @@
  * Pawthfinder Settings UI - Idiot-proof settings panel for Pawthfinder
  */
 
-import { translate } from '../../i18n.js';
-import { formatLocaleSlots } from '../../localization-format.js';
+import { getCurrentLocale, translate } from '../../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../localization-format.js';
 import { renderExtensionTemplateAsync, getContext } from '../../extensions.js';
 import { eventSource, event_types, online_status, getRequestHeaders } from '../../../script.js';
 import { JEV_DECISION_PRESETS, findDecisionPreset, defaultDecisionThreshold } from '../../mewmory/jev-presets.js';
@@ -594,7 +594,7 @@ export function describePathfinderNaturalSummary(settings, { profiles = [], pres
             ? formatLocaleSlots(translate('Let AI choose with ${0}'), model.source === 'main' ? translate('the main model') : (model.name || model.model))
             : model.source === 'main' ? translate('Let AI choose with the main model') : translate('Let AI choose, no model chosen yet'));
     }
-    parts.push(Number(settings.maxEntries) === 1 ? translate('up to 1 entry') : formatLocaleSlots(translate('up to ${0} entries'), settings.maxEntries));
+    parts.push(formatInterfaceCount('natural_up_to_entries', Number(settings.maxEntries), { getCurrentLocale, translate }));
     parts.push(settings.keywordMode === 'replace' ? translate('replaces keywords') : translate('keeps keywords'));
     return { state: mode, text: parts.join(' · ') };
 }

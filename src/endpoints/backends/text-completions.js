@@ -18,6 +18,8 @@ import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../addition
 import { isProviderUrlValidationError, parseHttpBaseUrl, validateTextGenServerUrl } from '../provider-url-validation.js';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { uiText } from '../../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 
 export const router = express.Router();
 
@@ -70,7 +72,7 @@ async function parseOllamaStream(jsonStream, request, response, onDisconnect = n
             response.reportStreamActivity?.();
             partialData += decoder.write(data);
             if (response.reportStreamError && Buffer.byteLength(partialData) > 2 * 1024 * 1024) {
-                response.reportStreamError(new Error('The Ollama stream exceeded the saved result limit.'));
+                response.reportStreamError(new Error(uiText('The Ollama stream exceeded the saved result limit.')));
                 return closeStream();
             }
             while (partialData && !completed) {
@@ -93,7 +95,7 @@ async function parseOllamaStream(jsonStream, request, response, onDisconnect = n
                     break;
                 }
                 if (json.error && response.reportStreamError) {
-                    response.reportStreamError(new Error(`Ollama reported an error: ${String(json.error).slice(0, 500)}`));
+                    response.reportStreamError(new Error(formatLocaleSlots(uiText('Ollama reported an error: ${0}'), String(json.error).slice(0, 500))));
                     return closeStream();
                 }
                 const text = json.response || '';
@@ -124,7 +126,7 @@ async function parseOllamaStream(jsonStream, request, response, onDisconnect = n
             stopPolling();
             partialData += decoder.end();
             if (!completed || partialData.trim()) {
-                response.reportStreamError?.(new Error('The Ollama stream ended before completion.'));
+                response.reportStreamError?.(new Error(uiText('The Ollama stream ended before completion.')));
                 return response.end();
             }
             console.info('Streaming request finished');

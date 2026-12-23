@@ -24,6 +24,7 @@ import { captureCompanionCapacity, MAX_COMPANION_RESULT_BYTES } from './companio
 import { isRoleplayAgentStop, roleplayAgentsStopped } from './roleplay-agent-stop.js';
 import { isRoleplayCompanionStop, openRoleplayCompanionStops } from './roleplay-companion-stop.js';
 import { roleplayFollowRecords, roleplayFollowValue } from './roleplay-chat-follow.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const clean = value => String(value ?? '').replace(/\r\n?/g, '\n').trim();
 const content = value => clean(value).replace(/^```[^\n]*\n([\s\S]*?)\n?```$/, '$1').trim().slice(0, 65536);
@@ -394,7 +395,7 @@ export async function runRoleplayCompanions(context, options) {
         if (check.action === 'regenerate') {
             const fallback = check.content;
             const next = await ask(false, sections, 'tracker-regenerate');
-            if (next === null) return failed('The reply reached its output limit.');
+            if (next === null) return failed(uiText('The reply reached its output limit.'));
             check = inspectCompanionTrackerOutput(agent, next, displayOptions);
             if (check.action === 'keep') return done(check.content);
             if (check.content || fallback) return done(check.content || fallback);

@@ -10,6 +10,7 @@ import { abortableSleep } from '../../public/scripts/extensions/quick-image-gen/
 import { captionError, captionLocalImage, MAX_CAPTION_BYTES, prepareCaptionRequest, readCaptionResponse,
     resolveCaptionConfiguration, sendCaptionRequest, validateCaption } from './caption-transports.js';
 import { applyCaptionRecords } from './caption-records.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const DEFAULT_PROMPT = 'What\'s in this image?';
 const DEFAULT_TEMPLATE = '[{{user}} sends {{char}} a picture that contains: {{caption}}]';
@@ -54,7 +55,7 @@ export function captureRoleplayCaptions(directories, settings, { records, images
     if (!items.length) return null;
     if (automatic && (options.refine_mode || options.prompt_ask)
         || !automatic && (options.refine_mode && !reviewed || options.prompt_ask && typeof reviewedPrompt !== 'string' && !reviewed)) {
-        throw captionError('Complete the configured caption review before accepting this reply.', 'ROLEPLAY_CAPTION_REVIEW_REQUIRED');
+        throw captionError(uiText('Complete the configured caption review before accepting this reply.'), 'ROLEPLAY_CAPTION_REVIEW_REQUIRED');
     }
     const prompt = reviewedPrompt ?? (options.prompt || DEFAULT_PROMPT);
     let template = options.template || DEFAULT_TEMPLATE;
@@ -151,7 +152,7 @@ async function hordeCaption(context, { base, snapshot, input, image, step, asser
                 { redirect: 'error', signal, headers: { apikey: config.key, 'Client-Agent': 'Neconyan:1.0.0' } });
         } catch { throw captionError('The saved Horde caption could not be checked.', 'ROLEPLAY_CAPTION_POLL', 502); }
         const status = await readCaptionResponse(response, signal);
-        if (['faulted', 'cancelled'].includes(status.state)) throw captionError('The saved Horde caption did not complete.', 'ROLEPLAY_CAPTION_PROVIDER', 502);
+        if (['faulted', 'cancelled'].includes(status.state)) throw captionError(uiText('The saved Horde caption did not complete.'), 'ROLEPLAY_CAPTION_PROVIDER', 502);
         if (status.state === 'done') {
             const caption = validateCaption(status.forms?.find(form => form.form === 'caption' || form.name === 'caption')?.result?.caption
                 ?? status.forms?.[0]?.result?.caption);
@@ -160,7 +161,7 @@ async function hordeCaption(context, { base, snapshot, input, image, step, asser
         }
         await wait(3000, signal);
     }
-    throw captionError('The saved Horde caption is still pending.', 'ROLEPLAY_CAPTION_POLL', 503);
+    throw captionError(uiText('The saved Horde caption is still pending.'), 'ROLEPLAY_CAPTION_POLL', 503);
 }
 
 /** Finish captions before history and lore selection, using derived records rather than editing the saved chat. */

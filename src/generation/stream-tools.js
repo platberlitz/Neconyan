@@ -1,3 +1,5 @@
+import { uiText } from '../../public/scripts/ui-text.js';
+
 /** Collect native streamed function calls in the same shape as non-streamed chat replies. */
 export function createStreamTools() {
     const calls = new Map();
@@ -35,7 +37,7 @@ export function createStreamTools() {
             }
             if (chunk.delta?.type === 'input_json_delta') {
                 const key = `anthropic:${index(chunk.index)}`;
-                if (!calls.has(key)) throw new Error('The model returned tool arguments without a tool call.');
+                if (!calls.has(key)) throw new Error(uiText('The model returned tool arguments without a tool call.'));
                 const call = calls.get(key);
                 call.partial = (call.partial ?? '') + chunk.delta.partial_json;
                 call.function.arguments = call.partial;

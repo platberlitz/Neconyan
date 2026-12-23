@@ -11,6 +11,8 @@ import { captureLabBook } from './books.js';
 import { captureLabChat, readLabSettings } from './sources.js';
 import { computeLab } from './compute.js';
 import { labError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export { labTokenCounter };
 
@@ -32,7 +34,7 @@ function macroChatSnapshot(macros) {
 export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
     if (kind === 'world-info.batch') {
         const target = captureLabBook(base, account, input.book);
-        if (input.expectedBook && roleplayHash(input.expectedBook) !== roleplayHash(target.book)) throw labError('The lorebook changed. Reload it before creating a preview.');
+        if (input.expectedBook && roleplayHash(input.expectedBook) !== roleplayHash(target.book)) throw labError(uiText('The lorebook changed. Reload it before creating a preview.'));
         const options = Object.fromEntries(['operation', 'find', 'replacement', 'filter', 'field', 'value']
             .filter(key => input[key] !== undefined).map(key => [key, input[key]]));
         return { target, options };
@@ -42,18 +44,18 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
     let attachedBooks = [];
     if (input.books !== undefined) {
         if (!Array.isArray(input.books) || input.books.length > 100 || input.books.some(item => typeof item !== 'string' || !item.trim())) {
-            throw labError('Choose valid saved lorebook names.', 400);
+            throw labError(uiText('Choose valid saved lorebook names.'), 400);
         }
         attachedBooks = [...new Set(input.books)];
     }
     if (input.includeActiveBooks !== undefined && typeof input.includeActiveBooks !== 'boolean') {
-        throw labError('Choose valid lorebook scan options.', 400);
+        throw labError(uiText('Choose valid lorebook scan options.'), 400);
     }
     const includeActiveBooks = input.includeActiveBooks === true;
     const ignoreGroupLocator = input.mode === 'text' && attachedBooks.length > 0 && !includeActiveBooks && Boolean(input.locator?.group);
     const chat = captured.chat ?? (input.locator && !ignoreGroupLocator ? captureLabChat(base, account, input.locator) : null);
-    if (chat?.locator.group) throw labError('Choose a character chat before scanning its active lorebooks.', 400);
-    if (input.mode !== 'text' && !chat && kind !== 'world-info.replay') throw labError('Select a saved chat or paste text for the scan.', 400);
+    if (chat?.locator.group) throw labError(uiText('Choose a character chat before scanning its active lorebooks.'), 400);
+    if (input.mode !== 'text' && !chat && kind !== 'world-info.replay') throw labError(uiText('Select a saved chat or paste text for the scan.'), 400);
     const card = chat?.macros.character ?? {}, metadata = chat?.records[0].chat_metadata ?? {};
     const avatar = chat?.locator.avatar ?? '';
     const persona = chat?.persona ?? { description: power.persona_description ?? '', position: power.persona_description_position ?? 0,
@@ -84,7 +86,7 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
                         : activePlan
             ),
     );
-    if (!requestedPlan.all.length && !captured.allowEmpty) throw labError('Select at least one saved lorebook before running this Lab.', 400);
+    if (!requestedPlan.all.length && !captured.allowEmpty) throw labError(uiText('Select at least one saved lorebook before running this Lab.'), 400);
     const books = {};
     const missingImplicitBooks = new Set();
     for (const name of requestedPlan.all) {
@@ -142,10 +144,10 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
         globalScanData: input.globalScanData ?? { personaDescription: card.persona ?? '', characterDescription: card.description ?? '',
             characterPersonality: card.personality ?? '', characterDepthPrompt: depthPrompt, scenario: card.scenario ?? '', creatorNotes: card.creator_notes ?? '', trigger },
         tokenizer: captured.tokenizer ?? captureTokenizer(base, saved), warnings: [
-            'This scan reads saved chat and lorebooks. Reply-time attachments, transformations and extension hooks can change an actual reply.',
-            ...[...missingImplicitBooks].map(name => `Skipped missing active lorebook: ${name}.`),
+            uiText('This scan reads saved chat and lorebooks. Reply-time attachments, transformations and extension hooks can change an actual reply.'),
+            ...[...missingImplicitBooks].map(name => formatLocaleSlots(uiText('Skipped missing active lorebook: ${0}.'), name)),
             ...(Object.values(books).some(target => Object.values(target.book.entries).some(entry => entry.vectorized))
-                || extensions.vectors?.enabled_world_info && extensions.vectors?.enabled_for_all ? ['Vector matching is not included in this scan.'] : []),
+                || extensions.vectors?.enabled_world_info && extensions.vectors?.enabled_for_all ? [uiText('Vector matching is not included in this scan.')] : []),
         ] };
 }
 

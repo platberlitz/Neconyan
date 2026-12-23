@@ -38,6 +38,7 @@ import { getObject, clamp, parsePositiveInt, isObject } from './conversation-uti
 import { convertImageUrlsToBase64 } from './conversation-utils.js';
 import { getConversationThreadStore } from './conversation-threads.js';
 import { getGroupConversationSettings } from './conversation-groups.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const GENERATION_BACKENDS = Object.freeze({
     CHAT: 'chat',
@@ -139,7 +140,7 @@ export async function getCharacterData(request, avatar, { allowOverride = true, 
     }
 
     const missing = () => {
-        if (requireExisting) throw Object.assign(new Error('A selected participant’s character card no longer exists.'), { status: 409 });
+        if (requireExisting) throw Object.assign(new Error(uiText('A selected participant’s character card no longer exists.')), { status: 409 });
         return normalizeCharacterData({}, avatar);
     };
 
@@ -503,7 +504,7 @@ export function createCapturingResponse({ stream = false, onChunk, onActivity } 
             const bytes = stream ? (Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk ?? ''))) : null;
             if (stream) streamBytes += bytes.length;
             if (stream && streamBytes > MAX_GENERATION_STREAM_BYTES) {
-                streamError = new Error('The streamed reply is over the 64 MB size limit.');
+                streamError = new Error(uiText('The streamed reply is over the 64 MB size limit.'));
                 events.emit('close');
                 this.end();
                 return false;
@@ -706,7 +707,7 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
     }
 
     if (stalled) {
-        const error = new Error('The AI service stopped sending the reply.');
+        const error = new Error(uiText('The AI service stopped sending the reply.'));
         error.code = 'PROVIDER_IDLE_TIMEOUT';
         throw error;
     }

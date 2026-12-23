@@ -8,6 +8,7 @@ import { resolveCustomStoppingStrings } from '../../public/scripts/chat-request-
 import { applyGenerationRequestControls } from '../../public/scripts/generation-request-controls.js';
 import { isLikelyLocalServerUrl } from '../../public/scripts/local-url-utils.js';
 import { parseTextTokenIds } from './profiles.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const localTokenizers = { 1: 'gpt2', 2: 'openai', 3: 'llama', 4: 'nerdstash', 5: 'nerdstash_v2', 7: 'mistral', 8: 'yi', 11: 'claude', 12: 'llama3', 13: 'gemma', 14: 'jamba', 15: 'qwen2', 16: 'command-r', 17: 'nemo', 18: 'deepseek', 19: 'command-a' };
 const remoteTokenizers = new Set(['ooba', 'tabby', 'koboldcpp', 'llamacpp', 'vllm', 'aphrodite']);
@@ -29,7 +30,7 @@ export function resolveTextTokenizer(choice, source, model) {
         if (matched) return matched[1];
         if (/^(?:openai\/)?(?:gpt-|o[134](?:-|$))/.test(lower)) return 'openai';
     }
-    fail('Choose a working saved tokenizer (the tool that splits text into pieces for the AI) before using banned words or bias settings.', 409);
+    fail(uiText('Choose a working saved tokenizer (the tool that splits text into pieces for the AI) before using banned words or bias settings.'), 409);
 }
 
 /** Token bans and complete prompt budgets use the same bound tokenizer endpoint. */

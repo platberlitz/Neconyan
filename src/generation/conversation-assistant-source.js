@@ -5,6 +5,7 @@ import { readArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
 import { readRoleplayEntityLocked } from './roleplay-source.js';
 import { assertConversationEffectSource } from './conversation-effects.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const invalid = message => roleplayError('CONVERSATION_ASSISTANT_SOURCE_CHANGED', message, 409);
 const assistantId = character => character?.data?.extensions?.neconyan_assistant?.id ?? character?.extensions?.neconyan_assistant?.id;
@@ -46,7 +47,7 @@ export function assertConversationAssistantSourceLocked(lease, source, { ownChar
     }
     const current = assertConversationEffectSource({ job, directories: scope.directories, owner: scope.owner }, snapshot.target, 'assistant-tools');
     if (snapshot.target.groupId && !isConversationGroupSpeakerEligible(current.group, source.avatar)) {
-        throw invalid('The Conversation assistant is no longer available in this group.');
+        throw invalid(uiText('The Conversation assistant is no longer available in this group.'));
     }
     if (source.dependencies?.length !== 1 || source.dependencies[0].locator?.avatar !== source.avatar) {
         throw invalid('The Conversation assistant character binding is invalid.');

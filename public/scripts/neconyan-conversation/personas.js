@@ -1,6 +1,7 @@
 import { name1, saveSettingsDebounced } from '../../script.js';
 import { event_types, eventSource } from '../events.js';
 import { extension_settings } from '../extensions.js';
+import { t } from '../i18n.js';
 import { user_avatar } from '../personas.js';
 import { power_user } from '../power-user.js';
 import {
@@ -55,7 +56,7 @@ export function setUserPersonaStatus(statusText) {
 }
 
 export function editUserPersonaStatus() {
-    const nextStatus = globalThis.prompt?.('Set your Conversation persona status. Leave blank to clear it.', getUserPersonaStatus());
+    const nextStatus = globalThis.prompt?.(t`Set your Conversation persona status. Leave blank to clear it.`, getUserPersonaStatus());
     if (typeof nextStatus !== 'string') {
         return;
     }

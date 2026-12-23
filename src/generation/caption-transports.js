@@ -8,6 +8,7 @@ import { getConfigValue, trimV1 } from '../util.js';
 import { roleplayError } from '../roleplay-store.js';
 import { readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { MAX_CAPTION_BYTES } from './caption-records.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const OPENAI_URLS = Object.freeze({
     openai: 'https://api.openai.com/v1/chat/completions',
@@ -129,7 +130,7 @@ export function resolveCaptionConfiguration(directories, settings) {
         url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(chat.workers_ai_account_id)}/ai/v1/chat/completions`;
     } else if (Object.hasOwn(OPENAI_URLS, api)) url = proxy ? `${proxy}/chat/completions` : OPENAI_URLS[api];
     else throw captionError('The saved multimodal caption API is unsupported.');
-    if (!key && !proxy && !LOCAL_APIS.has(api) && api !== 'custom') throw captionError('The caption key is missing.');
+    if (!key && !proxy && !LOCAL_APIS.has(api) && api !== 'custom') throw captionError(uiText('The caption key is missing.'));
     if (typeof model !== 'string' || model.length > 256 || !model && api !== 'custom') throw captionError('The saved caption model is invalid.');
     const headers = { ...(api === 'openrouter' ? OPENROUTER_HEADERS : api === 'aimlapi' ? AIMLAPI_HEADERS : {}),
         ...(api === 'custom' ? yamlControl(chat.custom_include_headers) : {}), ...getOverrideHeaders(new URL(url).host) };
@@ -143,10 +144,10 @@ export function resolveCaptionConfiguration(directories, settings) {
 }
 
 export async function readCaptionResponse(response, signal) {
-    if (!response.ok) throw captionError('The caption service rejected the request.', 'ROLEPLAY_CAPTION_PROVIDER', 502);
+    if (!response.ok) throw captionError(uiText('The caption service rejected the request.'), 'ROLEPLAY_CAPTION_PROVIDER', 502);
     try { return JSON.parse(await readResponseText(response, 1024 * 1024, { signal })); } catch (error) {
         if (signal?.aborted) throw signal.reason;
-        throw captionError('The caption service sent a reply that could not be read.', 'ROLEPLAY_CAPTION_PROVIDER', 502);
+        throw captionError(uiText('The caption service sent a reply that could not be read.'), 'ROLEPLAY_CAPTION_PROVIDER', 502);
     }
 }
 
@@ -175,7 +176,7 @@ export async function prepareGoogleRequestHeaders(config, { signal, fetchImpl = 
 
 /** Prepare read-only authentication/image conversion before the paid request is marked uncertain. */
 export async function prepareCaptionRequest(config, { image, prompt, seed, signal, fetchImpl = fetch }) {
-    if (config.source !== 'multimodal') throw captionError('A multimodal caption connection is required.');
+    if (config.source !== 'multimodal') throw captionError(uiText('A multimodal caption connection is required.'));
     let dataUrl = image;
     if (['ooba', 'koboldcpp'].includes(config.api)) {
         const { decodeServerImage, encodeServerImage } = await import('../media-codecs.js');
@@ -186,7 +187,7 @@ export async function prepareCaptionRequest(config, { image, prompt, seed, signa
     if (!match) throw captionError('The image for this caption is invalid.');
     const [, mime, bytes] = match;
     const video = mime.startsWith('video/');
-    if (video && !['google', 'vertexai', 'zai'].includes(config.api)) throw captionError('The selected caption connection does not support video.');
+    if (video && !['google', 'vertexai', 'zai'].includes(config.api)) throw captionError(uiText('The selected caption connection does not support video.'));
     const headers = { 'Content-Type': 'application/json' };
     let body;
     if (config.api === 'anthropic') {
@@ -220,13 +221,13 @@ export async function prepareCaptionRequest(config, { image, prompt, seed, signa
     if (config.api !== 'ollama' && body.stream === true) throw captionError('A caption needs a complete reply, not a partial stream.');
     Object.assign(headers, config.headers);
     const json = JSON.stringify(body);
-    if (Buffer.byteLength(json) > (video ? 35 : 4) * 1024 * 1024) throw captionError('The caption request is too large to send.');
+    if (Buffer.byteLength(json) > (video ? 35 : 4) * 1024 * 1024) throw captionError(uiText('The caption request is too large to send.'));
     return { url: config.url, headers, body: json };
 }
 
 export function validateCaption(value) {
     if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > MAX_CAPTION_BYTES) {
-        throw captionError('The caption result is empty or too large.', 'ROLEPLAY_CAPTION_RECOVERY', 503);
+        throw captionError(uiText('The caption result is empty or too large.'), 'ROLEPLAY_CAPTION_RECOVERY', 503);
     }
     return value.trim();
 }
@@ -246,7 +247,7 @@ export async function sendCaptionRequest(config, request, { signal, fetchImpl = 
 export async function captionLocalImage({ model }, image, signal) {
     const { getRawImage, runPipeline } = await import('../transformers.js');
     const raw = await getRawImage(image.split(',')[1]);
-    if (!raw) throw captionError('The image for this caption could not be read.');
+    if (!raw) throw captionError(uiText('The image for this caption could not be read.'));
     const result = await runPipeline('image-to-text', model, caption => caption(raw), { signal });
     return validateCaption(result?.[0]?.generated_text);
 }

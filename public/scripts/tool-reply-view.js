@@ -1,6 +1,7 @@
 import { changeRowsForReader } from './chat-render-lifecycle/anchor.js';
 import { findToolReplyGroups, toolFailure } from './tool-reply-groups.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 
 const membership = new WeakMap();
 const originalOpen = new WeakMap();
@@ -173,7 +174,7 @@ function paint(group, showDetails = false) {
             panel.open = true;
         } else restorePanel(panel);
     }
-    toggle.textContent = expanded ? t`Hide steps` : count === 1 ? t`1 step hidden` : t`${count} steps hidden`;
+    toggle.textContent = expanded ? t`Hide steps` : formatInterfaceCount('tool_steps_hidden', count, { getCurrentLocale, translate });
     toggle.setAttribute('aria-expanded', String(expanded));
     updateActions(group);
 }

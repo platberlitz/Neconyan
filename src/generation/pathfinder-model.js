@@ -8,6 +8,8 @@ import { resolveModelProfile } from '../mewmory/connection-profiles.js';
 import { extractDecisionScore, resolveDecisionUrl, validateDecisionModel, validateEndpoint } from '../mewmory/models.js';
 import { readSecret, SecretManager, SECRET_KEYS } from '../endpoints/secrets.js';
 import { defaultDecisionThreshold, effectiveDecisionMode } from '../../public/scripts/mewmory/jev-presets.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const invalid = message => { throw Object.assign(new Error(message), { status: 400 }); };
 
@@ -61,8 +63,8 @@ export function resolvePathfinderModel(directories, settings = {}, { agentId, pr
     }
     const protocol = effectiveDecisionMode({ decisionMode: settings.decisionMode, model: connection.model, endpoint: connection.endpoint });
     if (protocol !== 'decision' && !manual) return null;
-    if (!manual && !['openai', 'openrouter', 'custom'].includes(connection.api)) invalid('Use an OpenRouter or Custom connection for Pawthfinder decisions.');
-    if (typeof connection.model !== 'string' || !connection.model.trim()) invalid('Choose a Pawthfinder model.');
+    if (!manual && !['openai', 'openrouter', 'custom'].includes(connection.api)) invalid(uiText('Use an OpenRouter or Custom connection for Pawthfinder decisions.'));
+    if (typeof connection.model !== 'string' || !connection.model.trim()) invalid(uiText('Choose a Pawthfinder model.'));
     const threshold = settings.decisionThreshold ?? defaultDecisionThreshold(connection.model);
     if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) invalid('Decision threshold must be between 0 and 1.');
     let url = protocol === 'decision' ? resolveDecisionUrl(connection.endpoint, connection) : connection.endpoint;
@@ -83,7 +85,7 @@ export function buildPathfinderDecisions(messages, candidates) {
         criteria: { true: 'Relevant to the current scene, characters or continuity.', false: 'Unrelated, redundant or unhelpful for the next reply.' },
     }]));
     const payload = { state, questions };
-    if (Buffer.byteLength(JSON.stringify(payload)) > 4 * 1024 * 1024) invalid('Pawthfinder decision input exceeds 4 MiB. Reduce the lorebook selection.');
+    if (Buffer.byteLength(JSON.stringify(payload)) > 4 * 1024 * 1024) invalid(uiText('Pawthfinder decision input exceeds 4 MiB. Reduce the lorebook selection.'));
     return payload;
 }
 
@@ -120,7 +122,7 @@ export async function requestPathfinderModel(model, { messages, candidates, maxT
         const response = await fetch(model.url, { method: 'POST', redirect: 'error', size: 4 * 1024 * 1024,
             signal: requestSignal,
             headers: { 'Content-Type': 'application/json', ...(model.key ? { Authorization: `Bearer ${model.key}` } : {}) }, body: JSON.stringify(body) });
-        if (!response.ok) throw Object.assign(new Error(`Pawthfinder model returned HTTP ${response.status}.`), { status: response.status, providerStatus: response.status });
+        if (!response.ok) throw Object.assign(new Error(formatLocaleSlots(uiText('Pawthfinder model returned HTTP ${0}.'), response.status)), { status: response.status, providerStatus: response.status });
         return response.json();
     };
     const data = model.protocol === 'decision' ? await requestDecisionBatches(model.url, body, dispatch) : await dispatch(body);
@@ -141,6 +143,6 @@ export async function requestPathfinderModel(model, { messages, candidates, maxT
 export function parsePathfinderResponse(model, data, candidates) {
     if (model.protocol === 'decision') return parsePathfinderDecisions(data, candidates, model.threshold);
     const choice = data?.choices?.[0];
-    if (choice?.finish_reason === 'length' || typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) invalid('Pawthfinder received an incomplete chat reply.');
+    if (choice?.finish_reason === 'length' || typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) invalid(uiText('Pawthfinder received an incomplete chat reply.'));
     return { protocol: 'chat', text: choice.message.content };
 }

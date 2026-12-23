@@ -2,6 +2,7 @@ import { describe, test, expect } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(here, '../public');
@@ -352,6 +353,8 @@ describe('frontend XSS hardening: provider models and misc sinks', () => {
         const { [name]: template } = bRun(bSliceFunction(openaiSource, name), [name], {
             $: fake.$,
             document: fake.document,
+            formatLocaleSlots,
+            translate: text => text,
             model_list: [model],
         });
         const row = template({ id: model.id, text: 'fallback', element: { value: model.id } });

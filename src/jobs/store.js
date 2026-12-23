@@ -6,6 +6,7 @@ import { acquireChatFileLock } from '../chat-file-lock.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { fsyncDirectorySync } from '../util.js';
 import { notifyJobsChanged } from './notifications.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const JOB_SCHEMA = 1;
 export const JOB_LIMIT = 200;
@@ -97,7 +98,7 @@ function readJobLogText(filename) {
             invalidateJobLog(filename);
             return null;
         }
-        throw fail(500, 'JOB_STORE_UNREADABLE', 'Neconyan could not read the saved job list. Try again in a moment.');
+        throw fail(500, 'JOB_STORE_UNREADABLE', uiText('Neconyan could not read the saved job list. Try again in a moment.'));
     }
     if (!stat.isFile()) throw fail(500, 'JOB_STORE_UNREADABLE', 'The saved job list is not a file. Ask the server owner to fix it.');
     if (stat.size > JOB_LOG_MAX_BYTES) throw fail(409, 'JOB_STORE_RECOVERABLE', 'The saved job list is damaged and was left untouched, so recent job history cannot be trusted. The server owner needs to repair or remove the saved job list file.');
@@ -446,7 +447,7 @@ function writeStore(directories, store, protectedId, previousJobs = { ...store.j
         }
     }
     if (Buffer.byteLength(text) > JOB_LOG_MAX_BYTES) {
-        throw fail(413, 'JOB_STORE_FULL', 'Too many jobs for this account are still unfinished. Wait for some to finish, or use User Settings > Clear job history.');
+        throw fail(413, 'JOB_STORE_FULL', uiText('Too many jobs for this account are still unfinished. Wait for some to finish, or use User Settings > Clear job history.'));
     }
     const removed = Object.entries(previousJobs).filter(([key]) => !ordered.jobs[key]).map(([, job]) => job);
     historyLifecycle?.beforeRemove(directories, removed);
@@ -619,7 +620,7 @@ export function acceptJob(directories, input, { beforeAccept } = {}) {
         for (const job of Object.values(store.jobs)) {
             if (job.owner !== owner || job.submissionKey !== key) continue;
             if (job.intentHash !== intentHash) {
-                throw fail(409, 'JOB_SUBMISSION_CONFLICT', 'This request was already sent with different details. Start it again as a new request.');
+                throw fail(409, 'JOB_SUBMISSION_CONFLICT', uiText('This request was already sent with different details. Start it again as a new request.'));
             }
             return { job, created: false, changed: false, revision: store.revision };
         }
@@ -638,7 +639,7 @@ export function acceptJob(directories, input, { beforeAccept } = {}) {
         if (Object.keys(store.jobs).length >= JOB_LIMIT) {
             const hasRemovable = Object.values(store.jobs).some(job => removable(job, store.jobs) || evictableFailure(job, store.jobs));
             if (!hasRemovable) {
-                throw fail(503, 'JOB_STORE_FULL', 'Too many jobs for this account are still unfinished or unresolved. Wait for some to finish, or use User Settings > Clear job history.');
+                throw fail(503, 'JOB_STORE_FULL', uiText('Too many jobs for this account are still unfinished or unresolved. Wait for some to finish, or use User Settings > Clear job history.'));
             }
         }
         const id = newJobId();
@@ -839,7 +840,7 @@ export function updateJob(directories, id, patch) {
     return mutateJobs(directories, store => {
         const key = jobKey(id);
         const job = store.jobs[key];
-        if (!job) throw fail(404, 'JOB_NOT_FOUND', 'This job no longer exists.');
+        if (!job) throw fail(404, 'JOB_NOT_FOUND', uiText('This job no longer exists.'));
         Object.assign(job, typeof patch === 'function' ? patch(job) : patch, { updatedAt: now() });
         if (TERMINAL_STATES.includes(job.state)) finaliseCancelledAncestors(store, job);
         return { job };
@@ -1052,7 +1053,7 @@ export function retryRoleplayFamily(directories, id, owner) {
         if (!['failed', 'interrupted'].includes(root.state) || root.cancellation?.requested
             || children.some(child => !child || child.parentId !== root.id || child.owner !== owner
                 || !['completed', 'failed', 'interrupted'].includes(child.state) || child.cancellation?.requested)) {
-            throw fail(409, 'JOB_NOT_RETRYABLE', 'This Roleplay reply cannot be tried again.');
+            throw fail(409, 'JOB_NOT_RETRYABLE', uiText('This Roleplay reply cannot be tried again.'));
         }
         const reopen = (job, state, stage) => {
             Object.assign(job, explicitRetryRecovery(job), { state, stage, error: null, finishedAt: null,
@@ -1372,7 +1373,7 @@ function upgradeLegacyRoleplayReplies(directories, jobs, { hold = false } = {}) 
                 job.finishedAt = now();
             }
             job.error = { code: 'SAFE_START',
-                message: 'Neconyan restarted in safe mode, so this saved reply was left untouched. Start normally to finish saving it.' };
+                message: uiText('Neconyan restarted in safe mode, so this saved reply was left untouched. Start normally to finish saving it.') };
             continue;
         }
         if (reply.missing) {
@@ -1481,7 +1482,7 @@ export function recoverJobs(directories, { startedAt = PROCESS_STARTED_AT, hold 
             job.state = 'interrupted';
             job.stage = null;
             job.finishedAt = now();
-            job.error = { message: 'Neconyan restarted in safe mode, so this job was paused. Retry it when you are ready.', code: 'SAFE_START' };
+            job.error = { message: uiText('Neconyan restarted in safe mode, so this job was paused. Retry it when you are ready.'), code: 'SAFE_START' };
             job.recoverability = 'needs-retry';
         };
         for (const job of Object.values(store.jobs)) {
@@ -1527,7 +1528,7 @@ export function recoverJobs(directories, { startedAt = PROCESS_STARTED_AT, hold 
                 }
                 job.state = 'interrupted';
                 job.finishedAt = now();
-                job.error = { message: unknown ? 'The result from the AI service is unknown after a restart. Retry only if the earlier request did not go through.' : 'The server stopped before this job finished.', code: 'INTERRUPTED' };
+                job.error = { message: unknown ? uiText('The result from the AI service is unknown after a restart. Retry only if the earlier request did not go through.') : uiText('The server stopped before this job finished.'), code: 'INTERRUPTED' };
                 job.recoverability = 'needs-retry';
             }
         }

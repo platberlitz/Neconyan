@@ -30,6 +30,7 @@ import { agentMessageExtra, agentTransformHistory, reconcileAgentTrackerMetadata
 import { beginDiagnosticAgent, endDiagnosticAgent } from '../diagnostic-activity.js';
 import { isRoleplayAgentStop, roleplayAgentsStopped } from './roleplay-agent-stop.js';
 import { roleplayFollowRecords } from './roleplay-chat-follow.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_RECOVERY', message, 409);
 const join = (left, right) => !left ? right : !right ? left : left + (/\n\n$/.test(left) ? '' : /\n$/.test(left) ? '\n' : '\n\n') + right;
@@ -681,7 +682,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
                 synthesisAgent, original, `${options.namespace ? options.namespace + ':' : ''}post-synthesis`);
             runs.push({ ...run, agentName: 'Combined reply', mode: 'synthesis' });
             if (run.status === 'stopped') return { stop: true };
-            if (run.status !== 'done') throw roleplayError('ROLEPLAY_AGENT_SYNTHESIS', 'The combined Agent reply was empty or cut short. The original reply was kept.', 409);
+            if (run.status !== 'done') throw roleplayError('ROLEPLAY_AGENT_SYNTHESIS', uiText('The combined Agent reply was empty or cut short. The original reply was kept.'), 409);
             return { text: run.outputText };
         },
     });

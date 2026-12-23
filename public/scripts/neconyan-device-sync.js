@@ -1,7 +1,7 @@
 import { getCurrentChatId, getRequestHeaders, pauseSettingsForAccountImport, saveChatConditional } from '../script.js';
 import { getCurrentUserHandle } from './user.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
-import { formatInterfaceSlots } from './localization-format.js';
+import { formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 
 const categoryLabels = { characters: 'Character cards and solo chats', lorebooks: 'Lorebooks', presets: 'Prompt templates', personas: 'Personas and avatars', backgrounds: 'Backgrounds', appearance: 'Text size, chat width and blur' };
@@ -209,7 +209,7 @@ export async function mountDeviceSync(root) {
         }
         if (state.recoveryPending) {
             history.append(element('p', 'An interrupted transfer has saved recovery data. Enable its original method, then finish it before starting another.'));
-            for (const method of Object.keys(methodLabels).filter(name => state.methods[name].enabled)) history.append(button(t`Recover ${translate(methodLabels[method])}`, () => api('recover', { method })));
+            for (const method of Object.keys(methodLabels).filter(name => state.methods[name].enabled)) history.append(button(formatLocaleSlots(translate('Recover ${0}', 'scoped.device_sync.recover'), translate(methodLabels[method])), () => api('recover', { method })));
         }
         content.append(history);
         const conflicts = element('section'); conflicts.append(element('h4', 'Conflicts and preserved copies'));

@@ -403,15 +403,15 @@ export function mergePreset({ base = null, mine, incoming, maps = {}, choices = 
             if (!is) {
                 if (!bs) sets.push(clone(ms));
                 else if (!sameValue(describe(bs), describe(ms)) && settle({
-                    key: `prompt:${id}:set:${setId}`, kind: 'option-set-removed', label: `${name}: set '${ms.name}'`, state: 'conflict',
+                    key: `prompt:${id}:set:${setId}`, kind: 'option-set-removed', label: `${name}: set '${ms.name}'`, title: { form: 'set', prompt: name, name: ms.name }, state: 'conflict',
                     choices: ['mine', 'incoming'], detail: { mine: describe(ms), incoming: null },
                 }) === 'mine') sets.push(clone(ms));
                 continue;
             }
             const set = {
                 id: setId,
-                name: pickValue(`prompt:${id}:set:${setId}:name`, 'option-set', `${name}: set name`, bs?.name, ms.name, is.name),
-                pick: pickValue(`prompt:${id}:set:${setId}:pick`, 'option-set', `${name}: set '${ms.name}' mode`, bs?.pick, ms.pick, is.pick),
+                name: pickValue(`prompt:${id}:set:${setId}:name`, 'option-set', `${name}: set name`, bs?.name, ms.name, is.name, { item: { title: { form: 'set-name', prompt: name } } }),
+                pick: pickValue(`prompt:${id}:set:${setId}:pick`, 'option-set', `${name}: set '${ms.name}' mode`, bs?.pick, ms.pick, is.pick, { item: { title: { form: 'set-mode', prompt: name, name: ms.name } } }),
                 options: [],
             };
             const [bo, mo, io] = [bs, ms, is].map(value => new Map((value?.options ?? []).map(option => [option.id, option])));
@@ -424,16 +424,18 @@ export function mergePreset({ base = null, mine, incoming, maps = {}, choices = 
                 if (!z) {
                     if (!x) set.options.push(clone(y));
                     else if (!sameValue(body(x), body(y)) && settle({
-                        key: `prompt:${id}:option:${setId}:${optionId}`, kind: 'option-removed', label: `${name}: option '${y.name}'`, state: 'conflict',
+                        key: `prompt:${id}:option:${setId}:${optionId}`, kind: 'option-removed', label: `${name}: option '${y.name}'`, title: { form: 'option', prompt: name, name: y.name }, state: 'conflict',
                         choices: ['mine', 'incoming'], detail: { mine: body(y), incoming: null },
                     }) === 'mine') set.options.push(clone(y));
                     continue;
                 }
-                const label = `${name}: option '${y.name || z.name}'`;
+                const optionName = y.name || z.name;
+                const label = `${name}: option '${optionName}'`;
+                const title = form => ({ form, prompt: name, name: optionName });
                 set.options.push({
                     id: optionId,
-                    name: pickValue(`prompt:${id}:option:${setId}:${optionId}:name`, 'option', `${label} name`, x?.name, y.name, z.name),
-                    text: pickValue(`prompt:${id}:option:${setId}:${optionId}:text`, 'option', `${label} text`, x?.text, y.text, z.text, { combine: true }),
+                    name: pickValue(`prompt:${id}:option:${setId}:${optionId}:name`, 'option', `${label} name`, x?.name, y.name, z.name, { item: { title: title('option-name') } }),
+                    text: pickValue(`prompt:${id}:option:${setId}:${optionId}:text`, 'option', `${label} text`, x?.text, y.text, z.text, { combine: true, item: { title: title('option-text') } }),
                     on: !x || y.on !== x.on ? y.on : z.on,
                 });
             }

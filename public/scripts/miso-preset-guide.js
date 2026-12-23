@@ -3,6 +3,9 @@
 
 const choice = (id, label, value) => Object.freeze({ id, label, value });
 
+/** A label that other places use with another meaning has its own key, so it is a function of the translator. */
+export const presetGuideLabel = (label, translate) => typeof label === 'function' ? label(translate) : translate(label);
+
 export const PRESET_GUIDE_QUESTIONS = Object.freeze([
     Object.freeze({
         id: 'purpose',
@@ -20,9 +23,9 @@ export const PRESET_GUIDE_QUESTIONS = Object.freeze([
         label: 'How long should replies be?',
         initial: 'medium',
         choices: Object.freeze([
-            choice('short', 'Short', 250),
+            choice('short', translate => translate('Short', 'scoped.miso_preset.short'), 250),
             choice('medium', 'Medium', 500),
-            choice('long', 'Long', 900),
+            choice('long', translate => translate('Long', 'scoped.miso_preset.long'), 900),
         ]),
     }),
     Object.freeze({
@@ -30,9 +33,9 @@ export const PRESET_GUIDE_QUESTIONS = Object.freeze([
         label: 'How adventurous should the writing be?',
         initial: 'balanced',
         choices: Object.freeze([
-            choice('steady', 'Steady', 0.7),
+            choice('steady', translate => translate('Steady', 'scoped.miso_preset.steady'), 0.7),
             choice('balanced', 'Balanced', 1),
-            choice('playful', 'Playful', 1.15),
+            choice('playful', translate => translate('Playful', 'scoped.miso_preset.playful'), 1.15),
         ]),
     }),
 ]);

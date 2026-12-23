@@ -19,6 +19,7 @@ import { runRoleplayTropeGuardRewrite } from './roleplay-trope-guard.js';
 import { ROLEPLAY_TROPE_GUARD_KEY } from './trope-guard-proof.js';
 import { getActiveCompanionResults } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_INVALID', message, 409);
 const MODES = new Set(['run', 'companions', 'repair-companions', 'repair-trackers', 'undo', 'redo', 'companion-output']);
@@ -44,14 +45,14 @@ export function captureAgentRequest(base, account, source, { avatar, mode = 'run
         }
         const definitions = ids.map(id => {
             const stored = readAgentRecordLocked(lease, 'agent', id);
-            if (!stored) throw fail('A selected Agent no longer exists.');
+            if (!stored) throw fail(uiText('A selected Agent no longer exists.'));
             return nativeAgentDefinition(stored.record);
         });
         if (mode === 'run' && definitions.length === 1 && isNativeCompanion(definitions[0])) mode = 'companions';
         if (['run', 'companion-output'].includes(mode) && (definitions.length !== 1 || isNativeCompanion(definitions[0]))) throw fail('Select one inline Agent for this manual edit.');
         if (['companions', 'repair-companions'].includes(mode) && (!definitions.length || definitions.some(agent => !isNativeCompanion(agent)))) throw fail('Select the companion Agents to run.');
         if (mode === 'repair-trackers' && (!definitions.length || definitions.some(agent => !tracker(agent) || isNativeCompanion(agent)))) throw fail('Select inline tracker Agents for this repair.');
-        if (message.is_user && !['companions', 'repair-companions', 'companion-output'].includes(mode)) throw fail('This Agent action edits assistant messages only.');
+        if (message.is_user && !['companions', 'repair-companions', 'companion-output'].includes(mode)) throw fail(uiText('This Agent action edits assistant messages only.'));
         if (mode === 'companion-output') {
             const note = getActiveCompanionResults(message)[companionId];
             if (typeof companionId !== 'string' || !companionId || note?.status !== 'done' || !note.content?.trim()) throw fail('Select an existing finished companion note.');
@@ -109,7 +110,7 @@ export async function runAgentJob(context, { generate, host = roleplayNativeHost
             const redoList = Array.isArray(redo) ? structuredClone(redo) : [];
             if (request.agent.mode === 'undo') {
                 const entry = agentTransformHistory(stored, text).at(-1);
-                if (!entry) throw fail('There is no matching Agent edit to undo.');
+                if (!entry) throw fail(uiText('There is no matching Agent edit to undo.'));
                 text = entry.beforeText;
                 extra.inChatAgentTransformRedo = [...redoList, entry].slice(-10);
             } else {
@@ -128,7 +129,7 @@ export async function runAgentJob(context, { generate, host = roleplayNativeHost
                 reasoning: input.reasoning, continuation: input.continuation, continuationPrefix: input.prefix,
                 toolResults: formatToolResults(precedingToolInvocations(saved.records, source.message.index + 1)),
                 generationType: recoveryGenerationType });
-            if (!result) throw fail('Thinking Reply Recovery could not run.');
+            if (!result) throw fail(uiText('Thinking Reply Recovery could not run.'));
             proofs['roleplay-thinking-recovery'] = result.hash;
             extra[THINKING_RECOVERY_RUN_EXTRA_KEY] = { agentId: result.agentId, agentName: result.agentName,
                 status: result.text ? 'done' : result.status, error: result.error, failed: !result.text,

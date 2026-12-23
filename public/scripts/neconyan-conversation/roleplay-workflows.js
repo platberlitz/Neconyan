@@ -26,6 +26,7 @@ import { readBrowserMacros } from '../extensions/third-party/MacroEnhanced/src/c
 import { roleplayAccountStamp } from '../roleplay-save-chain.js';
 import { getCurrentUserHandle } from '../user.js';
 import { t } from '../i18n.js';
+import { shownError } from '../shown-error.js';
 import { getCurrentCharAvatar } from './context.js';
 import { getRoleplaySourceMessageRevision } from './roleplay-source.js';
 import { beginRoleplayReplacement } from './roleplay-replacement.js';
@@ -1771,7 +1772,10 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
             const savedChat = JSON.stringify(chat);
             const integrity = chat_metadata.integrity;
             const message = document.createElement('p');
-            message.textContent = receipt.error + ' Your message is saved. Retry this reply when memory is ready, or reply now with extra original messages.';
+            const [reason, advice] = [document.createElement('span'), document.createElement('span')];
+            reason.textContent = shownError(receipt.error);
+            advice.textContent = t`Your message is saved. Retry this reply when memory is ready, or reply now with extra original messages.`;
+            message.append(reason, ' ', advice);
             const choice = await callGenericPopup(message, POPUP_TYPE.CONFIRM, null, { okButton: 'Retry reply', cancelButton: 'Cancel',
                 customButtons: [{ text: 'Reply now', result: POPUP_RESULT.CUSTOM1 }] });
             if (choice !== POPUP_RESULT.AFFIRMATIVE && choice !== POPUP_RESULT.CUSTOM1) return { native: true, name, state: receipt.state, result: null };

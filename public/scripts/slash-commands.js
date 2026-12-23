@@ -107,6 +107,7 @@ import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { delayWithAbort, isSlashCommandText } from './slash-commands/SlashCommandRuntimeUtils.js';
 import { t, translate } from './i18n.js';
 import { confirmDelete } from './litterbox-policy.js';
+import { shownError } from './shown-error.js';
 import { kai_settings } from './kai-settings.js';
 import { instruct_presets, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { debounce_timeout, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
@@ -4394,7 +4395,7 @@ async function runCallback(args, name) {
         };
         return await globalThis.executeQuickReplyByName(name, args, options);
     } catch (error) {
-        throw new Error(t`Error running Quick Reply "${name}": ${error.message}`);
+        throw new Error(t`Error running Quick Reply "${name}": ${shownError(error)}`);
     }
 }
 
@@ -5297,7 +5298,7 @@ async function uploadCharacterAvatar(avatarKey, base64Data, { resizePrompt = fal
         return true;
     } catch (error) {
         console.error('Error uploading character avatar:', error);
-        toastr.warning(t`Could not upload avatar: ${error.message}`);
+        toastr.warning(t`Could not upload avatar: ${shownError(error)}`);
         return false;
     }
 }
@@ -5385,7 +5386,7 @@ async function createCharacterCallback(args) {
         return avatarKey;
     } catch (error) {
         console.error('Error creating character:', error);
-        toastr.error(t`Could not create character: ${error.message}`);
+        toastr.error(t`Could not create character: ${shownError(error)}`);
         return '';
     }
 }
@@ -5557,7 +5558,7 @@ async function updateCharacterCallback(args) {
         return character.avatar;
     } catch (error) {
         console.error('Error updating character:', error);
-        toastr.error(t`Could not update character: ${error.message}`);
+        toastr.error(t`Could not update character: ${shownError(error)}`);
         return '';
     }
 }
@@ -5720,7 +5721,7 @@ async function deleteCharacterCallback(args) {
         return success ? 'true' : 'false';
     } catch (error) {
         console.error('Error deleting character:', error);
-        toastr.error(t`Could not delete character: ${error.message}`);
+        toastr.error(t`Could not delete character: ${shownError(error)}`);
         return 'false';
     }
 }

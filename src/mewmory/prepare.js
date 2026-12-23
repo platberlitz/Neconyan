@@ -11,6 +11,7 @@ import { readViewers, viewerState } from './viewers.js';
 import { readGroupSceneRules } from '../../public/scripts/group-chat-visibility.js';
 import { messageHistoryPlan } from '../../public/scripts/mewmory/history-policy.js';
 import { wrapMewmoryContext } from '../../public/scripts/mewmory/prompt-proof.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export async function prepareMewmoryPrompt(directories, body, signal, {
     // The shared chat read is the one loadState just used; this function only reads what it returns.
@@ -21,7 +22,7 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     signal?.throwIfAborted();
     const state = isEnabled && !isEnabled(directories, locator) ? null : await loadState(directories, locator);
     if (!state?.enabled) {
-        if (body.mewmoryWaitSnapshot) fail('Mewmory was turned off while waiting. Retry this reply.', 409);
+        if (body.mewmoryWaitSnapshot) fail(uiText('Mewmory was turned off while waiting. Retry this reply.'), 409);
         return { enabled: false, excludedIndices: [], npcText: '', memoryText: '' };
     }
     if (body.historyOmitted) {
@@ -37,14 +38,14 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     // A group speaker recalls only memories built from lines they heard.
     const view = viewerState(state, viewers, readGroupSceneRules(source.metadata));
     if (body.integrity && source.metadata.integrity !== body.integrity) {
-        fail('This chat changed in another tab. Reload the chat, then send again.', 409);
+        fail(uiText('This chat changed in another tab. Reload the chat, then send again.'), 409);
     }
     const offset = state.inheritedTimeline?.length || 0;
     const counter = await getCounter(config.writerTokenizer, body.tokenizer || {});
     let previous = -1;
     const history = list(body.history, 'Prompt history', 100000).map(item => {
         object(item, 'History item');
-        if (!Number.isInteger(item.index) || item.index <= previous || item.index >= source.messages.length) fail('The chat history arrived in the wrong order. Reload the chat and send again.');
+        if (!Number.isInteger(item.index) || item.index <= previous || item.index >= source.messages.length) fail(uiText('The chat history arrived in the wrong order. Reload the chat and send again.'));
         previous = item.index;
         const content = text(item.text, 'History text', 2000000, true);
         return { index: item.index, text: content, tokens: counter.count(content) + 4 };
@@ -112,16 +113,16 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         waitingForPreservation = excludedMessages < desiredStart;
     }
     if (body.mewmoryWaitSnapshot && (!config.excludeHistory || config.historyCatchUp !== 'wait' || body.mewmoryCatchUpOverride === 'reply')) {
-        fail('Mewmory settings changed while waiting. Retry this reply.', 409);
+        fail(uiText('Mewmory settings changed while waiting. Retry this reply.'), 409);
     }
     if (config.excludeHistory && config.historyCatchUp === 'wait' && body.mewmoryCatchUpOverride !== 'reply') {
         const requiredRefs = desiredIndices.map(index => state.timeline[index + offset]);
-        if (requiredRefs.some(ref => !ref)) fail('Mewmory cannot identify an older message. Reload the chat and retry this reply.', 409);
+        if (requiredRefs.some(ref => !ref)) fail(uiText('Mewmory cannot identify an older message. Reload the chat and retry this reply.'), 409);
         const eligibleRefs = requiredRefs.filter(ref => sourceEligible(state, ref));
         const waitSnapshot = { fingerprint: snapshot, requiredRefs: eligibleRefs, policy,
             history: hash(history.map(({ index, text }) => [index, text])), branchId: state.branchId };
         if (body.mewmoryWaitSnapshot && hash(body.mewmoryWaitSnapshot) !== hash(waitSnapshot)) {
-            fail('The chat or Mewmory settings changed while waiting. Retry this reply.', 409);
+            fail(uiText('The chat or Mewmory settings changed while waiting. Retry this reply.'), 409);
         }
         const pending = eligibleRefs.filter(ref => !sourceRead(state.checkpoints, ref)
             && !(pendingHolds.has(refKey(ref)) && sourceRead(state.coverage, ref))).length;
@@ -156,8 +157,8 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         asOf, tokenizer: body.tokenizer || {}, signal, local: true, retained, marker,
         state, precommitSync: false, previewHistory: historyUsage, previewId, viewer: view,
     }, { loadState, mutate, scheduleBackground, readConfiguration });
-    if (!context.enabled) fail('Mewmory was turned off while this reply was being prepared. Retry this reply.', 409);
-    if (!context.suppression) fail('Mewmory could not finish preparing its memory context. Retry this reply.', 409);
+    if (!context.enabled) fail(uiText('Mewmory was turned off while this reply was being prepared. Retry this reply.'), 409);
+    if (!context.suppression) fail(uiText('Mewmory could not finish preparing its memory context. Retry this reply.'), 409);
     context.memoryText = wrapMewmoryContext(context.memoryText, marker);
     context.suppression.fallbackMemoryText = wrapMewmoryContext(context.suppression.fallbackMemoryText, marker);
     // Recall has already committed a preview beside its history. If the final source check
@@ -175,13 +176,13 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     const currentState = await loadState(directories, locator);
     if (!currentState.enabled) rejectPreparation('Mewmory was turned off while this reply was being prepared. Retry this reply.');
     if (generationFingerprint(currentState, readConfiguration(directories)) !== snapshot) {
-        rejectPreparation('The chat, Mewmory settings, or a memory you edited changed while the reply was being prepared. Reload and send again.');
+        rejectPreparation(uiText('The chat, Mewmory settings, or a memory you edited changed while the reply was being prepared. Reload and send again.'));
     }
     const currentHolds = pendingReviewHolds(currentState);
     if (excludedIndices.some(index => {
         const ref = currentState.timeline[index + offset];
         return ref && currentHolds.has(refKey(ref));
-    })) rejectPreparation('An older message needs review. Send again to include it in the reply.');
+    })) rejectPreparation(uiText('An older message needs review. Send again to include it in the reply.'));
     return {
         ...context, excludedIndices,
         history: historyUsage,
