@@ -4,6 +4,7 @@ import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { generateTimestamp } from '../util.js';
+import { assertStoryCastFits } from './cast-limits.js';
 import { StoryStudioError } from './errors.js';
 
 /** The UTF-8 size of one saved story file. The browser measures the same text the same way before it sends it. */
@@ -207,6 +208,7 @@ export function saveManuscript(directories, { id, chat, revision, allowShrink = 
     if (chat.length < current.length && allowShrink !== true) {
         fail(409, 'STORY_WOULD_SHRINK', 'This save would remove passages, so it was refused.', { revision: saved });
     }
+    assertStoryCastFits(chat[0], () => current[0]);
     const details = readDetails(folder, current);
     writeFileAtomicSync(path.join(folder, PREVIOUS_FILE), currentText);
     writeFileAtomicSync(filename, next.text);
