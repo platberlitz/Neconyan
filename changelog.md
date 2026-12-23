@@ -182,6 +182,7 @@
 - **Custom (OpenAI-compatible)** connections can show the model's thoughts for GPT, Gemini and Claude through the new **API Format** choice, settings a model refuses are left out automatically, and **Reasoning Effort** no longer offers Maximum for Gemini.
 - **Plot Compass** objectives for a card, group or chat no longer vanish when a chat is named or renamed, a card is renamed or you branch a chat, and each level has a new **More objectives** section with optional **Character objectives**, **Short-term objectives** and **Long-term objectives**.
 - Plan and replay an adventure in the **Campaign Builder**, let your persona earn perks as you play with a **Character sheet** and **Levelling**, and turn on **Chatroom** to see how the people in your world react to each turn.
+- On **Custom (OpenAI-compatible)** connections, **Reasoning Effort** no longer offers None for Gemini 3 and later, and GPT-6 models no longer receive settings they refuse; the **Logit Bias** box is hidden whenever it would not be sent.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -392,6 +393,7 @@
 - PR #1325 (2026-12-23) `fix(dialogue-colors): stop sending the raw macro while it's off`
 - PR #1326 (2026-12-23) `fix(conversation): stop regex rules from blocking replies`
 - PR #1327 (2026-12-23) `feat(custom): show thoughts and send only settings the model takes`
+- PR #1329 (2026-12-23) `fix(custom): drop None on Gemini 3+ and settings GPT-6 refuses`
 - PR #1330 (2026-12-23) `ci(tests): shard PR server tests across 4 parallel jobs`
 
 ### Local Commits
