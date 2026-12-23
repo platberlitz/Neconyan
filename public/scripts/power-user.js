@@ -114,6 +114,7 @@ import { getBackgroundMemorySaver } from './background-memory-saver.js';
 import { saveFailureKind, settingsSaveFailureMessage } from './save-failure-wording.js';
 import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
 import { ACCENT_GRADIENT_PRIMARY_SHARE, ACCENT_GRADIENT_SECONDARY_SHARE, getAccentPastelChannels, syncAccentTextToken } from './accent-gradient-contrast.js';
+import { styleUrl } from './style-url.js';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -420,7 +421,7 @@ const CHAT_STYLE_BODY_CLASSES = Object.freeze({
 
 const LEGACY_CHAT_STYLE_BODY_CLASSES = Object.freeze([]);
 const NATIVE_CHAT_STYLE_STYLESHEET_ID = 'neconyan-native-chat-styles';
-const NATIVE_CHAT_STYLE_STYLESHEET_HREF = 'css/neconyan-chat-styles.css?v=20261126-lorebook-editor';
+const NATIVE_CHAT_STYLE_STYLESHEET_HREF = styleUrl('css/neconyan-chat-styles.css');
 
 function ensureNativeChatStyleStylesheet() {
     if (document.getElementById(NATIVE_CHAT_STYLE_STYLESHEET_ID)) {

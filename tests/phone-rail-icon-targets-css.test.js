@@ -23,7 +23,7 @@ describe('phone rail icon buttons', () => {
     });
 
     test('the sheet that holds it is phone only, and the desktop size is unchanged', () => {
-        expect(read('index.html')).toMatch(/<link [^>]*href="css\/neconyan-mobile-shell\.css\?v=[^"]+"[^>]*media="\(max-width: 768px\)"/);
+        expect(read('index.html')).toMatch(/<link [^>]*href="css\/neconyan-mobile-shell\.css"[^>]*media="\(max-width: 768px\)"/);
         expect(ruleBody(read('css/neconyan.css'), 'body.neconyan #neconyan-workspace-rail .neconyan-rail-icon-button')).toContain('width: 28px;');
     });
 });

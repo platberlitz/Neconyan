@@ -25,7 +25,7 @@ describe('core message transparency wiring', () => {
 
     test('loads the native chat stylesheet during chat-display setup so default chat styles get core transparency', () => {
         expect(indexSource).not.toContain('id="neconyan-native-chat-styles"');
-        expect(powerUserSource).toMatch(/const NATIVE_CHAT_STYLE_STYLESHEET_HREF = 'css\/neconyan-chat-styles\.css\?v=[^']+';/);
+        expect(powerUserSource).toMatch(/const NATIVE_CHAT_STYLE_STYLESHEET_HREF = styleUrl\('css\/neconyan-chat-styles\.css'\);/);
         expect(powerUserSource).toContain('ensureNativeChatStyleStylesheet();');
     });
 
@@ -46,7 +46,7 @@ describe('core message transparency wiring', () => {
         expect(chatStylesSource).toContain('backdrop-filter: blur(calc(var(--sheldBlurStrength, 0) * 1px));');
         expect(backgroundsSource).toContain('opacity: var(--customCSS-bg-opacity, 1);');
         expect(backgroundsSource).toContain('filter: blur(calc(var(--customCSS-bg-blur, 0) * 1px));');
-        expect(styleSource).toContain('@import url(css/backgrounds.css?v=20261109-background-align);');
+        expect(styleSource).toContain('@import url(css/backgrounds.css);');
     });
 
     test('keeps zero-strength theme blur and Fast UI free of backdrop-filter layers', () => {

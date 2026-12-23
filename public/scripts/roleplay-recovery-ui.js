@@ -74,7 +74,7 @@ const visible = (node, value) => {
 };
 
 function activateStylesheet() {
-    const stylesheet = document.querySelector('link[href^="css/neconyan-recovery.css"]');
+    const stylesheet = document.querySelector('link[href*="css/neconyan-recovery.css"]');
     if (stylesheet && stylesheet.rel !== 'stylesheet') stylesheet.rel = 'stylesheet';
 }
 

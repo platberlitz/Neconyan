@@ -122,12 +122,9 @@ test('autosave waits for a pause but never longer than its cap', () => {
     assert.ok(saved !== null && saved <= start + CREATOR_AUTOSAVE_MAX_WAIT, `saved at ${saved}`);
 });
 
-test('the Catelier stylesheet follows the shared cache version', () => {
-    const tabs = source('../public/scripts/neconyan-tabs.js');
-    const version = tabs.match(/const NN_SHELL_STYLE_STYLESHEET_VERSION = '([^']+)';/)[1];
-    assert.match(tabs, /href: `css\/neconyan-creator\.css\?v=\$\{NN_SHELL_STYLE_STYLESHEET_VERSION\}`/);
-    assert.ok(tabs.indexOf('const NN_SHELL_STYLE_STYLESHEET_VERSION') < tabs.indexOf('const NN_PANEL_STYLESHEETS'));
-    assert.match(source('../public/index.html'), new RegExp(`css/neconyan-creator\\.css\\?v=${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+test('the Catelier page and its preload use the same stylesheet address', () => {
+    assert.match(source('../public/scripts/neconyan-tabs.js'), /href: 'css\/neconyan-creator\.css'/);
+    assert.match(source('../public/index.html'), /href="css\/neconyan-creator\.css"/);
 });
 
 function loreDraft() {

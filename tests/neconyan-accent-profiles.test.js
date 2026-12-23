@@ -82,7 +82,7 @@ describe('Neconyan accent color profiles', () => {
         expect(indexSource).toContain('class="sb-accent-profiles-content"');
         expect(indexSource).toContain('data-i18n="Saved accent pairs"');
         expect(indexSource).not.toContain('sb-accent-profiles-toggle');
-        expect(indexSource).toContain('css/neconyan-theme.css?v=');
+        expect(indexSource).toContain('css/neconyan-theme.css');
         expect(powerUserSource).not.toContain('NN_ACCENT_PROFILES_DRAWER_KEY');
         expect(powerUserSource).not.toContain('bindNnAccentProfilesDrawerPersistence');
         expect(powerUserSource).toContain('$(document).on(\'click\', \'#sb-accent-profile-save\'');
