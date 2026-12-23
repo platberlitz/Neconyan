@@ -996,14 +996,15 @@ function switchReducedMotion() {
     const startupCatSource = effectiveReducedMotion
         ? 'img/neconyan-pixel-cat-rest.webp?v=20260913g'
         : 'img/neconyan-pixel-cat-running.webp?v=20260913g';
+    // Setting the same source again makes the browser request the picture a second time.
     for (const image of document.querySelectorAll('img.neconyan-startup-cat')) {
-        image.src = startupCatSource;
+        if (image.getAttribute('src') !== startupCatSource) image.src = startupCatSource;
     }
     const workspaceKittySource = effectiveReducedMotion
         ? 'img/neconyan/workspace-kitty-still.webp'
         : 'img/neconyan/workspace-kitty-wave.webp';
     for (const image of document.querySelectorAll('.neconyan-workspace-kitty img')) {
-        image.src = workspaceKittySource;
+        if (image.getAttribute('src') !== workspaceKittySource) image.src = workspaceKittySource;
     }
 }
 
