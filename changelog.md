@@ -175,6 +175,8 @@
 - **Miso's settings helper**, the welcome screen, and many more captions on the main tabs and in **Settings** now appear in all 17 languages, and names you typed stay as you typed them. A few parts, such as **Device Sync**, are still in English.
 - The **!README!** in Pura's Director Preset 17.0 now talks about Neconyan and what's in it, instead of sending you to my old SillyTavern extensions.
 - When Neconyan ships a newer version of a preset you've made your own, like Pura's Director Preset, **Presets** now gets a small dot and a notice. **Review changes** shows what's new, keeps your edits unless you say otherwise, and saves the result as a fresh copy so your own preset isn't touched. You can **Dismiss** it, and **Check for updates** is under **More** if you change your mind.
+- On the active connection, regex rules on AI replies now handle capture groups, and fill in the user and character name placeholders in **Conversation** and server-written Roleplay. In **Conversation**, a rule with any other macro is left out instead of stopping the reply.
+- Turning off **Dialogue Colors** no longer sends a stray `{{dialoguecolors}}` to the model with every reply, and that includes disabling it in the **Extensions** list.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -378,6 +380,8 @@
 - PR #1320 (2026-12-23) `docs(agents): leave full test runs to GitHub`
 - PR #1322 (2026-12-23) `docs(presets): refresh the Pura 17.0 readme for Neconyan`
 - PR #1323 (2026-12-23) `feat(presets): tell people when a newer version of their preset ships`
+- PR #1325 (2026-12-23) `fix(dialogue-colors): stop sending the raw macro while it's off`
+- PR #1326 (2026-12-23) `fix(conversation): stop regex rules from blocking replies`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
