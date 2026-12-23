@@ -1,0 +1,418 @@
+/* global document, window */
+import fs from 'node:fs';
+
+import { expect } from '@playwright/test';
+
+import { test } from './neconyan-conversation-durable-fixture.js';
+import {
+    addInDetail, blankStoryHeaders, CAST_DIALOG, castField, castInPage, castPage, castRow, openCardStory, openCast,
+    openCodexPart, quickAdd, savedCast, savedEntries, saveCastPage, setPresenceOnPage, traceTitles,
+} from './story-cast-helpers.js';
+import {
+    add, backToStories, consentQuestion, expectStoryOpen, FIRST, notice, openPage, openStart, openStory, reload,
+    startBlank, tabTo, withoutModel,
+} from './story-standalone-helpers.js';
+
+const noModel = (phone) => ({ phone, seedConversation: false, configureSettings: withoutModel });
+const withModel = (phone) => ({ phone, activeConnection: true, seedConversation: false });
+const reply = (content) => ({ choices: [{ message: { content } }] });
+
+async function blankStory(app, options) {
+    const account = await app.account(options);
+    const page = await openPage(account);
+    await openStart(page);
+    await startBlank(page, 'The Lamplighter');
+    await add(page, FIRST);
+    return page;
+}
+
+async function confirm(page, answer = 'ok') {
+    const popup = page.locator('dialog.popup[open]').last();
+    await expect(popup).toBeVisible();
+    const text = await popup.innerText();
+    await popup.locator(answer === 'ok' ? '.popup-button-ok' : '.popup-button-cancel').click();
+    return text;
+}
+
+for (const phone of [false, true]) {
+    test(`${phone ? 'phone' : 'desktop'}: a name and one line make a person with no model, and they can be edited, switched Off and deleted`, async ({ app }) => {
+        test.setTimeout(180_000);
+        const page = await blankStory(app, noModel(phone));
+        await openCast(page);
+        await expect(page.locator('.sbstory-cast')).toContainText('Nobody here yet. A name and one line is enough to start.');
+        await expect(page.locator('.sbstory-cast-suggest')).toBeDisabled();
+        await expect(page.locator('.sbstory-cast')).toContainText('Connect a model to get suggestions.');
+
+        await page.locator('.sbstory-cast-line').fill('Mara - the ferrywoman who never asks why');
+        await page.locator('.sbstory-cast-line').press('Enter');
+        const mara = castRow(page, 'Mara');
+        await expect(mara).toContainText('the ferrywoman who never asks why');
+        await expect(mara.locator('.sbstory-cast-label')).toHaveText('When mentioned');
+        await expect.poll(() => savedCast(app)).toMatchObject([{
+            name: 'Mara', role: 'the ferrywoman who never asks why', presence: 'mentioned',
+        }]);
+        await expect.poll(() => savedEntries(app)).toMatchObject([{ key: ['Mara'], comment: 'Mara', constant: false, disable: false }]);
+        expect(app.provider.calls).toHaveLength(0);
+
+        await mara.locator('.sbstory-cast-edit').click();
+        await expect(castPage(page)).toBeVisible();
+        await expect(page.locator(CAST_DIALOG)).toHaveCount(phone ? 1 : 0);
+        // On a phone the page is a full-height sheet with Save resting at the bottom of the screen.
+        const sheets = () => page.locator(CAST_DIALOG).evaluateAll(all => all.map(sheet => {
+            const { left, top, width, height } = sheet.getBoundingClientRect();
+            const actions = sheet.querySelector('.sbstory-cast-page-actions').getBoundingClientRect();
+            return [left, top, window.innerWidth - width, window.innerHeight - height, Math.max(0, window.innerHeight - actions.bottom - 20)].map(Math.round);
+        }));
+        await expect.poll(sheets).toEqual(phone ? [[0, 0, 0, 0, 0]] : []);
+        await expect(page.locator('.sbstory-cast-fill')).toBeDisabled();
+        expect(await page.locator('.sbstory-cast-field label').allTextContents()).toEqual([
+            'Name', 'Also called', 'Role in the story', 'Looks', 'Personality', 'Wants', 'Voice', 'Relationships', 'Secret', 'Private notes',
+        ]);
+        await castField(page, 'aliases').fill('the ferrywoman, Old Mara');
+        await castField(page, 'wants').fill('To be left alone on the water.');
+        await castField(page, 'privateNotes').fill('She dies in chapter nine.');
+        await saveCastPage(page);
+        await expect.poll(() => savedCast(app)[0]?.privateNotes).toBe('She dies in chapter nine.');
+        expect(savedEntries(app)).toHaveLength(1);
+        expect(savedEntries(app)[0].key).toEqual(['Mara', 'the ferrywoman', 'Old Mara']);
+        expect(savedEntries(app)[0].content).toContain('To be left alone on the water.');
+        expect(JSON.stringify(savedEntries(app))).not.toContain('chapter nine');
+
+        await mara.locator('.sbstory-cast-switch').click();
+        await expect(mara.locator('.sbstory-cast-label')).toHaveText('Off');
+        await expect.poll(() => savedEntries(app)[0].disable).toBe(true);
+        await mara.locator('.sbstory-cast-switch').click();
+        await expect(mara.locator('.sbstory-cast-label')).toHaveText('When mentioned');
+        await expect.poll(() => savedEntries(app)[0].disable).toBe(false);
+
+        await mara.locator('.sbstory-cast-edit').click();
+        await page.locator('.sbstory-cast-delete').click();
+        expect(await confirm(page, 'cancel')).toContain('Delete Mara?');
+        await expect(castPage(page)).toBeVisible();
+        await page.locator('.sbstory-cast-delete').click();
+        await confirm(page);
+        await expect(castPage(page)).toHaveCount(0);
+        await expect(mara).toHaveCount(0);
+        await expect.poll(() => savedEntries(app)).toHaveLength(0);
+        expect(savedCast(app)).toEqual([]);
+    });
+
+    test(`${phone ? 'phone' : 'desktop'}: Fill in for me changes nothing until it is ticked, and only after consent`, async ({ app }) => {
+        test.setTimeout(180_000);
+        const page = await blankStory(app, withModel(phone));
+        await openCast(page);
+        await quickAdd(page, 'Mara - the ferrywoman');
+        await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
+        await castField(page, 'looks').fill('Grey coat, wet boots.');
+
+        app.provider.mode.reply = reply(JSON.stringify({
+            looks: 'A red dress.', personality: 'Patient until she is lied to.', wants: 'A quiet river.',
+        }));
+        const before = app.provider.calls.length;
+        await page.locator('.sbstory-cast-fill').click();
+        await expect(consentQuestion(page)).toContainText('Durable fixture');
+        await consentQuestion(page).locator('.popup-button-cancel').click();
+        await expect(page.locator('.sbstory-cast-fill')).toBeEnabled();
+        expect(app.provider.calls).toHaveLength(before);
+        await expect(castField(page, 'personality')).toHaveValue('');
+
+        await page.locator('.sbstory-cast-fill').click();
+        await consentQuestion(page).locator('.popup-button-ok').click();
+        await expect(page.locator('[data-sbstory-draft="personality"]')).toBeVisible();
+        expect(app.provider.calls).toHaveLength(before + 1);
+        await expect(castField(page, 'personality')).toHaveValue('');
+        await expect(castField(page, 'looks')).toHaveValue('Grey coat, wet boots.');
+
+        await page.locator('[data-sbstory-draft="wants"] input').uncheck();
+        await page.locator('.sbstory-cast-use-drafts').click();
+        await expect(castField(page, 'personality')).toHaveValue('Patient until she is lied to.');
+        await expect(castField(page, 'wants')).toHaveValue('');
+        await expect(castField(page, 'looks')).toHaveValue('Grey coat, wet boots.');
+        expect((await castInPage(page))[0].personality).toBe('');
+        await saveCastPage(page);
+        await expect.poll(() => savedCast(app)[0]?.personality).toBe('Patient until she is lied to.');
+
+        await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
+        await setPresenceOnPage(page, 'off');
+        await expect(page.locator('.sbstory-cast-fill')).toBeDisabled();
+        await expect(page.locator('#sbstory-cast-fill-note')).toHaveText('Turn this person on to get help with them.');
+    });
+}
+
+test('Suggest someone new saves nobody until Save', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, withModel(false));
+    await openCast(page);
+    app.provider.mode.reply = reply(JSON.stringify([
+        { name: 'Ines', role: 'the harbour doctor', personality: 'Dry.', wants: 'Sleep.' },
+        { name: 'Tomas', role: 'a boy who counts boats' },
+        { name: 'Odile', role: 'the lamp inspector' },
+    ]));
+    await page.locator('.sbstory-cast-suggest').click();
+    await consentQuestion(page).locator('.popup-button-ok').click();
+    await expect(page.locator('.sbstory-cast-candidate')).toHaveCount(3);
+    expect(await castInPage(page)).toEqual([]);
+    await page.locator('.sbstory-cast-candidate', { hasText: 'Ines' }).locator('.sbstory-cast-open-candidate').click();
+    await expect(castField(page, 'name')).toHaveValue('Ines');
+    await expect(castField(page, 'role')).toHaveValue('the harbour doctor');
+    expect(await castInPage(page)).toEqual([]);
+    await saveCastPage(page);
+    await expect.poll(() => savedCast(app).map((person) => person.name)).toEqual(['Ines']);
+});
+
+test('the send estimate follows When mentioned, Always and Off', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await addInDetail(page, { name: 'Bram', aliases: 'the smith' });
+    await addInDetail(page, { name: 'Ines', role: 'the doctor' }, 'always');
+    await addInDetail(page, { name: 'Mara', role: 'the ferrywoman' });
+    await openCodexPart(page, 'lore');
+    await expect.poll(async () => (await traceTitles(page)).sort()).toEqual(['Ines', 'Mara']);
+    await expect(page.locator('.sbstory-codex-cast-label')).toHaveCount(3);
+
+    await openCast(page);
+    await castRow(page, 'Mara').locator('.sbstory-cast-switch').click();
+    await expect(castRow(page, 'Mara').locator('.sbstory-cast-label')).toHaveText('Off');
+    await add(page, 'Behind her, the smith banked his fire.');
+    await openCodexPart(page, 'lore');
+    await expect.poll(async () => (await traceTitles(page)).sort()).toEqual(['Bram', 'Ines']);
+
+    await page.locator('.sbstory-codex-row', { hasText: 'Bram' }).locator('.sbstory-codex-open-cast').click();
+    await expect(castField(page, 'name')).toHaveValue('Bram');
+});
+
+test('deleting the Codex entry by hand turns the person Off and says so', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await quickAdd(page, 'Mara - the ferrywoman');
+    await page.evaluate(async () => {
+        const world = await import('/scripts/world-info.js');
+        const book = window.SillyTavern.getContext().chatMetadata.world_info;
+        const data = await world.loadWorldInfo(book);
+        for (const uid of Object.keys(data.entries)) await world.deleteWorldInfoEntry(data, Number(uid), { silent: true });
+        await world.saveWorldInfo(book, data, true);
+    });
+    await expect(notice(page, 'cast')).toContainText('The Codex entry for Mara is gone, so they\'re Off in the Cast now.');
+    await expect(castRow(page, 'Mara').locator('.sbstory-cast-label')).toHaveText('Off');
+    await expect.poll(() => savedCast(app)[0]?.presence).toBe('off');
+
+    await castRow(page, 'Mara').locator('.sbstory-cast-switch').click();
+    await expect(castRow(page, 'Mara').locator('.sbstory-cast-label')).toHaveText('When mentioned');
+    await expect.poll(() => savedEntries(app).map((entry) => entry.key)).toEqual([['Mara']]);
+});
+
+test('the cast of a blank story survives a reload and Duplicate, and the copy has entries of its own', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await addInDetail(page, { name: 'Mara', privateNotes: 'She dies in chapter nine.' });
+    await addInDetail(page, { name: 'Quill', role: 'the informer' }, 'off');
+    await reload(page);
+    await expectStoryOpen(page).catch(async () => { await openStart(page); await openStory(page, 'The Lamplighter'); });
+    await openCast(page);
+    await expect(castRow(page, 'Mara')).toBeVisible();
+    await expect(castRow(page, 'Quill').locator('.sbstory-cast-label')).toHaveText('Off');
+    await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
+    await expect(castField(page, 'privateNotes')).toHaveValue('She dies in chapter nine.');
+    await page.locator('.sbstory-cast-back').click();
+
+    await backToStories(page);
+    const row = page.locator('.sbstory-start-item', { has: page.locator('.sbstory-start-story-title').getByText('The Lamplighter', { exact: true }) });
+    const duplicate = row.getByRole('button', { name: /Duplicate/ });
+    if (!await duplicate.isVisible()) await row.locator('.sbstory-start-more').click();
+    await duplicate.click();
+    await expect(page.locator('.sbstory-start-story-title').getByText('The Lamplighter copy', { exact: true })).toBeVisible();
+    await openStory(page, 'The Lamplighter copy');
+    await openCast(page);
+    await expect(castRow(page, 'Quill').locator('.sbstory-cast-label')).toHaveText('Off');
+    await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
+    await expect(castField(page, 'privateNotes')).toHaveValue('She dies in chapter nine.');
+    await castField(page, 'role').fill('Only in the copy.');
+    await saveCastPage(page);
+
+    await expect.poll(() => new Set(blankStoryHeaders(app).map((saved) => saved.chat_metadata.world_info)).size).toBe(2);
+    const books = blankStoryHeaders(app).map((saved) => ({
+        role: saved.chat_metadata.story_mode.cast.people.find((person) => person.name === 'Mara').role,
+        entries: savedEntries(app, saved.chat_metadata.world_info),
+    }));
+    const copy = books.find((book) => book.role);
+    const original = books.find((book) => !book.role);
+    expect(JSON.stringify(copy.entries)).toContain('Only in the copy.');
+    expect(JSON.stringify(original.entries)).not.toContain('Only in the copy.');
+    expect(original.entries).toHaveLength(2);
+});
+
+test('a card story keeps the card first, copies from a card and keeps its cast through a reload', async ({ app }) => {
+    test.setTimeout(180_000);
+    const account = await app.account(noModel(false));
+    const page = await openPage(account);
+    await openCardStory(page);
+    await openCast(page);
+    const card = page.locator('.sbstory-cast-card-row');
+    await expect(card).toContainText('Durable Nova');
+    await expect(card).toContainText('From the card');
+    await expect(card.locator('.sbstory-cast-edit')).toHaveCount(0);
+
+    const cardBefore = await page.evaluate(() => JSON.stringify(window.SillyTavern.getContext().characters.map((character) => [character.name, character.description, character.personality])));
+    await page.locator('.sbstory-cast-from-card').click();
+    await page.locator('.sbstory-cast-card', { hasText: 'Durable Nova' }).click();
+    await expect(castField(page, 'name')).toHaveValue('Durable Nova');
+    await expect(castField(page, 'looks')).toHaveValue(await page.evaluate(() => window.SillyTavern.getContext().characters.find((character) => character.name === 'Durable Nova').description));
+    await castField(page, 'name').fill('Nova\'s sister');
+    await saveCastPage(page);
+    await expect.poll(() => savedCast(app, 'card').map((person) => [person.name, person.source])).toEqual([['Nova\'s sister', 'card']]);
+    expect(await page.evaluate(() => JSON.stringify(window.SillyTavern.getContext().characters.map((character) => [character.name, character.description, character.personality])))).toBe(cardBefore);
+
+    await reload(page);
+    await openCardStory(page);
+    await openCast(page);
+    await expect(castRow(page, 'Nova\'s sister')).toBeVisible();
+});
+
+test('a selected name goes to the Cast from the manuscript', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await page.evaluate(() => {
+        const walker = document.createTreeWalker(document.querySelector('#chat .mes .mes_text'), window.NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node && !node.data.includes('Mara')) node = walker.nextNode();
+        const range = document.createRange();
+        const start = node.data.indexOf('Mara');
+        range.setStart(node, start);
+        range.setEnd(node, start + 4);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.dispatchEvent(new Event('selectionchange'));
+        node.parentElement.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
+    });
+    await page.locator('[data-sbstory-more]').click();
+    await page.locator('.sbstory-add-to-cast').click();
+    await expect(castField(page, 'name')).toHaveValue('Mara');
+    expect(await castInPage(page)).toEqual([]);
+    await saveCastPage(page);
+    await expect.poll(() => savedCast(app).map((person) => person.name)).toEqual(['Mara']);
+});
+
+test('fields stop at their byte limits on a whole character', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await page.locator('.sbstory-cast-new').click();
+    const bytes = (text) => Buffer.byteLength(text);
+    const graphemes = (text) => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)].map((part) => part.segment);
+    for (const [sample, unit] of [['กี่ก็น้ำ', 'Thai'], ['漢字かな', 'Japanese'], ['👩‍👩‍👧‍👦🏳️‍🌈', 'emoji']]) {
+        for (const [id, limit] of [['name', 256], ['looks', 4096]]) {
+            const typed = sample.repeat(Math.ceil((limit + 200) / bytes(sample)));
+            await castField(page, id).fill(typed);
+            const kept = await castField(page, id).evaluate((input) => input.value);
+            const whole = graphemes(typed);
+            const count = graphemes(kept).length;
+            expect(bytes(kept), `${unit} ${id}`).toBeLessThanOrEqual(limit);
+            expect(kept, `${unit} ${id}`).toBe(whole.slice(0, count).join(''));
+            expect(bytes(kept) + bytes(whole[count]), `${unit} ${id}`).toBeGreaterThan(limit);
+            await expect(page.locator(`#sbstory-cast-field-${id}-full`)).toHaveText('This field is full.');
+        }
+    }
+});
+
+test('shared files leave Private notes and Off people out unless they are ticked', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await addInDetail(page, { name: 'Mara', role: 'the ferrywoman', privateNotes: 'SENTINEL-PRIVATE' });
+    await addInDetail(page, { name: 'Quillfeather', role: 'SENTINEL-OFF' }, 'off');
+    const open = () => page.evaluate(async () => {
+        const { openExportDialog } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/export.js');
+        void openExportDialog();
+    });
+    const dialog = page.locator('#sbstory-export-dialog');
+    const save = async (format, prepare = async () => {}) => {
+        await open();
+        await dialog.locator(`[data-sbstory-option="${format}"]`).click();
+        await prepare();
+        const download = page.waitForEvent('download');
+        await dialog.locator('.sbstory-export-primary').click();
+        const text = fs.readFileSync(await (await download).path(), 'utf8');
+        if (await dialog.isVisible()) await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        return text;
+    };
+    for (const format of ['markdown', 'html', 'text']) {
+        const text = await save(format);
+        expect(text).toContain(FIRST.slice(0, 20));
+        expect(text).not.toMatch(/SENTINEL|Quillfeather|the ferrywoman/);
+    }
+    const tick = dialog.locator('input[name="sbstory-export-private"]');
+    const shared = await save('bundle', async () => {
+        await expect(tick).not.toBeChecked();
+        await expect(dialog).toContainText('Private notes and people switched Off are left out of this file.');
+    });
+    expect(shared).not.toMatch(/SENTINEL|Quillfeather/);
+    expect(JSON.parse(shared).cast.people.map((person) => person.name)).toEqual(['Mara']);
+    expect(JSON.parse(shared).includesPrivate).toBeUndefined();
+
+    const full = await save('bundle', async () => {
+        await tick.check();
+        await expect(dialog).toContainText('Anyone you give this file to can read them.');
+    });
+    expect(full).toContain('SENTINEL-PRIVATE');
+    expect(full).toContain('SENTINEL-OFF');
+    expect(JSON.parse(full).includesPrivate).toBe(true);
+    await open();
+    await dialog.locator('[data-sbstory-option="bundle"]').click();
+    await expect(tick).not.toBeChecked();
+});
+
+test('what was typed on a page comes back after a reload', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await quickAdd(page, 'Mara - the ferrywoman');
+    await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
+    await castField(page, 'voice').fill('Short sentences. Never a question.');
+    await expect.poll(() => page.evaluate(async () => {
+        const root = '/scripts/extensions/third-party/Neconyan-Story-Mode/src';
+        const [{ draftStore }, { scopeOf }] = await Promise.all([import(`${root}/drafts.js`), import(`${root}/unsaved.js`)]);
+        const draft = await draftStore().get(scopeOf(window.SillyTavern.getContext()), 'cast');
+        return JSON.stringify(draft?.value ?? '');
+    })).toContain('Never a question.');
+    await reload(page);
+    await expectStoryOpen(page).catch(async () => { await openStart(page); await openStory(page, 'The Lamplighter'); });
+    await openCodexPart(page, 'cast');
+    await expect(castField(page, 'voice')).toHaveValue('Short sentences. Never a question.');
+    await expect(page.locator('.sbstory-cast-page-note')).toContainText('What you typed is back.');
+    expect((await castInPage(page))[0].voice).toBe('');
+    await saveCastPage(page);
+    await expect.poll(() => savedCast(app)[0]?.voice).toBe('Short sentences. Never a question.');
+});
+
+test('the Cast works from the keyboard and puts focus back', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCast(page);
+    await page.locator('.sbstory-cast-line').focus();
+    await page.keyboard.type('Mara, the ferrywoman');
+    await tabTo(page, page.locator('.sbstory-cast-add'));
+    await page.keyboard.press('Enter');
+    await expect(castRow(page, 'Mara')).toBeVisible();
+    await expect(page.locator('.sbstory-cast-line')).toBeFocused();
+    await tabTo(page, castRow(page, 'Mara').locator('.sbstory-cast-edit'));
+    await page.keyboard.press('Enter');
+    await expect(castPage(page)).toBeVisible();
+    await expect(page.locator('#sbstory-cast-title')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(castField(page, 'name')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(castField(page, 'aliases')).toBeFocused();
+    await page.locator('.sbstory-cast-presence-radio:checked').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.sbstory-cast-presence-radio[value="always"]')).toBeChecked();
+    await tabTo(page, page.locator('.sbstory-cast-save'));
+    await page.keyboard.press('Enter');
+    await expect(castPage(page)).toHaveCount(0);
+    await expect(castRow(page, 'Mara').locator('.sbstory-cast-edit')).toBeFocused();
+    await expect(castRow(page, 'Mara').locator('.sbstory-cast-label')).toHaveText('Always');
+});
