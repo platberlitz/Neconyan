@@ -1,4 +1,5 @@
 /* eslint-disable playwright/no-standalone-expect */
+import { createReasoningReplayRecord } from '../public/scripts/custom-reasoning-protocol.js';
 import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -6,7 +7,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../public/scripts/tool-calling.js', import.meta.url), 'utf8');
 
 function tools() {
-    const context = vm.createContext({ console, Error, toastr: { info: jest.fn(), clear: jest.fn() }, stringify: value => JSON.stringify(value) });
+    const context = vm.createContext({ createReasoningReplayRecord, console, Error, toastr: { info: jest.fn(), clear: jest.fn() }, stringify: value => JSON.stringify(value) });
     vm.runInContext(source.slice(source.indexOf('class ToolDefinition {')).replace('export class ToolManager', 'class ToolManager') + '\nthis.ToolManager = ToolManager;', context);
     return context;
 }

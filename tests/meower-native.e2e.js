@@ -184,9 +184,9 @@ for (const phone of [false, true]) {
         const model = 'models:[anthropic]claude-opus-5.5';
         const account = await app.account({ phone, seedConversation: false, configureSettings(saved) {
             Object.assign(saved.extension_settings.connectionManager.profiles[0], { model, 'reasoning-effort': 'low',
-                'custom-reasoning-param-format': 'openai', 'custom-reasoning-param-name': 'reasoning_effort', 'custom-reasoning-documented-levels': 'true' });
+                'custom-reasoning-param-format': 'openai', 'custom-reasoning-param-name': 'reasoning_effort', 'custom-reasoning-offer-all-levels': 'false' });
             saved.oai_settings.reasoning_effort = 'xhigh';
-            saved.oai_settings.custom_reasoning_documented_levels = false;
+            saved.oai_settings.custom_reasoning_offer_all_levels = true;
         } });
         const consoleErrors = [];
         account.context.on('console', message => { if (message.type() === 'error') consoleErrors.push(`${message.location().url}: ${message.text()}`); });

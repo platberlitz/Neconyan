@@ -1,3 +1,4 @@
+import { getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource } from '../public/scripts/custom-api-format.js';
 import { createHash } from 'node:crypto';
 import { canonicalPromptMedia, createPromptMediaContext, promptImageCopyDescriptor, promptMediaText, selectPromptMedia } from '../public/scripts/prompt-media-policy.js';
 import { formatPromptReasoning } from '../public/scripts/reasoning-prompt-format.js';
@@ -69,6 +70,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         trigger: jest.fn(),
     };
     const context = vm.createContext({
+        getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource, createReasoningReplayCollector: () => ({ push: () => null }),
         ...generationOutcome,
         ...generationTemperature,
         ...chatRequestConnection,
@@ -1686,6 +1688,7 @@ describe('Story submission routing across delayed host work', () => {
         let current = true;
         const settle = point => { if (stage === point) current = false; };
         const runtime = vm.createContext({
+            getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource, createReasoningReplayCollector: () => ({ push: () => null }),
             preloadRoleplayPreview() {}, roleplayAccountStamp: () => ({ account: {} }), getActiveNanoGptSamplerEvidence: () => null,
             pending: new Map(), captureBrowserMacros: () => [], captureBundledMacros: async () => { settle('macros'); return []; },
             acknowledgedSettingsRevision: async options => { settle(options?.force ? 'acknowledgement retry' : 'acknowledgement'); return 1; },
@@ -1715,6 +1718,7 @@ test.each([true, false])('text-profile transport checks the inherited preset at 
         };
         let beforeDispatch = () => {};
         const runtime = vm.createContext({
+            getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource, createReasoningReplayCollector: () => ({ push: () => null }),
             watchTextBackend: () => ({
                 run: async send => { await beforeDispatch(); return send(); },
                 answered() {},

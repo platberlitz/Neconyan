@@ -13,7 +13,7 @@ import {
 } from '../public/scripts/chat-reasoning-capabilities.js';
 import { resolveChatReasoningEffort } from '../public/scripts/chat-request-controls.js';
 
-const customSettings = { chat_completion_source: 'custom', custom_reasoning_param_format: 'openai', custom_reasoning_param_name: 'reasoning_effort', custom_reasoning_documented_levels: true };
+const customSettings = { chat_completion_source: 'custom', custom_reasoning_param_format: 'openai', custom_reasoning_param_name: 'reasoning_effort', custom_reasoning_offer_all_levels: false };
 const customRoute = (overrides = {}) => getNativeReasoningRoute({ ...customSettings, ...overrides });
 const lookup = id => resolveCustomReasoningModel(id)?.id ?? null;
 const allRows = Object.entries(CUSTOM_COMPATIBLE_EFFORTS).flatMap(([maker, rows]) => Object.entries(rows).map(([id, efforts]) => ({ maker, id: id.toLowerCase(), efforts })));
@@ -153,7 +153,7 @@ describe('Custom route gating', () => {
     });
 
     test.each([
-        ['switch off', { custom_reasoning_documented_levels: false }],
+        ['every level offered', { custom_reasoning_offer_all_levels: true }],
         ['boolean format', { custom_reasoning_param_format: 'boolean' }],
         ['string format', { custom_reasoning_param_format: 'string' }],
         ['thinking object format', { custom_reasoning_param_format: 'thinking_object' }],
@@ -194,14 +194,14 @@ describe('Custom route gating', () => {
     test('resolveChatReasoningEffort follows the switch', () => {
         const none = { ...customSettings, reasoning_effort: 'none' };
         expect(resolveChatReasoningEffort(none, 'deepseek-v4-pro-0813')).toBe('none');
-        expect(resolveChatReasoningEffort({ ...none, custom_reasoning_documented_levels: false }, 'deepseek-v4-pro-0813')).toBeUndefined();
+        expect(resolveChatReasoningEffort({ ...none, custom_reasoning_offer_all_levels: true }, 'deepseek-v4-pro-0813')).toBeUndefined();
         expect(resolveChatReasoningEffort(none, 'smol-kimi/kimi-k3')).toBeUndefined();
         expect(resolveChatReasoningEffort({ ...customSettings, reasoning_effort: 'min' }, 'gpt-5')).toBe('min');
     });
 });
 
 describe('levels a Custom endpoint reports', () => {
-    const reportedSettings = { ...customSettings, custom_reasoning_documented_levels: false };
+    const reportedSettings = { ...customSettings, custom_reasoning_offer_all_levels: true };
     const route = getNativeReasoningRoute(reportedSettings);
     const metadata = (model, reported_reasoning) => ({ source: 'custom', model, reported_reasoning });
 

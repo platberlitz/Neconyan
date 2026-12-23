@@ -1,3 +1,4 @@
+import { getChatProtocolSource } from './custom-api-format.js';
 import { formatPromptReasoning } from './reasoning-prompt-format.js';
 import {
     moment,
@@ -190,7 +191,7 @@ export function extractReasoningFromData(data, {
 } = {}) {
     return extractProviderReasoning(data, {
         mainApi: mainApi ?? main_api, textGenType: textGenType ?? textgenerationwebui_settings.type,
-        chatCompletionSource: chatCompletionSource ?? oai_settings.chat_completion_source,
+        chatCompletionSource: chatCompletionSource ?? getChatProtocolSource(oai_settings),
         showThoughts: ignoreShowThoughts || oai_settings.show_thoughts || oai_settings.auto_append_reasoning_tags,
     });
 }
@@ -209,7 +210,7 @@ export function extractReasoningSignatureFromData(data, {
     chatCompletionSource = null,
 } = {}) {
     return extractProviderReasoningSignature(data, { mainApi: mainApi ?? main_api,
-        chatCompletionSource: chatCompletionSource ?? oai_settings.chat_completion_source });
+        chatCompletionSource: chatCompletionSource ?? getChatProtocolSource(oai_settings) });
 }
 
 /**

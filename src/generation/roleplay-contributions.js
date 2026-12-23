@@ -1,3 +1,4 @@
+import { REASONING_REPLAY_KEYS } from '../../public/scripts/custom-reasoning-protocol.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { validFunctionTools } from '../../public/scripts/chat-input-capabilities.js';
@@ -47,7 +48,8 @@ export function validateRoleplayToolHistory(history, { allowMedia = true, maxMes
             || message.content !== undefined && typeof message.content !== 'string'
             || message.name !== undefined && typeof message.name !== 'string'
             || ['signature', 'reasoning'].some(key => message[key] !== undefined && typeof message[key] !== 'string')
-            || Object.keys(message).some(key => !['role', 'content', 'name', 'tool_calls', 'tool_call_id', 'signature', 'reasoning'].includes(key))) {
+            || Object.keys(message).some(key => !['role', 'content', 'name', 'tool_calls', 'tool_call_id', 'signature', 'reasoning', ...REASONING_REPLAY_KEYS].includes(key))
+            || REASONING_REPLAY_KEYS.some(key => message[key] !== undefined && (message.role !== 'assistant' || !Array.isArray(message[key])))) {
             invalid('A saved progressive prompt message is invalid.');
         }
         if (message.role === 'tool') {
@@ -65,7 +67,8 @@ export function validateRoleplayToolHistory(history, { allowMedia = true, maxMes
                     || call.type !== 'function' || typeof call.function?.name !== 'string' || !call.function.name
                     || typeof call.function.arguments !== 'string'
                     || call.signature !== undefined && typeof call.signature !== 'string'
-                    || Object.keys(call).some(key => !['id', 'type', 'function', 'signature'].includes(key))
+                    || Object.keys(call).some(key => !['id', 'type', 'function', 'signature', 'extra_content'].includes(key))
+                    || call.extra_content !== undefined && (!call.extra_content || typeof call.extra_content !== 'object')
                     || Object.keys(call.function).some(key => !['name', 'arguments'].includes(key))) invalid('A saved progressive tool call is invalid.');
                 pending.add(call.id);
                 seen.add(call.id);

@@ -45,7 +45,7 @@ describe('Custom endpoint Additional Parameters popup', () => {
     });
 
     test('has one hint per reasoning parameter format', () => {
-        const formats = [...template.matchAll(/<option value="([a-z_]+)"/g)].map(match => match[1]);
+        const formats = [...template.slice(template.indexOf('custom_reasoning_param_format')).matchAll(/<option value="([a-z_]+)"/g)].map(match => match[1]);
         expect(formats).toEqual(['openai', 'boolean', 'string', 'thinking_object']);
         for (const format of formats) {
             expect(template).toContain(`data-format="${format}"`);

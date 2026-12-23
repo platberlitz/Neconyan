@@ -82,7 +82,7 @@ const mappedRequestFieldNames = [
     'custom_reasoning_param_name',
     'custom_reasoning_enabled_value',
     'custom_reasoning_disabled_value',
-    'custom_reasoning_documented_levels',
+    'custom_reasoning_offer_all_levels',
     'custom_include_body',
     'custom_exclude_body',
     'custom_include_headers',
@@ -108,7 +108,7 @@ function createReasoningProfile(overrides = {}) {
         'custom-reasoning-param-name': 'thinking',
         'custom-reasoning-enabled-value': 'enabled',
         'custom-reasoning-disabled-value': 'disabled',
-        'custom-reasoning-documented-levels': 'true',
+        'custom-reasoning-offer-all-levels': 'false',
         'custom-include-body': '  top_k: 20\n  min_p: 0.05',
         'custom-exclude-body': '- frequency_penalty',
         'custom-include-headers': '',
@@ -137,8 +137,8 @@ test('service tiers stay scoped to the profile or its bound preset, including ex
 
 describe('Connection Profile chat-completion request field mapping', () => {
     test.each([['true', true], ['false', false]])('maps the Custom toggle %s for a bracket-prefixed profile', (stored, expected) => {
-        const profile = { ...createReasoningProfile(), api: 'custom', model: '[kimi]/kimi-k3', 'custom-reasoning-documented-levels': stored };
-        const key = 'custom_reasoning_documented_levels';
+        const profile = { ...createReasoningProfile(), api: 'custom', model: '[kimi]/kimi-k3', 'custom-reasoning-offer-all-levels': stored };
+        const key = 'custom_reasoning_offer_all_levels';
         const result = getChatCompletionProfileRequestOverrides(profile, {});
         expect(result.overrides[key]).toBe(expected);
         expect(result.profileFieldNames).toContain(key);
@@ -187,7 +187,7 @@ describe('Connection Profile chat-completion request field mapping', () => {
                 custom_reasoning_param_name: 'thinking',
                 custom_reasoning_enabled_value: 'enabled',
                 custom_reasoning_disabled_value: 'disabled',
-                custom_reasoning_documented_levels: true,
+                custom_reasoning_offer_all_levels: false,
                 custom_include_body: '  top_k: 20\n  min_p: 0.05',
                 custom_exclude_body: '- frequency_penalty',
                 custom_include_headers: '',
@@ -196,8 +196,8 @@ describe('Connection Profile chat-completion request field mapping', () => {
         });
     });
 
-    test('coerces the hide-unsupported-levels profile value to a boolean', () => {
-        const read = value => getChatCompletionProfileRequestOverrides(createReasoningProfile({ 'custom-reasoning-documented-levels': value }), {}).overrides.custom_reasoning_documented_levels;
+    test('coerces the offer-every-level profile value to a boolean', () => {
+        const read = value => getChatCompletionProfileRequestOverrides(createReasoningProfile({ 'custom-reasoning-offer-all-levels': value }), {}).overrides.custom_reasoning_offer_all_levels;
         expect(read('true')).toBe(true);
         expect(read('false')).toBe(false);
     });
@@ -220,7 +220,7 @@ describe('Connection Profile chat-completion request field mapping', () => {
             custom_reasoning_param_format: 'thinking_object',
             custom_reasoning_enabled_value: 'enabled',
             custom_reasoning_disabled_value: 'disabled',
-            custom_reasoning_documented_levels: true,
+            custom_reasoning_offer_all_levels: false,
             custom_include_body: '  top_k: 20\n  min_p: 0.05',
             custom_exclude_body: '- frequency_penalty',
             custom_include_headers: '',

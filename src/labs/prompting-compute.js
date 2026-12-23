@@ -16,6 +16,7 @@ import { isTaggablePromptIdentifier } from '../../public/scripts/extensions/thir
 import { createRoleplayLoreMacros } from '../generation/roleplay-lore-macros.js';
 import { supportsChatImages, supportsChatSignatures, supportsChatTools, supportsInterleavedToolReasoning } from '../../public/scripts/chat-input-capabilities.js';
 import { cleanMewmoryCountView, finaliseMewmoryContext } from '../../public/scripts/mewmory/prompt-proof.js';
+import { getMaterialApiFormat, getMaterialProtocolSource } from '../generation/material-protocol.js';
 
 const emptyLore = () => ({ worldInfoBefore: '', worldInfoAfter: '', EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], WIDepthEntries: [], outletEntries: {} });
 function testRegex(pattern, text) {
@@ -88,8 +89,8 @@ export async function compilePromptingCapture({ context: plan, material, scene =
         images, imageDetail: controls.inline_image_quality ?? 'auto', group: false, userName: snapshot.speakerNames.user,
         characterName: snapshot.speakerNames.character, reasoningInPrompt: snapshot.reasoningInPrompt, reasoning: snapshot.reasoning,
         companionHostIndex: retained.indexOf(prepared.companionHostIndex), toolHistory, toolSource: material.source, toolModel: material.profile?.model,
-        signaturePolicy: { source: material.source, model: material.profile?.model, include: !textBackend && supportsChatSignatures(controls),
-            reasoning: !textBackend && supportsInterleavedToolReasoning(material.source) && (controls.show_thoughts || controls.auto_append_reasoning_tags)
+        signaturePolicy: { source: material.source, format: getMaterialApiFormat(material), model: material.profile?.model, include: !textBackend && supportsChatSignatures(controls),
+            reasoning: !textBackend && supportsInterleavedToolReasoning(getMaterialProtocolSource(material)) && (controls.show_thoughts || controls.auto_append_reasoning_tags)
                 ? controls.tool_reasoning_mode : 'disabled' },
         namesBehavior: textBackend ? 'provider' : controls.names_behavior ?? 0, mediaDisplay: snapshot.mediaDisplay });
     const evaluate = value => environment.evaluate(String(value ?? ''), { legacy: !snapshot.experimentalMacroEngine, strictCapabilities: true });

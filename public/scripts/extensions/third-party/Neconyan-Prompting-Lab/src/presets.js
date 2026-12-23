@@ -42,6 +42,7 @@ export const SENSITIVE_FIELDS = Object.freeze([
     'reverse_proxy',
     'proxy_password',
     'custom_url',
+    'custom_api_format',
     'custom_include_body',
     'custom_exclude_body',
     'custom_include_headers',

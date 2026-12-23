@@ -12,6 +12,7 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { isTrueBoolean } from './utils.js';
+import { createReasoningReplayRecord } from './custom-reasoning-protocol.js';
 
 /**
  * @typedef {object} ToolInvocation
@@ -710,7 +711,7 @@ export class ToolManager {
      * @param {any} data Reply data
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
-    static async invokeFunctionTools(data, { reasoningText = null, isCurrent = () => true, signal = null } = {}) {
+    static async invokeFunctionTools(data, { reasoningText = null, reasoningReplay = null, isCurrent = () => true, signal = null } = {}) {
         /** @type {ToolInvocationResult} */
         const result = {
             invocations: [],
@@ -732,6 +733,9 @@ export class ToolManager {
 
             console.log('[ToolManager] Function tool call:', toolCall);
             const id = toolCall.id;
+            // The reply's thoughts belong to the whole batch, so the first saved call carries them.
+            const replay = createReasoningReplayRecord({ ...(result.invocations.length ? {} : reasoningReplay?.replay),
+                extra_content: toolCall.extra_content }, reasoningReplay?.origin ?? {});
             const parameters = toolCall.function.arguments;
             const name = toolCall.function.name;
             const displayName = ToolManager.getDisplayName(name);
@@ -763,6 +767,7 @@ export class ToolManager {
                         error: true,
                         signature: toolCall.signature || null,
                         reasoning: reasoningText || null,
+                        ...(replay ? { reasoning_replay: replay } : {}),
                     });
                 }
                 continue;
@@ -783,6 +788,7 @@ export class ToolManager {
                 error: false,
                 signature: toolCall.signature || null,
                 reasoning: reasoningText || null,
+                ...(replay ? { reasoning_replay: replay } : {}),
             };
             result.invocations.push(invocation);
         }
@@ -816,6 +822,7 @@ export class ToolManager {
         const codeElement = document.createElement('code');
         codeElement.classList.add('language-json');
         data.forEach(i => {
+            delete i.reasoning_replay;
             i.parameters = tryParse(i.parameters);
             i.result = tryParse(i.result);
         });

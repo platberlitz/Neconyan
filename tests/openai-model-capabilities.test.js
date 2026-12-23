@@ -213,7 +213,7 @@ describe('Kimi K3 model capabilities', () => {
     });
 
     test('applies K3 constraints while building Custom, Moonshot, NanoGPT and OpenRouter generation parameters', () => {
-        expect(providerSource).toContain('[\'custom\', \'moonshot\', \'nanogpt\', \'openrouter\'].includes(source) && isKimiK3Model(model)');
+        expect(providerSource).toContain('[\'custom\', \'moonshot\', \'nanogpt\', \'openrouter\'].includes(protocol) && isKimiK3Model(model)');
         expect(providerSource).toContain('applyKimiK3ModelParameterConstraints(data);');
         expect(providerSource).toContain('!kimi');
     });

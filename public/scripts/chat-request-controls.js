@@ -5,7 +5,7 @@ export const REVERSE_PROXY_SUPPORTED_SOURCES = ['claude', 'openai', 'openai_resp
 
 const storyRouteFields = {
     azure_openai: ['azure_base_url', 'azure_deployment_name', 'azure_api_version'],
-    custom: ['custom_url', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers'],
+    custom: ['custom_url', 'custom_api_format', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers'],
     vertexai: ['vertexai_region', 'vertexai_auth_mode', 'vertexai_express_project_id'],
     workers_ai: ['workers_ai_account_id'],
     openrouter: ['openrouter_providers', 'openrouter_allow_fallbacks', 'openrouter_quantizations', 'openrouter_service_tier', 'openrouter_use_fallback'],

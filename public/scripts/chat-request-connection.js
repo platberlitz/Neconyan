@@ -201,6 +201,10 @@ export function buildChatRequestConnection({ profile, source, proxy = {}, servic
         custom_include_headers: '',
         custom_include_body: '',
         custom_exclude_body: '',
+        ...(source === 'custom' ? {
+            custom_api_format: overrides.custom_api_format || 'chat',
+            custom_thought_request: overrides.custom_thought_request || 'auto',
+        } : {}),
         ...(typeof profile?.['prompt-post-processing'] === 'string' ? { custom_prompt_post_processing: profile['prompt-post-processing'] } : {}),
     };
     const payload = {

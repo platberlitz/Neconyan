@@ -15,7 +15,19 @@
         <small data-i18n="custom_include_headers_hint">Extra HTTP headers sent with every request. One header per line, written as Name: value. An Authorization header here replaces the saved API key.</small>
         <textarea id="custom_include_headers" class="text_pole" rows="4" placeholder="Additional headers for Chat Completion requests (YAML object)&#10;&#10;Example:&#10;CustomHeader: custom-value&#10;AnotherHeader: custom-value" data-i18n="[placeholder]custom_include_headers_desc"></textarea>
     </section>
-    <section class="sb-custom-params-section">
+    <small class="sb-custom-params-format-note" data-i18n="custom_params_format_note" hidden>The two settings below are for the Chat Completions format. The chosen API Format has its own fields for thoughts and effort, so they are not used.</small>
+    <section class="sb-custom-params-section sb-custom-params-chat-only">
+        <h4 data-i18n="Thought Request">Thought Request</h4>
+        <small data-i18n="custom_thought_request_hint">How the model is asked to send its thoughts. It follows the Request model reasoning toggle, and your own Include Body Parameters win.</small>
+        <select id="custom_thought_request" class="text_pole" aria-label="Thought Request" data-i18n="[aria-label]Thought Request">
+            <option value="auto" data-i18n="Automatic (Gemini models)">Automatic (Gemini models)</option>
+            <option value="off" data-i18n="Do not ask">Do not ask</option>
+            <option value="google" data-i18n="Google thinking_config">Google thinking_config</option>
+            <option value="openrouter" data-i18n="OpenRouter reasoning">OpenRouter reasoning</option>
+            <option value="anthropic" data-i18n="Anthropic thinking">Anthropic thinking</option>
+        </select>
+    </section>
+    <section class="sb-custom-params-section sb-custom-params-chat-only">
         <h4 data-i18n="Reasoning Parameter">Reasoning Parameter</h4>
         <small data-i18n="custom_reasoning_param_hint">Adds one key to the request body that switches the model's reasoning on or off. It follows the Request model reasoning toggle and the Reasoning Effort setting. A key of the same name in Include Body Parameters wins.</small>
         <div class="sb-custom-params-grid">
@@ -43,7 +55,7 @@
                 <input id="custom_reasoning_disabled_value" class="text_pole" type="text" placeholder="disabled" data-i18n-ignore autocapitalize="off" autocorrect="off" spellcheck="false">
             </label>
         </div>
-        <small class="sb-custom-reasoning-format-hint" data-format="openai" data-i18n="custom_reasoning_format_openai_hint">Sends your Reasoning Effort setting as text, for example high. None is sent as none to GPT-5.1 and newer and, with Hide unsupported reasoning levels on, to recognised models that can turn reasoning off. Otherwise None sends nothing.</small>
+        <small class="sb-custom-reasoning-format-hint" data-format="openai" data-i18n="custom_reasoning_format_openai_hint">Sends your Reasoning Effort setting as text, for example high. None is sent as none to GPT-5.1 and newer and, unless Offer every reasoning level is on, to recognised models that can turn reasoning off. Otherwise None sends nothing.</small>
         <small class="sb-custom-reasoning-format-hint" data-format="boolean" data-i18n="custom_reasoning_format_boolean_hint">Sends true when reasoning is requested and false when it is not.</small>
         <small class="sb-custom-reasoning-format-hint" data-format="string" data-i18n="custom_reasoning_format_string_hint">Sends the Enabled Value when reasoning is requested and the Disabled Value when it is not.</small>
         <small class="sb-custom-reasoning-format-hint" data-format="thinking_object" data-i18n="custom_reasoning_format_thinking_object_hint">Sends an object with a type field: the Enabled Value when reasoning is requested, the Disabled Value when it is not. This is the shape GLM and Kimi endpoints expect for a thinking key.</small>

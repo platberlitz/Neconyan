@@ -12,6 +12,9 @@ import { CHAT_COMPLETION_SOURCES, OPENAI_REASONING_EFFORT_MODELS, OPENAI_VERBOSI
 import { assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment } from '../src/endpoints/provider-url-validation.js';
 import { applyReasoningEffortNormalization, toWireReasoningEffort } from '../src/reasoning-effort.js';
 import { trimTrailingSlash } from '../src/util.js';
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource } from '../public/scripts/custom-api-format.js';
+import { buildCustomThoughtRequestFields, mergeCustomThoughtRequestFields, normalizeCustomReply } from '../public/scripts/custom-reasoning-protocol.js';
+import { withParameterResend } from '../src/endpoints/backends/provider-rejections.js';
 import { planAssistantPrefill } from '../public/scripts/assistant-prefill.js';
 import { applyOpenAiGpt6RequestConstraints } from '../src/endpoints/backends/openai-gpt6-constraints.js';
 
@@ -39,6 +42,8 @@ async function sendCustom(body) {
         applyReasoningEffortNormalization, toWireReasoningEffort, filterChatCompletionSamplingParameters,
         checkChatReasoningEffort, getNativeReasoningRoute, resolveKnownInvalidNoneEffort, stripModelBracketTags, coerceRequestBoolean,
         assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment, trimTrailingSlash,
+        CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource, withParameterResend,
+        buildCustomThoughtRequestFields, mergeCustomThoughtRequestFields, normalizeCustomReply,
         planAssistantPrefill, applyOpenAiGpt6RequestConstraints,
         peekCustomRequestCapabilities: () => undefined, stepDownCustomReasoningEffort: () => null,
         TEXT_COMPLETION_MODELS: [], SECRET_KEYS: { CUSTOM: 'custom' },
@@ -50,7 +55,7 @@ async function sendCustom(body) {
         fetch: jest.fn(async () => ({ ok: true, json: async () => ({ choices: [] }) })),
     });
     load(context, 'util.js', ['mergeObjectWithYaml', 'excludeKeysByYaml']);
-    load(context, files[0], ['hasCustomReasoningParamConfig', 'resolveCustomOpenAiReasoningEffort', 'shouldEnableCustomReasoning', 'applyCustomReasoningParameters', 'getCustomSecretIdError', 'getSafeCompletionErrorStatus', 'handleChatCompletionsGenerateOnce', 'handleChatCompletionsGenerate']);
+    load(context, files[0], ['hasCustomReasoningParamConfig', 'resolveCustomOpenAiReasoningEffort', 'shouldEnableCustomReasoning', 'applyCustomReasoningParameters', 'getCustomSecretIdError', 'prepareCustomApiFormat', 'getCustomIdentityBody', 'getYamlKeys', 'wrapProviderFetch', 'prepareCustomChatReplay', 'getSafeCompletionErrorStatus', 'handleChatCompletionsGenerateOnce', 'handleChatCompletionsGenerate']);
     const request = {
         body: {
             chat_completion_source: CHAT_COMPLETION_SOURCES.CUSTOM,

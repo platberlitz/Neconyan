@@ -43,7 +43,7 @@ const savedProfile = {
     id: 'custom-levels-profile', name: 'Custom levels profile', mode: 'cc',
     api: 'custom', model: 'smol-kimi/kimi-k3',
     'reasoning-effort': 'auto', 'custom-reasoning-param-format': 'openai', 'custom-reasoning-param-name': 'reasoning_effort',
-    'custom-reasoning-documented-levels': 'true', exclude: [],
+    'custom-reasoning-offer-all-levels': 'false', exclude: [],
 };
 
 // A pooled keep-alive socket can be closed by the server just as Playwright reuses it (ECONNRESET).
@@ -96,7 +96,7 @@ async function prepare(page, baseURL, { model = 'smol-kimi/kimi-k3', effort = 'a
         const response = await fetch('/api/settings/get', { method: 'POST', headers: core.getRequestHeaders(), body: '{}' });
         openai.loadOpenAISettings(await response.json(), { ...structuredClone(openai.oai_settings), custom_model: model,
             reasoning_effort: effort, custom_reasoning_param_format: format, custom_reasoning_param_name: name,
-            custom_reasoning_documented_levels: levels, bind_preset_to_connection: false, stream_openai: false, send_if_empty: '' });
+            custom_reasoning_offer_all_levels: levels, bind_preset_to_connection: false, stream_openai: false, send_if_empty: '' });
         const character = core.characters.findIndex(item => item.name === 'Durable Nova');
         if (character < 0) throw new Error('The owned reasoning fixture character is missing.');
         await core.selectCharacterById(character, { switchMenu: false });
@@ -137,7 +137,7 @@ async function closePopup(page) {
 
 async function tickSwitch(page) {
     await openConnections(page);
-    const toggle = page.locator('#custom_reasoning_documented_levels');
+    const toggle = page.locator('#custom_reasoning_offer_all_levels');
     await toggle.scrollIntoViewIfNeeded();
     await toggle.check();
 }
@@ -174,7 +174,7 @@ test('L10N-40 and L10N-IS-LISTFORMAT-OR: full Icelandic title and reasoning hint
     await expect(select).toHaveAttribute('data-reasoning-unavailable', 'false');
     await openConnections(page);
     await expect(page.locator('#chat_completion_source')).toHaveValue('custom');
-    await expect(page.locator('#custom_reasoning_documented_levels')).toBeChecked();
+    await expect(page.locator('#custom_reasoning_offer_all_levels')).toBeChecked();
     await setModel(page, 'smol-kimi/kimi-k3');
     await expect(page.locator('#custom_model_id')).toHaveValue('smol-kimi/kimi-k3');
     await openEffortSelect(page);
@@ -226,7 +226,7 @@ for (const mobile of [false, true]) {
         test('the switch is hidden for other formats and a blank name, and re-enables every option in an open popup', async ({ page, baseURL }) => {
             await prepare(page, baseURL, { levels: false });
             await openConnections(page);
-            const toggle = page.locator('#custom_reasoning_documented_levels');
+            const toggle = page.locator('#custom_reasoning_offer_all_levels');
             await expect(toggle).toBeAttached();
             await toggle.scrollIntoViewIfNeeded();
             await expect(toggle).toBeVisible();
@@ -238,21 +238,21 @@ for (const mobile of [false, true]) {
             const legacyHint = page.locator('[data-reasoning-legacy-hint][data-source*="custom"]');
             await expect(legacyHint).toHaveCSS('display', 'none');
             await popup.locator('#custom_reasoning_param_format').selectOption('boolean');
-            await expect(page.locator('#custom_reasoning_documented_levels_block')).toBeHidden();
+            await expect(page.locator('#custom_reasoning_offer_all_levels_block')).toBeHidden();
             await expectEveryOptionEnabled(select);
             // The select's tab is closed while the popup is open, so the hint's own display (the jQuery toggle) is checked, not its visibility.
             await expect(legacyHint).not.toHaveCSS('display', 'none');
             await popup.locator('#custom_reasoning_param_format').selectOption('openai');
             await expect(select.locator('option[value="medium"]')).toBeDisabled();
             await popup.locator('#custom_reasoning_param_name').fill('');
-            await expect(page.locator('#custom_reasoning_documented_levels_block')).toBeHidden();
+            await expect(page.locator('#custom_reasoning_offer_all_levels_block')).toBeHidden();
             await expectEveryOptionEnabled(select);
             await expect(legacyHint).not.toHaveCSS('display', 'none');
             await popup.locator('#custom_reasoning_param_name').fill('reasoning_effort');
             await expect(select.locator('option[value="medium"]')).toBeDisabled();
             await closePopup(page);
             await openConnections(page);
-            await expect(page.locator('#custom_reasoning_documented_levels_block')).toBeVisible();
+            await expect(page.locator('#custom_reasoning_offer_all_levels_block')).toBeVisible();
         });
 
         test('ticking the switch hides unsupported levels and shows the supported list', async ({ page, baseURL }, testInfo) => {
@@ -311,7 +311,7 @@ for (const mobile of [false, true]) {
             await expect.poll(() => page.evaluate(async () => (await import('/script.js')).settingsReady), { timeout: 60000 }).toBe(true);
             await openConnections(page);
             await page.locator('#chat_completion_source').selectOption('custom');
-            await expect(page.locator('#custom_reasoning_documented_levels')).toBeChecked();
+            await expect(page.locator('#custom_reasoning_offer_all_levels')).toBeChecked();
         });
 
         test('a re-host gets its maker levels and an unrecognised model keeps every option', async ({ page, baseURL }) => {
@@ -338,7 +338,7 @@ for (const mobile of [false, true]) {
                 page.on('pageerror', error => errors.push(String(error)));
                 page.on('console', message => { if (message.type() === 'error') errors.push(`${message.location().url}: ${message.text()}`); });
                 await prepare(page, baseURL, { levels: 'true', live: true });
-                await expect(page.locator('#custom_reasoning_documented_levels')).toBeChecked();
+                await expect(page.locator('#custom_reasoning_offer_all_levels')).toBeChecked();
                 await page.locator('#api_button_openai').click();
                 const headers = await page.evaluate(async () => (await import('/script.js')).getRequestHeaders());
                 const button = page.locator('#sb-reasoning-effort-button');
@@ -376,7 +376,7 @@ for (const mobile of [false, true]) {
                         await page.locator('#send_but').click();
                         const response = await sent;
                         expect(response.status()).toBe(200);
-                        expect(response.request().postDataJSON()).toMatchObject({ model, reasoning_effort: 'high', custom_reasoning_documented_levels: true });
+                        expect(response.request().postDataJSON()).toMatchObject({ model, reasoning_effort: 'high', custom_reasoning_offer_all_levels: false });
                         await expect.poll(() => app.provider.calls.filter(call => call.model === model).at(-1)?.body).toMatchObject({ model, reasoning_effort: 'high' });
                         const last = app.provider.calls.filter(call => call.model === model).at(-1).body;
                         for (const sampler of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty']) expect(last).not.toHaveProperty(sampler);
@@ -416,7 +416,7 @@ for (const mobile of [false, true]) {
 // The base tree has no switch, so the preview scene ticks it only when it exists and scrolls to the nearest control otherwise.
 async function tickSwitchWhenPresent(page) {
     await openConnections(page);
-    const toggle = page.locator('#custom_reasoning_documented_levels');
+    const toggle = page.locator('#custom_reasoning_offer_all_levels');
     const present = await toggle.count();
     await (present ? toggle : page.locator('#custom_model_icon_detection')).scrollIntoViewIfNeeded();
     if (present) await toggle.check();
@@ -431,7 +431,7 @@ async function waitForSettingsSaveWindow(page) {
 
 async function tickSwitchOff(page) {
     await openConnections(page);
-    const toggle = page.locator('#custom_reasoning_documented_levels');
+    const toggle = page.locator('#custom_reasoning_offer_all_levels');
     await toggle.scrollIntoViewIfNeeded();
     await toggle.uncheck();
 }

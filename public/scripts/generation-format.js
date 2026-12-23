@@ -91,7 +91,7 @@ export function extractProviderReasoning(data, { mainApi, textGenType, chatCompl
             if (Array.isArray(data?.responseContent?.parts)) return data.responseContent.parts.filter(part => part.thought).map(part => part.text).join('\n\n');
             return message?.reasoning_content ?? message?.reasoning ?? '';
         case 'aimlapi': case 'pollinations': case 'moonshot': case 'cometapi': case 'chutes':
-        case 'electronhub': case 'nanogpt': case 'siliconflow': case 'zai': case 'workers_ai': case 'custom':
+        case 'electronhub': case 'nanogpt': case 'siliconflow': case 'zai': case 'workers_ai': case 'custom': case 'openai_responses':
             return String(message?.reasoning_content ?? message?.reasoning ?? '').replaceAll('<|sep|>', '');
         default: return '';
     }

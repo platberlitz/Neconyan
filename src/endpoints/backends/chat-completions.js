@@ -13,12 +13,15 @@ import fetch from 'node-fetch';
 import urlJoin from 'url-join';
 import { getLocalPromptCacheValue, isLikelyLocalServerUrl } from '../../../public/scripts/local-url-utils.js';
 import { getLinkApiBaseUrl, getLinkApiRequestFormat } from '../../../public/scripts/linkapi-utils.js';
-import { applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraints, isKimiK3Model, buildChatCompletionSamplerMetadata, filterChatCompletionSamplingParameters, zaiSupportsReasoningEffort } from '../../../public/scripts/openai-model-capabilities.js';
+import { claudeSamplingRule, geminiIgnoresSampling, applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraints, isKimiK3Model, buildChatCompletionSamplerMetadata, filterChatCompletionSamplingParameters, zaiSupportsReasoningEffort } from '../../../public/scripts/openai-model-capabilities.js';
 import { CAPABILITY_RECORD_KEY, resolveBackgroundReasoningEffort } from '../../../public/scripts/model-capability-discovery.js';
 import { applyGenerationRequestControls, requestUsesReasoning } from '../../../public/scripts/generation-request-controls.js';
-import { checkChatReasoningEffort, getNativeReasoningRoute, GOOGLE_IMAGE_GENERATION_MODELS, resolveKnownInvalidNoneEffort, stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';
+import { checkChatReasoningEffort, getCustomFallbackEfforts, getNativeReasoningRoute, GOOGLE_IMAGE_GENERATION_MODELS, resolveKnownInvalidNoneEffort, stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';
 import { coerceRequestBoolean } from '../../../public/scripts/chat-preset-request.js';
 import { applyOpenAiGpt6RequestConstraints } from './openai-gpt6-constraints.js';
+import { DROPPED_PARAMETERS_HEADER, withParameterResend } from './provider-rejections.js';
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource } from '../../../public/scripts/custom-api-format.js';
+import { GOOGLE_SIGNATURE_PLACEHOLDER, buildCustomThoughtRequestFields, mergeCustomThoughtRequestFields, normalizeCustomReply } from '../../../public/scripts/custom-reasoning-protocol.js';
 import { attachCustomCapabilities, peekCustomCapabilityRecord } from './custom-capability-discovery.js';
 
 import {
@@ -325,7 +328,7 @@ export const REASONING_STEP_DOWN_HEADER = 'X-Neconyan-Reasoning-Step-Down';
 
 /**
  * Neconyan: background work through a Custom endpoint steps a saved reasoning level the model's
- * reported list rejects down to the nearest reported one, so a saved profile keeps working.
+ * reported or documented list rejects down to the nearest listed one, so a saved profile keeps working.
  * Interactive chat keeps the refusal. Returns the step-down fact, or null when nothing changed.
  * @param {import('express').Request} request Express request
  * @param {object} identity Reasoning identity
@@ -334,11 +337,12 @@ export const REASONING_STEP_DOWN_HEADER = 'X-Neconyan-Reasoning-Step-Down';
  * @returns {{ model: string, requested: string, sent: string }|null}
  */
 function stepDownCustomReasoningEffort(request, identity, support, background) {
-    if (!background || identity.source !== CHAT_COMPLETION_SOURCES.CUSTOM || support.reason !== 'endpoint-reported-efforts') return null;
+    const choices = getCustomFallbackEfforts(support);
+    if (!background || identity.source !== CHAT_COMPLETION_SOURCES.CUSTOM || !choices) return null;
     const requested = request.body.reasoning_effort === 'minimal' ? 'min' : request.body.reasoning_effort;
-    const sent = resolveBackgroundReasoningEffort(requested, support.supportedEfforts);
+    const sent = resolveBackgroundReasoningEffort(requested, choices);
     if (!sent || sent === requested) return null;
-    console.info(`Custom endpoint: reasoning effort '${requested}' is not reported for ${identity.model}; sent '${sent}'.`);
+    console.info(`Custom endpoint: reasoning effort '${requested}' is not available for ${identity.model}; sent '${sent}'.`);
     return { model: String(identity.model), requested, sent };
 }
 
@@ -354,6 +358,9 @@ export function unsupportedReasoningMessage(support, effort) {
     }
     if (support.state === 'no-selector') {
         return 'This model does not expose an effort setting. Remove the effort override or choose another model.';
+    }
+    if (support.forbiddenReason === 'gemini-has-no-max' && canonical === 'max' && !choices) {
+        return 'Maximum is not a level Gemini models accept. Choose another level.';
     }
     if (support.state === 'unknown' && support.forbidden) {
         return 'Reasoning cannot be disabled for this model. Choose another model to turn it off.';
@@ -486,6 +493,128 @@ function fetchBunLinkApiStream(url, options) {
 }
 
 /**
+ * Neconyan: a Custom connection can speak a provider's own format. The native sender then runs
+ * against the Custom address with the Custom key only; a saved provider key is never read for it.
+ * @param {import('express').Request} request Express request
+ * @returns {string} Error message, or an empty string when the request can go ahead
+ */
+function prepareCustomApiFormat(request) {
+    const body = request.body;
+    if (body?.chat_completion_source !== CHAT_COMPLETION_SOURCES.CUSTOM) return '';
+    const format = normalizeCustomApiFormat(body.custom_api_format);
+    if (format === CUSTOM_API_FORMATS.CHAT) return '';
+    const staleSecretError = getCustomSecretIdError(request);
+    if (staleSecretError) return staleSecretError;
+    if (!Array.isArray(body.messages)) return 'This API format needs a list of messages. Choose Chat Completions in API Format for plain text prompts.';
+    let baseUrl;
+    try {
+        baseUrl = getCustomApiBaseUrl(body.custom_url, format);
+    } catch (error) {
+        return error.message;
+    }
+    request.customApi = {
+        format,
+        includeBody: body.custom_include_body,
+        excludeBody: body.custom_exclude_body,
+        includeHeaders: body.custom_include_headers,
+    };
+    request.body = {
+        ...body,
+        chat_completion_source: resolveChatProtocolSource(CHAT_COMPLETION_SOURCES.CUSTOM, format),
+        reverse_proxy: baseUrl,
+        proxy_password: request.anonymousCustom ? '' : readSecret(request.user.directories, SECRET_KEYS.CUSTOM, body.secret_id),
+    };
+    return '';
+}
+
+/** Google's OpenAI-compatible address ends in /openai; its own format lives one level up. */
+function getCustomApiBaseUrl(customUrl, format) {
+    const base = trimTrailingSlash(parseHttpBaseUrl(customUrl, 'Custom endpoint URL').toString());
+    return format === CUSTOM_API_FORMATS.GEMINI ? base.replace(/\/openai$/, '') : base;
+}
+
+/** The request as the Custom connection sees it, for rules and capability records kept under 'custom'. */
+function getCustomIdentityBody(request) {
+    return request.customApi
+        ? { ...request.body, chat_completion_source: CHAT_COMPLETION_SOURCES.CUSTOM, reverse_proxy: undefined, proxy_password: undefined }
+        : request.body;
+}
+
+/** Applies the include and exclude body settings of a Custom connection to a native request body. */
+function applyCustomApiBody(request, requestBody) {
+    if (!request.customApi) return requestBody;
+    const { generationConfig, max_tokens: maxTokens, max_output_tokens: maxOutputTokens } = requestBody;
+    mergeObjectWithYaml(requestBody, request.customApi.includeBody);
+    if (generationConfig && requestBody.generationConfig !== generationConfig) {
+        requestBody.generationConfig = { ...generationConfig, ...requestBody.generationConfig };
+    }
+    excludeKeysByYaml(requestBody, request.customApi.excludeBody);
+    if (requestBody.max_tokens !== maxTokens || requestBody.max_output_tokens !== maxOutputTokens) {
+        return applyGenerationRequestControls(requestBody, request.body.request_controls);
+    }
+    return requestBody;
+}
+
+function getYamlKeys(yamlString) {
+    const values = {};
+    mergeObjectWithYaml(values, yamlString);
+    return new Set(Object.keys(values));
+}
+
+/** Puts the Custom headers on, and the parameter resend around, every provider call of this request. */
+function wrapProviderFetch(request, response, background) {
+    const { chat_completion_source: source, model } = request.body;
+    // LinkAPI streams choose their own transport under Bun by looking at request.fetch.
+    if (source === CHAT_COMPLETION_SOURCES.LINKAPI) return;
+    let send = request.fetch || fetch;
+    if (request.customApi) {
+        const headers = {};
+        mergeObjectWithYaml(headers, request.customApi.includeHeaders);
+        const fetchProvider = send;
+        // A redirect would carry the Custom key to another address.
+        send = (url, config) => fetchProvider(url, { ...config, headers: { ...config.headers, ...headers }, redirect: 'error' });
+    }
+    request.automaticBodyKeys = new Set();
+    const isCustom = Boolean(request.customApi) || source === CHAT_COMPLETION_SOURCES.CUSTOM;
+    request.fetch = withParameterResend(send, {
+        scope: [request.user?.profile?.handle, source, model].join('|'),
+        protectedKeys: isCustom ? getYamlKeys(request.body.custom_include_body) : new Set(),
+        automaticKeys: request.automaticBodyKeys,
+        lowerEffort: background,
+        onDropped: ids => {
+            if (!response.headersSent) response.setHeader?.(DROPPED_PARAMETERS_HEADER, ids.map(id => id.replace(/^auto:/, '')).join(','));
+        },
+        onLowered: change => {
+            const stepDown = { model: String(model), requested: request.reasoningEffortStepDown?.requested ?? change.requested, sent: change.sent };
+            request.reasoningEffortStepDown = stepDown;
+            if (!response.headersSent) response.setHeader?.(REASONING_STEP_DOWN_HEADER, encodeURIComponent(JSON.stringify(stepDown)));
+        },
+    });
+}
+
+/** Keeps only the reasoning fields a Chat Completions endpoint can have sent itself. */
+function prepareCustomChatReplay(messages, model, apiUrl) {
+    if (!Array.isArray(messages)) return;
+    const isGoogle = /^https:\/\/generativelanguage\.googleapis\.com\//i.test(String(apiUrl)) && /gemini-(?:[3-9]|helium)/i.test(String(model));
+    for (const message of messages) {
+        delete message.signature;
+        delete message.reasoning_items;
+        for (const [index, toolCall] of (Array.isArray(message.tool_calls) ? message.tool_calls : []).entries()) {
+            delete toolCall.signature;
+            if (isGoogle && index === 0 && !toolCall.extra_content) {
+                toolCall.extra_content = { google: { thought_signature: GOOGLE_SIGNATURE_PLACEHOLDER } };
+            }
+        }
+    }
+}
+
+/** The bare Claude name behind a routing prefix, with 4.5 written as 4-5. */
+function nativeClaudeModelId(model) {
+    const id = stripModelBracketTags(model).trim().toLowerCase();
+    return id.slice(Math.max(0, id.search(/claude-/))).replace(/(\d)\.(\d)/g, '$1-$2');
+}
+
+/**
  * Sends a request to Claude API.
  * @param {express.Request} request Express request
  * @param {express.Response} response Express response
@@ -501,7 +630,7 @@ async function sendClaudeRequest(request, response) {
     const apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.CLAUDE, request.body.secret_id);
     const divider = '-'.repeat(process.stdout.columns);
 
-    if (!apiKey) {
+    if (!apiKey && !request.customApi) {
         console.warn(color.red(`Claude API key is missing.\n${divider}`));
         return response.status(400).send({ error: true });
     }
@@ -513,17 +642,18 @@ async function sendClaudeRequest(request, response) {
         const betaHeaders = ['output-128k-2025-02-19', 'context-1m-2025-08-07'];
         const useTools = Array.isArray(request.body.tools) && request.body.tools.length > 0;
         const useSystemPrompt = Boolean(request.body.use_sysprompt);
-        // Neconyan: claude-fable-5 support (substring match also catches router ids like 'anthropic/claude-fable-5')
-        const isFableModel = /claude-fable/.test(request.body.model);
+        // A Custom address may list prefixed names, so the rules read the bare model name and the request keeps the full one.
+        const claudeId = nativeClaudeModelId(request.body.model);
+        const samplingRule = claudeSamplingRule(claudeId);
+        const isFableModel = /claude-(?:fable|mythos)/.test(claudeId);
         // Neconyan: Claude Sonnet 5 and Opus 5 require adaptive thinking and reject sampling params and assistant prefill.
-        const isSonnetOrOpus5 = /^claude-(?:sonnet|opus)-5/.test(request.body.model);
-        const useThinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|sonnet-4-6)/.test(request.body.model) || (isFableModel && enableAdaptiveThinking) || isSonnetOrOpus5;
-        const useWebSearch = (/^claude-(3-5|3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|sonnet-4-6)/.test(request.body.model) || isFableModel || isSonnetOrOpus5) && Boolean(request.body.enable_web_search);
-        const isLimitedSampling = /^claude-(opus-4-1|sonnet-4-5|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(request.body.model);
-        const useVerbosity = /^claude-(opus-4-5|opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(request.body.model) || isFableModel || isSonnetOrOpus5;
-        const noPrefillModel = /^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(request.body.model) || isFableModel || isSonnetOrOpus5;
+        const isSonnetOrOpus5 = /^claude-(?:sonnet|opus|haiku)-5/.test(claudeId);
+        const useThinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|sonnet-4-6)/.test(claudeId) || (isFableModel && enableAdaptiveThinking) || isSonnetOrOpus5;
+        const useWebSearch = (/^claude-(3-5|3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|sonnet-4-6)/.test(claudeId) || isFableModel || isSonnetOrOpus5) && Boolean(request.body.enable_web_search);
+        const useVerbosity = /^claude-(opus-4-5|opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(claudeId) || isFableModel || isSonnetOrOpus5;
+        const noPrefillModel = /^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(claudeId) || isFableModel || isSonnetOrOpus5;
         // Sonnet 5 and Opus 5 are always adaptive; other adaptive models require the feature flag.
-        const isAdaptiveModel = (enableAdaptiveThinking && (/^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(request.body.model) || isFableModel)) || isSonnetOrOpus5;
+        const isAdaptiveModel = (enableAdaptiveThinking && (/^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(claudeId) || isFableModel)) || isSonnetOrOpus5;
         const convertedPrompt = convertClaudeMessages(request.body.messages, request.body.assistant_prefill, useSystemPrompt, useTools, getPromptNames(request));
         let fixThinkingPrefill = false;
         // Add custom stop sequences
@@ -532,7 +662,7 @@ async function sendClaudeRequest(request, response) {
             stopSequences.push(...request.body.stop);
         }
 
-        const requestBody = {
+        let requestBody = {
             /** @type {any} */ system: [],
             messages: convertedPrompt.messages,
             model: request.body.model,
@@ -596,14 +726,6 @@ async function sendClaudeRequest(request, response) {
             betaHeaders.push('extended-cache-ttl-2025-04-11');
         }
 
-        if (isLimitedSampling) {
-            if (requestBody.top_p < 1) {
-                delete requestBody.temperature;
-            } else {
-                delete requestBody.top_p;
-            }
-        }
-
         if (request.body.claude_disable_temperature) {
             delete requestBody.temperature;
         }
@@ -612,15 +734,12 @@ async function sendClaudeRequest(request, response) {
             delete requestBody.top_p;
         }
 
-        // Neconyan: claude-fable-* removed temperature/top_p/top_k entirely; sending any of them returns HTTP 400.
-        if (isFableModel) {
-            delete requestBody.temperature;
+        if (samplingRule === 'one' && requestBody.temperature !== undefined) {
             delete requestBody.top_p;
-            delete requestBody.top_k;
         }
 
-        // Neconyan: Claude Sonnet 5 and Opus 5 reject all custom sampling params with HTTP 400.
-        if (isSonnetOrOpus5) {
+        // Neconyan: Claude 4.7 and later answer any of these with HTTP 400.
+        if (samplingRule === 'none') {
             delete requestBody.temperature;
             delete requestBody.top_p;
             delete requestBody.top_k;
@@ -633,13 +752,15 @@ async function sendClaudeRequest(request, response) {
         if (useThinking && typeof budgetTokens === 'string') {
             fixThinkingPrefill = true;
             requestBody.thinking = { type: 'adaptive' };
-            // Neconyan: Claude 5 defaults to omitted; request summarized display when the UI shows reasoning.
-            if (isSonnetOrOpus5 && request.body.include_reasoning) {
+            // Neconyan: newer models omit the thought text unless a summary is asked for.
+            if (samplingRule === 'none' && request.body.include_reasoning) {
                 requestBody.thinking.display = 'summarized';
             }
             requestBody.output_config ??= {};
             requestBody.output_config.effort = budgetTokens;
-            // top_k is not allowed in adaptive mode
+            // Samplers are not allowed while thinking.
+            delete requestBody.temperature;
+            delete requestBody.top_p;
             delete requestBody.top_k;
         } else if (useThinking && Number.isInteger(budgetTokens)) {
             // Traditional thinking: returns a numeric budget
@@ -665,6 +786,13 @@ async function sendClaudeRequest(request, response) {
             requestBody.thinking = { type: 'disabled' };
         }
 
+        // Signed thoughts are only accepted back while the model is thinking.
+        if (!requestBody.thinking || requestBody.thinking.type === 'disabled' || !useTools) {
+            for (const message of convertedPrompt.messages) {
+                message.content = message.content.filter(block => !['thinking', 'redacted_thinking'].includes(block.type));
+            }
+        }
+
         if ((fixThinkingPrefill || noPrefillModel) && convertedPrompt.messages.length && convertedPrompt.messages[convertedPrompt.messages.length - 1].role === 'assistant') {
             convertedPrompt.messages[convertedPrompt.messages.length - 1].role = 'user';
         }
@@ -680,6 +808,7 @@ async function sendClaudeRequest(request, response) {
             additionalHeaders['anthropic-beta'] = betaHeaders.join(',');
         }
 
+        requestBody = applyCustomApiBody(request, requestBody);
         logVerboseGenerationRequest('Claude', request, requestBody);
 
         const requestUrl = apiUrl + '/messages';
@@ -690,7 +819,7 @@ async function sendClaudeRequest(request, response) {
             headers: {
                 'Content-Type': 'application/json',
                 'anthropic-version': '2023-06-01',
-                'x-api-key': apiKey,
+                ...(apiKey ? { 'x-api-key': apiKey } : {}),
                 ...additionalHeaders,
             },
         };
@@ -824,9 +953,9 @@ async function sendMakerSuiteRequest(request, response) {
         // #region UGLY MODEL LISTS AREA
 
 
-        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m));
+        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m)) || (/^gemini-(?:[4-9]|helium)/.test(m) && !/-image/.test(m));
         const isImageSizeModel = m => /^gemini-3/.test(m);
-        const noSamplingModel = /gemini-3\.[67]-flash|gemini-3\.5-flash-lite/.test(model);
+        const noSamplingModel = geminiIgnoresSampling(model);
 
         const noSearchModels = [
             'gemini-2.0-flash-lite',
@@ -974,7 +1103,7 @@ async function sendMakerSuiteRequest(request, response) {
         return body;
     }
 
-    const body = getGeminiBody();
+    const body = applyCustomApiBody(request, getGeminiBody());
     logVerboseGenerationRequest(apiName, request, body);
 
     try {
@@ -2119,6 +2248,40 @@ async function sendAzureOpenAIRequest(request, response) {
 
 export const router = express.Router();
 
+/** Reads the model list of a Custom connection that speaks Claude Messages or Google Gemini. */
+async function sendCustomNativeStatus(request, statusResponse, { format, apiKey, headers }) {
+    const isGemini = format === CUSTOM_API_FORMATS.GEMINI;
+    const base = parseHttpBaseUrl(getCustomApiBaseUrl(request.body.custom_url, format), 'API base URL');
+    const root = isGemini ? getGoogleApiBaseUrl(base.toString(), getConfigValue('gemini.apiVersion', 'v1beta')) : base.toString();
+    const modelsUrl = assertSameOriginHttpUrl(new URL(urlJoin(root, '/models')), base, 'API base URL');
+    modelsUrl.searchParams.set(isGemini ? 'pageSize' : 'limit', '1000');
+    if (isGemini && apiKey) modelsUrl.searchParams.set('key', apiKey);
+    const response = await (request.fetch || fetch)(modelsUrl, {
+        method: 'GET',
+        headers: {
+            ...(isGemini ? {} : { 'anthropic-version': '2023-06-01', ...(apiKey ? { 'x-api-key': apiKey } : {}) }),
+            ...headers,
+        },
+        redirect: 'error',
+        signal: request.generationSignal || AbortSignal.timeout(CUSTOM_STATUS_TIMEOUT_MS),
+    });
+    const fail = message => {
+        console.error('Custom endpoint status check failed:', message);
+        return statusResponse.send({ error: true, bypass: true, data: [], message });
+    };
+    if (!response.ok) return fail(await describeCustomStatusFailure(response));
+    const data = tryParse(await response.text());
+    if (!data) return fail('The endpoint answered with a web page instead of a model list. Check the URL and that no login wall sits in front of it.');
+    const models = isGemini
+        ? (Array.isArray(data.models) ? data.models : [])
+            .filter(model => model?.name && (!model.supportedGenerationMethods || model.supportedGenerationMethods.includes('generateContent')))
+            .map(model => ({ id: String(model.name).replace(/^models\//, '') }))
+        : (Array.isArray(data.data) ? data.data : []).filter(model => model?.id);
+    if (!models.length) return fail('The endpoint returned no models in this API format. Check API Format and the URL.');
+    console.info('Available models:', models.map(model => model.id));
+    return statusResponse.send({ data: models });
+}
+
 export async function handleChatCompletionsStatus(request, statusResponse) {
     try {
         if (!request.body) return statusResponse.sendStatus(400);
@@ -2198,6 +2361,10 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             apiKey = request.anonymousCustom ? '' : readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            const format = normalizeCustomApiFormat(request.body.custom_api_format);
+            if ([CUSTOM_API_FORMATS.CLAUDE, CUSTOM_API_FORMATS.GEMINI].includes(format)) {
+                return await sendCustomNativeStatus(request, statusResponse, { format, apiKey, headers });
+            }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.COHERE) {
             apiUrl = API_COHERE_V1;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.COHERE, request.body.secret_id);
@@ -2775,6 +2942,23 @@ export async function handleChatCompletionsBias(request, response) {
 }
 router.post('/bias', handleChatCompletionsBias);
 
+function getResponsesText(content) {
+    if (Array.isArray(content)) return content.filter(part => part?.type === 'text').map(part => part.text).join('\n\n');
+    return String(content ?? '');
+}
+
+/** The parts of a reasoning item the API accepts back when nothing is stored on its side. */
+function getReplayableReasoningItem(item) {
+    if (item?.type !== 'reasoning' || !item.encrypted_content) return null;
+    return { type: 'reasoning', ...(item.id ? { id: item.id } : {}), summary: item.summary ?? [], encrypted_content: item.encrypted_content };
+}
+
+/** Whether an OpenAI model name is one that reasons. Asking the others for a summary is refused. */
+function isOpenAiReasoningModel(model) {
+    const id = stripModelBracketTags(model).trim().toLowerCase().split('/').pop();
+    return /^(?:o\d|gpt-(?:[5-9]|\d{2}))/.test(id) && !/-chat/.test(id);
+}
+
 /**
  * Converts Chat Completions messages array to Responses API input format.
  * Extracts system messages as instructions and converts the rest to input items.
@@ -2800,6 +2984,22 @@ function convertMessagesToResponsesFormat(messages) {
                     }
                 }
             }
+        } else if (msg.role === 'tool') {
+            inputItems.push({ type: 'function_call_output', call_id: msg.tool_call_id, output: getResponsesText(msg.content) });
+        } else if (msg.role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
+            // Encrypted reasoning goes back in front of the calls it led to.
+            if (Array.isArray(msg.reasoning_items)) inputItems.push(...msg.reasoning_items);
+            const text = getResponsesText(msg.content);
+            if (text) inputItems.push({ role: 'assistant', content: text });
+            for (const toolCall of msg.tool_calls) {
+                const args = toolCall.function?.arguments;
+                inputItems.push({
+                    type: 'function_call',
+                    call_id: toolCall.id,
+                    name: toolCall.function?.name,
+                    arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}),
+                });
+            }
         } else {
             const inputItem = { role: msg.role === 'assistant' ? 'assistant' : 'user' };
             if (typeof msg.content === 'string') {
@@ -2807,7 +3007,7 @@ function convertMessagesToResponsesFormat(messages) {
             } else if (Array.isArray(msg.content)) {
                 inputItem.content = msg.content.map(part => {
                     if (part.type === 'text') {
-                        return { type: 'input_text', text: part.text };
+                        return { type: msg.role === 'assistant' ? 'output_text' : 'input_text', text: part.text };
                     }
                     if (part.type === 'image_url') {
                         return { type: 'input_image', image_url: part.image_url.url };
@@ -2827,6 +3027,14 @@ function convertMessagesToResponsesFormat(messages) {
     };
 }
 
+function getResponsesFinishReason(data, hasToolCalls) {
+    if (data?.status === 'incomplete' && data.incomplete_details?.reason) {
+        return data.incomplete_details.reason === 'max_output_tokens' ? 'length' : data.incomplete_details.reason;
+    }
+    if (hasToolCalls) return 'tool_calls';
+    return data?.status === 'completed' ? 'stop' : (data?.status || 'stop');
+}
+
 /**
  * Transforms a Responses API response to Chat Completions format.
  * @param {object} data Responses API response
@@ -2835,6 +3043,8 @@ function convertMessagesToResponsesFormat(messages) {
 function transformResponsesApiResponse(data) {
     let content = '';
     let reasoning_content = '';
+    const reasoning_items = [];
+    const tool_calls = [];
 
     if (Array.isArray(data.output)) {
         for (const outputItem of data.output) {
@@ -2845,12 +3055,15 @@ function transformResponsesApiResponse(data) {
                     }
                 }
             }
-            if (outputItem.type === 'reasoning' && Array.isArray(outputItem.content)) {
-                for (const part of outputItem.content) {
-                    if (part.type === 'reasoning_text') {
-                        reasoning_content += part.text;
-                    }
-                }
+            if (outputItem.type === 'reasoning') {
+                const parts = [...(Array.isArray(outputItem.summary) ? outputItem.summary : []).filter(part => part?.type === 'summary_text'),
+                    ...(Array.isArray(outputItem.content) ? outputItem.content : []).filter(part => part?.type === 'reasoning_text')];
+                reasoning_content = [reasoning_content, ...parts.map(part => part.text)].filter(Boolean).join('\n\n');
+                const replayItem = getReplayableReasoningItem(outputItem);
+                if (replayItem) reasoning_items.push(replayItem);
+            }
+            if (outputItem.type === 'function_call') {
+                tool_calls.push({ id: outputItem.call_id, type: 'function', function: { name: outputItem.name, arguments: outputItem.arguments ?? '' } });
             }
         }
     }
@@ -2861,12 +3074,14 @@ function transformResponsesApiResponse(data) {
             role: 'assistant',
             content: content,
         },
-        finish_reason: data.status === 'completed' ? 'stop' : (data.status || 'stop'),
+        finish_reason: getResponsesFinishReason(data, tool_calls.length > 0),
     };
 
     if (reasoning_content) {
         choice.message.reasoning_content = reasoning_content;
     }
+    if (tool_calls.length) choice.message.tool_calls = tool_calls;
+    if (reasoning_items.length) choice.message.reasoning_items = reasoning_items;
 
     return {
         id: data.id || 'resp-' + uuidv4(),
@@ -2924,6 +3139,13 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
     // A character can arrive split across two network chunks, so bytes are decoded as one stream.
     const decoder = new StringDecoder('utf8');
     let done = false;
+    let completed = false;
+    const state = { toolCalls: new Map() };
+    const writeDelta = delta => {
+        const message = `data: ${JSON.stringify(delta)}\n\n`;
+        expressResponse.write(message);
+        keepAlive?.touch(message);
+    };
     const resumableGeneration = getResumableGeneration(request);
     resumableGeneration?.keepEventStreamAlive(expressResponse);
     // A resumable reply keeps itself open; this covers a plain streamed request.
@@ -2988,6 +3210,7 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
                 try {
                     const event = JSON.parse(dataStr);
                     if (event.type === 'response.completed' || event.type === 'response.done') {
+                        if (state.toolCalls.size) writeDelta(getResponsesChunk(event, {}, 'tool_calls'));
                         finishStream();
                         break;
                     }
@@ -2996,12 +3219,19 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
                         closeStream();
                         break;
                     }
-                    const chatDelta = convertResponsesEventToChatDelta(event);
-                    if (chatDelta) {
-                        const message = `data: ${JSON.stringify(chatDelta)}\n\n`;
-                        expressResponse.write(message);
-                        keepAlive?.touch(message);
+                    if (event.type === 'response.incomplete') {
+                        writeDelta(getResponsesChunk(event, {}, getResponsesFinishReason({ ...event.response, status: 'incomplete' }, false)));
+                        finishStream();
+                        break;
                     }
+                    if (event.type === 'response.failed' || event.type === 'error') {
+                        const message = event.response?.error?.message || event.error?.message || event.message || 'The reply could not be completed.';
+                        writeDelta({ error: { message } });
+                        finishStream();
+                        break;
+                    }
+                    const chatDelta = convertResponsesEventToChatDelta(event, state);
+                    if (chatDelta) writeDelta(chatDelta);
                 } catch (error) {
                     if (expressResponse.reportStreamError) {
                         expressResponse.reportStreamError(new Error('The Responses API stream contains an invalid event.', { cause: error }));
@@ -3010,16 +3240,15 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
                 }
             } else if (line.startsWith('event: ')) {
                 const eventType = line.slice(7).trim();
-                if (eventType === 'response.completed' || eventType === 'response.done') {
-                    finishStream();
-                    break;
-                }
+                // The data line that follows still says how the reply ended.
+                if (eventType === 'response.completed' || eventType === 'response.done') completed = true;
             }
         }
     });
 
     fetchResponse.body.on('end', () => {
         if (done) return;
+        if (completed) return finishStream();
         done = true;
         stopStreamTimers();
         expressResponse.reportStreamError?.(new Error('The Responses API stream ended before completion.'));
@@ -3049,51 +3278,52 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
     }
 }
 
+function getResponsesChunk(event, delta, finishReason = null) {
+    return {
+        id: event.response_id || event.response?.id || 'chatcmpl-' + uuidv4(),
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+    };
+}
+
 /**
  * Converts a Responses API SSE event to a Chat Completions delta chunk.
  * @param {object} event Parsed Responses API event
+ * @param {{ toolCalls: Map<number, { index: number, sent: boolean }> }} state What this stream has opened so far
  * @returns {object|null} Chat Completions chunk or null if event should be skipped
  */
-function convertResponsesEventToChatDelta(event) {
-    const type = event.type;
-
-    if (type === 'response.output_text.delta') {
-        return {
-            id: event.response_id || 'chatcmpl-' + uuidv4(),
-            object: 'chat.completion.chunk',
-            choices: [{
-                index: 0,
-                delta: { content: event.delta || '' },
-                finish_reason: null,
-            }],
-        };
+function convertResponsesEventToChatDelta(event, state) {
+    const toolCall = state.toolCalls.get(event.output_index);
+    switch (event.type) {
+        case 'response.output_text.delta':
+            return getResponsesChunk(event, { content: event.delta || '' });
+        case 'response.reasoning_summary_text.delta':
+        case 'response.reasoning_text.delta':
+            return getResponsesChunk(event, { reasoning_content: event.delta || '' });
+        case 'response.reasoning_summary_part.added':
+            return event.summary_index > 0 ? getResponsesChunk(event, { reasoning_content: '\n\n' }) : null;
+        case 'response.output_item.added': {
+            if (event.item?.type !== 'function_call') return null;
+            const index = state.toolCalls.size;
+            state.toolCalls.set(event.output_index, { index, sent: false });
+            return getResponsesChunk(event, { tool_calls: [{ index, id: event.item.call_id, type: 'function', function: { name: event.item.name, arguments: '' } }] });
+        }
+        case 'response.function_call_arguments.delta':
+            if (!toolCall) return null;
+            toolCall.sent = true;
+            return getResponsesChunk(event, { tool_calls: [{ index: toolCall.index, function: { arguments: event.delta || '' } }] });
+        case 'response.output_item.done': {
+            const reasoningItem = getReplayableReasoningItem(event.item);
+            if (reasoningItem) return getResponsesChunk(event, { reasoning_items: [reasoningItem] });
+            if (event.item?.type !== 'function_call' || toolCall?.sent) return null;
+            const index = toolCall?.index ?? state.toolCalls.size;
+            state.toolCalls.set(event.output_index, { index, sent: true });
+            return getResponsesChunk(event, { tool_calls: [{ index, ...(toolCall ? {} : { id: event.item.call_id, type: 'function' }),
+                function: { ...(toolCall ? {} : { name: event.item.name }), arguments: event.item.arguments ?? '' } }] });
+        }
+        default:
+            return null;
     }
-
-    if (type === 'response.reasoning_summary_text.delta') {
-        return {
-            id: event.response_id || 'chatcmpl-' + uuidv4(),
-            object: 'chat.completion.chunk',
-            choices: [{
-                index: 0,
-                delta: { reasoning_content: event.delta || '' },
-                finish_reason: null,
-            }],
-        };
-    }
-
-    if (type === 'response.completed' || type === 'response.done') {
-        return {
-            id: event.response?.id || 'chatcmpl-' + uuidv4(),
-            object: 'chat.completion.chunk',
-            choices: [{
-                index: 0,
-                delta: {},
-                finish_reason: 'stop',
-            }],
-        };
-    }
-
-    return null;
 }
 
 /**
@@ -3121,11 +3351,11 @@ async function sendOpenAIResponsesRequest(request, response) {
     try {
         const { input, instructions } = convertMessagesToResponsesFormat(request.body.messages);
 
-        // The Responses API only accepts: model, input, instructions, stream, store,
-        // temperature, top_p, max_output_tokens, reasoning, text, and truncation.
+        // The Responses API only accepts: model, input, instructions, stream, store, tools, tool_choice,
+        // include, temperature, top_p, max_output_tokens, reasoning, text, and truncation.
         // Parameters like presence_penalty, frequency_penalty, seed, stop, logit_bias
         // are Chat Completions-only and must NOT be sent here.
-        const requestBody = {
+        let requestBody = {
             model: request.body.model,
             input: input,
             instructions: instructions,
@@ -3136,10 +3366,21 @@ async function sendOpenAIResponsesRequest(request, response) {
             store: false,
         };
 
-        if (request.body.reasoning_effort) {
-            requestBody.reasoning = {
-                effort: toWireReasoningEffort(request.body.reasoning_effort),
-            };
+        const effort = request.body.reasoning_effort === 'auto' ? undefined : toWireReasoningEffort(request.body.reasoning_effort);
+        const reasons = effort !== 'none' && (Boolean(effort) || isOpenAiReasoningModel(request.body.model));
+        if (effort) requestBody.reasoning = { effort };
+        // The API leaves the thought text out unless a summary is asked for.
+        if (reasons && request.body.include_reasoning) requestBody.reasoning = { ...requestBody.reasoning, summary: 'auto' };
+
+        const tools = request.customApi && Array.isArray(request.body.tools) ? request.body.tools.filter(tool => tool?.type === 'function' && tool.function) : [];
+        if (tools.length) {
+            requestBody.tools = tools.map(({ function: fn }) => ({
+                type: 'function', name: fn.name, description: fn.description, parameters: fn.parameters, strict: fn.strict ?? false,
+            }));
+            const toolChoice = request.body.tool_choice;
+            requestBody.tool_choice = toolChoice?.function?.name ? { type: 'function', name: toolChoice.function.name } : toolChoice;
+            // Nothing is stored on OpenAI's side, so the reasoning behind a tool call has to travel with it.
+            if (reasons) requestBody.include = ['reasoning.encrypted_content'];
         }
 
         if (request.body.verbosity && OPENAI_VERBOSITY_MODELS.test(request.body.model)) {
@@ -3148,10 +3389,10 @@ async function sendOpenAIResponsesRequest(request, response) {
             };
         }
 
-        if (request.structuredPrefill && request.body.json_schema) {
+        if (request.body.json_schema) {
             requestBody.text ??= {};
             requestBody.text.format = { type: 'json_schema', name: request.body.json_schema.name,
-                strict: true, schema: request.body.json_schema.value };
+                strict: request.structuredPrefill ? true : request.body.json_schema.strict ?? true, schema: request.body.json_schema.value };
         }
 
         // Model-specific parameter cleanup (mirrors frontend logic in createGenerationParameters)
@@ -3166,12 +3407,13 @@ async function sendOpenAIResponsesRequest(request, response) {
             }
         }
 
+        requestBody = applyCustomApiBody(request, requestBody);
         const endpointUrl = new URL('responses', trimTrailingSlash(apiUrl) + '/').toString();
         const config = {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + apiKey,
+                ...(apiKey || !request.customApi ? { 'Authorization': 'Bearer ' + apiKey } : {}),
             },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
@@ -3235,6 +3477,11 @@ function getSafeCompletionErrorStatus(status) {
  * @param {express.Response} response Express response
  */
 export async function handleChatCompletionsGenerate(request, response) {
+    const customFormatError = prepareCustomApiFormat(request);
+    if (customFormatError) {
+        console.warn(customFormatError);
+        return response.status(400).send({ error: { message: customFormatError } });
+    }
     const plan = request.body ? planAssistantPrefill(request.body) : null;
     // A structured prefill makes the model write the prefill itself: nothing is continued, so it
     // is kept for every model and the request is sent as it arrived.
@@ -3301,13 +3548,14 @@ export async function handleChatCompletionsGenerate(request, response) {
  * @returns {boolean}
  */
 function claudeThinkingForbidsPrefill(body) {
-    const model = String(body?.model ?? '');
+    if (!['claude', 'linkapi'].includes(body?.chat_completion_source)) return false;
     // Mirrors the thinking switch in sendClaudeRequest, so a prefill is only left out when thinking is really sent.
-    const thinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|sonnet-4-6)/.test(model)
-        || /claude-fable/.test(model) && enableAdaptiveThinking || /^claude-(?:sonnet|opus)-5/.test(model);
-    if (!thinking || !['claude', 'linkapi'].includes(body.chat_completion_source)) return false;
-    const adaptive = (enableAdaptiveThinking && (/^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(model) || /claude-fable/.test(model)))
-        || /^claude-(?:sonnet|opus)-5/.test(model);
+    const model = nativeClaudeModelId(body.model);
+    const alwaysAdaptive = /^claude-(?:sonnet|opus|haiku)-5/.test(model);
+    const fable = /claude-(?:fable|mythos)/.test(model) && enableAdaptiveThinking;
+    const thinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5)/.test(model) || fable || alwaysAdaptive;
+    if (!thinking) return false;
+    const adaptive = (enableAdaptiveThinking && /^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(model)) || fable || alwaysAdaptive;
     return calculateClaudeBudgetTokens(body.max_tokens, body.reasoning_effort, body.stream, adaptive) !== null;
 }
 
@@ -3346,16 +3594,17 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         // reasoning effort the frontend never validated, and the pass-through sources forward it
         // to the provider verbatim.
         applyReasoningEffortNormalization(request.body);
-        if (request.body.custom_reasoning_documented_levels !== undefined) {
-            request.body.custom_reasoning_documented_levels = coerceRequestBoolean(request.body.custom_reasoning_documented_levels);
+        if (request.body.custom_reasoning_offer_all_levels !== undefined) {
+            request.body.custom_reasoning_offer_all_levels = coerceRequestBoolean(request.body.custom_reasoning_offer_all_levels);
         }
         // A chat says false and is refused; background work says true. A caller that says nothing and sent no
         // model details is background work too.
         const backgroundReasoning = request.body.reasoning_effort_step_down === undefined ? null
             : coerceRequestBoolean(request.body.reasoning_effort_step_down) === true;
         delete request.body.reasoning_effort_step_down;
-        if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM && !request.body.model_sampler_metadata) {
-            const record = peekCustomRequestCapabilities(request);
+        const identityBody = getCustomIdentityBody(request);
+        if (identityBody.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM && !request.body.model_sampler_metadata) {
+            const record = peekCustomRequestCapabilities(request, identityBody);
             if (record) {
                 request.body.model_sampler_metadata = buildChatCompletionSamplerMetadata(CHAT_COMPLETION_SOURCES.CUSTOM, request.body.model,
                     { id: request.body.model, [CAPABILITY_RECORD_KEY]: record });
@@ -3363,10 +3612,10 @@ async function handleChatCompletionsGenerateOnce(request, response) {
             }
         }
         const reasoningIdentity = {
-            source: request.body.chat_completion_source,
+            source: identityBody.chat_completion_source,
             model: request.body.model,
             metadata: request.body.model_sampler_metadata,
-            route: getNativeReasoningRoute(request.body, { googleApiVersion: request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MAKERSUITE
+            route: getNativeReasoningRoute(identityBody, { googleApiVersion: identityBody.chat_completion_source === CHAT_COMPLETION_SOURCES.MAKERSUITE
                 ? getConfigValue('gemini.apiVersion', 'v1beta') : undefined }),
         };
         if (resolveKnownInvalidNoneEffort({ ...reasoningIdentity, effort: request.body.reasoning_effort }) === undefined) {
@@ -3393,7 +3642,8 @@ async function handleChatCompletionsGenerateOnce(request, response) {
             else request.body.reasoning_effort = toWireReasoningEffort(request.body.reasoning_effort);
         }
         request.reasoningCapabilities = reasoningSupport;
-        filterChatCompletionSamplingParameters(request.body, { stripMetadata: true });
+        filterChatCompletionSamplingParameters(request.body, { source: identityBody.chat_completion_source, stripMetadata: true });
+        wrapProviderFetch(request, response, (backgroundReasoning ?? request.customCapabilitiesBackfilled === true) && identityBody.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM);
 
         // Neconyan: apply GPT-6 reasoning-model request constraints before dispatch so
         // profile overrides and Conversation REST requests follow the same native OpenAI path.
@@ -3596,6 +3846,16 @@ async function handleChatCompletionsGenerateOnce(request, response) {
             applyCustomReasoningParameters(bodyParams, request.body);
             mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
+            if (!isTextCompletion) {
+                prepareCustomChatReplay(request.body.messages, request.body.model, apiUrl);
+                const thoughts = buildCustomThoughtRequestFields({
+                    model: request.body.model,
+                    style: request.body.custom_thought_request,
+                    includeReasoning: request.body.include_reasoning === true,
+                });
+                const added = mergeCustomThoughtRequestFields(bodyParams, thoughts.fields);
+                if (thoughts.automatic) added.forEach(key => request.automaticBodyKeys.add(key));
+            }
             embedOpenRouterMedia(request.body.messages, { audio: true, video: false });
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.PERPLEXITY) {
             apiUrl = API_PERPLEXITY;
@@ -3961,6 +4221,8 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         if (!isTextCompletion
             && request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
             && /(?:^|[/:])claude-fable-5(?:-1|\.1)(?:[-/:@]|$)/i.test(stripModelBracketTags(requestBody.model))) {
+            // Some endpoints refuse the field altogether; unless the user set it, a refusal drops it.
+            if (requestBody.thinking === undefined) request.automaticBodyKeys.add('thinking');
             requestBody.thinking = { type: 'adaptive' };
         }
 
@@ -4021,7 +4283,8 @@ async function handleChatCompletionsGenerateOnce(request, response) {
             /** @type {any} */
             const json = await fetchResponse.json();
             console.debug('Chat Completion response:', summarizeLlmPayloadForLog(json));
-            return response.send(json);
+            return response.send(request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
+                ? normalizeCustomReply(json, { model: request.body.model, style: request.body.custom_thought_request }) : json);
         } else {
             const responseText = await fetchResponse.text();
             const errorData = tryParse(responseText);
