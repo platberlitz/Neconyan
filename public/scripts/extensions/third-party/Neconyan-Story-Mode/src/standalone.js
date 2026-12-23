@@ -241,6 +241,9 @@ export async function duplicateBlankStory(id) {
     return request('duplicate', { id });
 }
 
+/** The casts of all blank stories, read without opening any of them. */
+export const listBlankCasts = () => request('casts');
+
 /** Makes a new story from the parts of a file. The server writes all of it or none of it. */
 export const importBlankStory = (body) => request('import', body);
 

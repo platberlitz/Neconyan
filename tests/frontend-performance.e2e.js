@@ -132,7 +132,8 @@ test.describe('frontend performance smoke', () => {
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/src/shell.js'))).toBe(true);
         for (const lazy of [
             '/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/src/start-panel.js',
-            '/Neconyan-Story-Mode/src/standalone.js', '/Neconyan-Story-Mode/src/bundle-story.js', '/Neconyan-Story-Mode/src/unsaved.js', '/Neconyan-Story-Mode/src/drafts.js', '/Neconyan-Story-Mode/workshop.css',
+            '/Neconyan-Story-Mode/src/standalone.js', '/Neconyan-Story-Mode/src/bundle-story.js',
+            '/Neconyan-Story-Mode/src/cast-copy.js', '/Neconyan-Story-Mode/src/unsaved.js', '/Neconyan-Story-Mode/src/drafts.js', '/Neconyan-Story-Mode/workshop.css',
             '/Neconyan-Story-Mode/src/cast.js', '/Neconyan-Story-Mode/src/cast-model.js', '/Neconyan-Story-Mode/src/cast-panel.js', '/Neconyan-Story-Mode/src/cast-help.js',
             '/Neconyan-Story-Mode/src/ideas.js', '/Neconyan-Story-Mode/src/ideas-model.js', '/Neconyan-Story-Mode/src/ideas-panel.js', '/Neconyan-Story-Mode/src/ideas-help.js', '/Neconyan-Story-Mode/src/ideas-use.js',
         ]) {

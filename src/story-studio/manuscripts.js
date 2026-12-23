@@ -143,6 +143,37 @@ export function listManuscripts(directories) {
         .sort((left, right) => right.updated - left.updated || left.id.localeCompare(right.id));
 }
 
+/** The first record of a story file, which holds everything but the passages. */
+function readHeader(filename, id) {
+    let file;
+    try {
+        file = fs.openSync(filename, 'r');
+        const pieces = [];
+        const piece = Buffer.alloc(64 * 1024);
+        for (let size = fs.readSync(file, piece); size > 0; size = fs.readSync(file, piece)) {
+            const end = piece.subarray(0, size).indexOf(10);
+            pieces.push(Buffer.from(piece.subarray(0, end < 0 ? size : end)));
+            if (end >= 0) break;
+        }
+        const header = JSON.parse(Buffer.concat(pieces).toString('utf8'));
+        return isPlainObject(header) && isPlainObject(header.chat_metadata) && header.manuscript?.id === id ? header : null;
+    } catch {
+        return null;
+    } finally {
+        if (file !== undefined) fs.closeSync(file);
+    }
+}
+
+/** The people of every story that has any. A story that can't be read is left out, so it never hides the others. */
+export function listManuscriptCasts(directories) {
+    const root = manuscriptsDirectory(directories);
+    return listManuscripts(directories).flatMap(({ id, title, updated }) => {
+        const header = readHeader(path.join(root, id, STORY_FILE), id) ?? readHeader(path.join(root, id, PREVIOUS_FILE), id);
+        const people = header?.chat_metadata.story_mode?.cast?.people;
+        return Array.isArray(people) && people.length ? [{ id, title, updated, people }] : [];
+    });
+}
+
 function writeNewStory(directories, title, source = null, prepare = null) {
     const root = manuscriptsDirectory(directories);
     fs.mkdirSync(root, { recursive: true });

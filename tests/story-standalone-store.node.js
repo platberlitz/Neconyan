@@ -476,6 +476,38 @@ test('a damaged story opens from the copy saved before it and is never written o
     assert.equal((await post('/manuscripts/list')).body.stories.length, 2, 'a damaged story stays in the list');
 });
 
+test('the casts of other stories are read without changing them, and one damaged story does not hide the rest', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    assert.deepEqual((await post('/manuscripts/casts')).body.stories, []);
+    await post('/manuscripts/create', { title: 'Nobody here' });
+    const whole = (await post('/manuscripts/import', imported())).body.story;
+    const damaged = (await post('/manuscripts/import', imported({ title: 'Torn' }))).body.story;
+    const lost = (await post('/manuscripts/import', imported({ title: 'Lost' }))).body.story;
+    const { story } = (await post('/manuscripts/get', { id: damaged.id })).body;
+    assert.equal((await post('/manuscripts/save', nextSave(story, [passage('One.'), passage('Two.'), passage('Three.')]))).status, 200);
+    fs.writeFileSync(fileOf(directories, damaged.id), '{"chat_metadata":{');
+    fs.writeFileSync(fileOf(directories, lost.id), 'not a story');
+    fs.rmSync(path.join(folderOf(directories, lost.id), 'manuscript.previous.jsonl'), { force: true });
+
+    const bytes = () => [whole, damaged, lost].map(item => fs.readdirSync(folderOf(directories, item.id)).sort()
+        .map(name => [name, fs.readFileSync(path.join(folderOf(directories, item.id), name), 'utf8')]));
+    const before = bytes();
+    const { status, body } = await post('/manuscripts/casts');
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.deepEqual(body.stories.map(item => item.title).sort(), ['The Harbour', 'Torn']);
+    for (const item of body.stories) {
+        assert.deepEqual(Object.keys(item).sort(), ['id', 'people', 'title', 'updated']);
+        assert.deepEqual(item.people.map(person => person.name), ['Coco']);
+    }
+    assert.deepEqual(bytes(), before);
+
+    const stranger = await server(t, userRoot(t));
+    assert.deepEqual((await stranger('/manuscripts/casts')).body.stories, []);
+    assert.equal((await post('/manuscripts/casts', {}, 'someone-else')).status, 409);
+});
+
 test('a server stopped in the middle of saving leaves a whole story behind', async t => {
     const directories = userRoot(t);
     const module = new URL('../src/story-studio/manuscripts.js', import.meta.url).href;

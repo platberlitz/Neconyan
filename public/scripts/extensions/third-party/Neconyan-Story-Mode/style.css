@@ -6718,6 +6718,33 @@ html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas
     white-space: nowrap;
 }
 
+.sbstory-cast .menu_button.sbstory-cast-story {
+    height: auto;
+    padding-block: 6px;
+    text-align: start;
+}
+
+.sbstory-cast-story-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sbstory-cast-story-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-cast-copy-title {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-cast-copy > .sbstory-cast-tools {
+    margin-top: 10px;
+}
+
 .sbstory-cast-card-picture {
     flex: none;
     width: 28px;

@@ -4,7 +4,7 @@
 
 import { createNewWorldInfo, createWorldInfoEntry, loadWorldInfo, saveWorldInfo, world_names } from '../../../../world-info.js';
 import * as api from './api.js';
-import { CAST_LIMITS, CAST_MARK, castProblem, entryOwner, newPerson, normaliseCast, normalisePerson, OFF_SWITCHES, PRESENCE_ALWAYS, PRESENCE_MENTIONED, PRESENCE_OFF, renderCastEntry } from './cast-model.js';
+import { CAST_LIMITS, CAST_MARK, castProblem, entryOwner, newPerson, normaliseCast, normalisePerson, OFF_SWITCHES, PRESENCE_ALWAYS, PRESENCE_MENTIONED, PRESENCE_OFF, renderCastEntry, sameName } from './cast-model.js';
 import { clearNotice, showNotice } from './notices.js';
 import { assertCurrentSource, captureSource, sourceIsCurrent } from './state-contract.js';
 
@@ -159,6 +159,58 @@ export function savePerson(values, { id = '', adoptUid = null } = {}) {
         const person = current ? normalisePerson({ ...current, ...values, id, updatedAt: Date.now() }) : newPerson(values);
         if (!person) throw new Error('Give this person a name first.');
         return storePerson(source, person, { adoptUid });
+    });
+}
+
+/** Adds copies of people from another story: everyone given, or nobody. */
+export function addPeople(list) {
+    const source = capture();
+    return serial(async () => {
+        check(source);
+        await settleStory(source);
+        const cast = readCast();
+        const added = list.map((values) => newPerson({ ...copy(values), updatedAt: Date.now() }));
+        if (!added.length || added.includes(null)) throw new Error('Pick someone to copy first.');
+        const known = added.find((person) => cast.people.some((item) => sameName(item, person.name)));
+        if (known) throw new Error(`${known.name} is already in the cast.`);
+        const measured = added.map((person) => ({ ...person, loreUid: 999999 }));
+        const problem = castProblem({ ...cast, people: [...cast.people, ...measured], story: source.locator.chatId });
+        if (problem) throw new Error(problem);
+
+        const book = await ensureBook(source);
+        let saved = [];
+        await editBook(source, book, (data) => {
+            saved = added.map((person) => ({ ...person, loreUid: Object.assign(addEntry(book, data), renderCastEntry(person), OFF_SWITCHES).uid }));
+        });
+        const removeEntries = () => editBook(source, book, (data) => {
+            for (const person of saved) {
+                const entry = findEntry(data, person);
+                if (entry) delete data.entries[entry.uid];
+            }
+        }).catch((error) => console.warn('[Neconyan-Story-Mode] Copied cast entries could not be taken out again:', error));
+        try {
+            await writeCast(source, { ...cast, people: [...cast.people, ...saved] });
+        } catch (error) {
+            await removeEntries();
+            throw error;
+        }
+        const on = saved.filter((person) => person.presence !== PRESENCE_OFF);
+        if (!on.length) return saved;
+        try {
+            await editBook(source, book, (data) => {
+                for (const person of on) Object.assign(findEntry(data, person) ?? {}, { disable: false, agentBlacklisted: false });
+            });
+        } catch (error) {
+            // A cut-off request (a reload, a lost connection) is no refusal. They are already saved, so they stay, switched off.
+            if (error instanceof TypeError) {
+                throw new Error('They were copied, but the connection dropped before they were switched on. Open the story again and check who is Off.', { cause: error });
+            }
+            // They leave the story first and the lorebook second, so nobody stays half added.
+            await writeCast(source, cast);
+            await removeEntries();
+            throw error;
+        }
+        return saved;
     });
 }
 

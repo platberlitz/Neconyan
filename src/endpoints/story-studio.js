@@ -7,7 +7,7 @@ import { isPathUnderParent } from '../util.js';
 import { StoryStudioError } from '../story-studio/errors.js';
 import { assertIdeasFit, emptyIdeas, IDEA_LIMITS, ideasAreValid } from '../story-studio/idea-limits.js';
 import {
-    assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, listManuscripts,
+    assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, listManuscriptCasts, listManuscripts,
     manuscriptExists, readManuscript, renameManuscript, saveManuscript,
 } from '../story-studio/manuscripts.js';
 import { copyStoryLorebook, withLorebooks, writeStoryLorebook } from '../story-studio/story-lorebook.js';
@@ -529,6 +529,7 @@ route('/state/save', (directories, body) => saveStoryStudioState(directories, bo
 route('/state/clone', (directories, body) => cloneStoryStudioState(directories, body));
 
 route('/manuscripts/list', directories => listManuscripts(directories), 'stories');
+route('/manuscripts/casts', directories => listManuscriptCasts(directories), 'stories');
 route('/manuscripts/create', (directories, body) => createManuscript(directories, body), 'story');
 route('/manuscripts/get', (directories, body) => readManuscript(directories, body.id), 'story');
 route('/manuscripts/save', (directories, body) => saveManuscript(directories, body), 'story');
