@@ -258,6 +258,25 @@ describe('Written-ahead kamige', () => {
         assert.ok(topics(unwritten).includes('ask-here'), 'a scene with no script keeps the usual small talk');
     });
 
+    it('refuses to remind the player of a line they may never have heard', () => {
+        const base = bundledKamige().entries['twelve-for-supper'].world.sealed;
+        const recalled = Object.values(base.kamige.scripts.scenes).flatMap(script => [script.lines, ...Object.values(script.after ?? {})].flat()).filter(line => line.recalls);
+        assert.deepEqual(recalled.map(line => line.recalls), ['kit-no-miss-rudd', 'kit-warning']);
+        const problems = edit => {
+            const sealed = structuredClone(base);
+            const { chart, talks, scripts } = sealed.kamige;
+            edit({ scene: id => chart.scenes.find(scene => scene.id === id), warning: talks['clean-boots'][0], line: scripts.scenes['an-honest-spade'].after['line:kit-opens-the-grave'].at(-1) });
+            return scriptProblems(sealed, () => []);
+        };
+        assert.deepEqual(problems(() => {}), []);
+        const refused = ['script.an-honest-spade.recalls:kit-warning:may-be-unheard'];
+        assert.deepEqual(problems(({ warning }) => { warning.when = { meter: 'trust', npc: 'kit-arkwright', op: '>=', value: 5 }; }), refused);
+        assert.deepEqual(problems(({ scene }) => { scene('clean-boots').required = []; }), refused);
+        assert.deepEqual(problems(({ scene }) => { scene('clean-boots').when = { flag: 'x' }; }), refused);
+        assert.deepEqual(problems(({ scene }) => { scene('clean-boots').route = 'bryony'; }), refused);
+        assert.deepEqual(problems(({ line }) => { line.recalls = 'nobody-said-this'; }), ['script.an-honest-spade.recalls:nobody-said-this:may-be-unheard']);
+    });
+
     it('refuses a script that is not complete, naming the scene and the line', () => {
         const base = bundledKamige().entries['kneading-you'].world.sealed;
         const scene = 'before-the-bread';

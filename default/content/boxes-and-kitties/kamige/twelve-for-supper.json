@@ -2981,7 +2981,8 @@
             },
             {
               "tag": "narrate",
-              "text": "He is humming between the words. You think of what he told you on the first day. You asked for Rumia, and he said that there was no Miss Rudd here. You had never told him her surname."
+              "text": "He is humming between the words. You think of what he told you on the first day. You asked for Rumia, and he said that there was no Miss Rudd here. You had never told him her surname.",
+              "recalls": "kit-no-miss-rudd"
             }
           ],
           "after": {
@@ -3062,7 +3063,8 @@
               },
               {
                 "tag": "narrate",
-                "text": "If I ever stop humming, walk away. You had taken it for shyness."
+                "text": "If I ever stop humming, walk away. You had taken it for shyness.",
+                "recalls": "kit-warning"
               }
             ]
           }
