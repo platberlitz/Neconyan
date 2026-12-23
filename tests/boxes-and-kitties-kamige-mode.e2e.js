@@ -185,6 +185,7 @@ for (const phone of [true, false]) {
             await expect.poll(() => page.locator(`${ROOT} .bk-actor-slot`).evaluateAll(slots => slots.some(slot => window.getComputedStyle(slot).opacity === '1'))).toBe(true);
             await screenshot(page, info, `kamige-story-${story.id}-${size}`);
             await expect(page.locator(`${ROOT} .bk-reroll`)).toHaveCount(0);
+            await expect(page.locator(`${ROOT} [data-bk-art-progress]`), 'nothing is being drawn').toBeHidden();
             if (motion) await useReaderRow(page, phone);
 
             for (let turn = 0; turn < 60 && await phase(page) !== 'awaiting-advance'; turn += 1) {
