@@ -872,7 +872,6 @@
   "Toggle character info panel": "Toggle character info panel",
   "Name this character": "Name this character",
   "Character name ({{char}})": "Character name ({{char}})",
-  "Cast": "Cast",
   "scoped.cast.title": "Cast",
   "A newer version of Neconyan saved this cast, so it cannot be changed here.": "A newer version of Neconyan saved this cast, so it cannot be changed here.",
   "This card looks like it plays more than one character: ${0}.": "This card looks like it plays more than one character: ${0}.",

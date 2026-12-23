@@ -17,6 +17,7 @@ import { provideWorkshopHost } from './workshop-host.js';
 import { sendRoleRequest } from './librarian.js';
 import { createWorldInfoEntry, getSortedEntries, loadWorldInfo, saveWorldInfo, selected_world_info, world_info } from '../../../../world-info.js';
 import { listLorebookLinks } from '../../../../lorebook-links.js';
+import { translate } from '../../../../i18n.js';
 import { getAuthorsNoteDepth, getAuthorsNoteInterval, metadata_keys as NOTE_KEYS, setFloatingPrompt } from '../../../../authors-note.js';
 import { resolveActiveAuthorsNote } from '../../../../authors-note-profiles.js';
 import { changeMewmory, getMewmoryLocator, mewmory, refreshMewmory, requestMewmory } from '../../../../mewmory/index.js';
@@ -680,7 +681,7 @@ function entryRow(entry) {
         const actions = h('div', 'sbstory-codex-row-actions');
         label.append(
             h('strong', 'sbstory-codex-row-title', person.name),
-            h('span', 'sbstory-cast-label sbstory-codex-cast-label', 'Cast'),
+            h('span', 'sbstory-cast-label sbstory-codex-cast-label', translate('Cast', 'scoped.cast.title')),
         );
         actions.append(button('Open in Cast', { className: 'sbstory-codex-open-cast', title: `Open ${person.name} in the Cast`, onClick: () => void openPerson(person.id) }));
         row.append(label, actions);
@@ -1078,7 +1079,7 @@ function moveToCast(entry) {
 
 function partSwitch(part) {
     const group = h('div', 'sbstory-codex-parts', '', { role: 'group', 'aria-label': 'Show in the Codex' });
-    for (const [id, label, title] of [['cast', 'Cast', 'The people in this story'], ['lore', 'Lore', 'Lorebook entries and what the next reply may use']]) {
+    for (const [id, label, title] of [['cast', translate('Cast', 'scoped.cast.title'), 'The people in this story'], ['lore', 'Lore', 'Lorebook entries and what the next reply may use']]) {
         group.append(button(label, { className: `sbstory-codex-part sbstory-codex-part-${id}`, pressed: part === id, title: `${label}: ${title}`, onClick: () => { if (shownPart !== id) showPart(id, `.sbstory-codex-part-${id}`); } }));
     }
     return group;
