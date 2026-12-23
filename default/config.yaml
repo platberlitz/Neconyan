@@ -257,6 +257,12 @@ backups:
     # Log chat and settings backup writes/skips for diagnosing backup frequency
     logging: false
 
+## LITTERBOX CONFIGURATION
+litterbox:
+  # Keep deleted characters, chats, lorebooks and other items for a set time before removing them for good.
+  # Each account chooses its own time in the Litterbox. When this is off, deleting removes things at once.
+  enabled: false
+
 # THUMBNAILING CONFIGURATION
 thumbnails:
   # Enable thumbnail generation
