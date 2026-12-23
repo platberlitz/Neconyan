@@ -386,10 +386,17 @@ function mergeSetupAgent(current, saved) {
     return current?.settings ? { ...merged, settings: mergeSetupObjectives(current.settings, merged.settings) } : merged;
 }
 
+/** Saving the same fields in another order is not a change. */
+function serializeUnordered(value) {
+    return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left < right ? -1 : 1))
+        : item);
+}
+
 export function isAgentSetupCurrent(preset) {
     if (!preset) return false;
     const included = new Set(preset.agents.map(agent => agent.id));
-    const matches = (current, saved) => current && JSON.stringify(current) === JSON.stringify(mergeSetupAgent(current, saved));
+    const matches = (current, saved) => current && serializeUnordered(current) === serializeUnordered(mergeSetupAgent(current, saved));
     const applied = buildAppliedGlobalSettings(preset);
     return preset.agents.every(agent => matches(getAgentById(agent.id), agent))
         && getAgents().every(agent => included.has(agent.id) || !isAgentEnabledForAnyScope(agent))

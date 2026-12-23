@@ -181,6 +181,19 @@ describe('Agent setup apply and recovery', () => {
         expect(settings.plotCompassObjectives[chat]).toBe('Cleared since');
     });
 
+    test('a setup saved after a chat objective and then a global one still counts as current', async () => {
+        const runtime = await storeRuntime();
+        const { setPlotCompassObjectives } = await import('../public/scripts/extensions/in-chat-agents/companion/companion-shared.js');
+        const identity = { avatar: 'mira.png', chatId: 'one' };
+        for (const entry of [{ scope: 'chat', objective: 'Find the letter', goals: { shortTerm: 'Search the harbour' } }, { scope: 'global', objective: 'Keep hope', goals: { longTerm: 'Come home' } }]) {
+            await runtime.store.saveAgent('a', { update: agent => ({ ...agent, settings: setPlotCompassObjectives(agent.settings, identity, [entry]) }) });
+        }
+        const preset = await runtime.store.saveAgentSetupPreset('Scene');
+        expect(runtime.store.isAgentSetupCurrent(preset)).toBe(true);
+        await runtime.store.saveAgent('a', { update: agent => ({ ...agent, settings: setPlotCompassObjectives(agent.settings, identity, [{ scope: 'global', objective: 'Lose hope' }]) }) });
+        expect(runtime.store.isAgentSetupCurrent(preset)).toBe(false);
+    });
+
     test('a template refresh or stale copy cannot put back older objectives', async () => {
         const runtime = await storeRuntime();
         const stale = structuredClone(runtime.store.getAgentById('a'));
