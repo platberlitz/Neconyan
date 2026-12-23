@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { clearChatRecoveryState, createCharacterChatTarget, createGroupChatTarget, parseChatJsonl, runChatRecoveryBestEffort } from '../chat-recovery.js';
 import { withChatFileLocks } from '../chat-file-lock.js';
 import { normalizeStoryStudioLocator, storyStudioSidecarPath } from '../endpoints/story-studio.js';
-import { ROLEPLAY_METADATA_KEY } from '../generation/roleplay-source.js';
+import { normaliseRoleplayLocator, ROLEPLAY_METADATA_KEY } from '../generation/roleplay-source.js';
 import { chatMemoryExists, chatMemoryFiles, chatPath, readSavedMemory, refileChatMemory, removeChatMemoryFiles } from '../mewmory/store.js';
 import { commitSingleChatWriteLocked, forgetRoleplayReceiptLocked } from '../roleplay-lifecycle.js';
 import { createRoleplayDirectory, roleplayAvatarOwner, roleplayLease, roleplayPathKey } from '../roleplay-store.js';
@@ -26,7 +26,13 @@ export const plainFile = filename => {
 export const fileOf = (item, relative) => item.manifest.files.find(file => file.path === relative);
 export const filesOf = (item, ...roles) => item.manifest.files.filter(file => roles.includes(file.role));
 const sameLocator = (left, right) => left.group === right.group && left.chat === right.chat && left.avatar === right.avatar;
-const slotOf = (state, locator) => state.paths[roleplayPathKey(state, 'chat', locator)];
+
+/** What the store knows about a chat. Its key is made from the store's own spelling, in which a group chat has no avatar. */
+function slotOf(state, locator) {
+    let known;
+    try { known = normaliseRoleplayLocator(locator); } catch { return undefined; }
+    return state.paths[roleplayPathKey(state, 'chat', known)];
+}
 
 function sidecarPath(directories, locator) {
     try { return storyStudioSidecarPath(directories, normalizeStoryStudioLocator(locator)); } catch { return null; }

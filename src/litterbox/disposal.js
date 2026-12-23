@@ -3,7 +3,7 @@ import { settleRoleplayPendingLocked } from '../roleplay-lifecycle.js';
 import { roleplayError, withRoleplayAccount } from '../roleplay-store.js';
 import { settleStagedLocked } from './recovery.js';
 import {
-    commitItemLocked, copyIntoItem, copyIntoItemSync, createItem, discardItem, freeSpaceFor, itemInProgress, itemPathOf, litterboxEnabled, markStaged, noRoom, releaseItem, sourceChanged,
+    commitItemLocked, copyIntoItem, copyIntoItemSync, createItem, discardItem, freeSpaceFor, itemInProgress, itemPathOf, itemReceipt, litterboxEnabled, markStaged, noRoom, readAllItems, releaseItem, sourceChanged,
 } from './store.js';
 
 /**
@@ -23,7 +23,7 @@ export const diskFull = error => error?.code === 'ENOSPC' || error?.code === 'ED
 /** Answers a Litterbox refusal with its own words, or returns null so the route handles the error as it always has. */
 export function sendLitterboxError(response, error) {
     if (!error?.code?.startsWith?.('LITTERBOX_')) return null;
-    return response.status(error.status || 500).json({ error: error.message, code: error.code });
+    return response.status(error.status || 500).json({ error: error.message, code: error.code, ...(error.owner ? { owner: error.owner } : {}) });
 }
 
 /**
@@ -94,4 +94,31 @@ export function settleFailedMove(base, item, kinds, context) {
     } finally {
         if (itemInProgress(item.id)) releaseItem(item);
     }
+}
+
+/**
+ * Runs one delete that may be a move. `capture` returns the copy, or null when the delete is for good.
+ * `run` deletes and leaves the receipt in `move.receipt`; without one, the copy is settled again.
+ */
+export async function withMove(base, kinds, context, capture, run) {
+    const move = { item: null, receipt: null };
+    try {
+        move.item = await capture();
+        return await run(move);
+    } finally {
+        if (move.item && !move.receipt) settleFailedMove(base, move.item, kinds, context);
+    }
+}
+
+/** A delete that is asked for again answers with the item its first try made. */
+export function receiptOfOperation(directories, operationKey) {
+    if (!operationKey) return null;
+    const item = readAllItems(directories).items.find(({ manifest }) => manifest.origin?.operationKey === operationKey && manifest.state === 'committed');
+    return item ? itemReceipt(item) : null;
+}
+
+/** The key a retry repeats, as far as it is one the store accepts. */
+export function operationKeyOf(request) {
+    const key = request.body?.roleplay?.operationKey;
+    return typeof key === 'string' && key && key.length <= 200 ? key : null;
 }

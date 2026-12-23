@@ -33,7 +33,7 @@ const route = handler => (request, response) => {
     } catch (error) {
         if (response.headersSent) throw error;
         if (!error.status || error.status >= 500) console.error('Litterbox request failed.', error);
-        return response.status(error.status || 500).json({ error: error.message, code: error.code ?? null });
+        return response.status(error.status || 500).json({ error: error.message, code: error.code ?? null, ...(error.owner ? { owner: error.owner } : {}) });
     }
 };
 
