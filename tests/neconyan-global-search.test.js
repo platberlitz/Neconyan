@@ -124,7 +124,7 @@ describe('global search finds pages and the setting you asked for', () => {
         expect(renderSource).toContain('match.groupLabel ||');
         expect(renderSource).toContain('\'Open page\'');
         expect(renderSource).toContain('\'Open section\'');
-        expect(renderSource).toContain('`in ${match.sectionLabel}`');
+        expect(renderSource).toContain('t`in ${translate(match.sectionLabel)}`');
         expect(revealSource).toMatch(/openShell\(shellKey, match\.tabId\);\s*\/\/[^\n]*\n\s*if \(!\(match\.element instanceof HTMLElement\)\) \{\s*return;/);
     });
 

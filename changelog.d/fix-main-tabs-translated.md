@@ -1,0 +1,1 @@
+**Miso's settings helper**, the welcome screen, and many more captions on the main tabs and in **Settings** now appear in all 17 languages, and names you typed stay as you typed them. A few parts, such as **Device Sync**, are still in English.

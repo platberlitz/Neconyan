@@ -37,7 +37,7 @@ describe('Scratchpad is easy to find for a beginner question', () => {
         expect(homeTemplate).toContain('Scratchpad is the quickest place to ask them any Neconyan or everyday question.');
         const row = homeTemplate.slice(homeTemplate.indexOf('<article class="neconyan-assistant-row'), homeTemplate.indexOf('</article>'));
         const actions = row.slice(row.indexOf('<div class="neconyan-assistant-actions">'));
-        expect(actions).toContain('data-assistant-scratchpad aria-label="Ask {{name}} in Scratchpad"');
+        expect(actions).toContain('data-assistant-scratchpad aria-label="{{scratchpadAriaLabel}}"');
         expect(actions).toContain('data-assistant-open disabled');
         expect(actions.indexOf('data-assistant-scratchpad')).toBeLessThan(actions.indexOf('data-assistant-open'));
     });

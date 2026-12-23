@@ -443,7 +443,7 @@ describe('Neconyan Home', () => {
                 invalidateRecentChats: () => { calls.invalidations++; },
                 refreshNeconyanRail: async () => { calls.railRefreshes++; },
                 toastr: { warning: () => { calls.warnings++; } },
-                t: strings => strings[0], console: { error: () => {} }, Promise,
+                t: strings => strings[0], uiText: text => text, console: { error: () => {} }, Promise,
             });
             context.globalThis = context;
             vm.runInContext(read('scripts/welcome-screen.js').match(/^function seedBundledAssistants\(\) {[\s\S]*?^}/m)[0], context);
@@ -739,7 +739,7 @@ describe('assistant shortcuts without shipped characters', () => {
         const extensionSettings = {};
         const context = vm.createContext({
             getCurrentUserHandle: () => 'one', getChatGeneration: () => 1, is_send_press: false, is_group_generating: false,
-            assistantAvatarKey: 'assistant', assistantVariantKey: 'neconyanAssistantVariant',
+            assistantAvatarKey: 'assistant', assistantVariantKey: 'neconyanAssistantVariant', uiText: text => text,
             accountStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
             extension_settings: extensionSettings, characters: [{ avatar: 'new.png' }],
             flushCharacterSaveDebounced: async () => true, getCharacters: async () => {},
@@ -767,7 +767,7 @@ describe('assistant shortcuts without shipped characters', () => {
         const values = new Map();
         const context = vm.createContext({
             getCurrentUserHandle: () => 'one', getChatGeneration: () => 1, is_send_press: false, is_group_generating: false,
-            assistantAvatarKey: 'assistant', assistantVariantKey: 'neconyanAssistantVariant',
+            assistantAvatarKey: 'assistant', assistantVariantKey: 'neconyanAssistantVariant', uiText: text => text,
             accountStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
             extension_settings: {}, characters: [{ avatar: 'new.png' }],
             flushCharacterSaveDebounced: async () => true, getCharacters: async () => {}, saveSettings: async () => true,

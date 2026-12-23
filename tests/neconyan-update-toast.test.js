@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { formatInterfaceCount } from '../public/scripts/localization-format.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tabsSource = fs.readFileSync(path.join(root, 'public', 'scripts', 'neconyan-tabs.js'), 'utf8');
@@ -166,6 +167,8 @@ describe('update toast', () => {
             createElement: () => ({ setAttribute() {}, querySelector: () => ({ addEventListener() {} }) }),
         });
         Object.assign(context, {
+            formatInterfaceCount, translate: text => text, getCurrentLocale: () => 'en',
+            t: (strings, ...values) => String.raw({ raw: strings }, ...values),
             dismissUpdateToast() {},
             scheduleUpdateToastDismissal() {},
             loadUpdateToastStyles: () => { stylesRequested(); return styles; },

@@ -75,7 +75,7 @@ describe('Chat, Advanced and Privacy & alerts settings layout', () => {
         for (const drawer of getDrawerChunks()) {
             expect(drawer.chunk).toMatch(/class="inline-drawer wide100p flexFlowColumn sb-settings-subdrawer nn-settings-cards(?: sb-desktop-setting)?"/);
             expect(drawer.chunk).toContain(`<span>${drawer.title}</span>`);
-            expect(drawer.chunk).toMatch(/<p class="nn-vt-intro">[^<]+<\/p>/);
+            expect(drawer.chunk).toMatch(/<p class="nn-vt-intro"[^>]*>[^<]+<\/p>/);
             const groups = drawer.chunk.split('<section class="nn-vt-group"').slice(1);
             expect(groups.map(group => group.match(/class="nn-vt-group-title">([^<]+)<\/h4>/)?.[1])).toEqual(drawer.groups);
             for (const group of groups) {
@@ -98,7 +98,7 @@ describe('Chat, Advanced and Privacy & alerts settings layout', () => {
         expect(rows.length).toBeGreaterThan(40);
         for (const [, id, body] of rows) {
             expect(body).toMatch(/<small class="nn-vt-name"[^>]*>[^<]+<\/small>/);
-            expect(body).toMatch(/<span class="nn-vt-desc"[^>]*>[^<]+/);
+            expect(body).toMatch(/<span class="nn-vt-desc"[^>]*>(?:<span data-i18n="[^"]*">)?[^<]+/);
             expect(body.trim().endsWith(`<input id="${id}" type="checkbox" />`)).toBe(true);
         }
     });

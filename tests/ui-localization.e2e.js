@@ -2703,7 +2703,7 @@ test('hotkeys, Help, checkpoint and contrastive controls keep their scoped and w
         key7: 'Hægri',
         enter: 'Enter',
         key19_1: 'Skruna neðst í spjallið',
-        key20: 'Markdown flýtileiðir',
+        key20: 'Markdown-flýtilyklar',
     });
 
     await openSlicedRenderer(page, {}, 'fr-fr');

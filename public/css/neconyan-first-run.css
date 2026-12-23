@@ -26,6 +26,29 @@ body.neconyan #neconyan-tour-coachmark .neconyan-tour-assistant-row > button {
     padding-inline: 6px;
 }
 
+/* Longer languages: a look that does not fit moves to its own line instead of widening the card. */
+@media (max-width: 480px) {
+    body.neconyan #neconyan-tour-coachmark .neconyan-tour-assistant-row {
+        display: flex;
+        flex-wrap: wrap;
+    }
+
+    body.neconyan #neconyan-tour-coachmark .neconyan-tour-assistant-row > .neconyan-tour-step-visual {
+        flex: 0 0 40px;
+    }
+
+    body.neconyan #neconyan-tour-coachmark .neconyan-tour-assistant-row > span {
+        flex: 0 0 3em;
+    }
+
+    body.neconyan #neconyan-tour-coachmark .neconyan-tour-assistant-row > button {
+        flex: 1 1 0;
+        width: auto;
+        min-width: max-content;
+        padding-inline: 4px;
+    }
+}
+
 body.neconyan #neconyan-tour-coachmark [data-tour-assistants-confirm] {
     margin-left: auto;
 }
@@ -118,6 +141,7 @@ body.neconyan .neconyan-story-so-far > .checkbox_label {
 body.neconyan .neconyan-story-so-far > .menu_button {
     min-height: 44px;
     margin: 0;
+    white-space: normal;
 }
 
 body.neconyan .neconyan-story-so-far-summary {

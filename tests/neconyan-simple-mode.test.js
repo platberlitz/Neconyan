@@ -116,7 +116,7 @@ describe('Simple Mode styles and wiring', () => {
         const welcome = read('public/scripts/welcome-screen.js');
         expect(welcome).toContain('<section class="neconyan-rail-advanced neconyan-rail-fine-tuning" aria-labelledby="neconyan-rail-advanced-title">');
         expect(welcome).toMatch(/<div data-neconyan-finer-nav><\/div>\s*<\/section>\s*<div class="neconyan-rail-simple-exit" data-neconyan-simple-exit><\/div>/);
-        expect(welcome).toContain('const next = simple ? translate(simpleLabel) : button.dataset.neconyanRailFullLabel;');
+        expect(welcome).toContain('const next = translate(simple ? simpleLabel : button.dataset.neconyanRailFullLabel);');
         expect(welcome).toContain('new MutationObserver(syncNeconyanRailSimpleLabels).observe(document.documentElement, { attributes: true, attributeFilter: [\'class\'] });');
         // The Simple tour is its own three steps: connect, meet a character, say hello.
         const simpleTour = welcome.slice(welcome.indexOf('const SIMPLE_TUTORIAL_STEPS'), welcome.indexOf('const SIMPLE_MODE_QUESTION_STEP'));

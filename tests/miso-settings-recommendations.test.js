@@ -125,7 +125,7 @@ describe('Miso settings recommendations', () => {
             'chatTruncation',
         ]);
         const compact = result.picks[0];
-        expect(compact.title).toBe('Compact layout');
+        expect(compact.title).toBe('Compact Mode');
         expect(compact.valueLabel).toBe('On');
         expect(compact.location).toBe('Settings → Layout → On this computer or On this phone');
         expect(compact.reasons.join(' ')).toMatch(/tighter layout/);

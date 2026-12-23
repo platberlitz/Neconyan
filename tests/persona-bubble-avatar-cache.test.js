@@ -65,6 +65,7 @@ function loadPersonaBubblePipeline({ mobile = { value: false }, personas = { 'Kr
         'getSillyTavernContext',
         'mobile',
         'nnState',
+        't',
         `function getThumbnailUrl(type, file, t = false) {
             return \`/thumbnail?type=\${type}&file=\${encodeURIComponent(file)}\${t ? \`&t=\${Date.now()}\` : ''}\`;
         }
@@ -83,6 +84,7 @@ function loadPersonaBubblePipeline({ mobile = { value: false }, personas = { 'Kr
         () => context,
         mobile.value,
         state,
+        (strings, ...values) => String.raw({ raw: strings }, ...values),
     );
 }
 
