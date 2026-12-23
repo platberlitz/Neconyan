@@ -487,3 +487,41 @@ test('a character whose file name Mewmory refuses, such as one with a pipe, stil
     assert.equal(ensureEntityDateAdded(p.directories.root, 'characters', avatar, 1), added);
     assert.deepEqual(messages(), before.messages);
 });
+
+test('another device that still has the deleted character open cannot overwrite what was kept', async t => {
+    const p = await prepared(t, 'late-save');
+    const open = await p.openChat('Source');
+    // What a page that has this chat open sends with every save.
+    const { instanceId, revision, rawHash } = readRoleplayChat(p.f.scope, p.sourceLocator);
+    const source = { instanceId, revision, rawHash };
+    const { accountId, dataEpoch } = readRoleplayAccount(p.f.scope);
+    const account = { accountId, dataEpoch };
+    assert.equal((await p.remove()).status, 200);
+    const [item] = p.items();
+    const keptFiles = () => item.manifest.files.map(file => fs.readFileSync(path.join(item.directory, 'payload', file.path)).toString('base64'));
+    const before = keptFiles();
+
+    const late = [...open, { name: 'User', is_user: true, mes: 'Typed on the other device' }];
+    const lateSave = (operationKey, extra = {}) => p.post('/chats/save', {
+        avatar_url: AVATAR, ch_name: 'Nova', file_name: 'Source', chat: late, roleplay: { account, operationKey, source }, ...extra });
+    const answers = {
+        save: await lateSave('late-1'),
+        force: await lateSave('late-2', { force: true }),
+        edit: await p.post('/characters/edit-attribute', { avatar_url: AVATAR, ch_name: 'Nova', field: 'description', value: 'Late' }),
+        merge: await p.post('/characters/merge-attributes', { avatar: AVATAR, data: { creator_notes: 'Late' } }),
+    };
+    // The chat folder is gone, so a save stops before it writes. A permanent delete gives the same answer.
+    assert.deepEqual([answers.save, answers.force].map(answer => answer.body.code), ['ROLEPLAY_IO_ERROR', 'ROLEPLAY_IO_ERROR'], JSON.stringify(answers));
+    for (const [name, answer] of Object.entries(answers)) assert.ok(answer.status >= 400, `${name}: ${answer.status} ${JSON.stringify(answer.body)}`);
+    assert.deepEqual(p.present(), [], 'nothing came back by itself');
+    assert.deepEqual(keptFiles(), before);
+
+    assert.equal((await p.post('/litterbox/restore', { id: item.id })).status, 200);
+    await assertBack(p);
+    for (const [key, extra] of [['late-3', {}], ['late-4', { force: true }]]) {
+        const answer = await lateSave(key, extra);
+        assert.equal(answer.status, 400, `${key}: ${JSON.stringify(answer.body)}`);
+        assert.equal(answer.body.code, 'ROLEPLAY_SOURCE_CHANGED', `${key}: the restored chat is not the one that page has open`);
+    }
+    await assertBack(p);
+});

@@ -139,7 +139,7 @@ test('maintenance never scans Boxes & Kitties campaign files', async t => {
     assert.equal(fs.readFileSync(path.join(campaign, 'events.jsonl'), 'utf8'), '{"schema":"bk.event/1"}\n');
 });
 
-test('Clean-Up leaves alone what a character in the Litterbox still needs', async t => {
+test('Clean-Up leaves alone what a character, a chat and a DM in the Litterbox still need', async t => {
     const p = prepared(t);
     const { root, characters, chats, userImages } = p.base.directories;
     const payload = path.join(root, 'litterbox', 'items', 'one', 'payload');
@@ -148,9 +148,10 @@ test('Clean-Up leaves alone what a character in the Litterbox still needs', asyn
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, bytes);
     };
-    for (const name of ['card.png', 'chat.png', 'loose.png']) fs.writeFileSync(path.join(userImages, name), 'Image');
+    for (const name of ['card.png', 'chat.png', 'dm.png', 'loose.png']) fs.writeFileSync(path.join(userImages, name), 'Image');
     keep('characters/Alice.png', writeCard(png, JSON.stringify({ name: 'Alice', description: '/user/images/card.png' })));
     keep('chats/Bob/Old.jsonl', JSON.stringify({ mes: '/user/images/chat.png' }));
+    keep('conversation/threads.json', JSON.stringify({ schema: 1, characters: { 'Alice.png': { branches: { main: { messages: [{ mes: '', image: '/user/images/dm.png' }] } } } } }));
     for (const owner of ['Alice', 'Gone']) {
         fs.mkdirSync(path.join(chats, owner));
         fs.writeFileSync(path.join(chats, owner, `${owner} chat.jsonl`), '{}');
