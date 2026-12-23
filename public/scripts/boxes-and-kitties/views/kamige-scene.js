@@ -83,7 +83,6 @@ export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = 
 /**
  * Shows which card a typed sentence belongs to. Typing it changed nothing, so
  * the card is marked and focused, with the reason in words above it.
- * @param {HTMLElement} box the Choices page
  * @param {{text: string, choiceId?: string}} pointed
  */
 export function pointTo(box, pointed) {

@@ -1,7 +1,7 @@
 import { button } from '../ui.js';
 import { isReducedMotionActive } from '../perf.js';
 
-/** Less than this is only rounding. */
+/** Rounding. */
 const SLACK = 4;
 
 /**

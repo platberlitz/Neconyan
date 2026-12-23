@@ -3,12 +3,8 @@ import { button, h, icon } from '../ui.js';
 /**
  * Picks one thing to show in a hearing, or to answer a question with. The first
  * press only marks it; the button at the end sends it, so a slip costs nothing.
- * @param {object} parts
- * @param {string} parts.title what it will be shown against
- * @param {string} parts.confirmLabel
  * @param {{label: string, icon: string, entries: {kind: string, id: string, name: string}[]}[]} parts.groups
  * @param {(evidence: object) => void} parts.onPresent called with { item | fact | npc: id }
- * @param {() => void} parts.onClose
  */
 export function presentPicker({ title, confirmLabel, groups, onPresent, onClose }) {
     let picked = null;

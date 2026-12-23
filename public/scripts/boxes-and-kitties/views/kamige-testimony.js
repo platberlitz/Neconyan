@@ -44,10 +44,7 @@ function evidenceGroups(state, people) {
  * A hearing or a question on the Choices page. It keeps its own place (the
  * statement in view, the open picker), because a wrong Present changes no card
  * and so does not redraw the page.
- * @param {object} table
- * @param {() => object} table.view the newest view
  * @param {(run: () => Promise<any>) => Promise<any>} table.intent runs one request while the table is busy
- * @param {(view: object) => void} table.update
  */
 export function createHearing({ api, view, intent, update, cue, say }) {
     const node = h('section', { class: 'bk-hearing' });
