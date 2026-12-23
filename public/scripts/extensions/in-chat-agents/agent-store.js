@@ -4,7 +4,7 @@ import { uuidv4 } from '../../utils.js';
 import { normalizePromptTransformContextMessages } from './prompt-transform-context.js';
 import { DEFAULT_TRACKER_REPAIR_TIMEOUT_SECONDS, isTrackerRepairRunAgent, normalizeTrackerRepairTimeoutSeconds } from './tracker-repair-run.js';
 import { AGENT_STORAGE_LIMITS, getAgentRecordError, isAgentRecordId, isAgentSetupId, mergeAgentSetupRecord, normalizeAgentSetupPreset, normalizeAgentGroup, serializeAgentRecord } from './setup-presets.js';
-import { getExcludedCompanionPromptIds } from './companion/companion-shared.js';
+import { getExcludedCompanionPromptIds, keepSavedObjectives, mergeSetupObjectives, omitSavedObjectives } from './companion/companion-shared.js';
 import { GROUP_CADENCE_TURN, GROUP_CADENCES, normalizeGroupCadence, normalizeGroupMembersCondition } from './group-agent-policy.js';
 import {
     AGENT_REGEX_PLACEMENT,
@@ -381,10 +381,22 @@ function buildAppliedGlobalSettings(preset) {
     );
 }
 
+function mergeSetupAgent(current, saved) {
+    const merged = mergeAgentSetupRecord(current ?? {}, saved);
+    return current?.settings ? { ...merged, settings: mergeSetupObjectives(current.settings, merged.settings) } : merged;
+}
+
+/** Saving the same fields in another order is not a change. */
+function serializeUnordered(value) {
+    return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left < right ? -1 : 1))
+        : item);
+}
+
 export function isAgentSetupCurrent(preset) {
     if (!preset) return false;
     const included = new Set(preset.agents.map(agent => agent.id));
-    const matches = (current, saved) => current && JSON.stringify(current) === JSON.stringify(mergeAgentSetupRecord(current, saved));
+    const matches = (current, saved) => current && serializeUnordered(current) === serializeUnordered(mergeSetupAgent(current, saved));
     const applied = buildAppliedGlobalSettings(preset);
     return preset.agents.every(agent => matches(getAgentById(agent.id), agent))
         && getAgents().every(agent => included.has(agent.id) || !isAgentEnabledForAnyScope(agent))
@@ -2008,7 +2020,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
             const nextGlobals = updateSettings ? updateSettings(structuredClone(previousGlobals), previousAgents)
                 : updateAgents ? previousGlobals : buildAppliedGlobalSettings(preset);
             const nextAgents = updateAgents ? updateAgents(previousAgents, nextGlobals) : [
-                ...preset.agents.map(agent => normalizeAgent(mergeAgentSetupRecord(previousById.get(agent.id) ?? {}, agent))),
+                ...preset.agents.map(agent => normalizeAgent(mergeSetupAgent(previousById.get(agent.id), agent))),
                 ...extras.map(agent => ({ ...structuredClone(agent), enabled: false })),
             ];
             if (!normalizeAgentSetupPreset({ ...preset, agents: nextAgents, globalSettings: nextGlobals })) throw new Error('The complete agent change exceeds the setup storage limits or contains invalid references.');
@@ -2145,12 +2157,19 @@ export function saveAgentBatch(snapshots, name = 'Agent changes') {
     });
 }
 
+// Objectives are saved on their own from the panel, a note or a chat rename, and every full save keeps the
+// latest ones, so a change to them alone does not make an open editor or a waiting edit out of date.
+function serializeWithoutObjectives(id) {
+    const record = storedRecords.agent.get(id) ?? null;
+    return serializeAgentRecord(record && { ...record, settings: omitSavedObjectives(record.settings) });
+}
+
 /** Bind a dialog or queued action to the library it originally displayed. */
 export function captureAgentSaveGuard(ids = []) {
     const context = storageContext;
-    const previous = new Map(ids.map(id => [id, serializeAgentRecord(storedRecords.agent.get(id) ?? null)]));
+    const previous = new Map(ids.map(id => [id, serializeWithoutObjectives(id)]));
     return () => context === storageContext && context.isCurrent()
-        && [...previous].every(([id, record]) => serializeAgentRecord(storedRecords.agent.get(id) ?? null) === record);
+        && [...previous].every(([id, record]) => serializeWithoutObjectives(id) === record);
 }
 
 export function saveAgentEnabledState(ids, enabled, scope = getActiveAgentChatScope()) {
@@ -2233,21 +2252,28 @@ export async function loadCreatedAgent(id, { account, isCurrent = () => true } =
 /**
  * Saves an agent to the server. Updates local array.
  * @param {InChatAgent|string} agent Agent snapshot, or ID when updating the latest saved state
- * @param {{update?: function}} options A synchronous updater; null skips an obsolete save
+ * A snapshot keeps the Plot Compass and Trope Guard lists saved meanwhile; updateSettings changes those.
+ * @param {{update?: function, updateSettings?: function, isCurrent?: function}} options A synchronous updater; null skips an obsolete save
  */
-export async function saveAgent(agent, { update = null, isCurrent = () => true } = {}) {
+export async function saveAgent(agent, { update = null, updateSettings = null, isCurrent = () => true } = {}) {
     const id = typeof agent === 'string' ? agent : agent.id;
     const context = storageContext;
     const submitted = storedRecords.agent.get(id) ?? null;
+    const submittedRecord = serializeWithoutObjectives(id);
     if (!update && agentSetupApplying && submitted) throw new Error('This agent changed while the edit was waiting. Reopen it before saving.');
     const snapshot = update ? null : normalizeAgent(structuredClone(agent));
     // Panel and background updates must merge only after earlier saves have committed.
     const save = agentSaveChain.then(async () => {
         if (!isCurrent()) throw new DOMException('The agent edit is no longer current.', 'AbortError');
         assertStorageContext(context);
-        if (!update && serializeAgentRecord(submitted) !== serializeAgentRecord(storedRecords.agent.get(id) ?? null)) throw new Error('This agent changed while the edit was waiting. Reopen it before saving.');
-        const next = update ? update(structuredClone(getAgentById(id))) : snapshot;
+        if (!update && submittedRecord !== serializeWithoutObjectives(id)) throw new Error('This agent changed while the edit was waiting. Reopen it before saving.');
+        const latest = getAgentById(id);
+        const next = update ? update(structuredClone(latest)) : snapshot;
         if (!next) return null;
+        if (!update) {
+            if (latest) next.settings = structuredClone(keepSavedObjectives(latest.settings, next.settings));
+            if (updateSettings) next.settings = updateSettings(next.settings ?? {});
+        }
         const normalizedAgent = update ? normalizeAgent(next) : next;
         await writeAgentSnapshot(normalizedAgent, { context });
         if (!isCurrent()) return normalizedAgent;

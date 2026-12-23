@@ -435,7 +435,8 @@ describe('companion card ui', () => {
         await actionHandler(event);
         expect(runner.runCompanionAgentOnMessage).toHaveBeenCalledTimes(1);
         finish(fail ? new Error('Repair failed') : { status: 'done' });
-        expect(await completion).toEqual(fail ? { error: 'Repair failed' } : { value: undefined });
+        expect(await completion).toEqual({ value: undefined });
+        expect(globalThis.toastr.error.mock.calls).toEqual(fail ? [['Repair failed']] : []);
 
         expect(buttonElement.prop).toHaveBeenLastCalledWith('disabled', false);
         expect(actionButton.dataset.icaBusy).toBeUndefined();
@@ -1053,7 +1054,10 @@ describe('companion card ui', () => {
         const mesElement = { attr: jest.fn(name => (name === 'mesid' ? '0' : '')) };
         const inputField = { val: jest.fn(value => (value === undefined ? 'Reach the tower' : inputField)), prop: jest.fn(() => inputField) };
         const cardElement = {
-            0: { querySelectorAll: () => ['global', 'character', 'chat'].map(scope => ({ dataset: { plotScope: scope }, value: scope === 'global' ? 'Reach the tower' : `${scope} plan` })), querySelector: selector => ({ checked: !selector.includes('global') }) },
+            0: { querySelectorAll: () => ['global', 'character', 'chat'].flatMap(scope => [
+                { dataset: { role: 'plot-compass-objective', plotScope: scope, plotSavedValue: '' }, value: scope === 'global' ? 'Reach the tower' : `${scope} plan` },
+                { dataset: { role: 'plot-compass-enabled', plotScope: scope, plotSavedValue: 'true' }, type: 'checkbox', checked: scope !== 'global' },
+            ]), querySelector: () => null },
             attr: jest.fn(name => (name === 'data-agent-id' ? 'plot-compass' : '')), find: jest.fn(() => inputField),
         };
         const buttonElement = {

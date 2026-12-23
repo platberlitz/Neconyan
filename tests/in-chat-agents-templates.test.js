@@ -912,7 +912,7 @@ describe('in-chat agent bundled templates', () => {
         const plotCompass = findCatalogTemplate(catalog, 'tpl-plot-compass-companion');
         expect(plotCompass).toEqual(readTemplate('plot-compass-companion.json'));
         expect(plotCompass).toEqual(expect.objectContaining({
-            version: 2,
+            version: 3,
             category: 'companion',
             execution: 'companion',
             phase: 'post',

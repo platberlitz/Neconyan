@@ -57,6 +57,8 @@ export const event_types = {
     CHAT_DELETED: 'chat_deleted',
     CHAT_CREATED: 'chat_created',
     CHAT_RENAMED: 'chat_renamed',
+    /** A branch, checkpoint or converted chat was saved: { from, to }, each { groupId, avatar, chatId }. */
+    CHAT_COPIED: 'chat_copied',
     GROUP_CHAT_DELETED: 'group_chat_deleted',
     GROUP_CHAT_CREATED: 'group_chat_created',
     GENERATE_BEFORE_COMBINE_PROMPTS: 'generate_before_combine_prompts',

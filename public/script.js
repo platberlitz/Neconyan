@@ -2646,7 +2646,8 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
 }
 
 async function delChat(chatfile) {
-    const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: characters[this_chid].avatar },
+    const { avatar } = characters[this_chid];
+    const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: avatar },
         uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
     if (response.ok === true) {
         // choose another chat if current was deleted
@@ -2655,7 +2656,7 @@ async function delChat(chatfile) {
             chat_metadata = {};
             await replaceCurrentChat();
         }
-        await eventSource.emit(event_types.CHAT_DELETED, name);
+        await eventSource.emit(event_types.CHAT_DELETED, name, avatar);
         return true;
     }
     return false;
@@ -2698,7 +2699,7 @@ export async function deleteCharacterChatByName(characterId, fileName) {
         await updateRemoteChatName(characterId, newChatName);
     }
 
-    await eventSource.emit(event_types.CHAT_DELETED, fileName);
+    await eventSource.emit(event_types.CHAT_DELETED, fileName, character.avatar);
     // Neconyan: Home only clears pinned state after a confirmed deletion.
     return true;
 }
@@ -22663,7 +22664,7 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         if (deleteChats) {
             for (const chat of pastChats) {
                 const name = chat.file_name.replace('.jsonl', '');
-                await eventSource.emit(event_types.CHAT_DELETED, name);
+                await eventSource.emit(event_types.CHAT_DELETED, name, character.avatar);
             }
         }
 
@@ -24898,7 +24899,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261223-image-sandbox', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261223-plot-compass-objectives', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

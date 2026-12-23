@@ -2,7 +2,7 @@ import { loadStylesheetAsync } from './dynamic-styles.js';
 import { t } from './i18n.js';
 import { addTourInvitationDismiss, BK_TOUR_INVITE_KEY, dismissTourInvitation } from './neconyan-tour-invitations.js';
 
-export const BK_TOUR_STYLESHEET_VERSION = '20261223-image-sandbox';
+export const BK_TOUR_STYLESHEET_VERSION = '20261223-plot-compass-objectives';
 export const BK_TOUR_ID = 'neconyan-bk-tour';
 export const BK_TOUR_ACTIVE_CLASS = 'neconyan-bk-tour-active';
 

@@ -220,25 +220,159 @@ export function isPlotCompassObjectiveEnabled(settings = {}, identity = {}, scop
     return Boolean(key) && settings.plotCompassObjectiveEnabled?.[key] !== false;
 }
 
+export const PLOT_COMPASS_GOALS = Object.freeze(['character', 'shortTerm', 'longTerm']);
+
+/** The optional objectives beside a level's main one. A level's single switch covers them all. */
+export function getPlotCompassGoals(settings = {}, identity = {}, scope = 'global') {
+    const saved = settings.plotCompassGoals?.[getPlotCompassScopeKey(scope, identity)];
+    return Object.fromEntries(PLOT_COMPASS_GOALS.map(goal => [goal, normalizePlotCompassObjective(saved?.[goal])]));
+}
+
+/**
+ * Save only what each entry names, so a field nobody edited never overwrites a newer value.
+ * @param {object} settings
+ * @param {object} identity
+ * @param {{ scope: string, objective?: string, enabled?: boolean, goals?: { character?: string, shortTerm?: string, longTerm?: string } }[]} objectives
+ */
 export function setPlotCompassObjectives(settings = {}, identity = {}, objectives = []) {
     let next = settings;
-    for (const { scope, objective, enabled } of objectives) {
-        next = setPlotCompassObjective(next, identity, scope, objective);
+    for (const { scope, objective, enabled, goals } of objectives) {
         const key = getPlotCompassScopeKey(scope, identity);
-        next.plotCompassObjectiveEnabled = { ...next.plotCompassObjectiveEnabled, [key]: Boolean(enabled) };
+        if (!key) throw new Error('Choose an active chat before using this objective scope.');
+        next = objective === undefined ? { ...next } : setPlotCompassObjective(next, identity, scope, objective);
+        if (goals) {
+            const merged = { ...getPlotCompassGoals(next, identity, scope) };
+            for (const goal of PLOT_COMPASS_GOALS) {
+                if (goals[goal] !== undefined) merged[goal] = normalizePlotCompassObjective(goals[goal]);
+            }
+            const filled = Object.fromEntries(Object.entries(merged).filter(([, value]) => value));
+            next.plotCompassGoals = { ...next.plotCompassGoals };
+            if (Object.keys(filled).length) next.plotCompassGoals[key] = filled;
+            else delete next.plotCompassGoals[key];
+        }
+        // Always recorded, so an emptied level still counts as one the user has set here.
+        next.plotCompassObjectiveEnabled = { ...next.plotCompassObjectiveEnabled, [key]: enabled === undefined ? isPlotCompassObjectiveEnabled(next, identity, scope) : Boolean(enabled) };
     }
     return next;
 }
 
-/** Resolve each enabled layer separately so the combined prompt keeps all three 2,000-character budgets. */
+const PLOT_COMPASS_SCOPED_FIELDS = Object.freeze(['plotCompassObjectives', 'plotCompassObjectiveEnabled', 'plotCompassGoals']);
+const TROPE_GUARD_SCOPED_FIELDS = Object.freeze(['tropeGuardScopedTropes', 'tropeGuardEnabled']);
+const SCOPED_FIELDS = Object.freeze([...PLOT_COMPASS_SCOPED_FIELDS, ...TROPE_GUARD_SCOPED_FIELDS]);
+const OBJECTIVE_FIELDS = Object.freeze(['plotCompassObjective', 'tropeGuardTropes', 'tropeGuardAutoRewrite', ...SCOPED_FIELDS]);
+
+function isScopedMap(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseScopeKey(key) {
+    if (key === 'global') return null;
+    try {
+        const parts = JSON.parse(key);
+        return Array.isArray(parts) && ['character', 'group'].includes(parts[0]) && [2, 3].includes(parts.length) ? parts : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Every card, group and chat that has something saved, as { key, parts: [kind, owner, chat?] }. */
+export function listPlotCompassScopes(settings = {}) {
+    const keys = new Set(SCOPED_FIELDS.flatMap(field => isScopedMap(settings?.[field]) ? Object.keys(settings[field]) : []));
+    return [...keys].flatMap(key => {
+        const parts = parseScopeKey(key);
+        return parts ? [{ key, parts }] : [];
+    });
+}
+
+function transferScopes(settings, transfers, { move, replace }) {
+    const known = new Set(listPlotCompassScopes(settings).map(({ key }) => key));
+    const wanted = transfers.filter(([from, to]) => from && to && from !== to && known.has(from) && (replace || !known.has(to)));
+    if (!wanted.length) return settings;
+    const next = { ...settings };
+    for (const field of SCOPED_FIELDS) {
+        if (!isScopedMap(settings[field])) continue;
+        const values = { ...settings[field] };
+        for (const [from, to] of wanted) {
+            delete values[to];
+            if (move) delete values[from];
+        }
+        for (const [from, to] of wanted) {
+            if (Object.hasOwn(settings[field], from)) values[to] = settings[field][from];
+        }
+        next[field] = values;
+    }
+    return next;
+}
+
+/** A renamed chat keeps its objectives and trope lists. Returns the same settings when nothing moved. */
+export function movePlotCompassChat(settings = {}, from = {}, to = {}, { replace = true } = {}) {
+    return transferScopes(settings, [[getPlotCompassScopeKey('chat', from), getPlotCompassScopeKey('chat', to)]], { move: true, replace });
+}
+
+/** A branch or converted chat starts with its parent's objectives, then goes its own way. */
+export function copyPlotCompassChat(settings = {}, from = {}, to = {}) {
+    return transferScopes(settings, [[getPlotCompassScopeKey('chat', from), getPlotCompassScopeKey('chat', to)]], { move: false, replace: false });
+}
+
+/** A renamed character keeps its card's objectives and those of every chat it has. */
+export function movePlotCompassCharacter(settings = {}, oldAvatar = '', newAvatar = '', { replace = true } = {}) {
+    if (!oldAvatar || !newAvatar) return settings;
+    const transfers = listPlotCompassScopes(settings)
+        .filter(({ parts }) => parts[0] === 'character' && parts[1] === oldAvatar)
+        .map(({ key, parts }) => [key, JSON.stringify(['character', newAvatar, ...parts.slice(2)])]);
+    return transferScopes(settings, transfers, { move: true, replace });
+}
+
+/** Writing an older copy of an agent must not take back objectives saved since that copy was made. */
+export function keepSavedObjectives(latest = {}, next = {}) {
+    const settings = { ...next };
+    for (const field of OBJECTIVE_FIELDS) {
+        if (latest && Object.hasOwn(latest, field)) settings[field] = latest[field];
+        else delete settings[field];
+    }
+    return settings;
+}
+
+export function omitSavedObjectives(settings = {}) {
+    return Object.fromEntries(Object.entries(settings ?? {}).filter(([field]) => !OBJECTIVE_FIELDS.includes(field)));
+}
+
+/** A setup brings its own global objective, but never replaces a card's, group's or chat's current one. */
+export function mergeSetupObjectives(live = {}, merged = {}) {
+    const settings = { ...merged };
+    for (const fields of [PLOT_COMPASS_SCOPED_FIELDS, TROPE_GUARD_SCOPED_FIELDS]) {
+        const known = new Set(fields.flatMap(field => isScopedMap(live?.[field]) ? Object.keys(live[field]) : []));
+        known.delete('global');
+        if (!known.size) continue;
+        for (const field of fields) {
+            if (!isScopedMap(settings[field]) && !isScopedMap(live[field])) continue;
+            const kept = Object.entries(settings[field] ?? {}).filter(([key]) => !known.has(key));
+            const current = Object.entries(live[field] ?? {}).filter(([key]) => known.has(key));
+            settings[field] = Object.fromEntries([...kept, ...current]);
+        }
+    }
+    return settings;
+}
+
+/** Resolve each enabled objective separately so every field keeps its own 2,000-character budget. */
 export function getPlotCompassPrompt(settings = {}, identity = {}, resolve = value => value) {
-    const labels = { global: 'Global objective', character: identity.groupId ? 'This group objective' : 'This character card objective', chat: 'This chat only objective' };
+    const labels = {
+        global: ['Global objective', 'Global'],
+        character: identity.groupId ? ['This group objective', 'This group'] : ['This character card objective', 'This character card'],
+        chat: ['This chat only objective', 'This chat only'],
+    };
+    const goalLabels = { character: 'character objectives', shortTerm: 'short-term objectives', longTerm: 'long-term objectives' };
     const objectives = PLOT_COMPASS_SCOPES.flatMap(scope => {
         if (!isPlotCompassObjectiveEnabled(settings, identity, scope)) return [];
-        const saved = getPlotCompassObjective(settings, identity, scope);
-        if (!saved) return [];
-        const objective = normalizePlotCompassObjective(resolve(saved));
-        return objective ? [`[${labels[scope]}]\n${objective}`] : [];
+        const goals = getPlotCompassGoals(settings, identity, scope);
+        const [mainLabel, level] = labels[scope];
+        return [
+            [mainLabel, getPlotCompassObjective(settings, identity, scope)],
+            ...PLOT_COMPASS_GOALS.map(goal => [`${level}: ${goalLabels[goal]}`, goals[goal]]),
+        ].flatMap(([label, saved]) => {
+            const objective = saved && normalizePlotCompassObjective(resolve(saved));
+            return objective ? [`[${label}]\n${objective}`] : [];
+        });
     });
     return `[Plot Compass Objective]\n${objectives.length ? objectives.join('\n\n') : 'none set'}\n\n${PLOT_COMPASS_CHOICES_INSTRUCTION}`;
 }
@@ -365,18 +499,19 @@ export function isTropeGuardAutoRewriteEnabled(settings = {}) {
 }
 
 /**
- * Save every layer the controls showed, plus the automatic rewrite switch when given.
+ * Save what each entry names, plus the automatic rewrite switch when given.
  * @param {object} settings
  * @param {object} identity
- * @param {{ scope: string, tropes: string, enabled: boolean }[]} lists
+ * @param {{ scope: string, tropes?: string, enabled?: boolean }[]} lists
  * @param {{ autoRewrite?: boolean }} [options]
  */
 export function setTropeGuardLists(settings = {}, identity = {}, lists = [], { autoRewrite } = {}) {
     let next = { ...settings };
     for (const { scope, tropes, enabled } of lists) {
-        next = setTropeGuardList(next, identity, scope, tropes);
         const key = getPlotCompassScopeKey(scope, identity);
-        next.tropeGuardEnabled = { ...next.tropeGuardEnabled, [key]: Boolean(enabled) };
+        if (!key) throw new Error('Choose an active chat before using this trope scope.');
+        if (tropes !== undefined) next = setTropeGuardList(next, identity, scope, tropes);
+        next.tropeGuardEnabled = { ...next.tropeGuardEnabled, [key]: enabled === undefined ? isTropeGuardListEnabled(next, identity, scope) : Boolean(enabled) };
     }
     if (typeof autoRewrite === 'boolean') next.tropeGuardAutoRewrite = autoRewrite;
     return next;

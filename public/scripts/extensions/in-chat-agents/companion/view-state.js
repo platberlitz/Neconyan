@@ -1,3 +1,6 @@
+import { restorePlotCompassDrafts } from './plot-compass-drafts.js';
+import { getPlotCompassControlScopeKey } from './plot-compass-stamp.js';
+
 const renderedScopes = new WeakMap();
 const renderedSources = new WeakMap();
 const contentSelector = '.ica--companion-body, .ica--tpanel-agent-body';
@@ -17,7 +20,7 @@ function syncResizerAttributes(target, source) {
 function controlKey(element) {
     const agent = element.closest('[data-agent-id]')?.dataset.agentId ?? '';
     const entry = element.closest('.ica--tpanel-history-entry')?.dataset.messageIndex ?? '';
-    return JSON.stringify([agent, entry, element.tagName, element.dataset.role || element.dataset.action || element.classList[0] || '', element.dataset.plotScope || '', element.dataset.panelTab || '']);
+    return JSON.stringify([agent, entry, element.tagName, element.dataset.role || element.dataset.action || element.classList[0] || '', element.dataset.plotScope || '', element.dataset.plotGoal || '', getPlotCompassControlScopeKey(element), element.dataset.panelTab || '']);
 }
 
 // A pending handler keeps its button, but the button shows what the fresh markup says.
@@ -36,7 +39,7 @@ function syncBusyControl(previous, fresh) {
 
 // Keep edits through a redraw, but refresh an untouched objective or trope list when the agent editor saves it.
 function reconcilePlotObjective(previous, fresh) {
-    const savedValueRoles = ['plot-compass-objective', 'plot-compass-enabled', 'trope-guard-tropes', 'trope-guard-enabled', 'trope-guard-auto-rewrite'];
+    const savedValueRoles = ['plot-compass-objective', 'plot-compass-goal', 'plot-compass-enabled', 'trope-guard-tropes', 'trope-guard-enabled', 'trope-guard-auto-rewrite'];
     const savedCheckRoles = ['plot-compass-enabled', 'trope-guard-enabled', 'trope-guard-auto-rewrite'];
     if (!savedValueRoles.includes(previous.dataset.role)) return;
     const property = savedCheckRoles.includes(previous.dataset.role) ? 'checked' : 'value';
@@ -73,7 +76,22 @@ function captureViewState(nodes, sameScope) {
 }
 
 function restoreViewState(nodes, state) {
-    if (!state.sameScope) return;
+    if (state.sameScope) restoreLiveControls(nodes, state);
+    restorePlotCompassDrafts(nodes);
+    // Trope lists may hold unsaved edits, so their tags redraw from the lists themselves.
+    for (const composer of findWithin(nodes, '.ica--trope-guard-composer')) {
+        if (typeof globalThis.Event === 'function') composer.dispatchEvent(new globalThis.Event('ica:trope-guard-sync', { bubbles: true }));
+    }
+    if (state.sameScope && state.focusKey) {
+        const next = findWithin(nodes, focusableSelector).find(control => controlKey(control) === state.focusKey);
+        next?.focus({ preventScroll: true });
+        if (Number.isInteger(state.selection?.[0]) && typeof next?.setSelectionRange === 'function') {
+            next.setSelectionRange(...state.selection);
+        }
+    }
+}
+
+function restoreLiveControls(nodes, state) {
     // One live node can only take one place; moving it twice would delete a control.
     const placed = new Set();
     for (const control of findWithin(nodes, freshControlSelector)) {
@@ -91,17 +109,6 @@ function restoreViewState(nodes, state) {
     for (const details of findWithin(nodes, 'details')) {
         const open = state.expanded.get(controlKey(details));
         if (open !== undefined && !details.closest(contentSelector)) details.open = open;
-    }
-    // Kept trope lists may hold unsaved edits, so their tags redraw from the lists themselves.
-    for (const composer of findWithin(nodes, '.ica--trope-guard-composer')) {
-        if (typeof globalThis.Event === 'function') composer.dispatchEvent(new globalThis.Event('ica:trope-guard-sync', { bubbles: true }));
-    }
-    if (state.focusKey) {
-        const next = findWithin(nodes, focusableSelector).find(control => controlKey(control) === state.focusKey);
-        next?.focus({ preventScroll: true });
-        if (Number.isInteger(state.selection?.[0]) && typeof next?.setSelectionRange === 'function') {
-            next.setSelectionRange(...state.selection);
-        }
     }
 }
 
