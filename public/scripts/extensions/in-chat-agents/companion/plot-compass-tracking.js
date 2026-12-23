@@ -12,6 +12,7 @@ import {
     movePlotCompassChat,
 } from './companion-shared.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
+import { leavePlotCompassDrafts } from './plot-compass-drafts.js';
 import {
     getPendingPlotCompassRenames,
     isSamePlotCompassIdentity,
@@ -144,5 +145,8 @@ export function trackPlotCompassScopes(refresh) {
         await followRenames();
         if (areAgentsLoaded()) await updateScopes(settings => copyPlotCompassChat(settings, from, to));
     }));
-    eventSource.on(event_types.CHAT_CHANGED, () => { void settlePlotCompassScopes(); });
+    eventSource.on(event_types.CHAT_CHANGED, () => {
+        leavePlotCompassDrafts(getPlotCompassIdentity());
+        void settlePlotCompassScopes();
+    });
 }
