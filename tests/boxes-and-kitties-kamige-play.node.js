@@ -244,3 +244,38 @@ describe('Bundled kamige through the server', () => {
         refused(await call(server, 'POST', '/scenarios', { scenario: { ...scenario, id: undefined, prebuiltWorld: null, secondaryGenre: 'romance' } }));
     });
 });
+
+describe('Presents in Kneading You', () => {
+    it('hands out the box in scene three, and warms somebody once a chapter with a present', async t => {
+        const server = await startServer(t);
+        const story = STORIES.find(entry => entry.scenario.id === 'kneading-you');
+        const id = await begin(server, story);
+        let state = await settledState(server, id);
+        const choose = async card => {
+            await ok(server, 'POST', `/campaigns/${id}/choose`, { seq: state.seq, choiceId: card.id });
+            state = await settledState(server, id);
+        };
+        for (let n = 0; n < 60 && state.kamige.scene.title !== 'An Hour While It Proves'; n++) await choose(next(state));
+        assert.equal(state.kamige.scene.title, 'An Hour While It Proves');
+
+        await choose(state.choices.talks.find(card => card.npc === 'billie-oduya' || card.line?.npc === 'billie-oduya'));
+        await choose(state.choices.offered.find(card => card.line?.topic === 'line-lost-box'));
+        const presents = state.sheet.inventory.filter(item => item.key.startsWith('gift-')).map(item => item.name);
+        assert.deepEqual(presents, ['A proper bread knife', 'Hand warmers', 'A pencil that is not from the office']);
+
+        const heart = () => state.kamige.bonds.find(bond => bond.npc === 'billie-oduya').meters.find(meter => meter.id === 'heart').value;
+        await ok(server, 'PUT', `/campaigns/${id}/table`, { seq: state.seq, exactMeters: true });
+        state = await settledState(server, id);
+        const before = heart();
+        const give = (itemKey, requestId) => ok(server, 'POST', `/campaigns/${id}/item`, { seq: state.seq, requestId, verb: 'give', itemKey, npc: 'billie-oduya' });
+        await give('gift-hand-warmers', 'first');
+        state = await settledState(server, id);
+        assert.equal(heart(), before + 1);
+        assert.equal(state.sheet.inventory.some(item => item.key === 'gift-hand-warmers'), false);
+        const again = await give('gift-bread-knife', 'second');
+        assert.match(JSON.stringify(again), /already have a gift from you this chapter/);
+        state = await settledState(server, id);
+        assert.equal(heart(), before + 1);
+        assert.ok(state.sheet.inventory.some(item => item.key === 'gift-bread-knife'), 'a refused present stays with you');
+    });
+});

@@ -345,7 +345,18 @@
           "flattering",
           "reckless"
         ],
-        "gift": "A proper bread knife"
+        "gift": "A proper bread knife",
+        "words": {
+          "want": "To hear that the bakery is his as much as yours.",
+          "guard": "How much it hurt to be left a polite letter."
+        },
+        "clues": {
+          "noticed": "He notices who picks up a cloth without being asked.",
+          "acquaintance": "Ask how he does a thing, and then do it his way.",
+          "familiar": "He would rather hear that a loaf is bad than that it is lovely.",
+          "friendly": "Work beside him when there is nobody there to see it.",
+          "close": "He wants his name on something, and will never say so."
+        }
       },
       "billie-oduya": {
         "age": 29,
@@ -361,7 +372,18 @@
           "formal",
           "secretive"
         ],
-        "gift": "Hand warmers"
+        "gift": "Hand warmers",
+        "words": {
+          "want": "Somebody who gets on because she is driving.",
+          "guard": "That she does not know what she is without the tram."
+        },
+        "clues": {
+          "noticed": "She likes anybody who plays along.",
+          "acquaintance": "Dare her to do something. She will not say no.",
+          "familiar": "She remembers who was there on the bad nights.",
+          "friendly": "Tell her things straight away. She hates to find out last.",
+          "close": "Ask where she would go, if it were up to her."
+        }
       },
       "noor-castellan": {
         "age": 34,
@@ -377,7 +399,18 @@
           "pushy",
           "flattering"
         ],
-        "gift": "A pencil that is not from the office"
+        "gift": "A pencil that is not from the office",
+        "words": {
+          "want": "To sit somewhere without being useful.",
+          "guard": "What she writes in the notebook, and who reads it."
+        },
+        "clues": {
+          "noticed": "Let her have her roll in peace.",
+          "acquaintance": "She warms to questions about small things.",
+          "familiar": "Do not ask twice. She heard you the first time.",
+          "friendly": "She trusts people who can bear a silence.",
+          "close": "Tell her something true that does you no credit."
+        }
       },
       "philippa-marchpane": {
         "age": 74,
@@ -473,13 +506,9 @@
                 {
                   "id": "work",
                   "label": "Tie it on and ask which job he hates most",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "tobias-toby-penhallow",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "practical"
                   ]
                 },
                 {
@@ -574,8 +603,11 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "billie-oduya",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "playful"
                   ]
                 },
                 {
@@ -586,20 +618,19 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "tobias-toby-penhallow",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "practical"
                   ]
                 },
                 {
                   "id": "formal",
                   "label": "Hand out numbered tickets and ask for an orderly queue",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "billie-oduya",
-                      "amount": -1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "formal"
                   ]
                 }
               ]
@@ -666,13 +697,9 @@
                 {
                   "id": "toby",
                   "label": "Help Toby sharpen the knives he will not let anyone borrow",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "tobias-toby-penhallow",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "practical"
                   ]
                 },
                 {
@@ -690,13 +717,9 @@
                 {
                   "id": "noor",
                   "label": "Take the stool beside Noor and let her be quiet",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "noor-castellan",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "patient"
                   ]
                 },
                 {
@@ -735,8 +758,11 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "billie-oduya",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "playful"
                   ]
                 },
                 {
@@ -747,20 +773,19 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "noor-castellan",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "curious"
                   ]
                 },
                 {
                   "id": "push",
                   "label": "Ask Noor outright what she keeps writing about you",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "noor-castellan",
-                      "amount": -1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "pushy"
                   ]
                 }
               ]
@@ -839,13 +864,9 @@
                 {
                   "id": "billie",
                   "label": "Ride the whole line and back with Billie, for no reason",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "billie-oduya",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "playful"
                   ]
                 },
                 {
@@ -896,8 +917,11 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "tobias-toby-penhallow",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "honest"
                   ]
                 },
                 {
@@ -908,20 +932,19 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "billie-oduya",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "playful"
                   ]
                 },
                 {
                   "id": "reckless",
                   "label": "Turn everything up as high as it goes and hope",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "tobias-toby-penhallow",
-                      "amount": -1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "reckless"
                   ]
                 }
               ]
@@ -1072,20 +1095,19 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "noor-castellan",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "curious"
                   ]
                 },
                 {
                   "id": "flatter",
                   "label": "Tell Noor her palate is far too good for this town",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "noor-castellan",
-                      "amount": -1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "flattering"
                   ]
                 }
               ]
@@ -1164,13 +1186,9 @@
                 {
                   "id": "billie",
                   "label": "Dig out the tram with Billie and lose a snowball fight",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "billie-oduya",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "playful"
                   ]
                 },
                 {
@@ -1238,20 +1256,19 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "tobias-toby-penhallow",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "practical"
                   ]
                 },
                 {
                   "id": "tease",
                   "label": "Ask if this means you are allowed to touch the oven too",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "tobias-toby-penhallow",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "teasing"
                   ]
                 },
                 {
@@ -1580,13 +1597,9 @@
                 {
                   "id": "play",
                   "label": "Play passenger, and ask to go somewhere that is not on the map",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "billie-oduya",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "playful"
                   ]
                 },
                 {
@@ -1780,20 +1793,19 @@
                       "type": "meter.add",
                       "meter": "heart",
                       "npc": "noor-castellan",
-                      "amount": 2
+                      "amount": 1
                     }
+                  ],
+                  "tags": [
+                    "patient"
                   ]
                 },
                 {
                   "id": "curious",
                   "label": "Ask her what the first thing she wrote about you was",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "heart",
-                      "npc": "noor-castellan",
-                      "amount": 1
-                    }
+                  "effects": [],
+                  "tags": [
+                    "curious"
                   ]
                 },
                 {
@@ -2263,7 +2275,56 @@
           "effects": []
         }
       ],
-      "an-hour-while-it-proves": [],
+      "an-hour-while-it-proves": [
+        {
+          "id": "lost-box",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Ask Billie what is in the lost property box",
+          "gist": "She says nobody has claimed any of it since summer, so you may as well give it away. One present each is plenty.",
+          "effects": [
+            {
+              "type": "item.add",
+              "item": {
+                "key": "gift-bread-knife",
+                "name": "A proper bread knife",
+                "tags": [
+                  "consumable",
+                  "gift"
+                ],
+                "uses": 1,
+                "consumable": "gift"
+              }
+            },
+            {
+              "type": "item.add",
+              "item": {
+                "key": "gift-hand-warmers",
+                "name": "Hand warmers",
+                "tags": [
+                  "consumable",
+                  "gift"
+                ],
+                "uses": 1,
+                "consumable": "gift"
+              }
+            },
+            {
+              "type": "item.add",
+              "item": {
+                "key": "gift-pencil",
+                "name": "A pencil that is not from the office",
+                "tags": [
+                  "consumable",
+                  "gift"
+                ],
+                "uses": 1,
+                "consumable": "gift"
+              }
+            }
+          ]
+        }
+      ],
       "the-letter-under-the-door": [
         {
           "id": "billie-reads",
@@ -3048,6 +3109,18 @@
               {
                 "tag": "narrate",
                 "text": "For an hour nobody asks you for anything. When you get up, half of you is asleep and all of you smells of bread."
+              }
+            ],
+            "line:lost-box": [
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "Lost property. Nobody has asked for any of it since summer, so it's yours. Give it to people. One present each is plenty, or they get suspicious."
+              },
+              {
+                "tag": "narrate",
+                "text": "There is a proper bread knife in its paper, a pair of hand warmers, and a pencil that is not from any office. They go in with your things. You can give one to somebody while you are talking with them."
               }
             ]
           }

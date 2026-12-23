@@ -347,12 +347,34 @@
       "bryony-sallow": {
         "age": 24,
         "pronouns": "she/her",
-        "hook": "Leaves her lamp on all night and cannot remember who for."
+        "hook": "Leaves her lamp on all night and cannot remember who for.",
+        "words": {
+          "want": "To remember who the lamp is for.",
+          "guard": "How frightened she is of the answer."
+        },
+        "clues": {
+          "noticed": "She watches who comes back after dark.",
+          "acquaintance": "Do what you told her you would do.",
+          "familiar": "Believe her, even when she cannot prove it.",
+          "friendly": "Do not leave her alone with the lamp.",
+          "close": "Tell her what you find, however bad it is."
+        }
       },
       "kit-arkwright": {
         "age": 26,
         "pronouns": "he/him",
-        "hook": "Hums a counting rhyme that stops at twelve. Has dug one grave too many."
+        "hook": "Hums a counting rhyme that stops at twelve. Has dug one grave too many.",
+        "words": {
+          "want": "To put the spade down for good.",
+          "guard": "What he counted on the night of the last grave."
+        },
+        "clues": {
+          "noticed": "He is easier with people who do not flinch.",
+          "acquaintance": "Listen to the rhyme to the end.",
+          "familiar": "He tells the truth to whoever tells it first.",
+          "friendly": "Do not call him a liar in front of the others.",
+          "close": "Stand beside him when the village will not."
+        }
       },
       "mrs-agnes-thistlewood": {
         "age": 71,

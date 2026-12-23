@@ -249,6 +249,24 @@ describe('Bundled kamige', () => {
         assert.deepEqual(errorsAfter(words => { words.finale.actions[3].skill = 'baking'; }), ['finale.3:skill']);
     });
 
+    it('says for everybody bonded what they want, what they guard and what might move them', () => {
+        for (const id of BUNDLED_KAMIGE_IDS) {
+            const { kamige } = entry(id).world.sealed;
+            for (const npc of kamige.bonded) {
+                const { words, clues } = kamige.people[npc];
+                assert.ok(words.want && words.guard, npc);
+                assert.deepEqual(Object.keys(clues), ['noticed', 'acquaintance', 'familiar', 'friendly', 'close'], npc);
+            }
+        }
+    });
+
+    it('offers in Kneading You an answer each person likes before the lock', () => {
+        const { kamige } = entry('kneading-you').world.sealed;
+        const lock = kamige.chart.scenes.findIndex(scene => scene.kind === 'route-lock');
+        const shown = new Set(kamige.chart.scenes.slice(0, lock).flatMap(scene => scene.decisions).flatMap(decision => decision.options).flatMap(option => option.tags ?? []));
+        for (const npc of kamige.bonded) assert.ok(kamige.people[npc].likes.some(like => shown.has(like)), npc);
+    });
+
     it('quotes speech with single quotes everywhere', () => {
         const curly = (value, at) => (typeof value === 'string'
             ? (/[\u201c\u201d]/.test(value) ? [at] : [])

@@ -227,7 +227,7 @@ function act(state, input, outcome) {
     }
     if (input.verb === 'give' && kind === 'gift') {
         const once = `gift:${input.npc}`;
-        if (state.adventure.once?.[once] === state.act) return { result: 'refused', line: 'They already have a gift from you this act.' };
+        if (state.adventure.once?.[once] === state.act) return { result: 'refused', line: state.kamige ? 'They already have a gift from you this chapter.' : 'They already have a gift from you this act.' };
         const value = ADVENTURE_CONSUMABLES[input.item.consumable].disposition;
         return { result: 'applied', once, effects: [{ type: 'item.use', key: input.item.key, source: 'item' }, { type: 'npc.disposition', npc: input.npc, value, ...(state.kamige ? { source: 'gift' } : {}) }] };
     }
