@@ -1,1 +1,0 @@
-Plan and replay an adventure in the **Campaign Builder**, let your persona earn perks as you play with a **Character sheet** and **Levelling**, and turn on **Chatroom** to see how the people in your world react to each turn.
