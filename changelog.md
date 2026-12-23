@@ -168,6 +168,7 @@
 - In Conversation, characters with their own connection profile now get macros such as {{user}} and {{char}} filled in, as they already were on the active connection.
 - **Macro Enhanced**'s guides, macro descriptions and slash command help now appear in all 17 languages, and the Reference search finds words in your language. Its guides now say which macros work in prompts built on the server.
 - **Meownuscript** can start from a blank page now, no character needed - **Start a blank story**, type, press **Add**. Half-typed text comes back after a reload, and a blank story asks before it uses your connection for the first time.
+- In **Conversation**, **Regenerate message** now includes the character's description, personality, scenario and **Character's Note**; with no **Author's Note Override**, replies use that note too, instead of the card's **Creator's Notes**. A macro the server cannot run no longer stops the reply.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -363,6 +364,7 @@
 - PR #1310 (2026-12-22) `fix(conversation): fill in macros on saved connection profiles`
 - PR #1311 (2026-12-22) `fix(i18n): translate Macro Enhanced's guides in all 17 languages`
 - PR #1312 (2026-12-22) `feat(meownuscript): write blank stories without a character or model`
+- PR #1313 (2026-12-23) `fix(conversation): send the character's card when a reply is regenerated`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
