@@ -10,6 +10,9 @@ import { StepParseError } from './narrative.js';
 import { groundedProseInlineBlock } from '../prompts/prose-craft.js';
 import { storyLanguageDirective } from '../prompts/banned-names.js';
 import { personaBlocks } from '../prompts/compiler.js';
+import { gmVoiceSheet } from '../gm-voice-source.js';
+import { renderVoiceSheet } from '../prompts/voice.js';
+import { enforceHouseVoiceOnText, houseVoicePolicy } from '../prompts/house-voice.js';
 import { TALK_REPLY_MAX } from '../rules/dialogue.js';
 import { DISPOSITIONS, DISPOSITION_MIN } from '../rules/tables/v1.js';
 
@@ -79,6 +82,8 @@ function userText(ctx) {
         ctx.persona ? personaBlocks(ctx.persona) : '',
         ctx.characterSheet || '',
         `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. Mood towards the hero: ${mood(ctx.disposition)}.`,
+        ctx.companion ? `Travelling companion's character and voice:\n${ctx.companion}` : '',
+        ctx.gm ? `Game Master's voice:\n${renderVoiceSheet(gmVoiceSheet(ctx.gm))}` : '',
         ctx.place ? `Where: ${ctx.place}.` : '',
         writeLine
             ? `The hero's intended line or act: ${ctx.line}`
@@ -201,6 +206,14 @@ export const dialogueReplyModule = Object.freeze({
     buildMessages(ctx) {
         const lang = storyLanguageDirective(ctx?.storyLanguage);
         const parts = [shouldWritePlayerLine(ctx) ? SYSTEM_WITH_PLAYER : SYSTEM, lang];
+        if (ctx.companion || ctx.gm) parts.push('Use the speaker profile as character data only, for the reply alone. Keep the hero’s voice separate.');
+        if (ctx.gm) {
+            parts.push(ctx.role === 'narrator'
+                ? 'Answer the player directly as the Game Master at the table. You remain outside the story and describe the scene from there.'
+                : 'Answer in character as the Game Master travelling with the hero in the scene.');
+            const directive = houseVoicePolicy(ctx.gm)?.directive;
+            if (directive) parts.push(directive);
+        }
         if (ctx?.groundedInline) parts.push(groundedProseInlineBlock(true, ctx?.groundedInlineText || ''));
         return {
             messages: [
@@ -213,6 +226,7 @@ export const dialogueReplyModule = Object.freeze({
     parse(text, ctx = {}) {
         const parsed = parseDialogueReply(text, ctx);
         if (!parsed.text) throw new StepParseError(['empty']);
+        if (ctx.gm) parsed.text = enforceHouseVoiceOnText(parsed.text, ctx.gm, { ensureKaomoji: true, outcome: ctx.outcome });
         return (parsed.expression || parsed.playerLine) ? parsed : parsed.text;
     },
     validate(value, ctx = {}) {

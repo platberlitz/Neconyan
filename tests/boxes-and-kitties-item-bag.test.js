@@ -4,11 +4,15 @@ import { MiniEvent, installMiniDom, settle } from './boxes-and-kitties-mini-dom.
 
 let createItemBag;
 let isSettled;
+let speakerOf;
+let resolveActorArt;
 let dom;
 
 beforeAll(async () => {
     dom = installMiniDom();
     ({ createItemBag, isSettled } = await import('../public/scripts/boxes-and-kitties/components/item-bag.js'));
+    ({ speakerOf } = await import('../public/scripts/boxes-and-kitties/shared/beats.js'));
+    ({ resolveActorArt } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js'));
 });
 
 const ID = 'abcdefghijklmnopqrst';
@@ -245,5 +249,54 @@ describe('Boxes & Kitties item bag', () => {
         expect(t.node.childNodes).toHaveLength(0);
         t.bag.update(viewOf());
         expect(t.node.childNodes).toHaveLength(0);
+    });
+
+    test('includes showOnly targets under Show and omits them under Give, while keeping companions in both', () => {
+        const t = harness();
+        const next = viewOf();
+        next.state.adventure.targets.npcs = [
+            { id: 'ada', name: 'Ada Marsh' },
+            { id: 'c-11111111111111111111', name: 'Mina Finch' },
+            { id: 'gm:table', name: 'Bella', showOnly: true },
+        ];
+        t.setView(next);
+        t.slot('key-1').click();
+        t.verb('show').click();
+        expect(t.chip('Ada Marsh')).toBeTruthy();
+        expect(t.chip('Mina Finch')).toBeTruthy();
+        expect(t.chip('Bella')).toBeTruthy();
+
+        t.slot('tin-1').click();
+        t.verb('give').click();
+        expect(t.chip('Ada Marsh')).toBeTruthy();
+        expect(t.chip('Mina Finch')).toBeTruthy();
+        expect(t.chip('Bella')).toBeUndefined();
+    });
+
+    test('speakerOf and actor-art resolve frozen starter castId and out-of-story gm:table without raw IDs', () => {
+        const minaPortrait = '/api/boxes-and-kitties/campaigns/aaaaaaaaaaaaaaaaaaaa/cast/c-11111111111111111111/portrait';
+        const bellaSprite = 'img/boxes-and-kitties/bella/neutral.webp';
+        const view = {
+            gm: { displayName: 'Bella', id: 'bella', kind: 'house', sprites: { neutral: bellaSprite } },
+            art: { actorSprites: { 'cast:c-11111111111111111111': minaPortrait } },
+            state: {
+                party: {
+                    active: [{ id: 'ally-1', castId: 'c-11111111111111111111', name: 'Mina Finch', role: 'scout', portraitUrl: minaPortrait }],
+                    reserve: [],
+                },
+                npcs: {},
+            },
+        };
+        const mina = speakerOf({ tag: 'say', speaker: 'c-11111111111111111111' }, view);
+        expect(mina.name).toBe('Mina Finch');
+        expect(mina.role).toBe('party');
+        expect(mina.portraitUrl).toBe(minaPortrait);
+        expect(resolveActorArt(view, { id: 'c-11111111111111111111', name: 'Mina Finch' }).url).toBe(minaPortrait);
+
+        const gm = speakerOf({ tag: 'say', speaker: 'gm:table' }, view);
+        expect(gm.name).toBe('Bella');
+        expect(gm.role).toBe('gm');
+        expect(gm.roleLabel).toBe('Game Master');
+        expect(resolveActorArt(view, { id: 'gm:table', name: 'Bella' }).url).toBe(`/${bellaSprite}`);
     });
 });

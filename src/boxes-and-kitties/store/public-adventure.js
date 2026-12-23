@@ -78,7 +78,7 @@ function publicTalk(talk, world) {
     const replyExpr = text(talk.reply?.expression);
     return {
         npc: text(talk.npc),
-        name: personName(world, talk.npc),
+        name: text(talk.partner?.name) || personName(world, talk.npc),
         exchange: Number.isInteger(talk.exchange) ? talk.exchange : 0,
         patience: Number.isInteger(talk.patience) ? talk.patience : 0,
         max: Number.isInteger(talk.max) ? talk.max : Number.isInteger(talk.patience) ? talk.patience : 0,
@@ -93,7 +93,7 @@ function publicLastTalk(last, world) {
     if (!last || typeof last !== 'object' || !text(last.npc)) return null;
     return {
         npc: text(last.npc),
-        name: personName(world, last.npc),
+        name: text(last.partner?.name) || personName(world, last.npc),
         exchanges: Number.isInteger(last.exchanges) ? last.exchanges : 0,
         reason: text(last.reason),
         lines: publicLines(last.log),
@@ -101,26 +101,26 @@ function publicLastTalk(last, world) {
 }
 
 /** Each carried item's kind and what the hero may do with it now; the server decides, the bag only shows it. */
-function publicItems(state, world) {
+function publicItems(state, world, targets) {
     const carried = [...list(state.sheet?.inventory), ...list(state.adventure.pockets)];
     return carried.filter(item => text(item?.key)).map(item => ({
         key: item.key,
         kind: itemKind(item),
-        verbs: itemVerbs(state, item, { tierId: state.tierId, world }).map(verb => ({ id: verb.id, enabled: verb.enabled, reason: verb.reason || null })),
+        verbs: itemVerbs(state, item, { tierId: state.tierId, world, targets }).map(verb => ({ id: verb.id, enabled: verb.enabled, reason: verb.reason || null })),
     }));
 }
 
-export function publicAdventure(state, world = null) {
+export function publicAdventure(state, world = null, people = {}) {
     const adventure = state?.adventure;
     if (!adventure || typeof adventure !== 'object') return null;
     const quick = quickState(state, state.tierId);
-    const targets = itemTargets(state, world);
+    const targets = itemTargets(state, world, people);
     return {
         version: text(adventure.version),
         pockets: list(adventure.pockets).map(publicPocketItem),
-        items: publicItems(state, world),
+        items: publicItems(state, world, targets),
         targets: {
-            npcs: targets.npcs.map(npc => ({ id: text(npc.id), name: text(npc.name) })),
+            npcs: targets.npcs.map(npc => ({ id: text(npc.id), name: text(npc.name), ...(npc.showOnly ? { showOnly: true } : {}) })),
             objects: targets.objects.map(object => ({ id: text(object.id), name: text(object.name) })),
         },
         quick: { left: quick.left, max: quick.max },

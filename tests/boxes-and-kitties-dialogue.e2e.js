@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -220,7 +220,7 @@ async function expectPageReachesPager(page, name) {
 
 async function openTalk(page, phone, device, info) {
     await goToChoicesPage(page, phone);
-    const chip = page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`);
+    const chip = page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`, { hasText: 'Ada Marsh' });
     await expect(chip).toHaveCount(1);
     await expect(chip.locator('.bk-talk-verb')).toHaveText('Talk');
     await expect(chip.locator('.bk-talk-who')).toHaveText('Ada Marsh');
@@ -247,6 +247,113 @@ async function openTalk(page, phone, device, info) {
 test.describe('Boxes & Kitties dialogue at the table', () => {
     for (const phone of [true, false]) {
         const device = phone ? 'phone' : 'desktop';
+
+        test(`Chromium ${device}: talk to a main character and the Game Master`, async ({ app }, info) => {
+            test.setTimeout(300000);
+            const { account, page } = await openAccount(app, { phone, contextOptions: { viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 } } });
+            const errors = errorsOf(page);
+            const created = await account.context.request.post('/api/characters/create', {
+                headers: account.headers, data: { ch_name: 'Maren', description: 'Maren tends the harbour lights.' },
+            });
+            expect(created.ok()).toBe(true);
+            await openMode(page);
+            await beginCampaign(page, {
+                phone, length: 'standard', gm: 'beau',
+                async beforeBegin() {
+                    await goToSetupStep(page, 'character', phone);
+                    await press(page, page.locator(`${ROOT} details.bk-setup-cast-drawer summary`).first(), phone);
+                    const row = page.locator(`${ROOT} .bk-cast-picker-row`, { hasText: 'Maren' });
+                    await row.locator('.bk-cast-picker-check').check();
+                    await press(page, row.locator('.bk-cast-role-toggle'), phone);
+                },
+            });
+            const wrap = await holdWrapUp(page);
+            const { key, lead } = await seedTalk(app, page, phone);
+            await goToChoicesPage(page, phone);
+            await settleCssTransitions(page);
+
+            // Campaign NPC, travelling main character, and deduplicated Game Master all appear without starving Ada.
+            const chips = page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`);
+            await expect(chips).toHaveCount(3);
+            await expect(chips.filter({ hasText: 'Ada Marsh' })).toHaveCount(1);
+            await expect(chips.filter({ hasText: 'Maren' })).toHaveCount(1);
+            await expect(chips.filter({ hasText: 'Beau (GM)' })).toHaveCount(1);
+            for (let i = 0; i < 3; i += 1) {
+                const box = await chips.nth(i).boundingBox();
+                expect(box.height, `talk chip ${i} tap target`).toBeGreaterThanOrEqual(44);
+            }
+            expect(await layoutProblems(page)).toEqual([]);
+            await screenshot(page, info, `cast-${device}-after-row`);
+
+            // Talk to the main character (Maren): real name and party role, never a raw c-... id.
+            const startedMain = chooseAnswer(page);
+            await press(page, chips.filter({ hasText: 'Maren' }), phone);
+            await startedMain;
+            await expect(page.locator(`${ROOT} .bk-talk`)).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`)).toHaveText('Maren');
+            await expectTalkTargets(page);
+            await expectPair(page);
+            const mainPipsBefore = (await pips(page)).length;
+            expect(mainPipsBefore).toBeGreaterThanOrEqual(3);
+
+            // Pick Maren's Tell or Ask line, then inspect the in-character bubble.
+            const tellMain = page.locator(`${ROOT} .bk-talk-line[data-bk-kind='tell']`);
+            const lineToPick = (await tellMain.count()) > 0 ? tellMain.first() : page.locator(`${ROOT} .bk-talk-line`).first();
+            const lineDone = chooseAnswer(page);
+            await press(page, lineToPick, phone);
+            await lineDone;
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk .bk-bubble[data-bk-role='party'] .bk-bubble-name`)).toHaveText('Maren');
+            await expect(page.locator(`${ROOT} .bk-talk .bk-say`)).not.toContainText(/\bc-[a-f0-9]{10,}\b/);
+            await goToChoicesPage(page, phone);
+            await settlePips(page);
+            await screenshot(page, info, `cast-${device}-after-main`);
+
+            // Show an item to Maren: wrong item costs a pip, right key item solves the open lead.
+            const wrong = itemAnswer(page);
+            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await expect(page.locator(`${ROOT} .bk-bag-ask[aria-label='Show it to'] .bk-bag-prompt`)).toHaveText('Show it to Maren');
+            await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='tin-1']`), phone);
+            expect((await (await wrong).json()).result.result).not.toBe('matched');
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
+
+            await wrap.hold();
+            const right = itemAnswer(page);
+            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='${key.key}']`), phone);
+            expect((await (await right).json()).result.result).toBe('matched');
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-ended='solved'] .bk-talk-end`)).toHaveText('That settles it with Maren.');
+            await wrap.release();
+            await waitForChoices(page);
+            await expect(page.locator(`${ROOT} .bk-talk`)).toHaveCount(0);
+            expect((await stored(app)).state.adventure.puzzles[lead].status).toBe('solved');
+
+            // Talk to the Game Master (Beau): clean display name, never npc-gm-avatar or gm:table.
+            await goToChoicesPage(page, phone);
+            const gmChip = page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`, { hasText: 'Beau (GM)' });
+            await expect(gmChip).toHaveCount(1);
+            const startedGm = chooseAnswer(page);
+            await press(page, gmChip, phone);
+            await startedGm;
+            await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`)).toHaveText('Beau');
+            const gmLineDone = chooseAnswer(page);
+            await press(page, page.locator(`${ROOT} .bk-talk-line`).first(), phone);
+            await gmLineDone;
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk .bk-bubble[data-bk-role='gm'] .bk-bubble-name`)).toHaveText('Beau');
+            await expect(page.locator(`${ROOT} .bk-talk .bk-say`)).not.toContainText(/npc-gm-avatar|gm:table/);
+            await goToChoicesPage(page, phone);
+            await settlePips(page);
+            await screenshot(page, info, `cast-${device}-after-gm`);
+
+            // Leave returns to normal choices cleanly.
+            const left = chooseAnswer(page);
+            await press(page, page.locator(`${ROOT} .bk-talk-leave`), phone);
+            await left;
+            await waitForChoices(page);
+            await expect(page.locator(`${ROOT} .bk-talk`)).toHaveCount(0);
+            expect(errors).toEqual([]);
+        });
 
         test(`Chromium ${device}: the Talk row and five cards with an encounter card fit the screen`, async ({ app }, info) => {
             test.setTimeout(300000);

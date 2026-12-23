@@ -29,7 +29,7 @@ import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { activeEdge, activeWard } from './adventure.js';
 import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
-import { startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
+import { offeredTalks, startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
 import { actOnItem } from './items.js';
 import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
@@ -601,7 +601,7 @@ export function choose(state, game, body = {}) {
 
     const encounter = state.mode === 'battle' ? null : state.choices?.encounter;
     const lead = state.mode === 'battle' ? null : (state.choices?.leads ?? []).find(entry => entry.id === body.choiceId);
-    const talk = state.mode === 'battle' ? null : (state.choices?.talks ?? []).find(entry => entry.id === body.choiceId);
+    const talk = offeredTalks(state, game).find(entry => entry.id === body.choiceId);
     const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
         ?? (encounter && encounter.id === body.choiceId ? encounter : null)
         ?? lead ?? talk ?? null;
@@ -653,9 +653,10 @@ export function templateNarration(state) {
     }
     if (choice.kind === 'talk') {
         const last = state.adventure?.lastTalk;
-        const name = talkName(choice);
+        const name = last?.partner?.name || talkName(choice);
+        const where = last?.partner?.role === 'narrator' ? ' at the table' : '';
         const close = { patience: `${name} has had enough of questions for now.`, solved: 'What you came for is settled.' }[last?.reason] ?? `You leave ${name} to it.`;
-        return `You stop to talk with ${name}. ${close}`;
+        return `You stop to talk with ${name}${where}. ${close}`;
     }
     if (choice.kind === 'safe') {
         return `${choice.text}. The moment passes without opposition.`;
