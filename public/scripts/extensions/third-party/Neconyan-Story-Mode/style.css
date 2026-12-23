@@ -6543,3 +6543,385 @@ body.reduced-motion .sbstory-studio-menu-item,
 body.reduced-motion #chat .sbstory-passage-bar {
     transition: none;
 }
+
+/* ---------------------------------------------------------------- cast: the switch at the top of the Codex */
+
+.sbstory-codex-parts {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 8px;
+    padding: 3px;
+    border: 1px solid var(--sbst-border);
+    border-radius: calc(var(--sb-radius-button, 10px) + 3px);
+    background: var(--sbst-tint, var(--sbst-raised));
+}
+
+.sbstory-codex-parts .menu_button {
+    flex: 1 1 0;
+    justify-content: center;
+    margin: 0;
+}
+
+html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstory-chip[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstory-chip[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+}
+
+/* ---------------------------------------------------------------- cast: the list */
+
+.sbstory-cast .menu_button,
+.sbstory-cast-page .menu_button {
+    margin: 0;
+}
+
+:is(.sbstory-cast, .sbstory-cast-page) :is(input[type="text"], input[type="search"], textarea).text_pole {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.95em;
+}
+
+.sbstory-cast-quick {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.sbstory-cast-quick-field {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.sbstory-cast-quick .sbstory-cast-add {
+    flex: none;
+}
+
+.sbstory-cast .sbstory-codex-note:empty,
+.sbstory-cast-page .sbstory-codex-note:empty,
+.sbstory-cast-drafts:empty {
+    display: none;
+}
+
+.sbstory-cast-list {
+    margin-top: 6px;
+}
+
+.sbstory-cast-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 8px 0;
+}
+
+.sbstory-cast-row .sbstory-codex-row-text {
+    flex: 1 1 150px;
+    align-items: flex-start;
+}
+
+.sbstory-cast-row .sbstory-codex-row-title {
+    overflow-wrap: anywhere;
+}
+
+.sbstory-cast-row .sbstory-codex-row-actions {
+    flex: none;
+    margin-top: 0;
+}
+
+.sbstory-cast-switch {
+    min-width: 5.6em;
+    justify-content: center;
+}
+
+.sbstory-cast-role {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 0.88em;
+    line-height: 1.35;
+    color: var(--sbst-muted);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.sbstory-cast-label {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sbst-ink) 10%, transparent);
+    color: var(--sbst-ink);
+    font-size: 0.76em;
+    font-weight: 600;
+}
+
+.sbstory-cast-row-off .sbstory-codex-row-title {
+    color: var(--sbst-muted);
+}
+
+.sbstory-cast-tools,
+.sbstory-cast-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sbstory-cast-cards {
+    margin-top: 6px;
+}
+
+.sbstory-cast-extra:not(:empty) {
+    margin-top: 10px;
+}
+
+.sbstory-cast-card {
+    max-width: 100%;
+}
+
+.sbstory-cast-card .sbstory-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-cast-card-picture {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+/* ---------------------------------------------------------------- cast: one person's page */
+
+.sbstory-cast-page {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    color: var(--sbst-ink);
+}
+
+.sbstory-cast-page-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sbstory-cast-page-top .sbstory-cast-back {
+    flex: none;
+}
+
+:is(#sbstory-inspector-codex, #sbstory-cast-dialog) h4.sbstory-cast-title {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-family: var(--sbst-font);
+    font-size: 1.1em;
+    font-weight: 600;
+    color: var(--sbst-ink);
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-cast-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.sbstory-cast-page .sbstory-codex-note {
+    margin: 2px 0 0;
+}
+
+.sbstory-cast-page textarea.sbstory-cast-input {
+    min-height: 58px;
+    max-height: 40vh;
+    max-height: 40dvh;
+    field-sizing: content;
+    resize: vertical;
+}
+
+.sbstory-cast-full {
+    font-weight: 600;
+}
+
+.sbstory-cast-fill {
+    justify-content: center;
+}
+
+.sbstory-cast-drafts {
+    margin-top: 8px;
+}
+
+.sbstory-cast-draft-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 8px;
+}
+
+.sbstory-cast-draft {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0;
+    cursor: pointer;
+}
+
+.sbstory-cast-draft-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 0.92em;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+:is(.sbstory-cast-draft-tick, .sbstory-cast-presence-radio) {
+    flex: none;
+    margin: 0.2em 0 0;
+    accent-color: var(--neco-ginger);
+}
+
+.sbstory-cast-presence {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.sbstory-cast-presence-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+}
+
+.sbstory-cast-presence-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    cursor: pointer;
+}
+
+.sbstory-cast-presence-option .sbstory-cast-presence-radio {
+    margin: 0;
+}
+
+.sbstory-cast-page-actions {
+    padding: 4px 0;
+}
+
+.sbstory-cast-page-actions .menu_button,
+.sbstory-cast-drafts .menu_button {
+    flex: 1 1 0;
+    justify-content: center;
+}
+
+@media (pointer: coarse) {
+    .sbstory-codex-parts .menu_button.sbstory-chip,
+    :is(.sbstory-cast, .sbstory-cast-page) .menu_button.sbstory-chip,
+    :is(.sbstory-cast, .sbstory-cast-page) :is(input[type="text"], input[type="search"], textarea).text_pole,
+    .sbstory-cast-draft,
+    .sbstory-cast-presence-option {
+        min-height: 44px;
+    }
+}
+
+/* On a phone the page is a full-height sheet on document.body, where the story's paper colours don't
+   reach, so it takes the app's own surface. */
+#sbstory-cast-dialog {
+    --sb-popup-fills-screen: 1;
+    --neconyan-control-radius: 12px;
+    --sbst-border: color-mix(in srgb, var(--neco-ink) 18%, transparent);
+    --sbst-raised: var(--neco-raised);
+    --sbst-ink: var(--neco-ink);
+    --sbst-muted: color-mix(in srgb, var(--neco-ink) 35%, var(--neco-muted));
+    inset: 0;
+    width: 100dvw;
+    min-width: 0;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(4px, var(--sb-popup-safe-area-bottom, env(safe-area-inset-bottom))) max(12px, env(safe-area-inset-left));
+    border: 0;
+    border-radius: 0;
+    background: var(--neco-surface);
+    box-shadow: none;
+}
+
+/* The paper theme rounds every popup; a matching backdrop hides the corners. */
+#sbstory-cast-dialog::backdrop {
+    background: var(--neco-surface);
+}
+
+#sbstory-cast-dialog .popup-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    background: var(--neco-surface);
+}
+
+#sbstory-cast-dialog .popup-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: 4px 2px 0;
+}
+
+#sbstory-cast-dialog .menu_button.sbstory-chip {
+    min-height: 44px;
+    border: 1px solid var(--sbst-border);
+    box-shadow: none;
+    font-size: 0.95em;
+}
+
+#sbstory-cast-dialog .sbstory-cast-page .menu_button.sbstory-chip:not(.disabled):not([disabled]) {
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+}
+
+#sbstory-cast-dialog .sbstory-cast-page .menu_button.sbstory-chip.sbstory-primary:not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+#sbstory-cast-dialog .sbstory-cast-page .menu_button.sbstory-chip:is(.disabled, [disabled]) {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Save stays in reach however long the page gets. */
+#sbstory-cast-dialog .sbstory-cast-page-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: 8px 0;
+    background: var(--neco-surface);
+}

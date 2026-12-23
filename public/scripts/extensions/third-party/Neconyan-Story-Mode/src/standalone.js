@@ -209,9 +209,20 @@ export async function createBlankStory(title = '') {
     return request('create', { title });
 }
 
+/** The server makes a duplicate's lorebook, so the page may not have heard of it yet. */
+async function learnLorebook(name) {
+    if (!name || ctx().getWorldInfoNames().includes(name)) return;
+    try {
+        await ctx().updateWorldInfoList();
+    } catch (error) {
+        console.warn('[Meownuscript] The list of lorebooks could not be refreshed:', error);
+    }
+}
+
 export async function openBlankStory(id) {
     const account = signedIn();
     const { story, readOnly } = await fetchStory(id, account);
+    await learnLorebook(story.chat[0]?.chat_metadata?.world_info);
     return ctx().openStandaloneChat(createSource(story, account, { readOnly }), story.chat);
 }
 

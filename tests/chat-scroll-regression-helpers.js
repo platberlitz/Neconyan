@@ -324,6 +324,53 @@ async function quietChatForSmoke(page) {
 }
 
 const pagesSkippingTour = new WeakSet();
+const ASSISTANT_SEED_KEY = 'NeconyanAssistantSeed.v1';
+const ASSISTANT_INSTALL = '/api/characters/assistants/install';
+const FIRST_RUN_REQUESTS = new Set([
+    ASSISTANT_INSTALL,
+    '/api/characters/all',
+    '/api/characters/get',
+    '/api/files/upload',
+    '/api/groups/all',
+    '/api/settings/save',
+]);
+
+/**
+ * Skipping the Home tour on a new account installs Miso, Taro and Nori, reads the characters again
+ * and saves settings a second later. Watch that one-time work, so setup can finish what it started
+ * and none of it lands in the test that follows.
+ */
+function watchFirstRunWork(page) {
+    const running = new Set();
+    let installing = false;
+    let lastChange = Date.now();
+    const pathOf = request => new URL(request.url()).pathname;
+    const started = request => {
+        if (!FIRST_RUN_REQUESTS.has(pathOf(request))) return;
+        installing ||= pathOf(request) === ASSISTANT_INSTALL;
+        running.add(request);
+        lastChange = Date.now();
+    };
+    const ended = request => {
+        if (running.delete(request)) lastChange = Date.now();
+    };
+    page.on('request', started);
+    page.on('requestfinished', ended);
+    page.on('requestfailed', ended);
+    return {
+        installing: () => installing,
+        stop() {
+            page.off('request', started);
+            page.off('requestfinished', ended);
+            page.off('requestfailed', ended);
+        },
+        async finish() {
+            await page.waitForFunction(key => window.SillyTavern.getContext().accountStorage.getItem(key) !== 'ask', ASSISTANT_SEED_KEY);
+            // Settings wait a second for more changes before they save, so quiet has to outlast that.
+            await expect.poll(() => running.size === 0 && Date.now() - lastChange > 2500, { timeout: 30000 }).toBe(true);
+        },
+    };
+}
 
 export async function openQuietChatForSmoke(page, options = {}) {
     const { chatSaveDelayMs = 0, selectCharacter = true, realChatSaves = false, url = APP_URL } = options;
@@ -335,8 +382,10 @@ export async function openQuietChatForSmoke(page, options = {}) {
         });
     }
 
+    const firstRunWork = watchFirstRunWork(page);
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction('document.getElementById("preloader") === null', undefined, { timeout: 60000 });
+    const firstRun = await page.evaluate(key => window.SillyTavern.getContext().accountStorage?.getItem(key) === 'ask', ASSISTANT_SEED_KEY);
     await quietChatForSmoke(page);
     await dismissOnboardingIfPresent(page);
     await dismissOpenDialogIfPresent(page);
@@ -353,7 +402,10 @@ export async function openQuietChatForSmoke(page, options = {}) {
         await skipTour.click();
         await skipTour.waitFor({ state: 'hidden' });
     };
-    if (await skipTour.isVisible()) await dismissTour();
+    const skipsTour = await skipTour.isVisible();
+    if (skipsTour) await dismissTour();
+    if (firstRun && (skipsTour || firstRunWork.installing())) await firstRunWork.finish();
+    firstRunWork.stop();
     if (!pagesSkippingTour.has(page)) {
         pagesSkippingTour.add(page);
         await page.addLocatorHandler(skipTour, dismissTour);

@@ -4,11 +4,12 @@ import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { withStoryProviders } from './story-studio-providers.js';
 import { openStoryManuscript } from './story-mode-e2e-helpers.js';
+import { consentQuestion } from './story-standalone-helpers.js';
 
 const MODULES = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 const SAVE_WAIT_REASON = 'Wait for the passage to finish saving before retrying.';
 const RETRY_DEFAULT_TITLE = 'Retry the last passage (Alt+R)';
-const MISSING_PROFILE_REASON = 'The saved connection no longer exists. Pick another in Role Routing.';
+const NO_MODEL_REASON = 'Connect a model to get suggestions.';
 const isChatSave = url => /\/api\/chats\/(save|patch|append)$/.test(new URL(url).pathname);
 
 test.describe.configure({ mode: 'default' });
@@ -284,11 +285,26 @@ test.describe('Story bar Retry and Role routing on desktop (1280x900)', () => {
                 await page.evaluate(async modules => {
                     const api = await import(modules + 'api.js');
                     api.updateSettings({ roleBindings: { continuation: { connectionProfileId: 'missing-profile' } } });
+                    (await import('/script.js')).setOnlineStatus('no_connection');
                 }, MODULES);
 
                 story.saves.release();
                 await expect(retryBtn).toHaveAttribute('aria-disabled', 'true');
-                await expect(retryReason).toHaveText(MISSING_PROFILE_REASON);
+                await expect(retryReason).toHaveText(NO_MODEL_REASON);
+
+                // (d) With a connection to fall back on, Retry asks first, and a refusal sends nothing.
+                await page.evaluate(async () => (await import('/script.js')).setOnlineStatus('Story fixture connection'));
+                await story.refreshBar();
+                await expect(retryBtn).toHaveAttribute('aria-disabled', 'false');
+                await expect(retryReason).toHaveText('');
+                const sentBefore = providers.active.calls.length;
+                await retryBtn.click();
+                const question = consentQuestion(page);
+                await expect(question).toContainText('a saved connection that no longer exists');
+                await question.locator('.popup-button-cancel').click();
+                await expect(question).toBeHidden();
+                await expect(retryBtn).toHaveAttribute('aria-disabled', 'false');
+                expect(providers.active.calls).toHaveLength(sentBefore);
             } finally {
                 await story.cleanup();
             }

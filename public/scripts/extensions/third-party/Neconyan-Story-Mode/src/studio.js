@@ -60,7 +60,7 @@ const actions = { onConnection: null, onWizard: null, onExport: null, onPromptBl
 /** The header's More menu. Show chat tools and Zen are check boxes; the rest run and close the menu. */
 const MORE_MENU_LABEL = 'More studio tools';
 
-const media = {
+export const media = {
     desktop: '(min-width: 1100px)',
     phone: '(max-width: 768px)',
 };

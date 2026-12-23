@@ -1260,6 +1260,10 @@
             "seconds": 50,
             "tests": 2
         },
+        "story-cast.e2e.js": {
+            "seconds": 570,
+            "tests": 19
+        },
         "story-connection-consent.e2e.js": {
             "seconds": 156,
             "tests": 3
@@ -1271,6 +1275,10 @@
         "story-mode-manuscript.e2e.js": {
             "seconds": 63,
             "tests": 4
+        },
+        "story-model-privacy.e2e.js": {
+            "seconds": 130,
+            "tests": 2
         },
         "story-save-status.e2e.js": {
             "seconds": 90,
