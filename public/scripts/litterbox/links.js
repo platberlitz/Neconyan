@@ -47,6 +47,10 @@ async function restoreCharacterLinks(avatar, linked) {
         extension_settings.character_attachments ??= {};
         fill(extension_settings.character_attachments, avatar, linked.attachments);
     }
+    if (linked.regexAllowed) {
+        const { allowScopedScripts } = await import('../extensions/regex/engine.js');
+        allowScopedScripts({ avatar });
+    }
 }
 
 function restorePersona(avatar, { name, description, default: wasDefault }) {

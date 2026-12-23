@@ -56,6 +56,7 @@ function characterSettings(directories, avatar) {
         quickReplies: ownValue(extensions?.quickReplyV2?.characterConfigs, avatar),
         galleryFolder: ownValue(extensions?.gallery?.folders, avatar),
         attachments: ownValue(extensions?.character_attachments, avatar),
+        regexAllowed: Array.isArray(extensions?.character_allowed_regex) && extensions.character_allowed_regex.includes(avatar) ? true : undefined,
     };
     return Object.fromEntries(Object.entries(linked).filter(([, value]) => value !== undefined && value !== null && !(Array.isArray(value) && !value.length)));
 }

@@ -58,7 +58,11 @@ async function prepared(t, owner, { enabled = true, tracked = true } = {}) {
         tag_map: { [AVATAR]: ['tag-1'], 'Other.png': ['tag-2'] },
         accountStorage: { [`AlertWI_${AVATAR}`]: '1', assistant: AVATAR, neconyanAssistantVariant: 'miso', unrelated: 'x' },
         world_info_settings: { world_info: { cardEntryExclusions: { cards: [{ avatar: AVATAR, entries: [{ book: 'Lore', uid: 1, title: 'A' }] }] } } },
-        extension_settings: { gallery: { folders: { [AVATAR]: 'nova-pics' } }, character_attachments: { [AVATAR]: [] } },
+        extension_settings: {
+            character_allowed_regex: ['Other.png', AVATAR],
+            gallery: { folders: { [AVATAR]: 'nova-pics' } },
+            character_attachments: { [AVATAR]: [] },
+        },
     }));
     ensureEntityDateAdded(f.scope.directories.root, 'characters', AVATAR, 1234);
     setEntityLastChat(f.scope.directories.root, AVATAR, 'Second');
@@ -145,7 +149,7 @@ for (const tracked of [true, false]) {
         assert.ok(item.manifest.mewmory.stories[0].storyId);
         assert.deepEqual(item.manifest.linked, {
             tags: ['tag-1'], accountStorage: { [`AlertWI_${AVATAR}`]: '1', assistant: AVATAR, neconyanAssistantVariant: 'miso' },
-            entryExclusions: [{ book: 'Lore', uid: 1, title: 'A' }], galleryFolder: 'nova-pics',
+            entryExclusions: [{ book: 'Lore', uid: 1, title: 'A' }], galleryFolder: 'nova-pics', regexAllowed: true,
         });
 
         const restored = await p.post('/litterbox/restore', { id: item.id });

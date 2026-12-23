@@ -1928,7 +1928,7 @@ function purgeEmbeddedRegexScripts({ character }) {
     if (accountStorage.getItem(checkKey)) {
         accountStorage.removeItem(checkKey);
     }
-    disallowScopedScripts(characters?.[this_chid]);
+    disallowScopedScripts(character);
 }
 
 function purgePresetEmbeddedRegexScripts({ apiId, name }) {
