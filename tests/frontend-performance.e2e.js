@@ -124,6 +124,9 @@ test.describe('frontend performance smoke', () => {
         for (const lazy of ['sandbox-controller', 'sandbox-prompt-tools', 'sandbox-state', 'sandbox-plan', 'sandbox-queue', 'sandbox-ui', 'world-info-context']) {
             expect(startupResourceNames.some(name => new URL(name).pathname.includes(`/quick-image-gen/lib/${lazy}`)), `${lazy} loads only when a picture needs it`).toBe(false);
         }
+        for (const lazy of ['/neconyan-chats-archive/src/', '/Neconyan-Lorebook-Distiller/src/']) {
+            expect(startupResourceNames.some(name => new URL(name).pathname.includes(lazy)), `${lazy} loads only when its tool is opened`).toBe(false);
+        }
         // Story Mode's entry (mode button, settings drawer shell, /story) is at startup; the writing tools are not.
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/index.js'))).toBe(true);
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/src/shell.js'))).toBe(true);

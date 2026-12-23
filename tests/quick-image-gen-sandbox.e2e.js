@@ -239,21 +239,25 @@ for (const browserType of [chromium, firefox, webkit]) {
             // The stylesheet is asked for again too, so Retry cannot open the page without its styles.
             const page = await browser.newPage();
             let missing = true;
+            const sheets = [];
             await page.route('http://sandbox.test/**', async route => {
-                const { pathname } = new URL(route.request().url());
-                if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Sandbox</p>' });
+                const { pathname, search } = new URL(route.request().url());
+                if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="application/json" id="neconyan-style-labels">{"css/sheet.css":"abc123"}</script><p>Sandbox</p>' });
                 if (pathname.endsWith('.js')) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(pathname.slice(1), root), 'utf8') });
+                sheets.push(pathname + search);
                 return missing ? route.abort() : route.fulfill({ contentType: 'text/css', body: 'p { color: rgb(1, 2, 3); }' });
             });
             await page.goto('http://sandbox.test/');
             const style = () => page.evaluate(async () => {
                 const { loadStylesheetAsync } = await import('/scripts/dynamic-styles.js');
-                return loadStylesheetAsync('sandbox.css', { id: 'qig-sandbox-css', priority: 'high' })
+                return loadStylesheetAsync('css/sheet.css', { id: 'qig-sandbox-css', priority: 'high' })
                     .then(() => window.getComputedStyle(document.querySelector('p')).color, () => 'failed');
             });
             expect(await style()).toBe('failed');
             missing = false;
             expect(await style()).toBe('rgb(1, 2, 3)');
+            expect(sheets).toEqual(['/css/sheet.css?v=abc123', '/css/sheet.css?v=abc123']);
+            await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(1);
         } finally {
             await browser.close();
         }

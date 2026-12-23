@@ -19514,6 +19514,12 @@ function renderUniversalSearchResults(query) {
                     },
                     openLorebooks: () => openCharacterPanelTab('world-info'),
                     openArchive: async archiveHash => {
+                        // Asked for by name first: WebKit never retries a file that failed as another module's import.
+                        await Promise.all([
+                            import('./extensions/neconyan-chats-archive/src/core.js'),
+                            import('./extensions/neconyan-chats-archive/src/api.js'),
+                            import('./extensions/neconyan-chats-archive/src/saved-work.js'),
+                        ]);
                         const { openArchive } = await import('./extensions/neconyan-chats-archive/src/ui.js');
                         await openArchive(getSillyTavernContext(), null, { archiveHash });
                     },

@@ -1,8 +1,7 @@
-import { closeArchive, openArchive } from './src/ui.js';
-
 const PANEL_SELECTOR = '#right-nav-panel';
 const BUTTON_ID = 'sbca_drawer_button';
 const OBSERVER_DEBOUNCE_MS = 150;
+const SLOW_LOAD_MS = 600;
 
 let active = false;
 let observer = null;
@@ -11,12 +10,41 @@ let pending = null;
 let readyHandler = null;
 let closing = null;
 let lifecycleGeneration = 0;
+let uiLoad = null;
+
+// The Archive's own files are fetched when it is first wanted, so they are not part of the cold start. A failed load is forgotten,
+// so the next press starts again. WebKit never asks again for a file that failed as another module's import, so the files ui.js
+// imports are asked for by name first.
+function loadUi() {
+    uiLoad ??= Promise.all([import('./src/core.js'), import('./src/api.js'), import('./src/saved-work.js')])
+        .then(() => import('./src/ui.js'))
+        .catch(error => { uiLoad = null; throw error; });
+    return uiLoad;
+}
+
+const warmUi = () => { loadUi().catch(() => {}); };
+
+async function open(opener) {
+    const slow = setTimeout(() => {
+        const text = 'Chat Archive is still loading.';
+        globalThis.toastr?.info(globalThis.SillyTavern.getContext().translate?.(text) ?? text);
+    }, SLOW_LOAD_MS);
+    let ui;
+    try {
+        ui = await loadUi();
+    } finally {
+        clearTimeout(slow);
+    }
+    if (active) {
+        await ui.openArchive(globalThis.SillyTavern.getContext(), opener);
+    }
+}
 
 function onOpen(event) {
     event.preventDefault();
     event.stopPropagation();
     const ctx = globalThis.SillyTavern.getContext();
-    void openArchive(ctx, event.currentTarget).catch(error => {
+    void open(event.currentTarget).catch(error => {
         console.error('[Chat Archive] failed to open:', error);
         globalThis.toastr?.error(ctx.translate?.('Could not open Chat Archive.') ?? 'Could not open Chat Archive.');
     });
@@ -46,6 +74,8 @@ function ensureButton() {
         text.textContent = label;
         button.append(icon, text);
         button.addEventListener('click', onOpen);
+        button.addEventListener('pointerenter', warmUi);
+        button.addEventListener('focus', warmUi);
     }
     if (button.parentElement !== container) {
         container.append(button);
@@ -115,7 +145,8 @@ async function deactivate() {
     observer = null;
     observerTarget = null;
     document.getElementById(BUTTON_ID)?.remove();
-    const operation = closeArchive();
+    // Saved search results open the Archive too, so look for it on the page instead of trusting this file's own load.
+    const operation = document.querySelector('.sbca-root') ? loadUi().then(ui => ui.closeArchive()) : Promise.resolve();
     closing = operation;
     try {
         await operation;
