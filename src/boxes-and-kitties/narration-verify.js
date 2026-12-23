@@ -381,6 +381,25 @@ export function findInventedSolve(text, ctx = {}) {
     });
 }
 
+const GIVES_IN = /\b(?:you(?:'ve|\s+have)?\s+(?:caught|got)\s+me|i\s+(?:admit|confess)|i\s+(?:lied|was\s+lying|made\s+(?:it|that)\s+up)|(?:that|what\s+i\s+said)\s+was\s+a\s+lie|you(?:'re|\s+are)\s+right,?\s+i\s+(?:lied|did|was)|(?:his|her|their|the)\s+(?:story|account|testimony)\s+(?:breaks|broke|falls\s+apart|fell\s+apart|collapses|collapsed|crumbles|crumbled))\b/i;
+const HOLDS_OUT = /\b(?:that|this|it)\s+(?:proves|proved|changes|changed|means|meant)\s+nothing\b|\bmy\s+(?:story|account)\s+(?:stands|has\s+not\s+changed)\b|\bi\s+stand\s+by\s+(?:it|that|what\s+i\s+said|every\s+word)\b|\b(?:his|her|their|the)\s+(?:story|account|testimony)\s+(?:holds|held|stands|stood)\b/i;
+const DENIED = /\b(?:not|never|no|nothing|won't|cannot|can't|don't|do\s+not|didn't|did\s+not|if|unless|whether|think|expect|want)\b[^.!?]*$/i;
+
+/**
+ * True when words claim a different outcome from the one the rules gave a piece of
+ * testimony: giving in when nothing was broken, or holding out when it was. Speech
+ * counts here, because the person's own words are what would mislead the player.
+ */
+export function findInventedContradiction(text, ctx = {}) {
+    const result = ctx?.hearing?.result;
+    if (!result) return false;
+    const claim = result === 'contradiction' ? HOLDS_OUT : GIVES_IN;
+    return sentencesOf(String(text ?? '').replace(/[\u2018\u2019]/g, '\'')).some(sentence => {
+        const found = sentence.match(claim);
+        return Boolean(found) && !DENIED.test(sentence.slice(0, found.index));
+    });
+}
+
 function normaliseInput(parsedOrText, ctx) {
     if (typeof parsedOrText === 'string') {
         const raw = parsedOrText;
@@ -450,6 +469,7 @@ export function verifyNarration(parsedOrText, ctx = {}) {
 
     if (findInventedItem(text, ctx)) errors.push('invented-item');
     if (findInventedSolve(text, ctx)) errors.push('invented-solve');
+    if (ctx.hearing && findInventedContradiction(text, ctx)) errors.push('invented-contradiction');
     if (findSpokenActionObeyed(text, ctx)) errors.push('speech-obeyed');
     if (findPersonaOverreachLines(parsed, ctx).length > 0) errors.push('persona-overreach');
     if (findPersonaSpeechInNarration(parsed, ctx)) errors.push('persona-speech-in-narration');
@@ -502,6 +522,7 @@ const HINTS = Object.freeze({
     'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
     'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
     'invented-item': 'Items change hands only by the rules. The player character gains no lead item this turn unless the RULING lists it.',
+    'invented-contradiction': 'Whether a statement breaks is already settled. Keep the person to that outcome: no confession when nothing was broken, no holding out when it was.',
     'invented-solve': 'A lead is finished only when the Leads list says solved. Show the lead still open, its lock still shut.',
     'missing-main-character': 'Keep the main characters named in MUST SHOW naturally present in the scene; let only those with a reason speak, and let others react in narration or stay quiet.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',

@@ -84,6 +84,8 @@ describe('Boxes & Kitties leads authored in play', () => {
         // None for a world the player wrote, or without the adventure rules.
         assert.equal(planPlayPuzzle(state, { ...game, genreId: 'open-table' }), null);
         assert.equal(planPlayPuzzle({ ...state, adventure: null }, game), null);
+        assert.equal(planPlayPuzzle({ ...state, kamige: { script: 'ahead' } }, game), null, 'a kamige written ahead stays as written');
+        assert.deepEqual(planPlayPuzzle({ ...state, kamige: { script: 'live' } }, game), plan);
     });
 
     it('is idempotent per act: once its lead is on the record the act plans no other', () => {

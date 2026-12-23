@@ -21,14 +21,22 @@ import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { cardsOf, kamigeWorld, newKamige, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { hearingGame } from './boxes-and-kitties-kamige-hearing-fixture.js';
 import { AT, newCampaign } from './boxes-and-kitties-store-fixture.js';
 
 const METER = { id: 1, name: 1, icon: 1, fifths: 1 };
+const HINTS = { id: 1, texts: 1, next: { level: 1, costs: [{ type: 1, value: 1 }] } };
 const ALLOWED = {
     focus: 1,
     fights: 1,
     scene: { title: 1, kind: 1, place: 1, present: 1 },
     decision: { prompt: 1 },
+    testimony: {
+        title: 1, npc: 1, warning: 1, open: 1, patience: { now: 1, max: 1 }, said: { statement: 1, how: 1, text: 1, expression: 1 }, hints: HINTS,
+        statements: [{ id: 1, number: 1, text: 1, pressed: 1, broken: 1 }],
+    },
+    deduction: { question: 1, left: 1, max: 1, people: [{ id: 1, name: 1 }], hints: HINTS },
+    verdict: { kind: 1, title: 1, npc: 1, reason: 1, text: 1, expression: 1 },
     meters: [METER],
     bonds: [{ npc: 1, stage: 1, condition: 1, meters: [METER], likes: 1, dislikes: 1 }],
     route: 1,
@@ -97,6 +105,52 @@ function onlyDirections(turns, play, where) {
     const sent = JSON.stringify(turns);
     for (const secret of secrets(play)) assert.equal(sent.includes(secret), false, `${secret} left the server in ${where}`);
 }
+
+describe('The words of a hearing, through the server', () => {
+    /** Opens the hearing and presses its second statement; answers with what the table then shows. */
+    async function pressed(t, script) {
+        const server = await startServer(t);
+        server.model.answers.set(null, () => ({ text: 'She turns the lamp down. "I heard nothing, and I will say so again."', model: 'mock' }));
+        const { game: { world } } = hearingGame({ edit: sealed => { sealed.kamige.script = script; } });
+        const play = storedKamige(server.root, undefined, world);
+        press(play, play.state.choices.talks[0]);
+        press(play, play.state.choices.offered.find(card => card.line?.topic === 'line-c1s1-must'));
+        while (play.state.mode === 'dialogue') press(play, play.state.choices.offered.at(-1));
+        const read = async () => (await call(server, 'GET', `/campaigns/${play.id}`)).data.state;
+        const choose = async find => {
+            const state = await read();
+            const answer = await call(server, 'POST', `/campaigns/${play.id}/choose`, { seq: state.seq, choiceId: state.choices.offered.find(find).id });
+            assert.ok(answer.status < 300, JSON.stringify(answer.data).slice(0, 300));
+        };
+        await choose(card => card.kind === 'hearing');
+        const asked = server.model.requests.length;
+        const before = await read();
+        await choose(card => card.press === 's2');
+        let after = await read();
+        for (let tries = 0; tries < 100 && script === 'live' && !after.kamige.testimony.said.text; tries += 1) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            after = await read();
+        }
+        return { before, after, requests: server.model.requests.slice(asked) };
+    }
+
+    it('asks a model once in a story told live, and keeps only its words', async t => {
+        const { before, after, requests } = await pressed(t, 'live');
+        assert.equal(requests.length, 1);
+        assert.match(after.kamige.testimony.said.text, /I heard nothing/);
+        assert.equal(after.turn, before.turn);
+        assert.deepEqual(after.kamige.testimony.patience, before.kamige.testimony.patience);
+        assert.deepEqual(after.kamige.meters, before.kamige.meters);
+        assert.deepEqual(after.revealedFacts, before.revealedFacts);
+    });
+
+    it('asks no model in a story written ahead', async t => {
+        const { after, requests } = await pressed(t, 'ahead');
+        assert.equal(requests.length, 0);
+        assert.equal(after.kamige.testimony.said.statement, 's2');
+        assert.ok(!after.kamige.testimony.said.text);
+    });
+});
 
 describe('Kamige turn history', () => {
     it('hides amounts, flags and scenes ahead in the turns route, saved copies, loaded runs and finished runs', async t => {

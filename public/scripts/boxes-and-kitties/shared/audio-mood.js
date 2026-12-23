@@ -66,7 +66,7 @@ export function moodForView(screen, view) {
     if (!screen || HALL_SCREENS.has(screen)) return 'hall';
     if (inBattle(state)) return bossFight(state) ? 'boss' : 'battle';
     const cue = String(state.scene?.artCue?.mood || '').toLowerCase();
-    if (TENSE_CUES.has(cue) || clockUrgent(state.clocks?.doom) || lowHealth(state.sheet) || state.choices?.finale) return 'tension';
+    if (TENSE_CUES.has(cue) || clockUrgent(state.clocks?.doom) || lowHealth(state.sheet) || state.choices?.finale || state.kamige?.testimony?.open) return 'tension';
     return 'story';
 }
 

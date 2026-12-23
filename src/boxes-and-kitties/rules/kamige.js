@@ -8,6 +8,7 @@ import { evaluateCondition, evaluateEnding } from './endings.js';
 import { sceneCheckCards } from './fallback-choices.js';
 import { applyPreview, event } from './preview.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
+import { hasSettled, hearingOffer, runningHearing, skippedHearing, unsettledIn } from './testimony.js';
 import { kamigeTerms } from './version.js';
 
 const list = value => (Array.isArray(value) ? value : []);
@@ -129,6 +130,9 @@ export function sceneOffer(state, game, ctx) {
         return { choices: [...checks, goOn('Move on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
     }
     const pending = pendingDecision(state, scene);
+    // A decision marked first is taken before anybody is heard or anything is asked.
+    const hearing = pending?.decision.first ? null : hearingOffer(state, game, scene, ctx, id);
+    if (hearing) return { ...hearing, choices: [...hearing.choices, ...(runningHearing(state, game.world) ? [] : checks)] };
     if (!pending) return { choices: [...checks, goOn('Move on')] };
     const { decision, options } = pending;
     return {
@@ -148,7 +152,10 @@ export function sceneCardEffects(state, game, choice) {
     if (!scene) return [];
     if (choice.kind === 'scene-on') {
         const cut = list(choice.sceneCard?.done);
-        return summaryOf(linesOf(game.world, scene).filter(line => cut.includes(line.id))).effects;
+        return [
+            ...summaryOf(linesOf(game.world, scene).filter(line => cut.includes(line.id))).effects,
+            ...skippedHearing(game.world, scene, cut),
+        ];
     }
     const decision = list(scene.decisions).find(entry => entry.id === choice.decision?.decision);
     const option = list(decision?.options).find(entry => entry.id === choice.decision?.option);
@@ -161,8 +168,9 @@ export function sceneCardEffects(state, game, choice) {
 export function settleScene(state, game, { force = false } = {}) {
     const scene = currentScene(state, game.world);
     if (!scene || scene.kind === 'finale') return [];
-    if (unheardLines(state, game.world, scene).length || pendingDecision(state, scene)) return [];
+    if (unheardLines(state, game.world, scene).length || unsettledIn(state, game.world, scene) || pendingDecision(state, scene)) return [];
     const asked = requiredLines(state, game.world, scene).length > 0
+        || hasSettled(state, game.world, scene)
         || list(scene.decisions).some(decision => Object.hasOwn(state.kamige.chose, decision.id));
     if (!asked && !force) return [];
     return [event('scene.closed', state.turn, {

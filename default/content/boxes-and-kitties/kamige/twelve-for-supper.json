@@ -435,6 +435,10 @@
       {
         "id": "rumia-was-buried-alive",
         "text": "Rumia is buried under the yews in the churchyard, and she was alive when the grave was filled."
+      },
+      {
+        "id": "rumia-tested-the-well",
+        "text": "A label on a bottle of well water, in Rumia's hand, says: 'Well. Third sample. Read out at the Supper.'"
       }
     ],
     "flags": [],
@@ -641,27 +645,6 @@
           "route": "common",
           "decisions": [
             {
-              "id": "twelfth-chair",
-              "prompt": "Eleven villagers, twelve chairs, one laid left-handed. Who is the twelfth chair for?",
-              "options": [
-                {
-                  "id": "rumia",
-                  "label": "Rumia Rudd, whose left hand smudged your invitation",
-                  "effects": []
-                },
-                {
-                  "id": "well",
-                  "label": "The well, exactly as the old custom says",
-                  "effects": []
-                },
-                {
-                  "id": "you",
-                  "label": "You, because they knew that you were coming",
-                  "effects": []
-                }
-              ]
-            },
-            {
               "id": "at-the-table",
               "prompt": "The hall goes quiet while the candles are lit. What do you do?",
               "options": [
@@ -699,7 +682,8 @@
           "required": [
             "agnes-twelfth-place"
           ],
-          "checked": []
+          "checked": [],
+          "deduction": "twelfth-chair"
         },
         {
           "id": "the-cat-will-not-drink",
@@ -715,45 +699,6 @@
           "route": "common",
           "decisions": [
             {
-              "id": "forgetting",
-              "prompt": "Nearly everyone here drinks from the well. The cat, who misses nothing, will not. What is making people forget?",
-              "options": [
-                {
-                  "id": "water",
-                  "label": "The bottle of well water on the counter",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "dread",
-                      "amount": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "grief",
-                  "label": "Grief, which can do stranger things than this",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "dread",
-                      "amount": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "lie",
-                  "label": "Nothing is, and the whole village is lying",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "dread",
-                      "amount": 1
-                    }
-                  ]
-                }
-              ]
-            },
-            {
               "id": "bryony-believes",
               "prompt": "Bryony says she believes you about Rumia, even if nobody else does. What do you say?",
               "options": [
@@ -766,22 +711,35 @@
                       "meter": "trust",
                       "npc": "bryony-sallow",
                       "amount": 2
+                    },
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 1
                     }
                   ]
                 },
                 {
                   "id": "careful",
                   "label": "Say thank you and put the slip in your pocket",
-                  "effects": []
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 1
+                    }
+                  ]
                 }
               ]
             }
           ],
           "required": [
             "slip-under-saucer",
-            "bobbin-claws"
+            "bobbin-claws",
+            "bryony-water"
           ],
-          "checked": []
+          "checked": [],
+          "deduction": "forgetting"
         },
         {
           "id": "petals-and-clay",
@@ -846,35 +804,11 @@
           "kind": "testimony",
           "goal": "Mrs Thistlewood is not lying to hurt you. Watch her hands, not her words. Tonight you will choose where to sleep, and that decides whose story you follow.",
           "route": "common",
-          "decisions": [
-            {
-              "id": "her-hands",
-              "prompt": "She says she sets every place the same, and that she was in bed by nine. How do you answer her?",
-              "options": [
-                {
-                  "id": "slip",
-                  "label": "Show her the left-handed place, and then her name on the slip",
-                  "effects": []
-                },
-                {
-                  "id": "invitation",
-                  "label": "Put Rumia's invitation into her hands and wait",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "dread",
-                      "amount": 2
-                    }
-                  ]
-                }
-              ]
-            }
-          ],
-          "required": [
-            "agnes-squeezed-my-hand"
-          ],
+          "decisions": [],
+          "required": [],
           "checked": [],
-          "announces": true
+          "announces": true,
+          "testimony": "the-woman-who-lays-the-table"
         },
         {
           "id": "where-do-you-sleep-tonight",
@@ -1026,70 +960,15 @@
                     }
                   ]
                 }
-              ]
-            },
-            {
-              "id": "who-drew-the-bolt",
-              "prompt": "Who drew the bolt that night?",
-              "options": [
-                {
-                  "id": "bryony",
-                  "label": "Bryony Sallow, who trusted you and lives here alone",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "trust",
-                      "npc": "bryony-sallow",
-                      "amount": -2
-                    },
-                    {
-                      "type": "bond.condition",
-                      "npc": "bryony-sallow",
-                      "word": "Grieving"
-                    }
-                  ]
-                },
-                {
-                  "id": "peake",
-                  "label": "Dr Peake, who must have forced the door himself",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "trust",
-                      "npc": "bryony-sallow",
-                      "amount": -2
-                    },
-                    {
-                      "type": "bond.condition",
-                      "npc": "bryony-sallow",
-                      "word": "Grieving"
-                    }
-                  ]
-                },
-                {
-                  "id": "agnes",
-                  "label": "Mrs Thistlewood, whose name is on the slip",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "trust",
-                      "npc": "bryony-sallow",
-                      "amount": -2
-                    },
-                    {
-                      "type": "bond.condition",
-                      "npc": "bryony-sallow",
-                      "word": "Grieving"
-                    }
-                  ]
-                }
-              ]
+              ],
+              "first": true
             }
           ],
           "required": [
             "bryony-remembers"
           ],
-          "checked": []
+          "checked": [],
+          "deduction": "who-drew-the-bolt"
         },
         {
           "id": "bryony-well-supper",
@@ -1219,71 +1098,16 @@
                     }
                   ]
                 }
-              ]
-            },
-            {
-              "id": "what-says-otherwise",
-              "prompt": "Kit was told she was already dead. What says otherwise?",
-              "options": [
-                {
-                  "id": "hand",
-                  "label": "What Mrs Thistlewood said: 'She squeezed my hand'",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "trust",
-                      "npc": "kit-arkwright",
-                      "amount": -2
-                    },
-                    {
-                      "type": "bond.condition",
-                      "npc": "kit-arkwright",
-                      "word": "Volatile"
-                    }
-                  ]
-                },
-                {
-                  "id": "book",
-                  "label": "The burial book, which is one name short",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "trust",
-                      "npc": "kit-arkwright",
-                      "amount": -2
-                    },
-                    {
-                      "type": "bond.condition",
-                      "npc": "kit-arkwright",
-                      "word": "Volatile"
-                    }
-                  ]
-                },
-                {
-                  "id": "slip",
-                  "label": "The slip, because it was signed by a witness",
-                  "effects": [
-                    {
-                      "type": "meter.add",
-                      "meter": "trust",
-                      "npc": "kit-arkwright",
-                      "amount": -2
-                    },
-                    {
-                      "type": "bond.condition",
-                      "npc": "kit-arkwright",
-                      "word": "Volatile"
-                    }
-                  ]
-                }
-              ]
+              ],
+              "first": true
             }
           ],
           "required": [
             "kit-handed-a-body",
             "kit-opens-the-grave"
           ],
-          "checked": []
+          "checked": [],
+          "deduction": "what-says-otherwise"
         },
         {
           "id": "kit-well-supper",
@@ -1445,32 +1269,13 @@
                     }
                   ]
                 }
-              ]
-            },
-            {
-              "id": "never-reached",
-              "prompt": "What proves the van never reached the hospital?",
-              "options": [
-                {
-                  "id": "book",
-                  "label": "The van's mileage book, which shows one mile that night",
-                  "effects": []
-                },
-                {
-                  "id": "slip",
-                  "label": "The slip, which has no stamp from the hospital",
-                  "effects": []
-                },
-                {
-                  "id": "cat",
-                  "label": "The cat, who would not go near the van",
-                  "effects": []
-                }
-              ]
+              ],
+              "first": true
             }
           ],
           "required": [],
-          "checked": []
+          "checked": [],
+          "deduction": "never-reached"
         },
         {
           "id": "own-well-supper",
@@ -1603,34 +1408,33 @@
               "id": "the-scratches-are-not-bobbins"
             }
           ]
-        }
-      ],
-      "petals-and-clay": [],
-      "the-woman-who-lays-the-table": [
+        },
         {
-          "id": "agnes-squeezed-my-hand",
-          "npc": "mrs-agnes-thistlewood",
+          "id": "bryony-water",
+          "npc": "bryony-sallow",
           "kind": "ask",
-          "label": "Ask Mrs Thistlewood what she remembers now",
-          "gist": "'She was poorly, love. I tucked the blanket in. She squeezed my hand.'",
-          "when": {
-            "any": [
-              {
-                "chose": "her-hands:slip"
-              },
-              {
-                "chose": "her-hands:invitation"
-              }
-            ]
-          },
+          "label": "Ask Bryony what she is drinking",
+          "gist": "Water from the well, the same as everybody. She gives you a bottle from the counter. It has a label in a smudged hand that you know.",
           "effects": [
             {
+              "type": "item.add",
+              "item": {
+                "key": "well-water",
+                "name": "Bottle of well water",
+                "tags": [
+                  "key"
+                ],
+                "kind": "key"
+              }
+            },
+            {
               "type": "fact.reveal",
-              "id": "she-squeezed-my-hand"
+              "id": "rumia-tested-the-well"
             }
           ]
         }
       ],
+      "petals-and-clay": [],
       "where-do-you-sleep-tonight": [],
       "two-cups-out": [
         {
@@ -1681,13 +1485,12 @@
           "when": {
             "any": [
               {
-                "chose": "who-drew-the-bolt:bryony"
+                "deduction": "who-drew-the-bolt",
+                "solved": true
               },
               {
-                "chose": "who-drew-the-bolt:peake"
-              },
-              {
-                "chose": "who-drew-the-bolt:agnes"
+                "deduction": "who-drew-the-bolt",
+                "solved": false
               }
             ]
           },
@@ -1762,13 +1565,12 @@
           "when": {
             "any": [
               {
-                "chose": "what-says-otherwise:hand"
+                "deduction": "what-says-otherwise",
+                "solved": true
               },
               {
-                "chose": "what-says-otherwise:book"
-              },
-              {
-                "chose": "what-says-otherwise:slip"
+                "deduction": "what-says-otherwise",
+                "solved": false
               }
             ]
           },
@@ -1836,7 +1638,8 @@
               "value": 6
             },
             {
-              "chose": "who-drew-the-bolt:bryony"
+              "deduction": "who-drew-the-bolt",
+              "solved": true
             }
           ]
         },
@@ -1876,7 +1679,8 @@
               "value": 6
             },
             {
-              "chose": "what-says-otherwise:hand"
+              "deduction": "what-says-otherwise",
+              "solved": true
             }
           ]
         },
@@ -2354,42 +2158,6 @@
                 "text": "He drank from the flask before he answered you, and he screws the top on hard when he has done."
               }
             ],
-            "twelfth-chair:rumia": [
-              {
-                "tag": "narrate",
-                "text": "You take out the invitation and lay it on the cloth beside the plate. The smudge runs from left to right. The knife lies to the left."
-              },
-              {
-                "tag": "narrate",
-                "text": "Someone here has sat across a table from Rumia, often enough for their hands to remember it."
-              },
-              {
-                "tag": "say",
-                "speaker": "kit-arkwright",
-                "expression": "shocked",
-                "text": "Put that away. Please. Before she turns round."
-              }
-            ],
-            "twelfth-chair:well": [
-              {
-                "tag": "narrate",
-                "text": "A place for the well. Every village has something of the kind, and it is a pretty thought."
-              },
-              {
-                "tag": "narrate",
-                "text": "You very nearly believe it. But you have never heard of a well that was left-handed."
-              }
-            ],
-            "twelfth-chair:you": [
-              {
-                "tag": "narrate",
-                "text": "They knew that you were coming. They laid a place for you. It makes sense for about as long as it takes to reach for the fork."
-              },
-              {
-                "tag": "narrate",
-                "text": "You are right-handed. Whoever this place is for, it is not you. Not yet."
-              }
-            ],
             "at-the-table:kit": [
               {
                 "tag": "narrate",
@@ -2433,8 +2201,443 @@
               }
             ]
           }
+        },
+        "the-cat-will-not-drink": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "Day two. The shop bell rings when you open the door, and nobody looks up except the cat."
+            },
+            {
+              "tag": "narrate",
+              "text": "Bryony is on the stool behind the counter with a glass of water. Bobbin is on her lap, with all his claws in."
+            },
+            {
+              "tag": "say",
+              "speaker": "bryony-sallow",
+              "expression": "neutral",
+              "text": "Morning. Mind the saucers. He won't touch it unless it's rain."
+            },
+            {
+              "tag": "narrate",
+              "text": "There are two saucers on the floor. One is full, from the tap. The other has been licked clean."
+            }
+          ],
+          "after": {
+            "line:slip-under-saucer": [
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "neutral",
+                "text": "Under it? Nothing, I shouldn't think. Crumbs."
+              },
+              {
+                "tag": "narrate",
+                "text": "She lifts the full one. There is a slip of paper beneath it, folded small. It says: One patient, for hospital. Collected from the shop, back door, 11.40 pm. Signed A. Thistlewood."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "worried",
+                "text": "That's my back door. I don't remember any van."
+              }
+            ],
+            "line:bobbin-claws": [
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "thinking",
+                "text": "He never used to. It's only this week. It's as if he doesn't want me to get up."
+              },
+              {
+                "tag": "narrate",
+                "text": "You look at the marks he has left on her skirt. They are small and close together. The scratches on her arms are long, and nothing like them."
+              }
+            ],
+            "line:bryony-water": [
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "pleased",
+                "text": "Same as everyone. It all comes out of the well, even the taps. Here, have a bottle. There's a whole row."
+              },
+              {
+                "tag": "narrate",
+                "text": "One of the bottles has a paper label, gone soft. The writing leans the wrong way, and a hand has smudged it. Well. Third sample. Read out at the Supper."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "worried",
+                "text": "That's not mine. I don't know whose that is."
+              }
+            ],
+            "bryony-believes:together": [
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "pleased",
+                "text": "All right. I'll ask at the counter. People tell me things."
+              },
+              {
+                "tag": "narrate",
+                "text": "She means it. Then she fills her glass again, and she does not look at it while she does."
+              }
+            ],
+            "bryony-believes:careful": [
+              {
+                "tag": "narrate",
+                "text": "You fold the slip and put it in your pocket. She watches it go."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "worried",
+                "text": "You'll tell me if it turns out to be anything, won't you?"
+              }
+            ]
+          }
+        },
+        "petals-and-clay": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The flower panels have to be up round the well by morning. There are trays of wet clay on the green, and buckets of petals sorted by colour."
+            },
+            {
+              "tag": "narrate",
+              "text": "A picture has been pricked out in the clay for people to fill in. This year it is twelve guests at a table."
+            },
+            {
+              "tag": "say",
+              "speaker": "kit-arkwright",
+              "expression": "neutral",
+              "text": "Start at the bottom and overlap them. Then the rain runs off."
+            },
+            {
+              "tag": "say",
+              "speaker": "bryony-sallow",
+              "expression": "smug",
+              "text": "Don't let him do the sky. He always does it the colour of mud."
+            }
+          ],
+          "after": {
+            "petals:bryony": [
+              {
+                "tag": "narrate",
+                "text": "You do the tablecloth together, in white, one petal at a time. Her hands are cold and quick."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "thinking",
+                "text": "I used to do this with somebody. I can't think who. She always started from the wrong side."
+              },
+              {
+                "tag": "narrate",
+                "text": "She holds up her left hand and looks at it. Then she gets on with the cloth."
+              }
+            ],
+            "petals:kit": [
+              {
+                "tag": "narrate",
+                "text": "You hold the board. He does eleven of the faces quickly. He takes a long time over the twelfth, and then he covers it with leaves."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "grim",
+                "text": "It's better without."
+              }
+            ],
+            "petals:alone": [
+              {
+                "tag": "narrate",
+                "text": "You make a small one, no bigger than a plate, with her name pressed into it in yellow."
+              },
+              {
+                "tag": "narrate",
+                "text": "Three people stop to tell you how pretty it is. Not one of them asks who Rumia is."
+              }
+            ]
+          }
+        },
+        "the-woman-who-lays-the-table": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The supper hall smells of candle wax and starch. Mrs Thistlewood is laying the table, though it was laid yesterday."
+            },
+            {
+              "tag": "narrate",
+              "text": "She goes round with the forks, and she does not count them."
+            },
+            {
+              "tag": "say",
+              "speaker": "mrs-agnes-thistlewood",
+              "expression": "pleased",
+              "text": "Sit down, love. You'll have questions. I don't mind questions while my hands are busy."
+            }
+          ],
+          "after": {}
+        },
+        "where-do-you-sleep-tonight": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The lamps are going out along the lane, one after another. The one in the shop stays lit."
+            },
+            {
+              "tag": "say",
+              "speaker": "bryony-sallow",
+              "expression": "neutral",
+              "text": "There's a camp bed behind the counter, if you'd sooner not be on your own."
+            },
+            {
+              "tag": "say",
+              "speaker": "kit-arkwright",
+              "expression": "worried",
+              "text": "Or there's the bench in the sexton's hut. It's dry. I'm up all night anyway."
+            },
+            {
+              "tag": "narrate",
+              "text": "Mrs Thistlewood has already turned down the bed in the guest room, and left a glass of water beside it."
+            }
+          ],
+          "after": {
+            "last-hour:sleep": [
+              {
+                "tag": "narrate",
+                "text": "You put the chair under the handle, and you leave the glass where it is. You sleep, and nothing comes."
+              }
+            ],
+            "last-hour:listen": [
+              {
+                "tag": "narrate",
+                "text": "Somebody goes by under the window, humming. It is a counting rhyme. It gets as far as twelve, and stops."
+              },
+              {
+                "tag": "narrate",
+                "text": "You lie there for a long time, waiting for the next number."
+              }
+            ]
+          }
         }
       }
-    }
+    },
+    "deductions": [
+      {
+        "id": "twelfth-chair",
+        "scene": "twelve-chairs",
+        "question": "Eleven villagers, twelve chairs, one laid left-handed. Who is the twelfth chair for?",
+        "answer": {
+          "npc": "rumia-rudd"
+        },
+        "effects": [],
+        "reveal": "You lay the invitation beside the plate. The smudge runs from left to right, and the knife lies to the left. “Put that away,” Kit says. “Please. Before she turns round.”",
+        "missed": "You cannot make it fit, and they are lighting the candles. Somebody here laid a place for a left-handed guest. That much you keep.",
+        "hints": [
+          "Eleven people live here. Look at how the twelfth place is laid.",
+          "Somebody you know writes with the left hand."
+        ]
+      },
+      {
+        "id": "forgetting",
+        "scene": "the-cat-will-not-drink",
+        "question": "Nearly everyone here drinks from the well. The cat, who misses nothing, will not. What is making people forget?",
+        "answer": {
+          "item": "well-water",
+          "fact": "rumia-tested-the-well"
+        },
+        "effects": [],
+        "reveal": "Everybody here drinks it, and everybody here has forgotten her. The cat drinks rain, and he has not forgotten anything. Rumia took three samples, and she meant to read them out.",
+        "missed": "You look from the bottles to the cat and back again. The answer is in the room with you, and you have to go on without it.",
+        "hints": [
+          "What does everybody here do that the cat will not?",
+          "It is on the counter, and it has a label."
+        ]
+      },
+      {
+        "id": "who-drew-the-bolt",
+        "scene": "the-back-door",
+        "question": "Who drew the bolt that night?",
+        "answer": {
+          "npc": "bryony-sallow"
+        },
+        "effects": [],
+        "rewards": [
+          {
+            "type": "meter.add",
+            "meter": "trust",
+            "npc": "bryony-sallow",
+            "amount": -2
+          },
+          {
+            "type": "bond.condition",
+            "npc": "bryony-sallow",
+            "word": "Grieving"
+          }
+        ],
+        "reveal": "The door bolts only from inside, and she lives alone. You say her name. She nods before you have finished it.",
+        "missed": "You say the wrong name. She shakes her head, and goes on shaking it, until she stops and looks at the bolt.",
+        "hints": [
+          "The bolt is on the inside of the door.",
+          "Think about who sleeps in this house."
+        ]
+      },
+      {
+        "id": "what-says-otherwise",
+        "scene": "an-honest-spade",
+        "question": "Kit was told she was already dead. What says otherwise?",
+        "answer": {
+          "fact": "she-squeezed-my-hand"
+        },
+        "effects": [],
+        "rewards": [
+          {
+            "type": "meter.add",
+            "meter": "trust",
+            "npc": "kit-arkwright",
+            "amount": -2
+          },
+          {
+            "type": "bond.condition",
+            "npc": "kit-arkwright",
+            "word": "Volatile"
+          }
+        ],
+        "reveal": "The dead do not squeeze anybody's hand. You tell him what Mrs Thistlewood told you, and the spade stops.",
+        "missed": "He listens to all of it and shakes his head. Then he looks at the ground, and starts to count under his breath.",
+        "hints": [
+          "Somebody touched her that night, before the van left.",
+          "Mrs Thistlewood told you something about a hand."
+        ]
+      },
+      {
+        "id": "never-reached",
+        "scene": "one-mile",
+        "question": "What proves the van never reached the hospital?",
+        "answer": {
+          "item": "mileage-book",
+          "fact": "one-mile-that-night"
+        },
+        "effects": [],
+        "rewards": [],
+        "reveal": "One mile, written down in ink. The hospital is fourteen miles away, and the churchyard is at the end of the lane.",
+        "missed": "None of it is proof. You stand under the signpost with your hands in your pockets and look at the churchyard gate.",
+        "hints": [
+          "The van kept a record of its own.",
+          "Compare the signpost with what is written in the van."
+        ]
+      }
+    ],
+    "testimonies": [
+      {
+        "id": "the-woman-who-lays-the-table",
+        "npc": "mrs-agnes-thistlewood",
+        "title": "The Woman Who Lays the Table",
+        "act": 2,
+        "scene": "the-woman-who-lays-the-table",
+        "pattern": "slip",
+        "statements": [
+          {
+            "id": "years",
+            "text": "I have laid the Well Supper for thirty-one years, and always for twelve.",
+            "press": {
+              "gist": "“Thirty-one years, love. I don't have to think about it. My hands know where everything goes.”"
+            }
+          },
+          {
+            "id": "nobody",
+            "text": "No Rumia Rudd has ever sat at my table.",
+            "press": {
+              "gist": "“I'd remember a name like that.” She says it kindly. She has stopped polishing the spoon."
+            }
+          },
+          {
+            "id": "chair",
+            "text": "The twelfth chair is for the well. It is an old custom, love.",
+            "press": {
+              "gist": "“You don't ask the well why it wants a chair.” She pats the back of it, as you would pat a shoulder."
+            }
+          },
+          {
+            "id": "same",
+            "text": "I set every place the same: fork on the left, knife on the right.",
+            "press": {
+              "gist": "She lays a place to show you, fork on the left, knife on the right. Then she goes back to the twelfth and straightens it. She does not change it."
+            }
+          },
+          {
+            "id": "bed",
+            "text": "I was in bed by nine and heard nothing in the lane.",
+            "press": {
+              "gist": "“I'm no good after nine, everyone knows that.” She looks at her right hand, as if there might be ink on it."
+            }
+          }
+        ],
+        "contradictions": [
+          {
+            "statement": "same",
+            "evidence": {
+              "fact": "twelfth-place-left-handed"
+            },
+            "effects": [],
+            "next": "bed",
+            "reveal": "“No, that one's for...” She looks down at the knife on the left. She has laid it for somebody real, and that somebody is left-handed.",
+            "hints": [
+              "Watch her hands, not her words.",
+              "One place at the table is not like the others.",
+              "Present the left-handed place against statement 4."
+            ]
+          },
+          {
+            "statement": "bed",
+            "evidence": {
+              "item": "van-slip",
+              "fact": "the-van-slip"
+            },
+            "effects": [],
+            "next": "solved",
+            "reveal": "She reads her own name on the slip, twice. “She was poorly, love. I tucked the blanket in. She squeezed my hand.”",
+            "hints": [
+              "Somebody was awake that night, and signed for a van.",
+              "Look at the time on the slip, and at the name.",
+              "Present the slip for the van against statement 5."
+            ]
+          }
+        ],
+        "routes": {
+          "skill": {
+            "text": "Press hard, and do not let her change the subject",
+            "skills": [
+              "persuade",
+              "notice"
+            ],
+            "band": "easy",
+            "risk": "low",
+            "stakes": [
+              "nerve"
+            ]
+          },
+          "costly": {
+            "text": "Put Rumia's invitation into her hands and wait",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "dread",
+                "amount": 2
+              }
+            ]
+          }
+        },
+        "rewards": [
+          {
+            "type": "fact.reveal",
+            "id": "she-squeezed-my-hand"
+          }
+        ]
+      }
+    ]
   }
 }

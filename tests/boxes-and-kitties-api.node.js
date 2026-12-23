@@ -198,6 +198,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/opt-in',
         'POST /campaigns/:id/party',
         'POST /campaigns/:id/power-upgrade',
+        'POST /campaigns/:id/present',
         'POST /campaigns/:id/remove',
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
@@ -277,11 +278,11 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'present', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
-    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'adventure', 'item', 'hint', 'save', 'load', 'activate', 'castPriority', 'powerUpgrade', 'optIn']) {
+    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'adventure', 'item', 'hint', 'present', 'save', 'load', 'activate', 'castPriority', 'powerUpgrade', 'optIn']) {
         const fields = SCHEMAS[name].fields;
         for (const field of FORBIDDEN_BODY_FIELDS) {
             assert.equal(fields.includes(field), false, `${name} accepts ${field}`);

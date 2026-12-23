@@ -98,6 +98,8 @@ function publicChoice(choice) {
         view.encounterId = choice.encounterId;
         view.frame = choice.frame ?? null;
     }
+    if (choice.press) view.press = text(choice.press);
+    if (choice.hearing) view.hearing = { route: choice.hearing.route ?? null, ...(choice.hearing.price ? { price: choice.hearing.price } : {}) };
     if (choice.lead) {
         // Which lead and which way past its lock; never what the lock needs.
         view.lead = {

@@ -606,6 +606,17 @@ export const SCHEMAS = Object.freeze({
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
         puzzleId: { required: true, check: isString(48), code: 'no_lead' },
     }),
+    present: closed({
+        seq: SEQ,
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        statement: { check: isString(80), code: 'statement_unknown' },
+        evidence: {
+            required: true,
+            check: value => isPlainObject(value) && Object.keys(value).length === 1
+                && ['item', 'fact', 'npc'].includes(Object.keys(value)[0]) && isString(80)(Object.values(value)[0]),
+            code: 'evidence_unknown',
+        },
+    }),
     table: closed({
         seq: SEQ,
         voice: { check: isAssetChoice },
@@ -1885,6 +1896,7 @@ router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
 router.post('/campaigns/:id/adventure', playRoute(SCHEMAS.adventure, bk.enableAdventure));
 router.post('/campaigns/:id/item', playRoute(SCHEMAS.item, bk.useItem));
 router.post('/campaigns/:id/hint', playRoute(SCHEMAS.hint, bk.buyHint));
+router.post('/campaigns/:id/present', playRoute(SCHEMAS.present, bk.presentEvidence));
 router.post('/campaigns/:id/trading', playRoute(SCHEMAS.adventure, bk.enableTrade));
 router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
 router.post('/campaigns/:id/power-upgrade', playRoute(SCHEMAS.powerUpgrade, bk.upgradePower));
@@ -2319,6 +2331,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/adventure',
     'POST /campaigns/:id/item',
     'POST /campaigns/:id/hint',
+    'POST /campaigns/:id/present',
     'POST /campaigns/:id/say-check',
     'POST /campaigns/:id/reroll',
     'POST /campaigns/:id/advance',

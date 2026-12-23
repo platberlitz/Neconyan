@@ -64,7 +64,7 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
-import { MOMENT_ART_MAX, detectMoment, momentPeople } from './art/moments.js';
+import { MOMENT_ART_MAX, detectMoment, hearingMoment, momentLimit, momentPeople } from './art/moments.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
 import { draftArtDirection, draftProfileOf } from './art/draft.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
@@ -125,9 +125,10 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
-import { kamigeBeginEvents, kamigeOf, publicKamigeEffects } from './rules/kamige.js';
+import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects } from './rules/kamige.js';
 import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
+import { hintHearing, openHints, reactionContext, reactionLands } from './rules/testimony.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
@@ -492,20 +493,19 @@ function scheduleAutoArtCheck(root, id) {
 
 function latestMoment(loaded, world, cast = null) {
     if (loaded.state?.table?.moments !== true) return null;
-    const turn = (loaded.state?.turns ?? []).at(-1);
-    if (!turn) return null;
-    return detectMoment(turn, momentPeople({
+    const people = momentPeople({
         state: loaded.state,
         world,
         gm: loaded.campaign?.frozen?.gm ?? null,
         persona: readPersona(loaded.dir),
         cast,
-    }));
+    });
+    return hearingMoment(loaded.state, world, people) ?? detectMoment((loaded.state?.turns ?? []).at(-1), people);
 }
 
 // Draws the latest turn's special moment when the player opted in. Runs after
 // the turn is saved, so play never waits for it, and the queue keeps one
-// picture per moment and MOMENT_ART_MAX per campaign.
+// picture per moment and momentLimit pictures per game.
 async function queueMomentArt(root, id, directories, dataRoot) {
     const loaded = loadCampaign(root, id);
     if (loaded.state?.table?.moments !== true || loaded.state?.status !== 'active') return null;
@@ -517,7 +517,7 @@ async function queueMomentArt(root, id, directories, dataRoot) {
         directories,
         dataRoot,
         campaignId: id,
-        momentLimit: MOMENT_ART_MAX,
+        momentLimit: momentLimit(loaded.state),
         payload: { kind: 'background', autoAssign: false, label: moment.caption, moment },
     });
 }
@@ -2792,6 +2792,8 @@ async function adjudicateFreeActionForChoose(root, id, body, decision, concurren
     const snap = freeActionSnapshot(root, id, body);
     if (!snap) return { adjudication: null, voiceSheet: null };
     const { campaign, world, persona, state } = snap;
+    // In a hearing the rules match typed words to a statement, and nothing else can come of them.
+    if (state.kamige?.testimony) return { adjudication: null, voiceSheet: null };
     const voiceSheet = gmVoiceFor(campaign).voiceSheet;
     const battle = state.mode === 'battle' && state.battle && !state.battle.result ? state.battle : null;
     const deterministicGuard = guardFreeActionDeterministic(rawText, { state, world, battle });
@@ -3028,6 +3030,40 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
 }
 
 /**
+ * The job that writes how the person in a hearing reacts to a press or to what
+ * was shown, or null. The game has already decided the outcome; a story written
+ * ahead, Quick replies and a hearing that just closed on the player ask no model.
+ */
+function hearingReplyJob(state, result, world, accountSettings) {
+    const after = result?.after;
+    if (result?.duplicate || !after?.kamige || after.kamige.script === 'ahead') return null;
+    if (!result.events.some(item => ['testimony.pressed', 'testimony.presented'].includes(item.type))) return null;
+    if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
+    const reaction = reactionContext(after, world);
+    if (!reaction || !reactionLands(after, reaction.key)) return null;
+    const prose = proseFor(after, accountSettings);
+    const known = reaction.ctx.gist.toLowerCase();
+    const ctx = {
+        ...reaction.ctx,
+        writeForPlayer: false,
+        personaMode: personaModeOf(after.table),
+        verbatimSpeech: false,
+        secrets: talkSecrets(after).filter(name => !known.includes(name.toLowerCase())),
+        groundedInline: prose.groundedInline === true,
+        groundedInlineText: prose.groundedInlineText || '',
+        storyLanguage: prose.storyLanguage ?? null,
+    };
+    return { npc: reaction.ctx.npc, hearing: reaction.key, seq: state.seq, ctx, abandoned: false, promise: null };
+}
+
+/** Starts the reaction once the press or present is on record, when a story model can write it. */
+async function startHearingReply(root, id, job) {
+    if (!job || !(await resolveNarrator(root, 'story')).narrator) return;
+    talkReplies.set(streamKey(root, id), job);
+    writeTalkReply(root, id, job);
+}
+
+/**
  * Lands a written reply under the lock when its exchange is still the one on
  * the table, then tells open tables. A stale, slow or failed reply leaves the
  * authored gist (which was already committed with the exchange) and surfaces a
@@ -3045,7 +3081,7 @@ function landTalkReply(root, id, job, outcome) {
         } catch {
             return;
         }
-        if (!replyLands(loaded.state, job)) return;
+        if (!(job.hearing ? reactionLands(loaded.state, job.hearing) : replyLands(loaded.state, job))) return;
         const world = readWorld(loaded.dir);
         let state = loaded.state;
         const reply = outcome && typeof outcome === 'object' && ('reply' in outcome || 'failure' in outcome) ? outcome.reply : outcome;
@@ -3056,7 +3092,11 @@ function landTalkReply(root, id, job, outcome) {
             ? reply.playerLine.trim()
             : null;
         if (typeof replyText === 'string' && replyText) {
-            const data = {
+            const data = job.hearing ? {
+                ...job.hearing,
+                text: replyText,
+                ...(replyExpression ? { expression: replyExpression } : {}),
+            } : {
                 topic: job.topic,
                 text: replyText,
                 source: 'model',
@@ -3065,7 +3105,7 @@ function landTalkReply(root, id, job, outcome) {
                 ...(replyExpression ? { expression: replyExpression } : {}),
                 ...(replySpoken ? { spoken: replySpoken } : {}),
             };
-            state = commitEvents(root, id, state, [{ type: 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
+            state = commitEvents(root, id, state, [{ type: job.hearing ? 'testimony.replied' : 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
             noteSideNotice(root, id, null, 'talk');
             if (replyExpression && state.status === 'active') scheduleAutoArtCheck(root, id);
         } else if (failure && failure.reason !== 'offline_mode') {
@@ -3229,8 +3269,14 @@ export async function choose(accountRoot, id, body) {
             ]);
         }
     }
-    const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics, freeActionAdjudication }, input);
+    let reaction = null;
+    const command = (state, game, input) => {
+        const chosen = tm.choose(state, { ...game, speechVerdict, tactics, freeActionAdjudication }, input);
+        reaction = hearingReplyJob(state, chosen, game.world, readSettings(root).values ?? {});
+        return chosen;
+    };
     const { result, view, jobId } = await play(accountRoot, id, command, body);
+    await startHearingReply(root, id, reaction);
     const extra = result.battle ? { battle: result.battle } : {};
     if (!result.duplicate && speechVerdict?.status === 'flagged') {
         extra.speechWarning = { code: 'say_flagged', flags: [...speechVerdict.flags], nudge: speechNudge(speechVoice, speechVerdict.spoken) };
@@ -3403,13 +3449,40 @@ export async function buyHint(accountRoot, id, body) {
         if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
             throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
         }
-        const bought = hintLead(state, game, input);
+        const scene = state.kamige ? currentScene(state, game.world) : null;
+        const hearing = scene && openHints(state, game.world, scene, game.tierId)?.id === input.puzzleId;
+        const bought = hearing ? hintHearing(state, game, scene, input) : hintLead(state, game, input);
         return { events: settledItemEvents(state, game, bought.events), outcome: bought.outcome };
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
         body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
+    };
+}
+
+/** Shows an item or a fact against a statement, or answers a deduction. Costs no turn; a model may only word the reaction. */
+export async function presentEvidence(accountRoot, id, body) {
+    let reaction = null;
+    const home = await ready(accountRoot);
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That kamige has ended and is sealed.');
+        if (!state.kamige) throw new PlayError(409, 'not_a_kamige', 'Only a kamige has testimony. Open one from Kamige Maker.');
+        if ((state.adventure?.requests || []).includes(input.requestId)) return { duplicate: true, events: [] };
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const shown = tm.present(state, game, input);
+        reaction = hearingReplyJob(state, shown, game.world, readSettings(root).values ?? {});
+        return shown;
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    await startHearingReply(home, id, reaction);
+    if (!result.duplicate && view.state.status === 'active') scheduleAutoArtCheck(home, id);
+    return {
+        status: 200,
+        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
     };
 }
 
@@ -7274,6 +7347,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
     }
     const qig = await getQigArtStatus(accountRoot);
     let autoArt = normaliseAutoArtSettings();
+    let momentCap = MOMENT_ART_MAX;
     let moments = false;
     let seq = null;
     if (!archived) {
@@ -7281,6 +7355,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
             const loaded = loadCampaign(root, id);
             autoArt = normaliseAutoArtSettings(loaded.state?.table?.autoArt);
             moments = loaded.state?.table?.moments === true;
+            momentCap = momentLimit(loaded.state);
             seq = loaded.state?.seq ?? 0;
         } catch { /* default cap */ }
     }
@@ -7301,7 +7376,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
         qig,
         autoArt,
         moments,
-        momentLimit: MOMENT_ART_MAX,
+        momentLimit: momentCap,
         artJobs,
     };
 }

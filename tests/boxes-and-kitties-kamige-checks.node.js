@@ -47,6 +47,58 @@ function refuses(edit, pattern, lengthId, followed) {
     assert.ok(errors.some(error => pattern.test(error)), `${pattern} not in ${JSON.stringify(errors)}`);
 }
 
+/** Gives the first story scene a hearing and a question, with the evidence for both in its needed line. */
+function argued(sealed) {
+    const scene = firstStory(sealed);
+    const [npc] = scene.present;
+    sealed.facts.push({ id: 'left-hand', text: 'The place is laid for a left hand.' }, { id: 'held-hand', text: 'She held a hand.' });
+    scene.required = ['needed-line'];
+    sealed.kamige.talks ??= {};
+    sealed.kamige.talks[scene.id] = [{
+        id: 'needed-line', npc, kind: 'ask', label: 'Ask about the table', gist: 'They show you the table.', effects: [
+            { type: 'fact.reveal', id: 'left-hand' },
+            { type: 'item.add', item: { key: 'van-slip', name: 'Van slip', tags: ['key'], kind: 'key' } },
+        ],
+    }];
+    scene.testimony = 'the-table';
+    scene.deduction = 'who-sat';
+    const hearing = {
+        id: 'the-table', npc, title: 'Hear about the table', act: scene.act, scene: scene.id, pattern: 'slip',
+        statements: [
+            { id: 's1', text: 'I lay the table every year.', press: { gist: 'They look at the table.' } },
+            { id: 's2', text: 'Every place is the same.', press: { gist: 'They look away.' } },
+            { id: 's3', text: 'I was asleep by nine.', press: { gist: 'They say it twice.' } },
+        ],
+        contradictions: [
+            { statement: 's2', evidence: { fact: 'left-hand' }, effects: [], reveal: 'One is not.', next: 's3', hints: ['Watch the table.', 'One place is not like the others.'] },
+            { statement: 's3', evidence: { item: 'van-slip' }, effects: [], reveal: 'Somebody signed for a van.', next: 'solved', hints: ['Mind the hour.', 'Paper remembers.'] },
+        ],
+        rewards: [{ type: 'fact.reveal', id: 'held-hand' }],
+        routes: {
+            skill: { text: 'Press them hard about the places', skill: 'persuade', band: 'easy', risk: 'low', stakes: ['nerve'] },
+            costly: { text: 'Tell them what it cost you to come', effects: [{ type: 'resolve', value: -1 }] },
+        },
+    };
+    const question = {
+        id: 'who-sat', scene: scene.id, question: 'Who sat at the odd place?', answer: { npc }, effects: [], reveal: 'They did.', missed: 'You cannot say.',
+        hints: ['Think of the hand.', 'Think of who is here.'],
+    };
+    sealed.kamige.testimonies = [hearing];
+    sealed.kamige.deductions = [question];
+    return { scene, hearing, question };
+}
+
+/** Moves that hearing into the finale of a route, where losing it ends the story. */
+function lastHearing(sealed) {
+    const parts = argued(sealed);
+    const finale = scenesOf(sealed).find(scene => scene.kind === 'finale' && scene.route === ownRoute(sealed).id);
+    delete parts.scene.testimony;
+    finale.testimony = parts.hearing.id;
+    finale.present = [parts.hearing.npc];
+    Object.assign(parts.hearing, { act: 3, scene: finale.id, decisive: true });
+    return { ...parts, finale };
+}
+
 describe('Kamige checks', () => {
     it('fills a story left empty with stock pieces that pass at every length', () => {
         for (const lengthId of ['short', 'standard', 'long', 'epic']) {
@@ -382,9 +434,112 @@ describe('Kamige checks', () => {
         refuses(sealed => { sealed.kamige.people = { [npc]: { likes: ['honest'], dislikes: ['honest'] } }; }, /^people\..+:tag-both:honest$/);
     });
 
+    it('refuses an answer nobody can have found by then', () => {
+        const ask = named => sealed => {
+            const { scene, question } = argued(sealed);
+            const { scenes } = sealed.kamige.chart;
+            const met = scenes.slice(0, scenes.indexOf(scene) + 1).flatMap(entry => entry.present);
+            const stranger = sealed.cast.find(person => !met.includes(person.id));
+            question.answer = { npc: stranger.id };
+            if (named) sealed.facts.find(fact => fact.id === 'left-hand').text = `The place is laid for ${stranger.name}.`;
+        };
+        refuses(ask(false), /deduction\.who-sat:evidence-unreachable/);
+        assert.deepEqual(errorsAfter(ask(true)), []);
+    });
+
     it('still asks a campaign for every written part', () => {
         const campaign = authoredWorld(INPUT, {});
         assert.equal(campaign.ok, false);
         assert.equal(campaign.world, null);
+    });
+
+    it('passes a story with a hearing and a question, and one whose last hearing is final', () => {
+        assert.deepEqual(errorsAfter(sealed => { argued(sealed); }), []);
+        assert.deepEqual(errorsAfter(sealed => { lastHearing(sealed); }), []);
+    });
+
+    it('refuses a hearing or a question whose evidence nobody can hold by then', () => {
+        refuses(sealed => {
+            const { scene } = argued(sealed);
+            sealed.kamige.talks[scene.id][0].effects = [{ type: 'fact.reveal', id: 'left-hand' }];
+            // The slip exists in the story, but only after the hearing.
+            const later = scenesOf(sealed).find(entry => entry.act === 2 && entry.kind === 'story' && entry.decisions.length);
+            later.decisions[0].options[0].effects.push({ type: 'item.add', item: { key: 'van-slip', name: 'Van slip', tags: ['key'], kind: 'key' } });
+        }, /:testimony\.the-table:evidence-unreachable$/);
+        refuses(sealed => {
+            const { question } = argued(sealed);
+            sealed.facts.push({ id: 'never-learned', text: 'Nobody ever says this.' });
+            question.answer = { fact: 'never-learned' };
+        }, /:deduction\.who-sat:evidence-unreachable$/);
+        refuses(sealed => { argued(sealed).hearing.contradictions[0].evidence = { fact: 'no-such-fact' }; }, /:testimony\.the-table:contradiction\..*(fact|evidence)/);
+    });
+
+    it('refuses a hearing without its skill way or its costly way', () => {
+        refuses(sealed => { delete argued(sealed).hearing.routes.skill; }, /:testimony\.the-table:no-skill-way$/);
+        refuses(sealed => { delete argued(sealed).hearing.routes.costly; }, /:testimony\.the-table:no-costly-way$/);
+    });
+
+    it('keeps a final hearing in a finale, and every hearing in a finale final', () => {
+        refuses(sealed => { argued(sealed).hearing.decisive = true; }, /:testimony\.the-table:decisive-outside-finale$/);
+        refuses(sealed => { delete lastHearing(sealed).hearing.decisive; }, /:testimony\.the-table:finale-not-decisive$/);
+    });
+
+    it('refuses speakers, statements, ids and endings that lead nowhere', () => {
+        const cases = [
+            [sealed => { argued(sealed).hearing.npc = 'nobody'; }, /:speaker-(absent|unknown)/],
+            [sealed => { argued(sealed).hearing.statements.length = 2; }, /:statements$/],
+            [sealed => { argued(sealed).scene.testimony = 'no-such-hearing'; }, /testimony-unknown/],
+            [sealed => { argued(sealed).scene.deduction = 'no-such-question'; }, /deduction-unknown/],
+            [sealed => { delete argued(sealed).scene.testimony; }, /the-table:needs-one-scene$/],
+            [sealed => { argued(sealed); sealed.kamige.testimonies.push(structuredClone(sealed.kamige.testimonies[0])); }, /the-table:repeated$/],
+            [sealed => { argued(sealed).hearing.contradictions[0].hints = []; }, /hints/],
+            [sealed => { argued(sealed); sealed.endings[0].when = { all: [sealed.endings[0].when, { testimony: 'no-such-hearing', solved: true }] }; }, /no-such-hearing/],
+        ];
+        for (const [edit, pattern] of cases) refuses(edit, pattern);
+    });
+
+    it('refuses more hearings than the length allows and more than two questions in a chapter', () => {
+        const again = (sealed, field, entries, times) => {
+            const [first] = entries;
+            const free = scenesOf(sealed).filter(scene => scene.act < 3 && scene.route === 'common' && !scene[field] && scene.present.includes(first.npc ?? first.answer.npc));
+            for (const scene of free.slice(0, times)) {
+                scene[field] = `${first.id}-${scene.id}`;
+                entries.push({ ...structuredClone(first), id: scene[field], scene: scene.id, act: scene.act });
+            }
+            return entries.length;
+        };
+        refuses(sealed => {
+            argued(sealed);
+            assert.ok(again(sealed, 'testimony', sealed.kamige.testimonies, 1) > 1);
+        }, /too-many-testimonies$/);
+        refuses(sealed => {
+            const { question } = argued(sealed);
+            for (const scene of scenesOf(sealed).filter(entry => entry.act === 1 && !entry.deduction)) {
+                scene.deduction = `${question.id}-${scene.id}`;
+                sealed.kamige.deductions.push({ ...structuredClone(question), id: scene.deduction, scene: scene.id });
+            }
+        }, /too-many-deductions$/);
+    });
+
+    it('takes one proof as an item or a Journal note, and a line that waits for a failed question', () => {
+        assert.deepEqual(errorsAfter(sealed => {
+            const { scene, hearing, question } = argued(sealed);
+            hearing.contradictions[0].evidence = { fact: 'left-hand', item: 'van-slip' };
+            sealed.kamige.talks[scene.id].push({
+                id: 'after-failing', npc: scene.present[0], kind: 'ask', label: 'Ask what you missed', gist: 'They will not say.', when: { deduction: question.id, solved: false },
+            });
+        }), []);
+    });
+
+    it('refuses a person joined with an item, and a first decision that stands behind another', () => {
+        refuses(sealed => {
+            const { question } = argued(sealed);
+            question.answer = { ...question.answer, item: 'van-slip' };
+        }, /evidence/);
+        refuses(sealed => {
+            const { scene } = argued(sealed);
+            if (scene.decisions.length < 2) scene.decisions.push({ ...structuredClone(scene.decisions[0]), id: 'behind' });
+            scene.decisions[1].first = true;
+        }, /decision-first-order$/);
     });
 });

@@ -73,6 +73,12 @@ export function kamigeLeaf(condition, state, compare) {
     }
     if (condition.telling === true) return compare(carried.telling ?? 1, condition.op, condition.value);
     if (typeof condition.carried === 'string') return (carried.facts ?? []).includes(condition.carried);
+    // A hearing counts as solved whichever way it was won; a question only when it was answered right.
+    if (typeof condition.testimony === 'string' || typeof condition.deduction === 'string') {
+        // Until it is over it is neither solved nor lost, so it never matches.
+        const how = own(kamige.solved, condition.testimony ?? condition.deduction);
+        return how !== undefined && (how === 'solved' || how === 'forced') === (condition.solved !== false);
+    }
     return undefined;
 }
 

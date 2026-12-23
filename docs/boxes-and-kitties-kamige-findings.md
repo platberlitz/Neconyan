@@ -241,10 +241,10 @@ Everything in the approved outlines must exist by V8. The milestone for each ite
 | Content | Milestone |
 | --- | --- |
 | Spoken script, chapter one of both stories | V3 |
-| Spoken script, chapter two | V4 for the mystery, with its testimony; V6 for 'Kneading You' |
+| Spoken script, chapter two | Done for the mystery in V4; V6 for 'Kneading You' |
 | Spoken script, chapter three and the finales | V6, with the routes; V8 adds the lines only later tellings hear |
-| Testimony, its five statements, contradictions and hints, and the deductions | V4 |
-| Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | V4 for the evidence, V6 for the scenes that tell it |
+| Testimony, its five statements, contradictions and hints, and the deductions | Done in V4 |
+| Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | First evidence done in V4 (the label on the bottle of well water); V6 for the scenes that tell it |
 | Giving gifts, and scene 3 of 'Kneading You' ('An Hour While It Proves') teaching them, as the outline asks | V5 |
 | The nine heart events | V6 |
 | The choice in the route-lock scene, and the reason Noor's route is closed | V6; the route itself opens in V8 |
@@ -320,6 +320,34 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - The narrator was missing from one picture because it was taken 0.2 seconds too early. He fades in after the table; the app was right.
 
 **How a kamige can still end early, with fights off.** The rules are those of a campaign. Health falls when a checked action with a 'harm' stake fails, Resolve when a 'nerve' stake fails, and Doom rises when a 'time' stake fails. Zero Health or Resolve ends the story once no Second Wind is left, and so does a full Doom clock. On a desktop the side sheet shows all three, and Doom also stands in the top strip. On a phone they are only on the Sheet tab, and Doom also at a chapter's end. Nothing is changed here yet.
+
+## V4: testimony and deductions
+
+**Where things live.** Rules: `rules/testimony.js`. Checks: `worldgen/kamige.js`. Screen: `views/kamige-testimony.js` and `components/present-picker.js`, loaded only for a kamige. The mystery's hearing, questions and chapter two script are in `default/content/boxes-and-kitties/kamige/twelve-for-supper.json`, under `kamige.testimonies`, `kamige.deductions` and `kamige.scripts.scenes`.
+
+**Decisions the plan left open**
+
+- Opening a hearing, pressing, presenting and buying a hint take no turn. 'Press hard' and the costly way do.
+- 'Press hard' breaks the first statement still standing, as the right evidence would. The plan says only that it marks the weak one.
+- Evidence held both as an item and as a Journal fact counts in either form.
+- A question can be answered with anybody met so far, or named by a fact in the Journal. The checker refuses an answer nobody can have found by then.
+- A deduction has `rewards`, given right or wrong, so a bad ending still teaches its facts. A decision marked `first` comes before the hearing or question.
+- Two events are not in the plan's list: `testimony.hinted` (a hint bought) and `testimony.replied` (the person's words, which change no outcome).
+- `POST /campaigns/:id/present` stands beside `/hint` in the existing router, not in a new file.
+- Only ordinary hearings count towards the number allowed by length. A final one is extra.
+- A new chapter's opening words are recorded as a turn of their own, so the turn count moves by one there.
+- Typed words are matched to a statement by its number or its words. The match by a model, which the plan describes, is not built.
+
+**Models.** A story written ahead asks no model during a hearing. A live one asks for the person's reaction once after a press or a present; the reply must agree with the settled outcome (`invented-contradiction`).
+
+**Fault found and fixed.** At each new chapter the campaign's lead writer also ran in a kamige, and would have put a puzzle of its own into a story written ahead. It no longer does.
+
+**Sizes.** All scripts 1,660,944 bytes, limit raised from 1,605.5 to 1,622.5 KiB. Entry 54,049 of 62,464. Table view 179,112 of 179,200, so 88 bytes are free: later milestones must keep new code in the lazy kamige files.
+
+**For later milestones**
+
+- V6 plays the three questions of chapter three and the decisive hearing. The rules and checks for both are tested on test stories only, as nothing past the route lock can be played yet.
+- `kamige.verdict` is cleared when the next scene opens, so a hearing won by 'Press hard' in a scene that closes in the same turn can miss its moment picture.
 
 ## Repeating the shell measurement
 

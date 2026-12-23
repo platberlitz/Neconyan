@@ -372,6 +372,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
     // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
     reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'));
+    const hearing = scene?.createHearing({ api, view: () => view, intent, update, cue, say: text => { announcer.textContent = text; } });
     const battleHolder = h('div', { class: 'bk-battle-holder' });
     const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
     const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript]);
@@ -521,7 +522,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         composer?.sent();
-        if (choice.kind === 'talk') return void update({ ...view, state: result.state });
+        if (['talk', 'hearing', 'press'].includes(choice.kind)) return void update({ ...view, state: result.state });
         if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.result) cue('battle-end', result.battle);
@@ -578,6 +579,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             endSubmit: () => { submittingFreeAction = false; composer?.setBusy(false); },
             clearProgressAndRender: () => { setProgress(null); renderChoices(); },
             setLiveProgress: setProgress,
+            point: to => scene?.pointTo(choicesBox, to),
             renderChoices,
             handleFreeActionRuling: (n, ruling, choice) => {
                 const shown = Number(latestTurn(view)?.n || 0) >= n;
@@ -881,8 +883,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
-        // A kamige scene may offer only people to talk to.
-        const people = state.kamige && state.phase === 'awaiting-choice' ? state.choices?.talks?.length || 0 : 0;
+        // A kamige scene may offer only people to talk to, or only a question.
+        const people = state.kamige && state.phase === 'awaiting-choice' ? (state.choices?.talks?.length || 0) + (state.kamige.deduction ? 1 : 0) : 0;
         const any = offered.length + people > 0;
         const dealt = any && state.mode !== 'dialogue';
         const setKey = JSON.stringify([state.turn, state.choices?.set, offered]);
@@ -1010,7 +1012,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
             : state.kamige && scene
-                ? [bagAlert, ...scene.sceneChoices({ state, primary, nodes: plaques, talkRow }), rerollControl(freeBar), speechChip, liveStatus, shopRow, leads, encounter]
+                ? [bagAlert, ...scene.sceneChoices({ state, primary, nodes: plaques, talkRow, hearing }), rerollControl(freeBar), speechChip, liveStatus, shopRow, leads, encounter]
                 : [sectionTitle('What do you do?'), bagAlert, rerollControl(freeBar), speechChip, liveStatus, talkRow, shopRow, ...deck, leads, encounter]
         ).filter(Boolean));
         pillWanted = true;
@@ -1399,6 +1401,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderedStateKey = stateKey;
         renderNotice();
         syncMoment();
+        hearing?.refresh();
         if (sameState) return;
         cue('view', view);
         if (!isStoryWaiting(view)) {

@@ -1,35 +1,43 @@
 import { h, sectionTitle } from '../ui.js';
 import { createReader } from '../components/kamige-reader.js';
 
-/** Decisions and Move on roll no dice, so their cards show words only. */
-const PLAIN_KINDS = new Set(['decision', 'scene-on']);
+export { createHearing } from './kamige-testimony.js';
+
+/** Decisions, a hearing and Move on roll no dice, so their cards show words only. */
+const PLAIN_KINDS = new Set(['decision', 'hearing', 'scene-on']);
+const isPlain = choice => PLAIN_KINDS.has(choice.kind) || choice.hearing?.route === 'costly';
 
 function plain(node, choice) {
     const card = node.matches('.bk-plaque') ? node : node.querySelector('.bk-plaque');
     const locked = card.dataset.bkState === 'locked';
+    const { route, price } = choice.hearing || {};
+    const terms = route === 'costly' ? ['Always works, with no roll.', price ? `Costs you: ${price}.` : ''].filter(Boolean).join(' ') : '';
     card.classList.add('bk-plaque-plain');
     card.replaceChildren(...[
-        h('span', { class: 'bk-plaque-text', text: choice.text }),
+        h('span', { class: 'bk-plaque-text' }, [h('span', { text: choice.text }), terms ? h('span', { class: 'bk-plaque-terms', text: terms }) : null].filter(Boolean)),
         locked ? h('span', { class: 'bk-locked', text: 'Locked' }) : null,
     ].filter(Boolean));
-    card.setAttribute('aria-label', choice.text);
+    card.setAttribute('aria-label', [choice.text, terms].filter(Boolean).join('. '));
     card.removeAttribute('title');
     return node;
 }
 
 /**
- * The Choices page of a kamige scene, top to bottom: the decision, the people
- * present, the checked actions, then Move on.
- * @param {{state: object, primary: object[], nodes: HTMLElement[], talkRow?: HTMLElement|null}} parts
+ * The Choices page of a kamige scene, top to bottom: a hearing or a question,
+ * the decision, the people present, the checked actions, then Move on.
+ * @param {{state: object, primary: object[], nodes: HTMLElement[], talkRow?: HTMLElement|null, hearing?: object}} parts
  *   nodes[i] is the card drawn for primary[i]
  */
-export function sceneChoices({ state, primary, nodes, talkRow = null }) {
-    const cards = kinds => primary.flatMap((choice, index) => (kinds(choice.kind) ? [PLAIN_KINDS.has(choice.kind) ? plain(nodes[index], choice) : nodes[index]] : []));
+export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = null }) {
+    const cards = kinds => primary.flatMap((choice, index) => (kinds(choice.kind) && choice.kind !== 'press' ? [isPlain(choice) ? plain(nodes[index], choice) : nodes[index]] : []));
     const group = (label, list) => (list.length ? h('div', { class: 'bk-plaques', role: 'group', 'aria-label': label }, list) : null);
     const decisions = cards(kind => kind === 'decision');
+    const box = hearing?.draw({ primary, nodes });
     return [
-        sectionTitle((decisions.length && state.kamige.decision?.prompt) || 'What do you do?'),
+        box,
+        hearing?.leads() ? null : sectionTitle((decisions.length && state.kamige.decision?.prompt) || 'What do you do?'),
         group('Your answer', decisions),
+        group('Hearing', cards(kind => kind === 'hearing')),
         talkRow,
         group('Actions', cards(kind => !PLAIN_KINDS.has(kind))),
         group('Move on', cards(kind => kind === 'scene-on')),

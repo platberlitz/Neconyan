@@ -10,6 +10,7 @@ import { deepFreeze } from '../rules/canonical.js';
 import { evaluateCondition } from '../rules/endings.js';
 import { applyKamigeEffect, isKamigeEffect } from '../rules/kamige-conditions.js';
 import { scriptProblems } from '../rules/script.js';
+import { badEnding, namesPerson } from '../rules/testimony.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { BANDS, RISKS, SKILLS } from '../rules/tables/v1.js';
 import { authoredWorld } from './authored.js';
@@ -25,13 +26,15 @@ const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const OPS = new Set(['>=', '<=', '==']);
 const GOOD = new Set(['triumph', 'victory']);
 const GIST_MAX = 300;
+const TEXT_MAX = 200;
+const REVEAL_MAX = 280;
 // More paths than this at once cannot be proven in good time, so the chart is refused rather than waved through.
 const PATHS_MAX = 60000;
 // The same for what earlier tellings can leave behind, and for the replays those call for.
 const HISTORIES_MAX = 2000;
 const REPLAYS_MAX = 400;
 // What a condition may ask about. One condition asks one thing: the game reads the first it knows and drops the rest.
-const ASKS = ['all', 'any', 'not', 'flag', 'chose', 'meter', 'stage', 'route', 'scene', 'seen', 'telling', 'carried', 'item', 'fact'];
+const ASKS = ['all', 'any', 'not', 'flag', 'chose', 'meter', 'stage', 'route', 'scene', 'seen', 'telling', 'carried', 'item', 'fact', 'testimony', 'deduction'];
 
 const RANK = new Map(KAMIGE_TABLES.stages.map((stage, index) => [stage.id, index]));
 const stageOf = id => KAMIGE_TABLES.stages[RANK.get(id)];
@@ -105,6 +108,8 @@ function conditionProblems(condition, known) {
         return compares(RANK.has(condition.value)) ? [] : ['condition'];
     }
     if (typeof condition.route === 'string') return known.routes.has(condition.route) ? [] : [`route-unknown:${condition.route}`];
+    if (typeof condition.testimony === 'string') return known.testimonies.has(condition.testimony) ? [] : [`testimony-unknown:${condition.testimony}`];
+    if (typeof condition.deduction === 'string') return known.deductions.has(condition.deduction) ? [] : [`deduction-unknown:${condition.deduction}`];
     if (typeof condition.scene === 'string') return known.scenes.has(condition.scene) ? [] : [`scene-unknown:${condition.scene}`];
     if (condition.seen && typeof condition.seen === 'object') {
         const { ending, route, scene } = condition.seen;
@@ -150,6 +155,90 @@ function checkProblems(check) {
     ];
 }
 
+const hearingIn = (kamige, scene) => list(kamige.testimonies).find(entry => entry?.id !== undefined && entry.id === scene.testimony) ?? null;
+const questionIn = (kamige, scene) => list(kamige.deductions).find(entry => entry?.id !== undefined && entry.id === scene.deduction) ?? null;
+
+/** What a hearing gives when the evidence or a skill wins it, and when the costly way ends it. */
+function hearingWays(hearing) {
+    const won = [...list(hearing.contradictions).flatMap(entry => effectsOf(entry)), ...list(hearing.rewards)];
+    return [{ effects: won }, { effects: [...effectsOf(hearing.routes?.costly ?? {}), ...won] }];
+}
+
+const COSTS = new Map([['resolve', -1], ['supplies', -1], ['doom', 1]]);
+
+/** The costly way may also cost Resolve, Supplies or Doom, as a lead's costly way does. */
+const costProblems = (effect, known) => (COSTS.has(effect?.type)
+    ? (Number.isInteger(effect.value) && Math.sign(effect.value) === COSTS.get(effect.type) ? [] : [`cost:${effect.type}`])
+    : effectProblems(effect, known));
+
+function evidenceProblems(evidence, kinds, known) {
+    const found = kinds.filter(kind => evidence?.[kind] !== undefined);
+    // The same proof may be carried and written in the Journal: then either one counts.
+    const both = found.length === 2 && !found.includes('npc');
+    if ((found.length !== 1 && !both) || Object.keys(evidence).length !== found.length) return ['evidence'];
+    const pools = { item: known.items, fact: known.facts, npc: known.people };
+    return found.filter(kind => !pools[kind].has(evidence[kind])).map(kind => `${kind === 'npc' ? 'person' : kind}-unknown:${evidence[kind]}`);
+}
+
+const hintProblems = hints => (Array.isArray(hints) && hints.length >= 2 && hints.length <= 3 && hints.every(hint => isText(hint, TEXT_MAX)) ? [] : ['hints']);
+
+/** Every statement can be reached, every mistake has a price, and each of the three ways through exists. */
+function hearingProblems(hearing, sealed, scene, known) {
+    const { testimonies: caps, decisions: asks } = KAMIGE_TABLES;
+    const found = notLists(hearing, ['statements', 'contradictions', 'rewards']);
+    const statements = list(hearing.statements);
+    const ids = new Set(statements.map(entry => entry?.id));
+    if (!isText(hearing.title, KAMIGE_TABLES.scene.title)) found.push('title');
+    if (!list(scene.present).includes(hearing.npc)) found.push(`speaker-absent:${hearing.npc}`);
+    if (list(sealed.cast).find(person => person.id === hearing.npc)?.disposition === 'hostile') found.push(`speaker-will-not-talk:${hearing.npc}`);
+    if ((hearing.decisive === true) !== (scene.kind === 'finale')) found.push(hearing.decisive === true ? 'decisive-outside-finale' : 'finale-not-decisive');
+    if (statements.length < caps.statements[0] || statements.length > caps.statements[1]) found.push('statements');
+    for (const id of duplicates(statements.map(entry => entry?.id))) found.push(`repeated:${id}`);
+    const brought = new Set([...statements.map(entry => entry?.press?.adds), ...list(hearing.contradictions).map(entry => entry?.next)]);
+    for (const statement of statements) {
+        const at = `statement.${statement?.id}`;
+        if (!ID.test(String(statement?.id ?? ''))) found.push(`${at}:id`);
+        if (!isText(statement?.text, TEXT_MAX)) found.push(`${at}:text`);
+        if (!isText(statement?.press?.gist, REVEAL_MAX)) found.push(`${at}:press`);
+        if (statement?.press?.reveals !== undefined && !known.facts.has(statement.press.reveals)) found.push(`${at}:fact-unknown:${statement.press.reveals}`);
+        if (statement?.press?.adds !== undefined && !ids.has(statement.press.adds)) found.push(`${at}:statement-unknown:${statement.press.adds}`);
+        if (statement?.later && !brought.has(statement.id)) found.push(`${at}:never-said`);
+    }
+    if (statements.length && statements.every(statement => statement?.later)) found.push('never-starts');
+    const contradictions = list(hearing.contradictions);
+    if (contradictions.length < caps.contradictions[0] || contradictions.length > caps.contradictions[1]) found.push('contradictions');
+    contradictions.forEach((entry, index) => {
+        const at = `contradiction.${index + 1}`;
+        if (!ids.has(entry?.statement)) found.push(`${at}:statement-unknown:${entry?.statement}`);
+        if (entry?.next !== 'solved' && !ids.has(entry?.next)) found.push(`${at}:next`);
+        if (!isText(entry?.reveal, REVEAL_MAX)) found.push(`${at}:reveal`);
+        found.push(...[...notLists(entry, ['effects']), ...hintProblems(entry?.hints), ...evidenceProblems(entry?.evidence, ['item', 'fact'], known),
+            ...effectsOf(entry ?? {}).flatMap(effect => effectProblems(effect, known))].map(error => `${at}:${error}`));
+    });
+    for (const id of duplicates(contradictions.map(entry => entry?.statement))) found.push(`contradiction-repeated:${id}`);
+    found.push(...list(hearing.rewards).flatMap(effect => effectProblems(effect, known)).map(error => `rewards:${error}`));
+    const { skill, costly } = hearing.routes ?? {};
+    if (!skill || !isText(skill.text, asks.labelMax)) found.push('no-skill-way');
+    else {
+        found.push(...checkProblems({ ...skill, skills: list(skill.skills).length ? skill.skills : [skill.skill] }).map(error => `skill-way:${error}`));
+        if (!list(skill.stakes).length) found.push('skill-way:stakes');
+    }
+    if (!costly || !isText(costly.text, asks.labelMax) || !list(costly.effects).length) found.push('no-costly-way');
+    else found.push(...costly.effects.flatMap(effect => costProblems(effect, known)).map(error => `costly-way:${error}`));
+    return found.map(error => `testimony.${hearing.id}:${error}`);
+}
+
+function questionProblems(question, scene, known) {
+    const found = notLists(question, ['effects', 'rewards']);
+    if (scene.kind === 'finale') found.push('in-finale');
+    if (!isText(question.question, KAMIGE_TABLES.decisions.prompt)) found.push('question');
+    if (!isText(question.reveal, REVEAL_MAX)) found.push('reveal');
+    if (question.missed !== undefined && !isText(question.missed, REVEAL_MAX)) found.push('missed');
+    found.push(...hintProblems(question.hints), ...evidenceProblems(question.answer, ['item', 'fact', 'npc'], known),
+        ...[...effectsOf(question), ...list(question.rewards)].flatMap(effect => effectProblems(effect, known)));
+    return found.map(error => `deduction.${question.id}:${error}`);
+}
+
 /** What one scene can add to and take from each meter, at its best and at its worst. */
 function sceneOffers(kamige, scene) {
     const roles = new Map(list(kamige.meters).map(meter => [meter.id, meter.role]));
@@ -183,6 +272,13 @@ function sceneOffers(kamige, scene) {
     };
     for (const decision of list(scene.decisions)) add(list(decision.options));
     for (const line of list(kamige.talks?.[scene.id])) add([line]);
+    const hearing = hearingIn(kamige, scene);
+    if (hearing) add(hearingWays(hearing));
+    const question = questionIn(kamige, scene);
+    if (question) {
+        const always = list(question.rewards);
+        add([{ effects: [...effectsOf(question), ...always] }, { effects: always }]);
+    }
     return { meters, people };
 }
 
@@ -224,6 +320,8 @@ function sceneProblems(kamige, sealed, scene, known) {
 
     const decisions = list(scene.decisions);
     if (decisions.length > asks.perScene) found.push('decisions');
+    if (decisions.some((decision, index) => (decision.first !== undefined && decision.first !== true)
+        || (decision.first && index > 0 && !decisions[index - 1].first))) found.push('decision-first-order');
     for (const decision of decisions) {
         const where = `decision.${decision.id}`;
         const options = list(decision.options);
@@ -241,6 +339,14 @@ function sceneProblems(kamige, sealed, scene, known) {
             found.push(...effectsOf(option).flatMap(effect => effectProblems(effect, known)).map(error => `${at}:${error}`));
         }
     }
+    const hearing = hearingIn(kamige, scene);
+    const question = questionIn(kamige, scene);
+    if (scene.testimony !== undefined && !hearing) found.push(`testimony-unknown:${scene.testimony}`);
+    if (scene.deduction !== undefined && !question) found.push(`deduction-unknown:${scene.deduction}`);
+    if (scene.kind === 'testimony' && scene.testimony === undefined) found.push('testimony-missing');
+    if (hearing) found.push(...hearingProblems(hearing, sealed, scene, known));
+    if (question) found.push(...questionProblems(question, scene, known));
+
     if (scene.kind === 'finale' && (decisions.length || list(scene.required).length)) found.push('finale-asks');
 
     const offers = sceneOffers(kamige, scene);
@@ -466,8 +572,28 @@ function lookedAt(condition, roles) {
         if (typeof leaf.scene === 'string') return [`scene:${leaf.scene}`];
         if (typeof leaf.item === 'string') return [`item:${leaf.item}`];
         if (typeof leaf.fact === 'string') return [`fact:${leaf.fact}`];
+        if (typeof (leaf.testimony ?? leaf.deduction) === 'string') return [`solved:${leaf.testimony ?? leaf.deduction}`];
         return [];
     });
+}
+
+/** What the player must hold for a scene's hearing and question, as the names conditions use. */
+function evidenceNames(kamige, scene, sealed) {
+    const person = questionIn(kamige, scene)?.answer?.npc;
+    const naming = person ? findable(kamige, scene, person, sealed).facts.map(id => `fact:${id}`) : [];
+    return [...naming, ...[...list(hearingIn(kamige, scene)?.contradictions).map(entry => entry.evidence), questionIn(kamige, scene)?.answer]
+        .flatMap(evidence => ['item', 'fact'].filter(kind => evidence?.[kind]).map(kind => `${kind}:${evidence[kind]}`))];
+}
+
+/** How a player can have found somebody by a scene: met on the way there for certain, or named by a fact. */
+function findable(kamige, scene, npc, sealed) {
+    const scenes = list(kamige.chart.scenes);
+    const person = list(sealed.cast).find(entry => entry.id === npc);
+    return {
+        met: scenes.slice(0, scenes.indexOf(scene) + 1)
+            .some(entry => (entry === scene || (!entry.when && (isCommon(entry) || entry.route === scene.route))) && list(entry.present).includes(npc)),
+        facts: person ? list(sealed.facts).filter(fact => namesPerson(fact, person)).map(fact => fact.id) : [],
+    };
 }
 
 function copyState(state) {
@@ -483,6 +609,7 @@ function copyState(state) {
             ...kamige,
             story: { ...kamige.story },
             chose: { ...kamige.chose },
+            solved: { ...kamige.solved },
             past: [...kamige.past],
             bonds: Object.fromEntries(Object.entries(kamige.bonds).map(([npc, bond]) => [npc, { values: { ...bond.values }, condition: null, known: { likes: [], dislikes: [] } }])),
         },
@@ -490,7 +617,7 @@ function copyState(state) {
 }
 
 function freshState(kamige, carried) {
-    return { shown: 0, before: NO_GAINS, after: NO_GAINS, flags: {}, revealedFacts: [], sheet: { inventory: [] }, kamige: { meters: kamige.meters, story: {}, bonds: {}, chose: {}, past: [], route: null, carried } };
+    return { shown: 0, before: NO_GAINS, after: NO_GAINS, flags: {}, revealedFacts: [], sheet: { inventory: [] }, kamige: { meters: kamige.meters, story: {}, bonds: {}, chose: {}, solved: {}, past: [], route: null, carried } };
 }
 
 function applyEffects(state, effects, facts) {
@@ -529,6 +656,9 @@ function keepOnly(state, live) {
         } else if (kind === 'scene') {
             value = state.kamige.past.includes(id);
             if (value) out.kamige.past.push(id);
+        } else if (kind === 'solved') {
+            value = state.kamige.solved[id];
+            if (value !== undefined) out.kamige.solved[id] = value;
         } else if (kind === 'item') {
             value = state.sheet.inventory.some(item => item.key === id);
             if (value) out.sheet.inventory.push({ key: id });
@@ -562,11 +692,74 @@ function linePass(line, decisions) {
     return Math.max(0, ...decisions.map((decision, index) => (asked.includes(decision.id) ? index + 1 : 0)));
 }
 
+const isSummary = effect => KAMIGE_TABLES.summaryEffects.includes(effect.type);
+
+function canShow(state, evidence) {
+    return state.sheet.inventory.some(item => item.key === evidence.item)
+        || state.revealedFacts.includes(evidence.fact);
+}
+
+/** Presses all there is to press, and breaks what the evidence in hand can break. */
+function argue(state, hearing, breaking) {
+    const now = copyState(state);
+    const shown = new Set(hearing.statements.filter(statement => !statement.later).map(statement => statement.id));
+    const open = new Set(hearing.contradictions);
+    for (let size = -1; size !== shown.size - open.size;) {
+        size = shown.size - open.size;
+        for (const { press } of hearing.statements.filter(statement => shown.has(statement.id))) {
+            if (press.reveals) applyEffects(now, [{ type: 'fact.reveal', id: press.reveals }]);
+            if (press.adds) shown.add(press.adds);
+        }
+        for (const entry of breaking ? [...open] : []) {
+            if (!shown.has(entry.statement) || !canShow(now, entry.evidence)) continue;
+            open.delete(entry);
+            applyEffects(now, effectsOf(entry));
+            if (entry.next !== 'solved') shown.add(entry.next);
+        }
+    }
+    return { state: now, won: open.size === 0 };
+}
+
+/** Every way a scene's hearing can go, with the points it gives and what it leaves. */
+function hearingEnds(hearing, state) {
+    const [won, costly] = hearingWays(hearing).map(way => way.effects.filter(effect => !COSTS.has(effect.type)));
+    const argued = argue(state, hearing, true);
+    const end = (from, result, effects) => {
+        const next = applyEffects(copyState(from), effects);
+        if (result) next.kamige.solved[hearing.id] = result;
+        return { state: next, effects };
+    };
+    return [
+        ...(argued.won ? [{ ...end(argued.state, 'solved', list(hearing.rewards)), effects: won, shown: true }] : []),
+        ...[state, argue(state, hearing, false).state].flatMap(from => [end(from, 'solved', won), end(from, 'forced', costly)]),
+        // Nobody left to hear: the scene goes on with what it cannot do without.
+        end(state, null, list(hearing.rewards).filter(isSummary)),
+    ];
+}
+
+function questionEnds(question, state, { kamige, scene, sealed }) {
+    const { npc } = question.answer;
+    const found = npc ? findable(kamige, scene, npc, sealed) : null;
+    const can = found ? found.met || found.facts.some(id => state.revealedFacts.includes(id)) : canShow(state, question.answer);
+    const end = (result, effects) => {
+        const all = [...effects, ...list(question.rewards)];
+        const next = applyEffects(copyState(state), all);
+        next.kamige.solved[question.id] = result;
+        return { state: next, effects: all, shown: result === 'solved' };
+    };
+    return [...(can ? [end('solved', effectsOf(question))] : []), end('failed', [])];
+}
+
+/** The scene's hearing and question, each with the ways it can end from a state. */
+const settlings = (kamige, scene, sealed) => [[hearingIn(kamige, scene), hearingEnds], [questionIn(kamige, scene), questionEnds]]
+    .filter(([entry]) => entry).map(([entry, ends]) => ({ id: entry.id, ends: state => ends(entry, state, { kamige, scene, sealed }) }));
+
+const asksSettled = (line, kamige, scene) => leaves(line.when).some(leaf => settlings(kamige, scene).some(({ id }) => id === (leaf.testimony ?? leaf.deduction)));
+
 /** Every way through one scene. */
 function playScene(kamige, sealed, scene, states, live, seen, left) {
     const decisions = list(scene.decisions);
     const lines = list(kamige.talks?.[scene.id]);
-    const summary = effect => KAMIGE_TABLES.summaryEffects.includes(effect.type);
     const place = list(sealed.locations).find(location => location.id === scene.place);
     let now = states;
     const step = branch => {
@@ -578,21 +771,35 @@ function playScene(kamige, sealed, scene, states, live, seen, left) {
         const action = list(place?.affordances).find(entry => entry.id === id);
         for (const flag of [action?.flagOnSuccess, action?.flagOnFailure].filter(Boolean)) step(state => [state, after(state, [{ type: 'flag.set', id: flag }])]);
     }
-    for (let pass = 0; pass <= decisions.length; pass++) {
-        for (const line of lines.filter(entry => linePass(entry, decisions) === pass)) {
+    // The needed lines come first, then the decisions marked first, the hearing, the question and the other decisions.
+    const settled = settlings(kamige, scene, sealed);
+    const split = settled.length ? decisions.filter(decision => decision.first).length : 0;
+    const steps = Array.from({ length: decisions.length + 1 }, (_, pass) => ({ pass, late: false }));
+    if (settled.length) steps.splice(split + 1, 0, ...settled, { pass: split, late: true });
+    const passOf = line => (asksSettled(line, kamige, scene) ? Math.max(split, linePass(line, decisions)) : linePass(line, decisions));
+    for (const { pass, late, id, ends } of steps) {
+        if (ends) {
+            step(state => ends(state).map(end => {
+                if (end.shown) seen.solved.add(id);
+                end.state.revealedFacts.forEach(fact => seen.facts.add(fact));
+                return end.state;
+            }));
+            continue;
+        }
+        for (const line of lines.filter(entry => passOf(entry) === pass && (!settled.length || pass !== split || asksSettled(entry, kamige, scene) === late))) {
             const required = list(scene.required).includes(line.id);
             // The scene closes with its last decision, so only a needed line can follow it.
-            if (!required && pass === decisions.length && pass > 0) continue;
+            if (!required && pass === decisions.length && pass > split) continue;
             step(state => {
                 if (!applies(line, state)) return [state];
                 seen.lines.add(line.id);
                 // A needed line may be cut short, and then hands over only what the story cannot do without.
                 const heard = after(state, effectsOf(line));
-                return required ? [heard, after(state, effectsOf(line).filter(summary)), ...(line.check ? [state] : [])] : [state, heard];
+                return required ? [heard, after(state, effectsOf(line).filter(isSummary)), ...(line.check ? [state] : [])] : [state, heard];
             });
         }
         const decision = decisions[pass];
-        if (!decision) continue;
+        if (!decision || (settled.length && pass === split && !late)) continue;
         step(state => {
             const open = list(decision.options).filter(option => applies(option, state));
             if (!open.length) return [state];
@@ -628,7 +835,7 @@ function earnedRoute(kamige, state) {
 }
 
 /** Plays up to an earned lock for one person's sake, to show the route really is followed. */
-function leadsTo(kamige, route, carried) {
+function leadsTo(kamige, sealed, route, carried) {
     const roles = new Set(kamige.meters.filter(meter => meter.role).map(meter => meter.id));
     const worth = (entry, jealous) => effectsOf(entry).reduce((sum, effect) => {
         if (effect.type !== 'meter.add' || !roles.has(effect.meter)) return sum;
@@ -637,13 +844,17 @@ function leadsTo(kamige, route, carried) {
     const scenes = list(kamige.chart.scenes);
     const before = scenes.slice(0, scenes.findIndex(scene => scene.id === kamige.routes.lock.scene) + 1);
     return [1, 0, 3].some(jealous => {
-        const state = freshState(kamige, carried);
-        for (const scene of before.filter(entry => applies(entry, state))) {
+        let state = freshState(kamige, carried);
+        for (const scene of before) {
+            if (!applies(scene, state)) continue;
             const decisions = list(scene.decisions);
             const lines = list(kamige.talks?.[scene.id]);
             for (let pass = 0; pass <= decisions.length; pass++) {
                 for (const line of lines.filter(entry => linePass(entry, decisions) === pass && applies(entry, state))) {
                     if (list(scene.required).includes(line.id) || worth(line, jealous) > 0) applyEffects(state, effectsOf(line));
+                }
+                for (const { ends } of pass === 0 ? settlings(kamige, scene, sealed) : []) {
+                    state = ends(state).reduce((a, b) => (worth(b, jealous) > worth(a, jealous) ? b : a)).state;
                 }
                 const open = list(decisions[pass]?.options).filter(option => applies(option, state));
                 if (!open.length) continue;
@@ -682,7 +893,7 @@ function remembered(condition) {
 function recallLines(kamige, sealed) {
     const lines = Object.values(kamige.talks ?? {}).flatMap(list);
     const entries = [...list(kamige.chart.scenes).flatMap(scene => [scene, ...list(scene.decisions).flatMap(decision => list(decision.options))]), ...lines, ...list(kamige.routes?.routes), ...list(sealed.endings)];
-    const asked = new Set(entries.flatMap(entry => [...lookedAt(entry.when, []), ...remembered(entry.when)]));
+    const asked = new Set([...entries.flatMap(entry => [...lookedAt(entry.when, []), ...remembered(entry.when)]), ...list(kamige.chart.scenes).flatMap(scene => evidenceNames(kamige, scene, sealed))]);
     const matters = effect => effect.type === 'meter.add'
         || (effect.type === 'fact.reveal' && asked.has(`fact:${effect.id}`))
         || (effect.type === 'flag.set' && asked.has(`flag:${effect.id}`))
@@ -722,7 +933,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
     const roles = kamige.meters.filter(meter => meter.role).map(meter => meter.id);
     const id = route?.id ?? null;
     const endings = list(sealed.endings).filter(ending => endingRoute(ending) === id);
-    const seen = { scenes: new Set(), options: new Set(), lines: new Set(), facts: new Set() };
+    const seen = { scenes: new Set(), options: new Set(), lines: new Set(), facts: new Set(), solved: new Set() };
     const reached = { open: !route, endings: new Set(), counts: {}, seen, problems: new Set(), finished: new Map(), stopped: new Map([['', []]]) };
     const kept = memory.filter(name => /^(fact|scene):/.test(name));
     const leave = (into, names) => into.set(names.join('|'), names);
@@ -742,6 +953,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
             if (earned && led) roles.forEach(meter => names.add(`meter:${meter}:${route.npc}`));
         }
         add(scene.when);
+        evidenceNames(kamige, scene, sealed).forEach(name => names.add(name));
         for (const line of list(kamige.talks?.[scene.id])) add(line.when);
         for (const option of list(scene.decisions).flatMap(decision => list(decision.options))) add(option.when);
     }
@@ -782,11 +994,14 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
             const rivals = earned && !led ? kamige.routes.routes.filter(entry => entry.npc !== SOLO && roles.every(meter => within.includes(`meter:${meter}:${entry.npc}`))) : [];
             after = after.filter(state => routeOpen(route, state) && (!earned || !led || reaches(route.npc, stage, state))
                 && !rivals.some(entry => routeOpen(entry, state) && reaches(entry.npc, stage, state)));
-            reached.open = after.length > 0 && (!earned || leadsTo(kamige, route, carried));
+            reached.open = after.length > 0 && (!earned || leadsTo(kamige, sealed, route, carried));
             if (!reached.open) return reached;
             after.forEach(state => { state.kamige.route = id; });
         }
         if (scene.kind === 'finale') {
+            // Running out of patience in a final hearing leads straight to the route's bad ending.
+            const lost = hearingIn(kamige, scene)?.decisive ? badEnding(sealed, id) : null;
+            if (lost) reached.endings.add(lost.id);
             for (const state of after) {
                 const ending = chartEnding(sealed, state);
                 if (!ending) {
@@ -929,7 +1144,7 @@ function playTellings(kamige, sealed, routes, lengthId, seen, take) {
 function pathProblems(kamige, sealed, lengthId) {
     const errors = new Set();
     const routes = kamige.routes ? list(kamige.routes.routes) : [null];
-    const seen = { scenes: new Set(), options: new Set(), lines: new Set(), facts: new Set() };
+    const seen = { scenes: new Set(), options: new Set(), lines: new Set(), facts: new Set(), solved: new Set() };
     const found = new Map(routes.map(route => [route?.id ?? COMMON, { opensIn: null, endings: new Set(), counts: {} }]));
     // Whether some telling can leave this behind for the next.
     seen.carries = name => {
@@ -948,6 +1163,12 @@ function pathProblems(kamige, sealed, lengthId) {
     });
     if (![...found.values()].some(entry => entry.opensIn === 1)) errors.add('routes:none-in-first-telling');
     for (const [id, entry] of found) {
+        const path = pathOf(kamige, id === COMMON ? null : id);
+        // A final hearing stands apart: at most one a route, as each has one finale.
+        if (path.filter(scene => scene.testimony && scene.kind !== 'finale').length > KAMIGE_TABLES.testimonies.count[lengthId]) errors.add(`route.${id}:too-many-testimonies`);
+        for (let act = 1; act <= KAMIGE_TABLES.chapters; act++) {
+            if (path.filter(scene => scene.deduction && scene.act === act).length > KAMIGE_TABLES.deductions.perChapter) errors.add(`route.${id}:chapter-${act}:too-many-deductions`);
+        }
         if (entry.opensIn === null) {
             errors.add(`route.${id}:never-opens`);
             continue;
@@ -964,6 +1185,7 @@ function pathProblems(kamige, sealed, lengthId) {
             errors.add(`scene.${scene.id}:unreachable`);
             continue;
         }
+        for (const { id } of settlings(kamige, scene)) if (!seen.solved.has(id)) errors.add(`scene.${scene.id}:${scene.testimony === id ? 'testimony' : 'deduction'}.${id}:evidence-unreachable`);
         for (const line of list(kamige.talks?.[scene.id])) if (!seen.lines.has(line.id)) errors.add(`scene.${scene.id}:line.${line.id}:unreachable`);
         for (const decision of list(scene.decisions)) {
             for (const option of list(decision.options)) if (!seen.options.has(`${decision.id}:${option.id}`)) errors.add(`scene.${scene.id}:decision.${decision.id}.${option.id}:unreachable`);
@@ -989,19 +1211,28 @@ export function checkKamige(world, { lengthId } = {}) {
     if (!Object.hasOwn(KAMIGE_TABLES.scenes, lengthId)) return refuse(['kamige:length']);
     const scenes = list(kamige.chart.scenes);
     const every = scenes.flatMap(scene => list(scene.decisions).flatMap(decision => list(decision.options).map(option => ({ decision, option }))));
+    const settled = [...list(kamige.testimonies), ...list(kamige.deductions)];
+    const given = [...every.map(entry => entry.option), ...Object.values(kamige.talks ?? {}).flat(), ...list(kamige.deductions).flatMap(entry => [entry, { effects: entry?.rewards }]),
+        ...list(kamige.testimonies).flatMap(hearing => hearingWays(hearing ?? {}))];
     const known = {
         people: new Set(list(sealed.cast).map(person => person.id)),
         bonded: new Set(list(kamige.bonded)),
         meters: new Map(list(kamige.meters).map(meter => [meter.id, meter])),
         facts: new Set(list(sealed.facts).map(fact => fact.id)),
         flags: new Set(list(sealed.flags).map(flag => flag.id)),
-        items: new Set([...every.map(entry => entry.option), ...Object.values(kamige.talks ?? {}).flat()].flatMap(effectsOf).filter(effect => effect?.type === 'item.add').map(effect => effect.item?.key)),
+        items: new Set(given.flatMap(effectsOf).filter(effect => effect?.type === 'item.add').map(effect => effect.item?.key)),
         options: new Set(every.map(({ decision, option }) => `${decision.id}:${option.id}`)),
         scenes: new Set(scenes.map(scene => scene.id)),
         routes: new Set(list(kamige.routes?.routes).map(route => route.id)),
         endings: new Set(list(sealed.endings).map(ending => ending.id)),
+        testimonies: new Set(list(kamige.testimonies).map(entry => entry?.id)),
+        deductions: new Set(list(kamige.deductions).map(entry => entry?.id)),
     };
     const shape = [
+        ...notLists(kamige, ['testimonies', 'deductions']).map(error => `kamige:${error}`),
+        ...settled.filter(entry => !ID.test(String(entry?.id ?? ''))).map(entry => `testimony.${entry?.id}:id`),
+        ...duplicates(settled.map(entry => entry?.id)).map(id => `testimony.${id}:repeated`),
+        ...settled.filter(entry => scenes.filter(scene => scene.testimony === entry?.id || scene.deduction === entry?.id).length !== 1).map(entry => `testimony.${entry?.id}:needs-one-scene`),
         ...meterProblems(kamige),
         ...peopleProblems(kamige, known),
         ...chartProblems(kamige, lengthId, known),
@@ -1265,6 +1496,8 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
         talks: story.talks ?? {},
         ...(story.routes ? { routes: story.routes } : {}),
         ...(story.scripts ? { scripts: story.scripts } : {}),
+        ...(story.testimonies ? { testimonies: story.testimonies } : {}),
+        ...(story.deductions ? { deductions: story.deductions } : {}),
     };
     sealed.facts = [...list(sealed.facts), ...list(given.facts)];
     sealed.flags = [...list(sealed.flags), ...list(given.flags)];

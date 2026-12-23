@@ -2,6 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { follow, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Kamige Maker (milestone V3): the sixth mode opens its own Hall, and chapter one of both bundled
 // stories reads from the first page to the chapter break with no model connected.
@@ -53,62 +54,6 @@ const cutOff = (page, selector) => page.evaluate(wanted => {
         .filter(node => node.getBoundingClientRect().bottom > open.bottom + 1 || node.getBoundingClientRect().top < open.top - 1)
         .map(node => node.textContent);
 }, selector);
-
-/** Opens the kamige Hall and returns every heading painted on the way. */
-async function openKamige(page) {
-    await page.evaluate(() => {
-        const seen = window.bkHeadings = [];
-        const look = () => {
-            const words = document.querySelector('#bk-root h1')?.textContent;
-            if (words && seen.at(-1) !== words) seen.push(words);
-            requestAnimationFrame(look);
-        };
-        look();
-    });
-    await page.evaluate(() => window.NeconyanShell.activateMode('kamige-maker'));
-    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
-    return page.evaluate(() => window.bkHeadings);
-}
-
-const phase = page => page.locator(`${ROOT} .bk-table-view`).getAttribute('data-bk-phase');
-
-async function settled(page) {
-    await expect.poll(() => phase(page), { timeout: 30000 }).toMatch(/^awaiting-/);
-}
-
-/** Presses what the scene still needs: a line, an answer, a person, then Move on. */
-async function playOne(page, phone, turn) {
-    await goToChoicesPage(page, phone);
-    const open = selector => page.locator(`${ROOT} .bk-page--choices ${selector}`);
-    const line = open('.bk-talk-lines .bk-plaque:not([disabled])');
-    if (await line.count()) return press(page, line.first(), phone);
-    const leave = open('.bk-talk-leave:not([disabled])');
-    if (await leave.count()) return press(page, leave.first(), phone);
-    const answer = open('.bk-plaque-plain[data-bk-kind="decision"]:not([disabled])');
-    if (await answer.count()) return press(page, answer.first(), phone);
-    const people = open('.bk-talk-chip:not([disabled])');
-    const count = await people.count();
-    if (count) return press(page, people.nth(turn % count), phone);
-    return press(page, open('.bk-plaque-plain[data-bk-kind="scene-on"]:not([disabled])').first(), phone);
-}
-
-/** Makes one press and waits until the turn the server answered with is on the page. */
-async function follow(page, act) {
-    const choices = page.locator(`${ROOT} .bk-page--choices`);
-    const before = await choices.innerHTML();
-    const [response] = await Promise.all([
-        page.waitForResponse(answer => answer.request().method() === 'POST' && /\/choose$/.test(new URL(answer.url()).pathname), { timeout: 30000 }),
-        act(),
-    ]);
-    const { state } = await response.json();
-    await expect.poll(async () => {
-        if (await phase(page) === 'awaiting-advance') return true;
-        if (state.phase === 'narrating') {
-            return new RegExp(`Turn ${state.turn + 1}\\b`).test(await page.locator(`${ROOT} .bk-topbar-meta`).first().textContent());
-        }
-        return await choices.innerHTML().catch(() => before) !== before && await choices.locator('button:not([disabled])').count() > 0;
-    }, { timeout: 30000, message: 'the next turn is drawn' }).toBe(true);
-}
 
 for (const phone of [true, false]) {
     const size = phone ? 'phone' : 'desktop';

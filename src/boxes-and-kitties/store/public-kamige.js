@@ -6,6 +6,7 @@
 import { bondStage } from '../rules/kamige-conditions.js';
 import { currentScene } from '../rules/kamige.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
+import { DECISIVE_WARNING, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
 
 const FIFTHS = 5;
 const isBondMeter = meter => meter.role === 'closeness' || meter.role === 'safety';
@@ -20,6 +21,73 @@ function publicMeter(meter, values, exact) {
         fifths: Math.max(0, Math.min(FIFTHS, Math.ceil(value * FIFTHS / max))),
         ...(exact ? { value } : {}),
     };
+}
+
+function publicHints(state, world, scene) {
+    const hints = openHints(state, world, scene, state.tierId);
+    return hints ? {
+        id: hints.id,
+        texts: hints.texts,
+        next: hints.next ? { level: hints.next.level, costs: hints.next.price.map(({ type, value }) => ({ type, value })) } : null,
+    } : null;
+}
+
+/** The hearing as far as it has been heard: never what is weak, what breaks it, or a statement still to come. */
+function publicTestimony(state, world, scene) {
+    const running = runningHearing(state, world);
+    if (!running) {
+        const hearing = scene ? unsettledIn(state, world, scene)?.hearing : null;
+        return hearing ? { title: hearing.title, npc: hearing.npc, warning: hearing.decisive ? DECISIVE_WARNING : null, open: false } : null;
+    }
+    const { def, live } = running;
+    const broken = new Map(live.broken.map(index => [def.contradictions[index].statement, def.contradictions[index].reveal ?? '']));
+    return {
+        title: def.title,
+        npc: def.npc,
+        warning: live.decisive ? DECISIVE_WARNING : null,
+        open: true,
+        patience: { now: live.patience, max: KAMIGE_TABLES.testimonies.patience },
+        statements: def.statements.flatMap((statement, index) => (live.shown.includes(statement.id) ? [{
+            id: statement.id,
+            number: index + 1,
+            text: statement.text,
+            pressed: live.pressed.includes(statement.id) ? statement.press?.gist ?? '' : null,
+            broken: broken.get(statement.id) ?? null,
+        }] : [])),
+        said: live.said ? { statement: live.said.statement, how: live.said.how, text: live.said.text ?? null, expression: live.said.expression ?? null } : null,
+        hints: publicHints(state, world, scene),
+    };
+}
+
+/** How the last hearing or question of this scene ended, in the words the player has earned. */
+function publicVerdict(state, world) {
+    const { verdict } = state.kamige;
+    if (!verdict) return null;
+    const { testimonies = [], deductions = [] } = world.sealed.kamige;
+    const isHearing = verdict.kind === 'testimony';
+    const def = (isHearing ? testimonies : deductions).find(entry => entry.id === verdict.id);
+    if (!def) return null;
+    const ending = verdict.reason === 'solved' ? def.reveal : def.missed;
+    return {
+        kind: verdict.kind,
+        title: isHearing ? def.title : def.question,
+        npc: isHearing ? def.npc : null,
+        reason: verdict.reason,
+        text: verdict.text ?? (isHearing ? def.contradictions[verdict.breaks]?.reveal : ending) ?? '',
+        expression: verdict.expression ?? null,
+    };
+}
+
+function publicDeduction(state, world, scene) {
+    if (runningHearing(state, world) || state.choices?.deduction?.id === undefined) return null;
+    const { question } = unsettledIn(state, world, scene) ?? {};
+    return question ? {
+        question: question.question,
+        left: state.kamige.tries?.[question.id] ?? KAMIGE_TABLES.deductions.pool,
+        max: KAMIGE_TABLES.deductions.pool,
+        people: knownPeople(state, world),
+        hints: publicHints(state, world, scene),
+    } : null;
 }
 
 /**
@@ -43,6 +111,9 @@ export function publicKamige(state, world, { exact = false } = {}) {
             present: (scene.present ?? []).filter(npc => state.npcs?.[npc] && state.npcs[npc].alive !== false),
         } : null,
         decision: asked ? { prompt: asked.prompt } : null,
+        testimony: publicTestimony(state, world, scene),
+        deduction: scene && state.phase === 'awaiting-choice' ? publicDeduction(state, world, scene) : null,
+        verdict: publicVerdict(state, world),
         meters: kamige.meters.filter(meter => !isBondMeter(meter)).map(meter => publicMeter(meter, kamige.story, exact)),
         bonds: Object.entries(kamige.bonds).map(([npc, bond]) => ({
             npc,

@@ -23,6 +23,7 @@ export const SFX_CUES = Object.freeze([
     { id: 'item-equip', group: 'story', label: 'Item used', fallback: 'ui-tap' },
     { id: 'card-place', group: 'story', label: 'Items combined', fallback: 'choice-confirm' },
     { id: 'door-close', group: 'story', label: 'Item refused', fallback: 'ui-close' },
+    { id: 'contradiction', group: 'story', label: 'Contradiction found', fallback: 'crit-success' },
     { id: 'ending-triumph', group: 'story', label: 'Happy ending', fallback: 'stinger-victory' },
     { id: 'ending-sorrow', group: 'story', label: 'Sad ending', fallback: 'stinger-defeat' },
     { id: 'save-done', group: 'interface', label: 'Saved', fallback: 'ui-tap' },
@@ -80,6 +81,7 @@ const EVENT_CUES = Object.freeze({
     aside: 'aside-chime',
     callout: 'callout',
     'act-break': 'act-break',
+    contradiction: 'contradiction',
     'level-up': 'stinger-level-up',
     save: 'save-done',
     error: 'error-soft',
@@ -182,11 +184,7 @@ function battleKind(was, now) {
     return '';
 }
 
-/**
- * Sound events implied by moving from one table view to the next: a battle
- * starting, fighters hurt, healed or knocked down, an act break and the ending.
- * Rolls, choices and page turns come from the table itself.
- */
+/** Sound events implied by moving between table views. Rolls, choices and page turns come from the table itself. */
 export function viewEvents(prev, next) {
     if (!prev?.state || !next?.state || prev.id !== next.id) return [];
     const out = [];

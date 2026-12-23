@@ -2,6 +2,7 @@
 // nothing. Only what is on screen or already revealed reaches a prompt;
 // sealed facts and cast the hero has not met stay out.
 
+import { turnHearing } from '../rules/testimony.js';
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
@@ -649,6 +650,7 @@ export function turnContext(loaded, ruling, template) {
     const base = baseContext(loaded);
     const { state, world } = loaded;
     const death = isDeath(state);
+    const hearing = state?.kamige ? turnHearing(state, world, ruling?.outcome) : null;
     return {
         ...base,
         kind: 'turn',
@@ -663,7 +665,7 @@ export function turnContext(loaded, ruling, template) {
             roll: Number.isFinite(ruling?.roll) ? ruling.roll : null,
             target: Number.isFinite(ruling?.target) ? ruling.target : null,
             skillLabel: SKILLS[ruling?.skill]?.label ?? null,
-            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast), death ? '' : growthShown(state)].filter(Boolean),
+            mustShow: [...mustShowFor(state, world), hearing?.show, death ? '' : mainsLine(base.sceneCast), death ? '' : growthShown(state)].filter(Boolean),
             sheet: sheetSummary(state),
             ...(sheetAtWorkLine(state?.current?.check?.modifiers) ? { note: sheetAtWorkLine(state.current.check.modifiers) } : {}),
         },
@@ -675,6 +677,7 @@ export function turnContext(loaded, ruling, template) {
         lastWords: death,
         template,
         ...(leadsNet(state) ? { leads: leadsNet(state) } : {}),
+        ...(hearing ? { hearing: { result: hearing.result, statement: hearing.statement } } : {}),
     };
 }
 

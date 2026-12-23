@@ -7,6 +7,7 @@ import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../jobs.js';
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
 import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
+import { findInventedContradiction } from '../narration-verify.js';
 import { groundedProseInlineBlock } from '../prompts/prose-craft.js';
 import { storyLanguageDirective } from '../prompts/banned-names.js';
 import { personaBlocks } from '../prompts/compiler.js';
@@ -72,6 +73,13 @@ const OUTCOME_WORDS = Object.freeze({
     'CRITICAL FAILURE': 'it goes down badly',
 });
 
+// What the rules settled about a statement, in words the reply must keep to.
+const HEARING_WORDS = Object.freeze({
+    pressed: 'The hero asked for more about this statement. It still stands: the person adds to it and gives nothing else away.',
+    'no-match': 'What the hero showed does not touch this statement. It still stands, and the person says so in their own way.',
+    contradiction: 'What the hero showed breaks this statement. The person can no longer keep it up, and says what the settled summary gives.',
+});
+
 function userText(ctx) {
     const writeLine = shouldWritePlayerLine(ctx);
     const heroName = ctx?.persona?.name || 'the hero';
@@ -83,6 +91,9 @@ function userText(ctx) {
         writeLine
             ? `The hero's intended line or act: ${ctx.line}`
             : `The hero's line: ${ctx.line}`,
+        ctx.hearing ? `The person's statement: ${ctx.hearing.statement}` : '',
+        ctx.hearing?.shown ? `What the hero shows them: ${ctx.hearing.shown}` : '',
+        ctx.hearing ? `Already settled, keep to it: ${HEARING_WORDS[ctx.hearing.result]}` : '',
         ctx.outcome ? `How it went: ${OUTCOME_WORDS[ctx.outcome] ?? 'it is settled'}.` : '',
         `Settled summary of the reply: ${ctx.gist}`,
         writeLine
@@ -188,6 +199,7 @@ export function checkReply(value, ctx = {}) {
     if (MECHANICS.test(spoken)) errors.push('game_terms');
     const lower = spoken.toLowerCase();
     if ((ctx.secrets ?? []).some(name => typeof name === 'string' && name.length >= 4 && lower.includes(name.toLowerCase()))) errors.push('gives_away');
+    if (findInventedContradiction(spoken, ctx)) errors.push('invented-contradiction');
     return errors;
 }
 

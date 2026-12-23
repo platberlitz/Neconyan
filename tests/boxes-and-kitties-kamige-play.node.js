@@ -52,27 +52,115 @@ function next(state) {
         ?? state.choices?.talks?.[state.turn % state.choices.talks.length];
 }
 
+/** Answers the scene's open question: once wrongly, which costs one try and nothing else, then rightly. */
+async function answer(server, id, state, { world }) {
+    const { left } = state.kamige.deduction;
+    const at = world.sealed.kamige.chart.scenes.find(scene => scene.title === state.kamige.scene.title);
+    const { answer: right } = world.sealed.kamige.deductions.find(entry => entry.id === at.deduction);
+    const wrong = world.sealed.cast.find(person => person.id !== right.npc);
+    const present = (seq, requestId, evidence) => ok(server, 'POST', `/campaigns/${id}/present`, { seq, requestId, evidence });
+
+    const missed = await present(state.seq, `wrong-${at.id}`, { npc: wrong.id });
+    assert.equal(missed.result.result, 'wrong');
+    assert.equal(missed.state.kamige.deduction.left, left - 1);
+    assert.equal(missed.state.turn, state.turn);
+    assert.deepEqual(missed.state.sheet, state.sheet);
+
+    // A proof may count as an item or as its Journal fact; a player shows one of them.
+    const [kind, value] = Object.entries(right)[0];
+    const solved = await present(missed.state.seq, `right-${at.id}`, { [kind]: value });
+    assert.equal(solved.result.result, 'right');
+    assert.ok(solved.result.text);
+    assert.equal(solved.state.kamige.deduction ?? null, null);
+}
+
+/** Plays on to the end of a chapter, or until `stop` is true, and names the scenes it saw. */
+async function playChapter(server, id, story, act, stop = () => false) {
+    let state = await settledState(server, id);
+    const titles = [];
+    for (let steps = 0; state.act === act && state.phase !== 'awaiting-advance' && !stop(state); steps++) {
+        assert.ok(steps < 120, `chapter ${act} ends, stuck in ${state.kamige.scene?.title}`);
+        if (titles.at(-1) !== state.kamige.scene.title) titles.push(state.kamige.scene.title);
+        if (state.kamige.deduction) {
+            await answer(server, id, state, story);
+        } else {
+            const card = next(state);
+            assert.ok(card, `something to press in ${state.kamige.scene.title}`);
+            await ok(server, 'POST', `/campaigns/${id}/choose`, { seq: state.seq, choiceId: card.id });
+        }
+        state = await settledState(server, id);
+    }
+    return { state, titles };
+}
+
 describe('Bundled kamige through the server', () => {
     for (const story of STORIES) {
         it(`plays chapter one of ${story.scenario.title} with no model call`, async t => {
             const server = await startServer(t);
             const id = await begin(server, story);
             const asked = server.model.requests.length;
-            let state = await settledState(server, id);
-            const titles = [];
-            for (let steps = 0; state.act === 1 && state.phase !== 'awaiting-advance'; steps++) {
-                assert.ok(steps < 120, `chapter one ends, stuck in ${state.kamige.scene?.title}`);
-                if (titles.at(-1) !== state.kamige.scene.title) titles.push(state.kamige.scene.title);
-                const card = next(state);
-                assert.ok(card, `something to press in ${state.kamige.scene.title}`);
-                await ok(server, 'POST', `/campaigns/${id}/choose`, { seq: state.seq, choiceId: card.id });
-                state = await settledState(server, id);
-            }
+            const { titles } = await playChapter(server, id, story, 1);
             const chapter = story.world.sealed.kamige.chart.scenes.filter(scene => scene.act === 1).map(scene => scene.title);
             assert.deepEqual(titles, chapter);
             assert.equal(server.model.requests.length, asked, 'no words were asked of a model');
         });
     }
+
+    it('hears Mrs Thistlewood in chapter two through the real routes, with no model call', async t => {
+        const story = bundledKamige().entries['twelve-for-supper'];
+        const { chart, testimonies: [hearing] } = story.world.sealed.kamige;
+        const server = await startServer(t);
+        const id = await begin(server, story);
+        const asked = server.model.requests.length;
+        const ended = await playChapter(server, id, story, 1);
+        await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: ended.state.seq, advanceId: 'hardy', rest: 0 });
+
+        const opened = await settledState(server, id);
+        assert.equal(opened.act, 2);
+        assert.equal(opened.turns.at(-1).narrationSource, 'script', 'the chapter opens with its written words');
+        assert.equal(opened.turns.at(-1).chosen ?? null, null);
+        assert.deepEqual(opened.adventure?.leads ?? [], ended.state.adventure?.leads ?? [], 'no lead is added to a story written ahead');
+
+        const before = await playChapter(server, id, story, 2, state => Boolean(state.kamige.testimony));
+        assert.equal(before.state.kamige.testimony.open, false);
+        const choose = async card => {
+            const { seq } = await settledState(server, id);
+            const reply = await ok(server, 'POST', `/campaigns/${id}/choose`, { seq, choiceId: card.id });
+            assert.equal(reply.jobId ?? null, null, 'nothing is left to write');
+            return reply.state;
+        };
+        let state = await choose(before.state.choices.offered.find(card => card.kind === 'hearing'));
+        const { turn } = before.state;
+        for (const { id: statement } of hearing.statements) {
+            state = await choose(state.choices.offered.find(card => card.press === statement));
+            assert.ok(state.kamige.testimony.statements.find(entry => entry.id === statement).pressed);
+        }
+        assert.equal(state.turn, turn, 'a hearing takes no turn');
+
+        const present = (requestId, statement, evidence) => ok(server, 'POST', `/campaigns/${id}/present`, { seq: state.seq, requestId, statement, evidence });
+        const missed = await present('wrong', hearing.statements[0].id, { item: 'van-slip' });
+        assert.equal(missed.result.result, 'no-match');
+        assert.equal(missed.state.kamige.testimony.patience.now, missed.state.kamige.testimony.patience.max - 1);
+        assert.deepEqual([missed.state.sheet, missed.state.clocks, missed.state.kamige.meters], [state.sheet, state.clocks, state.kamige.meters]);
+        const again = await present('wrong', hearing.statements[0].id, { item: 'van-slip' });
+        assert.equal(again.duplicate, true);
+        assert.equal(again.state.seq, missed.state.seq, 'the same request counts once');
+
+        state = missed.state;
+        for (const [index, { statement, evidence, reveal }] of hearing.contradictions.entries()) {
+            const [kind, value] = Object.entries(evidence)[0];
+            const { result, state: after } = await present(`right-${index}`, statement, { [kind]: value });
+            assert.deepEqual(result, { result: 'contradiction', text: reveal });
+            state = after;
+        }
+        assert.equal(state.kamige.testimony ?? null, null);
+        assert.equal(state.kamige.verdict.reason, 'solved');
+
+        const after = await playChapter(server, id, story, 2);
+        assert.equal(after.state.phase, 'awaiting-advance');
+        assert.deepEqual([...before.titles, ...after.titles.slice(after.titles[0] === before.titles.at(-1) ? 1 : 0)], [...new Set(chart.scenes.filter(scene => scene.act === 2).map(scene => scene.title))]);
+        assert.equal(server.model.requests.length, asked, 'no words were asked of a model');
+    });
 
     it('opens on Classic VN at both sizes and keeps the text size the player chose', async t => {
         const server = await startServer(t);

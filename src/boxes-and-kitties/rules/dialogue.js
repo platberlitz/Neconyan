@@ -118,6 +118,9 @@ function calledBy(name) {
     return /^the$/i.test(words[0]) ? words.join(' ') : words[0];
 }
 
+/** The short name a kamige's cards use for somebody. */
+export const cardName = (world, npc) => calledBy(npcName(world, npc));
+
 // ------------------------------------------------------------------ topics
 
 function leadTopics(state, npc, name) {

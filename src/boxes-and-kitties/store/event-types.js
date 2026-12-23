@@ -79,6 +79,13 @@ export const EVENT_TYPES = Object.freeze([
     'scene.opened',
     'scene.closed',
     'decision.made',
+    'testimony.started',
+    'testimony.pressed',
+    'testimony.presented',
+    'testimony.ended',
+    'testimony.hinted',
+    'testimony.replied',
+    'deduction.answered',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

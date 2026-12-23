@@ -180,6 +180,8 @@ const HANDLERS = {
         // The question a kamige's scene is asking.
         if (data.decision) state.choices.decision = clone(data.decision);
         else delete state.choices.decision;
+        if (data.deduction) state.choices.deduction = clone(data.deduction);
+        else delete state.choices.deduction;
         state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: [...data.choices, ...leads].map(brief) });
         if (data.battleDeck && state.battle) {
             state.battle.deck = clone(data.battleDeck);

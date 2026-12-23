@@ -39,17 +39,53 @@ function nextCard(state, world, nth) {
     const unheard = (world.sealed.kamige.talks[state.kamige.scene.id] ?? []).filter(line => !state.adventure.topics?.[line.npc]?.spent?.includes(`line-${line.id}`));
     const chip = talks.find(card => unheard.some(line => line.npc === card.npc));
     if (chip) return chip;
+    const heard = offered.find(card => card.kind === 'hearing' || card.kind === 'press');
+    if (heard) return heard;
     const answers = offered.filter(card => card.decision);
     return answers.length ? answers[Math.min(nth, answers.length - 1)] : offered.find(card => card.kind === 'scene-on');
 }
 
-/** Reads chapter one to its end. Returns what was shown and what a model was asked. */
-async function readChapter({ lengthId, world }, nth) {
+/** The one form of the right evidence the reader holds. */
+function held(state, { npc, fact, item }) {
+    if (npc) return { npc };
+    return fact && state.revealedFacts.includes(fact) ? { fact } : { item };
+}
+
+/** Whether the script goes on into this chapter. */
+const isWritten = (world, act) => world.sealed.kamige.chart.scenes.some(scene => scene.act === act && scriptOf(world)[scene.id]);
+
+/** What the open hearing or question needs next, or null. */
+function evidenceFor(state, world) {
+    const { deduction } = state.choices;
+    const { deductions = [], testimonies = [] } = world.sealed.kamige;
+    if (deduction) return { evidence: held(state, deductions.find(entry => entry.id === deduction.id).answer) };
+    const live = state.kamige.testimony;
+    if (!live || state.choices.offered.some(card => card.kind === 'press')) return null;
+    const open = testimonies.find(entry => entry.id === live.id).contradictions.find((entry, index) => !live.broken.includes(index));
+    return { statement: open.statement, evidence: held(state, open.evidence) };
+}
+
+/** Reads every chapter that is written, to its end. Returns what was shown and what a model was asked. */
+async function readChapters({ lengthId, world }, nth) {
     const play = newKamige({ lengthId, world });
     const shown = [play.state.opening.text];
     const asked = [];
-    for (let presses = 0; play.state.phase !== 'awaiting-advance'; presses++) {
-        assert.ok(presses < 80, `stuck in ${play.state.kamige.scene.id}`);
+    for (let presses = 0; ; presses++) {
+        assert.ok(presses < 160, `stuck in ${play.state.kamige.scene.id}`);
+        if (play.state.phase === 'awaiting-advance') {
+            if (!isWritten(world, play.state.act + 1)) break;
+            const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: play.state.advance.offers[0].id });
+            const opened = events.find(event => event.type === 'turn.narrated').data;
+            assert.equal(opened.source, 'script');
+            shown.push(opened.narration);
+            play.state = play.step(play.state, events);
+            continue;
+        }
+        const needed = evidenceFor(play.state, world);
+        if (needed) {
+            play.state = play.step(play.state, tm.present(play.state, play.game, { requestId: `show-${presses}`, ...needed }).events);
+            continue;
+        }
         const card = nextCard(play.state, world, nth);
         const result = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: card.id });
         play.state = play.step(play.state, result.events);
@@ -70,10 +106,10 @@ async function readChapter({ lengthId, world }, nth) {
 
 describe('Written-ahead kamige', () => {
     for (const story of STORIES) {
-        it(`reads chapter one of ${story.id} as written, with no model call`, async () => {
+        it(`reads the written chapters of ${story.id} as written, with no model call`, async () => {
             const all = [];
             for (const nth of [0, 1, 2, 3]) {
-                const { shown, asked } = await readChapter(story, nth);
+                const { shown, asked } = await readChapters(story, nth);
                 assert.deepEqual(asked, []);
                 all.push(...shown);
             }

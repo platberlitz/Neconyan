@@ -30,7 +30,7 @@ import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { activeEdge, activeWard } from './adventure.js';
 import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
-import { canTalkTo, startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
+import { canTalkTo, cardName, startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
 import { actOnItem } from './items.js';
 import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
@@ -45,7 +45,8 @@ import {
     startEncounter,
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
-import { openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
+import { currentScene, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
+import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn } from './testimony.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
 
@@ -93,16 +94,23 @@ export function choiceCtx(state, game, set, extra = {}) {
 export function offerEvent(state, game, set = 0) {
     if (state.mode === 'battle' && state.battle) return battleOffer(state, game, set);
     const due = finaleDue(state, game.lengthId);
-    const finale = due.due || due.forced || (set > 0 && Boolean(state.choices?.finale));
+    const hearing = state.kamige ? runningHearing(state, game.world) : null;
+    // A final hearing comes before the finale's own roll.
+    const waits = state.kamige && Boolean(unsettledIn(state, game.world, currentScene(state, game.world)));
+    const finale = !waits && (due.due || due.forced || (set > 0 && Boolean(state.choices?.finale)));
     const ctx = choiceCtx(state, game, set, { forced: due.forced });
     // A kamige offers what its current scene asks; a campaign its usual four.
-    const own = state.kamige && !finale ? sceneOffer(state, game, { ...ctx, canTalk: npc => canTalkTo(state, game.world, npc) }) : null;
+    const own = state.kamige && !finale ? sceneOffer(state, game, {
+        ...ctx,
+        canTalk: npc => canTalkTo(state, game.world, npc),
+        nameOf: npc => cardName(game.world, npc),
+    }) : null;
     const choices = finale
         ? buildFinaleChoices(state, game.world, ctx)
         : own?.choices ?? buildFallbackChoices(state, game.world, ctx);
-    const encounter = finale || !systemOn(state, 'fights') ? null : encounterChoice(state, game, set);
-    const leads = finale ? [] : leadCards(state, game, set);
-    const talks = finale ? [] : talkCards(state, game, set);
+    const encounter = finale || hearing || !systemOn(state, 'fights') ? null : encounterChoice(state, game, set);
+    const leads = finale || hearing ? [] : leadCards(state, game, set);
+    const talks = finale || hearing ? [] : talkCards(state, game, set);
     return event('choices.offered', state.turn, {
         turn: state.turn,
         set,
@@ -113,6 +121,7 @@ export function offerEvent(state, game, set = 0) {
         ...(leads.length ? { leads } : {}),
         ...(talks.length ? { talks } : {}),
         ...(own?.decision ? { decision: own.decision } : {}),
+        ...(own?.deduction ? { deduction: own.deduction } : {}),
     });
 }
 
@@ -230,6 +239,13 @@ const TOLD_BY_SCRIPT = new Set(['talk', 'decision', 'scene-on']);
 /** Puts written-ahead lines on a narration, so no model writes over them. */
 function asWritten(narration, lines) {
     if (lines.length) Object.assign(narration.data, { narration: plainWords(lines), lines, source: 'script' });
+}
+
+/** The words a written-ahead chapter opens with, as a story entry of their own. */
+function chapterWords(state, game) {
+    const told = event('turn.narrated', state.turn, { turn: state.turn, narration: '', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice' });
+    asWritten(told, openingLines(state, game.world));
+    return told.data.source ? [told] : [];
 }
 
 export function openingEvents(state, game) {
@@ -446,6 +462,11 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             after = applyPreview(after, joins, game.at);
         }
     }
+    if (choice.hearing && !callout) {
+        const heard = hearingTurnEvents(after, game, choice, outcome);
+        events.push(...heard);
+        after = applyPreview(after, heard, game.at);
+    }
     const ending = evaluateEnding(after, game.world, {
         signatureId: game.signatureId ?? 'none',
         killedBy: killedBy || (callout ? 'callout' : null),
@@ -540,6 +561,11 @@ export function choose(state, game, body = {}) {
     const prevHeat = state.clocks?.extra?.calloutHeat ?? 0;
     const prevClean = state.clocks?.extra?.calloutCleanTurns ?? 0;
 
+    if (hasFreeAction && state.kamige && runningHearing(state, game.world)) {
+        const read = readTyped(state, game.world, rawFree);
+        if (read.statement) return betweenTurns(state, game, pressStatement(state, game, read.statement));
+        return { ...betweenTurns(state, game, []), dialogue: { pointed: { text: read.text } } };
+    }
     if (hasFreeAction) {
         const stances = checkStances(state, body.stances);
         const inBattle = state.mode === 'battle' && Boolean(state.battle);
@@ -642,6 +668,8 @@ export function choose(state, game, body = {}) {
     }
     if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
     if (choice.kind === 'talk') return startTalk(state, game, choice, say);
+    if (choice.kind === 'hearing') return betweenTurns(state, game, startHearing(state, game, currentScene(state, game.world)));
+    if (choice.kind === 'press') return betweenTurns(state, game, pressStatement(state, game, choice.press));
     if (choice.kind === 'decision' || choice.kind === 'scene-on') {
         // A kamige's answers never roll: the chart says what each one does.
         return resolveExplorationTurn(state, game, choice, say, {
@@ -652,7 +680,7 @@ export function choose(state, game, body = {}) {
             calloutHeatState: cleanHeatState,
         });
     }
-    if (choice.lead?.route === 'costly') {
+    if (choice.lead?.route === 'costly' || choice.hearing?.route === 'costly') {
         // The costly way past a lock never rolls: its sealed costs and the step land as they are.
         return resolveExplorationTurn(state, game, choice, say, {
             slot: 'check',
@@ -670,6 +698,20 @@ export function choose(state, game, body = {}) {
         callout: null,
         calloutHeatState: cleanHeatState,
     });
+}
+
+/** What a hearing or a question did, with the cards that follow. It takes no turn. */
+function betweenTurns(state, game, events) {
+    const after = applyPreview(state, events, game.at);
+    if (!events.length || after.phase !== 'awaiting-choice') return { duplicate: false, events, ruling: null, after };
+    const offer = offerEvent(after, game, state.choices?.set ?? 0);
+    return { duplicate: false, events: [...events, offer], ruling: null, after: applyPreview(after, [offer], game.at) };
+}
+
+/** Puts an item or a fact against a statement, or answers the scene's question. */
+export function present(state, game, input) {
+    const { events, outcome } = presentEvidence(state, game, currentScene(state, game.world), input);
+    return { ...betweenTurns(state, game, events), outcome };
 }
 
 export function templateNarration(state) {
@@ -878,6 +920,11 @@ export function advance(state, game, body = {}) {
     if (authored.length) {
         events.push(...authored);
         after = applyPreview(after, authored, game.at);
+    }
+    const words = chapter.length ? chapterWords(after, game) : [];
+    if (words.length) {
+        events.push(...words);
+        after = applyPreview(after, words, game.at);
     }
     after = withLeadEvents(events, after, game);
     const offered = offerEvent(after, game, 0);
