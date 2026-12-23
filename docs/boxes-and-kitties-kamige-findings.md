@@ -29,7 +29,7 @@ How each item was checked:
 | The save code can hold 24 slots per game | Not as it stands. There is one slot folder and one save record per family of runs. The slot format is self-contained and can be repeated, so V7 adds `store/save-slots.js`. | Read |
 | A run set aside by a load can be removed | Yes. See 'Saves' below. | Test |
 | Hall labels can load later without a flash | Yes, when they join the wait that already fills the Hall. See 'Hall' below. | Measured |
-| iPhone behaviour | Still inferred. No kamige screen exists yet, so there is nothing to measure. V3 builds the first one and measures it under iPhone emulation and in WebKit (Safari's browser engine) on Linux, labelled inferred because neither is an iPhone. | Not possible yet; V3 |
+| iPhone behaviour | Still inferred. V3 measured the text reveal in WebKit (Safari's browser engine) on Linux at 393x852 and 1280x900, where Normal and Fast lost no frame against Instant (see 'V3' below). Nothing else of the kamige screens has run in WebKit, under iPhone emulation or on a real iPhone. | Measured in part; V3 |
 
 ## Saves
 
@@ -298,7 +298,7 @@ No frame took longer than 25 ms at Normal or Fast. This is not an iPhone and not
 | --- | --- | --- |
 | Entry file and fixed imports | 54,049 | 62,464, unmoved |
 | Table and act break | 178,795 | 179,200, raised from 177,664 |
-| All Boxes & Kitties scripts | 1,643,145 | 1,643,520, raised from 1,624,576 |
+| All Boxes & Kitties scripts | 1,644,029 after the review | 1,644,032, raised from 1,624,576 in two steps |
 
 The Hall view left the entry file, which is why that figure fell. The table has 405 bytes left under the plan's ceiling of 175 KiB, so later milestones must put their code in the parts that load only for a kamige.
 
@@ -306,8 +306,20 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - A chapter's first scene opens when the player chooses an advance, and that step has no narration. Its opening lines have nowhere to show yet. The milestone that writes chapter two must solve this (V4 for the mystery, V6 for 'Kneading You').
 - Nothing sets a route yet, so neither story can be played past its route lock before V6.
-- The difficulty texts in Setup mention rerolls, which a kamige does not have.
 - No pictures are bundled: places without art show the genre's stock picture or a plain colour.
+
+### Corrected after the V3 review
+
+- **Auto never turned a page.** It waits while a dialog is open, but it also counted the closed dialogs that the app keeps in the page. The unit test had none. It now counts only a dialog that shows, and the browser test presses Auto and Speed.
+- **'Drawing art...' with nothing being drawn.** On phones a style rule showed the hidden badge in every game, campaigns included. The server had queued no picture. The rule now leaves a hidden badge hidden.
+- **Typed actions in Cosy Mystery.** `rules/free-action-callout.js` compared a rule's id with a genre's id, so its promise that nothing lethal follows never ran. It now looks for the `gentle-stakes` rule, which Cosy Mystery and Romance share.
+- **Fight skills.** While fights are off, a chapter end never offers Melee or Ranged and the sheet does not list them. Defence stays, because both stories roll it outside fights.
+- **Romance is refused in campaigns.** V9 must pass `kamige: true` to `sanitiseScenario` for kamige builds.
+- A kamige starts at the difficulty its story recommends, and the player can still change it.
+- Cards call people by a quoted nickname, else by title and surname, else by first name. The portrait and the head of a talk give the full name.
+- The narrator was missing from one picture because it was taken 0.2 seconds too early. He fades in after the table; the app was right.
+
+**How a kamige can still end early, with fights off.** The rules are those of a campaign. Health falls when a checked action with a 'harm' stake fails, Resolve when a 'nerve' stake fails, and Doom rises when a 'time' stake fails. Zero Health or Resolve ends the story once no Second Wind is left, and so does a full Doom clock. On a desktop the side sheet shows all three, and Doom also stands in the top strip. On a phone they are only on the Sheet tab, and Doom also at a chapter's end. Nothing is changed here yet.
 
 ## Repeating the shell measurement
 
