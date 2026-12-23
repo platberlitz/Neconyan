@@ -115,7 +115,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 173.5 KiB', () => {
+    test('keeps the table view and its components under 175 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -125,7 +125,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 172 -> 172.5 KiB (176,632 B measured) so a press that meets a background change still counts (views/table.js).
         // Raised 172.5 -> 173.5 KiB (177,640 B measured) so a late redraw keeps the story page being read and its scroll
         // (views/story-pages.js), and choices that return after a talk are dealt afresh (views/table.js).
-            .toBeLessThanOrEqual(173.5 * KIB);
+        // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
+        // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
+            .toBeLessThanOrEqual(175 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
