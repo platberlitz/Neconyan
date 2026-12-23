@@ -111,6 +111,8 @@ function stampWorld(inputs, directories, world) {
     for (const candidate of getWorldInfoFilenameCandidates(world)) if (candidate) stampFile(inputs, path.join(directories.worlds, candidate));
 }
 
+const switchedOff = entry => Boolean(entry.disable) || entry.enabled === false;
+
 /** The server resolves the applicable books; a request cannot add another story's library. */
 export async function readContextSources(directories, locator, state) {
     return readContextSourcesSync(directories, locator, state);
@@ -142,9 +144,10 @@ export function readContextSourcesSync(directories, locator, state, source = rea
         }
     }
     const sources = [];
-    const persona = selectSavedRoleplayPersona(settings, { locator, records: [{ chat_metadata: metadata }] },
+    // Nobody plays a part in a blank story, so its writer's persona and lorebook stay out of it.
+    const persona = locator.standalone ? {} : selectSavedRoleplayPersona(settings, { locator, records: [{ chat_metadata: metadata }] },
         { groupId }, locator.avatar, directories);
-    const playerName = persona.name || source.messages.findLast(message => message.is_user)?.name || settings.name1;
+    const playerName = !locator.standalone && (persona.name || source.messages.findLast(message => message.is_user)?.name || settings.name1);
     if (playerName) {
         sources.push({
             id: 'character:player', type: 'character', entityId: 'player', name: String(playerName || 'Player'),
@@ -188,11 +191,12 @@ export function readContextSourcesSync(directories, locator, state, source = rea
         if (!book) continue;
         for (const [uid, entry] of Object.entries(book.entries || {})) {
             if (!entry || typeof entry !== 'object' || entry.mewmoryRecordId) continue;
+            if (locator.standalone && switchedOff(entry)) continue;
             sources.push({
                 id: 'lore:' + hash([state.worldAliases?.[world] || world, uid]).slice(0, 32), type: 'lore',
                 name: String(entry.comment || world + ' / ' + uid),
                 text: [entry.comment, (entry.key || []).join(', '), entry.content].filter(Boolean).join('\n'),
-                enabled: !entry.disable && entry.enabled !== false,
+                enabled: !switchedOff(entry),
                 meta: { world, uid, keywords: Array.isArray(entry.key) ? entry.key : [] },
             });
         }
@@ -378,7 +382,9 @@ export function purgeMissingContextSources(directories, state, inputs = null) {
                 books.set(revision.meta.world, readWorldInfoFile(directories, revision.meta.world, false));
             }
             const book = books.get(revision.meta.world);
-            if (!book || !book.entries?.[revision.meta.uid]) deleted.push(source.id);
+            const entry = book?.entries?.[revision.meta.uid];
+            // Switching a person Off in a blank story also forgets what was read from their entry.
+            if (!entry || (state.locator.standalone && switchedOff(entry))) deleted.push(source.id);
         } else if (source.type === 'character' && revision.meta.avatar && !existsStamped(inputs, path.join(directories.characters, revision.meta.avatar))) {
             deleted.push(source.id);
         } else if (source.type === 'file' && revision.meta.url

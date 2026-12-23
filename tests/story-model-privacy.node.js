@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import { fixture } from './roleplay-transactions-fixture.js';
+import { PASSAGES, blankStoryServer, emptyAccount, fileBytes, passage, storyFolder } from './mewmory-blank-story-fixture.js';
 import { MODEL_FIELDS, newPerson, renderCastEntry } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/cast-model.js';
 
 const { captureRoleplayWorldInfo } = await import('../src/generation/world-info.js');
@@ -13,7 +14,7 @@ const { admitRoleplayJob } = await import('../src/roleplay-jobs.js');
 const { getJob, releaseJob } = await import('../src/jobs/store.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
 const { router: chatsRouter } = await import('../src/endpoints/chats.js');
-const { router: storyStudioRouter } = await import('../src/endpoints/story-studio.js');
+const { router: storyStudioRouter, readStoryStudioState, saveStoryStudioState } = await import('../src/endpoints/story-studio.js');
 const defaultChatPreset = JSON.parse(fs.readFileSync(new URL('./fixtures/openai-default-preset.json', import.meta.url), 'utf8'));
 
 const SOURCE_ROOT = new URL('../src/', import.meta.url);
@@ -120,8 +121,12 @@ test('no server code reads the cast except the size check and the blank story fi
     assert.deepEqual(named(/listManuscriptCasts/), ['endpoints/story-studio.js', 'story-studio/manuscripts.js']);
     const uses = text('endpoints/story-studio.js').split('\n').filter(line => line.includes('listManuscriptCasts') && !line.trimStart().startsWith('assertManuscriptId'));
     assert.deepEqual(uses, ['route(\'/manuscripts/casts\', directories => listManuscriptCasts(directories), \'stories\');']);
-    // Nothing that builds a prompt or runs a reply reads blank story files at all.
-    assert.deepEqual(named(/story-studio\/manuscripts\.js'/), ['account-search.js', 'endpoints/story-studio.js', 'operations/import-stories.js']);
+    // Nothing that runs a reply reads blank story files. Mewmory does, but its store hands every reader the reduced story
+    // from standalone-source.js, without the cast, the ideas or the notes; the tests below look at what it sends and saves.
+    assert.deepEqual(named(/story-studio\/manuscripts\.js'/), ['account-search.js', 'endpoints/mewmory.js', 'endpoints/story-studio.js',
+        'mewmory/standalone-source.js', 'mewmory/store.js', 'operations/import-stories.js']);
+    assert.ok(!text('endpoints/mewmory.js').includes('readManuscript'));
+    assert.ok(!/story_mode/.test(text('mewmory/store.js')));
 });
 
 async function listen(t, directories, handle) {
@@ -204,4 +209,70 @@ test('a blank story keeps its cast through Save and Duplicate and refuses a cast
     const copyFile = path.join(f.scope.directories.root, 'story-studio', 'manuscripts', copy.body.story.id, 'manuscript.jsonl');
     const copied = JSON.parse(fs.readFileSync(copyFile, 'utf8').split('\n')[0]);
     assert.deepEqual(copied.chat_metadata.story_mode.cast, kept);
+});
+
+/** A told blank story with people, an idea of each kind and Mewmory on. */
+async function storyWithSecrets(t, people, configure) {
+    const directories = emptyAccount(t);
+    const server = await blankStoryServer(t, directories, { configure });
+    const { id } = await server.stories.create('The Ferry');
+    const cast = castOf(people);
+    const book = `Chat Book ${id}`;
+    const bookFile = path.join(directories.worlds, book + '.json');
+    fs.writeFileSync(bookFile, JSON.stringify(bookOf(cast)));
+    const passages = [passage(PASSAGES.eyes), passage(PASSAGES.gift), passage('The rain begins.')];
+    await server.stories.write(id, passages, { world_info: book, story_mode: { enabled: true, cast } });
+    const locator = { scope: 'standalone', chatId: id };
+    saveStoryStudioState(directories, locator, {
+        archive: [{ id: 'cut', originalIndex: 0, text: 'SENTINEL-CUT' }],
+        ideas: { version: 1, items: ['open', 'discarded'].map(status => ({ id: status, title: `SENTINEL-IDEA-${status}`, text: `SENTINEL-IDEA-TEXT-${status}`, status })) },
+    }, readStoryStudioState(directories, locator).revisions);
+    await server.stories.enable(id);
+    const saved = () => Object.keys(fileBytes(storyFolder(directories, id))).filter(name => name.startsWith('mewmory'))
+        .map(name => fs.readFileSync(path.join(storyFolder(directories, id), name), 'utf8')).join('\n');
+    return { ...server, directories, id, passages, bookFile, saved };
+}
+
+test('Mewmory in a blank story reads the Cast entries, and never Private notes, anyone Off or an idea', async t => {
+    const { must, stories, provider, id, passages, saved } = await storyWithSecrets(t, [
+        newPerson({ name: 'Mara', role: 'Rows the night boat', secret: SECRET, privateNotes: PRIVATE }), offPerson(),
+    ]);
+    await stories.record(id, { checkpoint: true });
+    const locator = stories.locator(id);
+    const prepared = await stories.prepare(id, passages);
+    assert.equal(prepared.status, 200, JSON.stringify(prepared.body));
+    const answers = [prepared.body];
+    for (const [route, body] of [['inspect', {}], ['recall', { query: 'Mara' }], ['search', { query: 'SENTINEL', mode: 'keyword' }],
+        ['export', {}], ['export/markdown', {}]]) answers.push(await must(`/mewmory/${route}`, { locator, ...body }));
+    provider.mode.reply = { choices: [{ message: { content: JSON.stringify({ answer: 'An archivist.', memories: [1] }) } }] };
+    answers.push(await must('/mewmory/ask', { locator, question: 'Who is Mara?' }));
+    const sent = JSON.stringify(provider.calls);
+    assert.ok(sent.includes('Rows the night boat'), 'the entry of someone who is on is read');
+    assert.ok(sent.includes('Mara accepts the gift'));
+    for (const [what, text] of Object.entries({ 'sent to a model': sent, 'kept with the memories': saved(), 'given to the page or an export': JSON.stringify(answers) })) {
+        assert.ok(text.length > 100, what);
+        for (const sentinel of [PRIVATE, 'SENTINEL-OFF', 'SENTINEL-IDEA', 'SENTINEL-CUT']) assert.ok(!text.includes(sentinel), `${sentinel} was ${what}`);
+    }
+});
+
+test('switching a person Off takes their entry out of what Mewmory keeps', async t => {
+    const { stories, provider, id, bookFile, saved } = await storyWithSecrets(t, [newPerson({ name: 'Bram', role: 'Sells rope at the pier' })]);
+    await stories.record(id);
+    assert.ok(saved().includes('Sells rope at the pier'));
+    const off = castOf([newPerson({ name: 'Bram', role: 'Sells rope at the pier', presence: 'off' })]);
+    fs.writeFileSync(bookFile, JSON.stringify(bookOf(off)));
+    await stories.inspect(id);
+    assert.ok(!saved().includes('Sells rope at the pier'));
+    provider.calls.length = 0;
+    await stories.record(id);
+    assert.ok(!JSON.stringify(provider.calls).includes('Sells rope at the pier'));
+});
+
+test('the writer\'s persona is not a character in a blank story', async t => {
+    const { directories, stories, provider, id, saved } = await storyWithSecrets(t, [newPerson({ name: 'Mara' })]);
+    fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ name1: 'SENTINEL-PERSONA', user_avatar: 'me.png',
+        power_user: { personas: { 'me.png': 'SENTINEL-PERSONA' }, persona_descriptions: { 'me.png': { description: 'SENTINEL-PERSONA-TEXT' } } } }));
+    const view = await stories.record(id);
+    for (const text of [JSON.stringify(view), saved(), JSON.stringify(provider.calls)]) assert.ok(!text.includes('SENTINEL-PERSONA'));
+    assert.ok(!saved().includes('character:player'));
 });

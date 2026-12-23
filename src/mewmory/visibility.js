@@ -2,14 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { describeServerWrite, setVisibility } from '../../public/scripts/chat-server-writes.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
 import { captureRoleplayStorageSourceLocked } from '../generation/roleplay-source.js';
-import { abortJob } from '../jobs/runner.js';
-import { listJobs, requestCancellation } from '../jobs/store.js';
 import { commitSingleChatWriteLocked, reconcilePendingChatWrite } from '../roleplay-lifecycle.js';
 import { confirmRoleplayAccount, roleplayAccountBase, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
+import { cancelMemoryWork } from './cancel-work.js';
 import { fail, hash, pendingReviewHolds, refKey, text } from './core.js';
-import { abortMewmoryRecall } from './retrieval.js';
 import { mutateState, normalizeLocator, readChatShared, readStateShared } from './store.js';
-import { abortMewmoryProcessing } from './worker.js';
 import { loadCurrentStateSync } from './sources.js';
 
 // These match system_messages' notice types. Narrator and assistant-message
@@ -83,17 +80,6 @@ export function heldReviewWrite(directories, locator, state) {
     const visible = (row, index) => isHeld(index) && row.is_system !== true && row.extra?.mewmoryKeepHidden !== true;
     const before = after.map((row, index) => index && visible(row, index - 1) ? setVisibility(structuredClone(row), [true, true]) : row);
     return { write: describeServerWrite(before, after), shown: messages.filter(visible).length, hidden: restoreMewmoryHidden(after, isHeld).restored };
-}
-
-function cancelMemoryWork(directories, locator, owner) {
-    abortMewmoryProcessing(directories, locator);
-    abortMewmoryRecall(directories, locator);
-    for (const job of listJobs(directories, { owner, includeDismissed: true })) {
-        if (!job.type.startsWith('mewmory.') || hash(job.intent?.locator) !== hash(locator)
-            || !['queued', 'running', 'waiting'].includes(job.state)) continue;
-        requestCancellation(directories, job.id, { reason: 'Mewmory was turned off.' });
-        abortJob(job.id);
-    }
 }
 
 function settlePending(base, account) {
@@ -211,6 +197,20 @@ export function disableMewmory(base, locator, { account, branchId, revision, ope
         if (admitted) markFailure(base.directories, locator, operationKey, error);
         throw error;
     }
+}
+
+/** Turns Mewmory off in a blank story. It never hides passages there, so there is nothing to show again and the story is not written. */
+export function stopStandaloneMemory({ owner, directories }, locator, revision) {
+    if (!Number.isSafeInteger(revision) || revision !== readStateShared(directories, locator).revision) {
+        fail('Mewmory changed somewhere else. Reload before turning it off.', 409);
+    }
+    const state = mutateState(directories, locator, current => {
+        current.enabled = false;
+        current.preview = null;
+        if (current.processing?.status === 'running') Object.assign(current.processing, { status: 'cancelled', finishedAt: Date.now() });
+    }, revision);
+    cancelMemoryWork(directories, locator, owner);
+    return state;
 }
 
 /** Retry the single durable unfinished intent; never guess a new account or chat. */

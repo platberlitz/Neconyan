@@ -111,6 +111,16 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         excludedMessages = excludedIndices.length;
         waitingForPreservation = excludedMessages < desiredStart;
     }
+    // Nothing recalls a passage that is kept off the record, so a blank story leaves it in the prompt.
+    // It has no other copy to fall back on.
+    if (locator.standalone) {
+        const kept = new Set(excludedIndices.filter(index => {
+            const ref = state.timeline[index + offset];
+            return ref && !sourceEligible(state, ref) && !source.messages[index]?.extra?.nn_generation_failed && !source.messages[index]?.is_system;
+        }));
+        excludedIndices.splice(0, excludedIndices.length, ...excludedIndices.filter(index => !kept.has(index)));
+        excludedMessages -= kept.size;
+    }
     if (body.mewmoryWaitSnapshot && (!config.excludeHistory || config.historyCatchUp !== 'wait' || body.mewmoryCatchUpOverride === 'reply')) {
         fail('Mewmory settings changed while waiting. Retry this reply.', 409);
     }
