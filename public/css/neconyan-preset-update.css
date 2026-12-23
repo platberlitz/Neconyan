@@ -1,0 +1,127 @@
+/* 'A newer preset is here': the dot on the Presets entries, the bar under the picker and the review dialog. */
+body.neconyan .nn-preset-update-dot {
+    flex: 0 0 auto; width: 8px; height: 8px; min-width: 8px; border-radius: 50%; background: var(--neco-ginger);
+}
+body.neconyan .neconyan-rail-button > .nn-preset-update-dot { margin-inline-start: auto; }
+
+body.neconyan #left-nav-panel .nn-preset-update-notice {
+    display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px; box-sizing: border-box;
+    border: 1px solid var(--neco-ginger); border-radius: 8px;
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface)); color: var(--neco-ink);
+}
+body.neconyan #left-nav-panel .nn-preset-update-notice > p {
+    position: relative; margin: 0; padding-inline-start: 18px; font-size: 13px; line-height: 20px; text-align: left; overflow-wrap: anywhere;
+}
+body.neconyan #left-nav-panel .nn-preset-update-notice > p::before {
+    position: absolute; inset-block-start: 6px; inset-inline-start: 0; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--neco-ginger); content: '';
+}
+body.neconyan #left-nav-panel .nn-preset-update-notice-actions { display: flex; gap: 6px; }
+body.neconyan #left-nav-panel .nn-preset-update-notice-actions > .menu_button {
+    flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 0 12px; box-sizing: border-box;
+    border-radius: 6px; font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap;
+}
+body.neconyan #left-nav-panel .nn-preset-update-notice-actions > .menu_button.nn-preset-update-review {
+    border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface));
+    color: var(--neco-ink); font-weight: 700;
+}
+@container presetbar (min-width: 700px) {
+    body.neconyan #left-nav-panel .nn-preset-update-notice { flex-direction: row; align-items: center; padding: 6px 6px 6px 12px; }
+    body.neconyan #left-nav-panel .nn-preset-update-notice > p { flex: 1 1 auto; min-width: 0; }
+    body.neconyan #left-nav-panel .nn-preset-update-notice-actions > .menu_button { flex: 0 0 auto; min-height: 36px; }
+}
+
+/* Review dialog. Everything hangs off the content root, .nn-preset-update. */
+html body.neconyan dialog.popup.popup:has(.nn-preset-update) { width: min(560px, calc(100dvw - 24px)); min-width: 0; max-width: calc(100dvw - 24px); background: var(--neco-surface); }
+body.neconyan dialog.popup:has(.nn-preset-update) .popup-body { background: var(--neco-surface); }
+body.neconyan dialog.popup:has(.nn-preset-update) .popup-controls { flex-wrap: nowrap; margin: 12px 0 0; padding-inline: 8px; }
+body.neconyan dialog.popup:has(.nn-preset-update) .popup-controls > .menu_button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px; font-size: 13px; }
+body.neconyan dialog.popup:has(.nn-preset-update) .popup-controls > .menu_button.menu_button_primary {
+    border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700;
+}
+body.neconyan dialog.popup:has(.nn-preset-update) .popup-controls > .menu_button.menu_button_primary.disabled { opacity: .55; cursor: not-allowed; pointer-events: none; }
+
+body.neconyan dialog.popup .nn-preset-update {
+    container: presetupdate / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+    color: var(--neco-ink); font-size: 15px; line-height: 1.5; text-align: left;
+}
+body.neconyan dialog.popup .nn-preset-update :is(h3, h4, p, ul) { margin: 0; padding: 0; text-align: left; }
+body.neconyan dialog.popup .nn-preset-update :is(h3, h4) { border: 0; background: none; color: var(--neco-ink); overflow-wrap: anywhere; }
+body.neconyan dialog.popup .nn-preset-update > h3:focus { outline: none; }
+body.neconyan dialog.popup .nn-preset-update [hidden] { display: none; }
+body.neconyan dialog.popup .nn-preset-update-lead { color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-preset-update .nn-preset-update-label,
+body.neconyan dialog.popup .nn-preset-update-field > label { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--neco-muted); }
+
+body.neconyan dialog.popup .nn-preset-update-summary { display: grid; border: 1px solid var(--neco-border); border-radius: 8px; overflow: hidden; list-style: none; }
+body.neconyan dialog.popup .nn-preset-update-summary > li {
+    display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 2px 12px; padding: 9px 12px;
+    background: var(--neco-raised); font-size: 13px; line-height: 20px;
+}
+body.neconyan dialog.popup .nn-preset-update-summary > li + li { border-top: 1px solid var(--neco-border); }
+body.neconyan dialog.popup .nn-preset-update-summary > li > span { color: var(--neco-muted); overflow-wrap: anywhere; }
+body.neconyan dialog.popup .nn-preset-update-summary > li.is-open { background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface)); box-shadow: inset 3px 0 0 var(--neco-ginger); }
+body.neconyan dialog.popup .nn-preset-update-summary > li.is-open > span { color: var(--neco-ink); }
+
+body.neconyan dialog.popup .nn-preset-update-drawer { border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-surface); }
+body.neconyan dialog.popup .nn-preset-update-drawer-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 0 12px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--neco-ink); font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; text-align: start; cursor: pointer;
+}
+body.neconyan dialog.popup .nn-preset-update-drawer-head:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: -2px; }
+body.neconyan dialog.popup .nn-preset-update [aria-expanded] > i { flex: 0 0 auto; color: var(--neco-muted); font-size: 12px; }
+body.neconyan dialog.popup .nn-preset-update [aria-expanded='true'] > i { rotate: 180deg; }
+body.neconyan dialog.popup .nn-preset-update-drawer-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 12px 12px; }
+
+body.neconyan dialog.popup .nn-preset-update-fact { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 20px; }
+body.neconyan dialog.popup .nn-preset-update-fact > b { font-size: 12px; font-weight: 600; color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-preset-update-fact > span { overflow-wrap: anywhere; }
+body.neconyan dialog.popup .nn-preset-update-restore {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-inline-start: 86px; padding: 8px 10px;
+    border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-raised);
+}
+body.neconyan dialog.popup .nn-preset-update-restore > p { font-size: 13px; line-height: 20px; color: var(--neco-muted); }
+
+body.neconyan dialog.popup .nn-preset-update-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-raised); }
+body.neconyan dialog.popup .nn-preset-update-card > h4 { font-family: var(--mainFontFamily); font-size: 13px; font-weight: 700; line-height: 20px; }
+body.neconyan dialog.popup .nn-preset-update-card > p { font-size: 13px; line-height: 20px; color: var(--neco-muted); overflow-wrap: anywhere; }
+body.neconyan dialog.popup .nn-preset-update-choices { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+body.neconyan dialog.popup .nn-preset-update :is(.nn-preset-update-choice, .nn-preset-update-show) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; min-height: 36px; margin: 0; padding: 0 6px;
+    box-sizing: border-box; border-radius: 6px; font-size: 13px; font-weight: 500; line-height: 1.2; white-space: normal;
+}
+body.neconyan dialog.popup .nn-preset-update :is(.nn-preset-update-show, .nn-preset-update-restore > .nn-preset-update-choice) { justify-self: start; padding: 0 10px; }
+body.neconyan dialog.popup .nn-preset-update .nn-preset-update-choices > .nn-preset-update-choice { padding: 0 2px; }
+body.neconyan dialog.popup .nn-preset-update:has(#nn-preset-update-title) .nn-preset-update-choice[aria-pressed='true'] {
+    border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface));
+    box-shadow: inset 0 -2px 0 var(--neco-ginger); color: var(--neco-ink); font-weight: 700;
+}
+body.neconyan dialog.popup .nn-preset-update:has(#nn-preset-update-title) .nn-preset-update-choice[aria-pressed='true']:not(:focus-visible) { outline: none; }
+body.neconyan dialog.popup .nn-preset-update-texts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+body.neconyan dialog.popup .nn-preset-update-texts > pre {
+    max-height: 220px; margin: 0 0 6px; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--neco-border); border-radius: 6px;
+    background: var(--neco-surface); color: var(--neco-ink); font: inherit; font-size: 12.5px; line-height: 18px; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere;
+}
+body.neconyan dialog.popup .nn-preset-update-bulk { display: grid; gap: 4px; }
+body.neconyan dialog.popup .nn-preset-update-row { display: grid; grid-template-columns: minmax(0, 1fr) 232px; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
+body.neconyan dialog.popup .nn-preset-update-row > span { min-width: 0; overflow-wrap: anywhere; }
+
+body.neconyan dialog.popup .nn-preset-update-field { display: grid; gap: 4px; }
+body.neconyan dialog.popup .nn-preset-update #nn-preset-update-name {
+    width: 100%; min-height: 44px; margin: 0; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--neco-border); border-radius: 6px;
+    background: var(--neco-surface); color: var(--neco-ink); text-align: left;
+}
+body.neconyan dialog.popup .nn-preset-update #nn-preset-update-name[aria-invalid='true'] { border-color: var(--neco-ginger); }
+body.neconyan dialog.popup .nn-preset-update .nn-preset-update-error { font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--neco-ink); }
+
+@media (max-width: 768px) {
+    html body.neconyan dialog.popup.popup:has(.nn-preset-update) { padding-inline: 8px; }
+    body.neconyan dialog.popup .nn-preset-update-summary > li,
+    body.neconyan dialog.popup .nn-preset-update-row { grid-template-columns: minmax(0, 1fr); }
+    body.neconyan dialog.popup .nn-preset-update-drawer-body { padding: 0 8px 8px; }
+    body.neconyan dialog.popup .nn-preset-update-fact { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
+    body.neconyan dialog.popup .nn-preset-update-restore { margin-inline-start: 0; }
+    body.neconyan dialog.popup .nn-preset-update-restore > .nn-preset-update-choice { flex: 1 1 auto; }
+    body.neconyan dialog.popup .nn-preset-update-card { padding: 8px; }
+    body.neconyan dialog.popup .nn-preset-update :is(.nn-preset-update-choice, .nn-preset-update-show) { min-height: 44px; }
+}

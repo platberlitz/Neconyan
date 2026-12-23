@@ -9557,6 +9557,46 @@ async function onCreatePresetClick() {
     toastr.success(t`Preset created`);
 }
 
+let presetUpdates = null;
+
+/** Loads the update notice once. It is optional, so a failed load must not disturb the presets. */
+function loadPresetUpdates() {
+    presetUpdates ??= import('./preset-update-ui.js').then(module => {
+        module.initPresetUpdates({
+            getPresets: () => Object.entries(openai_setting_names).map(([name, index]) => ({ name, body: openai_settings[index] })).filter(preset => preset.body),
+            getSelectedName: () => oai_settings.preset_settings_openai,
+            getHeaders: getRequestHeaders,
+            hasUnsavedChanges: hasUnsavedChatPresetChanges,
+            saveCopy: saveNewChatCompletionPreset,
+            selectPreset: async name => {
+                const { getPresetManager } = await import('./preset-manager.js');
+                await getPresetManager('openai').selectPreset(String(openai_setting_names[name]));
+            },
+        });
+        return module;
+    }).catch(error => {
+        presetUpdates = null;
+        throw error;
+    });
+    return presetUpdates;
+}
+
+function syncPresetUpdateNotice() {
+    loadPresetUpdates()
+        .then(module => module.syncPresetUpdates())
+        .catch(error => console.warn('Preset update notice did not load', error));
+}
+
+async function onCheckPresetUpdateClick() {
+    try {
+        const { checkSelectedPreset } = await loadPresetUpdates();
+        await checkSelectedPreset();
+    } catch (error) {
+        console.error('Could not load the preset update check', error);
+        toastr.error(t`Could not check this preset for updates.`);
+    }
+}
+
 function onReverseProxyInput() {
     oai_settings.reverse_proxy = String($(this).val());
     invalidateMakerReasoningRoute();
@@ -11798,6 +11838,16 @@ export function initOpenAI() {
     $('#settings_preset_openai').on('change', onSettingsPresetChange);
     $('#new_oai_preset').on('click', onNewPresetClick);
     $('#create_oai_preset').on('click', onCreatePresetClick);
+    $('#check_oai_preset_update').on('click', onCheckPresetUpdateClick);
+    eventSource.once(event_types.APP_READY, () => {
+        if ('requestIdleCallback' in window) window.requestIdleCallback(syncPresetUpdateNotice, { timeout: 4000 });
+        else setTimeout(syncPresetUpdateNotice, 0);
+    });
+    document.addEventListener('sb:shell-tab-activated', event => {
+        if (event instanceof CustomEvent && event.detail?.shellKey === 'left' && event.detail?.tabId === 'presets') {
+            syncPresetUpdateNotice();
+        }
+    });
     $('#delete_oai_preset').on('click', onDeletePresetClick);
     $('#openai_logit_bias_preset').on('change', onLogitBiasPresetChange);
     $('#openai_logit_bias_new_preset').on('click', createNewLogitBiasPreset);
