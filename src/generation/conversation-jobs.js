@@ -948,7 +948,7 @@ async function runConversationParticipantJob(context, deps) {
                 samplerMetadata: binding.samplerMetadata, refuseUnsupportedReasoning: !automation,
                 maxTokens: settings.reply_max_tokens, userName, characterName: speaker.name,
                 groupNames: snapshot.groupNames || [], rawOptions: separateSystem ? { systemPrompt: snapshot.messages[0].content } : {},
-                macroEnvironment: createMacroEnvironment(snapshot.macros), expandMacros: expandsConversationMacros(snapshot), stream: snapshot.streamPreview === true,
+                macroEnvironment: createMacroEnvironment(snapshot.macros, {}, { asTyped: true }), expandMacros: expandsConversationMacros(snapshot), stream: snapshot.streamPreview === true,
                 stepNamespace: retry ? `conversation-empty-retry:${retry}` : '',
                 onPromptReady: lastPromptRecorder(directories, [conversationPromptKey(snapshot.target)], { mode: 'conversation', speaker: speaker.name }),
                 onStream: value => counter.publish(value) };

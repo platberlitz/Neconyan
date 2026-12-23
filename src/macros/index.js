@@ -66,7 +66,7 @@ export function registerMacros() {
 }
 
 /** A private working copy; sinks persist writes without sharing account state. */
-export function createMacroEnvironment(snapshot = {}, capabilities = {}, { readOnly = false, onVariableChange, onMetadataChange, dynamicMacros = {}, postProcess = x => x } = {}) {
+export function createMacroEnvironment(snapshot = {}, capabilities = {}, { readOnly = false, onVariableChange, onMetadataChange, dynamicMacros = {}, postProcess = x => x, asTyped = false } = {}) {
     registerMacros();
     // Only mutable macro state is copied; chat and configuration are read-only
     // operation snapshots. Capabilities may be supplied in extra or separately.
@@ -145,6 +145,7 @@ export function createMacroEnvironment(snapshot = {}, capabilities = {}, { readO
         functions: {
             postProcess,
         },
+        asTyped,
         // Request-local dynamic macros may travel either with the snapshot itself
         // (a saved roleplay capture) or as explicit options; the explicit option
         // wins on a shared name so the caller keeps control.
@@ -185,14 +186,15 @@ export function createMacroEnvironment(snapshot = {}, capabilities = {}, { readO
     // Each string has its own deterministic pick seed and one-shot original,
     // while variables and mutation sinks remain shared within the operation.
     env.fork = () => createMacroEnvironment({ ...data, names: env.names, character: env.character, system: env.system,
-        extra: { ...data.extra, powerUser: env.extra.powerUser, mainApi: env.extra.mainApi } }, capabilities, { readOnly, dynamicMacros, postProcess });
+        extra: { ...data.extra, powerUser: env.extra.powerUser, mainApi: env.extra.mainApi } }, capabilities, { readOnly, dynamicMacros, postProcess, asTyped });
     env.captureState = () => structuredClone({ variables: data.variables,
         chatMetadata: env.extra.chatMetadata, bannedWords: env.extra.bannedWords });
     // Only Roleplay execution opts in: there a missing page capture refuses instead
     // of sending a literal placeholder. Forks keep the flag through the snapshot.
     const bundledPolicy = { requireBundled: snapshot.requireBundledMacros === true };
     const evaluateContent = (content, { legacy = false, strictCapabilities = false, original: suppliedOriginal, postProcess: suppliedPostProcess } = {}) => {
-        strictCapabilities ||= Boolean(snapshot.writableScopes);
+        // Conversation asks for what a saved profile gets: a macro the server cannot run stays as typed instead of refusing the reply.
+        strictCapabilities = Boolean(snapshot.writableScopes) || (strictCapabilities && !asTyped);
         // Callers also attach operation context after creating the environment.
         // Legacy mode excludes only our built-ins, keeping those late additions
         // and explicit overrides just as it did before Enhanced support.

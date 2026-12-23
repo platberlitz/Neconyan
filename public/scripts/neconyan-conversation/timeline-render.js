@@ -4,6 +4,7 @@ import { normalizeScenarioAvatar } from '../persona-appendix-avatar.js';
 import {
     characters,
     default_user_avatar,
+    getOneCharacter,
     getThumbnailUrlForViewport,
     messageFormatting,
     name1,
@@ -57,7 +58,7 @@ import { registerConversationRenderer, scheduleInterfaceRefresh, schedulePalsRai
 import { escapeHtmlAttribute, escapeHtmlText, getConversationMessageExtraFingerprint, hashConversationRenderFingerprint } from './render-utils.js';
 import { getConversationReplyMaxTokens } from './schedule.js';
 import { getSettings } from './settings-store.js';
-import { flushConversationStore } from './store-sync.js';
+import { assertConversationAccount, flushConversationStore } from './store-sync.js';
 import {
     beginConversationGenerationOperation,
     conversationState,
@@ -1744,6 +1745,21 @@ export function deleteConversationMessage(messageId) {
     saveConversationMessageThread(context);
 }
 
+/** With lazy loading the page holds only a summary of each card, so load the speaker's full card before the prompt reads it. */
+async function loadConversationSpeakerCard(avatar, account) {
+    if (getCharacterForAvatar(avatar)?.shallow) {
+        try {
+            await getOneCharacter(avatar, { isCurrent: () => account === getCurrentUserHandle() && Boolean(getCharacterForAvatar(avatar)?.shallow) });
+        } catch (error) {
+            console.warn('Conversation Mode: the character card could not be loaded', error);
+        }
+    }
+    assertConversationAccount(account);
+    // The load replaces the list entry. A refused request leaves the summary in place without throwing.
+    const card = getCharacterForAvatar(avatar);
+    if (!card || card.shallow) throw new Error('The character card could not be reloaded.');
+}
+
 export async function regenerateConversationMessage(messageId) {
     const context = getConversationMessageById(messageId);
     if (!context || ['user', 'system'].includes(context.message.role || '')) {
@@ -1775,6 +1791,7 @@ export async function regenerateConversationMessage(messageId) {
         lifetimeSeed: originBranch?.lifetimeSeed, createdAt: originBranch?.createdAt }, getCurrentUserHandle());
     const sourceMessages = context.messages.slice(0, index + 1);
     const assistantContext = { character: getCharacterForAvatar(speakerAvatar), messages: sourceMessages.slice(0, -1).map(message => ({ role: message.role, mes: message.mes })) };
+    const account = getCurrentUserHandle();
     regenerationBusyKeys.add(operationKey);
     const operation = beginConversationGenerationOperation();
     scheduleInterfaceRefresh({ syncControls: false });
@@ -1796,6 +1813,7 @@ export async function regenerateConversationMessage(messageId) {
             : [];
         const lorebook = await fetchConversationLorebook(settings, speakerAvatar, sourceMessages.slice(0, -1), {
             personaId: context.personaId, account: getCurrentUserHandle(), maxContext: contextLimit > 0 ? contextLimit : undefined, linkedBooks });
+        await loadConversationSpeakerCard(speakerAvatar, account);
         const systemPrompt = await buildConversationSystemPrompt(settings, speakerAvatar, {
             threadAvatar: context.avatar,
             branchId: context.branchId,
