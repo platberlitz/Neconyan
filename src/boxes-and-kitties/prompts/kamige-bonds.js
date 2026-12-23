@@ -57,6 +57,7 @@ export function bondBrief(state, world, npc, name = '') {
         condition: bond.condition ?? null,
         want: words.want ?? '',
         guard: words.guard ?? '',
+        sounds: world?.sealed?.kamige?.people?.[npc]?.lines?.[stage] ?? '',
         moved: changes.filter(change => change.npc === npc && (change.meter || change.to)).map(change => (change.to
             ? { to: LABELS.get(change.to) }
             : { meter: list(kamige.meters).find(meter => meter.id === change.meter)?.name ?? '', up: change.amount > 0 })),
@@ -103,6 +104,7 @@ export function bondLine(person) {
         `Lately: ${person.drift}${person.complicated ? ', and complicated' : ''}${person.condition ? `, ${person.condition}` : ''}.`,
         person.want ? `Wants: ${person.want}` : '',
         person.guard ? `Guards: ${person.guard}` : '',
+        person.sounds ? `Sounds like this now, in fresh words each time: '${person.sounds}'` : '',
         moved.length ? `Just settled: ${[...new Set(moved)].join(', ')}.` : '',
     ].filter(Boolean).join(' ');
 }

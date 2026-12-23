@@ -12,6 +12,7 @@ import { chartEnding, endingRoute, evaluateCondition } from '../rules/endings.js
 import { applyKamigeEffect, bondStage, isKamigeEffect } from '../rules/kamige-conditions.js';
 import { meterRange } from '../rules/meters.js';
 import { decisionsOf, earnedRoute, reaches, ROUTE_DECISION, ROUTE_WARNING, routeOpen, SOLO } from '../rules/routes.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { HEARTS_PER_PERSON } from '../rules/hearts.js';
 import { scriptProblems } from '../rules/script.js';
 import { badEnding, namesPerson } from '../rules/testimony.js';
@@ -402,7 +403,10 @@ function heartProblems(kamige, npc, known) {
         if (!isText(entry?.goal, caps.goal)) errors.push(`${at}:goal`);
         if (!RANK.has(entry?.atStage) || (index > 0 && RANK.get(entry.atStage) <= RANK.get(events[index - 1]?.atStage))) errors.push(`${at}:stage`);
         const effects = list(entry?.effects);
-        if (!effects.length || effects.some(effect => effect?.type !== 'meter.add' || effect.npc !== npc || !known.meters.get(effect.meter)?.role
+        const { likes, dislikes } = kamige.people[npc];
+        const reveals = effect => effect?.type === 'bond.reveal' && effect.npc === npc && (list(likes).includes(effect.like) || list(dislikes).includes(effect.dislike));
+        const moves = effects.filter(effect => !reveals(effect));
+        if (!moves.length || moves.some(effect => effect?.type !== 'meter.add' || effect.npc !== npc || !known.meters.get(effect.meter)?.role
             || !Number.isInteger(effect.amount) || effect.amount < 1)) {
             errors.push(`${at}:effects`);
             continue;
@@ -1589,6 +1593,8 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     nameSkills(sealed, words);
     nameAttitudes(sealed, words, written);
     const given = written ?? {};
+    const gm = list(given.bonded).includes(GM_AVATAR_ID) && isText(given.gm?.id, 80) && isText(given.gm?.name, 60) ? { id: given.gm.id, name: given.gm.name } : null;
+    if (gm) sealed.cast.push({ id: GM_AVATAR_ID, name: gm.name, role: 'Game Master', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
     let story = given;
     if (!given.chart) {
         const named = id => sealed.cast.find(person => person.id === id);
@@ -1602,6 +1608,7 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
         meters: list(story.meters),
         bonded: list(story.bonded),
         people: given.people ?? {},
+        ...(gm ? { gm } : {}),
         systems: { fights: false, trading: false, calamities: false, levels: false, ...given.systems },
         chart: story.chart,
         talks: story.talks ?? {},

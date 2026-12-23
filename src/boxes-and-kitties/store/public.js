@@ -350,7 +350,7 @@ function publicCast(state, world, invitedCastPortraits = null) {
     const cast = castById(world);
     const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     const present = new Set(state.scene?.npcsPresent ?? []);
-    return (state.met ?? []).filter(id => cast.has(id)).map(id => {
+    return (state.met ?? []).filter(id => cast.has(id) && id !== state.avatar?.id).map(id => {
         const member = cast.get(id);
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];

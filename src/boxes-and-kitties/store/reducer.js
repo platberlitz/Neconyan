@@ -93,6 +93,8 @@ function avatarDies(state, turn) {
     state.avatar.alive = false;
     state.avatar.health.now = 0;
     state.avatar.diedOnTurn = turn ?? state.turn;
+    // A kamige can bond the Game Master, who is then one of its people too.
+    if (state.npcs?.[state.avatar.id]) state.npcs[state.avatar.id].alive = false;
 }
 
 // The party sheet of the GM who is also in the story, if they fight.

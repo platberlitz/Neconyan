@@ -117,7 +117,7 @@ import { collectFamilyRunIds, executeDeleteRollForward, writeDeleteIntent } from
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
-import { createAvatar } from './rules/gm-avatar.js';
+import { createAvatar, hostMissing } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
@@ -4803,7 +4803,7 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
         ...beginEvents(created.state, game, { frozenPowers, companion, leads }),
     ];
     const gm = created.campaign.frozen?.gm;
-    if (gm?.asNpc) {
+    if (gm?.asNpc || (gm && kamigeOf(world)?.gm)) {
         joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(gm, { tierId: game.tierId, genreId: genreFor(game.genreId).id }) } });
     }
     return [...joined, ...tm.openingEvents(tm.applyPreview(created.state, joined, at), game)];
@@ -5000,6 +5000,10 @@ function campaignTerms(root, body, entry, inputs) {
         title: entry.scenario.title ?? title,
         pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
     });
+    const host = hostMissing(world, gmPack.id);
+    if (host) {
+        throw new StoreError(409, 'kamige_game_master', `${host} is one of the people in this story. Choose ${host} as your Game Master to begin.`);
+    }
     const frozen = {
         ...rulesTerms(),
         ...rulesPromptTerms(),
