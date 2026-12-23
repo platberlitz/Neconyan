@@ -251,7 +251,7 @@ for (const phone of [true, false]) {
                     { id: 'comedy', name: 'Comedy', text: 'Funny.', on: true }, { id: 'horror', name: 'Horror', text: 'Dread.', on: false }] }] };
                 settings.extensions = { ...settings.extensions, neconyan_pinned_prompts: { version: 1, identifiers: ['style', 'plain'] } };
                 // Provider addresses would make the import stop at a question first.
-                for (const field of ['reverse_proxy', 'proxy_password', 'custom_url', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers', 'vertexai_region', 'vertexai_express_project_id', 'azure_base_url', 'azure_deployment_name', 'workers_ai_account_id']) delete settings[field];
+                for (const field of ['reverse_proxy', 'proxy_password', 'custom_url', 'custom_api_format', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers', 'vertexai_region', 'vertexai_express_project_id', 'azure_base_url', 'azure_deployment_name', 'workers_ai_account_id']) delete settings[field];
                 return settings;
             }, name);
             const file = path.join(app.directory, `Import ${name}.json`);
