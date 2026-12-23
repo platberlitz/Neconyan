@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, contrastProblems, layoutProblems, openAccount, press, screenshot, settle, useStyle } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, follow, openKamige, phase, playOne } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, openKamige, phase, playOne, scrollsOn } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // The Bonds page (milestone V5): a bond moves in the story, says why, and the page keeps it.
 
@@ -82,7 +82,20 @@ for (const phone of [true, false]) {
         expect(await pageProblems(page)).toBe('');
         expect(await layoutProblems(page)).toEqual([]);
 
-        await press(page, page.locator(`${BONDS} .bk-bonds-exact`), phone);
+        const more = page.locator(`${BONDS} .bk-more-below`);
+        const goesOn = () => page.locator(`${ROOT} .bk-folio`).evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop > 4);
+        if (!phone) expect(await goesOn(), 'three people reach past a desktop table').toBe(true);
+        for (let step = 0; step < 6 && await goesOn(); step++) {
+            await expect(more).toBeVisible();
+            await scrollsOn(page, `${ROOT} .bk-folio`, more, phone);
+        }
+        await expect(more).toBeHidden();
+        await expect(page.locator(`${BONDS} .bk-bonds-exact`)).toBeInViewport({ ratio: 1 });
+        await screenshot(page, info, `bonds-page-end-${size}`);
+
+        const row = page.locator(`${BONDS} .bk-bonds-exact`);
+        expect((await row.boundingBox()).height, 'the whole row can be pressed').toBeGreaterThanOrEqual(44);
+        await press(page, row.locator('span'), phone);
         await expect(page.locator(`${BONDS} .bk-meter-level`).first()).toHaveText(/\d/);
         await screenshot(page, info, `bonds-exact-${size}`);
         const ends = await page.locator(`${BONDS} .bk-bond-card:visible`).first().locator('.bk-meter-track').evaluateAll(tracks => tracks.map(track => Math.round(track.getBoundingClientRect().right)));

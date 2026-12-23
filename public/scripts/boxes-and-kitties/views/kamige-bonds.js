@@ -1,5 +1,6 @@
 import { setImageSource } from '../../loaded-images.js';
 import { fitBust } from '../components/actor.js';
+import { mountMore } from '../components/kamige-more.js';
 import { meterIcon, meterTrack } from '../components/meter-track.js';
 import { resolveActorArt } from '../shared/actor-art.js';
 import { button, h, icon } from '../ui.js';
@@ -36,7 +37,10 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
     const bar = h('div', { class: 'bk-bonds-switch', role: 'group', 'aria-label': 'Story or Bonds' }, switches);
     switches[1].append(h('i', { class: 'bk-room-dot', 'aria-hidden': 'true' }));
     const why = h('p', { class: 'bk-bond-why', hidden: true });
+    const foot = h('div', { class: 'bk-pager-bar' });
+    page.append(foot);
     folio.append(page);
+    const more = mountMore(page, element, folio);
     topbar.insertBefore(bar, topbar.lastElementChild);
     tabs[0].parentNode.insertBefore(tab, tabs[1]);
     tabs.splice(1, 0, tab);
@@ -147,6 +151,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
             bonds.length > 1 ? people : null,
             h('div', { class: 'bk-bond-cards' }, bonds.map(bondCard)),
             simple() || (!bonds.length && !meters.length) ? null : exactSwitch(),
+            foot,
         ].filter(Boolean));
         if (held) [...page.querySelectorAll('[data-bk-hold]')].find(node => node.dataset.bkHold === held)?.focus({ preventScroll: true });
     }
@@ -261,6 +266,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
             if (!card) nextCard();
         },
         destroy() {
+            more.destroy();
             clearTimeout(chipTimer);
             chip?.remove();
             card?.remove();
