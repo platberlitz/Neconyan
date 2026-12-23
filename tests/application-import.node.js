@@ -22,6 +22,7 @@ const { stageImportBatch } = await import('../src/operations/import-batches.js')
 const { openSavedBinary, prepareBinaryOutput } = await import('../src/operations/binary-files.js');
 const { captureAccountBackup } = await import('../src/operations/account-backup.js');
 const { importManuscript, listManuscripts } = await import('../src/story-studio/manuscripts.js');
+const { mutateState } = await import('../src/mewmory/store.js');
 const { defaultStoryStudioState, normalizeStoryStudioLocator, storyStudioSidecarPath } = await import('../src/endpoints/story-studio.js');
 
 function importRenameTest(name, run) {
@@ -1437,6 +1438,74 @@ test('blank stories in an import that stops part way are whole or not shown, and
         for (const story of stories) assert.deepEqual(bytesOf(root, storyFilesOf(story)), bytesOf(p.sourceRoot, storyFilesOf(story)));
         assert.deepEqual(storyTitles(p), ['Lamp', 'Night Ferry']);
     }
+});
+
+/** Memories for a story in the backup, and the paths of the two files they are kept in. */
+function withStoryMemories(p, story) {
+    mutateState({ root: p.sourceRoot }, { chat: story.id, avatar: '', group: false, standalone: true }, state => { state.enabled = true; });
+    return ['mewmory.recovery.json', 'mewmory.json'].map(name => path.join(path.dirname(story.text), name));
+}
+
+for (const mode of ['folder', 'zip']) test(`blank stories come from a ${mode} with their memories, which are there before the story is listed`, async t => {
+    const p = setup(t, `stories-memories-${mode}`);
+    const [told, untold] = [backupStory(p, 'Lamp'), backupStory(p, 'Night Ferry')];
+    const memories = withStoryMemories(p, told);
+    const accepted = await accept(p, 'memories', await storyInput(p, mode, 'memories', ['stories']));
+    const root = p.base.directories.root;
+    let looks = 0;
+    await runOperation(accepted.context, { afterImportPublication() {
+        if (!listManuscripts(p.base.directories).some(story => story.id === told.id)) return;
+        for (const relative of memories) assert.ok(fs.existsSync(path.join(root, relative)), relative);
+        looks++;
+    } });
+    const record = readOperation(p.base, 'memories');
+    assert.ok(looks > 0);
+    assert.deepEqual([record.state, record.result.imported, record.result.skippedCount, record.result.excluded], ['completed', 10, 0, []]);
+    const files = [...storyFilesOf(told), ...memories, ...storyFilesOf(untold)];
+    assert.deepEqual(bytesOf(root, files), bytesOf(p.sourceRoot, files));
+    assert.equal(fs.existsSync(path.join(root, 'mewmory')), false);
+});
+
+test('blank stories whose memories are damaged, incomplete or from another story arrive without them, and the report says so', async t => {
+    const p = setup(t, 'stories-memories-damaged');
+    const stories = Object.fromEntries(['archive', 'guard', 'other', 'lone', 'newer'].map(title => [title, backupStory(p, title)]));
+    const memories = Object.fromEntries(Object.entries(stories).map(([title, story]) => [title, withStoryMemories(p, story)]));
+    sourceFile(p, memories.archive[1], '{"schema":');
+    sourceFile(p, memories.guard[0], '{}');
+    for (const index of [0, 1]) sourceFile(p, memories.other[index], bytesOf(p.sourceRoot, [memories.newer[index]])[0]);
+    fs.unlinkSync(path.join(p.sourceRoot, memories.lone[0]));
+    const newer = JSON.parse(bytesOf(p.sourceRoot, [memories.newer[1]])[0]);
+    sourceFile(p, memories.newer[1], JSON.stringify({ ...newer, format: 2 }));
+    const accepted = await accept(p, 'damaged-memories', await storyInput(p, 'folder', 'damaged-memories', ['stories']));
+    await runOperation(accepted.context);
+    const { state, result } = readOperation(p.base, 'damaged-memories');
+    const root = p.base.directories.root;
+    assert.equal(state, 'completed');
+    assert.deepEqual(storyTitles(p), Object.keys(stories).sort());
+    for (const [title, story] of Object.entries(stories)) {
+        assert.deepEqual(bytesOf(root, storyFilesOf(story)), bytesOf(p.sourceRoot, storyFilesOf(story)), title);
+        for (const relative of memories[title]) assert.equal(fs.existsSync(path.join(root, relative)), false, `${title}: ${relative}`);
+    }
+    assert.deepEqual(result.excluded, [{ file: memories.lone[1], reason: 'One of the two memory files of this story is missing from the backup, so its memories were left out.' }]);
+    const told = result.skipped.map(item => item.file).sort();
+    assert.deepEqual(told, ['archive', 'guard', 'other', 'newer'].flatMap(title => memories[title]).sort());
+});
+
+test('blank stories already in the account keep the memories they have', async t => {
+    const p = setup(t, 'stories-memories-kept');
+    const story = backupStory(p, 'Lamp');
+    const memories = withStoryMemories(p, story);
+    const root = p.base.directories.root;
+    for (const relative of [story.text, story.details]) {
+        fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+        fs.copyFileSync(path.join(p.sourceRoot, relative), path.join(root, relative));
+    }
+    const accepted = await accept(p, 'kept-memories', await storyInput(p, 'folder', 'kept-memories', ['stories']));
+    await runOperation(accepted.context);
+    const { state, result } = readOperation(p.base, 'kept-memories');
+    assert.deepEqual([state, result.imported], ['completed', 0]);
+    assert.ok(memories.every(file => result.excluded.some(item => item.file === file)));
+    for (const relative of memories) assert.equal(fs.existsSync(path.join(root, relative)), false);
 });
 
 test('blank stories stay out of an import that does not ask for them', async t => {

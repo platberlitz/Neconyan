@@ -11,7 +11,7 @@ import { readAllItems } from '../litterbox/store.js';
 import { recoverFileWriteSync } from '../util.js';
 import { agentCollectionDirectory, readAgentCollection } from '../in-chat-agent-storage.js';
 import { getActiveCompanionResults } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
-import { fail, forkState, hash, newState, object, prunePendingReviews, purgeSources, sourceAt, syncSources, text } from './core.js';
+import { fail, forkState, hash, knownContext, newState, object, prunePendingReviews, purgeSources, sourceAt, syncSources, text } from './core.js';
 import { compactArchiveVectors } from './vector-storage.js';
 import {
     isManuscriptId, isOwnLorebook, manuscriptDirectory, manuscriptFile, manuscriptIsSaved, manuscriptsHolding, manuscriptTitle,
@@ -769,10 +769,25 @@ export function copyStandaloneMemory(directories, fromId, toId, through = Infini
     return withChatFileLocks([stateLockPath(directories, from), stateLockPath(directories, locator)], () => {
         // Someone opened the new story first, which already gave it these memories.
         if (chatMemoryExists(directories, locator)) return true;
-        const parent = readState(directories, from);
+        // Mewmory may not have looked at the first story since its last save. Without this, a passage that was
+        // lengthened since then would not match, and the copy would lose its memories and all later ones.
+        const { messages } = readChat(directories, from);
+        const parent = structuredClone(readState(directories, from));
+        syncSources(parent, messages, knownContext(parent), sourceSyncOptions(directories, messages));
         writeState(directories, buildStandaloneCopyState(parent, locator, readChat(directories, locator), through + 1));
         return true;
     });
+}
+
+/** Whether deleting this blank story loses memories. A file that cannot be read may hold some. */
+export function standaloneHasMemories(directories, id) {
+    const locator = standaloneLocator(id);
+    if (!chatMemoryExists(directories, locator)) return false;
+    try {
+        return readState(directories, locator).records.length > 0;
+    } catch {
+        return true;
+    }
 }
 
 /** The new story also has its own copy of the lorebook, so what was read from the first one now belongs to that copy. */

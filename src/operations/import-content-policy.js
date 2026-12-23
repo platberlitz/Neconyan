@@ -16,7 +16,7 @@ export function normaliseCoreImportParts(parts = CORE_IMPORT_PARTS) {
 
 /** The blank story a file belongs to; a file with its notes is named by a hash, so that one has no id here. */
 export function storyImportFile(relative) {
-    const text = /^story-studio\/manuscripts\/(ms_[0-9a-f]{16})\/(manuscript\.jsonl|manuscript\.previous\.jsonl|meta\.json)$/.exec(relative);
+    const text = /^story-studio\/manuscripts\/(ms_[0-9a-f]{16})\/(manuscript\.jsonl|manuscript\.previous\.jsonl|meta\.json|mewmory\.json|mewmory\.recovery\.json)$/.exec(relative);
     if (text) return { id: text[1], kind: text[2] };
     if (/^story-studio\/standalone\/[0-9a-f]{64}\.story-studio\.json$/.test(relative)) return { id: null, kind: 'notes' };
     const book = /^worlds\/Chat Book (ms_[0-9a-f]{16})(?![0-9a-f])[^/]*\.json$/.exec(relative);

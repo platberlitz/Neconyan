@@ -595,11 +595,15 @@ export function forkState(parent, locator, through, messages) {
     state.castHistory = (state.castHistory || []).filter(entry => entry.asOf <= through);
     state.index = { version: '', vectors: {}, pending: true };
     // The child owns its copied history. Later edits and future records in the parent cannot enter.
-    syncSources(state, messages, state.contextSources.map(ref => {
-        const source = state.sources[ref.id];
-        return { id: ref.id, type: source.type, name: sourceAt(state, ref).speaker, ...sourceAt(state, ref) };
-    }));
+    syncSources(state, messages, knownContext(state));
     return state;
+}
+
+/** The cards, lorebook entries and files a state already knows, in the form syncSources takes them. */
+export function knownContext(state) {
+    return state.contextSources.map(ref => ({
+        id: ref.id, type: state.sources[ref.id].type, name: sourceAt(state, ref).speaker, ...sourceAt(state, ref),
+    }));
 }
 
 export function continueState(parent, locator, messages) {
@@ -624,10 +628,7 @@ export function continueState(parent, locator, messages) {
     state.visibilityRestore = null;
     state.activeNpcIds = null;
     state.revision = 0;
-    const context = state.contextSources.map(ref => ({
-        id: ref.id, type: state.sources[ref.id].type, name: sourceAt(state, ref).speaker, ...sourceAt(state, ref),
-    }));
-    return syncSources(state, messages, context);
+    return syncSources(state, messages, knownContext(state));
 }
 
 function copyRecordHistory(state) {

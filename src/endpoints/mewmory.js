@@ -47,13 +47,15 @@ export function requestBodyExceeds(request, limit) {
     return Buffer.byteLength(JSON.stringify(request.body || {})) > limit;
 }
 
-// What a blank story may ask for. It has no card, no hidden messages and no shared memories, so anything missing here,
+// What a blank story may ask for. It has no hidden messages, nothing to continue from and no shared memories, so anything missing here,
 // a route added later included, is refused until it is known to work for one.
 const STANDALONE_ROUTES = new Set([
+    // Account settings: the page names its open chat in every request, and these two ignore it.
+    '/config/get', '/config/save',
     '/inspect', '/enabled', '/record/save', '/record/action', '/record/history', '/record/merge', '/duplicates',
     '/review/seen', '/review/retry', '/review/dismiss', '/source/get', '/source/exclude', '/message',
     '/estimate', '/process', '/process/cancel', '/search', '/recall', '/validate', '/tokens', '/index', '/prepare',
-    '/export', '/export/markdown', '/restore', '/lore', '/story', '/character', '/ask', '/conflicts',
+    '/export', '/export/markdown', '/restore', '/lore', '/story', '/character', '/ask', '/conflicts', '/scene',
 ]);
 
 function refuseStandalone(url, body) {
