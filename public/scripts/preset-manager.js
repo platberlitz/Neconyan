@@ -972,7 +972,7 @@ class PresetManager {
         }
         try {
             await this.savePreset(newName, undefined, { quiet: true });
-            await this.deletePreset(oldName);
+            await this.deletePreset(oldName, { disposal: 'internal' });
         } catch (error) {
             toastr.error(settingsSaveFailureMessage(saveFailureKind(error)), t`Preset could not be renamed`);
             console.error('Preset could not be renamed', error);
@@ -1245,8 +1245,10 @@ class PresetManager {
     /**
      * Deletes a preset by name. If not provided, deletes the currently selected preset.
      * @param {string} [name] Name of the preset to delete.
+     * @param {object} [options]
+     * @param {'for-good'|'internal'} [options.disposal] Leave out to use the Litterbox. 'internal' is for a delete the app makes for its own work.
      */
-    async deletePreset(name) {
+    async deletePreset(name, { disposal } = {}) {
         const { preset_names, presets } = this.getPresetList();
         const value = name ? (this.isKeyedApi() ? this.findPreset(name) : name) : this.getSelectedPreset();
         const nameToDelete = name || this.getSelectedPresetName();
@@ -1280,7 +1282,7 @@ class PresetManager {
         const response = await fetch('/api/presets/delete', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ name: nameToDelete, apiId: this.apiId }),
+            body: JSON.stringify({ name: nameToDelete, apiId: this.apiId, disposal }),
         });
 
         return response.ok;
@@ -1843,7 +1845,7 @@ export async function initPresetManager() {
                 return;
             }
 
-            await presetManager.deletePreset();
+            await presetManager.deletePreset(undefined, { disposal: 'internal' });
             await presetManager.savePreset(name, data.preset);
             const option = presetManager.findPreset(name);
             await presetManager.selectPreset(option);

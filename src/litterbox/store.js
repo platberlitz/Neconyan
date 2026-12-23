@@ -408,7 +408,7 @@ const listed = new Set(['committed', 'restoring']);
 export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE, kind } = {}) {
     const { items, unreadable } = readAllItems(directories);
     const rows = [
-        ...items.filter(item => listed.has(item.manifest.state)).map(({ manifest }) => ({
+        ...items.filter(item => listed.has(item.manifest.state) && !restoreDone(item)).map(({ manifest }) => ({
             id: manifest.id, batch: manifest.batch, kind: manifest.kind, label: manifest.label, origin: manifest.origin, deletedAt: manifest.deletedAt,
             bytes: manifest.bytes, counts: manifest.counts, state: manifest.state,
         })),
@@ -426,14 +426,21 @@ export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE
 
 export const restoreStepKey = (id, n) => `litterbox:${id}:restore:${n}`;
 
+/** Linked data the server puts back or reports by itself. Anything else is written by the page. */
+const SERVER_LINKS = new Set(['notebooks', 'defaultMarker']);
+
+export const pageMustConfirm = item => Object.keys(item.manifest.linked).some(name => !SERVER_LINKS.has(name));
+/** Every file is back. Such an item only waits for the page to confirm the links it writes. */
+export const restoreDone = item => item.manifest.state === 'restoring' && item.manifest.restore.steps.every(step => step.done);
+
 /** A restore that was cut short keeps its first list of steps, so a finished step is never planned again. */
-export function beginRestoreLocked(lease, id, steps) {
+export function beginRestoreLocked(lease, id, steps, plan = {}) {
     const item = readItem(leaseDirectories(lease), id);
     if (item.manifest.state === 'restoring') return item;
     if (item.manifest.state !== 'committed') throw gone();
     if (!Array.isArray(steps) || !steps.length) throw invalid();
     moveState(item, 'restoring');
-    item.manifest.restore = { steps: steps.map((step, index) => ({ ...step, n: index + 1, operationKey: restoreStepKey(id, index + 1), done: false })) };
+    item.manifest.restore = { ...plan, steps: steps.map((step, index) => ({ ...step, n: index + 1, operationKey: restoreStepKey(id, index + 1), done: false })) };
     return saveManifest(item);
 }
 
@@ -443,6 +450,13 @@ export function markRestoreStepLocked(lease, item, n, result) {
     if (item.manifest.state !== 'restoring' || !step) throw invalid();
     step.done = true;
     if (result !== undefined) step.result = result;
+    return saveManifest(item);
+}
+
+/** Keeps a change to the plan, such as a new name, before anything is written under it. */
+export function saveRestorePlanLocked(lease, item) {
+    assertLeaseItem(lease, item);
+    if (item.manifest.state !== 'restoring') throw invalid();
     return saveManifest(item);
 }
 
@@ -475,6 +489,14 @@ export function beginPurgeLocked(lease, id) {
     fs.renameSync(item.directory, directory);
     fsyncDirectorySync(path.dirname(directory));
     return { ...item, directory };
+}
+
+/** An item on its way out, or null when its record is already gone or cannot be read. */
+export function readPurging(directories, id) {
+    if (!isLitterboxId(id)) throw gone();
+    const directory = purgingDirectory(directories, id);
+    const saved = exists(directory) ? readManifest(directory, id) : null;
+    return saved?.manifest ? { directories, directory, id, manifest: saved.manifest } : null;
 }
 
 export function finishPurge(directories, id) {

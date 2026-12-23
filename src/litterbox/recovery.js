@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import { roleplayLease } from '../roleplay-store.js';
 import {
-    beginPurgeLocked, commitItemLocked, discardItem, fileMatches, finishPurge, itemFolders, itemInProgress, originalPath, readAllItems, readItem,
+    beginPurgeLocked, commitItemLocked, discardItem, fileMatches, itemFolders, itemInProgress, originalPath, readAllItems, readItem,
     removeEmptyFolderLocked,
 } from './store.js';
+import { finishPurgingLocked } from './purge.js';
 
 /** The one file whose absence proves that the delete ran. */
 const MAIN_ROLES = Object.freeze({ character: 'card', chat: 'chat', 'group-chat': 'chat' });
@@ -27,23 +28,24 @@ export function originalsState(item) {
 }
 
 /** True when removing the copy cannot lose anything: every file in it also exists, unchanged, in the library. */
-function copyIsSpare(kind, lease, item) {
-    if (kind?.originalsState) return kind.originalsState(lease, item) === 'all-present-and-equal';
+function copyIsSpare(kind, lease, item, context) {
+    if (kind?.originalsState) return kind.originalsState(lease, item, context) === 'all-present-and-equal';
     return item.manifest.files.every(file => fileMatches(originalPath(item, file.path), file));
 }
 
-function recoverStaged(lease, item, kind) {
-    const state = kind?.originalsState ? kind.originalsState(lease, item) : originalsState(item);
+/** Decides what becomes of a copy whose delete did not finish, from what is really left in the library. */
+export function settleStagedLocked(lease, item, kind, context) {
+    const state = kind?.originalsState ? kind.originalsState(lease, item, context) : originalsState(item);
     if (state === 'main-gone') {
-        kind?.finishDeleteLocked?.(lease, item);
+        kind?.finishDeleteLocked?.(lease, item, context);
         commitItemLocked(lease, item);
         return 'committed';
     }
     if (state === 'main-present-children-missing') {
         if (!kind?.putBackMissingLocked) return 'waiting';
-        kind.putBackMissingLocked(lease, item);
+        kind.putBackMissingLocked(lease, item, context);
     }
-    if (kind?.sameAfterPutBack?.(lease, item) || copyIsSpare(kind, lease, item)) {
+    if (kind?.sameAfterPutBack?.(lease, item, context) || copyIsSpare(kind, lease, item, context)) {
         discardItem(item.directories, item.id);
         return state === 'all-present-and-equal' ? 'discarded' : 'putBack';
     }
@@ -56,7 +58,7 @@ function recoverStaged(lease, item, kind) {
  * Finishes whatever a stopped server left half done. Runs under the account lock, after the store has settled its own pending work.
  * One item that cannot be settled never stops the others.
  */
-export function recoverLitterboxLocked(lease, directories, kinds = {}) {
+export function recoverLitterboxLocked(lease, directories, kinds = {}, context = {}) {
     if (roleplayLease(lease).scope.directories.root !== directories.root) throw new TypeError('The Litterbox belongs to another account.');
     const report = { discarded: [], committed: [], putBack: [], restored: [], purged: [], waiting: [], failed: [] };
     const attempt = (id, operation) => {
@@ -70,7 +72,7 @@ export function recoverLitterboxLocked(lease, directories, kinds = {}) {
     };
     const folders = itemFolders(directories);
     for (const { id } of folders.filter(folder => folder.purging)) {
-        attempt(id, () => { finishPurge(directories, id); return 'purged'; });
+        attempt(id, () => { finishPurgingLocked(lease, id, kinds, context); return 'purged'; });
     }
     const { items } = readAllItems(directories);
     const known = new Set(items.map(item => item.id));
@@ -83,15 +85,15 @@ export function recoverLitterboxLocked(lease, directories, kinds = {}) {
             const item = readItem(directories, id);
             const kind = kinds[item.manifest.kind];
             if (state === 'staging') { discardItem(directories, id); return 'discarded'; }
-            if (state === 'staged') return recoverStaged(lease, item, kind);
+            if (state === 'staged') return settleStagedLocked(lease, item, kind, context);
             if (state === 'restoring') {
                 if (!kind?.resumeRestoreLocked) return 'waiting';
                 // A restore too large for one request goes on in its saved job instead.
-                return kind.resumeRestoreLocked(lease, item) === false ? 'waiting' : 'restored';
+                return kind.resumeRestoreLocked(lease, item, context) === false ? 'waiting' : 'restored';
             }
             if (state === 'purging') {
                 beginPurgeLocked(lease, id);
-                finishPurge(directories, id);
+                finishPurgingLocked(lease, id, kinds, context);
                 return 'purged';
             }
             return null;

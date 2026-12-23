@@ -1,0 +1,66 @@
+import { roleplayError, roleplayLease } from '../roleplay-store.js';
+import {
+    beginRestoreLocked, finishRestoreLocked, freeSpaceFor, itemInProgress, markRestoreStepLocked, pageMustConfirm, readItem, refuseRestoreLocked, restoreDone,
+} from './store.js';
+
+const gone = () => roleplayError('LITTERBOX_ITEM_GONE', 'That item is no longer in the Litterbox.', 404);
+
+/** What the page needs to put back the links only it can write, and to say what did not come back. */
+export function restoreAnswer({ id, manifest }) {
+    const { name, renamedFrom = null, report = [], steps } = manifest.restore;
+    const results = steps.flatMap(step => step.result?.report ?? []);
+    return { ok: true, id, kind: manifest.kind, label: manifest.label, name, renamedFrom, origin: manifest.origin, linked: manifest.linked, report: [...report, ...results] };
+}
+
+function runRestoreLocked(lease, item, kind, context) {
+    for (const step of item.manifest.restore.steps.filter(entry => !entry.done)) {
+        let result;
+        try { result = kind.runRestoreStepLocked(lease, item, step, context); } catch (error) {
+            if (!item.manifest.restore.steps.some(entry => entry.done)) {
+                try { refuseRestoreLocked(lease, item); } catch (refusal) { console.error('Litterbox: a refused restore could not be taken back.', item.id, refusal); }
+            }
+            throw error;
+        }
+        markRestoreStepLocked(lease, item, step.n, result ?? undefined);
+    }
+    const answer = restoreAnswer(item);
+    // Links that only the page can write stay on record until it says they are written.
+    if (!pageMustConfirm(item)) finishRestoreLocked(lease, item);
+    return answer;
+}
+
+/** Puts one item back. Asking again after a cut connection goes on with the same restore. */
+export function restoreItemLocked(lease, id, options, kinds, context) {
+    const { directories } = roleplayLease(lease).scope;
+    let item = readItem(directories, id);
+    if (itemInProgress(id) || !['committed', 'restoring'].includes(item.manifest.state)) throw gone();
+    const kind = kinds[item.manifest.kind];
+    if (!kind?.planRestoreLocked) throw roleplayError('LITTERBOX_INVALID', 'This item cannot be restored here.', 409);
+    if (item.manifest.state === 'committed') {
+        if (!freeSpaceFor(directories, item.manifest.bytes)) {
+            throw roleplayError('LITTERBOX_NO_ROOM', `There is no room to restore ${item.manifest.label}. It is still in the Litterbox.`, 507);
+        }
+        const { steps, ...plan } = kind.planRestoreLocked(lease, item, options ?? {}, context);
+        item = beginRestoreLocked(lease, id, steps, plan);
+    }
+    return runRestoreLocked(lease, item, kind, context);
+}
+
+/** For recovery. False means the files are back and the page has still to confirm its links. */
+export function resumeRestoreLocked(lease, item, kind, context) {
+    if (restoreDone(item) && pageMustConfirm(item)) return false;
+    runRestoreLocked(lease, item, kind, context);
+    return !pageMustConfirm(item);
+}
+
+/** The page has written its links. Saying so twice is harmless. */
+export function confirmRestoreLocked(lease, id) {
+    let item;
+    try { item = readItem(roleplayLease(lease).scope.directories, id); } catch (error) {
+        if (error.code === 'LITTERBOX_ITEM_GONE') return false;
+        throw error;
+    }
+    if (item.manifest.state !== 'restoring' || !restoreDone(item)) throw roleplayError('LITTERBOX_INVALID', 'This item has not been restored yet.', 409);
+    finishRestoreLocked(lease, item);
+    return true;
+}

@@ -106,6 +106,7 @@ import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
 import { migrateGroupChatsMetadataFormat } from './endpoints/groups.js';
 import { roleplayNativeHost } from './endpoints/chats.js';
+import { recoverLitterbox } from './endpoints/litterbox.js';
 import { bootstrapRoleplayAccount } from './roleplay-lifecycle.js';
 
 // Unrestrict console logs display limit
@@ -1017,11 +1018,18 @@ async function migrateLegacyAccountNames() {
 
 async function initialiseRoleplayStorage() {
     for (const directories of await getUserDirectoriesList()) {
+        const base = { owner: path.basename(directories.root), directories };
         try {
-            bootstrapRoleplayAccount({ owner: path.basename(directories.root), directories }, roleplayNativeHost);
+            if (!bootstrapRoleplayAccount(base, roleplayNativeHost)) continue;
         } catch (error) {
             // The unfinished record stays on disk, so this account keeps refusing protected writes; other accounts start.
-            console.error(`Roleplay storage for ${path.basename(directories.root)} needs recovery; its protected writes stay refused.`, error);
+            console.error(`Roleplay storage for ${base.owner} needs recovery; its protected writes stay refused.`, error);
+            continue;
+        }
+        try {
+            recoverLitterbox(base);
+        } catch (error) {
+            console.error(`The Litterbox for ${base.owner} could not be checked. It is tried again when it is opened.`, error);
         }
     }
 }
