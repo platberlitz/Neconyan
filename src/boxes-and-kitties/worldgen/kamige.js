@@ -560,7 +560,7 @@ function linePass(line, decisions) {
 }
 
 /** Every way through one scene. */
-function playScene(kamige, sealed, scene, states, live, seen) {
+function playScene(kamige, sealed, scene, states, live, seen, left) {
     const decisions = list(scene.decisions);
     const lines = list(kamige.talks?.[scene.id]);
     const summary = effect => KAMIGE_TABLES.summaryEffects.includes(effect.type);
@@ -568,6 +568,7 @@ function playScene(kamige, sealed, scene, states, live, seen) {
     let now = states;
     const step = branch => {
         now = merged(now.flatMap(branch), live);
+        now.forEach(left);
     };
     const after = (state, effects) => applyEffects(copyState(state), effects, seen.facts);
     for (const id of list(scene.checked)) {
@@ -763,7 +764,8 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
         }
         // What this scene itself still asks about, and what it leaves behind.
         const within = [...new Set([...live[index], ...live[index + 1]])].sort();
-        let after = playScene(kamige, sealed, scene, shown, within, seen);
+        // The player may break off after any line or answer, with what they know by then.
+        let after = playScene(kamige, sealed, scene, shown, within, seen, state => leave(reached.stopped, learned(state)));
         after.forEach(state => {
             state.shown += 1;
             state.kamige.past.push(scene.id);
@@ -801,6 +803,46 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
     }
     if (states.length) reached.problems.add(`route.${id ?? COMMON}:dead-end`);
     return reached;
+}
+
+/** How many finished games these remembered endings and routes take: one for each ending, or one for a route alone. */
+function tellingsBehind(sealed, names) {
+    const byRoute = new Map(names.filter(name => name.startsWith('route:')).map(name => [name.slice(6), 0]));
+    for (const ending of list(sealed.endings).filter(entry => names.includes(`ending:${entry.id}`))) {
+        byRoute.set(endingRoute(ending), (byRoute.get(endingRoute(ending)) ?? 0) + 1);
+    }
+    return [...byRoute.values()].reduce((sum, count) => sum + Math.max(1, count), 0);
+}
+
+/** Whether earlier games can leave exactly these names, out of all the names asked about: an ending always finishes its route. */
+function consistent(sealed, names, asked) {
+    return list(sealed.endings).every(ending => {
+        const route = `route:${endingRoute(ending)}`;
+        return !names.includes(`ending:${ending.id}`) || !asked.includes(route) || names.includes(route);
+    });
+}
+
+/** Every choice of some of these names, one at a time. */
+function* mixes(names, from = 0, some = []) {
+    yield some;
+    for (let index = from; index < names.length; index++) yield* mixes(names, index + 1, [...some, names[index]]);
+}
+
+/** Judges only what a condition remembers: true, false, or null when the rest of it decides. */
+function mayHold(condition, state) {
+    if (Array.isArray(condition.all)) {
+        const parts = condition.all.map(part => mayHold(part, state));
+        return parts.includes(false) ? false : (parts.includes(null) ? null : true);
+    }
+    if (Array.isArray(condition.any)) {
+        const parts = condition.any.map(part => mayHold(part, state));
+        return parts.includes(true) ? true : (parts.includes(null) ? null : false);
+    }
+    if (condition.not) {
+        const held = mayHold(condition.not, state);
+        return held === null ? null : !held;
+    }
+    return remembered(condition).length ? evaluateCondition(condition, state) : null;
 }
 
 /**
@@ -845,17 +887,38 @@ function playTellings(kamige, sealed, routes, lengthId, seen, take) {
     };
     known.set('1', start);
     follow([start], reached => reached.finished.values(), true);
+    const histories = [...known.values()];
     // A game broken off early may leave its facts too. Nothing counts as within reach through one, but none may strand the player.
     follow([...known.values()], reached => [...reached.finished.values(), ...reached.stopped.values()], false);
 
-    // The lines that only remember: shown once with everything carried, then with each thing alone.
+    // The lines that only remember are heard with everything carried, or with a mix an earlier telling can really leave.
     const unheard = () => [...recall].filter(line => !seen.lines.has(line.id));
-    const names = [...new Set([...recall].flatMap(line => remembered(line.when)))].filter(name => name !== 'telling' && seen.carries(name));
-    const tellings = [...new Set([2, ...[...recall].flatMap(line => leaves(line.when)).filter(leaf => leaf.telling === true).flatMap(leaf => [leaf.value, leaf.value + 1])])].filter(value => value > 0);
-    for (const carried of [...tellings.map(telling => [names, telling]), ...names.map(name => [[name], 2])]) {
-        for (const route of unheard().length ? routes : []) {
-            const heard = playRoute(kamige, sealed, route, carriedFrom(...carried), [], lengthId).seen.lines;
-            for (const line of unheard()) if (heard.has(line.id)) seen.lines.add(line.id);
+    const hear = (route, names, telling) => playRoute(kamige, sealed, route, carriedFrom(names, telling), [], lengthId).seen.lines.forEach(id => seen.lines.add(id));
+    const asks = [...new Set([...recall].flatMap(line => remembered(line.when)))].filter(name => name !== 'telling' && seen.carries(name));
+    const counts = [...recall].flatMap(line => leaves(line.when)).filter(leaf => leaf.telling === true).flatMap(leaf => [leaf.value, leaf.value + 1]);
+    for (const route of unheard().length ? routes : []) hear(route, asks, Math.max(2, tellingsBehind(sealed, asks) + 1, ...counts));
+
+    const tried = new Set();
+    for (const line of unheard()) {
+        const scene = list(kamige.chart.scenes).find(entry => list(kamige.talks?.[entry.id]).includes(line));
+        const own = [...new Set(remembered(line.when))].filter(name => name !== 'telling' && !memory.includes(name) && seen.carries(name));
+        for (const history of histories) {
+            for (const some of mixes(own)) {
+                if (seen.lines.has(line.id)) break;
+                const names = [...history.names, ...some];
+                if (!consistent(sealed, names, [...memory, ...own])) continue;
+                const least = Math.max(history.level, tellingsBehind(sealed, names) + 1, some.length ? 2 : 1);
+                for (const telling of new Set([least, ...counts.filter(count => count > least)])) {
+                    if (mayHold(line.when, freshState(kamige, carriedFrom(names, telling))) === false) continue;
+                    for (const route of routes.filter(entry => isCommon(scene) || entry?.id === scene.route)) {
+                        const key = [route?.id ?? COMMON, telling, ...names].join('|');
+                        if (tried.has(key)) continue;
+                        if (tried.size >= REPLAYS_MAX) throw new RangeError('replays');
+                        tried.add(key);
+                        hear(route, names, telling);
+                    }
+                }
+            }
         }
     }
 }

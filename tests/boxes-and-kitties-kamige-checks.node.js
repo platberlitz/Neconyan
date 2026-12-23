@@ -306,6 +306,40 @@ describe('Kamige checks', () => {
         }, /^scene\..+:no-ending$/);
     });
 
+    it('follows a game broken off halfway through a scene', () => {
+        // Two needed lines in one scene: whoever finishes it knows both facts, whoever stops between them knows one.
+        const halfway = held => sealed => {
+            const scene = firstStory(sealed);
+            const line = fact => ({ id: `tell-${fact}`, npc: scene.present[0], kind: 'ask', label: `Ask about the ${fact}`, gist: 'They tell you.', effects: [{ type: 'fact.reveal', id: fact }] });
+            for (const fact of ['key', 'door']) sealed.facts.push({ id: fact, text: `The ${fact}.` });
+            sealed.kamige.talks[scene.id] = [...sealed.kamige.talks[scene.id] ?? [], line('key'), line('door')];
+            scene.required = [...scene.required ?? [], 'tell-key', 'tell-door'];
+            for (const ending of endingsOf(sealed, ownRoute(sealed))) ending.when = { all: [...ending.when.all ?? [ending.when], held] };
+        };
+        refuses(halfway({ any: [{ not: { carried: 'key' } }, { carried: 'door' }] }), /^scene\..+:no-ending$/);
+        // The other way round is safe: nobody can know the second fact without the first.
+        assert.deepEqual(errorsAfter(halfway({ any: [{ not: { carried: 'door' } }, { carried: 'key' }] })), []);
+    });
+
+    it('lets a line remember some routes and miss another, but only as games can really leave them', () => {
+        const { sealed: plain } = story();
+        const [a, b] = ledRoutes(plain).map(route => ({ seen: { route: route.id } }));
+        const own = { seen: { route: ownRoute(plain).id } };
+        const remember = when => sealed => {
+            const scene = firstStory(sealed);
+            sealed.kamige.talks[scene.id] = [...sealed.kamige.talks[scene.id] ?? [], { id: 'recall-mix', npc: scene.present[0], kind: 'banter', label: 'Remember it', gist: 'You remember.', when }];
+        };
+        for (const when of [
+            { all: [a, b, { not: own }] },
+            { all: [own, { not: a }, { not: b }] },
+            { all: [a, { not: b }, { telling: true, op: '==', value: 2 }] },
+        ]) assert.deepEqual(errorsAfter(remember(when)), [], JSON.stringify(when));
+        const [ending] = endingsOf(plain, ledRoutes(plain)[0]);
+        // An ending always finishes its route, and two routes take two games.
+        refuses(remember({ all: [{ seen: { ending: ending.id } }, { not: a }] }), /line\.recall-mix:unreachable$/);
+        refuses(remember({ all: [a, b, { telling: true, op: '==', value: 2 }] }), /line\.recall-mix:unreachable$/);
+    });
+
     it('refuses a line id used in two scenes', () => {
         refuses(sealed => {
             const [first, second] = scenesOf(sealed).filter(scene => scene.present.length);

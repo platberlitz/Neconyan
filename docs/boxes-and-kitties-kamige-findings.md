@@ -197,7 +197,8 @@ The full run came before the later edits (the `scene` label, the fixed place and
 - Scenes per chapter are counted as scenes a route can reach, so a player whose answer skips one sees fewer. The limit on free time counts every free-time scene of a chapter, even two that stand in for each other.
 - Where a route is earned, the search assumes the qualifying person is followed. That they can outrank the others is proven by one played example.
 - The plan carries facts from finished tellings only. The check also covers facts from a game that broke off, but only to prove nobody is stranded. Nothing counts as reachable through one.
-- A line that only remembers an earlier telling, and changes nothing a condition asks about, needs no replays of its own. A story may hold any number of them. Whether each can be heard is tried with everything carried and with each thing alone.
+- A line that only remembers an earlier telling, and changes nothing a condition asks about, needs no replays of its own. A story may hold any number of them. Whether each can be heard is tried with everything carried, then with every mix that earlier tellings can really leave, such as two routes finished but not a third.
+- A game broken off halfway through a scene counts as an earlier telling. What the player knows is recorded after each checked action, line and answer. (Test.)
 - More than 60,000 merged paths, 2,000 sets of earlier tellings or 400 replays is refused, never passed.
 - Written scripts are checked from V3, and testimony and deductions from V4.
 
