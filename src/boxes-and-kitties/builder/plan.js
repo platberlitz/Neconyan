@@ -1,0 +1,207 @@
+// How a build is written (plan 3.2, 3.9): which parts depend on which, which
+// parts need another look after a change, the order steps run in, which
+// builder job writes each part, which steps may think, and the time each step
+// may take. Pure: the job runner (builder/run.js) reads these figures.
+
+import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
+import { canonicalJson, sha256Hex } from '../rules/canonical.js';
+import { PART_IDS, isEmptyPartValue } from './model.js';
+
+/** The parts each part is written against. A change upstream makes it 'Needs another look'. */
+export const PART_DEPENDENCIES = Object.freeze({
+    premise: Object.freeze([]),
+    core: Object.freeze(['premise']),
+    bible: Object.freeze(['premise']),
+    cast: Object.freeze(['premise', 'core']),
+    loot: Object.freeze(['premise', 'core']),
+    calamities: Object.freeze(['premise', 'core']),
+    places: Object.freeze(['premise', 'core', 'cast']),
+    finale: Object.freeze(['premise', 'core', 'cast']),
+    endings: Object.freeze(['premise', 'core', 'cast']),
+    facts: Object.freeze(['premise', 'core', 'cast']),
+    ally: Object.freeze(['premise', 'core', 'cast']),
+    encounters: Object.freeze(['premise', 'core', 'cast']),
+    bestiary: Object.freeze(['premise', 'core', 'encounters']),
+    puzzles: Object.freeze(['premise', 'core', 'cast', 'places']),
+    opening: Object.freeze(['premise', 'core', 'cast', 'ally']),
+    keepsakes: Object.freeze(['premise', 'cast', 'ally']),
+});
+
+/** The builder jobs a player can give their own model (plan 1.4). */
+export const BUILDER_JOBS = BUILDER_JOB_IDS;
+
+/** Which builder job writes each part. Faction entries in the Bible belong to the cast job. */
+export const PART_JOBS = Object.freeze({
+    premise: 'questions',
+    core: 'plot',
+    places: 'world',
+    facts: 'world',
+    bible: 'world',
+    cast: 'cast',
+    ally: 'cast',
+    calamities: 'plot',
+    encounters: 'plot',
+    bestiary: 'plot',
+    finale: 'plot',
+    endings: 'plot',
+    loot: 'plot',
+    puzzles: 'plot',
+    opening: 'opening',
+    keepsakes: 'opening',
+});
+export const BIBLE_FACTION_JOB = 'cast';
+
+/** Module id of the step that writes each part. */
+export const PART_MODULES = Object.freeze(Object.fromEntries(PART_IDS.map(part => [part, `build-${part}`])));
+
+/** Steps that are not one part: deciding what to ask, the Game Master's wording, revisions and the check. */
+export const STEP_JOBS = Object.freeze({
+    'build-questions': 'questions',
+    'build-ask': 'questions',
+    'build-review': 'review',
+});
+
+/** The only steps 'Let the model think while planning' applies to (plan 3.9, decision 9). */
+export const THINKING_MODULES = Object.freeze(['build-questions', 'build-core', 'build-review']);
+
+export const ORDINARY_ATTEMPT_MS = 120_000;
+export const ORDINARY_STEP_DEADLINE_MS = 300_000;
+export const THINKING_ATTEMPT_MS = 600_000;
+export const THINKING_STEP_DEADLINE_MS = 900_000;
+export const JOB_DEADLINE_MARGIN_MS = 60_000;
+export const DEFAULT_STALL_MS = 300_000;
+export const THINKING_STALL_MS = 660_000;
+
+/**
+ * Lorebook evidence one builder step carries, in tokens, by the context band
+ * of the step's model (resolveProsePlan): the highest-ranked entries that fit.
+ * Pinned in M6a; the scene budget of 900 tokens is too small for planning.
+ */
+export const BUILD_LORE_TOKENS = Object.freeze({ small: 2_000, medium: 6_000, large: 16_000 });
+
+/** What to try when a reply held only reasoning (plan 3.9). Never retried without thinking. */
+export const REASONING_ONLY_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit.';
+export const REASONING_ONLY_THINKING_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit, or turn off \'Let the model think while planning\'.';
+
+/** The builder job a step belongs to; a revision belongs to the job of its part. */
+export function jobForModule(moduleId, part = null) {
+    if (Object.hasOwn(STEP_JOBS, moduleId)) return STEP_JOBS[moduleId];
+    if (moduleId === 'build-revise') return part ? PART_JOBS[part] ?? null : null;
+    const own = /^build-([a-z]+)$/.exec(String(moduleId ?? ''));
+    return own && Object.hasOwn(PART_JOBS, own[1]) ? PART_JOBS[own[1]] : null;
+}
+
+/** Whether one step runs with the model's own thinking level: the switch is on and the step is listed. */
+export function stepThinks(moduleId, { thinking = false } = {}) {
+    return thinking === true && THINKING_MODULES.includes(moduleId);
+}
+
+/**
+ * How one step is routed, read once from the settings snapshot a job took
+ * when it was accepted: the job's chosen model first with the scenario prep
+ * chain behind it, and whether the step thinks. A step outside the builder
+ * keeps its usual chain. Saved settings are not changed.
+ */
+export function stepRouting(values, moduleId, part = null) {
+    const job = jobForModule(moduleId, part);
+    return {
+        values: job ? withBuilderConnection(values, job) : values,
+        think: stepThinks(moduleId, { thinking: normaliseBuilderSettings(values?.builder).thinking }),
+    };
+}
+
+/** One step's attempt timeout and whole-step deadline. */
+export function stepTiming(moduleId, { thinking = false } = {}) {
+    const think = stepThinks(moduleId, { thinking });
+    return {
+        think,
+        attemptTimeoutMs: think ? THINKING_ATTEMPT_MS : ORDINARY_ATTEMPT_MS,
+        deadlineMs: think ? THINKING_STEP_DEADLINE_MS : ORDINARY_STEP_DEADLINE_MS,
+    };
+}
+
+/**
+ * A job's operation deadline: each group of steps that run together counts
+ * once, by its longest member, plus a margin.
+ * @param {string[][]} groups module ids, one array per group run in parallel
+ */
+export function jobDeadlineMs(groups, { thinking = false } = {}) {
+    return groups.reduce((sum, group) => sum + Math.max(0, ...group.map(moduleId => stepTiming(moduleId, { thinking }).deadlineMs)), 0) + JOB_DEADLINE_MARGIN_MS;
+}
+
+/** The runner's stall timer: longer only for a job that holds a thinking step. */
+export function jobStallTimeoutMs(groups, { thinking = false } = {}) {
+    return groups.some(group => group.some(moduleId => stepThinks(moduleId, { thinking }))) ? THINKING_STALL_MS : DEFAULT_STALL_MS;
+}
+
+/** Every part downstream of the given ones, in PART_IDS order. */
+export function dependentsOf(parts) {
+    const changed = new Set(parts);
+    let grew = true;
+    while (grew) {
+        grew = false;
+        for (const part of PART_IDS) {
+            if (!changed.has(part) && PART_DEPENDENCIES[part].some(dep => changed.has(dep))) {
+                changed.add(part);
+                grew = true;
+            }
+        }
+    }
+    return PART_IDS.filter(part => changed.has(part) && !parts.includes(part));
+}
+
+/** The hash of the upstream parts one part is written against. */
+export function basisFor(build, part) {
+    const upstream = Object.fromEntries(PART_DEPENDENCIES[part].map(dep => [dep, build.parts[dep]?.value ?? null]));
+    return sha256Hex(canonicalJson(upstream));
+}
+
+/**
+ * Parts whose upstream changed since they were written. A part with no
+ * recorded basis (typed before any basis existed) is never flagged.
+ */
+export function staleParts(build) {
+    return PART_IDS.filter(part => {
+        const record = build.parts[part];
+        if (!record || record.status === 'empty' || !record.basis) return false;
+        return record.basis !== basisFor(build, part);
+    });
+}
+
+/** The build with every part from staleParts() marked 'stale'. Nothing is rewritten. */
+export function markStale(build) {
+    const stale = new Set(staleParts(build));
+    if (!stale.size) return build;
+    return {
+        ...build,
+        parts: Object.fromEntries(PART_IDS.map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]])),
+    };
+}
+
+/**
+ * Groups of parts in the order they can be written: each group needs only
+ * parts from earlier groups, so the parts inside one group run together.
+ * @param {string[]} parts the parts to write
+ */
+export function stepOrder(parts) {
+    const wanted = PART_IDS.filter(part => parts.includes(part));
+    const depth = new Map();
+    const depthOf = part => {
+        if (!depth.has(part)) depth.set(part, PART_DEPENDENCIES[part].reduce((max, dep) => Math.max(max, depthOf(dep) + 1), 0));
+        return depth.get(part);
+    };
+    const groups = [];
+    for (const part of wanted) {
+        const at = depthOf(part);
+        (groups[at] ??= []).push(part);
+    }
+    return groups.filter(Boolean);
+}
+
+/** The parts 'Write the campaign' fills: empty and unlocked, never edited or locked ones. */
+export function partsToWrite(build, parts = PART_IDS) {
+    return PART_IDS.filter(part => parts.includes(part)
+        && build.parts[part]?.locked !== true
+        && build.parts[part]?.status === 'empty'
+        && isEmptyPartValue(part, build.parts[part]?.value));
+}

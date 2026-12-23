@@ -14,6 +14,9 @@ import { intentKey, stripCheckTags, validateChoice, validateChoiceSet } from '..
 import { BANDS, FATE_SKILL, REWARDS, RISKS, SKILLS, STAKES } from '../rules/tables/v1.js';
 import { firstJson, modelText, unmark } from '../soft-state.js';
 import { StepParseError } from './narrative.js';
+import { specialityLine } from './free-action-adjudicate.js';
+import { characterSheetText } from '../prompts/character-sheet.js';
+import { acceptedSpeciality } from '../rules/persona-sheet.js';
 
 export const CHOICE_SET_TARGET = 4;
 const MAX_MODEL_LINES = 6;
@@ -131,6 +134,7 @@ const BULLET = /^\s*(?:[-*\u2022+>]\s*)+/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}/;
 const INDEX = /^(?:#|no\.?\s*)?\d{1,2}[.):]?$/i;
 const INDEX_PREFIX = /^\d{1,2}[.):]\s+/;
+const SPECIALITY_TAG = /^sp\s*=\s*([a-z0-9]{1,8})$/i;
 
 /**
  * Reads one compact line: index | skill | band | risk | stakes | reward | text,
@@ -146,9 +150,14 @@ export function readChoiceLine(line) {
     if (fields.length && fields.at(-1) === '') fields.pop();
     if (fields.length && INDEX.test(fields[0])) fields.shift();
     else if (fields.length) fields[0] = fields[0].replace(INDEX_PREFIX, '');
+    // A trailing 'sp=<id>' names a speciality of the character's own (plan 8.5).
+    const tag = fields.length ? SPECIALITY_TAG.exec(fields.at(-1)) : null;
+    if (tag) fields.pop();
     if (fields.length < 6 || fields.length > 7) return { error: 'fields' };
     const [skill, band, risk, stakes, reward, text, npc] = fields;
-    return readChoiceFields({ skill, band, risk, stakes, reward, text, npc });
+    const read = readChoiceFields({ skill, band, risk, stakes, reward, text, npc });
+    if (tag && read.choice) read.choice.speciality = tag[1].toLowerCase();
+    return read;
 }
 
 function fromJson(text) {
@@ -165,6 +174,10 @@ function fromJson(text) {
             text: entry.text,
             npc: entry.npc,
         });
+    }).map((read, index) => {
+        const tag = list[index]?.speciality ?? list[index]?.sp;
+        if (read.choice && typeof tag === 'string' && tag) read.choice.speciality = tag.toLowerCase().slice(0, 8);
+        return read;
     });
 }
 
@@ -223,6 +236,7 @@ export function acceptModelChoices(parsed, offer) {
     const errors = [];
     const shapes = new Set();
     const texts = new Set();
+    const tagged = new Set();
     for (const entry of parsed) {
         const proposal = {
             text: entry.text,
@@ -252,6 +266,12 @@ export function acceptModelChoices(parsed, offer) {
         }
         shapes.add(shapeKey(proposal));
         texts.add(text);
+        // At most one offered choice carries a given speciality, and only one the character owns for this skill.
+        const speciality = acceptedSpeciality(state?.sheet, proposal.skill, entry.speciality);
+        if (speciality && !tagged.has(speciality)) {
+            tagged.add(speciality);
+            proposal.speciality = speciality;
+        }
         proposals.push(proposal);
     }
     return { proposals, errors };
@@ -333,6 +353,11 @@ function burnedLine(seal) {
     return `The player already turned these down this turn; offer something else: ${words.join('; ')}.`;
 }
 
+function specialityTask(state) {
+    const line = specialityLine(state?.sheet);
+    return line ? `${line} When a choice clearly draws on one with its own skill, end that line with | sp=its id. At most one choice for each speciality.` : '';
+}
+
 function task(ctx) {
     const offer = ctx.offer ?? {};
     const state = offer.state ?? {};
@@ -352,6 +377,7 @@ function task(ctx) {
         'At least one choice has the reward progress. Use at least three different skills and two different bands. At least one choice has low or medium risk.',
         later ? 'A choice with the reward progress has medium risk or more.' : '',
         'Use relationship or ally only with someone listed as Present, and end that line with | their speaker id.',
+        specialityTask(state),
         `Each text is one sentence of 12 to ${CHOICE_TEXT_MAX} characters saying what the character does next, with no numbers and no brackets.`,
         wording,
         burnedLine(offer.seal ?? {}),
@@ -375,6 +401,7 @@ const choicesModule = Object.freeze({
             history: ctx.history,
             persona: ctx.persona,
             ruling,
+            characterSheet: ctx.characterSheet ?? characterSheetText(ctx.offer?.state),
             story: ctx.story ?? ctx.offer?.state?.table?.story ?? null,
             dead: Boolean(ctx.death || ctx.dead || ctx.offer?.state?.status === 'dead'),
             task: task(ctx),

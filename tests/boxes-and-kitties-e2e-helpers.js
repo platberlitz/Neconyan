@@ -351,7 +351,7 @@ export function layoutProblems(page) {
             if (value && value !== 'none') problems.push(`backdrop-filter on ${node.className}`);
         }
         const phone = matchMedia('(max-width: 768px)').matches;
-        const rail = node => node.closest('.bk-rail, .bk-wizard-steps, .bk-studio-tabs');
+        const rail = node => node.closest('.bk-rail, .bk-wizard-steps, .bk-studio-tabs, .bk-bld-tabs');
         const offPage = node => {
             const pageEl = node.closest('.bk-page');
             return Boolean(pageEl && pageEl.dataset.bkActive !== 'true');
@@ -411,10 +411,20 @@ export function contrastProblems(page, { text: extraText = [] } = {}) {
             const style = getComputedStyle(node);
             return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && Number(style.opacity) > 0.5;
         };
+        // Every colour that can sit behind the node: a button's gradient counts at each of its stops.
         const behind = node => {
             const chain = [];
             for (let current = node; current; current = current.parentElement) chain.unshift(current);
-            return chain.reduce((base, current) => over(paint(getComputedStyle(current).backgroundColor), base), [255, 255, 255, 1]);
+            return chain.reduce((bases, current) => {
+                const style = getComputedStyle(current);
+                const filled = bases.map(base => over(paint(style.backgroundColor), base));
+                if (!current.closest('button')) return filled;
+                const layers = style.backgroundImage.match(/gradient\((?:[^()]|\([^()]*\))*\)/g) ?? [];
+                return layers.reverse().reduce((below, layer) => {
+                    const stops = (layer.match(/(?:rgba?|hsla?|oklch|oklab|lch|lab|color)\([^()]*\)/g) ?? []).map(paint);
+                    return stops.length ? stops.flatMap(stop => below.map(base => over(stop, base))) : below;
+                }, filled);
+            }, [[255, 255, 255, 1]]);
         };
         const luminance = colour => {
             const [r, g, b] = colour.slice(0, 3).map(value => {
@@ -427,6 +437,7 @@ export function contrastProblems(page, { text: extraText = [] } = {}) {
             const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
             return (hi + 0.05) / (lo + 0.05);
         };
+        const worst = (colour, backs) => Math.min(...backs.map(back => ratio(over(paint(colour), back), back)));
         const problems = [];
         const text = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-topbar-clocks', '.bk-tier-badge', '.bk-section-title',
             '.bk-narration p', '.bk-bubble-name', '.bk-bubble-text p', '.bk-bubble-role', '.bk-bubble-badge',
@@ -437,8 +448,7 @@ export function contrastProblems(page, { text: extraText = [] } = {}) {
             '.bk-chip', '.bk-journal-list li', '.bk-empty', '.bk-quiet', '.bk-strip-vitals', '.bk-strip-reroll', '.bk-tab', ...extra];
         for (const selector of text) {
             for (const node of [...document.querySelectorAll(`#bk-root ${selector}`)].filter(visible).slice(0, 4)) {
-                const back = behind(node);
-                const value = ratio(over(paint(getComputedStyle(node).color), back), back);
+                const value = worst(getComputedStyle(node).color, behind(node));
                 if (value < 4.5) problems.push(`text ${selector} ${value.toFixed(2)}`);
             }
         }
@@ -450,8 +460,7 @@ export function contrastProblems(page, { text: extraText = [] } = {}) {
         ];
         for (const [selector, colourOf, backOf] of marks) {
             for (const node of [...document.querySelectorAll(`#bk-root ${selector}`)].filter(visible).slice(0, 4)) {
-                const back = backOf(node);
-                const value = ratio(over(paint(colourOf(node)), back), back);
+                const value = worst(colourOf(node), backOf(node));
                 if (value < 3) problems.push(`mark ${selector} ${value.toFixed(2)}`);
             }
         }

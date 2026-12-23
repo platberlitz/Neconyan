@@ -1,4 +1,4 @@
-/* global document, fetch, performance, setTimeout, window */
+/* global document, getComputedStyle, window */
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -20,6 +20,7 @@ import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOT_DIR = path.join(REPO_ROOT, 'screenshots');
 const MOTION = { reducedMotion: 'no-preference' };
+const BATTLE_FILES = /boxes-and-kitties\/views\/battle\.js|boxes-and-kitties-battle\.css/;
 
 function loadBeforeDiceJs() {
     return readSourceAtCommit('70d71c97b1929b92aa53cd523a0cc0e49574b4c7', 'public/scripts/boxes-and-kitties/components/dice-theatre.js');
@@ -452,13 +453,13 @@ for (const phone of [true, false]) {
 
     test(`Track 3C (${device}): Battle Retry narration visible after failure, reload, stale/double/fail/success & final round`, async ({ app }) => {
         test.setTimeout(180000);
-            const providerCalls = [];
-            const provider = await startMockProvider(async body => {
-                providerCalls.push(body.model);
-                const prompt = JSON.stringify(body);
-                if (prompt.includes('FAIL_NOW')) return { status: 500, error: 'temporary outage' };
-                return { content: '@narrate: Pip drives a solid strike into Dock Thug for 4 harm, knocking him back against the damp mooring post. Dock Thug drops to 6 of 10 while Pip holds steady at 10 of 12.' };
-            });
+        const providerCalls = [];
+        const provider = await startMockProvider(async body => {
+            providerCalls.push(body.model);
+            const prompt = JSON.stringify(body);
+            if (prompt.includes('FAIL_NOW')) return { status: 500, error: 'temporary outage' };
+            return { content: '@narrate: Pip drives a solid strike into Dock Thug for 4 harm, knocking him back against the damp mooring post. Dock Thug drops to 6 of 10 while Pip holds steady at 10 of 12.' };
+        });
         try {
             const camp = seedBattleCampaign(app, {
                 title: `Battle Retry ${device}`,
@@ -653,5 +654,44 @@ for (const phone of [true, false]) {
         } finally {
             await provider.close();
         }
+    });
+
+    test(`Track 3E (${device}): the story log opens on a press as soon as a battle campaign shows`, async ({ app }) => {
+        test.setTimeout(180000);
+        const title = `Late Battle ${device}`;
+        seedBattleCampaign(app, { title, narrationSource: 'model', lastNarration: 'Rain beads along the bollards.' });
+        const { page } = await openAccount(app, { phone });
+        let asked = 0;
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(BATTLE_FILES, async route => {
+            asked += 1;
+            await held;
+            await route.continue();
+        });
+        await openMode(page);
+        await press(page, page.locator(`${ROOT} .bk-hall .bk-card`, { hasText: title }).first(), phone);
+        const log = page.locator(`${ROOT} button[aria-label='Read the story so far']`);
+        // While the battle panel is on its way, the buttons it would move are not offered yet.
+        await expect.poll(() => asked, { timeout: 30000 }).toBeGreaterThan(1);
+        await page.waitForTimeout(1000);
+        await expect(log).toBeHidden();
+        release();
+        await expect(log).toBeVisible({ timeout: 30000 });
+        await expect(page.locator(`${ROOT} .bk-battle-holder > *`).first()).toBeVisible();
+        await press(page, log, phone);
+        await expect(page.locator(`${ROOT} dialog.popup.bk-relog`)).toBeVisible({ timeout: 15000 });
+    });
+
+    test(`Track 3F (${device}): the story log still opens when the battle panel does not load`, async ({ app }) => {
+        test.setTimeout(180000);
+        const title = `Lost Battle ${device}`;
+        seedBattleCampaign(app, { title, narrationSource: 'model', lastNarration: 'Rain beads along the bollards.' });
+        const { page } = await openAccount(app, { phone });
+        await page.route(BATTLE_FILES, route => route.abort());
+        await openMode(page);
+        await press(page, page.locator(`${ROOT} .bk-hall .bk-card`, { hasText: title }).first(), phone);
+        await press(page, page.locator(`${ROOT} button[aria-label='Read the story so far']`), phone);
+        await expect(page.locator(`${ROOT} dialog.popup.bk-relog`)).toBeVisible({ timeout: 15000 });
     });
 }

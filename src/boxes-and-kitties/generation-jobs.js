@@ -102,14 +102,17 @@ const RUNNER_KINDS = Object.freeze({
     opening: ['opening'],
     begin: ['opening'],
     aux: ['aux'],
+    build: ['build'],
 });
 
 function matches(scope, job) {
-    if (job.kind === 'pc-card') return false;
+    // Card refinement and the Chatroom follow a request; no ticket ever waits for them.
+    if (['pc-card', 'chatroom', 'chatroom-reply'].includes(job.kind)) return false;
     const kinds = RUNNER_KINDS[scope.kind];
     if (kinds && !kinds.includes(job.kind)) return false;
     if (scope.target.campaignId && job.campaignId !== scope.target.campaignId) return false;
     if (scope.target.draftId && job.draftId !== scope.target.draftId) return false;
+    if (scope.target.buildId && job.buildId !== scope.target.buildId) return false;
     return true;
 }
 
@@ -225,6 +228,7 @@ function settleScope(scope, outcome, body) {
             kind: scope.kind,
             campaignId: ids.campaignId ?? scope.target.campaignId ?? null,
             draftId: ids.draftId ?? scope.target.draftId ?? null,
+            buildId: scope.target.buildId ?? null,
         });
         if (live && LIVE_RUNNER_STATES.has(live.status) && matches(scope, live)) bind(scope, live);
     }
@@ -271,11 +275,12 @@ function ticketFor(scope) {
  * Returns `{ replay, ticket, result }`; a repeated submission returns the
  * existing ticket without running the command again.
  */
-export async function runGeneration({ root, directories, owner, kind, submission = null, request = null, target = {}, label = null, keepResult = false }, command) {
+export async function runGeneration({ root, directories, owner, kind, submission = null, request = null, target = {}, label = null, keepResult = false, buildRun = null }, command) {
     if (isAccountFenced(root)) throw new GenerationError(409, 'account_busy', 'This account is being replaced. Try again in a moment.');
     const cleanTarget = {
         campaignId: typeof target.campaignId === 'string' ? target.campaignId : null,
         draftId: typeof target.draftId === 'string' ? target.draftId : null,
+        ...(typeof target.buildId === 'string' ? { buildId: target.buildId } : {}),
     };
     let accepted;
     try {
@@ -310,6 +315,8 @@ export async function runGeneration({ root, directories, owner, kind, submission
             kind,
             campaignId: cleanTarget.campaignId,
             draftId: cleanTarget.draftId,
+            // A build's ticket keeps what it was asked to write, so Retry can carry on from disk.
+            ...(cleanTarget.buildId ? { buildId: cleanTarget.buildId, buildRun } : {}),
             incarnation: incarnationFor(root),
             process: PROCESS_ID,
             attempt: 1,
@@ -333,8 +340,8 @@ export function readGeneration({ root, directories, owner, id }) {
     return generationTicket(record);
 }
 
-export function listGenerations({ root, directories, owner, campaignId = null, draftId = null, live = false }) {
-    return listGenerationRecords(directories, owner, { campaignId, draftId, live, root })
+export function listGenerations({ root, directories, owner, campaignId = null, draftId = null, buildId = null, live = false }) {
+    return listGenerationRecords(directories, owner, { campaignId, draftId, buildId, live, root })
         .slice(0, 50)
         .map(generationTicket);
 }
@@ -387,7 +394,8 @@ export async function retryGeneration({ root, directories, owner, id }) {
         cancellation: { requested: false, requestedAt: null, reason: null },
         bk: { ...progressPatch(current, { stage: 'accepted', attempt }).bk, runnerJobId: null, incarnation: incarnationFor(root), process: PROCESS_ID },
     }));
-    const scope = startScope({ root, directories, owner, kind: ticket.kind, target: { campaignId: ticket.campaignId, draftId: ticket.draftId }, recordId: id, attempt });
+    const target = { campaignId: ticket.campaignId, draftId: ticket.draftId, ...(ticket.buildId ? { buildId: ticket.buildId } : {}) };
+    const scope = startScope({ root, directories, owner, kind: ticket.kind, target, recordId: id, attempt });
     const result = await runInScope(scope, () => hooks.retry(root, ticket));
     return { ticket: ticketFor(scope), result };
 }

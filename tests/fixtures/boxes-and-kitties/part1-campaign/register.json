@@ -1,0 +1,21 @@
+{
+  "schema": "bk.register/1",
+  "revision": 14,
+  "installId": "72e70a9f6e29115b2e1e2334",
+  "writeId": "374a1275e8e1f5b9111b634f",
+  "campaigns": {
+    "rte5t2gvacofmrmp4t5h": {
+      "status": "active",
+      "seq": 14,
+      "turn": 7,
+      "headHash": "c4255c0dc919562c3f703b9c1dae10cead2878a8c58560da5076d217091534c7",
+      "title": "The Lantern Below",
+      "tier": "alley-cat",
+      "length": "short",
+      "startedAt": "2026-12-21T23:12:07.882Z",
+      "endedAt": null,
+      "ending": null,
+      "removedFromDevice": false
+    }
+  }
+}

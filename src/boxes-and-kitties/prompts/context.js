@@ -16,6 +16,8 @@ import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
+import { keepsakeNote, openingDirectionNote } from '../builder/notes.js';
+import { characterSheetText, levelGrowthLine, sheetAtWorkLine } from './character-sheet.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -129,14 +131,22 @@ export function sheetSummary(state) {
     ].filter(Boolean).join('\n');
 }
 
-export function personaFor(state, world, persona = null) {
+/**
+ * The player character for prompts. A campaign build's keepsakes, frozen at
+ * Begin, ride along as one more Scenario Note: story only, read by no rule.
+ */
+export function personaFor(state, world, persona = null, keepsakes = null) {
     const sheet = state?.sheet ?? {};
+    const kept = keepsakeNote(keepsakes);
     return {
         name: persona?.name ?? sheet.name ?? 'The hero',
         role: ARCHETYPES[sheet.archetype]?.label ?? world?.public?.playerRole ?? '',
         pronouns: persona?.pronouns ?? '',
         description: personaText(persona) || sheet.look || '',
-        notes: (persona?.notes ?? []).map(note => ({ name: note?.name ?? '', text: note?.description ?? note?.text ?? '' })).filter(note => note.text),
+        notes: [
+            ...(persona?.notes ?? []).map(note => ({ name: note?.name ?? '', text: note?.description ?? note?.text ?? '' })),
+            ...(kept ? [kept] : []),
+        ].filter(note => note.text),
     };
 }
 
@@ -558,7 +568,7 @@ function personaAliasesFor(pcName, speakers, names, existingAliases = {}) {
  */
 export function baseContext({ campaign, world, state, persona = null, gm = null, cast = null, accountSettings = null }) {
     const { speakers, names } = speakersFor(state, world);
-    const resolvedPersona = personaFor(state, world, persona);
+    const resolvedPersona = personaFor(state, world, persona, campaign?.keepsakes);
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
     const sceneCast = resolveSceneCast({ state, cast });
@@ -602,6 +612,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         story: normaliseStorySettings(state?.table?.story),
         tropeGuard,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
+        characterSheet: characterSheetText(state),
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),
         writeForPlayer: personaModeOf(state?.table) !== 'off',
         personaMode: personaModeOf(state?.table),
@@ -620,6 +631,12 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
             act: actText(state, world),
         },
     };
+}
+
+// A level gained this turn is shown in the same reply (plan 9.7).
+function growthShown(state) {
+    const line = levelGrowthLine(state);
+    return line ? `The character grows: ${line}` : '';
 }
 
 /**
@@ -646,8 +663,9 @@ export function turnContext(loaded, ruling, template) {
             roll: Number.isFinite(ruling?.roll) ? ruling.roll : null,
             target: Number.isFinite(ruling?.target) ? ruling.target : null,
             skillLabel: SKILLS[ruling?.skill]?.label ?? null,
-            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast)].filter(Boolean),
+            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast), death ? '' : growthShown(state)].filter(Boolean),
             sheet: sheetSummary(state),
+            ...(sheetAtWorkLine(state?.current?.check?.modifiers) ? { note: sheetAtWorkLine(state.current.check.modifiers) } : {}),
         },
         spoken: state?.current?.spoken ?? '',
         speechGuard: state?.current?.speechGuard ?? null,
@@ -828,6 +846,7 @@ export function openingContext(loaded, template) {
     for (const ally of travellingAlliesFor(loaded.state, loaded.world, loaded.cast)) pushMember(ally);
     const names = openingCast.map(member => member.name);
     const present = names.length ? `In this opening scene, by name: ${andList(names)}.` : '';
+    const direction = openingDirectionNote(loaded.campaign);
     return {
         ...base,
         kind: 'opening',
@@ -840,6 +859,7 @@ export function openingContext(loaded, template) {
             action: '',
             line: 'The story opens. No dice have been rolled yet.',
             outcome: null,
+            ...(direction ? { note: direction } : {}),
             mustShow: [pub.pitch, pub.objective ? `The player character's purpose: ${pub.objective}` : '', present].filter(Boolean),
             sheet: sheetSummary(loaded.state),
         },

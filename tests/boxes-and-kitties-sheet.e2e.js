@@ -86,12 +86,15 @@ async function showPage(page, phone, id) {
     await expect(page.locator(`${ROOT} .bk-log-page[data-bk-log-page='${id}']`)).toBeVisible();
 }
 
-// The bottom tabs sit 48px tall above the safe area on phones; desktops have none.
+// Phones show the bottom tabs, each at least 44px tall above the safe area; desktops have none.
 // An adventure adds the Items tab beside Story, Sheet and Journal.
 async function checkTabHeights(page, phone, adventure) {
-    const tabs = await page.locator(`${ROOT} .bk-tab`).evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => Math.round(node.getBoundingClientRect().height)));
-    expect(tabs.length).toBe(phone ? (adventure ? 4 : 3) : 0);
-    if (tabs.length) expect(Math.min(...tabs)).toBeGreaterThanOrEqual(44);
+    const tabs = await page.locator(`${ROOT} .bk-tab`).evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => ({
+        name: node.textContent.trim(),
+        height: Math.round(node.getBoundingClientRect().height),
+    })));
+    expect(tabs.map(tab => tab.name)).toEqual(phone ? ['Story', 'Sheet', 'Journal', ...(adventure ? ['Items'] : [])] : []);
+    if (tabs.length) expect(Math.min(...tabs.map(tab => tab.height))).toBeGreaterThanOrEqual(44);
 }
 
 async function checkViews(page, phone, device, info, { id, world }) {
@@ -122,7 +125,8 @@ async function checkViews(page, phone, device, info, { id, world }) {
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('.bk-name')).toContainText('Wren Ashdown');
     await expect(sheet.locator('.bk-vital')).toHaveCount(2);
-    await expect(sheet.locator('.bk-skills li')).toHaveCount(12);
+    // Every skill shows, in today's list or, for a campaign begun with a persona sheet, its grouped rows.
+    await expect(sheet.locator('[data-bk-skill]')).toHaveCount(12);
     await expect(sheet.locator('.bk-clock')).toHaveCount(2);
     await expect(sheet.locator('.bk-clock[data-bk-clock="doom"] .bk-clock-label')).toHaveText(`Doom ${view.state.clocks.doom.now} of ${view.state.clocks.doom.max}`);
     await expect(sheet.locator('.bk-world-clock')).toHaveText(`Day ${view.state.time.day} · Dawn`);
@@ -132,6 +136,10 @@ async function checkViews(page, phone, device, info, { id, world }) {
         const gear = sheet.locator('.bk-bag-grid:not(.bk-bag-pockets) .bk-bag-slot:not(.bk-bag-empty)');
         await expect(gear).toHaveCount(view.state.sheet.inventory.filter(item => item.key).length);
         await expect(gear.locator('.bk-bag-name').first()).toHaveText(view.state.sheet.inventory.find(item => item.key).name);
+        // One named slot for every item in the pack, then every key item in the pockets.
+        expect(view.state.adventure.pockets.length).toBeGreaterThanOrEqual(1);
+        await expect(sheet.locator('.bk-bag .bk-bag-name')).toHaveText([...view.state.sheet.inventory, ...view.state.adventure.pockets].map(item => item.name));
+        await expect(sheet.locator('.bk-bag-pockets .bk-bag-name')).toHaveText(view.state.adventure.pockets.map(item => item.name));
     } else {
         await expect(sheet.locator('.bk-inventory li')).toHaveCount(view.state.sheet.inventory.length);
         await expect(sheet.locator('.bk-inventory')).toContainText(view.state.sheet.inventory[0].name);

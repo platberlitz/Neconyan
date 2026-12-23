@@ -38,6 +38,13 @@ export function isCampaignId(id) {
     return typeof id === 'string' && ID_PATTERN.test(id);
 }
 
+// A Chatroom style of the player's own, as rooms, feeds and builds name it.
+export const CUSTOM_STYLE_PREFIX = 'custom:';
+
+export function isCustomStyleId(id) {
+    return typeof id === 'string' && id.startsWith(CUSTOM_STYLE_PREFIX) && ID_PATTERN.test(id.slice(CUSTOM_STYLE_PREFIX.length));
+}
+
 export function isBundledId(id) {
     return typeof id === 'string' && BUNDLED_ID_PATTERN.test(id);
 }
@@ -85,6 +92,11 @@ export function registerPath(root) {
 
 export function settingsPath(root) {
     return inside(root, 'settings.json');
+}
+
+// The account's own Chatroom styles and changed platform prompts.
+export function chatroomStylesPath(root) {
+    return inside(root, 'chatroom-styles.json');
 }
 
 // Account-level sprite Library shared by every campaign (Workshop).
@@ -135,6 +147,34 @@ export function userScenariosDir(root) {
 
 export function userScenarioPath(root, id) {
     return inside(root, 'scenarios', `${assertCampaignId(id)}.json`);
+}
+
+// Campaign builds: builds/<id>/build.json, versions/<n>.json and a world.json cache.
+export function buildsDir(root) {
+    return inside(root, 'builds');
+}
+
+export function buildDir(root, id) {
+    return inside(root, 'builds', assertCampaignId(id));
+}
+
+export function buildPath(root, id) {
+    return inside(root, 'builds', assertCampaignId(id), 'build.json');
+}
+
+export function buildVersionsDir(root, id) {
+    return inside(root, 'builds', assertCampaignId(id), 'versions');
+}
+
+export function buildVersionPath(root, id, n) {
+    if (!Number.isInteger(n) || n < 1 || n > 999999) {
+        throw new StoreError(400, 'bad_version', 'That version number is not valid.');
+    }
+    return inside(root, 'builds', assertCampaignId(id), 'versions', `${n}.json`);
+}
+
+export function buildWorldPath(root, id) {
+    return inside(root, 'builds', assertCampaignId(id), 'world.json');
 }
 
 export function notesDir(root) {

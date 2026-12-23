@@ -6,6 +6,8 @@
 // or meta-override pass.
 
 import { compilePrompt } from '../prompts/compiler.js';
+import { sanitiseText } from '../prompts/sanitise.js';
+import { characterSheetText } from '../prompts/character-sheet.js';
 import { sheetSummary } from '../prompts/context.js';
 import {
     BATTLE_ARCHETYPES,
@@ -47,6 +49,8 @@ export const FREE_ACTION_ADJUDICATE_SCHEMA = Object.freeze({
         inCharacterHook: { type: 'string' },
         // In a conversation: the one line id the typed action means, or null.
         topic: { type: ['string', 'null'] },
+        // A speciality id from the character's own list (plan 8.5), or null.
+        speciality: { type: ['string', 'null'] },
     },
 });
 
@@ -113,6 +117,13 @@ function sceneDigest(ctx) {
     return lines.join('\n');
 }
 
+/** The character's own specialities as a closed list, or '' for a sheet without any. */
+export function specialityLine(sheet) {
+    const list = (sheet?.specialities ?? []).filter(entry => entry?.id && SKILLS[entry.parent]);
+    if (!list.length) return '';
+    return `Specialities this character owns: ${list.map(entry => `${entry.id} ${sanitiseText(entry.name, { max: 32 })} (${entry.parent})`).join('; ')}.`;
+}
+
 function buildTask(ctx) {
     const inBattle = Boolean(ctx.state?.battle && !ctx.state.battle.result);
     const lines = [
@@ -127,6 +138,8 @@ function buildTask(ctx) {
         `Allowed bands: ${BAND_IDS.join(', ')}. Allowed risks: ${RISKS.join(', ')}.`,
         `Allowed stakes: ${STAKES.join(', ')}. Allowed rewards: ${REWARDS.join(', ')}.`,
     ];
+    const specialities = specialityLine(ctx.state?.sheet);
+    if (specialities && !inBattle) lines.push(`${specialities} When the action clearly draws on one, add "speciality": its id.`);
     if (inBattle) {
         lines.push(
             `Battle mode active: map "check" to one archetype (${BATTLE_ARCHETYPES.join(', ')}), optional standing targetId, owned powerId or itemKey, and for "improvise" pick harmBand ("light" or "solid") and optional status (${IMPROVISE_STATUSES.join(', ')}).`,
@@ -154,6 +167,7 @@ export const freeActionAdjudicateModule = Object.freeze({
             history: ctx.history ?? null,
             persona: ctx.persona ?? null,
             ruling: { sheet: ctx.sheetText ?? sheetSummary(ctx.state ?? {}) },
+            characterSheet: characterSheetText(ctx.state),
             freeAction: ctx.rawText ?? '',
             limits: ctx.limits ?? null,
             task: Array.isArray(ctx.topics) ? talkTask(ctx) : buildTask(ctx),

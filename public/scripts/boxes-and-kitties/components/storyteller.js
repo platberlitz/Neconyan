@@ -117,6 +117,7 @@ const SPECIALIST_ROLES = Object.freeze([
     ['preparation', 'prep', 'Scenario and character prep', 'Scenario prep', '', 'Scenario and character prep model'],
     ['tropeGuardRoute', 'trope', 'Trope Guard', 'Trope Guard'],
     ['summary', 'summary', 'Story so far (memory)', 'Story so far (memory)'],
+    ['chatroom', 'chatroom', 'Chatroom', 'Chatroom'],
 ].map(([key, slug, label, fb, suf = '', primaryLabel = `${label} model`]) => ({
     key, slug, label, primaryLabel,
     fb1Label: `${fb} fallback${suf}`,
@@ -135,6 +136,8 @@ export function openConnections() {
 
 export function reasonText(reason, detail = '', retry = false, step = '') {
     const why = String(detail || '').slice(0, 200);
+    // A build's kept opening that left out a main character: the names come exactly as written.
+    if (reason === 'opening_unkept') return `Your kept opening left out ${why || 'a main character'}, so the Game Master wrote a new one.`;
     if (reason === 'context_trimmed') {
         return why ? `To fit the model context window, this part left out ${why}. Raise the context size or pick a larger model to send everything.` : REASONS.context_trimmed;
     }
@@ -251,10 +254,10 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     ]);
 
     const rolesDetails = extraBox('roles', split ? 'Specialist roles' : 'Model roles and fallbacks', split ? [
-        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, and Story so far (memory).' }),
+        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, Story so far (memory), and Chatroom.' }),
         ...roleGroups.map(({ spec, primary }) => fieldRow(spec.primaryLabel, primary)),
     ] : [
-        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, and Story so far (memory), or set up to two backup connections per role.' }),
+        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, Story so far (memory), and Chatroom, or set up to two backup connections per role.' }),
         fieldRow('Storyteller fallback profile', storyFb1),
         fieldRow('Storyteller second fallback', storyFb2),
         ...roleGroups.flatMap(({ spec, primary, fb1, fb2 }) => [
@@ -444,7 +447,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 // `notice` is { step, reason } or null.
 export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
-    const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
+    const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
     const checksText = notice.reason === 'checks_failed'
         ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands.' : (STEP_FALLBACKS[notice.step] ? `${STEP_FALLBACKS[notice.step].replace(/^so t/, 'T')}.` : 'The house template told this part.')}`
         : '';

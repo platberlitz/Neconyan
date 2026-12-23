@@ -23,41 +23,80 @@ export function fillTableMenu(menu, ctx) {
         const view = getView();
         if (actions.loadSave && view.save?.canLoad) actions.loadSave({ id: view.id, title: view.world?.title || view.title || 'Untitled', tier: view.frozen?.tier, save: view.save, isEnded: false }, e.currentTarget);
     });
-    const adventureItem = mi('Turn on adventure rules', 'fa-box-open', 'bk-menu-adventure', async () => {
+    // One-way upgrades; a refused one says why (8.9, 9.9).
+    const upgrade = (label, iconName, cls, { title, text, ok = 'Turn on', send, done, failed, refusal, skip }) => mi(label, iconName, cls, async () => {
         const view = getView();
-        if (view.state?.adventure || !actions.confirm) return;
-        const ok = await actions.confirm({
-            title: 'Turn on adventure rules?',
-            text: 'Items can then be used any time, free of a turn, and some give an Edge on your next roll. This is one way: the campaign keeps these rules, and going back to an older version of the app afterwards is not supported.',
-            ok: 'Turn on',
-        });
-        if (!ok) return;
+        if (skip?.(view) || !actions.confirm) return;
+        const reason = refusal?.(view);
+        if (reason) {
+            await actions.confirm({ title: `${label}?`, text: reason, cancel: false });
+            return;
+        }
+        if (!await actions.confirm({ title, text, ok })) return;
         try {
-            const { adventureOn, requestId } = await import('../api-play.js');
-            await adventureOn(api, view.id, { seq: getView().state.seq, requestId: requestId() });
-            say('Adventure rules are on. Your items are in the Items tab.');
+            await send(await import('../api-play.js'), view);
+            say(done);
         } catch (error) {
-            say(error?.message || 'The adventure rules could not be turned on. Try again.');
+            say(error?.message || failed);
+            if (refusal && error?.message) await actions.confirm({ title: `${label}?`, text: error.message, cancel: false });
         }
         await refetch();
     });
-    const tradeItem = mi('Turn on shops and trading', 'fa-scale-balanced', 'bk-menu-trade', async () => {
-        const view = getView();
-        if (!view.state?.adventure || view.state?.trade || !actions.confirm) return;
-        const ok = await actions.confirm({
-            title: 'Turn on shops and trading?',
-            text: 'You get a small purse of coins, shops open as the story reaches them, and friends may share things with you. When your bag is full, new finds wait until you make room. This is one way, and going back to an older version of the app afterwards is not supported.',
+    const adventureItem = upgrade('Turn on adventure rules', 'fa-box-open', 'bk-menu-adventure', {
+        skip: view => view.state?.adventure,
+        title: 'Turn on adventure rules?',
+        text: 'Items can then be used any time, free of a turn, and some give an Edge on your next roll. This is one way: the campaign keeps these rules, and going back to an older version of the app afterwards is not supported.',
+        send: (play, view) => play.adventureOn(api, view.id, { seq: getView().state.seq, requestId: play.requestId() }),
+        done: 'Adventure rules are on. Your items are in the Items tab.',
+        failed: 'The adventure rules could not be turned on. Try again.',
+    });
+    const tradeItem = upgrade('Turn on shops and trading', 'fa-scale-balanced', 'bk-menu-trade', {
+        skip: view => !view.state?.adventure || view.state?.trade,
+        title: 'Turn on shops and trading?',
+        text: 'You get a small purse of coins, shops open as the story reaches them, and friends may share things with you. When your bag is full, new finds wait until you make room. This is one way, and going back to an older version of the app afterwards is not supported.',
+        send: (play, view) => play.tradingOn(api, view.id, { seq: getView().state.seq, requestId: play.requestId() }),
+        done: 'Shops and trading are on. Your purse is in the Items tab.',
+        failed: 'Shops and trading could not be turned on. Try again.',
+    });
+    const optInItem = (kind, label, iconName, title, text, done) => upgrade(label, iconName, `bk-menu-opt-in-${kind}`, {
+        title, text, ok: label.startsWith('Add') ? 'Add them' : 'Turn on', done, failed: 'That could not be done. Try again.',
+        refusal: view => view.state?.optIns?.[kind],
+        send: (play, view) => api.call('POST', `/campaigns/${view.id}/opt-in`, { seq: getView().state.seq, requestId: play.requestId(), kind }),
+    });
+    const sheetItem = optInItem('sheet', 'Add traits, perks and weaknesses', 'fa-id-card', 'Add traits, perks and weaknesses?',
+        'You gain those of the archetype closest to you. They balance, so you are no stronger, and attributes and skills stay as they are. This is one way.',
+        'Added to your sheet.');
+    const levelsItem = optInItem('levels', 'Turn on levelling', 'fa-arrow-up', 'Turn on levelling?',
+        'You start at level 1; nothing is awarded for what already happened. This is one way.',
+        'Levelling is on.');
+    // Not a rule, so it goes both ways (10.8); the room's own revision is read first, as feeds arrive in the background.
+    const chatroomItem = on => mi(on ? 'Turn on the Chatroom' : 'Turn off the Chatroom', 'fa-comments', `bk-menu-chatroom-${on ? 'on' : 'off'}`, async () => {
+        if (on && !await actions.confirm({
+            title: 'Turn on the Chatroom?',
+            text: 'The people of your story react to each turn once it is told. That is one more model call a turn, and nothing they say changes the story. You can turn it off again at any time.',
             ok: 'Turn on',
-        });
-        if (!ok) return;
+        })) return;
+        const path = `/campaigns/${getView().id}/chatroom`;
         try {
-            const { tradingOn, requestId } = await import('../api-play.js');
-            await tradingOn(api, view.id, { seq: getView().state.seq, requestId: requestId() });
-            say('Shops and trading are on. Your purse is in the Items tab.');
+            const { revision } = await api.call('GET', path);
+            await api.call('PUT', path, { revision, enabled: on });
+            say(on ? 'The Chatroom is on. It starts with your next turn.' : 'The Chatroom is off. What was said is kept.');
         } catch (error) {
-            say(error?.message || 'Shops and trading could not be turned on. Try again.');
+            say(error?.message || 'The Chatroom could not be changed. Try again.');
         }
         await refetch();
+    });
+    const chatOnItem = chatroomItem(true);
+    const chatOffItem = chatroomItem(false);
+    const chatStyleItem = mi('Chatroom style', 'fa-palette', 'bk-menu-chatroom-style', () => ctx.roomStyle?.());
+    // A running campaign is kept sealed, and only its beginning: never its progress or its save (plan 2.7).
+    const keepItem = mi('Keep as a build', 'fa-cubes-stacked', 'bk-menu-keep-build', async () => {
+        try {
+            const kept = await api.call('POST', `/builds/from-campaign/${getView().id}`, {});
+            say(['Kept its beginning as a sealed build. Find it in Mine.', ...(kept?.notices ?? [])].join(' '));
+        } catch (error) {
+            say(error?.message || 'This campaign could not be kept as a build. Try again.');
+        }
     });
     menu.replaceChildren(...[
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
@@ -72,8 +111,14 @@ export function fillTableMenu(menu, ctx) {
         loadSaveItem,
         adventureItem,
         tradeItem,
+        sheetItem,
+        levelsItem,
+        chatOnItem,
+        chatOffItem,
+        chatStyleItem,
+        api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ].filter(Boolean));
-    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem };
+    return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem, chatStyleItem };
 }

@@ -119,15 +119,22 @@ export function createJobRunner({
         job.controller.abort(makeAbortError('The Game Master took too long to answer.', 'timeout'));
     }
 
+    // A job may bring its own stall timer (a Campaign Builder job with a
+    // thinking step); every other job uses the runner's.
+    function stallFor(job) {
+        return Number.isFinite(job.stallTimeoutMs) && job.stallTimeoutMs > 0 ? job.stallTimeoutMs : activeStallTimeoutMs;
+    }
+
     function armIdleTimer(job) {
         if (job._stallTimer) {
             clearTimeout(job._stallTimer);
             job._stallTimer = null;
         }
-        if (job.status !== 'running' || job.abandoned || activeStallTimeoutMs <= 0) return;
+        const stall = stallFor(job);
+        if (job.status !== 'running' || job.abandoned || stall <= 0) return;
         const remaining = job.deadlineAt ? (job.deadlineAt - Date.now()) : Infinity;
-        if (remaining <= activeStallTimeoutMs) return;
-        job._stallTimer = setTimeout(() => triggerTimeout(job, 'timeout'), activeStallTimeoutMs);
+        if (remaining <= stall) return;
+        job._stallTimer = setTimeout(() => triggerTimeout(job, 'timeout'), stall);
         job._stallTimer.unref?.();
     }
 
@@ -157,8 +164,8 @@ export function createJobRunner({
         job.status = 'running';
         job.startedAt = Date.now();
         job.lastActivityAt = job.startedAt;
-        if (activeStallTimeoutMs > 0) {
-            job.deadlineAt = job.startedAt + Math.max(activeStallTimeoutMs, job.operationDeadlineMs ?? 0);
+        if (stallFor(job) > 0) {
+            job.deadlineAt = job.startedAt + Math.max(stallFor(job), job.operationDeadlineMs ?? 0);
         }
         armIdleTimer(job);
         armDeadlineTimer(job);

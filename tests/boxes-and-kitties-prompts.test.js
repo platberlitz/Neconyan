@@ -86,18 +86,21 @@ function allText(compiled) {
 }
 
 describe('Rules Core', () => {
-    it('keeps the frozen v1 rules text pinned alongside v2 as current default', () => {
-        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/2');
+    it('keeps the frozen v1 and v2 rules text pinned alongside v3 as current default', () => {
+        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/3');
+        // Version 2 stays frozen for the campaigns that began with it (plan 8.8).
+        expect(rulesPromptHash('bk-rules-prompt/2')).toBe('6d9da430f0aad56c3353ab5c45337c196fefb8860f0cc1a2adadde4cd9d3a891');
         expect(rulesPromptHash('bk-rules-prompt/1')).toBe(PINNED_HASH);
         const v1 = RULES_PROMPTS['bk-rules-prompt/1'];
         expect(createHash('sha256').update(`${v1.full}\n${v1.struct}`).digest('hex')).toBe(PINNED_HASH);
-        const v2Hash = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
-        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(v2Hash);
-        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/2', rulesPromptHash: v2Hash });
+        const v3Hash = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(v3Hash);
+        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/3', rulesPromptHash: v3Hash });
         expect(RULES_PROMPTS[RULES_PROMPT_VERSION].full).toBe(RULES_CORE);
         expect(RULES_CORE.startsWith('# Rules of the table\nYou are the Game Master of a finite tabletop adventure called Boxes & Kitties.')).toBe(true);
         expect(RULES_CORE).toContain('11. During a battle you receive <battle_round_outcome>.');
         expect(RULES_CORE).toContain('12. When a <gm_callout> block is present');
+        expect(RULES_CORE).toContain('13. Traits, perks, weaknesses, specialities and levels belong to the character sheet.');
         expect(RULES_CORE_STRUCT).toContain('Reply in the exact format requested');
     });
 });
@@ -120,7 +123,12 @@ describe('compilePrompt layers', () => {
             'pc-suggest': ['L0', 'L5d', 'L5l', 'L3b', 'L1', 'L6'],
             'setup-field': ['L0', 'L5d', 'L5l', 'L1', 'L6'],
             'power-draft': ['L0', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
+            'sheet-draft': ['L0', 'L5d', 'L5l', 'L3b', 'L1', 'L6'],
+            'perk-name': ['L0', 'L5d', 'L5l', 'L1', 'L6'],
             'battle-narration': ['L0', 'L5a', 'L5b', 'L5d', 'L5l', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            build: ['L0', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
+            'build-prose': ['L0', 'L5a', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
+            'build-ask': ['L0', 'L5l', 'L1', 'L6'],
         };
         expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
         for (const [moduleId, ids] of Object.entries(expected)) {
@@ -287,10 +295,11 @@ describe('Standard prose craft, grounded prose, banned names and context-scaled 
         const compiled = compile('narration', {
             prose: { ...PROSE_DEFAULTS, styleBudget: 'full', groundedRules: 'on', extraBannedPhrases: ['shivers down your spine'] },
             tropeGuardText: '# Trope guard\nAvoid these tropes: chosen one.',
-            budget: 1350,
+            // 1350 before rules prompt version 3 added its one rule line (about 45 tokens).
+            budget: 1400,
         });
         expect(compiled.messages[0].content.startsWith(RULES_CORE)).toBe(true);
-        expect(compiled.tokens).toBeLessThanOrEqual(1350);
+        expect(compiled.tokens).toBeLessThanOrEqual(1400);
         expect(compiled.trimmed.length).toBeGreaterThan(0);
     });
 
@@ -402,7 +411,8 @@ describe('budget trimming', () => {
         const structOn = compile('choices', { writeForPlayer: true });
         expect(structOn.messages[0].content).not.toContain('Persona voice is on.');
         expect(rulesPromptHash('bk-rules-prompt/1')).toBe(PINNED_HASH);
-        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(rulesPromptHash('bk-rules-prompt/2'));
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(rulesPromptHash('bk-rules-prompt/3'));
+        expect(rulesPromptHash('bk-rules-prompt/2')).toBe('6d9da430f0aad56c3353ab5c45337c196fefb8860f0cc1a2adadde4cd9d3a891');
     });
 });
 

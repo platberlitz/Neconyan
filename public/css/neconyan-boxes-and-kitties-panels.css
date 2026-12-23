@@ -285,23 +285,6 @@
     gap: 0.65rem;
 }
 
-#bk-root .bk-vt-banner {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: 12px;
-    border: 1px solid var(--neco-border);
-    background: color-mix(in oklab, var(--neco-ginger) 7%, var(--neco-raised));
-}
-
-#bk-root .bk-vt-identity {
-    display: flex;
-    flex-direction: column;
-    gap: 0.12rem;
-    min-width: 0;
-}
-
 #bk-root .bk-vt-bars {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -324,28 +307,16 @@
     border-color: color-mix(in oklab, oklch(58% 0.19 25) 60%, var(--neco-border));
 }
 
-#bk-root .bk-vt-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.4rem;
-    margin-bottom: 0.3rem;
+#bk-root .bk-vt-track {
+    background: color-mix(in oklab, var(--neco-ink) 10%, var(--neco-raised));
 }
 
-#bk-root .bk-vt-track {
-    height: 8px;
-    border-radius: 999px;
-    background: color-mix(in oklab, var(--neco-ink) 10%, var(--neco-raised));
-    overflow: hidden;
+:root[data-sb-surface-tone='dark'] #bk-root:is([data-sb-theme='windows-98'] *, [data-sb-theme='windows-xp'] *) .bk-vt-track {
+    background: var(--bk-dark);
 }
 
 #bk-root .bk-vital.bk-vt-bar .bk-bar.bk-vt-track > span {
-    display: block;
-    height: 100%;
-    width: var(--bk-fill, 0%);
-    border-radius: inherit;
     background: var(--bk-vt-tone, var(--neco-ink));
-    transition: width 220ms ease;
 }
 
 #bk-root :is(.bk-vt-bar, .bk-vt-card, .bk-npc-card, .bk-jr-card, .bk-vm-sheet, .bk-vm-card) .bk-quiet {
@@ -505,14 +476,6 @@
     background: var(--neco-raised);
     font-size: 0.8rem;
     font-weight: 600;
-}
-
-#bk-root .bk-vt-scars {
-    margin: 0;
-    padding: 0.4rem 0.65rem;
-    border-radius: 9px;
-    border: 1px dashed color-mix(in oklab, oklch(58% 0.16 26) 50%, var(--neco-border));
-    font-size: 0.82rem;
 }
 
 #bk-root .bk-world-clock {
@@ -1302,3 +1265,16 @@ body.reduced-motion #bk-root .bk-tg-preset-chip {
     animation: none;
     transition: none;
 }
+#bk-root .bk-sheet-step .bk-inventory li { align-items: center; }
+#bk-root .bk-sheet-step div.bk-setup-extra { display: grid; gap: 0.5rem; padding: 0.75rem; }
+#bk-root .bk-vt-attrs{grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem}
+#bk-root .bk-vt-attrs li{flex-direction:column;gap:0;padding:.25rem 0}
+#bk-root .bk-vt-twin li>.bk-quiet{flex-basis:100%;padding-inline-start:.5rem}
+#bk-root [data-bk-widget='level']{display:flex;flex-wrap:wrap;gap:.4rem}
+#bk-root .bk-levelup{position:fixed;z-index:40;inset:auto 0 0;display:grid;gap:.5rem;max-width:520px;margin:0 auto;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom));border:1px solid var(--bk-rule);border-radius:14px 14px 0 0;background:var(--neco-surface);color:var(--neco-ink);box-shadow:0 -8px 24px rgb(0 0 0/.3)}
+#bk-root .bk-levelup p{margin:0}
+@media (min-width:1001px){
+#bk-root .bk-vt-twin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#bk-root .bk-vt-twin li{flex-flow:column nowrap;justify-content:start}
+#bk-root .bk-vt-twin li:has(>.bk-quiet){grid-column:1/-1}
+#bk-root .bk-levelup{inset:50% auto auto 50%;width:520px;translate:-50% -50%;border-radius:14px;padding-bottom:1rem}}

@@ -278,7 +278,7 @@ describe('Boxes & Kitties Wave 1C: Decisions (Jev) picker and per-role routing U
             id: 'bk-test-storyteller',
         });
 
-        for (const roleKey of ['adjudicator', 'turnChecks', 'proofreader', 'humaniser', 'preparation', 'tropeGuardRoute']) {
+        for (const roleKey of ['adjudicator', 'turnChecks', 'proofreader', 'humaniser', 'preparation', 'tropeGuardRoute', 'chatroom']) {
             expect(field.element.findAll(el => el.dataset.bkRoleSelect === `${roleKey}-primary`)).toHaveLength(1);
             expect(field.element.findAll(el => el.dataset.bkRoleSelect === `${roleKey}-fb1`)).toHaveLength(1);
             expect(field.element.findAll(el => el.dataset.bkRoleSelect === `${roleKey}-fb2`)).toHaveLength(1);

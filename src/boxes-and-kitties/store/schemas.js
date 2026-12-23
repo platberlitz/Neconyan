@@ -13,3 +13,5 @@ export const ORIGIN_SCHEMA = 'bk.origin/1';
 export const DRAWS_SCHEMA = 'bk.draws/1';
 export const CAST_SCHEMA = 'bk.cast/1';
 export const CAST_SELECTION_SCHEMA = 'bk.cast-selection/1';
+export const CHATROOM_SCHEMA = 'bk.chatroom/1';
+export const CHATROOM_STYLES_SCHEMA = 'bk.chatroom-styles/1';

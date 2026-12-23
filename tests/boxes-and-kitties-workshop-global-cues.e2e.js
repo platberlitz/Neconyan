@@ -1,4 +1,4 @@
-/* global document, fetch */
+/* global document */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,7 +90,6 @@ for (const phone of [true, false]) {
         const globalCard = ws.locator('.bk-ws-global-cues-card');
         const globalInput = ws.locator('.bk-ws-global-cues');
         const saveBtn = ws.locator('.bk-ws-global-cues-save');
-        const clearBtn = ws.locator('.bk-ws-global-cues-clear');
         const status = ws.locator('.bk-ws-global-cues-status');
 
         await expect(details).toBeVisible({ timeout: 15000 });

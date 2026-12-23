@@ -22,6 +22,7 @@ function memberRow(member, extra = null) {
         h('strong', { text: member.name, 'data-i18n-ignore': 'true' }),
         h('span', { class: 'bk-quiet', text: memberLine(member) }),
         powers ? h('span', { class: 'bk-quiet bk-party-powers', text: `Powers: ${powers}` }) : null,
+        member.trait ? h('span', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: `Trait: ${member.trait.name}, ${member.trait.rule}` }) : null,
         extra,
     ]);
 }

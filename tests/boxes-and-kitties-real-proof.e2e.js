@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, MutationObserver */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToSetupStep, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';

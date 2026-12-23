@@ -1,3 +1,4 @@
+import { acceptedSpeciality } from './persona-sheet.js';
 import { powerUsable } from './battle-ai.js';
 import { FRAME_SKILLS, hasBattleStatus, standingFoes, standingParty } from './battle-math.js';
 import { CALLOUT_CATEGORIES, CALLOUT_SEVERITIES, guardFreeActionDeterministic } from './free-action-guard.js';
@@ -459,6 +460,9 @@ export function validateAndNormalizeAdjudication(raw, rawTextOrCtx = '', maybeCt
         if (owned) item = owned.key;
     }
 
+    // A speciality tag stays only when this character owns it for this skill (plan 8.5).
+    const speciality = acceptedSpeciality(sheet, skill, raw.speciality);
+
     return {
         classification: 'check',
         text: fallbackText,
@@ -469,6 +473,7 @@ export function validateAndNormalizeAdjudication(raw, rawTextOrCtx = '', maybeCt
         reward,
         npc,
         item,
+        ...(speciality ? { speciality } : {}),
         source: 'llm',
     };
 }

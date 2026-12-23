@@ -317,13 +317,22 @@ test('a ticket the host job store interrupted on restart reads as interrupted an
     assert.equal(current.statusVersion, 4);
     const surprise = generationTicket({ ...record, bk: { ...record.bk, kind: 'surprise' } });
     assert.equal(surprise.retryable, false, 'stock content covers a lost Surprise; nothing paid is repeated');
+    // A campaign build carries on from the parts already on disk, so it is retryable too.
+    const build = generationTicket({ ...record, bk: { ...record.bk, kind: 'build', buildId: 'abcdefghijklmnopqrst', buildRun: { action: 'write', parts: null } } });
+    assert.equal(build.retryable, true);
+    assert.equal(build.buildId, 'abcdefghijklmnopqrst');
+    assert.deepEqual(build.run, { action: 'write', parts: null });
+    assert.equal(generationTicket(record).buildId, undefined, 'other tickets carry no build fields');
+    // A failed build keeps its report (which part failed and why); other failed tickets carry no result.
+    const failed = { ...record, state: 'failed', bk: { ...record.bk, stage: 'failed', reason: 'timeout', retryable: true, result: { failed: [{ part: 'core', reason: 'timeout' }] } } };
+    assert.equal(generationTicket(failed).result, undefined);
+    assert.deepEqual(generationTicket({ ...failed, bk: { ...failed.bk, kind: 'build', buildId: 'abcdefghijklmnopqrst' } }).result, { failed: [{ part: 'core', reason: 'timeout' }] });
 });
 
 test('BK01: account import and reset fence art revisions, audio jobs and workshop queues without touching other accounts', async t => {
     const { invalidateAccountRevisions, markWritten, revisionTick, slotKey, writtenSince } = await import('../src/boxes-and-kitties/art/revisions.js');
     const { cancelAccountAudioJobs, listAudioJobs, startAudioJob } = await import('../src/boxes-and-kitties/audio/jobs.js');
     const { setAudioProviderTestHooks } = await import('../src/boxes-and-kitties/audio/providers.js');
-    const { isCampaignFenced } = await import('../src/boxes-and-kitties/service.js');
     const http = await import('node:http');
 
     const rootA = fs.mkdtempSync(path.join(os.tmpdir(), 'bk01-a-'));

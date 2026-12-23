@@ -5,7 +5,7 @@ const STORY_EVENTS = Object.freeze([
 ]);
 
 export function followCampaign(api, id, handlers = {}) {
-    const { onView, onSealed, onRemoved, onProgress, onRouteNotice, onStoryEvent, onArtProgress } = handlers;
+    const { onView, onSealed, onRemoved, onProgress, onRouteNotice, onStoryEvent, onArtProgress, onRoom } = handlers;
     let closed = false;
     let source = null;
     let timer = 0;
@@ -65,6 +65,7 @@ export function followCampaign(api, id, handlers = {}) {
         onJson('progress', d => onProgress?.(d?.progress || null));
         onJson('route-notice', d => onRouteNotice?.(d?.notice || null));
         onJson('art-progress', d => onArtProgress?.(d));
+        onJson('chatroom', d => onRoom?.(d));
         for (const name of STORY_EVENTS) onJson(name, d => onStoryEvent?.(d));
         source.addEventListener('sealed', e => { noteCursor(e); if (!closed) onSealed?.(null); });
         source.addEventListener('removed', e => {
