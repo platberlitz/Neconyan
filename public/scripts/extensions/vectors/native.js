@@ -61,18 +61,21 @@ export async function runVectorWork(action, input = {}, { signal, onProgress, au
     const scope = `vectors:${action}:${JSON.stringify({ selected, ...input })}`;
     const activeKey = `${owner}:${scope}`;
     if (active.has(activeKey)) return active.get(activeKey);
+    // A purge names its own collections. The open chat can be the one that was just deleted, so it is neither saved nor compared.
+    const purging = action === 'purge';
     const client = await getOperationClient();
-    const promise = client.run(action === 'purge' ? 'vector-purge' : 'vectors', action === 'purge' ? input : { ...input, action }, {
+    const promise = client.run(purging ? 'vector-purge' : 'vectors', purging ? input : { ...input, action }, {
         scope, signal, prepareInput: async value => {
-            if (owner !== getCurrentUserHandle() || JSON.stringify(selected) !== JSON.stringify(locator())) throw new Error('The account or chat changed before vector work was accepted.');
+            const moved = () => owner !== getCurrentUserHandle() || !purging && JSON.stringify(selected) !== JSON.stringify(locator());
+            if (moved()) throw new Error('The account or chat changed before vector work was accepted.');
             if (isBusy?.()) throw Object.assign(new Error('The chat is still being written, so vector work waits for it.'), { deferred: true });
             if (!automatic && !await saveSettings(0, { returnResult: true })) throw new Error('Save the vector settings before starting this work.');
-            if (selected) await saveChatConditional({ throwOnError: true, throwOnPromptError: true });
-            if (owner !== getCurrentUserHandle() || JSON.stringify(selected) !== JSON.stringify(locator())) throw new Error('The account or chat changed before vector work was accepted.');
+            if (selected && !purging) await saveChatConditional({ throwOnError: true, throwOnPromptError: true });
+            if (moved()) throw new Error('The account or chat changed before vector work was accepted.');
             const settings = getContext().extensionSettings.vectors || {};
             const maySummarize = ['sync-chat', 'prompt'].includes(action) || action === 'query' && input.queryKind === 'chat';
             const acknowledgement = maySummarize && settings.summarize && settings.summary_source !== 'webllm' ? getActiveGenerationAcknowledgement() : null;
-            return action === 'purge' ? value : { ...value, ...(selected ? { locator: selected } : {}), acknowledgement };
+            return purging ? value : { ...value, ...(selected ? { locator: selected } : {}), acknowledgement };
         },
         onProgress: async (progress, job) => {
             await onProgress?.(progress, job);
