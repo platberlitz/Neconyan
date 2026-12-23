@@ -2991,6 +2991,8 @@ async function loadCustomGroupsFromServer() {
     if (handle !== getCurrentUserHandle() || (response.headers?.get?.('X-Neconyan-Account') && response.headers.get('X-Neconyan-Account') !== handle)) throw new Error('The active account changed.');
     loadCustomGroups(groups);
 }
+    // Agents can open on the Library, which is then drawn before the user's own kits are here.
+    redrawTemplateLibrary();
 
 async function ensureDefaultBundledAgents() {
     let touchedSeedState = false;
@@ -6105,6 +6107,11 @@ async function fetchTemplates() {
  */
 async function renderTemplateLibraryPanel({ force = false } = {}) {
     const mount = document.getElementById('ica--libraryMount');
+/** Draws the library again when it is already on the page. One still being drawn reads the kits last, so it needs nothing. */
+function redrawTemplateLibrary() {
+    if (document.querySelector('#ica--libraryMount .ica--template-browser')) void renderTemplateLibraryPanel({ force: true });
+}
+
     if (!(mount instanceof HTMLElement)) return;
     if (!force && mount.querySelector('.ica--template-browser')) {
         templateLibraryRefresh?.();

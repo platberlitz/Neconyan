@@ -1546,3 +1546,34 @@ test('setup controls wait for a slow agent library and retry a failed initial lo
         await api.post('/api/in-chat-agents/presets/delete', { headers: requestHeaders, data: { id: preset.id } });
     }
 });
+
+test('a Library that opens first shows your own starter kits', async ({ page }) => {
+    await isolateSettingsSaves(page, settings => {
+        settings.accountStorage = { ...settings.accountStorage, 'ica--workspace-view': 'library' };
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof window.SillyTavern?.getContext === 'function');
+    const api = page.request;
+    const requestHeaders = await headers(page);
+    const kit = { id: `library-first-${Date.now()}`, name: 'Library first kit', description: '', agentTemplateIds: ['tpl-length-trimmer'], customAgents: [] };
+    expect((await api.post('/api/in-chat-agents/groups/save', { headers: requestHeaders, data: kit })).ok()).toBe(true);
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+        await page.route('**/api/in-chat-agents/groups/list', async route => {
+            await held;
+            return route.continue();
+        });
+        const opening = openAgents(page);
+        // The built-in kits are drawn, the user's own are still on their way.
+        await expect(page.locator('.ica--group-card')).not.toHaveCount(0, { timeout: 45000 });
+        const card = page.locator('.ica--group-card', { hasText: kit.name });
+        await expect(card).toHaveCount(0);
+        release();
+        await opening;
+        await expect(card).toHaveCount(1);
+    } finally {
+        release();
+        await api.post('/api/in-chat-agents/groups/delete', { headers: requestHeaders, data: { id: kit.id, disposal: 'for-good' } });
+    }
+});
