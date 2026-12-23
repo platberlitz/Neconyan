@@ -109,13 +109,19 @@ test('an alias brings someone in on the server too, and a mention does not bring
     assert.ok(!sent.includes(PRIVATE));
 });
 
-test('no server code reads the cast except the size check on a save', () => {
+test('no server code reads the cast except the size check and the blank story files, and nothing that writes a reply can list it', () => {
     const files = fs.readdirSync(SOURCE_ROOT, { recursive: true }).map(String).filter(file => file.endsWith('.js'));
     const text = file => fs.readFileSync(new URL(file.split(path.sep).join('/'), SOURCE_ROOT), 'utf8');
+    const named = pattern => files.filter(file => pattern.test(text(file))).map(file => file.split(path.sep).join('/')).sort();
     const readsCast = files.filter(file => /story_mode/.test(text(file)) && /\.cast\b/.test(text(file)));
-    assert.deepEqual(readsCast.map(file => file.split(path.sep).join('/')), ['story-studio/cast-limits.js']);
-    const importers = files.filter(file => /cast-limits\.js'/.test(text(file))).map(file => file.split(path.sep).join('/')).sort();
-    assert.deepEqual(importers, ['endpoints/chats.js', 'story-studio/manuscripts.js']);
+    assert.deepEqual(readsCast.map(file => file.split(path.sep).join('/')).sort(), ['story-studio/cast-limits.js', 'story-studio/manuscripts.js']);
+    assert.deepEqual(named(/cast-limits\.js'/), ['endpoints/chats.js', 'story-studio/manuscripts.js']);
+    // The cast list for Copy from another story answers the writer's own request and has no other caller.
+    assert.deepEqual(named(/listManuscriptCasts/), ['endpoints/story-studio.js', 'story-studio/manuscripts.js']);
+    const uses = text('endpoints/story-studio.js').split('\n').filter(line => line.includes('listManuscriptCasts') && !line.trimStart().startsWith('assertManuscriptId'));
+    assert.deepEqual(uses, ['route(\'/manuscripts/casts\', directories => listManuscriptCasts(directories), \'stories\');']);
+    // Nothing that builds a prompt or runs a reply reads blank story files at all.
+    assert.deepEqual(named(/story-studio\/manuscripts\.js'/), ['account-search.js', 'endpoints/story-studio.js', 'operations/import-stories.js']);
 });
 
 async function listen(t, directories, handle) {

@@ -325,7 +325,11 @@ export function importManuscript(directories, { title, metadata, passages } = {}
     // A lorebook link in a file names a book on somebody else's account.
     delete header.chat_metadata.world_info;
     assertStoryCastFits(header);
-    const story = { ...writeNewStory(directories, freeTitle(directories, cleanTitle(title)), [header, ...passages], prepare) };
+    const story = { ...writeNewStory(directories, freeTitle(directories, cleanTitle(title)), [header, ...passages], (saved, id) => {
+        // The cast belongs to the new story, not to the one the file was made from.
+        if (isPlainObject(saved.story_mode.cast)) saved.story_mode.cast = { ...saved.story_mode.cast, story: id };
+        prepare?.(saved, id);
+    }) };
     delete story.chat;
     return story;
 }

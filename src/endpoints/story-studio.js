@@ -495,7 +495,6 @@ function importStory(directories, body) {
         const undo = [];
         try {
             return importManuscript(directories, body, (metadata, id) => {
-                if (isPlainObject(metadata.story_mode.cast)) metadata.story_mode.cast.story = id;
                 undo.push(writeStoryLorebook(directories, metadata, { to: id, lorebook: body.lorebook, lease }) ?? (() => {}));
                 undo.push(writeImportedState(directories, id, body.state) ?? (() => {}));
             });
