@@ -179,6 +179,7 @@
 - Turning off **Dialogue Colors** no longer sends a stray `{{dialoguecolors}}` to the model with every reply, and that includes disabling it in the **Extensions** list.
 - Stories have a **Cast**. Add someone with a name and a line, fill in the rest when it matters, and choose whether the model hears about them always, when mentioned, or never. **Private notes** never go to a model.
 - **Image Sandbox** is a new page in the sidebar for playing with Quick Image Gen without touching a chat: queue up prompts, draw variations side by side, compare them and only keep the settings you like. Quick Image Gen can also draw with **Kie.ai** now.
+- **Custom (OpenAI-compatible)** connections can show the model's thoughts for GPT, Gemini and Claude through the new **API Format** choice, settings a model refuses are left out automatically, and **Reasoning Effort** no longer offers Maximum for Gemini.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -386,6 +387,7 @@
 - PR #1323 (2026-12-23) `feat(presets): tell people when a newer version of their preset ships`
 - PR #1325 (2026-12-23) `fix(dialogue-colors): stop sending the raw macro while it's off`
 - PR #1326 (2026-12-23) `fix(conversation): stop regex rules from blocking replies`
+- PR #1327 (2026-12-23) `feat(custom): show thoughts and send only settings the model takes`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
