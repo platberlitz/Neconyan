@@ -201,6 +201,32 @@ export function listManuscriptTimelines(directories) {
     });
 }
 
+/** The lorebook each story links, for the stories that link one. */
+export function listManuscriptLorebooks(directories) {
+    const root = manuscriptsDirectory(directories);
+    return listManuscripts(directories).flatMap(({ id, title }) => {
+        const lorebook = readHeader(path.join(root, id, STORY_FILE), id)?.chat_metadata.world_info;
+        return typeof lorebook === 'string' && lorebook ? [{ id, title, lorebook }] : [];
+    });
+}
+
+/** Points a story at another lorebook, or at none (''), only while it still links `from`. Nothing else in it changes. */
+export function linkManuscriptLorebook(directories, { id, from, to } = {}) {
+    if (typeof from !== 'string' || typeof to !== 'string') {
+        fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'Name the lorebook this story links.');
+    }
+    const { chat, title, words, revision } = readManuscript(directories, id);
+    const [header, ...passages] = chat;
+    const current = header.chat_metadata.world_info ?? '';
+    if (current !== from) return { id, title, lorebook: current, changed: false };
+    const metadata = { ...header.chat_metadata };
+    if (to) metadata.world_info = to;
+    else delete metadata.world_info;
+    const next = { ...header, chat_metadata: metadata, manuscript: { ...header.manuscript, revision: crypto.randomUUID() } };
+    saveManuscript(directories, { id, chat: [next, ...passages], revision, words });
+    return { id, title, lorebook: to, changed: true };
+}
+
 function writeNewStory(directories, title, source = null, prepare = null) {
     const root = manuscriptsDirectory(directories);
     fs.mkdirSync(root, { recursive: true });

@@ -28,6 +28,8 @@ import {
 import { setPersonaDescription, updatePersonaLorebookActions, user_avatar } from './personas.js';
 import { power_user } from './power-user.js';
 import { beginRoleplaySave, finishRoleplaySave } from './roleplay-save-chain.js';
+import { getStandaloneChatId } from './standalone-chat-source.js';
+import { getCurrentUserHandle } from './user.js';
 import { escapeHtml, uuidv4 } from './utils.js';
 import { getCardEntryExclusionStore, selected_world_info, updateCardEntryExclusions, world_info } from './world-info.js';
 import { getCardEntryExclusions, removeBookFromExclusions, renameBookInExclusions, setCardEntryExclusions } from './world-info-card-exclusions.js';
@@ -42,6 +44,9 @@ function isOpenChat(item) {
     if (item.group) return Boolean(selected_group) && String(item.group) === String(selected_group);
     return this_chid !== undefined && characters[this_chid]?.avatar === item.avatar;
 }
+
+/** Blank stories are not in the chat list, so they are read and changed through their own routes. */
+const isOpenStory = id => getStandaloneChatId() === id;
 
 async function rewriteOpenChat(from, to) {
     const { changed, value } = rewriteChatLorebook(chat_metadata, from, to);
@@ -69,6 +74,12 @@ async function rewriteOpenChat(from, to) {
         throw error;
     }
     return 1;
+}
+
+async function linkOpenChat(name) {
+    chat_metadata[METADATA_KEY] = name;
+    $('.chat_lorebook_button').addClass('world_set');
+    if (await saveMetadata() === false) throw new Error(t`The chat could not be saved.`);
 }
 
 async function rewriteExtraBooks(from, to) {
@@ -196,6 +207,34 @@ async function closedChatSteps(from, to, handledOpenGeneration) {
     return steps;
 }
 
+async function storyRequest(action, body = {}) {
+    const response = await fetch(`/api/story-studio/manuscripts/${action}`, {
+        method: 'POST',
+        headers: { ...getRequestHeaders(), 'X-Neconyan-Account': getCurrentUserHandle() },
+        body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.ok) {
+        throw Object.assign(new Error(data?.error || t`The server answered ${response.status}.`), { status: response.status });
+    }
+    return data.story ?? data.stories;
+}
+
+const storiesLinking = async name => (await storyRequest('lorebooks')).filter(story => linkPointsAt(story.lorebook, name));
+
+async function closedStorySteps(from, to, handledOpenGeneration) {
+    return (await storiesLinking(from))
+        .filter(story => !(isOpenStory(story.id) && getChatGeneration() === handledOpenGeneration))
+        .map(story => ({
+            label: t`the story ${story.title}`,
+            run: async () => {
+                if (isOpenStory(story.id)) return rewriteOpenChat(from, to);
+                const { changed } = await storyRequest('lorebook', { id: story.id, from: story.lorebook, to: to ?? '' });
+                return changed ? 1 : 0;
+            },
+        }));
+}
+
 async function rewriteConversation(from, to) {
     const { refreshConversationStore, flushConversationStore } = await import('./neconyan-conversation/store-sync.js');
     const { getConversationStore } = await import('./neconyan-conversation/context.js');
@@ -272,7 +311,7 @@ function notebookResults(report) {
 /**
  * Moves every link to a lorebook to its new name, or removes it when the lorebook is deleted: the open chat, the
  * extra lorebooks of cards, the lorebook of every persona, the main lorebook of each card (saved through the card's
- * own route, changing only that link), the chats that are not open, and the Conversation 'Lorebook Override' of
+ * own route, changing only that link), the chats and blank stories that are not open, and the Conversation 'Lorebook Override' of
  * every thread. Notebook links are moved by the server with the lorebook itself; its report joins this one. A step
  * that fails is reported in one error and the rest still run.
  * @param {string} from Name that was renamed or deleted
@@ -293,8 +332,11 @@ export async function rewriteLorebookLinks(from, to = null, { notebooks = null }
     let chatSteps = [];
     const chatListing = await runLorebookLinkSteps([{ label: t`the list of chats`, run: async () => { chatSteps = await closedChatSteps(from, to, initialChatGeneration); } }]);
     const chats = await runLorebookLinkSteps(chatSteps);
+    let storySteps = [];
+    const storyListing = await runLorebookLinkSteps([{ label: t`the list of blank stories`, run: async () => { storySteps = await closedStorySteps(from, to, initialChatGeneration); } }]);
+    const stories = await runLorebookLinkSteps(storySteps);
     const conversation = await runLorebookLinkSteps([{ label: t`Conversation lorebook overrides`, run: () => rewriteConversation(from, to) }]);
-    const results = [cardsAndSettings, chatListing, chats, conversation, notebookResults(notebooks)];
+    const results = [cardsAndSettings, chatListing, chats, storyListing, stories, conversation, notebookResults(notebooks)];
     const moved = results.reduce((sum, result) => sum + result.moved, 0);
     const failed = results.flatMap(result => result.failed);
     clearLorebookNotice(link => linkPointsAt(link.name, from));
@@ -311,6 +353,16 @@ export async function rewriteLorebookLinks(from, to = null, { notebooks = null }
     return { moved, failed };
 }
 
+/** Links a closed story that links nothing. Answers with the lorebook it links then; a story that is gone has none. */
+async function linkClosedStory(id, name) {
+    try {
+        return (await storyRequest('lorebook', { id, from: '', to: name })).lorebook;
+    } catch (error) {
+        if (error.status === 404) return '';
+        throw error;
+    }
+}
+
 /** Every link to a lorebook, in a shape that can be written back later. Empty lists are left out. */
 async function collectLorebookLinks(name, { global = false } = {}) {
     const { getConversationStore } = await import('./neconyan-conversation/context.js');
@@ -324,6 +376,7 @@ async function collectLorebookLinks(name, { global = false } = {}) {
         exclusions: exclusions.cards.map(({ avatar, entries }) => ({ avatar, entries: entries.filter(entry => entry.book === name) })).filter(card => card.entries.length),
         conversations: rewriteConversationOverrides(structuredClone(getConversationStore()), name, null),
         chats,
+        stories: (await storiesLinking(name)).map(({ id, title }) => ({ id, title })),
     };
     return { ...Object.fromEntries(Object.entries(links).filter(([, list]) => list.length)), ...(global ? { global: true } : {}) };
 }
@@ -405,9 +458,13 @@ export async function restoreLorebookLinks(name, links) {
             };
             if (!isOpenChat(item)) return linkClosedChat(item, plan);
             if (!plan(chat_metadata).changed) return;
-            chat_metadata[METADATA_KEY] = name;
-            $('.chat_lorebook_button').addClass('world_set');
-            if (await saveMetadata() === false) throw new Error(t`The chat could not be saved.`);
+            await linkOpenChat(name);
+        } })),
+        ...(links.stories ?? []).map(({ id, title }) => ({ label: t`the story ${title}`, run: async () => {
+            const open = isOpenStory(id);
+            const current = open ? chat_metadata[METADATA_KEY] : await linkClosedStory(id, name);
+            if (current && current !== name) taken.push(t`the story ${title}`);
+            else if (open && !current) await linkOpenChat(name);
         } })),
     ];
     if (links.global && !selected_world_info.includes(name)) selected_world_info.push(name);

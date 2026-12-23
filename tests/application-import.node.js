@@ -1452,3 +1452,41 @@ test('blank stories stay out of an import that does not ask for them', async t =
     assert.ok(record.result.excluded.every(item => item.reason === 'Blank stories were not selected for this import.'));
     assert.equal(fs.existsSync(path.join(p.base.directories.root, story.book)), true);
 });
+
+/** A backup with a blank story, and a Litterbox item that kept an older copy of the same story's lorebook. */
+function storyBesideLitterbox(p) {
+    const story = backupStory(p, 'Lamp');
+    const litterbox = ['litterbox/items/one/manifest.json', `litterbox/items/one/payload/worlds/Chat Book ${story.id}.json`];
+    sourceFile(p, 'settings.json', '{"name1":"Kris"}');
+    sourceFile(p, litterbox[0], '{"schema":1}');
+    sourceFile(p, litterbox[1], '{"entries":{"0":{"uid":0,"content":"Thrown away"}}}');
+    return { story, litterbox };
+}
+
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import brings a blank story and what is in the Litterbox`, async t => {
+    const p = setup(t, `stories-litterbox-${mode}`);
+    const { story, litterbox } = storyBesideLitterbox(p);
+    const input = await storyInput(p, mode, 'both');
+    delete input.content;
+    const accepted = await accept(p, 'both', input);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'both').state, 'completed');
+    const files = [...storyFilesOf(story), ...litterbox];
+    assert.deepEqual(bytesOf(p.base.directories.root, files), bytesOf(p.sourceRoot, files));
+    assert.deepEqual(storyTitles(p), ['Lamp']);
+});
+
+for (const mode of ['folder', 'zip']) test(`blank stories chosen from a ${mode} bring nothing out of the Litterbox`, async t => {
+    const p = setup(t, `stories-no-litterbox-${mode}`);
+    const { story, litterbox } = storyBesideLitterbox(p);
+    const accepted = await accept(p, 'chosen', await storyInput(p, mode, 'chosen', ['stories']));
+    await runOperation(accepted.context);
+    const record = readOperation(p.base, 'chosen');
+    assert.deepEqual([record.state, record.result.imported, record.result.skippedCount], ['completed', 4, 0]);
+    const root = p.base.directories.root;
+    assert.deepEqual(bytesOf(root, storyFilesOf(story)), bytesOf(p.sourceRoot, storyFilesOf(story)));
+    assert.equal(fs.existsSync(path.join(root, 'litterbox', 'items', 'one')), false);
+    assert.equal(fs.existsSync(path.join(root, 'worlds', path.basename(litterbox[1]))), false);
+    const left = record.result.excluded.map(item => item.file);
+    for (const relative of litterbox) assert.ok(left.includes(relative), relative);
+});
