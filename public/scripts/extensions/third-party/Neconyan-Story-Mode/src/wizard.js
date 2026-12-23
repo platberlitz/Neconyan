@@ -79,13 +79,13 @@ const QUESTIONS = Object.freeze({
     }),
     characters: Object.freeze({
         question: 'Who are the main characters? Give each a name and a line about them.',
-        hint: 'One per line, such as: Mira Vale: a smuggler who owes the wrong people.',
-        placeholder: 'Mira Vale: a smuggler who owes the wrong people.',
+        hint: 'One per line, such as: Miruku: a smuggler who owes the wrong people.',
+        placeholder: 'Miruku: a smuggler who owes the wrong people.',
     }),
     outline: Object.freeze({
         question: 'Where does the story open, and where should the first chapter go?',
         hint: 'Lines such as Chapter 1: Title, - a scene, and Beat: what happens first. Plain notes work too.',
-        placeholder: 'Chapter 1: Low Tide\n- Mira loses the cargo at the docks\nBeat: Mira watches the customs boat circle her skiff.',
+        placeholder: 'Chapter 1: Low Tide\n- Miruku loses the cargo at the docks\nBeat: Miruku watches the customs boat circle the skiff.',
     }),
 });
 
@@ -1795,7 +1795,7 @@ function mountWizard(root, { metadata, chatKey, options, close }) {
         control.value = editing.get(target) ?? '';
         control.addEventListener('input', () => editing.set(target, control.value));
         const formatHint = target === 'characters'
-            ? 'One character per line: Name: description. Extra names go in brackets: Mira Vale [Mira, the Captain]: description.'
+            ? 'One character per line: Name: description. Extra names go in brackets: Miruku [Miru, the Captain]: description.'
             : target === 'outline'
                 ? 'Lines such as Chapter 1: Title, then - a scene, and Beat: what happens first.'
                 : '';

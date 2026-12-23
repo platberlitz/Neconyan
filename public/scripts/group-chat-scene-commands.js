@@ -279,7 +279,7 @@ export function registerGroupSceneSlashCommands() {
             SlashCommandNamedArgument.fromProps({ name: 'forget', description: t`false keeps the first member's memory too`, typeList: [ARGUMENT_TYPE.BOOLEAN], isRequired: false }),
         ],
         unnamedArgumentList: [rangeArgument()],
-        helpString: t`Moves one member's memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Mira keep=true`,
+        helpString: t`Moves one member's memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Miruku keep=true`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'heard-get',

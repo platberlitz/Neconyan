@@ -1743,4 +1743,19 @@ describe('bundled catalogue revision', () => {
         expect(getBundledAgentLatestTemplatePlan([customised], [template]).updates).toEqual([]);
         expect(customised).toMatchObject({ sourceTemplateId: 'tpl-the-tally', prompt: old.prompt, postProcess: { extractVariable: 'ledger_data' } });
     });
+
+    test('a new example name reaches untouched copies and leaves an edited copy alone', async () => {
+        const { getBundledAgentLatestTemplatePlan, normalizeAgent } = await importAgentStore();
+        const template = readTemplate('visual-map-companion.json');
+        const old = { ...template, id: 'installed-copy', sourceTemplateId: template.id, version: 1 };
+        old.prompt = template.prompt.replaceAll('Miruku', 'Mara');
+        expect(old.prompt).not.toBe(template.prompt);
+
+        const [update] = getBundledAgentLatestTemplatePlan([normalizeAgent(old)], [template]).updates;
+        expect(update.agent.prompt).toBe(template.prompt);
+
+        const edited = normalizeAgent({ ...old, prompt: 'My own map prompt.', phaseLocked: true });
+        expect(getBundledAgentLatestTemplatePlan([edited], [template]).updates).toEqual([]);
+        expect(edited.prompt).toBe('My own map prompt.');
+    });
 });

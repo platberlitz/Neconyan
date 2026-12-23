@@ -736,19 +736,19 @@ export function importErrataBlocks(raw, existing = []) {
 
 /** Sample values for previews, so a template shows how it reads with real text in it. */
 export const PREVIEW_VARS = Object.freeze({
-    story: 'The lantern guttered as Mara reached the bottom of the stairs.',
-    direction: 'Mara finds the letter her brother hid.',
+    story: 'The lantern guttered as Miruku reached the bottom of the stairs.',
+    direction: 'Miruku finds the letter Makiri hid.',
     answers: 'Answers from the writer:\n- The letter is a warning.',
     count: '3',
     scene: 'The cellar under the inn, just before dawn.',
     passage: 'She opened the door.',
     words: '250',
     title: 'Chapter 4',
-    passages: 'The lantern guttered as Mara reached the bottom of the stairs.',
-    brief: 'Mara reads the letter and decides to leave before the others wake.',
+    passages: 'The lantern guttered as Miruku reached the bottom of the stairs.',
+    brief: 'Miruku reads the letter and decides to leave before the others wake.',
     fields: 'looks, wants',
-    person: 'Name: Mara\nRole in the story: The innkeeper\'s daughter',
-    cast: 'People already in the story:\nName: Tobias\nRole in the story: Mara\'s missing brother',
+    person: 'Name: Miruku\nRole in the story: The innkeeper',
+    cast: 'People already in the story:\nName: Makiri\nRole in the story: Hid the letter',
 });
 
 function fieldLabel(caption, control, className = '') {
