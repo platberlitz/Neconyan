@@ -51,7 +51,7 @@ export function createSandboxController(deps) {
             // Runs for each finished picture, so a later stop or failure cannot lose it.
             onEntries: entries => {
                 if (destroyed || !entries.length) return;
-                results = [...entries.map(entry => ({ entry, jobId: job.id, label: job.label })).reverse(), ...results]
+                results = [...entries.map(entry => ({ entry, jobId: job.id, label: job.label, request })).reverse(), ...results]
                     .slice(0, SANDBOX_RESULT_LIMIT);
                 hooks.onEntries(entries);
                 emit("results");
@@ -120,7 +120,10 @@ export function createSandboxController(deps) {
             }
         }
         return {
-            job: { prompt: request.prompt, negative: request.negative, settings, request, label, addToGallery: draft.addToGallery },
+            job: {
+                prompt: request.prompt, negative: request.negative, settings, request, label, addToGallery: draft.addToGallery,
+                provider: settings.provider, size: [settings.width, settings.height], count: settings.batchCount,
+            },
         };
     }
 
@@ -197,6 +200,13 @@ export function createSandboxController(deps) {
         }], "start"),
         countVariations: () => countVariationPlan(planVariations()),
         runVariations: () => submit(variationRequests(), "start"),
+        // The same request with a new seed.
+        vary(entry) {
+            const request = results.find(result => result.entry === entry)?.request;
+            if (!request) return "";
+            const overrides = { ...request.overrides, seed: createSeed(), batchCount: 1 };
+            return submit([{ request: { ...request, overrides } }], queue.isBusy() ? "add" : "start");
+        },
         // Built again from the request, so a corrected key or address is used.
         retry(id) {
             const job = queue.list().find(item => item.id === id);

@@ -113,6 +113,26 @@ describe('Image Sandbox controller', () => {
         expect(runs[1].job.settings.novelaiKey).toBe('second-key');
     });
 
+    test('Vary repeats a picture\'s own request with a new seed, not the settings on screen', async () => {
+        const { controller, runs } = createHarness();
+        const entry = { id: 'one', prompt: 'a cat' };
+        controller.updateDraft({ prompt: 'a cat' });
+        controller.updateOverrides({ steps: 12, batchCount: 3 });
+        controller.generate();
+        await flush();
+        runs[0].hooks.onEntries([entry]);
+        runs[0].finish();
+        await flush();
+        controller.updateDraft({ prompt: 'a dog' });
+        controller.updateOverrides({ steps: 40 });
+        expect(controller.vary(entry)).toBe('');
+        await flush();
+        expect(runs[1].job.prompt).toBe('a cat');
+        expect(runs[1].job.settings).toMatchObject({ steps: 12, seed: 4242, batchCount: 1 });
+        expect(controller.vary({ id: 'unknown' })).toBe('');
+        expect(runs).toHaveLength(2);
+    });
+
     test('input pictures reach only the job, and a service limit refuses the run', async () => {
         const { controller, deps, runs } = createHarness();
         controller.updateDraft({ prompt: 'a cat' });
