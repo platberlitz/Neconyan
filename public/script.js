@@ -24890,7 +24890,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-main-tabs-languages', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261223-image-sandbox', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),
