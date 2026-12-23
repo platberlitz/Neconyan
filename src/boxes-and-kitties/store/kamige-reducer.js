@@ -167,6 +167,11 @@ export const KAMIGE_HANDLERS = Object.freeze({
         state.kamige.route = data.route ?? null;
         return state;
     },
+    'heart.opened'(state, data) {
+        const bond = state.kamige.bonds[data.npc];
+        bond.events = [...list(bond.events), { id: data.event, scene: data.scene, decision: data.decision }];
+        return state;
+    },
     'decision.made'(state, data) {
         state.kamige.chose[data.decision] = data.option;
         return state;

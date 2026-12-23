@@ -2,6 +2,7 @@
 // the stage by its word, never a figure, and only what this turn has moved.
 
 import { currentStage, driftOf, isComplicated } from '../rules/bonds.js';
+import { heartAt } from '../rules/hearts.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 
 const list = value => (Array.isArray(value) ? value : []);
@@ -62,9 +63,20 @@ export function bondBrief(state, world, npc, name = '') {
     };
 }
 
+/** The heart event this turn's answer opened, or null. */
+function openedHeart(state, world) {
+    const answer = list(state.choices?.offered).find(card => card.id === state.current?.choiceId)?.decision;
+    const heart = answer ? heartAt(state, world, answer) : null;
+    return heart && {
+        name: list(world?.sealed?.cast).find(person => person.id === heart.npc)?.name ?? heart.npc,
+        title: heart.title,
+        goal: heart.goal,
+    };
+}
+
 /**
  * Everybody bonded who is in the open scene, and a bonded Game Master in every scene.
- * @returns {{meters: string[], story: {meter: string, up: boolean}[], goal: string, people: object[]}|null}
+ * @returns {{meters: string[], story: {meter: string, up: boolean}[], goal: string, heart: object|null, people: object[]}|null}
  */
 export function bondContext(state, world, gm = null) {
     const { kamige } = state ?? {};
@@ -77,6 +89,7 @@ export function bondContext(state, world, gm = null) {
         meters: list(kamige.meters).map(meter => meter.name).filter(Boolean),
         story: changes.filter(change => change.meter && !change.npc).map(change => ({ meter: nameOf(change.meter), up: change.amount > 0 })),
         goal: scene?.goal ?? '',
+        heart: openedHeart(state, world),
         people: list(kamige.bonded).filter(npc => here.has(npc))
             .map(npc => bondBrief(state, world, npc, npc === gm?.id ? gm.name : '')).filter(person => person?.label),
     };
@@ -99,6 +112,7 @@ export function bondLines(bonds) {
     if (!bonds) return [];
     return [
         bonds.goal ? `Aim of this scene, for you alone: ${bonds.goal}` : '',
+        bonds.heart ? `This hour matters to ${bonds.heart.name} ('${bonds.heart.title}'). Play it out: ${bonds.heart.goal}` : '',
         ...bonds.people.map(bondLine),
         bonds.people.length ? 'Show each bond through behaviour that fits its word, and no closer. The game alone moves a bond: never announce a change, name a meter or give a figure.' : '',
     ].filter(Boolean);

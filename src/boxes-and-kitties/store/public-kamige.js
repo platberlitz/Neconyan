@@ -69,9 +69,11 @@ function lastMoment(state, world, npc) {
     const seen = answers.find(option => option?.effects?.some(effect => effect.npc === npc)
         || (option?.tags?.length && scene.present?.includes(npc)));
     const stepped = last?.scene === moment;
+    const heart = (bonds[npc].events ?? []).find(entry => entry.scene === moment);
     return {
         title: scene?.title ?? '',
         answer: seen?.label ?? null,
+        heart: heart ? world.sealed.kamige.people[npc].events.find(entry => entry.id === heart.id)?.title ?? null : null,
         from: stepped ? stageLabel(last.from) : null,
         to: stepped ? stageLabel(last.to) : null,
     };

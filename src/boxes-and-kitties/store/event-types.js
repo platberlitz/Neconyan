@@ -81,6 +81,7 @@ export const EVENT_TYPES = Object.freeze([
     'decision.made',
     'bond.stage',
     'route.locked',
+    'heart.opened',
     'testimony.started',
     'testimony.pressed',
     'testimony.presented',

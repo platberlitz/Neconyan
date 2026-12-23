@@ -46,7 +46,7 @@ import {
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
 import { neglectEffects } from './bonds.js';
-import { currentScene, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
+import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
 import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
@@ -453,7 +453,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         ...winds.map(entry => event('secondwind.spent', state.turn, entry.data)),
         ...(rollRequired && !callout ? avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }) : []),
         ...(choice.lead && !callout ? [leadOutcomeEvent(state, choice, outcome)] : []),
-        ...(choice.decision ? [event('decision.made', state.turn, choice.decision)] : []),
+        ...(choice.decision ? [event('decision.made', state.turn, choice.decision), ...heartEvents(state, game, choice)] : []),
     );
 
     let after = applyPreview(state, events, game.at);

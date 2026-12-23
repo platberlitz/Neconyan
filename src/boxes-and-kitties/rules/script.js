@@ -1,10 +1,12 @@
 // The written-ahead script of a kamige (bk.script/1): the words of a scene,
 // shown as they were written, with no model. A scene without a script keeps
 // the usual words. `after` holds what follows an answer ('<decision>:<option>')
-// and what someone says to a line ('line:<line id>').
+// and what someone says to a line ('line:<line id>'). `hearts` holds the words
+// of each heart event, which follow the answer that opened it.
 
 import { EXPRESSIONS } from '../prompts/narration-format.js';
 import { evaluateCondition } from './endings.js';
+import { heartAt } from './hearts.js';
 import { decisionsOf } from './routes.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
@@ -41,7 +43,11 @@ export function openingLines(state, world) {
 /** The lines that follow an answer the player chose. */
 export function answerLines(state, world, decision) {
     if (!decision) return [];
-    return spoken(sceneScript(world, decision.scene)?.after?.[`${decision.decision}:${decision.option}`], state);
+    const heart = heartAt(state, world, decision);
+    return spoken([
+        ...list(sceneScript(world, decision.scene)?.after?.[`${decision.decision}:${decision.option}`]),
+        ...(heart ? list(world.sealed.kamige.scripts?.hearts?.[heart.id]) : []),
+    ], state);
 }
 
 /** What someone says to a written line, or null when the script leaves it open. */
@@ -76,6 +82,23 @@ export function scriptProblems(sealed, conditionProblems) {
     const limits = KAMIGE_TABLES.script;
     const errors = [];
     let total = 0;
+    const check = (lines, at, max, present) => {
+        if (!Array.isArray(lines) || !lines.length) return errors.push(`${at}:missing`);
+        if (lines.length > max) errors.push(`${at}:too-many-lines`);
+        if (lines.every(line => line?.when)) errors.push(`${at}:may-be-empty`);
+        for (const [index, line] of lines.entries()) {
+            const spot = `${at}.${index + 1}`;
+            const words = typeof line?.text === 'string' ? line.text.trim() : '';
+            total += words.length;
+            if (!TAGS.has(line?.tag)) errors.push(`${spot}:tag`);
+            if (!words || words.length > limits.line) errors.push(`${spot}:text`);
+            if (line?.tag === 'say' ? !present.has(line.speaker) : line?.speaker && !present.has(line.speaker)) errors.push(`${spot}:not-present`);
+            if (line?.expression !== undefined && !EXPRESSIONS.includes(line.expression)) errors.push(`${spot}:expression`);
+            if (line?.when) errors.push(...conditionProblems(line.when).map(problem => `${spot}:${problem}`));
+        }
+        return undefined;
+    };
+    const met = new Set();
     for (const [id, script] of Object.entries(scripts.scenes)) {
         const where = `script.${id}`;
         const scene = list(chart?.scenes).find(entry => entry.id === id);
@@ -84,31 +107,21 @@ export function scriptProblems(sealed, conditionProblems) {
             continue;
         }
         const present = new Set(list(scene.present));
-        const check = (lines, at, max) => {
-            if (!Array.isArray(lines) || !lines.length) return errors.push(`${at}:missing`);
-            if (lines.length > max) errors.push(`${at}:too-many-lines`);
-            if (lines.every(line => line?.when)) errors.push(`${at}:may-be-empty`);
-            for (const [index, line] of lines.entries()) {
-                const spot = `${at}.${index + 1}`;
-                const words = typeof line?.text === 'string' ? line.text.trim() : '';
-                total += words.length;
-                if (!TAGS.has(line?.tag)) errors.push(`${spot}:tag`);
-                if (!words || words.length > limits.line) errors.push(`${spot}:text`);
-                if (line?.tag === 'say' ? !present.has(line.speaker) : line?.speaker && !present.has(line.speaker)) errors.push(`${spot}:not-present`);
-                if (line?.expression !== undefined && !EXPRESSIONS.includes(line.expression)) errors.push(`${spot}:expression`);
-                if (line?.when) errors.push(...conditionProblems(line.when).map(problem => `${spot}:${problem}`));
-            }
-            return undefined;
-        };
-        check(script?.lines, `${where}.opening`, limits.linesPerScene);
+        check(script?.lines, `${where}.opening`, limits.linesPerScene, present);
+        for (const option of list(scene.decisions).flatMap(decision => list(decision.options))) if (option?.npc) met.add(option.npc);
         const asked = [
             ...decisionsOf(sealed.kamige, scene).flatMap(decision => list(decision.options).map(option => `${decision.id}:${option.id}`)),
             ...list(talks?.[id]).map(line => `line:${line.id}`),
         ];
         const after = script?.after ?? {};
-        for (const key of asked) check(after[key], `${where}.${key}`, limits.followUps);
+        for (const key of asked) check(after[key], `${where}.${key}`, limits.followUps, present);
         for (const key of Object.keys(after)) if (!asked.includes(key)) errors.push(`${where}.${key}:unknown`);
     }
+    // Somebody met in a written scene brings their heart events with them, so those need words too.
+    const hearts = scripts.hearts ?? {};
+    const owners = new Map(Object.entries(sealed.kamige.people ?? {}).flatMap(([npc, person]) => list(person?.events).map(entry => [entry.id, npc])));
+    for (const [id, npc] of owners) if (met.has(npc) || hearts[id]) check(hearts[id], `script.heart.${id}`, limits.followUps, new Set([npc]));
+    for (const id of Object.keys(hearts)) if (!owners.has(id)) errors.push(`script.heart.${id}:unknown`);
     if (total > limits.total) errors.push('script:too-long');
     return errors;
 }

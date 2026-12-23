@@ -437,6 +437,29 @@ describe('Kamige checks', () => {
         refuses(chosen((lock, sealed) => { const [route] = ledRoutes(sealed); route.when = { stage: true, npc: route.npc, op: '>=', value: 'noticed' }; }), /:lock-asks-a-word$/);
     });
 
+    it('takes a heart event only where it can open, and never for less than the hour it stands in for', () => {
+        const hearted = edit => sealed => {
+            const [npc] = sealed.kamige.bonded;
+            const gains = (effects, amount) => effects.some(effect => effect.npc === npc && (amount ?? effect.amount) > 0);
+            const hours = scenesOf(sealed).filter(scene => scene.kind === 'free-time' && scene.present.includes(npc))
+                .flatMap(optionsOf).filter(option => gains(option.effects ?? []));
+            for (const option of hours) option.npc = npc;
+            const { id: meter } = sealed.kamige.meters.find(entry => entry.role === 'closeness');
+            const event = (id, atStage) => ({ id, atStage, title: 'A small thing', goal: 'They show you a small thing.', effects: [{ type: 'meter.add', npc, meter, amount: 2 }] });
+            const events = [event('first-thing', 'familiar'), event('second-thing', 'friendly')];
+            sealed.kamige.people[npc] = { ...sealed.kamige.people[npc], events };
+            edit(events, sealed, npc);
+        };
+        assert.deepEqual(errorsAfter(hearted(() => {})), []);
+        refuses(hearted(events => { events[0].effects[0].amount = 3; }), /:event\.first-thing:points:/);
+        refuses(hearted(events => { events[0].effects[0].npc = 'somebody-else'; }), /:event\.first-thing:effects$/);
+        refuses(hearted(events => { events[1].atStage = 'familiar'; }), /:event\.second-thing:stage$/);
+        refuses(hearted(events => { events[1].id = 'first-thing'; }), /first-thing:repeated$/);
+        refuses(hearted(events => { events[0].title = ''; }), /:event\.first-thing:title$/);
+        refuses(hearted((events, sealed) => { for (const option of scenesOf(sealed).flatMap(optionsOf)) delete option.npc; }), /:events-never-open$/);
+        refuses(hearted((events, sealed, npc) => { optionsOf(firstStory(sealed))[0].npc = npc; }), /:person$/);
+    });
+
     it('refuses counts, lengths, people and tags out of range', () => {
         const cases = [
             sealed => { firstStory(sealed).title = 'A'.repeat(61); },

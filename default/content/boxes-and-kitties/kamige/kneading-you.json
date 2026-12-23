@@ -356,7 +356,69 @@
           "familiar": "He would rather hear that a loaf is bad than that it is lovely.",
           "friendly": "Work beside him when there is nobody there to see it.",
           "close": "He wants his name on something, and will never say so."
-        }
+        },
+        "events": [
+          {
+            "id": "the-lopsided-loaf",
+            "atStage": "familiar",
+            "title": "The Lopsided Loaf",
+            "goal": "You find the loaf you shaped badly in your first week on a shelf of its own. Toby kept it, and has to say why.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "tobias-toby-penhallow",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "tobias-toby-penhallow",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "the-letter-he-kept",
+            "atStage": "friendly",
+            "title": "The Letter He Kept",
+            "goal": "Toby shows you the polite letter he was left instead of the shop, and says what it did to him.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "tobias-toby-penhallow",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "tobias-toby-penhallow",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "second-apron",
+            "atStage": "close",
+            "title": "Second Apron",
+            "goal": "Toby has altered an apron to fit you and given it a hook of its own. He says far less about it than it means.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "tobias-toby-penhallow",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "tobias-toby-penhallow",
+                "amount": 1
+              }
+            ]
+          }
+        ]
       },
       "billie-oduya": {
         "age": 29,
@@ -383,7 +445,69 @@
           "familiar": "She remembers who was there on the bad nights.",
           "friendly": "Tell her things straight away. She hates to find out last.",
           "close": "Ask where she would go, if it were up to her."
-        }
+        },
+        "events": [
+          {
+            "id": "ring-the-bell",
+            "atStage": "familiar",
+            "title": "Ring the Bell",
+            "goal": "Billie lets you ring the bell of the tram, which nobody but the driver is allowed to touch.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "billie-oduya",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "billie-oduya",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "the-unused-ticket",
+            "atStage": "friendly",
+            "title": "The Unused Ticket",
+            "goal": "Billie shows you the one-way ticket out of town that she bought years ago and never used.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "billie-oduya",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "billie-oduya",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "her-own-stop",
+            "atStage": "close",
+            "title": "Her Own Stop",
+            "goal": "Billie knows the stop of everybody in town. She marks one for herself on the map, in pencil, and it is the bakery.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "billie-oduya",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "billie-oduya",
+                "amount": 1
+              }
+            ]
+          }
+        ]
       },
       "noor-castellan": {
         "age": 34,
@@ -410,7 +534,69 @@
           "familiar": "Do not ask twice. She heard you the first time.",
           "friendly": "She trusts people who can bear a silence.",
           "close": "Tell her something true that does you no credit."
-        }
+        },
+        "events": [
+          {
+            "id": "correct-change",
+            "atStage": "familiar",
+            "title": "Correct Change",
+            "goal": "Noor pays back a penny she has owed the shop for some time, and finds that she does not want to be even.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "noor-castellan",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "noor-castellan",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "the-other-notebook",
+            "atStage": "friendly",
+            "title": "The Other Notebook",
+            "goal": "Noor has a second notebook, a private one. She lets you see a single page, and your name is on it.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "noor-castellan",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "noor-castellan",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "butter-this-time",
+            "atStage": "close",
+            "title": "Butter This Time",
+            "goal": "Noor admits that she has always asked for what she always has, and asks you to ask her what she wants.",
+            "effects": [
+              {
+                "type": "meter.add",
+                "meter": "heart",
+                "npc": "noor-castellan",
+                "amount": 2
+              },
+              {
+                "type": "meter.add",
+                "meter": "trust",
+                "npc": "noor-castellan",
+                "amount": 1
+              }
+            ]
+          }
+        ]
       },
       "philippa-marchpane": {
         "age": 74,
@@ -697,6 +883,7 @@
                 {
                   "id": "toby",
                   "label": "Help Toby sharpen the knives he will not let anyone borrow",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [],
                   "tags": [
                     "practical"
@@ -705,6 +892,7 @@
                 {
                   "id": "billie",
                   "label": "Sit on the tram step with Billie and share a flask",
+                  "npc": "billie-oduya",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -717,6 +905,7 @@
                 {
                   "id": "noor",
                   "label": "Take the stool beside Noor and let her be quiet",
+                  "npc": "noor-castellan",
                   "effects": [],
                   "tags": [
                     "patient"
@@ -852,6 +1041,7 @@
                 {
                   "id": "toby",
                   "label": "Go with Toby to argue about flour with the miller",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -864,6 +1054,7 @@
                 {
                   "id": "billie",
                   "label": "Ride the whole line and back with Billie, for no reason",
+                  "npc": "billie-oduya",
                   "effects": [],
                   "tags": [
                     "playful"
@@ -872,6 +1063,7 @@
                 {
                   "id": "noor",
                   "label": "Walk the harbour wall with Noor and name the boats",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1014,6 +1206,7 @@
                 {
                   "id": "toby",
                   "label": "Let Toby cook you a dinner with no bread in it at all",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1026,6 +1219,7 @@
                 {
                   "id": "billie",
                   "label": "Go with Billie to see where the old line used to end",
+                  "npc": "billie-oduya",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1038,6 +1232,7 @@
                 {
                   "id": "noor",
                   "label": "Join Noor at the library, where she is almost talkative",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1174,6 +1369,7 @@
                 {
                   "id": "toby",
                   "label": "Help Toby carry warm rolls up the hill to the stranded",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1186,6 +1382,7 @@
                 {
                   "id": "billie",
                   "label": "Dig out the tram with Billie and lose a snowball fight",
+                  "npc": "billie-oduya",
                   "effects": [],
                   "tags": [
                     "playful"
@@ -1194,6 +1391,7 @@
                 {
                   "id": "noor",
                   "label": "Hold the umbrella while Noor listens to the snow",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1374,6 +1572,7 @@
                 {
                   "id": "talk",
                   "label": "Ask him about his mother, and the loaf",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1386,6 +1585,7 @@
                 {
                   "id": "quiet",
                   "label": "Sit back to back on the flour sacks and say little",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1501,6 +1701,7 @@
                 {
                   "id": "stay",
                   "label": "Tell him you want him to stay, and not for the bread",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1513,6 +1714,7 @@
                 {
                   "id": "steady",
                   "label": "Tell him that whatever he chooses, you will not hold it against him",
+                  "npc": "tobias-toby-penhallow",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1645,6 +1847,7 @@
                 {
                   "id": "play",
                   "label": "Play passenger, and ask to go somewhere that is not on the map",
+                  "npc": "billie-oduya",
                   "effects": [],
                   "tags": [
                     "playful"
@@ -1653,6 +1856,7 @@
                 {
                   "id": "listen",
                   "label": "Ask her why she never learned to drive anything else",
+                  "npc": "billie-oduya",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1768,6 +1972,7 @@
                 {
                   "id": "sit",
                   "label": "Sit in it, close enough to share the scarf",
+                  "npc": "billie-oduya",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1780,6 +1985,7 @@
                 {
                   "id": "promise",
                   "label": "Tell her you will still know her when she is not a driver",
+                  "npc": "billie-oduya",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1911,6 +2117,7 @@
                 {
                   "id": "butter",
                   "label": "Butter the roll, and do not make a speech about it",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -1923,6 +2130,7 @@
                 {
                   "id": "ask",
                   "label": "Ask her what she would like, and mean it",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -2038,6 +2246,7 @@
                 {
                   "id": "arm",
                   "label": "Offer your arm, and take the longer turning again",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -2050,6 +2259,7 @@
                 {
                   "id": "tell",
                   "label": "Tell her what you would have written about her",
+                  "npc": "noor-castellan",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -3411,6 +3621,242 @@
             ]
           }
         }
+      },
+      "hearts": {
+        "the-lopsided-loaf": [
+          {
+            "tag": "narrate",
+            "text": "Later, in the shop, you reach past Toby for a cloth and find a loaf on the shelf above his bench. It leans to the left. You know it at once, because you shaped it."
+          },
+          {
+            "tag": "say",
+            "speaker": "tobias-toby-penhallow",
+            "expression": "flustered",
+            "text": "It's not for sale. I'm not sure it's bread."
+          },
+          {
+            "tag": "narrate",
+            "text": "You ask him why he kept it."
+          },
+          {
+            "tag": "say",
+            "speaker": "tobias-toby-penhallow",
+            "expression": "thinking",
+            "text": "Everybody's first loaf goes wrong. Most people hide it. You put yours out on the counter with the good ones."
+          },
+          {
+            "tag": "narrate",
+            "text": "He turns it round a little, so that the worse side faces the wall."
+          }
+        ],
+        "the-letter-he-kept": [
+          {
+            "tag": "narrate",
+            "text": "Later, in the shop, Toby takes an envelope out of the flour ledger. It has been folded so often that the creases have gone soft."
+          },
+          {
+            "tag": "say",
+            "speaker": "tobias-toby-penhallow",
+            "expression": "grim",
+            "text": "This is what I got. It's very polite. It thanks me for my service, as if I'd been a good umbrella."
+          },
+          {
+            "tag": "narrate",
+            "text": "He lets you read it. It is four lines long."
+          },
+          {
+            "tag": "say",
+            "speaker": "tobias-toby-penhallow",
+            "expression": "worried",
+            "text": "I wasn't angry that it was you. I was angry because by the second week I'd have picked you too."
+          },
+          {
+            "tag": "narrate",
+            "text": "He folds it up again. This time he puts it in the drawer with the old receipts, and not back in the ledger."
+          }
+        ],
+        "second-apron": [
+          {
+            "tag": "narrate",
+            "text": "Later, in the shop, there are two aprons by the oven, on two hooks. The second hook is new."
+          },
+          {
+            "tag": "say",
+            "speaker": "tobias-toby-penhallow",
+            "expression": "flustered",
+            "text": "The old one kept falling off you. I took this one in. It was only a few stitches."
+          },
+          {
+            "tag": "narrate",
+            "text": "It is a good deal more than a few stitches. Your initials are on the inside of the band, very small, where no customer would ever see them."
+          },
+          {
+            "tag": "say",
+            "speaker": "tobias-toby-penhallow",
+            "expression": "pleased",
+            "text": "You don't have to wear it. But that's its hook now."
+          },
+          {
+            "tag": "narrate",
+            "text": "You put it on. He finds that he has to look at the oven for rather a long time."
+          }
+        ],
+        "ring-the-bell": [
+          {
+            "tag": "narrate",
+            "text": "Later Billie shows you the driver's end of the tram, where passengers are not allowed. There is a brass bell on a cord, worn bright in one place."
+          },
+          {
+            "tag": "say",
+            "speaker": "billie-oduya",
+            "expression": "proud",
+            "text": "Nobody rings it but me. It's the one rule on this tram I've never broken."
+          },
+          {
+            "tag": "narrate",
+            "text": "She puts the cord in your hand."
+          },
+          {
+            "tag": "narrate",
+            "text": "It is much louder than you expected. Somewhere up the hill a dog answers it."
+          },
+          {
+            "tag": "say",
+            "speaker": "billie-oduya",
+            "expression": "laughing",
+            "text": "There. Now you're staff, and I can't throw you off."
+          }
+        ],
+        "the-unused-ticket": [
+          {
+            "tag": "narrate",
+            "text": "Later Billie takes an old paper ticket out of her coat. It has been through every pocket she owns, and nobody has ever punched it."
+          },
+          {
+            "tag": "say",
+            "speaker": "billie-oduya",
+            "expression": "thinking",
+            "text": "It's for the night train. One way, out of here. I bought it the week I got this job. I was only going to stay until spring."
+          },
+          {
+            "tag": "narrate",
+            "text": "The date on it is a good many springs ago."
+          },
+          {
+            "tag": "say",
+            "speaker": "billie-oduya",
+            "expression": "pleased",
+            "text": "I used to keep it in case I wanted to go. I think I keep it now because I didn't."
+          }
+        ],
+        "her-own-stop": [
+          {
+            "tag": "narrate",
+            "text": "Later Billie unfolds the old map of the line and puts her finger on one stop after another. She tells you who gets off at each."
+          },
+          {
+            "tag": "say",
+            "speaker": "billie-oduya",
+            "expression": "thinking",
+            "text": "I've got a stop for everybody in this town. I've never put one down for me."
+          },
+          {
+            "tag": "narrate",
+            "text": "She takes a pencil and makes a small cross where there is no stop at all. It is about where the bakery is."
+          },
+          {
+            "tag": "say",
+            "speaker": "billie-oduya",
+            "expression": "flustered",
+            "text": "It's only pencil. I can rub it out, if you'd rather."
+          },
+          {
+            "tag": "narrate",
+            "text": "You do not ask her to rub it out."
+          }
+        ],
+        "correct-change": [
+          {
+            "tag": "narrate",
+            "text": "Later Noor puts two coins into your hand. They are warm. She must have been holding them for some time."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "neutral",
+            "text": "You gave me a penny too much one night, and I did not say so. It has bothered me ever since."
+          },
+          {
+            "tag": "narrate",
+            "text": "You point out that there are two of them."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "thinking",
+            "text": "The other is for the delay."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "pleased",
+            "text": "So now we are even. I find that I would rather not be."
+          }
+        ],
+        "the-other-notebook": [
+          {
+            "tag": "narrate",
+            "text": "Later a notebook slips out of Noor's coat. It is not the one you know. It is smaller, and the corners are bent with use."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "flustered",
+            "text": "That one is mine. Nobody reads it."
+          },
+          {
+            "tag": "narrate",
+            "text": "She thinks about it. Then she holds it open at one page, for about as long as it takes to count to five."
+          },
+          {
+            "tag": "narrate",
+            "text": "It is a list of small good things, in very neat writing. The harbour when it is bright. The sound of the oven door. Half way down is your name, with nothing beside it."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "thinking",
+            "text": "I could not think what to put. So I left a space."
+          }
+        ],
+        "butter-this-time": [
+          {
+            "tag": "narrate",
+            "text": "Later Noor stops at the door of the shop with her hand on the glass, and goes neither in nor out."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "thinking",
+            "text": "I ask for what I always have. I used to think that was a preference. I believe it is only a habit."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "neutral",
+            "text": "The next time I come in, ask me what I want. I should like to be asked."
+          },
+          {
+            "tag": "narrate",
+            "text": "She goes three steps down the street, and comes back."
+          },
+          {
+            "tag": "say",
+            "speaker": "noor-castellan",
+            "expression": "flustered",
+            "text": "It will be butter. But ask me."
+          }
+        ]
       }
     }
   }

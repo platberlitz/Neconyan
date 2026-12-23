@@ -7,6 +7,7 @@ import { approachEffects, stageStep } from './bonds.js';
 import { clone } from './canonical.js';
 import { evaluateCondition, evaluateEnding } from './endings.js';
 import { sceneCheckCards } from './fallback-choices.js';
+import { heartFor } from './hearts.js';
 import { bondStage } from './kamige-conditions.js';
 import { applyPreview, event } from './preview.js';
 import { decisionsOf, routeOpen, settledRoute } from './routes.js';
@@ -149,6 +150,19 @@ export function sceneOffer(state, game, ctx) {
     };
 }
 
+/** The answer a decision card stands for, as the chart wrote it. */
+function answerOf(world, scene, choice) {
+    const decision = decisionsOf(kamigeOf(world), scene).find(entry => entry.id === choice.decision?.decision);
+    return list(decision?.options).find(entry => entry.id === choice.decision?.option);
+}
+
+/** The heart event a free-time answer opens, as its own event. */
+export function heartEvents(state, game, choice) {
+    const scene = choice.decision ? currentScene(state, game.world) : null;
+    const heart = scene && heartFor(state, game.world, scene, answerOf(game.world, scene, choice));
+    return heart ? [event('heart.opened', state.turn, { npc: heart.npc, event: heart.id, scene: scene.id, decision: choice.decision.decision })] : [];
+}
+
 /** What a decision or a go-on card does. The chart says it; the card never carries it. */
 export function sceneCardEffects(state, game, choice) {
     const scene = currentScene(state, game.world);
@@ -160,9 +174,12 @@ export function sceneCardEffects(state, game, choice) {
             ...skippedHearing(game.world, scene, cut),
         ];
     }
-    const decision = decisionsOf(kamigeOf(game.world), scene).find(entry => entry.id === choice.decision?.decision);
-    const option = list(decision?.options).find(entry => entry.id === choice.decision?.option);
-    return [...clone(list(option?.effects)), ...approachEffects(state, game.world, option?.tags, list(scene.present))];
+    const option = answerOf(game.world, scene, choice);
+    const effects = [...clone(list(option?.effects)), ...approachEffects(state, game.world, option?.tags, list(scene.present))];
+    const heart = heartFor(state, game.world, scene, option);
+    if (!heart) return effects;
+    // A heart event counts for more than the hour it happened in, and takes its place.
+    return [...effects.filter(effect => effect.type !== 'meter.add' || effect.npc !== heart.npc), ...clone(heart.effects)];
 }
 
 // --------------------------------------------------------- ending and opening

@@ -12,6 +12,7 @@ import { chartEnding, endingRoute, evaluateCondition } from '../rules/endings.js
 import { applyKamigeEffect, bondStage, isKamigeEffect } from '../rules/kamige-conditions.js';
 import { meterRange } from '../rules/meters.js';
 import { decisionsOf, earnedRoute, reaches, ROUTE_DECISION, ROUTE_WARNING, routeOpen, SOLO } from '../rules/routes.js';
+import { HEARTS_PER_PERSON } from '../rules/hearts.js';
 import { scriptProblems } from '../rules/script.js';
 import { badEnding, namesPerson } from '../rules/testimony.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
@@ -338,6 +339,7 @@ function sceneProblems(kamige, sealed, scene, known) {
             if (!ID.test(String(option.id ?? ''))) found.push(`${at}:id`);
             if (!isText(option.label, asks.labelMax, asks.labelMin)) found.push(`${at}:label`);
             found.push(...notLists(option, ['effects']).map(error => `${at}:${error}`));
+            if (option.npc !== undefined && (scene.kind !== 'free-time' || !present.includes(option.npc) || !list(kamige.bonded).includes(option.npc))) found.push(`${at}:person`);
             if (option.when) found.push(...conditionProblems(option.when, known).map(error => `${at}:${error}`));
             found.push(...effectsOf(option).flatMap(effect => effectProblems(effect, known)).map(error => `${at}:${error}`));
         }
@@ -379,6 +381,41 @@ function meterProblems(kamige) {
     return errors;
 }
 
+/** What a set of effects adds to one person's meter. */
+const worth = (effects, npc, meter) => effects.reduce((sum, effect) => sum
+    + (effect?.type === 'meter.add' && effect.npc === npc && effect.meter === meter ? effect.amount : 0), 0);
+
+/** A heart event is worth at least any hour that can open it, so a route found without one still stands with it. */
+function heartProblems(kamige, npc, known) {
+    const events = kamige.people[npc]?.events;
+    if (events === undefined) return [];
+    if (!Array.isArray(events) || !events.length || events.length > HEARTS_PER_PERSON) return [`people.${npc}:events`];
+    const errors = [];
+    if (!list(kamige.bonded).includes(npc)) errors.push(`people.${npc}:events-not-bonded`);
+    const { scene: caps, offers } = KAMIGE_TABLES;
+    const hours = list(kamige.chart?.scenes).flatMap(scene => list(scene.decisions)).flatMap(decision => list(decision.options)).filter(option => option?.npc === npc);
+    if (!hours.length) errors.push(`people.${npc}:events-never-open`);
+    for (const [index, entry] of events.entries()) {
+        const at = `people.${npc}:event.${entry?.id}`;
+        if (!ID.test(String(entry?.id ?? ''))) errors.push(`${at}:id`);
+        if (!isText(entry?.title, caps.title)) errors.push(`${at}:title`);
+        if (!isText(entry?.goal, caps.goal)) errors.push(`${at}:goal`);
+        if (!RANK.has(entry?.atStage) || (index > 0 && RANK.get(entry.atStage) <= RANK.get(events[index - 1]?.atStage))) errors.push(`${at}:stage`);
+        const effects = list(entry?.effects);
+        if (!effects.length || effects.some(effect => effect?.type !== 'meter.add' || effect.npc !== npc || !known.meters.get(effect.meter)?.role
+            || !Number.isInteger(effect.amount) || effect.amount < 1)) {
+            errors.push(`${at}:effects`);
+            continue;
+        }
+        for (const meter of list(kamige.meters).filter(each => each.role)) {
+            const gain = worth(effects, npc, meter.id);
+            if (gain > offers.heart[meter.role]) errors.push(`${at}:points:${meter.id}`);
+            if (hours.some(option => worth(effectsOf(option), npc, meter.id) > gain)) errors.push(`${at}:worth-less-than-the-hour`);
+        }
+    }
+    return errors;
+}
+
 function peopleProblems(kamige, known) {
     const errors = [];
     const { bonded: caps, tagsPerPerson } = KAMIGE_TABLES;
@@ -386,6 +423,7 @@ function peopleProblems(kamige, known) {
     const least = list(kamige.routes?.routes).filter(route => route.npc !== SOLO).length > 1 ? caps.min : caps.soloRoute;
     if (bonded.length > caps.max || (kamige.routes && bonded.length < least)) errors.push('bonded:count');
     for (const id of duplicates(bonded)) errors.push(`bonded.${id}:repeated`);
+    for (const id of duplicates(Object.values(kamige.people ?? {}).flatMap(person => list(person?.events)).map(entry => entry?.id))) errors.push(`event.${id}:repeated`);
     for (const npc of bonded) if (!known.people.has(npc)) errors.push(`bonded.${npc}:person-unknown`);
     for (const [npc, person] of Object.entries(kamige.people ?? {})) {
         if (!known.people.has(npc)) errors.push(`people.${npc}:person-unknown`);
@@ -407,6 +445,7 @@ function peopleProblems(kamige, known) {
         for (const [word, text] of Object.entries(person?.words ?? {})) {
             if (!PERSON_WORDS.includes(word) || !isText(text, PERSON_TEXT_MAX)) errors.push(`people.${npc}:words:${word}`);
         }
+        errors.push(...heartProblems(kamige, npc, known));
         if (person?.routeType !== undefined && !isText(person.routeType, ROUTE_TYPE_MAX)) errors.push(`people.${npc}:route-type`);
     }
     return errors;
