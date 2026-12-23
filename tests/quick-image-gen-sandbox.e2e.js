@@ -114,7 +114,7 @@ for (const phone of [false, true]) {
         await action(sandbox, 'count').last().click();
         await action(sandbox, 'count').last().click();
         await action(sandbox, 'generate').click();
-        await expect(thumbs(sandbox)).toHaveCount(3, { timeout: 30000 });
+        await expect(thumbs(sandbox)).toHaveCount(3);
         await expect(action(sandbox, 'generate')).toBeVisible();
         expect(server.requests.map(request => request.prompt)).toEqual(Array(3).fill('a [red|blue] cat'));
         await expect(page.locator('#qig-popup')).toHaveCount(0);
@@ -129,7 +129,7 @@ for (const phone of [false, true]) {
             if (!phone) await shoot(page, `${name}-${id}`);
         }
         await action(sandbox, 'variations').click();
-        await expect(thumbs(sandbox)).toHaveCount(5, { timeout: 30000 });
+        await expect(thumbs(sandbox)).toHaveCount(5);
         expect(server.requests.slice(3).map(request => request.prompt)).toEqual(['a red cat', 'a blue cat']);
         expect(server.requests[3].seed).toBe(server.requests[4].seed);
 
@@ -143,7 +143,7 @@ for (const phone of [false, true]) {
         expect(server.requests).toHaveLength(5);
         await action(sandbox, 'variations').click();
         await confirm.locator('.popup-button-ok').click();
-        await expect(thumbs(sandbox)).toHaveCount(10, { timeout: 30000 });
+        await expect(thumbs(sandbox)).toHaveCount(10);
 
         expect(await live(page)).toBe(settingsBefore);
         expect(await chat(page)).toBe(chatBefore);
