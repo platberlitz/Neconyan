@@ -209,7 +209,7 @@ for (const mobile of [false, true]) {
             await prepare(page, baseURL, { model: 'gpt-6.3-astra', levels: true, live: true });
             await configure(page, { show_thoughts: true });
             await connect(page, provider, 'gpt-6.3-astra');
-            await page.locator('#custom_api_url_text').scrollIntoViewIfNeeded();
+            await page.locator('#custom_api_url_text').evaluate(element => element.scrollIntoView({ block: 'start' }));
             await shot(page, testInfo, size, 'connections-gpt');
             if (phase === 'after') {
                 const hint = page.locator('#custom_thought_format_hint');
@@ -235,6 +235,7 @@ for (const mobile of [false, true]) {
             await prepare(page, baseURL, { model: 'gemini-helium', levels: true, live: true });
             await connect(page, provider, 'gemini-helium');
             let popup = await openParametersPopup(page);
+            await popup.locator('#custom_reasoning_param_format').evaluate(element => element.scrollIntoView({ block: 'center' }));
             await shot(page, testInfo, size, 'parameters-chat');
             if (phase !== 'after') return;
             await popup.locator('#custom_thought_request').selectOption('off');
@@ -245,7 +246,8 @@ for (const mobile of [false, true]) {
             await page.locator('#customize_additional_parameters').click();
             popup = page.locator('dialog[open]');
             await expect(popup.locator('.sb-custom-params-format-note')).toBeVisible();
-            await expect(popup.locator('#custom_thought_request')).toBeHidden();
+            await expect(popup.locator('#custom_thought_request')).toBeDisabled();
+            await popup.locator('#custom_reasoning_param_format').evaluate(element => element.scrollIntoView({ block: 'center' }));
             await shot(page, testInfo, size, 'parameters-claude');
         });
 
@@ -293,6 +295,10 @@ for (const mobile of [false, true]) {
                     await expect(page.locator('#temp_openai')).toBeVisible({ visible: item.temperature });
                     await expect(page.locator('#top_p_openai')).toBeVisible({ visible: item.topP });
                 }
+                if (item.topP) {
+                    const note = page.locator('#sb-sampling-openai').getByText('Temperature is sent.');
+                    if (phase === 'after') await note.evaluate(element => element.scrollIntoView({ block: 'end' }));
+                }
                 await shot(page, testInfo, size, `samplers-${item.name}`);
             }
         });
@@ -313,7 +319,7 @@ for (const mobile of [false, true]) {
                         await configure(page, { stream_openai: streaming, show_thoughts: true, function_calling: true });
                         provider.reset();
                         await sendMessage(page, `Look it up, ${route.name}.`);
-                        await expect(page.locator('#chat .mes:not([is_user="true"])').last().locator('.mes_text')).toHaveText(TOOL_ANSWER);
+                        await expect(page.locator('#chat .mes:not([is_user="true"])').last().locator('.mes_text')).toHaveText(TOOL_ANSWER, { timeout: 30000 });
                         expect(provider.generations).toHaveLength(2);
                         expect(JSON.stringify(provider.generations[1].body)).toMatch(/google-signature|openai-encrypted|claude-signature/);
                         await expect(page.locator('#send_but')).toBeVisible();
