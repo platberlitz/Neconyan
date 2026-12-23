@@ -52,6 +52,18 @@ describe('sending a delete', () => {
         move = await confirm();
     });
 
+    test('a delete that throws asks about no room too, and passes on every other refusal', async () => {
+        const full = Object.assign(new Error('No room.'), { code: 'LITTERBOX_NO_ROOM' });
+        const run = jest.fn(async extra => { if (!extra.disposal) throw full; return 'gone'; });
+        askWithoutRoom.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        expect(await policy.runDelete(move, run)).toBeNull();
+        expect(await policy.runDelete(move, run)).toBe('gone');
+        expect(run.mock.calls.at(-1)).toEqual([{ ...move.request, disposal: 'for-good' }]);
+        await expect(policy.runDelete(null, run)).rejects.toBe(full);
+        await expect(policy.runDelete(move, async () => { throw new Error('changed'); })).rejects.toThrow('changed');
+        expect(askWithoutRoom).toHaveBeenCalledTimes(2);
+    });
+
     test('Undo is offered for what the server says it kept, and only for that', async () => {
         const send = jest.fn(async () => reply(200, { ok: true, litterbox: receipt }));
         const response = await policy.sendDelete(move, send);

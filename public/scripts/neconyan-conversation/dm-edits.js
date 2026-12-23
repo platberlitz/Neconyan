@@ -5,6 +5,7 @@
  * modules do not need `i18n.js` or the store-sync module for it.
  */
 import { t, translate } from '../i18n.js';
+import { runDelete } from '../litterbox-policy.js';
 import {
     deleteConversationWelcomeBranch,
     getConversationGroupById,
@@ -64,14 +65,8 @@ export async function deleteConversationDm({ avatar, groupId = '', personaId = g
         : applyConversationServerEdit(THREAD_DELETE_ENDPOINT, { avatar, personaId, ...extra }));
     // The copy the Litterbox keeps is made from what the server holds, so the last edits go there first.
     if (move?.request.batch) await flushConversationStore();
-    let reply;
-    try { reply = await send(move?.request ?? {}); } catch (error) {
-        if (error.body?.code !== 'LITTERBOX_NO_ROOM' || !move?.interactive) throw error;
-        const { askWithoutRoom } = await import('../litterbox/confirm.js');
-        if (!await askWithoutRoom()) return null;
-        reply = await send({ ...move.request, disposal: 'for-good' });
-    }
-    move?.note(reply);
+    const reply = await runDelete(move, send);
+    if (reply) move?.note(reply);
     return reply;
 }
 

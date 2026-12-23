@@ -67,6 +67,18 @@ export async function confirmDelete({ today, ask }) {
 }
 
 /**
+ * Runs one delete that throws when the server refuses it. `run` gets the extra fields for the request body.
+ * When there is no room to keep a copy, nothing was deleted and the user decides. Resolves to null when it stays.
+ */
+export async function runDelete(move, run) {
+    try { return await run(move?.request ?? {}); } catch (error) {
+        if ((error.code ?? error.body?.code) !== 'LITTERBOX_NO_ROOM' || !move?.interactive) throw error;
+        if (!await (await import('./litterbox/confirm.js')).askWithoutRoom()) return null;
+        return run({ ...move.request, disposal: 'for-good' });
+    }
+}
+
+/**
  * Sends one delete. `send` gets the extra fields for the request body and resolves to the response.
  * When there is no room to keep a copy, the server deletes nothing and the user decides.
  */

@@ -69,6 +69,8 @@ const writers = {
         const { restoreLorebookLinks } = await import('../lorebook-link-cleanup.js');
         for (const name of await restoreLorebookLinks(answer.name, answer.linked.lorebookLinks)) answer.report.push({ code: 'link-taken', name });
     },
+    // A copy beside a live Agent stays switched off, or both would run.
+    agent: async answer => (await import('../extensions/in-chat-agents/agent-store.js')).adoptRestoredAgent(answer.recordId, answer.renamedFrom ? [] : answer.linked.chatTypes),
     persona: answer => { if (answer.linked.persona) restorePersona(answer.name, answer.linked.persona); },
 };
 
@@ -93,6 +95,14 @@ async function showRestored(answer) {
             break;
         case 'persona':
             await (await import('../personas.js')).getUserAvatars();
+            break;
+        case 'agent':
+            await (await import('../extensions/in-chat-agents/agent-store.js')).adoptRestoredAgent(answer.recordId);
+            globalThis.dispatchEvent(new CustomEvent('neconyan:agent-restored', { detail: { id: answer.recordId } }));
+            break;
+        case 'agent-group':
+            await (await import('../extensions/in-chat-agents/agent-store.js')).adoptRestoredGroup(answer.recordId);
+            globalThis.dispatchEvent(new CustomEvent('neconyan:agent-kit-restored'));
             break;
         case 'conversation-dm':
         case 'conversation-group':

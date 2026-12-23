@@ -16,12 +16,31 @@ const keptRecord = item => JSON.parse(fs.readFileSync(payloadPath(item, recordFi
 
 /** The chat types an Agent is switched on for. The page removes them from the settings after the delete. */
 function chatTypesOf(directories, id) {
-    const scopes = accountSettings(directories).extension_settings?.inChatAgents?.enabledAgentIdsByChatType;
+    const scopes = accountSettings(directories).extension_settings?.inChatAgents?.globalSettings?.enabledAgentIdsByChatType;
     if (!scopes || typeof scopes !== 'object') return [];
     return Object.keys(scopes).filter(scope => {
         const ids = ownValue(scopes, scope);
         return Array.isArray(ids) && ids.includes(id);
     });
+}
+
+/** The other records from the same template at the time of the delete, here or already in the Litterbox: none of them is a newer copy. */
+function siblingsOf(directories, collection, id, templateId) {
+    if (!templateId) return [];
+    const folder = agentCollectionDirectory(directories, collection);
+    // Deleting many Agents comes through here for each one, so only files that name the template are decoded.
+    const live = fs.readdirSync(folder).filter(name => name.endsWith('.json')).flatMap(name => {
+        try {
+            const text = fs.readFileSync(path.join(folder, name), 'utf8');
+            return text.includes(JSON.stringify(templateId)) && JSON.parse(text).sourceTemplateId === templateId ? [name.slice(0, -'.json'.length)] : [];
+        } catch {
+            return [];
+        }
+    });
+    const kept = readAllItems(directories).items
+        .filter(({ manifest }) => manifest.kind === KINDS[collection] && manifest.origin.templateId === templateId)
+        .map(({ manifest }) => manifest.origin.id);
+    return [...new Set([...live, ...kept])].filter(other => other !== id);
 }
 
 /** @returns {object|null} the receipt, or null when there is no such record and so nothing to keep */
@@ -30,8 +49,10 @@ export function moveAgentRecordLocked(lease, collection, id, { batch, kinds, rem
     if (!current) return null;
     const { directories } = roleplayLease(lease).scope;
     const chatTypes = collection === 'agent' ? chatTypesOf(directories, id) : [];
+    const templateId = current.record.sourceTemplateId || '';
+    const origin = { id, ...(templateId ? { templateId, siblings: siblingsOf(directories, collection, id, templateId) } : {}) };
     return moveToLitterboxLocked(lease, {
-        directories, kind: KINDS[collection], label: current.record.name?.trim() || id, origin: { id }, batch, kinds, remove,
+        directories, kind: KINDS[collection], label: current.record.name?.trim() || id, origin, batch, kinds, remove,
         files: [{ filename: path.join(agentCollectionDirectory(directories, collection), `${id}.json`), role: 'record' }],
         linked: chatTypes.length ? { chatTypes } : {},
     });
@@ -66,7 +87,9 @@ const equals = (live, record) => Boolean(live?.record) && agentRecordRevision(li
 function restoredRecord(item) {
     const record = keptRecord(item);
     const { recordId, name } = item.manifest.restore;
-    return recordId === record.id ? record : { ...record, id: recordId, name };
+    if (recordId === record.id) return record;
+    // Two copies of one Agent switched on would both run.
+    return { ...record, id: recordId, name, ...(record.enabled ? { enabled: false } : {}) };
 }
 
 function copyName(records, name) {
@@ -97,7 +120,8 @@ function planRestoreLocked(lease, item) {
         plan.name = copyName(records, item.manifest.label);
         plan.renamedFrom = item.manifest.label;
         plan.report.push({ code: 'agent-copy' });
-    } else if (record.sourceTemplateId && records.some(other => other.sourceTemplateId === record.sourceTemplateId)) {
+    } else if (record.sourceTemplateId && records.some(other => other.sourceTemplateId === record.sourceTemplateId
+        && !item.manifest.origin.siblings?.includes(other.id))) {
         plan.report.push({ code: 'template-copy' });
     }
     return plan;

@@ -58,7 +58,7 @@ async function prepared(t, { enabled = true } = {}) {
     const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
     const items = async () => (await post('litterbox/list')).json.items;
     const chatTypes = scopes => fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({
-        extension_settings: { inChatAgents: { enabledAgentIdsByChatType: scopes } },
+        extension_settings: { inChatAgents: { globalSettings: { enabledAgentIdsByChatType: scopes } } },
     }));
     fs.writeFileSync(agentFile('agent-a'), JSON.stringify(AGENT));
     fs.writeFileSync(kitFile('kit-a'), JSON.stringify(KIT));
@@ -96,10 +96,10 @@ test('a deleted starter kit comes back with the Agents it holds', async t => {
 
 test('the chat types an Agent was on for are kept until the page has put them back', async t => {
     const p = await prepared(t);
-    p.chatTypes({ roleplay: ['agent-a', 'agent-b'], group: ['agent-b'], conversation: ['agent-a'] });
+    p.chatTypes({ individual: ['agent-a', 'agent-b'], group: ['agent-b'] });
     const { id } = (await deleteAgent(p)).json.litterbox;
     const restored = await p.post('litterbox/restore', { id });
-    assert.deepEqual(restored.json.linked, { chatTypes: ['roleplay', 'conversation'] });
+    assert.deepEqual(restored.json.linked, { chatTypes: ['individual'] });
     assert.deepEqual((await p.post('litterbox/list')).json.restored.map(answer => answer.recordId), ['agent-a']);
     await p.post('litterbox/restore/done', { id });
     assert.deepEqual((await p.post('litterbox/list')).json.restored, []);
@@ -129,7 +129,8 @@ test('an Agent whose id was taken comes back beside the one in the library', asy
         assert.notEqual(json.recordId, 'agent-a');
         assert.equal(json.renamedFrom, 'Weather');
         assert.deepEqual(json.report, [{ code: 'agent-copy' }]);
-        assert.deepEqual(p.read(p.agentFile(json.recordId)), { ...AGENT, id: json.recordId, name: json.name });
+        // Switched off, or it would run beside the live one.
+        assert.deepEqual(p.read(p.agentFile(json.recordId)), { ...AGENT, id: json.recordId, name: json.name, enabled: false });
         assert.deepEqual(p.read(p.agentFile('agent-a')), changed);
     }
     assert.deepEqual(names, ['Weather (restored)', 'Weather (restored 2)']);
@@ -152,6 +153,15 @@ test('a restore says when the built-in Agent was added again meanwhile', async t
     fs.writeFileSync(p.agentFile('rebuilt'), JSON.stringify({ ...AGENT, id: 'rebuilt' }));
     const { json } = await p.post('litterbox/restore', { id });
     assert.deepEqual([json.recordId, json.report], ['agent-a', [{ code: 'template-copy' }]]);
+});
+
+test('Agents from one template that were there before the delete are not called newer copies', async t => {
+    const p = await prepared(t);
+    for (const id of ['twin', 'triplet']) fs.writeFileSync(p.agentFile(id), JSON.stringify({ ...AGENT, id }));
+    const ids = [];
+    // The last one stays, and the second is deleted while the first is already in the Litterbox.
+    for (const id of ['agent-a', 'twin']) ids.push((await p.post('in-chat-agents/delete', { id })).json.litterbox.id);
+    for (const id of ids) assert.deepEqual((await p.post('litterbox/restore', { id })).json.report, []);
 });
 
 test('a full library refuses the restore and keeps the item', async t => {

@@ -1525,9 +1525,12 @@ describe('legacy kit migration keeps its source until every write is acknowledge
 });
 
 describe('imports, kits and reorders are safe to fail', () => {
+    let extensionSettings;
+
     async function importStore() {
         jest.resetModules();
         let counter = 0;
+        extensionSettings = {};
 
         await jest.unstable_mockModule('../public/script.js', () => ({
             getRequestHeaders: jest.fn(() => ({})),
@@ -1535,7 +1538,7 @@ describe('imports, kits and reorders are safe to fail', () => {
             saveSettings: jest.fn(async () => true),
         }));
         await jest.unstable_mockModule('../public/scripts/extensions.js', () => ({
-            extension_settings: {},
+            extension_settings: extensionSettings,
             getContext: jest.fn(() => ({ groupId: null })),
         }));
         await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
@@ -1686,6 +1689,45 @@ describe('imports, kits and reorders are safe to fail', () => {
         expect(store.getAgents()).toEqual(before);
         // The server removes its Litterbox copy only for a record equal to the deleted one.
         expect(calls.filter(call => call.url === '/api/in-chat-agents/save').map(call => call.body)).toEqual([before[0]]);
+    });
+
+    test('Undo is offered for the agents of a delete only once all of them are gone', async () => {
+        const store = await importStore();
+        const initial = ['first', 'second'].map(id => ({ id, name: id, prompt: 'p' }));
+        store.loadAgents(initial);
+        store.loadCustomGroups([{ id: 'kit-1', name: 'Kit' }]);
+        const move = { request: { batch: 'together' }, note: jest.fn() };
+        const before = structuredClone(store.getAgents());
+        mockFetch({ initial: before, failOn: (url, body) => url === '/api/in-chat-agents/delete' && body.id === 'second' });
+        await expect(store.deleteAgentBatch(['first', 'second'], { move })).rejects.toThrow();
+        expect(move.note).not.toHaveBeenCalled();
+
+        const calls = mockFetch({ initial: before });
+        expect(await store.deleteAgentBatch(['first', 'second'], { move })).toBe(true);
+        expect(await store.deleteGroup('kit-1', { move })).toBe(true);
+        const deletes = ['first', 'second', 'kit-1'].map(id => ({ id, batch: 'together' }));
+        expect(calls.filter(call => /in-chat-agents\/(groups\/)?delete$/.test(call.url)).map(call => call.body)).toEqual(deletes);
+        expect(move.note.mock.calls.map(([answer]) => answer)).toEqual(deletes);
+    });
+
+    test('an agent from the Litterbox is switched on only where it was on, and nobody else changes', async () => {
+        const store = await importStore();
+        store.loadAgents([{ id: 'other', name: 'Other', prompt: 'p' }], { account: 'alice' });
+        store.setGlobalSettings({ enabledAgentIdsByChatType: { individual: ['other'], group: ['other'] } });
+        const records = [{ id: 'back', name: 'Back', prompt: 'p' }, { id: 'other', name: 'Changed elsewhere', prompt: 'p' }];
+        globalThis.fetch = jest.fn(async () => ({ ok: true, headers: new Headers({ 'X-Neconyan-Account': 'alice' }), json: async () => ({ records }) }));
+        await store.adoptRestoredAgent('back', ['group']);
+        await store.adoptRestoredAgent('back', ['group']);
+        expect(store.getAgents().map(agent => agent.name)).toEqual(['Other', 'Back']);
+        expect(extensionSettings.inChatAgents.globalSettings.enabledAgentIdsByChatType).toEqual({ individual: ['other'], group: ['other', 'back'] });
+    });
+
+    test('an agent restored before the library is loaded leaves the other saved settings alone', async () => {
+        const store = await importStore();
+        const saved = { connectionProfile: 'mine', enabledAgentIdsByChatType: { individual: ['other'], group: [] } };
+        extensionSettings.inChatAgents = { globalSettings: structuredClone(saved) };
+        await store.adoptRestoredAgent('back', ['individual']);
+        expect(extensionSettings.inChatAgents.globalSettings).toEqual({ ...saved, enabledAgentIdsByChatType: { individual: ['other', 'back'], group: [] } });
     });
 
     test('a kit only appears locally once the server accepts it', async () => {

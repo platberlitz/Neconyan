@@ -103,7 +103,7 @@ export function reportLines(answer) {
             case 'conversation-merged': return t`You have a newer Conversation here, so the old one was added to it as extra branches. The newer settings were kept.`;
             case 'reminders-dropped': return count === 1 ? t`1 reminder was dropped because its time had passed.` : t`${count} reminders were dropped because their time had passed.`;
             case 'already-in-library': return t`${label} was already in your library, so nothing changed.`;
-            case 'agent-copy': return t`Another ${label} is in your library. Anything that uses it keeps using that one.`;
+            case 'agent-copy': return answer.kind === 'agent' ? t`Another ${label} is in your library, so this copy came back switched off.` : t`Another ${label} is in your library, and it was left as it is.`;
             case 'template-copy': return t`Your library also has a newer copy made from the same template.`;
             default: return '';
         }
