@@ -129,7 +129,7 @@
               "text": "Find the page torn out of the order book"
             },
             {
-              "skill": "deceive",
+              "skill": "persuade",
               "text": "Keep your voice steady while the lamp gutters",
               "stakes": [
                 "nerve"
@@ -207,7 +207,7 @@
               "text": "Follow bootprints in the clay before the rain has them"
             },
             {
-              "skill": "survival",
+              "skill": "defence",
               "text": "Stand by the yews until your nerve comes back",
               "stakes": [
                 "nerve"
@@ -314,7 +314,7 @@
           "text": "Get between the carving knife and the person beside you"
         },
         {
-          "skill": "lore",
+          "skill": "intimidate",
           "text": "Knock on the table twelve times and wait",
           "stakes": [
             "nerve"

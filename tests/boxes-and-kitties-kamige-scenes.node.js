@@ -426,12 +426,17 @@ describe('Kamige scenes', () => {
         assert.equal(marked(), false);
     });
 
-    it('calls people by the nickname the story gives them', () => {
+    it('calls people by nickname, title and surname, or first name, in one rule', () => {
         const world = structuredClone(kamigeWorld());
         world.sealed.cast.find(person => person.id === 'ada').name = 'Adelaide \'Addie\' Marsh';
         const { state, game } = newKamige({ world });
         const card = state.choices.talks.find(entry => entry.talk.npc === 'ada');
-        assert.equal(card.text, 'Talk: Addie');
+        assert.equal(card.text, 'Talk to Addie');
+        for (const [name, called] of [['Mrs Agnes Thistlewood', 'Mrs Thistlewood'], ['Dr Orrin Peake', 'Dr Peake'], ['Noor Castellan', 'Noor'], ['Kit', 'Kit'], ['The Keeper', 'The Keeper']]) {
+            world.sealed.cast.find(person => person.id === 'ada').name = name;
+            assert.equal(talkCards(state, game).find(entry => entry.talk.npc === 'ada').text, `Talk to ${called}`);
+        }
+        world.sealed.cast.find(person => person.id === 'ada').name = 'Adelaide \'Addie\' Marsh';
         // A campaign keeps its own short form.
         const { kamige, ...campaign } = state;
         assert.ok(kamige);

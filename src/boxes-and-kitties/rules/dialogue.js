@@ -106,10 +106,16 @@ export function shortName(name) {
     return value.length <= 18 ? value : value.split(/\s+/)[0];
 }
 
-/** In a kamige someone goes by the nickname their name quotes, such as Tobias 'Toby' Penhallow. */
-function calledBy(state, name) {
-    const nickname = state.kamige ? /\s['"‘“]([^'"’”]+)['"’”]\s/.exec(name)?.[1] : null;
-    return nickname ?? shortName(name);
+/**
+ * What the people of a kamige are called to their face: the nickname their name quotes ('Toby'),
+ * else a title with the surname ('Dr Peake'), else the first name. One rule for every card.
+ */
+function calledBy(name) {
+    const nickname = /\s['"‘“]([^'"’”]+)['"’”]\s/.exec(name)?.[1];
+    if (nickname) return nickname;
+    const words = String(name ?? '').trim().split(/\s+/);
+    if (/^(mr|mrs|ms|miss|mx|dr|sir|dame|lord|lady|captain|father|mother|sister|brother|professor)\.?$/i.test(words[0]) && words.length > 1) return `${words[0]} ${words.at(-1)}`;
+    return /^the$/i.test(words[0]) ? words.join(' ') : words[0];
 }
 
 // ------------------------------------------------------------------ topics
@@ -322,7 +328,7 @@ export function talkCards(state, game, set = 0) {
         if (!topics.length) continue;
         cards.push({
             id: `t${state.turn}s${set}k${cards.length}`,
-            text: `Talk: ${calledBy(state, npcName(game.world, npc))}`,
+            text: state.kamige ? `Talk to ${calledBy(npcName(game.world, npc))}` : `Talk: ${shortName(npcName(game.world, npc))}`,
             kind: 'talk',
             npc,
             skill: null,

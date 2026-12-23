@@ -324,7 +324,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('span', { text: 'Create missing art as I play (up to 4 backgrounds plus up to 3 sprite expressions per turn; uses your Quick Image Gen provider, never delays turns)' }),
     ]);
 
-    const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
+    const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: kamige?.tiers[id] ?? tierNote(id) }));
     const lengths = ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) }));
     const archetypes = ordered(rules?.archetypes, ARCHETYPE_ORDER).map(id => ({ id, label: rules.archetypes[id]?.label || id }));
 
@@ -338,7 +338,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         card = picked || null;
         draft.scenarioId = card?.id || '';
         const locks = card?.locks || {};
-        if (card && locks.tier && card.recommendedTier) draft.tier = card.recommendedTier;
+        if (card && (locks.tier || kamige) && card.recommendedTier) draft.tier = card.recommendedTier;
         if (card && (locks.length || card.source === 'surprise') && card.length) draft.length = card.length;
         const allowed = allowedIntensities();
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;

@@ -63,7 +63,7 @@ const ACTION_SKILLS = {
         ['stealth', 'Get the back door open without making a sound'],
         ['deceive', 'Talk your way behind the counter for a minute'],
         ['notice', 'Find the page torn out of the order book'],
-        ['deceive', 'Keep your voice steady while the lamp gutters'],
+        ['persuade', 'Keep your voice steady while the lamp gutters'],
         ['lore', 'Read the old safety notice on the well'],
         ['athletics', 'Climb down far enough to see the waterline'],
         ['persuade', 'Persuade a neighbour to say what the water tastes of'],
@@ -78,7 +78,7 @@ const ACTION_SKILLS = {
         ['athletics', 'Shift the stone that blocks the vestry door'],
         ['intimidate', 'Ask Kit a question he has to answer'],
         ['survival', 'Follow bootprints in the clay before the rain has them'],
-        ['survival', 'Stand by the yews until your nerve comes back'],
+        ['defence', 'Stand by the yews until your nerve comes back'],
         ['survival', 'Follow the tyre marks as far as they go'],
         ['athletics', 'Get over the locked gate in the dark'],
         ['persuade', 'Flag down the milk lorry and ask what it passed'],
@@ -93,7 +93,7 @@ const ACTION_SKILLS = {
         ['persuade', 'Keep Dr Peake talking until the whole table is listening'],
         ['lore', 'Lay what you have found on the cloth, one thing at a time'],
         ['defence', 'Get between the carving knife and the person beside you'],
-        ['lore', 'Knock on the table twelve times and wait'],
+        ['intimidate', 'Knock on the table twelve times and wait'],
     ],
 };
 

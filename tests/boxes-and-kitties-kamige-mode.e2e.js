@@ -10,8 +10,8 @@ test.describe.configure({ mode: 'serial' });
 
 const GALLERY = `${ROOT} .bk-scn-gallery`;
 const STORIES = [
-    { id: 'kneading-you', title: 'Kneading You', genre: 'Romance' },
-    { id: 'twelve-for-supper', title: 'Twelve for Supper', genre: 'Gothic Horror' },
+    { id: 'kneading-you', title: 'Kneading You', genre: 'Romance', tier: 'Housecat' },
+    { id: 'twelve-for-supper', title: 'Twelve for Supper', genre: 'Gothic Horror', tier: 'Alley Cat' },
 ];
 
 /** Opens the kamige Hall and returns every heading painted on the way. */
@@ -112,6 +112,7 @@ for (const phone of [true, false]) {
             await expect(page.locator(`${ROOT} details[data-bk-setup-extra='kamige']`)).toBeVisible();
             await screenshot(page, info, `kamige-rules-${story.id}-${size}`);
             await goToSetupStep(page, 'terms', phone);
+            await expect(page.locator(`${ROOT} .bk-setup`)).toContainText(`Difficulty: ${story.tier}`);
             await press(page, page.locator('#bk-setup-accept'), phone);
             // What stands on the first page in the first frame that shows it.
             await page.evaluate(() => {

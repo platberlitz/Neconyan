@@ -296,7 +296,7 @@ export function turnRuling(state) {
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
 
-const talkName = choice => String(choice?.text ?? '').replace(/^Talk:\s*/, '') || choice?.npc || 'them';
+const talkName = choice => String(choice?.text ?? '').replace(/^Talk(?::| to)\s*/, '') || choice?.npc || 'them';
 
 function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired = true, fixed = null, callout = null, calloutHeatState = null }) {
     const tier = TIERS[game.tierId];

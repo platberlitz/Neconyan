@@ -5,6 +5,7 @@ installFakeDom();
 const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
 const { pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { createKamigeSetup } = await import('../public/scripts/boxes-and-kitties/views/kamige-setup.js');
 const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
 
 const CHECK = { id: 'c1', kind: 'act', text: 'Mend the oven', skill: 'tinker', band: 'fair', risk: 'low', stakes: ['time'], reward: [], target: 60, chance: 60, modifiers: [] };
@@ -79,5 +80,14 @@ describe('Initials for a missing portrait', () => {
         expect(monogramOf('Noor Castellan')).toBe('NC');
         expect(monogramOf('D\'Arcy O\'Neil')).toBe('DO');
         expect(monogramOf('Beau')).toBe('BE');
+    });
+});
+
+describe('Kamige setup words', () => {
+    it('describes no difficulty by its rerolls, which a kamige does not have', () => {
+        const { tiers, rolls } = createKamigeSetup([{ id: 'kneading-you', focus: 'romance' }]);
+        expect(Object.keys(tiers).sort()).toEqual(['feral', 'ironcat']);
+        expect(Object.values(tiers).join(' ')).not.toMatch(/reroll/i);
+        expect(rolls).toMatch(/no rerolls/);
     });
 });

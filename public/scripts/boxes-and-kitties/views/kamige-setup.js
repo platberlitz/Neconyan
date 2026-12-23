@@ -25,6 +25,8 @@ export function createKamigeSetup(cards = []) {
         icon: 'fa-book-open-reader',
         title: 'New kamige',
         rolls: 'Every roll is final, and a visual novel has no rerolls.',
+        // The campaign notes of these two speak of rerolls.
+        tiers: { feral: 'Hard odds, with no Second Winds.', ironcat: 'Brutal odds, with no Second Winds.' },
         accept: 'I understand my choices decide whose story I follow',
         // Campaign lists leave these genres out, so their names come with the cards.
         genres: cards.filter(card => card.genreLabel).map(card => ({ id: card.genre, label: card.genreLabel, atmosphere: { hue: HUES[card.genre] }, content: { allowed: card.levels } })),
