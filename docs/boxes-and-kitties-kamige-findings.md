@@ -228,10 +228,10 @@ The full run came before the later edits (the `scene` label, the fixed place and
 - The mystery's testimony and deductions are ordinary decisions until V4. The approved statements, contradictions and hints are not in the file.
 - Noor's secret is told in the endings of Toby's and Billie's routes. V8 makes it a carried fact.
 
-**For V6, before either can be finished in play:**
+**Settled in V6, so that both can be finished in play:**
 
-- Nothing sets the route yet, so a game would skip every route scene.
-- The finale's dice choose the kind of ending first, and conditions only choose within that kind. A player who met every condition could still get a bad or generic ending. The check assumes the route's conditions decide: highest priority first, then lowest id. V6 must give the game that rule, for kamige only.
+- Nothing set the route, so a game would have skipped every route scene. The route-lock scene now settles it.
+- The finale's dice choose the kind of ending first, and conditions only choose within that kind. A player who met every condition could still get a bad or generic ending. The route's conditions now decide, in the game as in the check: highest priority first, then lowest id. This holds for kamige only.
 
 ### Corrected after V2: action skills and wording
 
@@ -239,7 +239,7 @@ The full run came before the later edits (the `scene` label, the fixed place and
 
 **The fix.** Each action in a bundled kamige file now names its own skill, and nothing of the stock line's person or flags is kept. A bundled file with an action that names no skill, or an unknown one, is refused. Code cannot judge whether a sentence fits its skill, so `tests/boxes-and-kitties-kamige-bundled.node.js` pins all 70 actions in a table to be read by a person. Plain text still takes the stock skill by position, so V9 must have a build name the skill too.
 
-**The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. A player never sees a goal, so today nobody reads the warning: the only decision in that scene of 'Twelve for Supper' is how to spend the last hour. V6 adds the choice that settles the route. The sentence must stand on that decision, pinned by a test of what the player sees.
+**The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. A player never sees a goal, so today nobody reads the warning: the only decision in that scene of 'Twelve for Supper' is how to spend the last hour. Since V6 it also stands on the decision itself, where the player reads it, and a test pins that.
 
 ### Chapter one script, corrected after V3
 
@@ -254,17 +254,17 @@ Everything in the approved outlines must exist by V8. The milestone for each ite
 | Content | Milestone |
 | --- | --- |
 | Spoken script, chapter one of both stories | V3 |
-| Spoken script, chapter two | Done for the mystery in V4; V6 for 'Kneading You' |
-| Spoken script, chapter three and the finales | V6, with the routes; V8 adds the lines only later tellings hear |
+| Spoken script, chapter two | Done: the mystery in V4, 'Kneading You' in V6 |
+| Spoken script, chapter three and the finales | Done in V6; V8 adds the lines only later tellings hear |
 | Testimony, its five statements, contradictions and hints, and the deductions | Done in V4 |
-| Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | First evidence done in V4 (the label on the bottle of well water); V6 for the scenes that tell it |
-| Giving gifts, and scene 3 of 'Kneading You' ('An Hour While It Proves') teaching them, as the outline asks | Done in V5, through the lost property box; free time itself is V6 |
-| The nine heart events | V6 |
-| The choice in the route-lock scene, and the reason Noor's route is closed | V6; the route itself opens in V8 |
-| The finales' own content, and Bryony's second lamp request in hers | V6 |
-| Noor's secret coming out inside the finale of Toby's or Billie's route | V6; V8 carries it into the next telling |
-| The approved gore passages in scene 11 of Bryony's and Kit's arcs | V6 |
-| The three arc titles | V6 |
+| Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | First evidence done in V4 (the label on the bottle of well water); the scenes that tell it done in V6 |
+| Giving gifts, and scene 3 of 'Kneading You' ('An Hour While It Proves') teaching them, as the outline asks | Done in V5, through the lost property box; free time itself done in V6 |
+| The nine heart events | Done in V6 |
+| The choice in the route-lock scene, and the reason Noor's route is closed | Done in V6; the route itself opens in V8 |
+| The finales' own content, and Bryony's second lamp request in hers | Done in V6 |
+| Noor's secret coming out inside the finale of Toby's or Billie's route | Done in V6; V8 carries it into the next telling |
+| The approved gore passages in scene 11 of Bryony's and Kit's arcs | Done in V6 |
+| The three arc titles | Done in V6 |
 | 'I remember' lines in both stories, chapter one included | V8 |
 
 ## V3: the mode, the reader row and chapter one
@@ -396,7 +396,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - Likes and dislikes count only on pressed answers and lines. The owner's ruling that typed text moves nothing wins, so this replaces the wording of plan answer 11. The plan file itself is unchanged.
 - Accepted as built: 'Heart +1' beside the story, the reason on a line of its own, and 'Show exact numbers' at the foot of the Bonds page.
-- With the reviewer and the owner, and left as built until they answer: the one Trust a partial success costs, and Toby disliking flattery at 'The Tasting'.
+- Approved by Kris as built, and final: a partial success with somebody at stake costs 1 Trust; flattery at 'The Tasting' lowers Heart with Toby as well as Noor; Bonds stays the second tab. He asked for no changes to the wording of the V5 text.
 
 **Choices of mine, as they were built**
 
@@ -412,6 +412,40 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - No real model has been asked. The checks `invented-bond` and `bond_overreach` are tested with written replies only.
 - The brief covers a bonded Game Master, but no story can have one until their bond sheets arrive in V6.
 - The harm of the assisting Game Master is not shared out by scenes, as the hero's is.
+
+## V6: routes, heart events and endings
+
+**How a route is settled**
+
+- 'Kneading You' picks for the player: among the people at Friendly or closer whose route is open, the highest Heart, then the highest Trust, then the order Toby, Billie, Noor. Nobody qualifying means the player's own story. Asking somebody to stay gives 1 Heart, which can tip it.
+- 'Twelve for Supper' asks the player. Only the people who trust them enough are offered, and staying alone is always offered.
+- After that, scenes of the other routes are skipped, and only the followed route's endings can be reached.
+- At the finale the route's conditions choose the ending. The last roll does not. Health, Resolve and Doom can still end a story early.
+- A person whose Trust falls to the bottom is Severed: shown once more, then gone from the Bonds page, with their route closed.
+- Noor's route is shown as closed, with the reason, at the lock and on the Bonds page. It opens in a later telling, and later tellings arrive in V8.
+
+**Heart events**
+
+- Nine, three each for Toby, Billie and Noor, at Familiar, Friendly and Close. One plays when the player spends free time with somebody whose word has reached it, once each and in order. It gives 2 Heart and 1 Trust in place of the ordinary 1 Heart.
+- 'Twelve for Supper' has none, because it has no Heart.
+
+**A bonded Game Master**
+
+- The rules allow it, and the bond sheets for Beau, Bella and Mecha-Kris are in as drafted. Each route is followed to its good ending in a test story. No bundled story uses them, and nothing in the app offers them until the story builder does.
+- A story that already has eight written people has no room for a bonded Game Master.
+- With romance off, the lines from Close upwards need a friendship version, which has not been drafted. Mecha-Kris's events assume cats, a couch and cooking.
+
+**Choices to review**
+
+- The question at the lock in 'Kneading You', its four answers, and the 1 Heart for asking.
+- The last chapters' invented details, such as the depot oven, Noor's first notebook entry and the jam jar on the thirteenth grave.
+- Bryony's second lamp request is heard only if her Trust is still 3 or more in the finale.
+- On a phone the reason Noor's route is closed stands above the answers, so two of the four answers are under 'More below'.
+
+**Not proven**
+
+- No real model has told either story; the tests use the written script or a stand-in.
+- iPhone behaviour is inferred from Chromium at phone size.
 
 ## Repeating the shell measurement
 
