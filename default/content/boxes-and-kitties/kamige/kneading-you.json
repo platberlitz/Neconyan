@@ -1503,6 +1503,10 @@
                       "meter": "heart",
                       "npc": "tobias-toby-penhallow",
                       "amount": 1
+                    },
+                    {
+                      "type": "fact.reveal",
+                      "id": "toby-has-an-offer"
                     }
                   ],
                   "tags": [
@@ -1512,7 +1516,12 @@
                 {
                   "id": "tease",
                   "label": "Ask if this means you are allowed to touch the oven too",
-                  "effects": [],
+                  "effects": [
+                    {
+                      "type": "fact.reveal",
+                      "id": "toby-has-an-offer"
+                    }
+                  ],
                   "tags": [
                     "teasing"
                   ]
@@ -1520,7 +1529,12 @@
                 {
                   "id": "hurry",
                   "label": "Say you will manage, and cut the loaf your own way",
-                  "effects": []
+                  "effects": [
+                    {
+                      "type": "fact.reveal",
+                      "id": "toby-has-an-offer"
+                    }
+                  ]
                 }
               ]
             },
@@ -2663,12 +2677,7 @@
           "kind": "ask",
           "label": "Ask Toby whether anyone has tried to hire him away",
           "gist": "He says people ask bakers all sorts of things. He does not say who asked last.",
-          "effects": [
-            {
-              "type": "fact.reveal",
-              "id": "toby-has-an-offer"
-            }
-          ]
+          "effects": []
         }
       ],
       "toby-four-in-the-morning": [],

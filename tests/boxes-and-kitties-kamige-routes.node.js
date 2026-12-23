@@ -138,6 +138,19 @@ describe('Kamige routes', () => {
         assert.deepEqual(closed({ carried: { telling: 2, routes: ['toby'], endings: [], scenes: [], facts: [] } }), open);
     });
 
+    it('puts Toby\'s offer in the Journal when the letter is read, not when he is asked', () => {
+        const world = worldOf('kneading-you');
+        const { options } = world.sealed.kamige.chart.scenes.find(scene => scene.id === 'toby-the-good-knife').decisions[0];
+        for (const { id } of options) {
+            const { log, state } = playKamige(start('kneading-you'), player(world, { npc: TOBY, prefer: [`good-knife:${id}`] }), { until: at => at.kamige.chose['good-knife'] !== undefined });
+            const asked = log.findIndex(entry => entry.type === 'dialogue.line' && entry.data.topic === 'line-toby-rival');
+            const read = log.findIndex(entry => entry.type === 'effects.applied' && entry.data.effects.some(effect => effect.id === 'toby-has-an-offer'));
+            assert.ok(asked >= 0 && read > asked, id);
+            assert.ok(read > log.findIndex(entry => entry.type === 'choice.locked' && log.indexOf(entry) > asked), `${id}: only with the answer that lets the letter fall`);
+            assert.ok(state.revealedFacts.includes('toby-has-an-offer'), id);
+        }
+    });
+
     it('lets the route decide the ending, whatever the last roll was', () => {
         const world = worldOf('kneading-you');
         const { state } = start('kneading-you');
