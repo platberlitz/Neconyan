@@ -18,8 +18,8 @@ export function monogramOf(name) {
 export function partyLookup(view, id) {
     if (!id) return null;
     const p = view?.state?.party, m = Array.isArray(p) ? p : p?.members || [...(p?.active || []), ...(p?.reserve || [])];
-    if (Array.isArray(m)) return m.find(e => e && (e.id === id || e.npcId === id)) || null;
-    return m && typeof m === 'object' ? (m[id] || Object.values(m).find(e => e && (e.id === id || e.npcId === id)) || null) : null;
+    if (Array.isArray(m)) return m.find(e => e && (e.id === id || e.npcId === id || e.castId === id)) || null;
+    return m && typeof m === 'object' ? (m[id] || Object.values(m).find(e => e && (e.id === id || e.npcId === id || e.castId === id)) || null) : null;
 }
 
 export function castLookup(view, id) {
@@ -95,7 +95,7 @@ function inferKind(w, v) {
     const k = String(w?.kind || w?.role || '').toLowerCase();
     if (k === 'pc' || k === 'player') return 'pc';
     if (k === 'foe' || k === 'enemy' || w?.side === 'foe' || w?.side === 'enemy') return 'foe';
-    if (k === 'gm' || k === 'avatar' || w?.id === 'gm') return 'gm';
+    if (k === 'gm' || k === 'avatar' || w?.id === 'gm' || w?.id === 'gm:table') return 'gm';
     if (w?.gm) return 'house';
     const m = w?.id ? partyLookup(v, w.id) : null;
     return m?.gm ? 'house' : m ? 'party' : (k === 'member' || k === 'party' || k === 'ally' ? 'party' : 'cast');

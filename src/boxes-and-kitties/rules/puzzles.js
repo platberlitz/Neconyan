@@ -500,14 +500,8 @@ function costsPayable(state, costs) {
         && state.sheet.resolve.now + resolve > 0;
 }
 
-/**
- * The two other routes past an open lead's lock, as sealed cards that ride
- * beside the offered set while the hero stands at the lock: a skill check
- * (a failure primes a Setback) and a costly way through that never rolls.
- * Each card carries `lead: { id, step, route }`.
- */
-export function leadCards(state, game, set = 0) {
-    if (!state?.adventure || state.status !== 'active' || (state.mode && state.mode !== 'exploration')) return [];
+/** The same open lock and requirements govern the table and a conversation. */
+export function openLock(state) {
     for (const [id, entry] of Object.entries(state.adventure.puzzles ?? {})) {
         if (!entry?.def || entry.status !== 'open') continue;
         const { def } = entry;
@@ -516,6 +510,25 @@ export function leadCards(state, game, set = 0) {
         if (lockIndex < 0 || entry.steps?.[routes.skill.step]) continue;
         if (routes.skill.site !== state.scene?.location) continue;
         if (routes.skill.when && !evaluateCondition(routes.skill.when, state)) continue;
+        return { id, def, lockIndex, routes };
+    }
+    return null;
+}
+
+/**
+ * The two other routes past an open lead's lock, as sealed cards that ride
+ * beside the offered set while the hero stands at the lock: a skill check
+ * (a failure primes a Setback) and a costly way through that never rolls.
+ * Each card carries `lead: { id, step, route }`.
+ */
+export function leadCards(state, game, set = 0) {
+    if (!state?.adventure || state.status !== 'active' || (state.mode && state.mode !== 'exploration')) return [];
+    return routeCards(state, game, openLock(state), set);
+}
+
+export function routeCards(state, game, lock, set = 0) {
+    if (lock) {
+        const { id, def, lockIndex, routes } = lock;
         const win = stepEffects(def, lockIndex, true, { by: 'route', tierId: game.tierId, solvedBefore: solvedLeads(state) });
         const options = Array.isArray(routes.skill.skills) && routes.skill.skills.length ? routes.skill.skills : [routes.skill.skill];
         const proposal = {

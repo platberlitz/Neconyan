@@ -1,0 +1,1 @@
+You can now talk directly to travelling main characters and the Game Master in **Boxes & Kitties**, show or give them items from your bag, and work through dialogue puzzles with them just like campaign NPCs.
