@@ -140,6 +140,7 @@ import { TOOL_CALL_RECURSE_LIMIT_DEFAULT, normalizeToolCallRecurseLimit } from '
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
 import { recordRequestFailure, requestText } from './text-backend-failures.js';
+import { keepInPlace } from './scroll-place.js';
 import { providerFailureText } from './provider-failure-wording.js';
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
 import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from './reasoning-step-down-notice.js';
@@ -11757,14 +11758,16 @@ export function initOpenAI() {
 
     $('#openai_show_thoughts').on('input', function () {
         oai_settings.show_thoughts = !!$(this).prop('checked');
-        setToolReasoningControls();
-        syncCustomApiFormatView();
+        keepInPlace(this, () => {
+            setToolReasoningControls();
+            syncCustomApiFormatView();
+        });
         saveSettingsDebounced();
     });
 
     $('#openai_auto_append_reasoning_tags').on('input', function () {
         oai_settings.auto_append_reasoning_tags = !!$(this).prop('checked');
-        setToolReasoningControls();
+        keepInPlace(this, setToolReasoningControls);
         setAutoAppendReasoningTagControls();
         saveSettingsDebounced();
     });
