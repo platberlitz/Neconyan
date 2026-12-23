@@ -32,8 +32,8 @@ const ACTION_SKILLS = {
         ['notice', 'Spot which passenger has gone without supper'],
         ['athletics', 'Lift a pram over the snow at the step'],
         ['lore', 'Read the old timetable for a tram nobody remembers'],
-        ['tinker', 'Coax the canteen oven into life after years of cold'],
-        ['persuade', 'Persuade the foreman that borrowing is a kind of maintenance'],
+        ['tinker', 'Keep the old canteen oven hot enough to bake the last nine dozen in time'],
+        ['persuade', 'Talk the foreman into sending the first tram straight to the Market office'],
         ['notice', 'Find the right key on a ring of forty'],
         ['athletics', 'Push the old carriage clear of the doors'],
         ['notice', 'Hear which motor is about to give up'],
@@ -235,6 +235,9 @@ describe('Bundled kamige', () => {
         const oven = sealed.kamige.chart.scenes.find(scene => scene.checked?.length);
         const offered = sealed.locations.flatMap(location => location.affordances).filter(action => oven.checked.includes(action.id));
         assert.deepEqual(offered.map(action => action.skill), ['tinker', 'persuade']);
+        // The dough is at the depot by the time the cards come up, so neither may offer to mend an oven or borrow one.
+        assert.equal(oven.place, 'tram-depot');
+        for (const { text } of offered) assert.doesNotMatch(text, /mend|borrow|lend/i);
     });
 
     it('says which choice decides the story on the scene that settles it', () => {

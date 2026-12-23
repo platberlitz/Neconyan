@@ -165,11 +165,11 @@
           "actions": [
             {
               "skill": "tinker",
-              "text": "Coax the canteen oven into life after years of cold"
+              "text": "Keep the old canteen oven hot enough to bake the last nine dozen in time"
             },
             {
               "skill": "persuade",
-              "text": "Persuade the foreman that borrowing is a kind of maintenance"
+              "text": "Talk the foreman into sending the first tram straight to the Market office"
             },
             {
               "skill": "notice",
@@ -1088,13 +1088,13 @@
           "id": "twelve-dozen-by-morning",
           "act": 2,
           "title": "Twelve Dozen by Morning",
-          "place": "marchpane-s-bakery",
+          "place": "tram-depot",
           "present": [
             "tobias-toby-penhallow",
             "billie-oduya"
           ],
           "kind": "story",
-          "goal": "The oven fails before a big order. Fix it, or borrow the tram depot's, and have twelve dozen ready by morning.",
+          "goal": "The bakery's oven has failed before a big order, so the dough has gone to the tram depot's. Get twelve dozen done, and to the Market office by seven.",
           "route": "common",
           "decisions": [
             {
@@ -1181,8 +1181,8 @@
             "toby-oven"
           ],
           "checked": [
-            "marchpane-s-tinker",
-            "marchpane-s-persuade"
+            "tram-depot-tinker",
+            "tram-depot-persuade"
           ]
         },
         {
@@ -2626,7 +2626,7 @@
           "npc": "billie-oduya",
           "kind": "ask",
           "label": "Ask Billie about the oven at the tram depot",
-          "gist": "The depot has a canteen oven nobody has lit in years. She has the key, and very nearly has permission.",
+          "gist": "The depot has a canteen oven for the drivers' pies. She has the key, and very nearly has permission.",
           "effects": []
         }
       ],
