@@ -322,4 +322,21 @@ export function selectNextConversationThreadAutomation({ settings = {}, branch =
     return characterChat && !taken(characterChat.key) ? characterChat : null;
 }
 
+/**
+ * Makes every automatic message of a restored branch count from `now`, as if the thread had just been used. The messages stay as they are.
+ */
+export function restartConversationAutomation(branch, { settings = {}, target, timeZone = 'UTC', now = Date.now() }) {
+    branch.lastActivity = now;
+    branch.lastAutoMessageAt = now;
+    // An unanswered last message is due at once while no follow-up has been sent.
+    if (branch.messages?.at(-1)?.role === 'user' && !finiteNumber(branch.followupCount, 0)) branch.followupCount = 1;
+    branch.sessionMarkers = { ...branch.sessionMarkers, [AT_AUTO_CHAT_MARKER]: now, [LAST_CHIME_SESSION_PREFIX]: String(now) };
+    branch.scheduleTriggers = { ...branch.scheduleTriggers };
+    for (let due; (due = selectConversationScheduledMessage({ settings, branch, target, now, timeZone }));) {
+        const keys = due.bookkeeping.scheduleTriggers.filter(key => !branch.scheduleTriggers[key]);
+        if (!keys.length) break;
+        for (const key of keys) branch.scheduleTriggers[key] = now;
+    }
+}
+
 export const testExports = { buildProactiveDirective, REMINDER_RETRY_DELAY_MS };

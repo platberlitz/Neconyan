@@ -626,6 +626,13 @@ function storageSourceLocked(lease, source) {
     return identities.entries[source.key] ?? source;
 }
 
+function chatGroupIds(lease) {
+    return fs.readdirSync(roleplayLease(lease).scope.directories.groups, { withFileTypes: true })
+        .filter(entry => entry.isFile() && entry.name.endsWith('.json'))
+        .map(entry => entry.name.slice(0, -5))
+        .filter(id => id && id.length <= 256 && !/[\0\r\n]/.test(id));
+}
+
 /** Bind old buckets before publishing a chat move. No bucket files or running jobs are moved. */
 export function bindRoleplayScratchpadsLocked(lease, steps) {
     const moves = steps.filter(step => step.kind === 'chat' && step.op === 'move');
@@ -641,16 +648,40 @@ export function bindRoleplayScratchpadsLocked(lease, steps) {
             }, claimed) || changed;
             continue;
         }
-        const directory = roleplayLease(lease).scope.directories.groups;
-        groupIds ??= fs.readdirSync(directory, { withFileTypes: true })
-            .filter(entry => entry.isFile() && entry.name.endsWith('.json'))
-            .map(entry => entry.name.slice(0, -5))
-            .filter(id => id && id.length <= 256 && !/[\0\r\n]/.test(id));
+        groupIds ??= chatGroupIds(lease);
         for (const groupId of groupIds) {
             changed = bindLegacyLocked(lease, identities, {
                 kind: 'roleplay', key: `roleplay:${step.instanceId}:group:${groupId}`, legacyKey: `group:${groupId}:${step.locator.chat}`,
             }, claimed) || changed;
         }
+    }
+    if (changed) writeIdentitiesLocked(lease, identities);
+}
+
+/** A chat that comes back after a delete is a new instance. Its sessions, which the delete left, follow it. */
+export function rebindRoleplayScratchpadsLocked(lease, from, to, { group = false } = {}) {
+    if (!from || !to || from === to || !fs.existsSync(path.join(rootOf(lease), 'scratchpad'))) return;
+    const identities = readIdentitiesLocked(lease);
+    const suffixes = group ? chatGroupIds(lease).map(id => `:group:${id}`) : [''];
+    let changed = false;
+    for (const suffix of suffixes) {
+        const [before, after] = [from, to].map(instance => ({ kind: 'roleplay', key: `roleplay:${instance}${suffix}` }));
+        const target = scratchpadFile(rootOf(lease), after);
+        if (identities.entries[after.key] || fs.existsSync(target)) continue;
+        if (identities.entries[before.key]) {
+            identities.entries[after.key] = identities.entries[before.key];
+            delete identities.entries[before.key];
+            changed = true;
+            continue;
+        }
+        const source = scratchpadFile(rootOf(lease), before);
+        const file = readAuthoringFileLocked(lease, source, FILE_LIMIT);
+        if (!file) continue;
+        const bucket = JSON.parse(file.bytes.toString('utf8'));
+        if (bucket?.source?.key !== before.key) continue;
+        bucket.source.key = after.key;
+        writeAuthoringFileLocked(lease, target, `${JSON.stringify(bucket, null, 2)}\n`, { expected: null, limit: FILE_LIMIT });
+        deleteAuthoringFileLocked(lease, source);
     }
     if (changed) writeIdentitiesLocked(lease, identities);
 }

@@ -60,6 +60,23 @@ If a protected identity or record is unreadable or missing, the offline check ma
 
 Don't remove the tracking directories or chat markers to clear an error. They link your chats to their saved history and accepted work.
 
+## What the Litterbox keeps
+
+Deleted items wait in the `litterbox/` folder inside your account folder. An account backup includes them, and importing that backup brings them and your timer setting along. Imported items start their full waiting time again. **Reset Everything** empties the Litterbox too.
+
+The timer runs on the server, which checks once an hour while Neconyan is running. When an item's time is up it's marked **Deleting soon** and stays for at least another day, so coming back after a long break doesn't empty the Litterbox at once. If the server clock is wrong, the timer is wrong with it.
+
+Deleting for good is an ordinary file deletion, not a secure wipe, and some copies can outlive it:
+
+- Time Machine versions go the next time you open Neconyan in a browser.
+- Chat backups stay until newer ones replace them, and settings backups can still hold a deleted Conversation DM.
+- Shared Mewmory memories stay while another chat of the same story uses them.
+- Gallery images, sprites, Data Bank files and pictures sent in DMs aren't removed with a character or DM.
+- Results an Agent already wrote stay in your chats.
+- Account backups and copies you made elsewhere keep whatever they held.
+
+To turn the Litterbox off, set `litterbox.enabled` to `false` in `config.yaml` and restart. Deletes are then permanent. Items already inside can still be restored, and the timer leaves them alone.
+
 ## Sync a data folder with GitHub
 
 Git can carry one stopped data folder between a computer and Termux on Android. You need Git and a GitHub account on both devices, and a **private** repository for the data. Keep the Neconyan application and its data in separate repositories: this is a repository for the data folder, not the Neconyan source. GitHub's private repositories still contain readable data for anyone with access to them, so check the staged files before each push. Chats, attachments, settings, account information and extension data can all be sensitive. Keep an independent backup outside the repository.

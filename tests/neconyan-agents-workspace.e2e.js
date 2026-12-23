@@ -1546,3 +1546,75 @@ test('setup controls wait for a slow agent library and retry a failed initial lo
         await api.post('/api/in-chat-agents/presets/delete', { headers: requestHeaders, data: { id: preset.id } });
     }
 });
+
+test('a Library that opens first shows your own starter kits', async ({ page }) => {
+    await isolateSettingsSaves(page, settings => {
+        settings.accountStorage = { ...settings.accountStorage, 'ica--workspace-view': 'library' };
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof window.SillyTavern?.getContext === 'function');
+    const api = page.request;
+    const requestHeaders = await headers(page);
+    const kit = { id: `library-first-${Date.now()}`, name: 'Library first kit', description: '', agentTemplateIds: ['tpl-length-trimmer'], customAgents: [] };
+    expect((await api.post('/api/in-chat-agents/groups/save', { headers: requestHeaders, data: kit })).ok()).toBe(true);
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+        await page.route('**/api/in-chat-agents/groups/list', async route => {
+            await held;
+            return route.continue();
+        });
+        const opening = openAgents(page);
+        // The built-in kits are drawn, the user's own are still on their way.
+        await expect(page.locator('.ica--group-card')).not.toHaveCount(0, { timeout: 45000 });
+        const card = page.locator('.ica--group-card', { hasText: kit.name });
+        await expect(card).toHaveCount(0);
+        release();
+        await opening;
+        await expect(card).toHaveCount(1);
+    } finally {
+        release();
+        await api.post('/api/in-chat-agents/groups/delete', { headers: requestHeaders, data: { id: kit.id, disposal: 'for-good' } });
+    }
+});
+
+test('a deleted Agent waits in the Litterbox and Undo brings it back', async ({ page }) => {
+    await openAgents(page);
+    const api = page.request;
+    const requestHeaders = await headers(page);
+    const template = JSON.parse(readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/length-trimmer.json', import.meta.url)));
+    const agent = { ...template, id: `litterbox-${Date.now()}`, sourceTemplateId: template.id, name: `Litterbox check ${Date.now()}` };
+    const saved = async () => (await readSavedAgents(api, requestHeaders)).find(item => item.id === agent.id);
+    expect((await api.post('/api/in-chat-agents/save', { headers: requestHeaders, data: agent })).ok()).toBe(true);
+    try {
+        const before = await saved();
+        await openAgents(page);
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn())).toBe(true);
+        await page.locator('#ica--agentTabs .ica--agent-tab[data-tab="all"]').click();
+        await searchAgentList(page, agent.name, { count: 1 });
+        const card = page.locator(`.ica--agent-card[data-agent-id="${agent.id}"]`);
+        const dialog = page.locator('dialog.popup:has(.nn-litterbox-ask)');
+        const askToDelete = async () => {
+            if (!await card.locator('.ica--btn-delete').isVisible()) await card.locator('.ica--card-secondary .ica--card-more').click();
+            await card.locator('.ica--btn-delete').click();
+            await expect(dialog).toContainText(agent.name);
+        };
+
+        await askToDelete();
+        await dialog.getByText('Keep', { exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        expect(await saved()).toEqual(before);
+
+        await askToDelete();
+        await dialog.getByText('Move to Litterbox', { exact: true }).click();
+        const toast = page.locator('#toast-container .toast', { hasText: 'moved to the Litterbox' });
+        await expect(toast).toBeVisible();
+        expect(await saved()).toBeUndefined();
+        await toast.getByRole('button', { name: 'Undo' }).click();
+        await expect(page.locator('#toast-container .toast', { hasText: 'is back' })).toBeVisible();
+        expect(await saved()).toEqual(before);
+        await expect(card).toHaveCount(1);
+    } finally {
+        await api.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: agent.id, disposal: 'for-good' } });
+    }
+});

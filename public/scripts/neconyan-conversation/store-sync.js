@@ -24,6 +24,7 @@ import {
     applyConversationDeleteScope,
     cloneConversationValue,
     conversationValuesEqual,
+    dropUnusedConversationThreads,
     listRemovedConversationTargets,
     mergeConversationStore,
 } from './store-sync-utils.js';
@@ -342,6 +343,23 @@ export function applyConversationServerEdit(endpoint, body, account = getCurrent
     return run;
 }
 
+/**
+ * Shows what the Litterbox put back. The server has already saved it, so the page only has to read it again. `scope`
+ * names the threads (`keys`, `keyPrefix`), for the ones this page opened and never used in the meantime.
+ */
+export function adoptConversationRestore(scope, account = getCurrentUserHandle()) {
+    const adopt = async () => {
+        checkAccount(account);
+        const localStore = readLocalStore();
+        if (localStore) setLocalStore(dropUnusedConversationThreads(localStore, savedSnapshot, scope));
+        const refreshed = await refreshOnce(account);
+        if (refreshed.conflict) adoptServerCopy(refreshed, account);
+    };
+    const run = syncQueue.then(adopt, adopt);
+    syncQueue = run.then(swallow, swallow);
+    return run;
+}
+
 let saveTimer = null;
 let pendingSave = null;
 let resolvePendingSave = null;
@@ -421,6 +439,25 @@ function scheduleConversationStoreSave(account = getCurrentUserHandle()) {
 /** Queue a Conversation-only save; rapid edits coalesce into one request. */
 export function persistConversationStoreDebounced(account = getCurrentUserHandle()) {
     void Promise.resolve().then(() => scheduleConversationStoreSave(account)).catch(swallow);
+}
+
+/**
+ * Whether the page's copy of a thread says something the saved one does not. The page also fills in blank memory fields and
+ * leaves out settings that are at their default, and neither is an edit.
+ */
+function hasThreadEdits(local, saved) {
+    if (!local || !saved) return Boolean(local || saved);
+    return !conversationValuesEqual(local.branches, saved.branches)
+        || (local.memorySummary || '') !== (saved.memorySummary || '')
+        || Object.entries(local.settings ?? {}).some(([name, value]) => value !== undefined && !conversationValuesEqual(value, saved.settings?.[name]));
+}
+
+/** Whether this page holds edits, in the threads `ownsKey` picks, that the server has not confirmed yet. */
+export function hasUnsavedConversationEdits(ownsKey) {
+    const local = readLocalStore()?.characters ?? {};
+    const saved = savedSnapshot?.characters ?? {};
+    return [...new Set([...Object.keys(local), ...Object.keys(saved)])]
+        .some(key => ownsKey(key) && hasThreadEdits(local[key], saved[key]));
 }
 
 /** Wait until the store the browser holds is acknowledged by the server. */

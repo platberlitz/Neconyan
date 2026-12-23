@@ -89,9 +89,13 @@ for (const sample of cases) test(`${sample.label} survives character reads and e
     if (!await pal.isVisible()) await page.locator('[data-sb-conversation-action="toggle-pals"]:visible').first().click();
     await expect(pal.locator('.sb-conversation-pal-name')).toHaveText(display);
     expect(await pal.locator('.sb-conversation-pal-name').evaluate(node => node.childElementCount)).toBe(0);
-    const nativeConfirmation = page.waitForEvent('dialog').then(async dialog => { const message = dialog.message(); await dialog.dismiss(); return message; });
+    await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
     await page.locator(`.sb-conversation-pal-delete[data-avatar="${avatar}"][data-group-id=""]`).click();
-    expect(await nativeConfirmation).toContain(display);
+    const palQuestion = page.locator('dialog.popup[open]:has(.nn-litterbox-ask)');
+    await expect(palQuestion.locator('h3')).toContainText(display);
+    expect(await palQuestion.locator('.popup-content b').count()).toBe(0);
+    await palQuestion.locator('.popup-button-cancel').click();
+    await expect(palQuestion).toHaveCount(0);
     const closeRail = page.locator('[data-sb-conversation-action="close-pals"]:visible');
     if (await closeRail.count()) await closeRail.first().click();
     await page.evaluate(async () => (await import('/scripts/welcome-screen.js')).openWelcomeScreen({ force: true }));

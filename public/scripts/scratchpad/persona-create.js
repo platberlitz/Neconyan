@@ -50,7 +50,7 @@ export async function preparePersonaCreation(change, source, { shared, guard, ke
     async function discardPortrait() {
         if (note || getCurrentUserHandle() !== owner || Object.hasOwn(power_user.personas, avatar)) return;
         try {
-            await fetch('/api/avatars/delete', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar }) });
+            await fetch('/api/avatars/delete', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar, disposal: 'internal' }) });
         } catch { /* A disconnected request can be retried with the same portrait filename. */ }
     }
 

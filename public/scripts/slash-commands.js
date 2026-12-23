@@ -106,6 +106,7 @@ import { SlashCommandDebugController } from './slash-commands/SlashCommandDebugC
 import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { delayWithAbort, isSlashCommandText } from './slash-commands/SlashCommandRuntimeUtils.js';
 import { t, translate } from './i18n.js';
+import { confirmDelete } from './litterbox-policy.js';
 import { kai_settings } from './kai-settings.js';
 import { instruct_presets, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { debounce_timeout, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
@@ -5694,6 +5695,7 @@ async function deleteCharacterCallback(args) {
 
     const deleteChats = isTrueBoolean(args.deleteChats);
     const silent = isTrueBoolean(args.silent);
+    let move = null;
 
     // Show confirmation popup unless silent mode
     if (!silent) {
@@ -5702,15 +5704,19 @@ async function deleteCharacterCallback(args) {
             ? t`Are you sure you want to delete "${name}" and all associated chats? This action cannot be undone.`
             : t`Are you sure you want to delete "${name}"? This action cannot be undone.`;
 
-        const result = await callGenericPopup(confirmMessage, POPUP_TYPE.CONFIRM);
-        if (result !== POPUP_RESULT.AFFIRMATIVE) {
+        move = await confirmDelete({
+            today: async () => await callGenericPopup(confirmMessage, POPUP_TYPE.CONFIRM) === POPUP_RESULT.AFFIRMATIVE,
+            ask: { title: t`Move ${character.name} to the Litterbox?`, lines: deleteChats ? [t`Its chats go with it.`] : [] },
+        });
+        if (!move) {
             return 'false';
         }
     }
 
     try {
         // Use the core deleteCharacter function which handles all cleanup and events
-        const success = await deleteCharacter(character.avatar, { deleteChats });
+        const success = await deleteCharacter(character.avatar, { deleteChats, move });
+        await move?.offerUndo();
         return success ? 'true' : 'false';
     } catch (error) {
         console.error('Error deleting character:', error);

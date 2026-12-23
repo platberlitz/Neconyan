@@ -3,6 +3,7 @@ import { characters, chat, deleteCharacterChatByName, displayVersion, doNewChat,
 import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat, selected_group } from './group-chats.js';
 import { extension_settings } from './extensions.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
+import { confirmDelete } from './litterbox-policy.js';
 import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { uiText } from './ui-text.js';
 import { getCurrentUserHandle } from './user.js';
@@ -2840,6 +2841,12 @@ function activateNeconyanRailRoute(route) {
         return;
     }
     switch (route) {
+        case 'litterbox':
+            void import('./litterbox/index.js').then(module => module.openLitterbox()).catch(error => {
+                console.error('[Neconyan] The Litterbox could not open', error);
+                globalThis.toastr?.error?.(t`The Litterbox could not open. Try reloading the page.`);
+            });
+            break;
         case 'notes':
             void import('./notebooks/notes-app.js')
                 .then(module => module.openNotes())
@@ -3094,6 +3101,7 @@ function ensureNeconyanRail() {
         ['scratchpad', 'Scratchpad', 'fa-clipboard-list'],
         ['gallery', 'Gallery', 'fa-images'],
         ['chat-archive', 'Chat Archive', 'fa-box-archive'],
+        ['litterbox', 'Litterbox', 'fa-trash-can'],
         ['extensions', 'Extensions', 'fa-cubes'],
     ]);
     const scratchpadRailButton = rail.querySelector('[data-neconyan-primary-nav] [data-neconyan-route="scratchpad"]');
@@ -3413,12 +3421,12 @@ async function deleteRecentConversationChat(avatarId, groupId, branchId, recentC
             // The DM's only chat: deleting it deletes the DM, exactly as the Pals bin button does (same words, same server request).
             const copy = edits.getConversationDmDeleteCopy({ avatar: target, groupId });
             // A string given to the popup is set as HTML and the copy holds a name someone else wrote, so it is escaped here, as the finished text.
-            const confirmed = await callGenericPopup(escapeHtml(copy.confirm), POPUP_TYPE.CONFIRM);
-            if (!confirmed) {
+            const move = await confirmDelete({ today: () => callGenericPopup(escapeHtml(copy.confirm), POPUP_TYPE.CONFIRM), ask: copy.ask });
+            if (!move) {
                 return;
             }
             try {
-                await edits.deleteConversationDm({ avatar: target, groupId });
+                if (!await edits.deleteConversationDm({ avatar: target, groupId, move })) return;
             } catch (error) {
                 console.error('Error deleting recent Conversation DM:', error);
                 toastr.error(copy.failed);
@@ -3429,7 +3437,7 @@ async function deleteRecentConversationChat(avatarId, groupId, branchId, recentC
                 PinnedChatsManager.remove(recentChat);
             }
             await refreshWelcomeScreen();
-            toastr.success(copy.success, '', { escapeHtml: true });
+            if (!await move.offerUndo()) toastr.success(copy.success, '', { escapeHtml: true });
             return;
         }
 
@@ -3586,18 +3594,21 @@ async function deleteRecentCharacterChat(avatarId, fileName) {
         return;
     }
     try {
-        const confirm = await callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM);
-        if (!confirm) {
+        const move = await confirmDelete({
+            today: () => callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM),
+            ask: { title: t`Move this chat to the Litterbox?`, lines: [fileName], gone: { kind: 'chat', label: fileName } },
+        });
+        if (!move) {
             console.log('Deletion cancelled by user');
             return;
         }
-        const deleted = await deleteCharacterChatByName(String(characterId), fileName);
+        const deleted = await deleteCharacterChatByName(String(characterId), fileName, { move });
         if (!deleted) {
             return;
         }
         PinnedChatsManager.removeDeleted({ avatar: avatarId, fileName });
         await refreshWelcomeScreen();
-        toastr.success(t`Chat deleted.`);
+        if (!await move.offerUndo()) toastr.success(t`Chat deleted.`);
     } catch (error) {
         console.error('Error deleting recent character chat:', error);
         toastr.error(t`Could not delete that recent chat. Try again.`);
@@ -3616,18 +3627,21 @@ async function deleteRecentGroupChat(groupId, fileName) {
         return;
     }
     try {
-        const confirm = await callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM);
-        if (!confirm) {
+        const move = await confirmDelete({
+            today: () => callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM),
+            ask: { title: t`Move this chat to the Litterbox?`, lines: [fileName], gone: { kind: 'chat', label: fileName } },
+        });
+        if (!move) {
             console.log('Deletion cancelled by user');
             return;
         }
-        const deleted = await deleteGroupChatByName(groupId, fileName);
+        const deleted = await deleteGroupChatByName(groupId, fileName, { move });
         if (!deleted) {
             return;
         }
         PinnedChatsManager.removeDeleted({ group: groupId, fileName });
         await refreshWelcomeScreen();
-        toastr.success(t`Group chat deleted.`);
+        if (!await move.offerUndo()) toastr.success(t`Group chat deleted.`);
     } catch (error) {
         console.error('Error deleting recent group chat:', error);
         toastr.error(t`Could not delete that recent group chat. Try again.`);

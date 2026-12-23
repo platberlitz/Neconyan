@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import lodash from 'lodash';
 
 import { event_types } from '../public/scripts/events.js';
+import { sendDelete } from '../public/scripts/litterbox-policy.js';
 import { StructuredCloneMap } from '../public/scripts/util/StructuredCloneMap.js';
 import { escapeCharacterBookRegex, getFreeCharacterBookEntryId, normalizeCharacterBookPosition, serializeWorldInfoEntry } from '../public/scripts/world-info-character-book.js';
 import { convertCharacterBookEntry } from '../public/scripts/world-info-character-book-entry.js';
@@ -103,7 +104,7 @@ function createHost(initialBook = book()) {
         translate: text => text, shownError: error => String(error?.message ?? error), uiText, formatLocaleSlots,
         toastr: { error: jest.fn(), success: jest.fn(), warning: jest.fn(), info: jest.fn() },
         Popup: HostPopup,
-        saveSettingsDebounced: jest.fn(), updateWorldInfoLinks: jest.fn(async () => {}), unlinkDeletedWorldInfo: jest.fn(async () => {}), syncOpenCardLorebookField: jest.fn(),
+        sendDelete, saveSettingsDebounced: jest.fn(), updateWorldInfoLinks: jest.fn(async () => {}), unlinkDeletedWorldInfo: jest.fn(async () => {}), syncOpenCardLorebookField: jest.fn(),
         saveSettings: jest.fn(async () => true),
         clearWorldInfoDesktopEditor: jest.fn(),
         document: { activeElement: null, createElement: createDomElement },
@@ -1439,7 +1440,7 @@ describe('World Info lifecycle coordination', () => {
         await host.context.renameWorldInfo('Lore', data);
         expect(host.context.updateWorldInfoLinks).toHaveBeenCalledWith('Lore', 'Renamed', { links: 1, notebooks: ['nb'], skipped: [] });
         await host.context.deleteWorldInfo('Renamed');
-        expect(host.context.unlinkDeletedWorldInfo).toHaveBeenCalledWith('Renamed', { links: 2, notebooks: ['nb'], skipped: [] });
+        expect(host.context.unlinkDeletedWorldInfo).toHaveBeenCalledWith('Renamed', { links: 2, notebooks: ['nb'], skipped: [] }, { litterboxId: undefined, global: false });
     });
 
     test.each(['delete', 'replace', 'import'])('%s discards blocked saves and publishes only installed data', async operation => {

@@ -623,6 +623,19 @@ export function renameTarget(kind, oldTarget, newTarget, label) {
     });
 }
 
+/** Drops every version of the given subjects. A subject with a version being restored is left for later. */
+export function removeTargets(targets) {
+    return enqueueMutation(async () => {
+        if (targets.length === 0) {
+            return { removed: 0, done: [] };
+        }
+        await assertCurrentIndex();
+        const rowsOf = ({ kind, target }) => getSettings().snapshots.filter(row => row.kind === kind && row.target === target);
+        const done = targets.filter(target => !rowsOf(target).some(row => protectedSnapshotIds.has(row.id)));
+        return { removed: await removeRows([...new Set(done.flatMap(rowsOf))]), done };
+    });
+}
+
 function base64(text) {
     const bytes = new TextEncoder().encode(text);
     let binary = '';

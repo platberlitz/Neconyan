@@ -192,7 +192,7 @@ test('deleting a lorebook detaches its bindings and removes its associations and
 
     const deleted = await f.post('/api/worldinfo/delete', { name: 'Test World' });
     assert.equal(deleted.status, 200);
-    assert.deepEqual(deleted.json, { ok: true, notebooks: { links: 7, notebooks: [first], skipped: [] } });
+    assert.deepEqual([deleted.json.ok, deleted.json.notebooks], [true, { links: 7, notebooks: [first], skipped: [] }]);
     assert.equal(fs.existsSync(path.join(f.directories.worlds, 'Test World.json')), false);
 
     assert.deepEqual(run(lease => lore.listBindingsLocked(lease, first, { noteId: noteA })), []);

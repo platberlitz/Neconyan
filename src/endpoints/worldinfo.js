@@ -13,12 +13,15 @@ import { fsyncDirectorySync } from '../util.js';
 import { migrateLegacyWorldNames } from '../legacy-name-migration.js';
 import {
     appendWorldInfoCommit, deleteWorldInfoHistory, mergeWorldInfoHistory, newWorldInfoHistory,
-    readWorldInfoHistory, renameWorldInfoHistory, validateWorldInfoHistory, worldInfoRevision, writeWorldInfoHistory,
+    readWorldInfoHistory, renameWorldInfoHistory, validateWorldInfoHistory, worldInfoHistoryPath, worldInfoRevision, writeWorldInfoHistory,
 } from '../world-info-history.js';
 import { sanitizeHealthPrefs } from '../../public/scripts/neconyan-lorebook-health.js';
 import { parseSavedWorldInfo } from '../world-info-file.js';
 import { relinkNotebookLorebooksLocked } from '../notebooks/lorebook-links.js';
 import { notifyNotebookChanged } from '../notebooks/events.js';
+import { LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
+import { disposalOf, moveToLitterboxLocked, sendLitterboxError } from '../litterbox/disposal.js';
+import { noteDeletedForGoodLocked } from '../litterbox/purge.js';
 import { isValidNaturalChooserRequest, requestNaturalChoice, resolveNaturalModel, updateNaturalDecisionKey } from '../generation/world-info-natural.js';
 
 const WORLD_INFO_EXTENSION = '.json';
@@ -295,19 +298,45 @@ router.post('/delete', authoringRoute((request, response, lease) => {
     const pathToWorldInfo = path.join(request.user.directories.worlds, filename);
 
     assertNativeMediaTargetIdle(lease, { kind: 'lorebook', id: filename });
-    // Notebook links go first, so a book that cannot be deleted keeps them.
-    const notebooks = relinkNotebookLorebooksLocked(lease, { fromFilename: filename });
+    const { directories } = request.user;
+    const name = path.parse(filename).name;
+    let notebooks;
+    const remove = () => {
+        // Notebook links go first, so a book that cannot be deleted keeps them.
+        notebooks = relinkNotebookLorebooksLocked(lease, { fromFilename: filename });
+        try {
+            deleteAuthoringFileLocked(lease, pathToWorldInfo);
+        } catch (error) {
+            notebooks.undo();
+            throw error;
+        }
+        deleteWorldInfoHistory(pathToWorldInfo, lease);
+    };
+    let litterbox;
     try {
-        deleteAuthoringFileLocked(lease, pathToWorldInfo);
+        if (disposalOf(request) === 'litterbox') {
+            const history = worldInfoHistoryPath(pathToWorldInfo);
+            litterbox = moveToLitterboxLocked(lease, {
+                directories, kind: 'lorebook', label: name, origin: { name }, batch: request.body.batch, kinds: LITTERBOX_KIND_HOOKS, timeMachine: { kind: 'lorebook', target: name },
+                files: [{ filename: pathToWorldInfo, role: 'record' }, ...fs.existsSync(history) ? [{ filename: history, role: 'history' }] : []],
+                remove: item => {
+                    remove();
+                    item.manifest.linked.notebooks = notebooks.report;
+                },
+            });
+        }
     } catch (error) {
-        notebooks.undo();
+        if (sendLitterboxError(response, error)) return response;
         throw error;
     }
-    deleteWorldInfoHistory(pathToWorldInfo, lease);
-    removeSourceMemory(request.user.directories, { world: path.parse(filename).name });
+    if (!litterbox) {
+        remove();
+        if (request.body.disposal !== 'internal') noteDeletedForGoodLocked(lease, { kind: 'lorebook', target: name });
+        removeSourceMemory(directories, { world: name });
+    }
     announceNotebookChanges(request, notebooks.report);
 
-    return response.send({ ok: true, notebooks: notebooks.report });
+    return response.send({ ok: true, notebooks: notebooks.report, ...litterbox && { litterbox } });
 }));
 
 router.post('/import', authoringRoute((request, response, lease) => {

@@ -19,7 +19,7 @@ import { CORE_IMPORT_PARTS, IMPORT_PARTS, coreImportPath, importExclusionReason 
 const ROOT_FILES = [SETTINGS_FILE, SECRETS_FILE, ENTITY_DATE_ADDED_FILE, ENTITY_LAST_CHAT_FILE];
 const ROOT_DIRECTORIES = [...new Set(Object.values(USER_DIRECTORY_TEMPLATE).filter(Boolean).map(value => value.split('/')[0]))];
 // Folders written by Neconyan features rather than the user directory template; a bare file with one of these names is skipped.
-const FEATURE_DIRECTORIES = ['mewmory', 'story-studio', 'boxes-and-kitties'];
+const FEATURE_DIRECTORIES = ['mewmory', 'story-studio', 'boxes-and-kitties', 'litterbox'];
 const COMPLETE_ACCOUNT_DIRECTORIES = [...new Set([...ROOT_DIRECTORIES, ...FEATURE_DIRECTORIES])];
 const MARKERS = [SETTINGS_FILE, 'characters', 'chats', 'group chats', 'groups', 'User Avatars', 'worlds', 'OpenAI Settings', 'themes', 'extensions'];
 const within = (candidate, parent) => candidate === parent || candidate.startsWith(parent + path.sep);
@@ -64,6 +64,8 @@ export function importRelativePath(value, { managedMetadata = false, completeAcc
     if (parts.some(part => /^\.neconyan-chat-[a-f0-9]{64}\.lock(?:\.owner)?$/.test(part))) return null;
     if (!(parts.length === 1 && ROOT_FILES.includes(parts[0])) && !(stories && parts[0] === 'story-studio') && !(completeAccount ? COMPLETE_ACCOUNT_DIRECTORIES : ROOT_DIRECTORIES).includes(parts[0])) return null;
     if (parts.at(-1).endsWith(FILE_WRITE_RECOVERY_SUFFIX) || parts.at(-1).endsWith('.sillybunny-write-recovery') || isGitMetadataPath(parts)) return null;
+    // When items were first seen belongs to the server they were on. Here they start with their full time.
+    if (parts[0] === 'litterbox' && (parts[1] === 'state.json' || parts[2]?.startsWith('.purging-'))) return null;
     return parts.join('/');
 }
 
