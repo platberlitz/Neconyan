@@ -228,6 +228,12 @@ The full run came before the later edits (the `scene` label, the fixed place and
 
 **The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. V6 adds the choice that settles the route, and the sentence moves on to it.
 
+### Chapter one script, corrected after V3
+
+Said in the lines everybody hears: Noor comes back at four o'clock; the tram turns round at the bakery, and its passengers got on during the way up; Rumia's left hand smudged the invitation; Kit drinks from his own flask. Also corrected: Billie has no stop of her own yet, and the village's pipes run from the well.
+
+These details are not in the approved outlines and wait for a decision: the plastered-over twelfth door, the over-nailed well lid, the chair that moves, Kit counting one grave too many, the burnt tray, and Noor's hint in scene 4.
+
 ### Approved content still to come
 
 Everything in the approved outlines must exist by V8. The milestone for each item follows the plan where it names one, and is my proposal where it does not.
@@ -239,14 +245,14 @@ Everything in the approved outlines must exist by V8. The milestone for each ite
 | Spoken script, chapter three and the finales | V6, with the routes; V8 adds the lines only later tellings hear |
 | Testimony, its five statements, contradictions and hints, and the deductions | V4 |
 | Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | V4 for the evidence, V6 for the scenes that tell it |
-| Giving gifts | V5 |
+| Giving gifts, and scene 3 of 'Kneading You' ('An Hour While It Proves') teaching them, as the outline asks | V5 |
 | The nine heart events | V6 |
 | The choice in the route-lock scene, and the reason Noor's route is closed | V6; the route itself opens in V8 |
 | The finales' own content, and Bryony's second lamp request in hers | V6 |
 | Noor's secret coming out inside the finale of Toby's or Billie's route | V6; V8 carries it into the next telling |
 | The approved gore passages in scene 11 of Bryony's and Kit's arcs | V6 |
 | The three arc titles | V6 |
-| 'I remember' lines | V8 |
+| 'I remember' lines in both stories, chapter one included | V8 |
 
 ## V3: the mode, the reader row and chapter one
 

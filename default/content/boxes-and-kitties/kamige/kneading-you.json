@@ -484,7 +484,7 @@
                 },
                 {
                   "id": "noor",
-                  "label": "Leave him holding it and serve Noor before her tram",
+                  "label": "Leave him holding it and serve Noor before she gives up on you",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -2676,7 +2676,7 @@
               "tag": "say",
               "speaker": "tobias-toby-penhallow",
               "expression": "neutral",
-              "text": "That is Noor. She has bought that same roll every night since October. She is the easy part of the job."
+              "text": "That's Noor. Same roll, every night since October. She'll be back for another at four. She's the easy part of the job."
             }
           ],
           "after": {
@@ -2763,7 +2763,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "grim",
-                "text": "It is an apron. It keeps the flour off. Put it on or do not."
+                "text": "It is an apron. It keeps the flour off. Put it on or don't."
               },
               {
                 "tag": "narrate",
@@ -2828,11 +2828,11 @@
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "pleased",
-              "text": "Good evening, Pennywick. This is your driver. We have arrived at Marchpane's, and I am sorry to say we are staying."
+              "text": "Good evening, Pennywick. This is your driver. This is Marchpane's, where we turn round and go home, and I'm sorry to say we're staying."
             },
             {
               "tag": "narrate",
-              "text": "The driver jumps down with a lantern and a scarf as long as she is. Behind her, eleven faces look out through eleven patches of rubbed glass."
+              "text": "The driver jumps down with a lantern and a scarf as long as she is. Behind her, eleven faces look out through eleven patches of rubbed glass. They got on where they could, on the way up, because nothing else runs back down tonight."
             },
             {
               "tag": "say",
@@ -2857,7 +2857,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "neutral",
-                "text": "Until the points thaw, or I do. That is Mr Abara, Quay Street. The twins get off at the school. I know everybody's stop. I may as well enjoy it, because they are talking of cutting my line in spring."
+                "text": "Until the points thaw, or I do. That's Mr Abara, Quay Street. The Miss Tolleys get off at the chapel. I know everybody's stop. I may as well enjoy it, because they are talking of cutting my line in spring."
               }
             ],
             "line:toby-slices": [
@@ -2909,7 +2909,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "worried",
-                "text": "They have been in a queue since Quay Street, love. It had wheels on."
+                "text": "They have been in a queue since the harbour, love. It had wheels on."
               },
               {
                 "tag": "narrate",
@@ -2925,7 +2925,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "shocked",
-                "text": "Is that for me? I have not eaten since noon. I did not think that anybody had noticed."
+                "text": "Is that for me? I haven't eaten since noon. I didn't think anybody had noticed."
               },
               {
                 "tag": "say",
@@ -3068,7 +3068,7 @@
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "neutral",
-              "text": "'Whereas the aforesaid premises.' That is us, we are the premises. 'Pursuant to the determination of the tenancy.' That is, hang on. That is a sneeze."
+              "text": "'Whereas the aforesaid premises.' That is us, we are the premises. 'Pursuant to the determination of the tenancy.' That's... hang on. That's a sneeze."
             },
             {
               "tag": "narrate",
@@ -3159,7 +3159,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "shocked",
-                "text": "Nobody told me about my line. I read it on a poster. At my own stop."
+                "text": "Nobody told me about my line. I read it on a poster. In front of my own passengers."
               },
               {
                 "tag": "say",
@@ -3183,7 +3183,7 @@
                 "tag": "say",
                 "speaker": "noor-castellan",
                 "expression": "worried",
-                "text": "I am glad you did. I wish it had been somebody else you told. Good night."
+                "text": "I am glad you did. I am not sure you will be. Good night."
               }
             ],
             "after-the-letter:nobody": [
@@ -3271,7 +3271,7 @@
                 "tag": "say",
                 "speaker": "noor-castellan",
                 "expression": "pleased",
-                "text": "That one has never left the harbour. I asked. He only likes to sit in it."
+                "text": "That last one has never left the harbour. I asked the owner. He only likes to sit in it."
               },
               {
                 "tag": "narrate",

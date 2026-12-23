@@ -1986,7 +1986,7 @@
             },
             {
               "tag": "narrate",
-              "text": "In your pocket is the invitation. 'Come for the Well Supper. Come early. Please.' The ink is smudged from left to right, the way Rumia smudges everything she writes."
+              "text": "In your pocket is the invitation. 'Come for the Well Supper. Come early. Please.' The ink is smudged from left to right, where her left hand dragged across it. Rumia smudges everything she writes."
             },
             {
               "tag": "narrate",
@@ -2057,7 +2057,7 @@
                 "tag": "say",
                 "speaker": "bryony-sallow",
                 "expression": "worried",
-                "text": "I wish I did know her. I keep wanting to say that I do."
+                "text": "I wish I knew her. I keep wanting to say I do."
               }
             ],
             "bryony-lamp:stand": [
@@ -2122,7 +2122,7 @@
               "tag": "say",
               "speaker": "dr-orrin-peake",
               "expression": "pleased",
-              "text": "Orrin Peake. I am the doctor, for my sins, and there are not many of those here. Kit tells me that you have lost somebody."
+              "text": "Orrin Peake. I am the doctor, for my sins. Kit tells me that you have lost somebody."
             },
             {
               "tag": "narrate",
@@ -2147,7 +2147,7 @@
                 "tag": "say",
                 "speaker": "dr-orrin-peake",
                 "expression": "neutral",
-                "text": "Herbs, honey, and good well water. My own receipt. It does wonders for the nerves."
+                "text": "Herbs, honey, and good well water. My own recipe. It does wonders for the nerves."
               },
               {
                 "tag": "narrate",
@@ -2163,7 +2163,7 @@
                 "tag": "say",
                 "speaker": "dr-orrin-peake",
                 "expression": "pleased",
-                "text": "There. That is better, is it not?"
+                "text": "There. Better already, I think."
               },
               {
                 "tag": "narrate",
@@ -2263,7 +2263,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "worried",
-                "text": "I have been counting them. I keep coming out one over. I expect that I have it wrong."
+                "text": "I've been counting them. I keep coming out one over. I expect I've got it wrong."
               }
             ],
             "hour-before-dark:alone": [
@@ -2293,7 +2293,7 @@
               },
               {
                 "tag": "narrate",
-                "text": "Behind the windows, one after another, people are filling their glasses at the tap."
+                "text": "Behind the windows, one after another, people are filling their glasses. The pipes all run from the well."
               }
             ]
           }
@@ -2308,7 +2308,7 @@
               "tag": "say",
               "speaker": "mrs-agnes-thistlewood",
               "expression": "pleased",
-              "text": "I like to have it done in good time. Mind the corner, love. I was up until one with that cloth."
+              "text": "I like to have it done in good time. Mind the corner, love. I was at that cloth all morning."
             },
             {
               "tag": "narrate",
@@ -2316,11 +2316,11 @@
             },
             {
               "tag": "narrate",
-              "text": "You count the people Nether Wick has, as Bryony told them off for you on her fingers. Eleven."
+              "text": "You count the people of Nether Wick, eleven doors and one person behind each. Eleven."
             },
             {
               "tag": "narrate",
-              "text": "Eleven places are laid alike. At the twelfth, somebody has moved the knife across to the left."
+              "text": "Eleven places are laid alike. At the twelfth, somebody has moved the knife across to the left. There is a jug of well water by every plate. Kit has pushed his away, and drinks from a flask that he takes out of his coat."
             },
             {
               "tag": "say",
@@ -2403,7 +2403,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "worried",
-                "text": "Thank you. Everyone always wants me to say that I am all right."
+                "text": "Thank you. Everyone always wants me to say I'm all right."
               }
             ],
             "at-the-table:stare": [
@@ -2413,7 +2413,7 @@
               },
               {
                 "tag": "narrate",
-                "text": "The chair is pulled out from the table by about the width of a person. You are certain that it was pushed in when you sat down."
+                "text": "The chair is pulled out from the table by about the width of a person. You are nearly certain that it was pushed in when you sat down."
               }
             ],
             "at-the-table:help": [

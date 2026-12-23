@@ -248,4 +248,19 @@ describe('Bundled kamige', () => {
         assert.deepEqual(errorsAfter(words => { words.places.places[1].actions[2] = 'Watch the points'; }), ['places.1.2:skill']);
         assert.deepEqual(errorsAfter(words => { words.finale.actions[3].skill = 'baking'; }), ['finale.3:skill']);
     });
+
+    it('tells everybody what the outline needs known in chapter one', () => {
+        // Only the lines a scene opens with: an answer or a question is not heard by every player.
+        const opening = (id, scene) => bundledKamige().entries[id].world.sealed.kamige.scripts.scenes[scene].lines.map(line => line.text).join('\n');
+        assert.match(opening('kneading-you', 'before-the-bread'), /Noor.*back for another at four/, 'the four o\'clock customer');
+        const tram = opening('kneading-you', 'last-tram-first-loaf');
+        assert.match(tram, /where we turn round and go home/);
+        assert.match(tram, /They got on where they could, on the way up/);
+        assert.match(opening('twelve-for-supper', 'the-bus-does-not-wait'), /her left hand dragged across it/);
+        assert.match(opening('twelve-for-supper', 'twelve-chairs'), /Kit has pushed his away, and drinks from a flask/);
+
+        const whole = id => JSON.stringify(bundledKamige().entries[id].world.sealed.kamige);
+        assert.match(whole('twelve-for-supper'), /The pipes all run from the well/);
+        assert.doesNotMatch(whole('kneading-you'), /At my own stop|before her tram/, 'Billie has no stop yet, and Noor takes no tram');
+    });
 });
