@@ -163,7 +163,12 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
             node.dataset.bkUnread = String(fresh);
             node.setAttribute('aria-label', fresh ? 'Bonds, something has changed' : 'Bonds');
         }
-        switches.forEach(node => node.setAttribute('aria-pressed', String((node.dataset.bkOpens === 'bonds') === open)));
+        switches.forEach(node => {
+            const chosen = (node.dataset.bkOpens === 'bonds') === open;
+            node.setAttribute('aria-pressed', String(chosen));
+            // Shell Styles paint every button but a primary one, and would hide the chosen label.
+            node.classList.toggle('menu_button_primary', chosen);
+        });
         if (open) draw();
         else page.replaceChildren();
     }

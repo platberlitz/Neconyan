@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, layoutProblems, openAccount, press, screenshot, settle, useStyle } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, phase, playOne } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // The Bonds page (milestone V5): a bond moves in the story, says why, and the page keeps it.
@@ -23,6 +23,8 @@ const pageProblems = page => page.evaluate(() => {
     }
     return '';
 });
+
+const LABELS = ['.bk-meter-name', '.bk-meter-level', '.bk-bond-pick', '.bk-bond-name', '.bk-bond-stage', '.bk-bond-drift', '.bk-bond-fact dt', '.bk-bond-fact dd', '.bk-bond-tag', '.bk-bonds-exact', '.bk-bonds-switch-btn'];
 
 for (const phone of [true, false]) {
     const size = phone ? 'phone' : 'desktop';
@@ -75,5 +77,12 @@ for (const phone of [true, false]) {
         await screenshot(page, info, `bonds-exact-${size}`);
         const ends = await page.locator(`${BONDS} .bk-bond-card:visible`).first().locator('.bk-meter-track').evaluateAll(tracks => tracks.map(track => Math.round(track.getBoundingClientRect().right)));
         expect(new Set(ends).size, 'every track ends at the same place').toBe(1);
+
+        // Two Shell Styles that repaint buttons and surfaces, beside the default.
+        for (const style of ['windows-aero', 'windows-98', 'calico']) {
+            await useStyle(page, style);
+            await settle(page);
+            expect(await contrastProblems(page, { text: LABELS }), style).toEqual([]);
+        }
     });
 }

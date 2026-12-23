@@ -154,7 +154,7 @@
 #bk-root .bk-bond-stage { padding: 0.25rem 1.5rem 0.25rem 0.75rem; background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; clip-path: polygon(0 0, 100% 0, calc(100% - 0.75rem) 50%, 100% 100%, 0 100%); }
 #bk-root .bk-bond-facts { display: grid; gap: 0.625rem; padding-top: 0.75rem; border-top: 1px solid var(--bk-rule); }
 #bk-root .bk-bond-fact { display: grid; gap: 0.125rem; }
-#bk-root .bk-bond-fact dt { color: var(--bk-muted, var(--neco-muted)); font-size: 0.875rem; font-weight: 400; }
+#bk-root .bk-bond-fact dt { color: color-mix(in oklch, var(--neco-muted) 70%, var(--neco-ink)); font-size: 0.875rem; font-weight: 400; }
 #bk-root .bk-bond-fact dd { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 #bk-root .bk-bond-tag { padding: 0.125rem 0.625rem; border: 1px solid var(--bk-point); border-radius: 1rem; }
 #bk-root .bk-bonds-exact { display: flex; align-items: center; gap: 0.625rem; min-height: 44px; }
