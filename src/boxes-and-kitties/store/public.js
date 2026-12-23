@@ -14,7 +14,7 @@ import { canChangeCampaignLength, effectiveLengthId, effectiveLimits, isPastTurn
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 import { publicStageProp } from '../stage-prop-html.js';
-import { isCustomWorld, GENRES, styleFor } from '../genres.js';
+import { isCustomWorld, knownGenre, styleFor } from '../genres.js';
 import { signatureFor } from '../rules/signature.js';
 import { publicCheck } from '../rules/check-record.js';
 import { publicAdventure, publicItemActs, publicTurnTalk } from './public-adventure.js';
@@ -624,7 +624,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             advance: state.advance ? {
                 act: state.advance.act,
                 offers: clone(state.advance.offers ?? []),
-                restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
+                restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? knownGenre(campaign.frozen?.genre)?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
                 ...(actBreakLevel(state, world) ? { level: actBreakLevel(state, world) } : {}),
             } : null,
             journal: (state.journal ?? []).map(String),

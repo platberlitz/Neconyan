@@ -109,6 +109,7 @@ export function mapDomain(raw) {
 const GENRE_DOMAINS = {
     'cosmic-horror': ['martial', 'arcane', 'shadow', 'gadget', 'nature', 'social'],
     'cosy-mystery': ['social', 'gadget', 'nature'],
+    romance: ['social', 'gadget', 'nature'],
 };
 
 export function domainsFor(genreId) {
@@ -134,6 +135,12 @@ const STOCK = {
         stockCard({ name: 'Mrs Pell\'s Spark-Kettle', description: 'A kettle that whistles at exactly the wrong moment for a liar.', domain: 'gadget', kind: 'control', skill: 'tinker', band: 'light', target: 'single', range: 'mid', cost: 1, cooldown: 1, rider: { status: 'frightened', rounds: 1 }, drawback: 'misfire' }),
         stockCard({ name: 'A Calming Cup', description: 'Hot tea with two sugars while you collect yourself.', domain: 'social', kind: 'heal', skill: 'persuade', band: 'light', target: 'self', range: 'close', cost: 2, cooldown: 2, rider: null, drawback: 'drain' }),
         stockCard({ name: 'Noticed That', description: 'The smudge on the cuff, the clock that runs fast.', domain: 'nature', kind: 'utility', skill: 'notice', band: 'light', target: 'single', range: 'far', cost: 1, cooldown: 1, rider: { status: 'marked', rounds: 2 }, drawback: 'misfire' }),
+    ],
+    romance: [
+        stockCard({ name: 'Plain Honest Word', description: 'You say the true thing, kindly, and the argument has nothing left to stand on.', domain: 'social', kind: 'attack', skill: 'persuade', band: 'solid', target: 'single', range: 'mid', cost: 2, cooldown: 1, rider: null, drawback: 'attention' }),
+        stockCard({ name: 'Well-Timed Kettle', description: 'It boils over at the very moment somebody was about to be unkind.', domain: 'gadget', kind: 'control', skill: 'tinker', band: 'light', target: 'single', range: 'mid', cost: 1, cooldown: 1, rider: { status: 'staggered', rounds: 1 }, drawback: 'misfire' }),
+        stockCard({ name: 'A Quiet Five Minutes', description: 'You step outside, breathe the cold air and come back as yourself.', domain: 'social', kind: 'heal', skill: 'persuade', band: 'light', target: 'self', range: 'close', cost: 2, cooldown: 2, rider: null, drawback: 'drain' }),
+        stockCard({ name: 'You Remembered', description: 'The small thing they said weeks ago, and what it tells you now.', domain: 'nature', kind: 'utility', skill: 'notice', band: 'light', target: 'single', range: 'far', cost: 1, cooldown: 1, rider: { status: 'marked', rounds: 2 }, drawback: 'misfire' }),
     ],
     'high-fantasy': [
         stockCard({ name: 'Oathblade Cut', description: 'A clean, sworn stroke from a blade that remembers every promise.', domain: 'martial', kind: 'attack', skill: 'melee', band: 'solid', target: 'single', range: 'close', cost: 2, cooldown: 1, rider: null, drawback: 'recoil' }),

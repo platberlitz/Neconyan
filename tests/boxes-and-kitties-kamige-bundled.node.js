@@ -7,6 +7,9 @@ import path from 'node:path';
 import {
     BUNDLED_KAMIGE_IDS, BUNDLED_SCENARIO_IDS, KAMIGE_DIR, bundledKamige, bundledScenarios, loadBundledKamige, loadKamigeFile,
 } from '../src/boxes-and-kitties/scenarios.js';
+import { BUNDLED_GENRE_IDS, GENRES, KAMIGE_GENRE_IDS, genreFor, genreSummaries, hasGenre, validateGenre } from '../src/boxes-and-kitties/genres.js';
+import { ALL_BANNED_NAMES } from '../src/boxes-and-kitties/prompts/banned-names.js';
+import { stockPowers } from '../src/boxes-and-kitties/rules/powers.js';
 import { chartEnding } from '../src/boxes-and-kitties/worldgen/kamige.js';
 
 const GOOD = new Set(['triumph', 'victory']);
@@ -153,6 +156,27 @@ describe('Bundled kamige', () => {
         const [peake, agnes, edwin, noor] = ['dr-orrin-peake', 'mrs-agnes-thistlewood', 'edwin-tansy', 'noor-castellan'];
         assert.deepEqual(present('twelve-for-supper'), { bryony: ['bryony-sallow', peake, agnes], kit: ['kit-arkwright', peake, agnes], own: [agnes, peake] });
         assert.deepEqual(present('kneading-you'), { toby: ['tobias-toby-penhallow', noor, edwin], billie: ['billie-oduya', noor, edwin], noor: [noor, edwin], own: [edwin] });
+    });
+
+    it('gives Kneading You a romance genre of its own, which campaigns do not list', () => {
+        const { scenario } = entry('kneading-you');
+        assert.equal(scenario.genre, 'romance');
+        assert.equal(scenario.content.intensity, 'mild');
+        const romance = genreFor('romance');
+        assert.equal(romance.id, 'romance');
+        assert.equal(romance.label, 'Romance');
+        assert.deepEqual(romance.content.allowed, ['mild']);
+        assert.equal(hasGenre('romance'), true);
+        assert.deepEqual(validateGenre(structuredClone(romance), { fileId: 'romance' }), { ok: true, errors: [] });
+        const words = new Set(romance.namingBank.people.flatMap(name => [name, ...name.split(' ')]).map(name => name.toLowerCase()));
+        assert.deepEqual([...ALL_BANNED_NAMES].filter(name => words.has(name.toLowerCase())), []);
+        assert.notDeepEqual(stockPowers('romance'), stockPowers('no-such-genre'));
+
+        assert.deepEqual([...KAMIGE_GENRE_IDS], ['romance']);
+        assert.equal(BUNDLED_GENRE_IDS.length, 16);
+        assert.equal(BUNDLED_GENRE_IDS.includes('romance'), false);
+        assert.equal(Object.hasOwn(GENRES, 'romance'), false);
+        assert.equal(genreSummaries().some(summary => summary.id === 'romance'), false);
     });
 
     it('stays out of the campaign list', () => {

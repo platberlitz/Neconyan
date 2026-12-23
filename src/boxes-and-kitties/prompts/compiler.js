@@ -7,7 +7,7 @@
 // compiler refuses rather than sending a prompt without the truth.
 
 import { PROMPT_ESTIMATE_MARGIN, PROMPT_OVERHEAD_TOKENS, reservedOutputTokens } from '../budget.js';
-import { GENRES } from '../genres.js';
+import { knownGenre } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS } from '../rules/constants.js';
 import { bannedLexiconBlock, storyLanguageDirective } from './banned-names.js';
@@ -173,7 +173,7 @@ function voiceBlock(gm, genreId, style, prefixMode) {
     const parts = [block('# Voice', renderVoiceSheet(sheet, { cap: policy?.voiceCap }))];
     if (policy?.directive) parts.push(block('## House Game Master voice lock', policy.directive));
     if (appearance) parts.push(block('## Game Master appearance on screen', appearance));
-    const tone = GENRE_TONES[genreId] ?? GENRES[genreId]?.narrationGuide ?? '';
+    const tone = GENRE_TONES[genreId] ?? knownGenre(genreId)?.narrationGuide ?? '';
     if (tone) parts.push(block('## Genre tone', tone));
     const cleanedStyle = clean(style, CUSTOM_PROMPT_MAX_CHARS);
     if (cleanedStyle) {

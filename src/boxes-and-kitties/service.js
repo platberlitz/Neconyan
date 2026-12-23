@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { GENRES, genreFor } from './content/genres.js';
-import { genreSummaries, hasGenre, isCustomWorld, lookKeyFor } from './genres.js';
+import { genreFor } from './content/genres.js';
+import { genreSummaries, hasGenre, isCustomWorld, knownGenre, lookKeyFor } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
@@ -679,7 +679,7 @@ export function getCampaignStreamSnapshot(accountRoot, id) {
 }
 
 function signatureIdFor(campaign) {
-    return campaign.frozen?.signature ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none';
+    return campaign.frozen?.signature ?? knownGenre(campaign.frozen?.genre)?.mechanics?.signatureRule ?? 'none';
 }
 
 function gameFor(loaded, world, at = now(), root = null) {

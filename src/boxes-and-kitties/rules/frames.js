@@ -4,10 +4,12 @@ import { FRAME_ORDER, FRAMES } from './tables/battle-v1.js';
 
 const GENRE_FRAMES = {
     'cosy-mystery': ['showdown', 'chase'],
+    romance: ['showdown', 'chase'],
 };
 
 const GENRE_RESOURCE = {
     'cosy-mystery': { attribute: 'perception', label: 'Wits' },
+    romance: { attribute: 'perception', label: 'Wits' },
 };
 
 const DEFAULT_RESOURCE = { attribute: 'presence', label: 'Nerve' };

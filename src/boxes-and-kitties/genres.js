@@ -28,6 +28,9 @@ export const BUNDLED_GENRE_IDS = Object.freeze([
     'heist-caper',
     'cosy-mystery',
 ]);
+// Genres only a kamige uses. They are found by name but never listed, so
+// campaign setup, the gallery and 'Surprise me' are the same without them.
+export const KAMIGE_GENRE_IDS = Object.freeze(['romance']);
 export const DECK_SIZE = 20;
 export const MIN_MINOR_CARDS = 4;
 export const SECONDARY_DECK_SHARE = 10;
@@ -212,10 +215,10 @@ export function validateGenre(pack, { fileId } = {}) {
  * Reads every bundled pack. Packs that fail validation are left out and
  * listed in `rejected`, so one broken file never stops the Hall.
  */
-export function loadGenres(dir = GENRES_DIR) {
+export function loadGenres(dir = GENRES_DIR, ids = BUNDLED_GENRE_IDS) {
     const genres = {};
     const rejected = [];
-    for (const id of BUNDLED_GENRE_IDS) {
+    for (const id of ids) {
         let pack;
         try {
             pack = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'));
@@ -234,19 +237,25 @@ const LOADED = loadGenres();
 
 export const GENRES = LOADED.genres;
 export const REJECTED_GENRES = LOADED.rejected;
+export const KAMIGE_GENRES = loadGenres(GENRES_DIR, KAMIGE_GENRE_IDS).genres;
 
 // The rules-only kit for the player's own world. It is never listed as a
 // style pack, so it is never offered or picked by name.
 const OPEN = validateGenre(OPEN_TABLE).ok ? deepFreeze(structuredClone(OPEN_TABLE)) : null;
 
 export function genreFor(id) {
-    const genre = id === OPEN_TABLE_ID ? OPEN : GENRES[id];
+    const genre = id === OPEN_TABLE_ID ? OPEN : GENRES[id] ?? KAMIGE_GENRES[id];
     if (!genre) throw new RangeError(`Unknown genre: ${id}`);
     return genre;
 }
 
+/** A written genre pack, a kamige's own included; undefined for the open table and unknown ids. */
+export function knownGenre(id) {
+    return GENRES[id] ?? KAMIGE_GENRES[id];
+}
+
 export function hasGenre(id) {
-    return (id === OPEN_TABLE_ID && Boolean(OPEN)) || Object.prototype.hasOwnProperty.call(GENRES, id);
+    return (id === OPEN_TABLE_ID && Boolean(OPEN)) || Object.hasOwn(GENRES, id) || Object.hasOwn(KAMIGE_GENRES, id);
 }
 
 /**

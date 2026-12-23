@@ -47,7 +47,7 @@ import { createStepContext, isTerminalStepError, optionalStepContext, runBkModel
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
-import { GENRES, isCustomWorld } from './genres.js';
+import { isCustomWorld, knownGenre } from './genres.js';
 import { shortfallOf } from './narrative-policy.js';
 import { participationFor } from './scene-cast.js';
 
@@ -1145,7 +1145,7 @@ async function perkWords(jobContext, settings, perk) {
     const ctx = {
         perk,
         name: loaded.persona?.name ?? sheet.name ?? '',
-        genreLabel: GENRES[loaded.campaign?.frozen?.genre]?.label ?? '',
+        genreLabel: knownGenre(loaded.campaign?.frozen?.genre)?.label ?? '',
         skillLabels: sheet.skillLabels ?? {},
         limits: jobContext.limits ?? null,
     };
