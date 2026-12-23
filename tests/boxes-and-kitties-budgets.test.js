@@ -233,7 +233,9 @@ describe('Boxes & Kitties budgets', () => {
         // 'Edit styles' is pressed, and that button for the room and the builder. Startup is unchanged.
         // Raised 1583.5 -> 1586.5 KiB (1,624,514 B measured) for staging's own additions above, counted together with the
         // Campaign Builder, character sheets and Chatroom. Startup, the table and the builder's opening graph are unchanged.
-        expect(total).toBeLessThanOrEqual(1586.5 * KIB);
+        // Raised 1586.5 -> 1605 KiB (1,643,145 B measured) for Kamige Maker (V3): the lazy views/kamige-scene.js and views/kamige-setup.js,
+        // components/kamige-reader.js and components/kamige-prefs.js, its Hall words, and their hooks. The Hall left the startup graph.
+        expect(total).toBeLessThanOrEqual(1605 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
