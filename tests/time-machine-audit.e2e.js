@@ -117,7 +117,7 @@ for (const phone of [false, true]) {
         });
         expect(deletion.status()).toBe(200);
         await page.getByRole('button', { name: 'Compare', exact: true }).last().click();
-        await expect(page.getByText('This no longer exists. Restoring will create it again.')).toBeVisible();
+        await expect(page.getByText('It is in the Litterbox. Restore it there to get it back with its links, or restore this version to make a new one.')).toBeVisible();
         const restore = page.getByRole('button', { name: 'Restore this version', exact: true });
         await expect(restore).toBeEnabled();
         await restore.scrollIntoViewIfNeeded();

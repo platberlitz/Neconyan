@@ -126,6 +126,29 @@ test('the list for the Time Machine has no repeats and a limit', async t => {
     assert.equal(purgedTargets.some(line => line.target === 'P0'), false);
 });
 
+test('the Time Machine is told what waits and what is gone, until it says it has dealt with it', async t => {
+    const f = await litterboxAccount(t);
+    const post = await f.serve();
+    const waiting = f.add('Atlas', START, { timeMachine: { kind: 'lorebook', target: 'Atlas' } });
+    f.add('Untracked', START);
+    f.run(lease => {
+        for (const [kind, target] of [['character', 'Nova.png'], ['lorebook', 'Old'], ['preset', 'openai/Mine']]) {
+            addPurgedTargetLocked(lease, { kind, target }, START);
+        }
+    });
+    fs.writeFileSync(path.join(f.directories.worlds, 'Old.json'), '{"entries":{}}');
+    fs.writeFileSync(path.join(f.directories.openAI_Settings, 'Mine.json'), '{}');
+
+    const told = (await post('/targets', {})).json;
+    assert.deepEqual(told.targets, [{ kind: 'lorebook', target: 'Atlas', id: waiting }]);
+    assert.deepEqual(told.purged.map(line => [line.target, line.live]), [['Nova.png', false], ['Old', true], ['openai/Mine', true]]);
+
+    // Deleted for good again between the question and the answer: that line is news.
+    f.run(lease => addPurgedTargetLocked(lease, { kind: 'character', target: 'Nova.png' }, START + DAY));
+    await post('/purged-targets/ack', { targets: told.purged });
+    assert.deepEqual(f.state().purgedTargets, [{ kind: 'character', target: 'Nova.png', purgedAt: START + DAY }]);
+});
+
 test('emptying removes only what the page showed', async t => {
     const f = await litterboxAccount(t);
     const post = await f.serve();

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import archiver from 'archiver';
 import express from 'express';
 import sanitize from 'sanitize-filename';
@@ -8,12 +10,14 @@ import { purgeItemLocked } from '../litterbox/purge.js';
 import { recoverLitterboxLocked } from '../litterbox/recovery.js';
 import { confirmRestoreLocked, restoreAnswer, restoreItemLocked } from '../litterbox/restore.js';
 import {
-    annotateItemLocked, isLitterboxId, keptFiles, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, restoreDone, validRetentionDays, writeLitterboxSettingsLocked,
+    annotateItemLocked, isLitterboxId, keptFiles, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, readLitterboxState, restoreDone, validRetentionDays,
+    writeLitterboxSettingsLocked, writeLitterboxStateLocked,
 } from '../litterbox/store.js';
 import { startLitterboxSweeper } from '../litterbox/sweeper.js';
 import { countDueWith, markLitterboxLocked } from '../litterbox/timer.js';
 import { invalidateCharacterListCache } from './characters.js';
 import { roleplayNativeHost } from './chats.js';
+import { getPresetSettingsByAPI } from './presets.js';
 
 const context = Object.freeze({ host: roleplayNativeHost });
 
@@ -150,6 +154,39 @@ router.post('/annotate', route((request, lease) => {
     const linked = request.body?.linked;
     if (linked === null || typeof linked !== 'object' || Array.isArray(linked)) throw roleplayError('LITTERBOX_INVALID', 'The links are invalid.', 400);
     annotateItemLocked(lease, request.body?.id, linked);
+    return { ok: true };
+}));
+
+/** Where the subject of a Time Machine version lives while it exists. */
+function liveFileOf(directories, { kind, target }) {
+    if (kind === 'character') return path.join(directories.characters, target);
+    if (kind === 'lorebook') return path.join(directories.worlds, `${target}.json`);
+    const slash = target.indexOf('/');
+    const { folder, extension } = getPresetSettingsByAPI(target.slice(0, slash), directories);
+    return path.join(folder, `${target.slice(slash + 1)}${extension}`);
+}
+
+/** For the Time Machine: which of its subjects wait here, and which were deleted for good since it last looked. */
+router.post('/targets', route(request => {
+    const { directories } = request.user;
+    return {
+        targets: readAllItems(directories).items
+            .filter(item => item.manifest.timeMachine && !restoreDone(item))
+            .map(({ id, manifest }) => ({ ...manifest.timeMachine, id })),
+        purged: readLitterboxState(directories).purgedTargets
+            .map(line => ({ ...line, live: fs.lstatSync(liveFileOf(directories, line), { throwIfNoEntry: false }) !== undefined })),
+    };
+}));
+
+/** The Time Machine has dropped those versions. A line written since for the same name stays. */
+router.post('/purged-targets/ack', route((request, lease) => {
+    const told = request.body?.targets;
+    if (!Array.isArray(told)) throw roleplayError('LITTERBOX_INVALID', 'The list is not valid.', 400);
+    const keyOf = line => JSON.stringify([line?.kind, line?.target, line?.purgedAt]);
+    const done = new Set(told.map(keyOf));
+    const state = readLitterboxState(request.user.directories);
+    const left = state.purgedTargets.filter(line => !done.has(keyOf(line)));
+    if (left.length !== state.purgedTargets.length) writeLitterboxStateLocked(lease, { ...state, purgedTargets: left });
     return { ok: true };
 }));
 
