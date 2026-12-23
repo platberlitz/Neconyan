@@ -10,7 +10,6 @@ import { resolveDefineArgs } from './custom/define-args.js';
 import { scopeAvailability } from './custom/scopes.js';
 import { createSandbox, applySandboxEnvironment } from './workbench/sandbox.js';
 import { openWorkbench } from './workbench/panel.js';
-import { formatAuditReport, runAudit } from './auditor/audit.js';
 import { exportPack } from './custom/pack.js';
 import { clearCommandDocs, recordCommand } from './catalog.js';
 import { withReadOnlyVariables } from '../../../../variable-read-only.js';
@@ -373,6 +372,8 @@ export function registerCommands() {
                         (input, dynamicMacros) => evaluateWithEngine(input, dynamicMacros, sandbox),
                         text));
                 }
+                // Only this command and the lazily loaded Auditor tab need it, so it stays out of start-up.
+                const { formatAuditReport, runAudit } = await import('./auditor/audit.js');
                 const report = await runAudit({ sandboxEvaluate });
                 return formatAuditReport(report);
             },

@@ -26,7 +26,7 @@ export function isStartPanelShown() {
 /**
  * Shows the start page, or draws it again for the chat now open.
  * `nextHandlers`: { describe(), startNew(), turnIntoStory(), chooseCharacter(), listStories(), openStory(item) },
- * and for stories without a character { startBlank(), listBlank(), openBlank(story), exportBlank(story) } plus
+ * and for stories without a character { startBlank(), openBundle(file), listBlank(), openBlank(story), exportBlank(story) } plus
  * { renameBlank(story), duplicateBlank(story), deleteBlank(story) }, which resolve true once the list has changed.
  */
 export function showStartPanel(nextHandlers) {
@@ -185,6 +185,7 @@ function render() {
             startActions(
                 blankButton(true),
                 startButton('Write with a character', 'fa-user', { id: 'sbstory-start-choose', onClick: () => handlers?.chooseCharacter() }),
+                ...bundleButton(),
             ),
             blankSection(current, 'Nothing here yet. Your first story will be waiting when you come back.'),
         );
@@ -199,7 +200,7 @@ function render() {
     if (state.hasChat) {
         actions.append(startButton('Turn this chat into a story', 'fa-book-open', { id: 'sbstory-start-convert', onClick: () => handlers?.turnIntoStory() }));
     }
-    actions.append(blankButton(false));
+    actions.append(blankButton(false), ...bundleButton());
     card.append(actions);
     const section = h('section', 'sbstory-start-continue', '', { 'aria-labelledby': 'sbstory-start-continue-title' });
     const list = h('ul', 'sbstory-start-list', '', { 'aria-busy': 'true' });
@@ -214,6 +215,30 @@ function startActions(...buttons) {
     const row = h('div', 'sbstory-start-actions');
     row.append(...buttons);
     return row;
+}
+
+/** The button and the hidden file chooser it opens. Closing the chooser without a file fires no change event, so nothing waits for one. */
+function bundleButton() {
+    const file = h('input', '', '', {
+        type: 'file',
+        accept: '.json,.zip,application/json,application/zip',
+        hidden: true,
+        'aria-hidden': 'true',
+        tabindex: '-1',
+    });
+    const open = startButton('Open a Story Bundle', 'fa-file-import', { id: 'sbstory-start-bundle', onClick: () => file.click() });
+    file.addEventListener('change', async () => {
+        const chosen = file.files?.[0];
+        file.value = '';
+        if (!chosen || open.disabled) return;
+        open.disabled = true;
+        try {
+            await handlers?.openBundle(chosen);
+        } finally {
+            open.disabled = false;
+        }
+    });
+    return [open, file];
 }
 
 function blankButton(primary) {

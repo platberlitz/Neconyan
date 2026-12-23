@@ -5594,16 +5594,8 @@ body .sbstory-float.sbstory-passage-menu .sbstory-passage-menu-item:focus-visibl
     outline-offset: -2px;
 }
 
-html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views[data-sbstory-no-branches] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view[hidden] {
     display: none;
-}
-
-html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views[data-sbstory-no-branches] .sbstory-binder-view:last-child {
-    grid-column: auto;
 }
 
 @container (min-width: 290px) {
@@ -6718,6 +6710,33 @@ html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas
     white-space: nowrap;
 }
 
+.sbstory-cast .menu_button.sbstory-cast-story {
+    height: auto;
+    padding-block: 6px;
+    text-align: start;
+}
+
+.sbstory-cast-story-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sbstory-cast-story-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-cast-copy-title {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-cast-copy > .sbstory-cast-tools {
+    margin-top: 10px;
+}
+
 .sbstory-cast-card-picture {
     flex: none;
     width: 28px;
@@ -6848,6 +6867,22 @@ html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas
 
 .sbstory-cast-page-actions {
     padding: 4px 0;
+}
+
+.sbstory-cast-card-ask-tick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.sbstory-cast-card-private {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--neco-ginger);
 }
 
 .sbstory-cast-page-actions .menu_button,

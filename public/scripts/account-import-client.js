@@ -2,9 +2,9 @@
 export function accountImportScope(input) {
     const base = `account-import:${input.mode}`;
     if (input.content !== 'core' || input.mode === 'extensions') return base;
-    const parts = ['chats', 'personas', 'characters', 'lorebooks'].filter(part => !input.parts || input.parts.includes(part));
+    const parts = ['chats', 'personas', 'characters', 'lorebooks', 'stories'].filter(part => input.parts ? input.parts.includes(part) : part !== 'stories').join('+');
     // Retain the old three-library scope; including lorebooks must never resume a plan that excluded them.
-    return `${base}:core${parts.length === 3 && !parts.includes('lorebooks') ? '' : `:${parts.join('+') || 'none'}`}`;
+    return `${base}:core${parts === 'chats+personas+characters' ? '' : `:${parts || 'none'}`}`;
 }
 
 /** Keep an uploaded source and its acceptance separate from the lifetime of the importer. */

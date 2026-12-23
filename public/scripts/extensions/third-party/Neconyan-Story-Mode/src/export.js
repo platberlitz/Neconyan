@@ -47,7 +47,7 @@ const LIMITS = Object.freeze({
     passages: 100000,
     passageChars: 8 * 1024 * 1024,
     lore: 2000,
-    loreChars: 20000,
+    loreChars: 200000,
     loreKeys: 64,
     archive: 2000,
     archiveChars: 200000,

@@ -182,8 +182,14 @@ describe('Neconyan Home', () => {
     });
 
     test('OS reduced motion is effective without changing the saved app preference', () => {
-        const image = {};
-        const kitty = {};
+        const requests = [];
+        const picture = (source) => ({
+            get src() { return source; },
+            set src(value) { source = value; requests.push(value); },
+            getAttribute: () => source,
+        });
+        const image = picture('');
+        const kitty = picture('');
         const imagesBySelector = { 'img.neconyan-startup-cat': [image], '.neconyan-workspace-kitty img': [kitty] };
         let osReduced = false;
         let duration;
@@ -211,6 +217,8 @@ describe('Neconyan Home', () => {
         expect(state['reduced-motion']).toBe(false);
         expect(image.src).toContain('neconyan-pixel-cat-running.webp');
         expect(kitty.src).toContain('workspace-kitty-wave.webp');
+        context.switchReducedMotion();
+        expect(requests).toHaveLength(2);
 
         osReduced = true;
         context.switchReducedMotion();

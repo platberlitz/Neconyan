@@ -375,15 +375,13 @@ function renderBinderViews() {
         archiveLoading = source.key;
         void loadArchive({ source }).then(() => {
             if (sourceIsCurrent(source, api.ctx()) && document.body.classList.contains(BODY_CLASS)) {
-                applyBinderView(binder, binderView, { archived: cachedArchive().length, branches: !api.isBlankStory() });
+                applyBinderView(binder, binderView, { archived: cachedArchive().length });
             }
         }).catch(() => { /* Opening the Archive panel retries and displays the failure. */ });
     }
     const archived = cachedArchive().length;
-    // A blank story has no chat list to branch into; Duplicate on the start page does that job.
-    const branches = !api.isBlankStory();
-    applyBinderView(binder, binderView, { archived, branches });
-    if (binderView === 'timelines' && branches) {
+    applyBinderView(binder, binderView, { archived });
+    if (binderView === 'timelines') {
         void renderTimelines(panels.timelines);
     } else if (binderView === 'archive') {
         void renderArchive(panels.archive, { onChange: renderAll });

@@ -22,17 +22,28 @@ export async function askTitle(question, { current = '', okButton } = {}) {
     return typeof value === 'string' ? value.trim().slice(0, TITLE_LENGTH) : null;
 }
 
+/** The open story's title stands in the Meownuscript header and in the app's top bar. */
+async function showNewTitle() {
+    try {
+        (await import('./studio.js')).refreshStudio(api.ctx());
+        globalThis.NeconyanShell?.refreshTopBarLabel?.();
+    } catch (error) {
+        console.warn('[Story Mode] The new title could not be shown yet:', error);
+    }
+}
+
 /** Each of these resolves true when the list has to be drawn again. */
 export async function renameStory(story) {
     const title = await askTitle('Name this story', { current: story.title, okButton: 'Rename' });
     if (!title || title === story.title) return false;
     try {
         await renameBlankStory(story.id, title);
-        return true;
     } catch (error) {
         report('The story could not be renamed. Try again.', error);
         return false;
     }
+    if (api.ctx()?.standaloneStory?.id === story.id) await showNewTitle();
+    return true;
 }
 
 export async function duplicateStory(story) {

@@ -183,6 +183,7 @@ test('library choices reach ZIP preparation and resume only imports with the sam
     expect(accountImportScope({ mode: 'zip', content: 'core', parts: ['characters', 'chats'] })).toBe('account-import:zip:core:chats+characters');
     expect(accountImportScope({ mode: 'zip', content: 'core', parts: ['characters', 'personas', 'chats'] })).toBe('account-import:zip:core');
     expect(accountImportScope({ mode: 'zip', content: 'core', parts: ['lorebooks'] })).toBe('account-import:zip:core:lorebooks');
+    expect(accountImportScope({ mode: 'zip', content: 'core', parts: ['stories', 'chats', 'personas'] })).toBe('account-import:zip:core:chats+personas+stories');
     expect(accountImportScope({ mode: 'zip', content: 'core', parts: ['lorebooks', 'characters', 'personas', 'chats'] })).toBe(accountImportScope({ mode: 'zip', content: 'core' }));
     expect(accountImportScope({ mode: 'zip', content: 'core' })).not.toBe(accountImportScope({ mode: 'zip', content: 'core', parts: ['characters', 'personas', 'chats'] }));
     expect(accountImportScope({ mode: 'zip', content: 'core', parts: ['personas'] })).not.toBe(accountImportScope({ mode: 'zip', content: 'core', parts: ['chats'] }));
