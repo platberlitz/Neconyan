@@ -230,6 +230,37 @@ test('a saved active Custom request runs through the real provider transport and
     }
 });
 
+test('a Roleplay reply on the active connection fills names in output rules', async t => {
+    const rule = (findRegex, replaceString) => ({ findRegex, replaceString, placement: [2] });
+    let calls = 0;
+    const run = async (...regex) => {
+        const f = fixture(t);
+        fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({ _settingsRevision: 1, main_api: 'openai',
+            active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+            oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000', custom_model: 'fixture' },
+            power_user: { custom_stopping_strings: '[]' }, extension_settings: { regex } }));
+        const binding = captureGenerationBinding(f.scope.directories, { kind: 'active' }, { settingsRevision: 1 });
+        const source = captureRoleplaySource(f.scope, { locator: f.locator });
+        const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+        const { jobId } = admitRoleplayJob(f.scope, account, { operationKey: 'name-rules', effect: 'append', source,
+            request: { binding, messages: [{ role: 'user', content: 'Hello' }], maxTokens: 32, characterName: 'Nova', userName: 'Sam' } });
+        releaseJob(f.scope.directories, jobId);
+        const context = { job: getJob(f.scope.directories, jobId), directories: f.scope.directories, owner: f.scope.owner,
+            signal: new AbortController().signal };
+        await runRoleplayReplyJob(context, { generate: options => runChatProfile({ ...options, fetch: async (_url, request) => {
+            if (!request?.body) return new Response('{}', { status: 404 });
+            calls++;
+            return new Response(JSON.stringify({ choices: [{ message: { content: 'Real bound reply' } }] }));
+        } }) });
+        return readRoleplayChat(f.scope, f.locator).records.at(-1).mes;
+    };
+    const named = rule('/(bound)/', '$1 {{user}} {{char}}');
+    assert.equal(await run(named), 'Real bound Sam Nova reply');
+    assert.equal(calls, 1);
+    await assert.rejects(run(named, rule('/reply/', '{{random::a,b}}')), /cannot run some macros/);
+    assert.equal(calls, 1);
+});
+
 test('a bound custom request applies safe controls and refuses connection or authentication changes before dispatch', async t => {
     const f = fixture(t);
     fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({ _settingsRevision: 1,

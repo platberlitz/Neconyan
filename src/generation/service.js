@@ -111,7 +111,7 @@ export async function runTextGeneration({ context, backend, payload, signal, ano
 export { buildGenerationRequestBody, extractGeneratedText, normalizeGenerationBackend };
 
 /** Check browser-only requirements before accepting input or uploading its files. */
-export async function validateActiveGenerationContext(material, macroEnvironment, messages = [], rawOptions = {}, { maxTokens = 1, groupNames = [], ephemeralStops = [], preparedText, preparedMessages = false } = {}) {
+export async function validateActiveGenerationContext(material, macroEnvironment, messages = [], rawOptions = {}, { maxTokens = 1, groupNames = [], ephemeralStops = [], preparedText, preparedMessages = false, fillRuleNames } = {}) {
     if (material.kind !== 'active') return;
     const isolated = macroEnvironment?.fork ? macroEnvironment.fork() : createMacroEnvironment(macroEnvironment || {});
     isolated.extra.powerUser = { ...material.power, instruct: material.instruct || material.power.instruct || {},
@@ -150,7 +150,7 @@ export async function validateActiveGenerationContext(material, macroEnvironment
         }, { jsonSchema: rawOptions.jsonSchema, cacheScope: rawOptions.cacheScope });
         resolveCustomStoppingStrings(material.power, substitute, ephemeralStops);
     }
-    if (!rawOptions.jsonSchema) prepareActiveRegex(material, macroEnvironment);
+    if (!rawOptions.jsonSchema) prepareActiveRegex(material, macroEnvironment, fillRuleNames);
 }
 
 // A Custom catalogue lives at the connection's own URL, read with its own headers and key.
@@ -313,6 +313,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('The prepared guidance prompt is invalid.', 409);
     }
     const raw = binding?.kind === 'active';
+    // Conversation and server-written Roleplay fill the user and character names in output rules, as the page does.
+    const fillRuleNames = Boolean(macroEnvironment?.asTyped) || String(jobContext?.job?.type ?? '').startsWith('roleplay.');
     if (raw) expandMacros = false; // The active connection already expands its messages below.
     if (expandMacros && !macroEnvironment?.evaluate) fail('This profile requires the captured chat macro context.', 400);
     if (['kobold', 'novel', 'horde'].includes(binding?.backend)) return runLegacyProfile({ context, binding, messages, maxTokens, macroEnvironment,
@@ -338,7 +340,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         if (macroEnvironment) bindRequestMacros(macroEnvironment, { mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
             model: modelOverride || material.profile.model, contextLimit: material.contextLimit || material.active.openai_max_context,
             maxTokens, userName, characterName, groupNames });
-        if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages });
+        if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages, fillRuleNames });
         if (raw) {
             const allowed = ['instructOverride', 'quietToLoud', 'systemPrompt', 'prefill', 'trimNames', 'temperature', 'reasoningEffort', 'jsonSchema', 'cacheScope', 'preserveReasoningBudget'];
             if (Object.keys(rawOptions).some(key => !allowed.includes(key))) fail('This raw generation option cannot run on the server.', 409);
@@ -357,7 +359,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         let cleanupStops = prepared?.cleanupStops;
         let regexScripts = prepared?.regexScripts;
         if (!payload) {
-            if (raw) regexScripts = rawOptions.jsonSchema ? [] : prepareActiveRegex(material, macroEnvironment);
+            if (raw) regexScripts = rawOptions.jsonSchema ? [] : prepareActiveRegex(material, macroEnvironment, fillRuleNames);
             if (binding.backend === 'text') payload = await buildTextProfileRequest(context, material, messages, maxTokens, {
                 ...options, captureCleanupStops: stops => { cleanupStops = stops; },
             });
@@ -412,7 +414,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
                 mainApi: 'openai', chatCompletionSource: material.source, returnInvalidJson: rawOptions.jsonSchema.returnInvalid,
             }) };
             const rawText = raw && result.reasoning === undefined ? extractMessageFromData(result.response, binding.backend === 'text' ? 'textgenerationwebui' : 'openai') : result.text;
-            const text = raw ? cleanGeneratedText(applyActiveRegex(removePartialStops(rawText, cleanupStops), regexScripts), {
+            const text = raw ? cleanGeneratedText(applyActiveRegex(removePartialStops(rawText, cleanupStops), regexScripts, fillRuleNames ? { user: userName, char: characterName } : undefined), {
                 power: material.power, mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
                 name1: userName, name2: characterName, groupNames, trimNames: rawOptions.trimNames !== false,
                 trimWrongNames: rawOptions.trimNames !== false, displayIncompleteSentences: true,

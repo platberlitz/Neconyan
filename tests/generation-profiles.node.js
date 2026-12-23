@@ -1502,12 +1502,38 @@ test('active output transformations preserve scope, order and refusal before dis
     fixture.settings.extension_settings.regex.push(script('Final', '{{setvar::unsafe::1}}'));
     fixture.save();
     options.binding = captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 });
-    await assert.rejects(runChatProfile(options), { status: 409, message: /plain find-and-replace.*only work in the browser/ });
+    await assert.rejects(runChatProfile(options), { status: 409, message: /cannot run some macros/ });
     assert.equal(calls, 1);
     fixture.settings.extension_settings.disabledExtensions = ['regex']; fixture.save();
     assert.throws(() => resolveGenerationProfile(fixture.directories, options.binding), /changed/);
     options.binding = captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 });
     assert.equal((await runChatProfile(options)).text, 'Alpha');
+});
+
+test('active output rules with captures and names run instead of refusing', async t => {
+    const fixture = textFixture(t);
+    const script = (findRegex, replaceString) => ({ findRegex, replaceString, placement: [2] });
+    Object.assign(fixture.settings, { _settingsRevision: 3, main_api: 'openai',
+        active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000', custom_model: 'fixture' } });
+    const capture = (...regex) => {
+        fixture.settings.extension_settings.regex = regex;
+        fixture.save();
+        return captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 });
+    };
+    let calls = 0;
+    const options = { context: { owner: 'alice', directories: fixture.directories }, binding: capture(script('/(Alpha)/', '[$1]')),
+        messages: [{ role: 'user', content: 'Hi' }], maxTokens: 73, userName: 'Sam', macroEnvironment: createMacroEnvironment(),
+        // The model list is read without a body; count replies only.
+        fetch: async (_url, init) => { if (init?.body) calls++; return new Response(JSON.stringify({ choices: [{ message: { content: 'Alpha Omega' } }] })); },
+    };
+    assert.equal((await runChatProfile(options)).text, '[Alpha] Omega');
+    assert.equal(calls, 1);
+    options.binding = capture(script('/(Alpha)/', '$1 {{user}}'), script('/Omega/', '{{setvar::x::1}}'));
+    await assert.rejects(runChatProfile(options), { status: 409, message: /cannot run some macros/ });
+    assert.equal(calls, 1);
+    assert.equal((await runChatProfile({ ...options, macroEnvironment: createMacroEnvironment({}, {}, { asTyped: true }) })).text, 'Alpha Sam Omega');
+    assert.equal(calls, 2);
 });
 
 test('active Custom binds the selected endpoint key, including an existing keyless ID', async t => {
@@ -1632,12 +1658,12 @@ test('active capability checks cover indirect macros and refuse dynamic regex on
     for (const findRegex of ['<GROUP>', '<CHARIFNOTGROUP>']) {
         fixture.settings.extension_settings.regex = [{ findRegex, replaceString: 'replacement', substituteRegex: 1, placement: [2] }];
         options.binding = capture();
-        await assert.rejects(runChatProfile({ ...options, messages: [{ role: 'user', content: 'hello' }] }), { status: 409, message: /plain find-and-replace.*only work in the browser/ });
+        await assert.rejects(runChatProfile({ ...options, messages: [{ role: 'user', content: 'hello' }] }), { status: 409, message: /cannot run some macros/ });
     }
-    for (const replaceString of ['<USER>', '<GROUP>', '<CHARIFNOTGROUP>', '$1', '{{match}}', '$<name>']) {
+    for (const replaceString of ['<USER>', '<GROUP>', '<CHARIFNOTGROUP>']) {
         fixture.settings.extension_settings.regex = [{ findRegex: '(hello)', replaceString, placement: [2] }];
         options.binding = capture();
-        await assert.rejects(runChatProfile({ ...options, messages: [{ role: 'user', content: 'hello' }] }), { status: 409, message: /plain find-and-replace.*only work in the browser/ });
+        await assert.rejects(runChatProfile({ ...options, messages: [{ role: 'user', content: 'hello' }] }), { status: 409, message: /cannot run some macros/ });
     }
     assert.equal(calls, 0);
     const result = await runChatProfile({ ...options, messages: [{ role: 'user', content: 'hello' }],
