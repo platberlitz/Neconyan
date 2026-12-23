@@ -47,6 +47,9 @@ let memoryRequest = null;
 let filter = '';
 let bookFilter = '';
 let editing = null;
+/** The open edit form, and the 'Add an entry' form. Both outlive a redraw, so half-typed text does too. */
+let editor = null;
+let createForm = null;
 let noteTimer = 0;
 let cardNoteTimer = 0;
 let codexNodes = null;
@@ -138,7 +141,8 @@ function resetData() {
     memoryRequest = null;
     bookFilter = '';
     filter = '';
-    editing = null;
+    closeEditor();
+    createForm = null;
     shownPart = '';
     optimizing?.controller.abort();
     optimizing = null;
@@ -555,8 +559,10 @@ function otherMatches(result) {
 }
 
 function listCodexRows() {
-    const nodes = codexNodes;
-    if (!nodes?.list) return;
+    if (codexNodes?.list) keepFocus(() => drawCodexRows(codexNodes));
+}
+
+function drawCodexRows(nodes) {
     const result = visibleEntries();
     const { found, total } = result;
     const others = otherMatches(result);
@@ -690,7 +696,7 @@ function entryRow(entry) {
     }
     if (editing && sameEntry(entry, editing.world, editing.uid)) {
         row.classList.add('sbstory-codex-row-editing');
-        row.append(editForm(entry));
+        row.append(openEditor(entry));
         return row;
     }
     const keys = (Array.isArray(entry.key) ? entry.key : []).join(', ');
@@ -748,6 +754,32 @@ function entryRow(entry) {
     return row;
 }
 
+function closeEditor() {
+    editing = null;
+    editor = null;
+}
+
+/** A form someone has typed in is kept. An untouched one is drawn again, so it shows what the book holds now. */
+function openEditor(entry) {
+    if (!editor?.typed || !sameEntry(entry, editor.world, editor.uid)) {
+        const form = editForm(entry);
+        const opened = { world: entry.world, uid: entry.uid, form, typed: false };
+        form.addEventListener('input', () => { opened.typed = true; });
+        editor = opened;
+    }
+    return editor.form;
+}
+
+/** Puts focus back when a redraw lifted the control being typed in out of the page and set it down again. */
+function keepFocus(draw) {
+    const control = document.activeElement;
+    const { selectionStart, selectionEnd } = control ?? {};
+    draw();
+    if (!control?.isConnected || document.activeElement === control) return;
+    control.focus({ preventScroll: true });
+    if (Number.isInteger(selectionStart)) control.setSelectionRange(selectionStart, selectionEnd);
+}
+
 function editForm(entry) {
     const form = h('form', 'sbstory-codex-form');
     const keys = field('Keys (comma separated)', 'sbstory-codex-keys', (entry.key ?? []).join(', '));
@@ -756,7 +788,7 @@ function editForm(entry) {
     const content = field('Content', 'sbstory-codex-content', entry.content ?? '', true);
     const save = button('Save', { className: 'sbstory-codex-save' });
     save.type = 'submit';
-    const cancel = button('Cancel', { className: 'sbstory-codex-cancel', onClick: () => { editing = null; listCodexRows(); } });
+    const cancel = button('Cancel', { className: 'sbstory-codex-cancel', onClick: () => { closeEditor(); listCodexRows(); } });
     const actions = h('div', 'sbstory-codex-form-actions');
     actions.append(save, cancel);
     form.append(title, keys, secondary, content, actions, h('p', 'sbstory-codex-status'));
@@ -780,7 +812,7 @@ async function patchEntry(entry, patch, { close = false } = {}) {
     if (!data?.entries?.[entry.uid]) throw new Error('That entry is no longer in the book.');
     data.entries[entry.uid] = { ...data.entries[entry.uid], ...patch };
     if (await saveWorldInfo(book, data, true) === null) throw new Error('The book revision changed.');
-    if (close) editing = null;
+    if (close) closeEditor();
     await loadEntries({ fresh: true });
     syncEntities();
     listCodexRows();
@@ -1115,6 +1147,10 @@ export function syncCodexPanel() {
 }
 
 function renderCodex(container) {
+    keepFocus(() => drawCodex(container));
+}
+
+function drawCodex(container) {
     const who = source();
     const context = api.ctx();
     shownPart ||= openCast().people.length || api.isBlankStory() ? 'cast' : 'lore';
@@ -1125,7 +1161,12 @@ function renderCodex(container) {
         return;
     }
     const toolbar = h('div', 'sbstory-codex-toolbar');
-    container.replaceChildren(partSwitch('lore'));
+    // The form for a new entry never leaves the page here: everything around it is drawn again.
+    createForm ??= createControls();
+    if (createForm.parentElement !== container) container.replaceChildren(createForm);
+    for (const node of [...container.childNodes]) {
+        if (node !== createForm) node.remove();
+    }
     const books = bookRows(
         listLorebookLinks({ cards: context.characterId != null ? [context.characters?.[context.characterId]].filter(Boolean) : [], charLore: world_info.charLore ?? [], chatLorebook: context.chatMetadata?.world_info ?? '' }),
         selected_world_info,
@@ -1181,7 +1222,8 @@ function renderCodex(container) {
 
     const traceHeading = h('h4', 'sbstory-codex-heading sbstory-codex-trace-heading', 'Estimated next send');
     const traceNote = h('p', 'sbstory-codex-note sbstory-codex-trace-note', 'Estimated from the end of the manuscript. The full World Info scan runs when you send.');
-    container.append(
+    createForm.before(
+        partSwitch('lore'),
         toolbar,
         traceHeading,
         traceNote,
@@ -1191,7 +1233,8 @@ function renderCodex(container) {
         bookList,
         list,
         h('h4', 'sbstory-codex-heading', 'Add an entry'),
-        createControls(),
+    );
+    createForm.after(
         character ? h('h4', 'sbstory-codex-heading', 'Character notes') : h('p', 'sbstory-codex-note', api.isBlankStory()
             ? 'This story has no character, so there are no character notes.'
             : 'Open a character to edit its Meownuscript notes.'),

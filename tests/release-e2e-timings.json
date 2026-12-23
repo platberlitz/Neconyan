@@ -1261,8 +1261,8 @@
             "tests": 2
         },
         "story-cast.e2e.js": {
-            "seconds": 480,
-            "tests": 16
+            "seconds": 570,
+            "tests": 19
         },
         "story-connection-consent.e2e.js": {
             "seconds": 156,

@@ -270,6 +270,55 @@ test('deleting the Codex entry by hand turns the person Off and says so', async 
     await expect.poll(() => savedEntries(app).map((entry) => entry.key)).toEqual([['Mara']]);
 });
 
+test('a half-typed lorebook entry stays put, focus and all, when the lorebook is saved elsewhere', async ({ app }) => {
+    test.setTimeout(180_000);
+    const page = await blankStory(app, noModel(false));
+    await openCodexPart(page, 'lore');
+    const keys = page.locator('.sbstory-codex-new-keys');
+    const content = page.locator('.sbstory-codex-new-content');
+    await keys.fill('harbour');
+    await content.fill('The harbour froze.');
+    await page.locator('.sbstory-codex-add').click();
+    await expect(page.locator('.sbstory-codex-row', { hasText: 'harbour' })).toHaveCount(1);
+    await expect(content).toHaveValue('');
+    const [{ chat_metadata: { world_info: book } }] = blankStoryHeaders(app);
+
+    const saveElsewhere = async (order) => {
+        await page.evaluate(async ({ book, order }) => {
+            document.querySelector('.sbstory-codex-list').dataset.beforeSave = 'true';
+            const world = await import('/scripts/world-info.js');
+            const data = await world.loadWorldInfo(book);
+            for (const entry of Object.values(data.entries)) entry.order = order;
+            await world.saveWorldInfo(book, data, true);
+        }, { book, order });
+        await expect(page.locator('[data-before-save]'), 'the list was drawn again').toHaveCount(0);
+    };
+
+    await page.locator('.sbstory-codex-edit').click();
+    const edited = page.locator('.sbstory-codex-form .sbstory-codex-content');
+    await edited.fill('The harbour thawed');
+    await saveElsewhere(41);
+    await expect(edited).toHaveValue('The harbour thawed');
+    await expect(edited).toBeFocused();
+    await page.keyboard.type(' in May.');
+
+    await keys.fill('lamp');
+    await content.fill('The lamp is');
+    await saveElsewhere(42);
+    await expect(keys).toHaveValue('lamp');
+    await expect(content).toBeFocused();
+    await page.keyboard.type(' green.');
+    await page.locator('.sbstory-codex-add').click();
+    await expect.poll(() => savedEntries(app, book).map((entry) => entry.content)).toEqual(['The harbour froze.', 'The lamp is green.']);
+
+    await expect(edited).toHaveValue('The harbour thawed in May.');
+    await page.locator('.sbstory-codex-save').click();
+    await expect(page.locator('.sbstory-codex-form')).toHaveCount(0);
+    await expect.poll(() => savedEntries(app, book).map((entry) => entry.content)).toEqual(['The harbour thawed in May.', 'The lamp is green.']);
+    await page.locator('.sbstory-codex-row', { hasText: 'harbour' }).locator('.sbstory-codex-edit').click();
+    await expect(edited).toHaveValue('The harbour thawed in May.');
+});
+
 for (const withCast of [false, true]) {
     test(`editing the lore of a duplicated story leaves the original alone, ${withCast ? 'with' : 'without'} a cast`, async ({ app }) => {
         test.setTimeout(180_000);
