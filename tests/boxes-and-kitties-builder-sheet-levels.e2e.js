@@ -128,8 +128,11 @@ for (const device of ['phone', 'desktop']) {
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-builder-party-sheet`);
 
-        // The build carries both, and so does its export.
-        await expect.poll(async () => (await api(page, 'GET', `/builds/${made.id}`)).build.setup.levels?.startLevel, { timeout: 15000 }).toBe(2);
+        // The build carries both, and so does its export. Opening the sheet already saved the level; the kept sheet follows in its own autosave.
+        await expect.poll(async () => {
+            const { setup } = (await api(page, 'GET', `/builds/${made.id}`)).build;
+            return { startLevel: setup.levels?.startLevel, sheet: Boolean(setup.sheet) };
+        }, { timeout: 15000 }).toEqual({ startLevel: 2, sheet: true });
         const exported = await api(page, 'GET', `/builds/${made.id}/export`);
         expect(exported.setup.levels).toEqual({ enabled: true, startLevel: 2, pace: 'standard' });
         expect(exported.setup.sheet.sheet.perks.map(perk => perk.name)).toEqual(['Fen Sense', 'Steady Hum', 'Sextant']);
