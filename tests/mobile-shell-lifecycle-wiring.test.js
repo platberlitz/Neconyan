@@ -97,7 +97,8 @@ function getFunctionSource(name) {
         } else if (char === '}') {
             depth--;
             if (depth === 0) {
-                return tabsSource.slice(start, index + 1);
+                const sliceStart = start >= 6 && tabsSource.slice(start - 6, start) === 'async ' ? start - 6 : start;
+                return tabsSource.slice(sliceStart, index + 1);
             }
         }
     }
@@ -1194,6 +1195,147 @@ describe('mobile shell lifecycle wiring', () => {
         tapTab('greetings');
         expect(calls.at(-1)).toEqual(['open', 'greetings']);
         expect(calls.filter(([kind]) => kind === 'reveal')).toHaveLength(1);
+    });
+
+    test('closing the character drawer before its open frame runs never reopens it or steals focus', async () => {
+        class HTMLElement {
+            constructor() {
+                this.classes = new Set();
+                this.classList = {
+                    add: (...names) => names.forEach(name => this.classes.add(name)),
+                    remove: (...names) => names.forEach(name => this.classes.delete(name)),
+                    contains: name => this.classes.has(name),
+                };
+            }
+            contains() {
+                return false;
+            }
+        }
+
+        const panel = new HTMLElement();
+        const frames = new Map();
+        const cancelledFrames = [];
+        const forceCalls = [];
+        const restoreCalls = [];
+        let nextFrameId = 1;
+        let panelOpen = false;
+        let resolveReadyAction;
+        let focusedCount = 0;
+
+        const nnState = {
+            characterDrawer: {
+                navigationEpoch: 0,
+                openFrame: 0,
+                displacedCreator: false,
+            },
+        };
+
+        const context = {
+            HTMLElement,
+            MouseEvent: class MouseEvent {},
+            nnState,
+            nnMobileShellLifecycle: {
+                overlays: {
+                    surface: { CHARACTER_PANEL: 'character_panel' },
+                    resolveExclusiveOpen: () => [],
+                },
+            },
+            characterToggleSkipExtensionIntercept: true,
+            characterToggleDispatchGuard: false,
+            window: {
+                requestAnimationFrame: (callback) => {
+                    const id = nextFrameId++;
+                    frames.set(id, callback);
+                    return id;
+                },
+                cancelAnimationFrame: (id) => {
+                    cancelledFrames.push(id);
+                    frames.delete(id);
+                },
+            },
+            document: {
+                activeElement: null,
+                querySelector: () => ({ focus: () => { focusedCount += 1; } }),
+            },
+            injectCharacterDrawerControls: () => {},
+            ensureCharacterResizeHandle: () => {},
+            getCharacterPanel: () => panel,
+            getCharacterDrawerHost: () => null,
+            isCharacterPanelOpen: () => panelOpen,
+            isMobileViewport: () => true,
+            applyMobileSurfaceExclusivity: () => {},
+            closeAllDropdowns: () => {},
+            restoreLastCharacterPanelView: () => { restoreCalls.push('restore'); },
+            setCharacterDrawerHostOverflow: () => {},
+            setCharacterEditorFullscreenState: () => {},
+            syncCharacterToggleGhostRect: () => {},
+            syncDrawerIconState: () => {},
+            syncChatbarVisibilityState: () => {},
+            syncMobileShellDrawerBounds: () => {},
+            queueMobileShellDrawerBoundsSync: () => {},
+            syncDesktopShellSizing: () => {},
+            queueMobileModalStateSync: () => {},
+            requestMobileViewportReset: () => {},
+            forceDrawerState: (target, open) => {
+                forceCalls.push([target === panel ? 'panel' : target, open]);
+                panelOpen = open;
+                if (open) {
+                    panel.classList.add('openDrawer');
+                } else {
+                    panel.classList.remove('openDrawer');
+                }
+            },
+            waitForNeconyanNativeReady: (probe) => new Promise((resolve) => {
+                resolveReadyAction = () => resolve(probe());
+            }),
+        };
+
+        const api = vm.runInNewContext([
+            getFunctionSource('advanceCharacterDrawerNavigationEpoch'),
+            getFunctionSource('isCharacterDrawerNavigationCurrent'),
+            getFunctionSource('cancelPendingCharacterPanelOpenFrame'),
+            getFunctionSource('closeCharacterPanel'),
+            getFunctionSource('toggleCharacterPanel'),
+            getFunctionSource('focusNeconyanCharacterAction'),
+            '({ toggleCharacterPanel, closeCharacterPanel, focusNeconyanCharacterAction });',
+        ].join('\n'), context);
+
+        // Open the character drawer, start async focus, then close before the open frame fires.
+        api.toggleCharacterPanel({ restoreView: false });
+        const queuedFrameId = nnState.characterDrawer.openFrame;
+        const queuedCallback = frames.get(queuedFrameId);
+        expect(queuedFrameId).toBeGreaterThan(0);
+        expect(panelOpen).toBe(true);
+
+        const pendingFocus = api.focusNeconyanCharacterAction();
+        api.closeCharacterPanel();
+
+        expect(panelOpen).toBe(false);
+        expect(cancelledFrames).toContain(queuedFrameId);
+        expect(nnState.characterDrawer.openFrame).toBe(0);
+
+        // Even if the stale frame callback still runs, it must not reopen the closed drawer.
+        queuedCallback();
+        expect(panelOpen).toBe(false);
+        expect(forceCalls).toEqual([
+            ['right-nav-panel', true],
+            ['panel', false],
+        ]);
+        expect(restoreCalls).toEqual([]);
+
+        // Stale async focus from the closed prompt must not steal focus either.
+        resolveReadyAction();
+        await pendingFocus;
+        expect(focusedCount).toBe(0);
+
+        // A normal open that stays open still completes its post-frame layout and restore pass.
+        context.characterToggleSkipExtensionIntercept = true;
+        api.toggleCharacterPanel({ restoreView: true });
+        expect(panelOpen).toBe(true);
+        const activeCallback = frames.get(nnState.characterDrawer.openFrame);
+        activeCallback();
+        expect(panelOpen).toBe(true);
+        expect(restoreCalls).toEqual(['restore', 'restore']);
     });
 });
 
