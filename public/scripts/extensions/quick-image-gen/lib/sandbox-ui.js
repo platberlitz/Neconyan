@@ -1,4 +1,5 @@
 import { translate } from "../../../i18n.js";
+import { uiText } from "../../../ui-text.js";
 import { formatLocaleSlots } from "../../../localization-format.js";
 import { VARIATION_CONFIRM_ABOVE, VARIATION_LIMIT } from "./sandbox-plan.js";
 import {
@@ -70,18 +71,18 @@ export function createSandboxView(mount, api) {
 
     mount.innerHTML = `
         <div class="qig-sandbox" data-qig-sandbox>
-            <section class="qig-sandbox-controls" aria-label="${escapeHtml(translate("Prompt and settings"))}">
+            <section class="qig-sandbox-controls" aria-label="${escapeHtml(translate(uiText("Prompt and settings")))}">
                 <div class="qig-sandbox-summary" data-region="summary"></div>
                 <div class="qig-sandbox-prompt">
-                    <label for="qig-sandbox-prompt">${translate("Prompt")}</label>
-                    <textarea id="qig-sandbox-prompt" class="text_pole" rows="4" maxlength="20000" data-draft="prompt" placeholder="${escapeHtml(translate("Describe the picture you want"))}"></textarea>
+                    <label for="qig-sandbox-prompt">${translate(uiText("Prompt"))}</label>
+                    <textarea id="qig-sandbox-prompt" class="text_pole" rows="4" maxlength="20000" data-draft="prompt" placeholder="${escapeHtml(translate(uiText("Describe the picture you want")))}"></textarea>
                     <div class="qig-sandbox-chips" data-region="suggestions"></div>
                     <div data-region="helpers"></div>
                 </div>
-                <div class="qig-sandbox-tabs" role="tablist" aria-label="${escapeHtml(translate("Sandbox sections"))}" data-region="tabs"></div>
+                <div class="qig-sandbox-tabs" role="tablist" aria-label="${escapeHtml(translate(uiText("Sandbox sections")))}" data-region="tabs"></div>
                 <div class="qig-sandbox-panel" role="tabpanel" id="qig-sandbox-panel" tabindex="-1" data-region="panel"></div>
             </section>
-            <section class="qig-sandbox-stage" aria-label="${escapeHtml(translate("Picture"))}" data-region="stage"></section>
+            <section class="qig-sandbox-stage" aria-label="${escapeHtml(translate(uiText("Picture")))}" data-region="stage"></section>
             <div class="qig-sandbox-bar" data-region="bar"></div>
             <div class="qig-sandbox-live" role="status" aria-live="polite" data-region="live"></div>
             <input type="file" data-file="images" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
@@ -117,12 +118,12 @@ export function createSandboxView(mount, api) {
         const warnings = info.warnings.length ? `
             <div class="qig-sandbox-callout" role="note">
                 ${info.warnings.map(text => `<p>${escapeHtml(translate(text))}</p>`).join("")}
-                ${button("open-settings", "fa-gear", translate("Open Quick Image Gen settings"))}
+                ${button("open-settings", "fa-gear", translate(uiText("Open Quick Image Gen settings")))}
             </div>` : "";
         paint("summary", `
             <div class="qig-sandbox-summary-line">
                 <span data-i18n-ignore>${escapeHtml(parts.join(" · "))}</span>
-                ${button("change", "fa-sliders", translate("Change"))}
+                ${button("change", "fa-sliders", translate(uiText("Change")))}
             </div>${warnings}`);
     }
 
@@ -131,31 +132,31 @@ export function createSandboxView(mount, api) {
         const writing = Boolean(aiRequest);
         const ai = open.ai ? `
             <div class="qig-sandbox-box" data-key="ai">
-                <label for="qig-sandbox-ai">${translate("What should the prompt describe?")}</label>
+                <label for="qig-sandbox-ai">${translate(uiText("What should the prompt describe?"))}</label>
                 <textarea id="qig-sandbox-ai" class="text_pole" rows="2" maxlength="2000" data-draft="aiRequest">${escapeHtml(draft.aiRequest)}</textarea>
-                <div class="qig-sandbox-pair" role="group" aria-label="${escapeHtml(translate("Prompt style"))}">
-                    <button type="button" class="menu_button" data-action="ai-style" data-value="tags" aria-pressed="${draft.aiStyle === "tags"}">${translate("Tags")}</button>
-                    <button type="button" class="menu_button" data-action="ai-style" data-value="natural" aria-pressed="${draft.aiStyle === "natural"}">${translate("Sentences")}</button>
+                <div class="qig-sandbox-pair" role="group" aria-label="${escapeHtml(translate(uiText("Prompt style")))}">
+                    <button type="button" class="menu_button" data-action="ai-style" data-value="tags" aria-pressed="${draft.aiStyle === "tags"}">${translate(uiText("Tags"))}</button>
+                    <button type="button" class="menu_button" data-action="ai-style" data-value="natural" aria-pressed="${draft.aiStyle === "natural"}">${translate(uiText("Sentences"))}</button>
                 </div>
                 <div class="qig-sandbox-pair">
-                    ${writing ? button("ai-stop", "fa-stop", translate("Stop writing")) : button("ai-write", "fa-wand-magic-sparkles", translate("Write prompt"))}
-                    ${button("ai-undo", "fa-rotate-left", translate("Undo"), { attributes: promptBeforeAi === null ? "disabled" : "" })}
+                    ${writing ? button("ai-stop", "fa-stop", translate(uiText("Stop writing"))) : button("ai-write", "fa-wand-magic-sparkles", translate(uiText("Write prompt")))}
+                    ${button("ai-undo", "fa-rotate-left", translate(uiText("Undo")), { attributes: promptBeforeAi === null ? "disabled" : "" })}
                 </div>
-                <p class="qig-sandbox-note">${translate("Uses your text model. Nothing from the open chat is sent. The new prompt replaces the one above.")}</p>
+                <p class="qig-sandbox-note">${translate(uiText("Uses your text model. Nothing from the open chat is sent. The new prompt replaces the one above."))}</p>
             </div>` : "";
         const negative = open.negative ? `
             <div class="qig-sandbox-box" data-key="negative">
-                <label for="qig-sandbox-negative">${translate("Negative prompt")}</label>
+                <label for="qig-sandbox-negative">${translate(uiText("Negative prompt"))}</label>
                 <textarea id="qig-sandbox-negative" class="text_pole" rows="3" maxlength="20000" data-draft="negative">${escapeHtml(draft.negative)}</textarea>
-                ${info.supportsNegative ? "" : `<p class="qig-sandbox-note">${translate("This service ignores the negative prompt.")}</p>`}
-                <div class="qig-sandbox-chips" role="group" aria-label="${escapeHtml(translate("Add to the negative prompt"))}">
+                ${info.supportsNegative ? "" : `<p class="qig-sandbox-note">${translate(uiText("This service ignores the negative prompt."))}</p>`}
+                <div class="qig-sandbox-chips" role="group" aria-label="${escapeHtml(translate(uiText("Add to the negative prompt")))}">
                     ${NEGATIVE_PRESETS.map(({ id, label }) => `<button type="button" class="menu_button" data-action="negative-preset" data-value="${id}">${translate(label)}</button>`).join("")}
                 </div>
             </div>` : "";
         paint("helpers", `
             <div class="qig-sandbox-pair">
-                ${drawer("ai", translate("Write with AI"), open.ai)}
-                ${drawer("negative", translate("Negative prompt"), open.negative)}
+                ${drawer("ai", translate(uiText("Write with AI")), open.ai)}
+                ${drawer("negative", translate(uiText("Negative prompt")), open.negative)}
             </div>${ai}${negative}`);
     }
 
@@ -167,11 +168,11 @@ export function createSandboxView(mount, api) {
     function renderTabs({ draft, jobs, images }) {
         const waiting = jobs.filter(job => ["queued", "running"].includes(job.state)).length;
         const tabs = [
-            ["settings", translate("Settings"), 0],
-            ["images", translate("Images"), images.length],
-            ["variations", translate("Variations"), 0],
-            ["queue", translate("Queue"), waiting],
-            ["recent", translate("Recent"), 0],
+            ["settings", translate(uiText("Settings")), 0],
+            ["images", translate(uiText("Images")), images.length],
+            ["variations", translate(uiText("Variations")), 0],
+            ["queue", translate(uiText("Queue")), waiting],
+            ["recent", translate(uiText("Recent")), 0],
         ];
         paint("tabs", tabs.map(([id, label, count]) => `<button type="button" role="tab" class="menu_button" id="qig-sandbox-tab-${id}" data-action="tab" data-value="${id}" aria-controls="qig-sandbox-panel" aria-selected="${draft.tab === id}" tabindex="${draft.tab === id ? 0 : -1}"><span>${label}</span>${count ? `<span class="qig-sandbox-count">${count}</span>` : ""}</button>`).join(""));
         region("panel").setAttribute("aria-labelledby", `qig-sandbox-tab-${draft.tab}`);
@@ -185,14 +186,14 @@ export function createSandboxView(mount, api) {
         if (!info.hasModel) return "";
         const model = info.values.model ?? "";
         const known = info.models.length && (!model || info.models.some(item => item.id === model));
-        return field(translate("Model"), known
+        return field(translate(uiText("Model")), known
             ? `<select class="text_pole" data-key="model-list" data-override="model" data-i18n-ignore>${options(info.models, model)}</select>`
             : `<input type="text" class="text_pole" data-key="model-text" data-override="model" value="${escapeHtml(model)}" autocomplete="off" spellcheck="false">`);
     }
 
     function settingsPanel({ draft }, info) {
         const { values, capabilities } = info;
-        const configurations = [{ id: "", name: translate("Quick Image Gen settings") }, ...api.listConfigurations()];
+        const configurations = [{ id: "", name: translate(uiText("Quick Image Gen settings")) }, ...api.listConfigurations()];
         const base = Math.min(values.width, values.height);
         const aspects = ASPECTS.map(ratio => {
             const [width, height] = api.dimensionsForAspect(ratio, base);
@@ -202,77 +203,77 @@ export function createSandboxView(mount, api) {
         const seed = Number(values.seed);
         const seedRow = capabilities.seed === false ? "" : `
             <div class="qig-sandbox-field" data-key="seed">
-                <label for="qig-sandbox-seed">${translate("Seed")}</label>
+                <label for="qig-sandbox-seed">${translate(uiText("Seed"))}</label>
                 <div class="qig-sandbox-inline">
-                    <input id="qig-sandbox-seed" type="number" class="text_pole" inputmode="numeric" data-override="seed" value="${seed >= 0 ? seed : ""}" min="0" max="4294967295" placeholder="${escapeHtml(translate("Random"))}">
-                    ${button("seed-random", "fa-dice", translate("Random"))}
-                    ${button("seed-next", "fa-plus", translate("Next seed"), { attributes: seed >= 0 ? "" : "disabled" })}
+                    <input id="qig-sandbox-seed" type="number" class="text_pole" inputmode="numeric" data-override="seed" value="${seed >= 0 ? seed : ""}" min="0" max="4294967295" placeholder="${escapeHtml(translate(uiText("Random")))}">
+                    ${button("seed-random", "fa-dice", translate(uiText("Random")))}
+                    ${button("seed-next", "fa-plus", translate(uiText("Next seed")), { attributes: seed >= 0 ? "" : "disabled" })}
                 </div>
             </div>`;
         const fine = draft.open.fine ? `
             <div class="qig-sandbox-box" data-key="fine">
                 <div class="qig-sandbox-grid">
-                    ${capabilities.steps === false ? "" : field(translate("Steps"), numberInput("steps", values.steps, { min: 1, max: 150 }))}
-                    ${capabilities.cfgScale === false ? "" : field(translate("CFG"), numberInput("cfgScale", values.cfgScale, { min: 0, max: 30, step: 0.5 }))}
+                    ${capabilities.steps === false ? "" : field(translate(uiText("Steps")), numberInput("steps", values.steps, { min: 1, max: 150 }))}
+                    ${capabilities.cfgScale === false ? "" : field(translate(uiText("CFG")), numberInput("cfgScale", values.cfgScale, { min: 0, max: 30, step: 0.5 }))}
                 </div>
-                ${capabilities.sampler === false ? "" : field(translate("Sampler"), `<select class="text_pole" data-override="sampler" data-i18n-ignore>${options(api.listSamplers(), values.sampler)}</select>`)}
-                ${capabilities.sequentialSeeds === false ? "" : toggle("data-override=\"sequentialSeeds\"", translate("Sequential seeds"), values.sequentialSeeds)}
-                ${info.usesExtraInstructions ? field(translate("Extra instructions"), `<textarea class="text_pole" rows="3" data-override="extraInstructions">${escapeHtml(values.extraInstructions || "")}</textarea>`) : ""}
-                ${toggle("data-override=\"saveToServer\"", translate("Save to server"), values.saveToServer)}
+                ${capabilities.sampler === false ? "" : field(translate(uiText("Sampler")), `<select class="text_pole" data-override="sampler" data-i18n-ignore>${options(api.listSamplers(), values.sampler)}</select>`)}
+                ${capabilities.sequentialSeeds === false ? "" : toggle("data-override=\"sequentialSeeds\"", translate(uiText("Sequential seeds")), values.sequentialSeeds)}
+                ${info.usesExtraInstructions ? field(translate(uiText("Extra instructions")), `<textarea class="text_pole" rows="3" data-override="extraInstructions">${escapeHtml(values.extraInstructions || "")}</textarea>`) : ""}
+                ${toggle("data-override=\"saveToServer\"", translate(uiText("Save to server")), values.saveToServer)}
                 <div class="qig-sandbox-actions">
-                    ${button("read-metadata", "fa-file-import", translate("Read settings from image"))}
-                    ${button("save-configuration", "fa-floppy-disk", translate("Save as configuration"))}
-                    ${button("apply", "fa-check", translate("Apply to Quick Image Gen"))}
-                    ${button("open-settings", "fa-gear", translate("Open Quick Image Gen settings"))}
-                    ${button("open-logs", "fa-list-check", translate("Logs"))}
-                    ${button("reset", "fa-rotate-left", translate("Reset Sandbox"))}
+                    ${button("read-metadata", "fa-file-import", translate(uiText("Read settings from image")))}
+                    ${button("save-configuration", "fa-floppy-disk", translate(uiText("Save as configuration")))}
+                    ${button("apply", "fa-check", translate(uiText("Apply to Quick Image Gen")))}
+                    ${button("open-settings", "fa-gear", translate(uiText("Open Quick Image Gen settings")))}
+                    ${button("open-logs", "fa-list-check", translate(uiText("Logs")))}
+                    ${button("reset", "fa-rotate-left", translate(uiText("Reset Sandbox")))}
                 </div>
             </div>` : "";
         return `
-            <p class="qig-sandbox-note">${translate("Changes here stay in the Sandbox.")}</p>
-            ${field(translate("Service"), `<select class="text_pole" data-override="provider" data-i18n-ignore>${options(api.listProviders(), info.provider)}</select>`,
-        info.ignored.length ? fill("This service ignores: ${0}.", info.ignored.map(label => translate(label)).join(", ")) : "")}
-            ${field(translate("Configuration"), `<select class="text_pole" data-configuration data-i18n-ignore>${options(configurations, draft.configurationId)}</select>`)}
+            <p class="qig-sandbox-note">${translate(uiText("Changes here stay in the Sandbox."))}</p>
+            ${field(translate(uiText("Service")), `<select class="text_pole" data-override="provider" data-i18n-ignore>${options(api.listProviders(), info.provider)}</select>`,
+        info.ignored.length ? fill(uiText("This service ignores: ${0}."), info.ignored.map(label => translate(label)).join(", ")) : "")}
+            ${field(translate(uiText("Configuration")), `<select class="text_pole" data-configuration data-i18n-ignore>${options(configurations, draft.configurationId)}</select>`)}
             ${modelControl(info)}
-            ${field(translate("Style"), `<select class="text_pole" data-override="style">${options(api.listStyles(), values.style)}</select>`)}
-            <div class="qig-sandbox-field" role="group" aria-label="${escapeHtml(translate("Size"))}" data-key="size">
-                <span>${translate("Size")}</span>
+            ${field(translate(uiText("Style")), `<select class="text_pole" data-override="style">${options(api.listStyles(), values.style)}</select>`)}
+            <div class="qig-sandbox-field" role="group" aria-label="${escapeHtml(translate(uiText("Size")))}" data-key="size">
+                <span>${translate(uiText("Size"))}</span>
                 <div class="qig-sandbox-chips">${aspects}</div>
                 <div class="qig-sandbox-grid">
-                    ${field(translate("Width"), numberInput("width", values.width, { min: 256, max: 2048, step: 8 }))}
-                    ${field(translate("Height"), numberInput("height", values.height, { min: 256, max: 2048, step: 8 }))}
+                    ${field(translate(uiText("Width")), numberInput("width", values.width, { min: 256, max: 2048, step: 8 }))}
+                    ${field(translate(uiText("Height")), numberInput("height", values.height, { min: 256, max: 2048, step: 8 }))}
                 </div>
             </div>
-            <div class="qig-sandbox-field" role="group" aria-label="${escapeHtml(translate("Number of images"))}" data-key="count">
-                <span>${translate("Number of images")}</span>
+            <div class="qig-sandbox-field" role="group" aria-label="${escapeHtml(translate(uiText("Number of images")))}" data-key="count">
+                <span>${translate(uiText("Number of images"))}</span>
                 <div class="qig-sandbox-stepper">
-                    <button type="button" class="menu_button" data-action="count" data-value="-1" aria-label="${escapeHtml(translate("Fewer images"))}" ${values.batchCount <= 1 ? "disabled" : ""}><span class="fa-solid fa-minus" aria-hidden="true"></span></button>
+                    <button type="button" class="menu_button" data-action="count" data-value="-1" aria-label="${escapeHtml(translate(uiText("One fewer image")))}" ${values.batchCount <= 1 ? "disabled" : ""}><span class="fa-solid fa-minus" aria-hidden="true"></span></button>
                     <output>${escapeHtml(values.batchCount)}</output>
-                    <button type="button" class="menu_button" data-action="count" data-value="1" aria-label="${escapeHtml(translate("More images"))}" ${values.batchCount >= 10 ? "disabled" : ""}><span class="fa-solid fa-plus" aria-hidden="true"></span></button>
+                    <button type="button" class="menu_button" data-action="count" data-value="1" aria-label="${escapeHtml(translate(uiText("One more image")))}" ${values.batchCount >= 10 ? "disabled" : ""}><span class="fa-solid fa-plus" aria-hidden="true"></span></button>
                 </div>
             </div>
             ${seedRow}
-            ${toggle("data-override=\"appendQuality\"", translate("Add quality tags"), values.appendQuality)}
-            ${toggle("data-gallery", translate("Add to Gallery"), draft.addToGallery, translate("The Gallery keeps the newest 50 pictures on this device. Turn this off to keep Sandbox pictures on this page only."))}
-            ${drawer("fine", translate("Fine-tuning"), draft.open.fine)}${fine}`;
+            ${toggle("data-override=\"appendQuality\"", translate(uiText("Add quality tags")), values.appendQuality)}
+            ${toggle("data-gallery", translate(uiText("Add to Gallery")), draft.addToGallery, translate(uiText("The Gallery keeps the newest 50 pictures on this device. Turn this off to keep Sandbox pictures on this page only.")))}
+            ${drawer("fine", translate(uiText("Fine-tuning")), draft.open.fine)}${fine}`;
     }
 
     function imagesPanel({ images }, info) {
         const tray = images.map(image => `
-            <li data-key="image-${image.id}"><img src="${escapeHtml(image.source)}" alt="${escapeHtml(image.name || translate("Input image"))}" data-i18n-ignore>
-                <button type="button" class="menu_button" data-action="image-remove" data-value="${image.id}" aria-label="${escapeHtml(translate("Remove image"))}"><span class="fa-solid fa-xmark" aria-hidden="true"></span></button></li>`).join("");
+            <li data-key="image-${image.id}"><img src="${escapeHtml(image.source)}" alt="${escapeHtml(image.name || translate(uiText("Input image")))}" data-i18n-ignore>
+                <button type="button" class="menu_button" data-action="image-remove" data-value="${image.id}" aria-label="${escapeHtml(translate(uiText("Remove image")))}"><span class="fa-solid fa-xmark" aria-hidden="true"></span></button></li>`).join("");
         const use = info.provider === "local"
-            ? translate("This service uses the last image as its starting picture.")
-            : translate("This service uses these images as references.");
+            ? translate(uiText("This service uses the last image as its starting picture."))
+            : translate(uiText("This service uses these images as references."));
         return `
-            <p class="qig-sandbox-note" ${info.acceptsImages ? "" : "data-state=\"warning\""}>${info.acceptsImages ? use : translate("This service does not take input images.")}</p>
+            <p class="qig-sandbox-note" ${info.acceptsImages ? "" : "data-state=\"warning\""}>${info.acceptsImages ? use : translate(uiText("This service does not take input images."))}</p>
             ${tray ? `<ul class="qig-sandbox-tray">${tray}</ul>` : ""}
             <div class="qig-sandbox-pair">
-                ${button("images-add", "fa-upload", translate("Add images"))}
-                ${button("images-clear", "fa-xmark", translate("Clear"), { attributes: images.length ? "" : "disabled" })}
+                ${button("images-add", "fa-upload", translate(uiText("Add images")))}
+                ${button("images-clear", "fa-xmark", translate(uiText("Clear")), { attributes: images.length ? "" : "disabled" })}
             </div>
-            <p class="qig-sandbox-note">${translate("Paste or drop images anywhere on this page. Only images shown here are sent, not the references saved in Quick Image Gen.")}</p>
-            ${info.usesStrength ? field(translate("Strength"), `<span class="qig-sandbox-inline"><input type="range" data-override="strength" min="0" max="1" step="0.05" value="${escapeHtml(info.values.strength ?? 0.75)}"><output>${escapeHtml(info.values.strength ?? 0.75)}</output></span>`, translate("Higher values change the picture more.")) : ""}`;
+            <p class="qig-sandbox-note">${translate(uiText("Paste or drop images anywhere on this page. Only images shown here are sent, not the references saved in Quick Image Gen."))}</p>
+            ${info.usesStrength ? field(translate(uiText("Strength")), `<span class="qig-sandbox-inline"><input type="range" data-override="strength" min="0" max="1" step="0.05" value="${escapeHtml(info.values.strength ?? 0.75)}"><output>${escapeHtml(info.values.strength ?? 0.75)}</output></span>`, translate(uiText("Higher values change the picture more."))) : ""}`;
     }
 
     function axisControl(axis, index) {
@@ -281,43 +282,43 @@ export function createSandboxView(mount, api) {
         if (axis.kind === "configuration" || axis.kind === "sampler") {
             const items = axis.kind === "sampler" ? api.listSamplers() : api.listConfigurations();
             const chosen = axis.values.split("\n");
-            if (!items.length) return `<p class="qig-sandbox-note" data-key="axis-empty">${translate("You have no saved configurations yet.")}</p>`;
+            if (!items.length) return `<p class="qig-sandbox-note" data-key="axis-empty">${translate(uiText("You have no saved configurations yet."))}</p>`;
             return `<div class="qig-sandbox-checks" data-key="axis-${axis.kind}" data-i18n-ignore>${items.map(({ id, name }) => `<label class="checkbox_label" data-key="${escapeHtml(id)}"><input type="checkbox" data-axis-choice="${index}" value="${escapeHtml(id)}" ${chosen.includes(id) ? "checked" : ""}><span>${escapeHtml(name)}</span></label>`).join("")}</div>`;
         }
-        if (axis.kind === "prompt") return field(translate("Prompts, one per line"), `<textarea ${attributes} rows="4">${escapeHtml(axis.values)}</textarea>`);
+        if (axis.kind === "prompt") return field(translate(uiText("Prompts, one per line")), `<textarea ${attributes} rows="4">${escapeHtml(axis.values)}</textarea>`);
         const examples = { steps: "20, 28, 36", cfgScale: "5, 7, 9", seed: "1, 2, 3", size: "512x768, 768x512" };
-        return field(translate("Values, separated by commas"), `<input type="text" ${attributes} data-key="axis-${axis.kind}" value="${escapeHtml(axis.values)}" placeholder="${examples[axis.kind]}" autocomplete="off">`);
+        return field(translate(uiText("Values, separated by commas")), `<input type="text" ${attributes} data-key="axis-${axis.kind}" value="${escapeHtml(axis.values)}" placeholder="${examples[axis.kind]}" autocomplete="off">`);
     }
 
     function variationSummary() {
         const { total, factors, invalid } = api.countVariations();
-        if (invalid.length) return { total, blocked: true, text: fill("These values cannot be used: ${0}.", invalid.join(", ")) };
-        if (total > VARIATION_LIMIT) return { total, blocked: true, text: fill("That makes ${0} images. One run can draw ${1} at most.", total, VARIATION_LIMIT) };
-        if (total < 2) return { total, blocked: true, text: translate("Add at least two values to compare.") };
-        return { total, blocked: false, text: fill("${0} images", factors.length > 1 ? `${factors.join(" × ")} = ${total}` : total) };
+        if (invalid.length) return { total, blocked: true, text: fill(uiText("These values cannot be used: ${0}."), invalid.join(", ")) };
+        if (total > VARIATION_LIMIT) return { total, blocked: true, text: fill(uiText("That makes ${0} images. One run can draw ${1} at most."), total, VARIATION_LIMIT) };
+        if (total < 2) return { total, blocked: true, text: translate(uiText("Add at least two values to compare.")) };
+        return { total, blocked: false, text: fill(uiText("${0} images"), factors.length > 1 ? `${factors.join(" × ")} = ${total}` : total) };
     }
 
     function variationsPanel({ draft, busy }) {
         const kinds = [
-            { id: "none", name: translate("Nothing") }, { id: "prompt", name: translate("Prompt") },
-            { id: "configuration", name: translate("Configuration") }, { id: "steps", name: translate("Steps") },
-            { id: "cfgScale", name: translate("CFG") }, { id: "sampler", name: translate("Sampler") },
-            { id: "seed", name: translate("Seed") }, { id: "size", name: translate("Size") },
+            { id: "none", name: translate(uiText("Nothing")) }, { id: "prompt", name: translate(uiText("Prompt")) },
+            { id: "configuration", name: translate(uiText("Configuration")) }, { id: "steps", name: translate(uiText("Steps")) },
+            { id: "cfgScale", name: translate(uiText("CFG")) }, { id: "sampler", name: translate(uiText("Sampler")) },
+            { id: "seed", name: translate(uiText("Seed")) }, { id: "size", name: translate(uiText("Size")) },
         ];
-        const labels = [translate("Change this"), translate("And this")];
+        const labels = [translate(uiText("Change this")), translate(uiText("And this"))];
         const summary = variationSummary();
         return `
-            <p class="qig-sandbox-note">${translate("Draw one picture for every combination. In your prompt, [cat|dog] tries both words.")}</p>
+            <p class="qig-sandbox-note">${translate(uiText("Draw one picture for every combination. In your prompt, [cat|dog] tries both words."))}</p>
             ${draft.axes.map((axis, index) => `<div class="qig-sandbox-box" data-key="axis-${index}">
                 ${field(labels[index], `<select class="text_pole" data-axis-kind="${index}">${options(kinds, axis.kind)}</select>`)}
                 ${axisControl(axis, index)}</div>`).join("")}
             <p class="qig-sandbox-total" ${summary.blocked ? "data-state=\"warning\"" : ""} data-i18n-ignore>${escapeHtml(summary.text)}</p>
-            ${button("variations", "fa-layer-group", translate("Generate variations"), { attributes: summary.blocked || busy ? "disabled" : "" })}`;
+            ${button("variations", "fa-layer-group", translate(uiText("Generate variations")), { attributes: summary.blocked || busy ? "disabled" : "" })}`;
     }
 
     const JOB_STATES = {
-        queued: () => translate("Waiting"), running: () => translate("Drawing"), done: () => translate("Done"),
-        failed: () => translate("Failed"), cancelled: () => translate("Stopped"),
+        queued: () => translate(uiText("Waiting")), running: () => translate(uiText("Drawing")), done: () => translate(uiText("Done")),
+        failed: () => translate(uiText("Failed")), cancelled: () => translate(uiText("Stopped")),
     };
 
     function queuePanel({ jobs, paused }) {
@@ -329,21 +330,21 @@ export function createSandboxView(mount, api) {
                     <small data-i18n-ignore>${escapeHtml(detail)}</small>
                     <span class="qig-sandbox-state" data-state="${job.state}">${JOB_STATES[job.state]()}</span></div>
                 <div class="qig-sandbox-inline">
-                    ${active ? button("job-cancel", "fa-xmark", translate("Cancel"), { attributes: `data-value="${job.id}"` }) : `
-                    ${button("job-retry", "fa-rotate-right", translate("Try again"), { attributes: `data-value="${job.id}"` })}
-                    ${button("job-remove", "fa-xmark", translate("Remove"), { attributes: `data-value="${job.id}"` })}`}
+                    ${active ? button("job-cancel", "fa-xmark", translate(uiText("Cancel")), { attributes: `data-value="${job.id}"` }) : `
+                    ${button("job-retry", "fa-rotate-right", translate(uiText("Try again")), { attributes: `data-value="${job.id}"` })}
+                    ${button("job-remove", "fa-xmark", translate(uiText("Remove")), { attributes: `data-value="${job.id}"` })}`}
                 </div></li>`;
         }).join("");
         const active = jobs.some(job => ["queued", "running"].includes(job.state));
         const finished = jobs.some(job => !["queued", "running"].includes(job.state));
         return `
-            ${paused ? `<div class="qig-sandbox-callout" data-key="paused"><p>${translate("The queue is paused.")}</p>${button("resume", "fa-play", translate("Resume"))}</div>` : ""}
+            ${paused ? `<div class="qig-sandbox-callout" data-key="paused"><p>${translate(uiText("The queue is paused."))}</p>${button("resume", "fa-play", translate(uiText("Resume")))}</div>` : ""}
             <div class="qig-sandbox-actions" data-key="queue-actions">
-                ${button("import-prompts", "fa-upload", translate("Import prompts"))}
-                ${button("stop-all", "fa-stop", translate("Stop all"), { attributes: active ? "" : "disabled" })}
-                ${button("clear-finished", "fa-check", translate("Clear finished"), { attributes: finished ? "" : "disabled" })}
+                ${button("import-prompts", "fa-upload", translate(uiText("Import prompts")))}
+                ${button("stop-all", "fa-stop", translate(uiText("Stop all")), { attributes: active ? "" : "disabled" })}
+                ${button("clear-finished", "fa-check", translate(uiText("Clear finished")), { attributes: finished ? "" : "disabled" })}
             </div>
-            ${list ? `<ul class="qig-sandbox-jobs" data-key="jobs">${list}</ul>` : `<p class="qig-sandbox-note" data-key="jobs-empty">${translate("The queue is empty. Use + Queue to line up pictures.")}</p>`}`;
+            ${list ? `<ul class="qig-sandbox-jobs" data-key="jobs">${list}</ul>` : `<p class="qig-sandbox-note" data-key="jobs-empty">${translate(uiText("The queue is empty. Use + Queue to line up pictures."))}</p>`}`;
     }
 
     function recentEntries({ results }) {
@@ -361,14 +362,14 @@ export function createSandboxView(mount, api) {
         const entries = recentEntries(state);
         const cards = entries.map((entry, index) => `
             <li data-key="recent-${escapeHtml(entry.id || index)}">
-                <button type="button" class="qig-sandbox-thumb" data-action="recent-view" data-value="${index}" aria-label="${escapeHtml(translate("View picture"))}"><img src="${escapeHtml(thumbnail(entry))}" alt="" loading="lazy"></button>
+                <button type="button" class="qig-sandbox-thumb" data-action="recent-view" data-value="${index}" aria-label="${escapeHtml(translate(uiText("View picture")))}"><img src="${escapeHtml(thumbnail(entry))}" alt="" loading="lazy"></button>
                 <p data-i18n-ignore>${escapeHtml(String(entry.prompt || "").slice(0, 90))}</p>
-                ${button("recent-open", "fa-paintbrush", translate("Open in Sandbox"), { attributes: `data-value="${index}"` })}
-                ${button("recent-download", "fa-download", translate("Download"), { attributes: `data-value="${index}"` })}
+                ${button("recent-open", "fa-paintbrush", translate(uiText("Open in Sandbox")), { attributes: `data-value="${index}"` })}
+                ${button("recent-download", "fa-download", translate(uiText("Download")), { attributes: `data-value="${index}"` })}
             </li>`).join("");
         return `
-            ${field(translate("Search prompts"), `<input type="search" class="text_pole" data-recent-filter value="${escapeHtml(recentFilter)}">`)}
-            ${cards ? `<ul class="qig-sandbox-recent" data-key="recent">${cards}</ul>` : `<p class="qig-sandbox-note" data-key="recent-empty">${recentFilter ? translate("No pictures match.") : translate("Pictures from the Sandbox and your Gallery appear here.")}</p>`}`;
+            ${field(translate(uiText("Search prompts")), `<input type="search" class="text_pole" data-recent-filter value="${escapeHtml(recentFilter)}">`)}
+            ${cards ? `<ul class="qig-sandbox-recent" data-key="recent">${cards}</ul>` : `<p class="qig-sandbox-note" data-key="recent-empty">${recentFilter ? translate(uiText("No pictures match.")) : translate(uiText("Pictures from the Sandbox and your Gallery appear here."))}</p>`}`;
     }
 
     function renderPanel(state, info) {
@@ -387,26 +388,26 @@ export function createSandboxView(mount, api) {
         const problem = group.find(job => job.error)?.error || group.find(job => job.failures.length)?.failures[0].error;
         if (group.some(job => job.state === "cancelled")) {
             const uncancellable = group.find(job => job.startedAt && job.state === "cancelled" && UNCANCELLABLE_PROVIDERS.includes(job.provider));
-            return `<div class="qig-sandbox-callout" data-key="stopped"><p>${translate("Stopped.")}</p>${uncancellable ? `<p data-i18n-ignore>${escapeHtml(fill("${0} cannot cancel a task once it has started, so it may still finish and use credits there.", providerName(uncancellable.provider)))}</p>` : ""}</div>`;
+            return `<div class="qig-sandbox-callout" data-key="stopped"><p>${translate(uiText("Stopped."))}</p>${uncancellable ? `<p data-i18n-ignore>${escapeHtml(fill(uiText("${0} cannot cancel a task once it has started, so it may still finish and use credits there."), providerName(uncancellable.provider)))}</p>` : ""}</div>`;
         }
         if (!failed) return "";
         const cause = api.errorText(problem);
-        const text = drew ? fill("Drew ${0} of ${1}. ${2} failed: ${3}", drew, drew + failed, failed, cause) : cause;
-        const retry = group.length === 1 ? button("job-retry", "fa-rotate-right", translate("Try again"), { attributes: `data-value="${last.id}"` }) : "";
+        const text = drew ? fill(uiText("Drew ${0} of ${1}. ${2} failed: ${3}"), drew, drew + failed, failed, cause) : cause;
+        const retry = group.length === 1 ? button("job-retry", "fa-rotate-right", translate(uiText("Try again")), { attributes: `data-value="${last.id}"` }) : "";
         return `<div class="qig-sandbox-callout" role="alert" data-key="failed">
-            ${drew ? "" : `<strong>${translate("The picture could not be drawn")}</strong>`}
+            ${drew ? "" : `<strong>${translate(uiText("The picture could not be drawn"))}</strong>`}
             <p data-i18n-ignore>${escapeHtml(text)}</p>
-            <div class="qig-sandbox-actions">${retry}${button("open-logs", "fa-list-check", translate("Open logs"))}${button("open-settings", "fa-gear", translate("Open Quick Image Gen settings"))}</div></div>`;
+            <div class="qig-sandbox-actions">${retry}${button("open-logs", "fa-list-check", translate(uiText("Open logs")))}${button("open-settings", "fa-gear", translate(uiText("Open Quick Image Gen settings")))}</div></div>`;
     }
 
     function progressText(state) {
         const job = state.jobs.find(item => item.state === "running");
-        if (!job) return translate("Getting ready...");
+        if (!job) return translate(uiText("Getting ready..."));
         const group = groupOf(job, state.jobs);
         const [index, count] = group.length > 1
             ? [group.indexOf(job), group.length]
             : [job.progress?.index ?? 0, job.progress?.count ?? job.count];
-        return fill("Drawing image ${0} of ${1}", index + 1, count);
+        return fill(uiText("Drawing image ${0} of ${1}"), index + 1, count);
     }
 
     function currentResult({ results, busy }) {
@@ -427,49 +428,49 @@ export function createSandboxView(mount, api) {
             const caption = [
                 providerName(metadata.provider || entry.provider),
                 metadata.width && metadata.height ? `${metadata.width} × ${metadata.height}` : "",
-                Number(metadata.seed) >= 0 ? fill("Seed ${0}", metadata.seed) : "",
+                Number(metadata.seed) >= 0 ? fill(uiText("Seed ${0}"), metadata.seed) : "",
                 source?.state === "done" && source.entries.length === 1 ? formatElapsed(source.endedAt - source.startedAt) : "",
                 label,
             ].filter(Boolean).join(" · ");
             const { open } = state.draft;
             picture = `
                 <figure class="qig-sandbox-figure" data-key="figure">
-                    <button type="button" class="qig-sandbox-picture" data-action="view" aria-label="${escapeHtml(translate("View full size"))}"><img src="${escapeHtml(entry.url)}" alt="${escapeHtml(entry.prompt)}" data-i18n-ignore></button>
+                    <button type="button" class="qig-sandbox-picture" data-action="view" aria-label="${escapeHtml(translate(uiText("View full size")))}"><img src="${escapeHtml(entry.url)}" alt="${escapeHtml(entry.prompt)}" data-i18n-ignore></button>
                     <figcaption data-i18n-ignore>${escapeHtml(caption)}</figcaption>
                 </figure>`;
             const more = open.more ? `<div class="qig-sandbox-actions" data-key="more-actions">
-                ${button("lock-seed", "fa-lock", translate("Lock seed"), { attributes: Number(metadata.seed) >= 0 ? "" : "disabled" })}
-                ${button("copy-prompt", "fa-copy", translate("Copy prompt"))}
-                ${api.getEffectiveSettings().provider === "pixai" ? button("edit-pixai", "fa-pen", translate("Edit with PixAI")) : ""}
-                ${button("compare", "fa-code-compare", translate("Compare"), { attributes: state.results.length > 1 ? "" : "disabled" })}
-                ${button("open-gallery", "fa-images", translate("Open Gallery"))}
-                ${button("download-all", "fa-download", translate("Download all"), { attributes: state.results.length > 1 ? "" : "disabled" })}</div>` : "";
+                ${button("lock-seed", "fa-lock", translate(uiText("Lock seed")), { attributes: Number(metadata.seed) >= 0 ? "" : "disabled" })}
+                ${button("copy-prompt", "fa-copy", translate(uiText("Copy prompt")))}
+                ${api.getEffectiveSettings().provider === "pixai" ? button("edit-pixai", "fa-pen", translate(uiText("Edit with PixAI"))) : ""}
+                ${button("compare", "fa-code-compare", translate(uiText("Compare")), { attributes: state.results.length > 1 ? "" : "disabled" })}
+                ${button("open-gallery", "fa-images", translate(uiText("Open Gallery")))}
+                ${button("download-all", "fa-download", translate(uiText("Download all")), { attributes: state.results.length > 1 ? "" : "disabled" })}</div>` : "";
             picture += `<div class="qig-sandbox-result" data-key="result">
                 <div class="qig-sandbox-actions">
-                    ${button("download", "fa-download", translate("Download"))}
-                    ${button("use-input", "fa-image", translate("Use as input"))}
-                    ${button("vary", "fa-dice", translate("Vary"), { attributes: `title="${escapeHtml(translate("Same prompt and settings, new seed"))}"` })}
-                    ${button("insert", "fa-comment", translate("Insert into chat"), { attributes: api.hasChat() ? "" : `disabled title="${escapeHtml(translate("Open a chat first"))}"` })}
-                </div>${drawer("more", translate("More actions"), open.more)}${more}</div>`;
+                    ${button("download", "fa-download", translate(uiText("Download")))}
+                    ${button("use-input", "fa-image", translate(uiText("Use as input")))}
+                    ${button("vary", "fa-dice", translate(uiText("Vary")), { attributes: `title="${escapeHtml(translate(uiText("Same prompt and settings, new seed")))}"` })}
+                    ${button("insert", "fa-comment", translate(uiText("Insert into chat")), { attributes: api.hasChat() ? "" : `disabled title="${escapeHtml(translate(uiText("Open a chat first")))}"` })}
+                </div>${drawer("more", translate(uiText("More actions")), open.more)}${more}</div>`;
         } else if (state.busy) {
             const [width, height] = job?.size || [1, 1];
             picture = `<div class="qig-sandbox-placeholder" data-key="placeholder" style="aspect-ratio: ${Number(width) || 1} / ${Number(height) || 1}" aria-hidden="true"></div>`;
         }
         const note = stageNote(state);
-        const empty = !current && !state.busy && !note ? `<div class="qig-sandbox-empty" data-key="empty"><strong>${translate("Nothing drawn yet")}</strong><p>${translate("Type what you want to see, then press Generate.")}</p></div>` : "";
+        const empty = !current && !state.busy && !note ? `<div class="qig-sandbox-empty" data-key="empty"><strong>${translate(uiText("Nothing drawn yet"))}</strong><p>${translate(uiText("Type what you want to see, then press Generate."))}</p></div>` : "";
         const strip = state.results.length > 1 || (state.busy && state.results.length) ? `
-            <div class="qig-sandbox-filmstrip" role="group" aria-label="${escapeHtml(translate("Pictures from this session"))}" data-key="filmstrip">
-                ${state.results.map((result, index) => `<button type="button" class="qig-sandbox-thumb" data-key="result-${escapeHtml(result.entry.id || index)}" data-action="pick" data-value="${index}" aria-pressed="${result === current}" title="${escapeHtml(result.label || result.entry.prompt)}" aria-label="${escapeHtml(fill("Picture ${0}", state.results.length - index))}" data-i18n-ignore><img src="${escapeHtml(thumbnail(result.entry))}" alt="" loading="lazy">${result.label ? `<span>${escapeHtml(result.label)}</span>` : ""}</button>`).join("")}
+            <div class="qig-sandbox-filmstrip" role="group" aria-label="${escapeHtml(translate(uiText("Pictures from this session")))}" data-key="filmstrip">
+                ${state.results.map((result, index) => `<button type="button" class="qig-sandbox-thumb" data-key="result-${escapeHtml(result.entry.id || index)}" data-action="pick" data-value="${index}" aria-pressed="${result === current}" title="${escapeHtml(result.label || result.entry.prompt)}" aria-label="${escapeHtml(fill(uiText("Picture ${0}"), state.results.length - index))}" data-i18n-ignore><img src="${escapeHtml(thumbnail(result.entry))}" alt="" loading="lazy">${result.label ? `<span>${escapeHtml(result.label)}</span>` : ""}</button>`).join("")}
             </div>` : "";
         paint("stage", `${progress}${note}${empty}${picture.replace("<div class=\"qig-sandbox-result\"", `${strip}<div class="qig-sandbox-result"`)}${current ? "" : strip}`);
         updateElapsed();
     }
 
     function renderBar(state) {
-        const paused = state.paused ? `<div class="qig-sandbox-paused" data-key="paused"><span data-i18n-ignore>${escapeHtml(fill("Queue paused, ${0} waiting", state.waiting))}</span>${button("resume", "fa-play", translate("Resume"))}</div>` : "";
+        const paused = state.paused ? `<div class="qig-sandbox-paused" data-key="paused"><span data-i18n-ignore>${escapeHtml(fill(uiText("Queue paused, ${0} waiting"), state.waiting))}</span>${button("resume", "fa-play", translate(uiText("Resume")))}</div>` : "";
         paint("bar", `${paused}<div class="qig-sandbox-pair" data-key="main">
-            ${state.busy ? button("stop", "fa-stop", translate("Stop")) : button("generate", "fa-paintbrush", translate("Generate"), { extra: "menu_button_primary" })}
-            ${button("queue", "fa-plus", translate("Queue"))}</div>`);
+            ${state.busy ? button("stop", "fa-stop", translate(uiText("Stop"))) : button("generate", "fa-paintbrush", translate(uiText("Generate")), { extra: "menu_button_primary" })}
+            ${button("queue", "fa-plus", translate(uiText("Queue")))}</div>`);
         const live = state.busy ? progressText(state) : "";
         paint("live", escapeHtml(live));
     }
@@ -521,7 +522,7 @@ export function createSandboxView(mount, api) {
         if (warning) return submitted(warning);
         message = "";
         const count = prompts?.length || 1;
-        api.toast.success(count > 1 ? fill("${0} prompts added to the queue.", count) : translate("Added to the queue."), "Image Sandbox");
+        api.toast.success(count > 1 ? fill(uiText("${0} prompts added to the queue."), count) : translate(uiText("Added to the queue.")), "Image Sandbox");
         render();
     }
 
@@ -533,7 +534,7 @@ export function createSandboxView(mount, api) {
             return;
         }
         if (total > VARIATION_CONFIRM_ABOVE
-            && !await api.confirm(fill("Draw ${0} images? Your image service may charge for each one.", total), { okButton: "Generate", finalText: true })) return;
+            && !await api.confirm(fill(uiText("Draw ${0} images? Your image service may charge for each one."), total), { okButton: "Generate", finalText: true })) return;
         if (!destroyed && !api.getState().busy) submitted(api.runVariations());
     }
 
@@ -564,27 +565,27 @@ export function createSandboxView(mount, api) {
         const images = [...files].filter(file => file.type.startsWith("image/"));
         if (!images.length) return;
         const left = await api.addImageFiles(images);
-        if (left) api.toast.warning(fill("${0} images did not fit. The Sandbox holds 16 at most.", left), "Image Sandbox");
+        if (left) api.toast.warning(fill(uiText("${0} images did not fit. The Sandbox holds 16 at most."), left), "Image Sandbox");
         api.updateDraft({ tab: "images" });
     }
 
     function openViewer(entry) {
-        api.createPopup("qig-sandbox-viewer", translate("Picture"), `<img class="qig-sandbox-viewer" src="${escapeHtml(entry.url)}" alt="${escapeHtml(entry.prompt)}" data-i18n-ignore>`);
+        api.createPopup("qig-sandbox-viewer", translate(uiText("Picture")), `<img class="qig-sandbox-viewer" src="${escapeHtml(entry.url)}" alt="${escapeHtml(entry.prompt)}" data-i18n-ignore>`);
     }
 
     function openCompare(first) {
         const { results } = api.getState();
         const names = results.map((result, index) => ({
-            id: String(index), name: [fill("Picture ${0}", results.length - index), result.label].filter(Boolean).join(" · "),
+            id: String(index), name: [fill(uiText("Picture ${0}"), results.length - index), result.label].filter(Boolean).join(" · "),
         }));
         const left = Math.max(0, results.findIndex(result => result.entry === first));
         const right = left + 1 < results.length ? left + 1 : left - 1;
         const picker = (side, label, selected) => field(label, `<select class="text_pole" data-side="${side}" data-i18n-ignore>${options(names, String(selected))}</select>`);
-        api.createPopup("qig-sandbox-compare", translate("Compare"), `
+        api.createPopup("qig-sandbox-compare", translate(uiText("Compare")), `
             <div class="qig-sandbox-compare">
-                <div class="qig-sandbox-grid">${picker("left", translate("Left"), left)}${picker("right", translate("Right"), right)}</div>
+                <div class="qig-sandbox-grid">${picker("left", translate(uiText("Left")), left)}${picker("right", translate(uiText("Right")), right)}</div>
                 <div class="qig-sandbox-compare-view" data-i18n-ignore><img data-image="right" alt=""><img data-image="left" alt=""><span aria-hidden="true"></span></div>
-                <input type="range" min="0" max="100" value="50" aria-label="${escapeHtml(translate("Move the dividing line"))}">
+                <input type="range" min="0" max="100" value="50" aria-label="${escapeHtml(translate(uiText("Move the dividing line")))}">
             </div>`, popup => {
             const view = popup.querySelector(".qig-sandbox-compare-view");
             const range = popup.querySelector("input[type='range']");
@@ -620,11 +621,11 @@ export function createSandboxView(mount, api) {
     async function useAsInput(entry) {
         const left = await api.addEntryImage(entry);
         if (left) {
-            api.toast.warning(translate("The Sandbox already holds 16 input images."), "Image Sandbox");
+            api.toast.warning(translate(uiText("The Sandbox already holds 16 input images.")), "Image Sandbox");
             return;
         }
         api.updateDraft({ tab: "images" });
-        api.toast.success(translate("Added to your input images."), "Image Sandbox");
+        api.toast.success(translate(uiText("Added to your input images.")), "Image Sandbox");
     }
 
     function setTab(tab, focus = false) {
@@ -682,13 +683,13 @@ export function createSandboxView(mount, api) {
         "read-metadata": () => fileInput("metadata").click(),
         "save-configuration": async () => {
             const name = await api.saveAsConfiguration();
-            if (name) api.toast.success(fill("Saved configuration: ${0}", name), "Image Sandbox");
+            if (name) api.toast.success(fill(uiText("Saved configuration: ${0}"), name), "Image Sandbox");
         },
         apply: async () => {
-            if (await api.applyToQuickImageGen()) api.toast.success(translate("Quick Image Gen now uses these settings."), "Image Sandbox");
+            if (await api.applyToQuickImageGen()) api.toast.success(translate(uiText("Quick Image Gen now uses these settings.")), "Image Sandbox");
         },
         reset: async () => {
-            if (await api.confirm(translate("Clear the Sandbox prompt and settings? Your pictures and queue stay."), { okButton: "Reset" })) api.resetDraft();
+            if (await api.confirm(translate(uiText("Clear the Sandbox prompt and settings? Your pictures and queue stay.")), { okButton: "Reset" })) api.resetDraft();
         },
         "images-add": () => fileInput("images").click(),
         "images-clear": () => api.clearImages(),
@@ -719,11 +720,11 @@ export function createSandboxView(mount, api) {
         insert: ({ entry }) => api.insertIntoChat(entry),
         "lock-seed": ({ entry }) => {
             api.updateOverrides({ seed: Number(entry.metadataSettings.seed) });
-            api.toast.success(fill("Seed locked to ${0}.", entry.metadataSettings.seed), "Image Sandbox");
+            api.toast.success(fill(uiText("Seed locked to ${0}."), entry.metadataSettings.seed), "Image Sandbox");
         },
         "copy-prompt": async ({ entry }) => {
             await navigator.clipboard.writeText(entry.prompt);
-            api.toast.success(translate("Prompt copied."), "Image Sandbox");
+            api.toast.success(translate(uiText("Prompt copied.")), "Image Sandbox");
         },
         "edit-pixai": async ({ entry }) => submitted(await api.editEntryWithPixai(entry)),
         compare: ({ entry }) => openCompare(entry),
@@ -802,17 +803,17 @@ export function createSandboxView(mount, api) {
             if (kind === "metadata") {
                 const warning = await api.readSettingsFromImage(files[0]);
                 if (warning) api.toast.warning(translate(warning), "Image Sandbox");
-                else api.toast.success(translate("Settings read from the image."), "Image Sandbox");
+                else api.toast.success(translate(uiText("Settings read from the image.")), "Image Sandbox");
                 return;
             }
             const { prompts, skipped } = parsePromptFile(await files[0].text());
             if (!prompts.length) {
-                api.toast.warning(translate("That file has no prompts in it."), "Image Sandbox");
+                api.toast.warning(translate(uiText("That file has no prompts in it.")), "Image Sandbox");
                 return;
             }
-            if (!await api.confirm(fill("Add ${0} prompts to the queue? Your image service may charge for each picture.", prompts.length), { okButton: "Add", finalText: true })) return;
+            if (!await api.confirm(fill(uiText("Add ${0} prompts to the queue? Your image service may charge for each picture."), prompts.length), { okButton: "Add", finalText: true })) return;
             enqueue(prompts);
-            if (skipped) api.toast.warning(fill("Only the first ${0} prompts were added.", IMPORT_PROMPT_LIMIT), "Image Sandbox");
+            if (skipped) api.toast.warning(fill(uiText("Only the first ${0} prompts were added."), IMPORT_PROMPT_LIMIT), "Image Sandbox");
         } catch (error) {
             api.toast.error(api.errorText(error), "Image Sandbox");
         }
