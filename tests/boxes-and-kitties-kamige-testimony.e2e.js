@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
-import { follow, openKamige, phase, playOne, settled, showEvidence } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { follow, openKamige, phase, playOne, scrollCue, settled, showEvidence, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Testimony and deductions (milestone V4): the bundled mystery's hearing, reached and won by a reader with no model connected.
 
@@ -47,6 +47,7 @@ for (const phone of [true, false]) {
         const shot = async name => {
             // A still picture waits for the panel's flourish to end.
             await expect.poll(() => page.evaluate(() => document.querySelector('.bk-hearing')?.getAnimations({ subtree: true }).length ?? 0)).toBe(0);
+            await expect.poll(() => scrollCue(page), { message: name }).toBe('');
             await screenshot(page, info, `kamige-hearing-${name}-${size}`);
         };
         const at = selector => page.locator(`${ROOT} .bk-page--choices ${selector}`);
@@ -121,6 +122,7 @@ for (const phone of [true, false]) {
         await press(page, number(1), phone);
         await press(page, at('.bk-hearing-present'), phone);
         await expect(page.locator(`${ROOT} .bk-present-option`).first()).toBeVisible();
+        for (const part of ['.bk-present-back', '.bk-present-send']) expect(await wholeInPage(page, part), part).toBe(true);
         await shot('picker');
         expect(await layoutProblems(page)).toEqual([]);
         await press(page, page.locator(`${ROOT} .bk-present-back`), phone);

@@ -82,3 +82,25 @@ export async function follow(page, act) {
         return await choices.innerHTML().catch(() => before) !== before && await choices.locator('button:not([disabled])').count() > 0;
     }, { timeout: 30000, message: 'the next turn is drawn' }).toBe(true);
 }
+
+/** A page with more below says so with a whole 44 px button; a page without does not. Resolves to '' when all is well. */
+export const scrollCue = page => page.evaluate(() => {
+    const open = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+    const moving = document.querySelector('.bk-story-pager [data-bk-active="true"]')?.getAnimations({ subtree: true })
+        .some(item => item.playState === 'running' && Number.isFinite(item.effect?.getComputedTiming().endTime));
+    if (moving) return 'the page is still moving';
+    const more = document.querySelector('#bk-root .bk-more-below');
+    const below = open.scrollHeight - open.clientHeight - open.scrollTop > 4;
+    const box = more?.getBoundingClientRect();
+    const seen = Boolean(box?.width) && !more.hidden;
+    if (below !== seen) return below ? 'more below, and no sign of it' : 'a sign with nothing below';
+    if (seen && (box.height < 44 || box.right > window.innerWidth || box.bottom > window.innerHeight)) return 'the sign itself is cut';
+    return below && !open.dataset.bkMore ? 'the edge is sliced' : '';
+});
+
+/** Whether something stands wholly inside the open page's own window. */
+export const wholeInPage = (page, selector) => page.evaluate(wanted => {
+    const open = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').getBoundingClientRect();
+    const box = [...document.querySelectorAll(wanted)].find(node => node.getClientRects().length)?.getBoundingClientRect();
+    return Boolean(box) && box.top >= open.top - 1 && box.bottom <= open.bottom + 1;
+}, selector);

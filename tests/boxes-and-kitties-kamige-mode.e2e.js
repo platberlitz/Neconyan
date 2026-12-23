@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
-import { follow, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { follow, openKamige, phase, playOne, scrollCue, settled, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Kamige Maker (milestone V3): the sixth mode opens its own Hall, and chapter one of both bundled
 // stories reads from the first page to the chapter break with no model connected.
@@ -137,6 +137,7 @@ for (const phone of [true, false]) {
                 await goToChoicesPage(page, phone);
                 if (turn < 4) {
                     expect(await cutOff(page, '.bk-plaque-plain'), 'every answer shows whole').toEqual([]);
+                    await expect.poll(() => scrollCue(page)).toBe('');
                     await screenshot(page, info, `kamige-choices-${story.id}-${turn}-${size}`);
                     expect(await layoutProblems(page)).toEqual([]);
                 }
@@ -156,8 +157,18 @@ for (const phone of [true, false]) {
                 const panel = document.querySelector('#bk-root .bk-act-break').closest('.bk-page').getBoundingClientRect();
                 return Math.abs(panel.left - track.left);
             })).toBeLessThan(2);
+            await expect.poll(() => scrollCue(page)).toBe('');
             await screenshot(page, info, `kamige-chapter-break-${story.id}-${size}`);
             expect(await cutOff(page, '.bk-offer'), 'every advance shows whole').toEqual([]);
+            const more = page.locator(`${ROOT} .bk-more-below`);
+            for (let pressed = 0; pressed < 6 && await more.isVisible(); pressed += 1) {
+                const from = await page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(node => node.scrollTop);
+                await press(page, more, phone);
+                await expect.poll(() => page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(node => node.scrollTop)).toBeGreaterThan(from);
+                await page.waitForTimeout(400);
+            }
+            for (const reached of ['.bk-rest-more', '.bk-advance-go']) expect(await wholeInPage(page, reached), reached).toBeTruthy();
+            await screenshot(page, info, `kamige-chapter-rest-${story.id}-${size}`);
             const room = await page.evaluate(root => {
                 const row = document.querySelector(`${root} .bk-reader`).getBoundingClientRect();
                 const tabs = document.querySelector(`${root} .bk-tabs`).getBoundingClientRect();

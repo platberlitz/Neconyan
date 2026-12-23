@@ -1,7 +1,43 @@
 import { h, sectionTitle } from '../ui.js';
+import { mountMore } from '../components/kamige-more.js';
 import { createReader } from '../components/kamige-reader.js';
 
-export { createHearing } from './kamige-testimony.js';
+/**
+ * The hearing's part of the page. Its code loads only once a scene offers a
+ * hearing or asks a question, so a story without either never asks for it.
+ */
+export function createHearing(options) {
+    let hearing = null;
+    let loading = null;
+    let waiting = null;
+    const parts = () => options.view().state.kamige || {};
+
+    function load() {
+        loading ??= import('./kamige-testimony.js').then(module => {
+            hearing = module.createHearing(options);
+            const node = waiting && hearing.draw(waiting.page);
+            if (node) waiting.host.replaceWith(node);
+            else waiting?.host.remove();
+        }).catch(() => {
+            loading = null;
+            waiting?.host.replaceChildren(h('p', { class: 'bk-hearing-notice', text: 'The hearing could not load. Open the story again to try once more.' }));
+        });
+    }
+
+    return {
+        draw(page) {
+            if (hearing) return hearing.draw(page);
+            const { testimony, deduction, verdict } = parts();
+            if (!testimony && !deduction && !verdict) return null;
+            waiting = { page, host: h('section', { class: 'bk-hearing', 'aria-busy': 'true' }) };
+            load();
+            return waiting.host;
+        },
+        /** True while the hearing or a question heads the page by itself. */
+        leads: () => parts().testimony?.open === true || Boolean(parts().deduction),
+        refresh: () => hearing?.refresh(),
+    };
+}
 
 /** Decisions, a hearing and Move on roll no dice, so their cards show words only. */
 const PLAIN_KINDS = new Set(['decision', 'hearing', 'scene-on']);
@@ -70,6 +106,7 @@ export function nameChapter(strip, chapter, turn, round) {
 /** Puts the reader row under the story pages and moves their Log button into it. */
 export function mountReader(host, root) {
     const reader = createReader({ host, root, logButton: host.querySelector('.bk-relog-btn') });
+    const more = mountMore(host, root);
     host.append(reader.element);
-    return reader;
+    return { ...reader, destroy: () => { more.destroy(); reader.destroy(); } };
 }

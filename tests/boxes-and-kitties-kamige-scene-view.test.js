@@ -4,7 +4,7 @@ import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
 installFakeDom();
 const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
-const { nameChapter, pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { createHearing, nameChapter, pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
 const { createKamigeSetup } = await import('../public/scripts/boxes-and-kitties/views/kamige-setup.js');
 const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
 
@@ -99,5 +99,32 @@ describe('Kamige strip', () => {
         expect(textOf(strip)).toBe('Chapter 2 · Turn 13');
         nameChapter(strip, 2, 13, { round: 3, maxRounds: 8 });
         expect(textOf(strip)).toBe('Chapter 2 · Round 3 of 8');
+    });
+});
+
+describe('Kamige hearing on the scene page', () => {
+    const open = {
+        title: 'The woman who lays the table', npc: 'agnes', warning: null, open: true, patience: { now: 5, max: 5 },
+        statements: [{ id: 'one', number: 1, text: 'Always for twelve.', pressed: null, broken: null, marked: false }],
+        said: null, hints: null,
+    };
+    const hearingOf = kamige => createHearing({
+        api: {}, view: () => ({ id: 'bcdefghijklmnopqrstu', state: { turn: 1, phase: 'awaiting-choice', kamige, sheet: { inventory: [] }, revealedFacts: [] } }),
+        intent: () => {}, update: () => {}, cue: () => {}, say: () => {},
+    });
+
+    it('asks for nothing in a story without a hearing or a question', () => {
+        expect(hearingOf({ testimony: null, deduction: null, verdict: null }).draw({ primary: [], nodes: [] })).toBe(null);
+    });
+
+    it('holds the place until the hearing has loaded, then shows it', async () => {
+        const page = h('div', {});
+        const host = hearingOf({ testimony: open }).draw({ primary: [], nodes: [] });
+        page.append(host);
+        expect(host.getAttribute('aria-busy')).toBe('true');
+        expect(textOf(page)).not.toMatch(/Always for twelve/);
+        await import('../public/scripts/boxes-and-kitties/views/kamige-testimony.js');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(textOf(page)).toMatch(/Always for twelve/);
     });
 });
