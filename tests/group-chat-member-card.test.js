@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
     translate: text => text,
 }));

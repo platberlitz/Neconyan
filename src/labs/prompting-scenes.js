@@ -8,16 +8,17 @@ import { promptingTokenCounter } from './prompting-suites.js';
 import { computeLab } from './compute.js';
 import { labError, withLabRecord } from './store.js';
 import { promptingMemoryPreparation } from './prompting-memory.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export function capturePromptingScene(base, account, input) {
     if (!Array.isArray(input.presets) || !input.presets.length || input.presets.length > 4
         || !Array.isArray(input.turns) || input.turns.length > 4 || input.turns.some(turn => typeof turn !== 'string')
-        || !['scripted', 'continue'].includes(input.mode ?? 'scripted')) throw labError('Choose up to four presets and scene turns.', 400);
-    if (typeof input.connectionProfileId !== 'string' || !input.connectionProfileId) throw labError('Choose a saved connection for this scene.', 400);
+        || !['scripted', 'continue'].includes(input.mode ?? 'scripted')) throw labError(uiText('Choose up to four presets and scene turns.'), 400);
+    if (typeof input.connectionProfileId !== 'string' || !input.connectionProfileId) throw labError(uiText('Choose a saved connection for this scene.'), 400);
     const maxTokens = input.maxTokens ?? 300;
     if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) throw labError('The scene reply limit is invalid.', 400);
     const fullTurns = sceneTurnEntries(input);
-    if (!fullTurns.length) throw labError('Write the first scene turn.', 400);
+    if (!fullTurns.length) throw labError(uiText('Write the first scene turn.'), 400);
     const start = Math.max(Math.floor(Number(input.startAt)) || 1, 1);
     const found = fullTurns.findIndex(turn => turn.index >= start);
     const turns = fullTurns.slice(found < 0 ? Math.max(0, fullTurns.length - 1) : found);

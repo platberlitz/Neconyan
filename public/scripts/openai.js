@@ -102,7 +102,8 @@ import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t, translate, getCurrentLocale } from './i18n.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
-import { formatLocalizedList } from './localization-format.js';
+import { formatLocaleSlots, formatLocalizedList } from './localization-format.js';
+import { uiText } from './ui-text.js';
 import { createSelectPicker } from './select-picker.js';
 import { attachModelListSearch, focusModelListSearch, syncModelListSearchValue } from './model-list-search.js';
 import { formatModelLabelWithSource } from './model-family.js';
@@ -1111,7 +1112,7 @@ async function primeChatHistoryTokenCache(preparedChatPrompts) {
  */
 async function populateChatHistory(messages, prompts, chatCompletion, type, cyclePrompt, evaluateMacros) {
     if (!prompts.has('chatHistory')) {
-        if (chatCompletion.mewmoryProtectedHistory && messages.length) throw new Error('Mewmory needs the Chat History prompt marker enabled.');
+        if (chatCompletion.mewmoryProtectedHistory && messages.length) throw new Error(uiText('Mewmory needs the Chat History prompt marker enabled.'));
         return;
     }
 
@@ -4473,7 +4474,7 @@ async function loadServerChatCompletionConfig({ force = false } = {}) {
             setServerChatCompletionConfigMessage('Restart required after saving these server-side settings.');
         } else {
             serverChatCompletionConfigState.lastModifiedMs = Number(result?.lastModifiedMs ?? serverChatCompletionConfigState.lastModifiedMs) || 0;
-            setServerChatCompletionConfigMessage('config.yaml changed on disk, but your unsaved Presets draft was kept.');
+            setServerChatCompletionConfigMessage(t`config.yaml changed on disk, but your unsaved Presets draft was kept.`);
         }
 
         serverChatCompletionConfigState.lastModifiedMs = Number(result?.lastModifiedMs ?? 0) || 0;
@@ -4644,7 +4645,7 @@ function injectServerChatCompletionConfigCard() {
 
     document.getElementById('sb-chat-completion-config-reload')?.addEventListener('click', async () => {
         if (serverChatCompletionConfigState.loaded && updateServerChatCompletionConfigDirtyState()
-            && !window.confirm('Discard your unsaved server config edits and reload from config.yaml?')) {
+            && !window.confirm(t`Discard your unsaved server config edits and reload from config.yaml?`)) {
             return;
         }
 
@@ -4707,7 +4708,7 @@ function getOpenRouterModelTemplate(option) {
     // Neconyan: provider catalogue fields are untrusted; build the row as text nodes.
     const line = $('<div>').append(
         $('<strong>').text(String(model.name ?? '')),
-        document.createTextNode(` | ${model.context_length} ctx | `),
+        document.createTextNode(` | ${formatLocaleSlots(translate('${0} ctx', 'scoped.models.context_size'), String(model.context_length))} | `),
         $('<small>').text(price),
     );
     return $('<div>', { class: 'flex-container flexFlowColumn' }).attr('title', String(model.id ?? '')).append(line);
@@ -4869,7 +4870,7 @@ function getNanoGptModelTemplate(option) {
     if (sub?.included === true) {
         const multiplier = sub.inputTokenMultiplier;
         const multiplied = Number.isFinite(multiplier) && multiplier > 0 && multiplier !== 1;
-        const title = 'Included in subscription' + (multiplied ? ` - Input Multiplier: ${multiplier}x` : '');
+        const title = multiplied ? t`Included in subscription - Input Multiplier: ${multiplier}x` : t`Included in subscription`;
         icons.append($('<small>', { title }).append(
             $('<i>', { class: 'fa-solid fa-crown fa-xs', 'aria-hidden': 'true' }),
             multiplied ? ` Sub (${multiplier}x)` : ' Sub',

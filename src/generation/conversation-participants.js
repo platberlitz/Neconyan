@@ -36,6 +36,7 @@ import { captureQuickImageTextSettings } from './quick-image-gen-text.js';
 import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
 import { captureBoundQuickImageReferenceSources } from './quick-image-gen-reference.js';
 import { roleplayAccountBase, roleplayAccountStamp, roleplayHash } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 // Matches the browser regex: flexible whitespace and the curly apostrophe iOS
 // keyboards produce, so "y’all" and "you  all" are broad addresses too.
@@ -322,7 +323,7 @@ export async function buildConversationParticipantSnapshot(request, current, tar
     const directories = request.user.directories;
     const avatar = plan.avatar;
     const settings = getParticipantSettings(request, current, target, avatar);
-    if (!binding) throw Object.assign(new Error('The accepted participant connection is unavailable. Saved messages have been kept.'), { status: 409 });
+    if (!binding) throw Object.assign(new Error(uiText('The accepted participant connection is unavailable. Saved messages have been kept.')), { status: 409 });
     const material = resolveGenerationProfile(directories, binding);
     // Group members must have a real card; the solo thread avatar keeps the
     // legacy fallback so an avatar without a loaded card still replies.

@@ -10,6 +10,7 @@ import { captureLabChat, captureLabConnection } from './sources.js';
 import { labError, withLabRecord, assertDistillActive } from './store.js';
 import { messageLines, chunkLines, buildDistillPrompt, parseProposals, normalizeProposals, mergeProposals, markDuplicates }
     from '../../public/scripts/extensions/third-party/Neconyan-Lorebook-Distiller/src/core.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const RESPONSE_TOKENS = 1500;
 
@@ -18,7 +19,7 @@ export async function captureDistillPlan(base, account, input) {
     const target = captureLabBook(base, account, input.book, { create: input.create === true });
     const connection = await captureLabConnection(base, { profileId: input.profileId, acknowledgement: input.acknowledgement, maxTokens: RESPONSE_TOKENS }, chat.macros);
     const lines = messageLines(chat.records, { userName: chat.macros.names.user, characterName: chat.macros.names.char });
-    if (!lines.length) throw labError('This saved chat has no messages to distill.', 400);
+    if (!lines.length) throw labError(uiText('This saved chat has no messages to distill.'), 400);
     return { target, chat, lines, ...connection, maxTokens: RESPONSE_TOKENS };
 }
 
@@ -32,7 +33,7 @@ export async function runDistill(context, { generate = runChatProfile } = {}) {
             : (await getCounter(getTokenizerModel(material.profile?.model || 'gpt-4o'))).count;
         // Saved profiles used this conservative limit in the original Distiller.
         const budget = (plan.binding.kind === 'profile' ? Math.min(4096, plan.contextLimit) : plan.contextLimit) - plan.maxTokens - 512;
-        if (budget < 1) throw labError('The selected connection context is too small for a distillation response.', 400);
+        if (budget < 1) throw labError(uiText('The selected connection context is too small for a distillation response.'), 400);
         chunks = await chunkLines(plan.lines, count, budget, buildDistillPrompt);
         writeArtifact(context.directories, context.job.id, 'distill-chunks', chunks);
     }

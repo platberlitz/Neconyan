@@ -1,6 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import { labError } from './store.js';
 import { termuxWorkerOptions } from '../termux-file-identity.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 /** Bounded native computation also bounds user regular expressions. */
 export function computeLab(kind, plan, signal, { timeout = 30000, tokenCount, prepareMemory } = {}) {
@@ -18,13 +20,13 @@ export function computeLab(kind, plan, signal, { timeout = 30000, tokenCount, pr
             void worker.terminate();
             if (error) reject(error); else resolve(result);
         };
-        const abort = () => finish(new DOMException('Stopped the Labs computation.', 'AbortError'));
-        const timer = setTimeout(() => finish(labError('The Labs computation exceeded its time limit. Nothing was applied.', 422)), timeout);
+        const abort = () => finish(new DOMException(uiText('Stopped the Labs computation.'), 'AbortError'));
+        const timer = setTimeout(() => finish(labError(uiText('The Labs computation exceeded its time limit. Nothing was applied.'), 422)), timeout);
         signal?.addEventListener('abort', abort, { once: true });
         worker.on('message', async message => {
             if (message.memoryRequest !== undefined) {
                 try {
-                    if (!prepareMemory) throw labError('The saved memory snapshot is unavailable.');
+                    if (!prepareMemory) throw labError(uiText('The saved memory snapshot is unavailable.'));
                     const memory = await prepareMemory(message.input);
                     if (!settled) worker.postMessage({ memoryResponse: message.memoryRequest, memory });
                 } catch (error) { finish(error); }
@@ -32,7 +34,7 @@ export function computeLab(kind, plan, signal, { timeout = 30000, tokenCount, pr
             }
             if (message.tokenRequest !== undefined) {
                 try {
-                    if (!tokenCount) throw labError('Labs cannot count tokens (the chunks a model reads text in) right now. Try again later.');
+                    if (!tokenCount) throw labError(uiText('Labs cannot count tokens (the chunks a model reads text in) right now. Try again later.'));
                     const count = await tokenCount(message.text);
                     if (!settled) worker.postMessage({ tokenResponse: message.tokenRequest, count });
                 } catch (error) { finish(error); }
@@ -41,7 +43,7 @@ export function computeLab(kind, plan, signal, { timeout = 30000, tokenCount, pr
             finish(message.error ? labError(message.error, 422) : null, message.result);
         });
         worker.once('error', error => finish(error));
-        worker.once('exit', code => { if (!settled) finish(labError(`The Labs computation stopped before saving a result (${code}).`, 503)); });
+        worker.once('exit', code => { if (!settled) finish(labError(formatLocaleSlots(uiText('The Labs computation stopped before saving a result (${0}).'), String(code)), 503)); });
         if (signal?.aborted) abort();
     });
 }

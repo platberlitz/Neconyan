@@ -10,19 +10,21 @@ import { normaliseRoleplayLocator, normaliseRoleplayGroupId, roleplayChatPath, r
 import { confirmRoleplayAccount, createRoleplayDirectory, inspectRoleplayFile, readRoleplayFile, readRoleplayWriteJournal,
     roleplayAvatarOwner, roleplayError, roleplayHash, roleplayLease, roleplayLockCleanupFailed, roleplayPathKey, roleplayStoreDirectory,
     saveRoleplayAccount, withRoleplayAccount } from './roleplay-store.js';
+import { uiText } from '../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const FILE_LIMIT = Math.max(64 * 1024 * 1024, FILE_WRITE_RECOVERY_MAX_BYTES);
 const FILE_COUNT_LIMIT = 100000;
 // Retained import uploads and saved downloads are binary copies of up to 8 GiB owned by
 // their operation records, not Roleplay evidence. Repair never rewrites or moves them.
 const OPERATION_BINARY_DIRECTORIES = new Set(['_roleplay/application-inputs', '_roleplay/application-binaries']);
-const changed = () => roleplayError('ROLEPLAY_RECOVERY_CHANGED', 'The files changed after the check. Check transferred data again.');
+const changed = () => roleplayError('ROLEPLAY_RECOVERY_CHANGED', uiText('The files changed after the check. Check transferred data again.'));
 
 function checked(relative, read) {
     try { return read(); } catch (error) {
         if (error.code !== 'ROLEPLAY_STORE_DAMAGED') throw error;
-        throw Object.assign(roleplayError(error.code, `Repair cannot check ${relative}: it is a link, larger than ${Math.floor(FILE_LIMIT / 1024 / 1024)} MB,`
-            + ' or changed while it was read. Nothing was changed.'), { protectedRead: error.protectedRead });
+        throw Object.assign(roleplayError(error.code, formatLocaleSlots(uiText('Repair cannot check ${0}: it is a link, larger than ${1} MB, or changed while it was read. Nothing was changed.'),
+            relative, Math.floor(FILE_LIMIT / 1024 / 1024))), { protectedRead: error.protectedRead });
     }
 }
 
@@ -52,7 +54,7 @@ function inventory(lease, strictLocks = false) {
                 const file = checked(relative, () => readRoleplayFile(filename, FILE_LIMIT));
                 if (!file) throw changed();
                 files.push({ filename, relative, library, rawHash: file.rawHash, physical: file.physical, size: file.bytes.length });
-                if (files.length > FILE_COUNT_LIMIT) throw roleplayError('ROLEPLAY_RECOVERY_LIMIT', 'There are too many files for one repair.', 413);
+                if (files.length > FILE_COUNT_LIMIT) throw roleplayError('ROLEPLAY_RECOVERY_LIMIT', uiText('There are too many files for one repair.'), 413);
             }
         }
     };
@@ -75,7 +77,7 @@ function inspect(lease) {
     for (const file of files.filter(file => file.library === 'characters' && /^characters\/[^/]+\.png$/.test(file.relative))) {
         const avatar = path.basename(file.relative);
         const owner = roleplayAvatarOwner(avatar);
-        if (avatars.has(owner)) issues.push({ file: file.relative, reason: 'More than one character uses this chat folder.' });
+        if (avatars.has(owner)) issues.push({ file: file.relative, reason: uiText('More than one character uses this chat folder.') });
         avatars.set(owner, avatar);
     }
     for (const file of files) {
@@ -101,12 +103,12 @@ function inspect(lease) {
             }
         } catch (error) {
             if (error.code !== 'ROLEPLAY_INVALID') throw error;
-            report.push({ file: file.relative, reason: 'The file name ends with a space or a full stop, or uses characters Neconyan cannot save. Rename it, then check again.' });
+            report.push({ file: file.relative, reason: uiText('The file name ends with a space or a full stop, or uses characters Neconyan cannot save. Rename it, then check again.') });
             continue;
         }
         try {
             if (file.library === 'chats' && !avatars.has(parts[1])) {
-                warnings.push({ file: file.relative, reason: 'The character card is missing. Import it to show this chat in the character list.' });
+                warnings.push({ file: file.relative, reason: uiText('The character card is missing. Import it to show this chat in the character list.') });
             }
             // Adopt only files the ordinary protected readers can open afterwards.
             const current = readRoleplayFile(file.filename, 64 * 1024 * 1024);
@@ -124,7 +126,7 @@ function inspect(lease) {
             entries.push({ kind, locator, head: { rawHash: file.rawHash, physical: file.physical, contentHash, writeId: null } });
         } catch (error) {
             if (error.code === 'ROLEPLAY_RECOVERY_CHANGED') throw error;
-            report.push({ file: file.relative, reason: error.reason ?? (error.code?.startsWith('ROLEPLAY_') ? error.message : 'The file could not be decoded.') });
+            report.push({ file: file.relative, reason: error.reason ?? (error.code?.startsWith('ROLEPLAY_') ? error.message : uiText('The file could not be decoded.')) });
         }
     }
     // A chat left out of repair still exists; it is listed as skipped, not missing.
@@ -132,10 +134,10 @@ function inspect(lease) {
         .map(file => path.posix.basename(file.relative, '.jsonl')));
     for (const group of groups) {
         for (const avatar of group.data.members ?? []) {
-            if (![...avatars.values()].includes(avatar)) warnings.push({ file: group.file, reason: `Missing character card: ${avatar}` });
+            if (![...avatars.values()].includes(avatar)) warnings.push({ file: group.file, reason: formatLocaleSlots(uiText('Missing character card: ${0}'), String(avatar)) });
         }
         for (const chat of group.data.chats ?? []) {
-            if (!groupChats.has(String(chat))) warnings.push({ file: group.file, reason: `Missing chat file: ${chat}` });
+            if (!groupChats.has(String(chat))) warnings.push({ file: group.file, reason: formatLocaleSlots(uiText('Missing chat file: ${0}'), String(chat)) });
         }
     }
     const counts = { chats: 0, characters: 0, groups: 0 };
@@ -505,7 +507,7 @@ export function repairTransferredRoleplay(base, token) {
         if (state.transferRecovery?.token === token && state.transferRecovery.dataEpoch === state.dataEpoch) return state.transferRecovery;
         const checked = inspect(lease);
         if (checked.report.token !== token) throw changed();
-        if (!checked.report.canRepair) throw roleplayError('ROLEPLAY_RECOVERY_INVALID', 'Some files need attention. Review the check before repairing.', 422);
+        if (!checked.report.canRepair) throw roleplayError('ROLEPLAY_RECOVERY_INVALID', uiText('Some files need attention. Review the check before repairing.'), 422);
         const backupId = crypto.randomUUID();
         const dataRoot = path.dirname(scope.directories.root);
         const backup = path.join(dataRoot, '_roleplay-recovery', path.basename(root), backupId);

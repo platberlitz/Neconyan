@@ -17,6 +17,7 @@ import { capturePromptingScene, runPromptingScene } from './prompting-scenes.js'
 import { capturePromptingPublish, runPromptingPublish } from './prompting-publish.js';
 import { capturePromptingTransfer, runPromptingTransfer } from './prompting-transfer.js';
 import { capturePromptingEmbed, capturePromptingEmbedApply, runPromptingEmbed, runPromptingEmbedApply } from './prompting-embed.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const definitions = new Map();
 export function registerLab(kind, definition) {
@@ -27,7 +28,7 @@ export function registerLab(kind, definition) {
 
 export function labAccount(request) {
     const owner = validateOwner(request.user?.profile?.handle);
-    if (request.get?.('X-Neconyan-Account') && request.get('X-Neconyan-Account') !== owner) throw labError('The signed-in Labs account changed.');
+    if (request.get?.('X-Neconyan-Account') && request.get('X-Neconyan-Account') !== owner) throw labError(uiText('The signed-in Labs account changed.'));
     const base = { owner, directories: request.user.directories };
     const account = withRoleplayAccount(base, null, (_lease, stamp) => stamp);
     return { base, account };
@@ -63,7 +64,7 @@ export async function replaceDistillation(request, body = {}) {
     const { previousKey, previousRevision, previousBody, consent, key, kind, ...input } = body;
     if (kind !== 'distill' || typeof previousKey !== 'string' || !previousKey || previousKey.length > 200
         || typeof key !== 'string' || !key || key.length > 200 || key === previousKey || !Number.isSafeInteger(previousRevision) || previousRevision < 0) {
-        throw labError('This distillation retry needs its earlier request and current selections.', 400);
+        throw labError(uiText('This distillation retry needs its earlier request and current selections.'), 400);
     }
     const { base, account } = labAccount(request);
     reconcileDistillations(base, account);
@@ -98,7 +99,7 @@ export async function replaceDistillation(request, body = {}) {
 export async function runLabJob(context, dependencies = {}) {
     const record = withLabRecord(context, ({ value }) => value);
     if (record.state === 'completed') return { result: { key: record.key, resultHash: record.resultHash } };
-    if (record.state === 'refused') throw labError(record.error || 'This reviewed change was refused.');
+    if (record.state === 'refused') throw labError(record.error || uiText('This reviewed change was refused.'));
     if (record.kind === 'distill') assertDistillActive(context);
     context.signal.throwIfAborted();
     if (record.kind === 'apply') {
@@ -154,7 +155,7 @@ for (const kind of ['world-info.batch', 'world-info.scan', 'world-info.health'])
 registerLab('lorestitch', { label: 'Prepare LoreStitch changes', capture: (base, account, input) => {
     if (!['replace', 'delimit', 'merge'].includes(input.operation) || !input.options || typeof input.options !== 'object') throw labError('Choose a LoreStitch operation.', 400);
     const target = captureLabBook(base, account, input.book);
-    if (input.revision !== target.revision) throw labError('The lorebook changed before this preview was submitted.');
+    if (input.revision !== target.revision) throw labError(uiText('The lorebook changed before this preview was submitted.'));
     let incoming = null;
     if (input.operation === 'merge') {
         incoming = input.incomingBook ? captureLabBook(base, account, input.incomingBook) : { book: input.incoming };

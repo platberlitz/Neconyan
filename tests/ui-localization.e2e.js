@@ -356,7 +356,7 @@ durableTest.describe('Group name localisation', () => {
         await expect(roster(avatars[1]).locator('.group_scene_member_tag')).toHaveText(held['With the group']);
         await expect(whisper.locator('option[value=""]')).toHaveText('An alle');
         await expect(whisperOption).toHaveText('Whisper to Work in progress');
-        await expect(speaker(workAvatar)).toHaveAttribute('title', 'Work in progress: speak next / now');
+        await expect(speaker(workAvatar)).toHaveAttribute('title', 'Work in progress: als Nächstes sprechen');
         await expect(status).not.toHaveAttribute('data-i18n-ignore');
 
         for (const [index, avatar] of avatars.entries()) {

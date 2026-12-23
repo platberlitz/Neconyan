@@ -268,14 +268,15 @@
     min-width: 0;
     min-height: 44px;
     margin: 0;
-    padding: 0 10px;
+    padding: 4px 6px;
     border: 0;
     border-radius: 0;
     background: transparent;
     color: var(--neco-ink, var(--SmartThemeBodyColor));
     font-size: 13px;
     font-weight: 700;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 #right-nav-panel #rm_group_chats_block #rm_group_members .sb-cast-row .sb-cast-segmented > button + button {
@@ -324,6 +325,9 @@
 
 #right-nav-panel #rm_group_chats_block #rm_group_members .sb-cast-row .sb-cast-actions > .menu_button {
     width: 100%;
+    height: auto;
+    padding: 4px 8px;
+    white-space: normal;
 }
 
 #right-nav-panel #rm_group_chats_block #rm_group_members .sb-cast-row .sb-cast-actions > [data-action="remove"]:is(:hover, :focus-visible) {
@@ -1548,6 +1552,7 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
 #group_member_card {
     --neconyan-control-radius: 12px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     min-width: 0;
     margin: 0 4px 4px;
@@ -1564,7 +1569,7 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     bottom: calc(100% + 6px);
     left: var(--group-member-card-left, 8px);
     z-index: 30;
-    width: min(380px, calc(100% - 16px));
+    width: min(408px, calc(100% - 16px));
     margin: 0;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
 }
@@ -1629,12 +1634,9 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     min-width: 0;
 }
 
-#group_member_card .group_member_card_pair {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-#group_member_card .group_member_card_tools {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+/* Each button is as wide as its word needs, and they share what is left */
+#group_member_card :is(.group_member_card_pair, .group_member_card_tools) {
+    display: flex;
 }
 
 #group_member_card .group_member_card_button {
@@ -1656,7 +1658,20 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     transition: background-color 140ms ease-out, border-color 140ms ease-out;
 }
 
+#group_member_card :is(.group_member_card_pair, .group_member_card_tools) > .group_member_card_button {
+    flex: 1 1 auto;
+    width: auto;
+}
+
+/* On phones the icon stands above the word, so four translated words fit side by side */
+#group_member_card .group_member_card_tools .group_member_card_button {
+    flex-direction: column;
+    gap: 1px;
+    padding-inline: 4px;
+}
+
 #group_member_card .group_member_card_button > span {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1698,6 +1713,8 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     color: var(--neco-muted, var(--SmartThemeEmColor));
     font-size: 12px;
     line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 #group_member_card .group_member_card_hint.displayNone {
@@ -2162,6 +2179,7 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     }
 
     #group_member_card .group_member_card_tools .group_member_card_button {
+        flex-direction: row;
         gap: 4px;
         min-height: 32px;
         padding: 0 4px;
@@ -2374,7 +2392,9 @@ body.neconyan dialog.popup .popup-body .group_heard_editor .group_heard_range .g
 
 .group_speaker_memory_options .group_speaker_memory_option {
     flex: 1 1 130px;
+    height: auto;
     min-height: 38px;
+    white-space: normal;
     border-radius: 10px;
     background: var(--neco-surface, var(--SmartThemeBlurTintColor));
     border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));

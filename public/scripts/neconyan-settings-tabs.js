@@ -3,7 +3,7 @@ import { eventSource, event_types } from './events.js';
 import { getRequestHeaders } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { t } from './i18n.js';
-import { getCurrentLocale, translate } from './i18n.js';
+import { getCurrentLocale, localeReady, translate } from './i18n.js';
 import { formatInterfaceCount } from './localization-format.js';
 import { uiText } from './ui-text.js';
 import { createDefaultLowMemoryPreferences, getLowMemoryState } from './low-memory-mode.js';
@@ -2233,7 +2233,8 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             if (mountStarted) return;
             mountStarted = true;
             openWatcher.disconnect();
-            void import('./neconyan-device-sync.js').then(({ mountDeviceSync }) => mountDeviceSync(root));
+            // A remembered open drawer mounts before the language has arrived.
+            void Promise.all([import('./neconyan-device-sync.js'), localeReady]).then(([{ mountDeviceSync }]) => mountDeviceSync(root));
         };
         openWatcher.observe(body, { attributes: true, attributeFilter: ['style', 'hidden'] });
         drawer.querySelector('.inline-drawer-toggle').addEventListener('click', mount, { once: true });

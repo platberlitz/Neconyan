@@ -5,6 +5,7 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { assertRoleplaySourceLocked } from './roleplay-source.js';
 import { assertRoleplayWorldInfoCurrent } from './world-info.js';
 import { readRoleplayFile, roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = (message, code = 'ROLEPLAY_QUICK_REPLY_UNSUPPORTED') => roleplayError(code, message, 409);
 const MAX_RESULT = 2 * 1024 * 1024;
@@ -12,11 +13,11 @@ const KEY = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function parseCommand(item, disabled) {
     if (disabled || typeof item.message !== 'string' || !item.message.trim().startsWith('/')) {
-        throw fail('This automatic Quick Reply needs a browser composer and cannot run with pages closed.');
+        throw fail(uiText('This automatic Quick Reply needs a browser composer and cannot run with pages closed.'));
     }
     const source = item.message.trim();
     if (source.includes('|') || /\n\s*\//u.test(source) || /\{\{|\}\}/u.test(source)) {
-        throw fail('This Quick Reply script needs a browser-only command or macro.');
+        throw fail(uiText('This Quick Reply script needs a browser-only command or macro.'));
     }
     const match = /^\/(setvar|setchatvar|addvar|addchatvar|getvar|getchatvar)\s+([\s\S]+)$/iu.exec(source);
     if (!match) throw fail('This Quick Reply command has no saved server action.');

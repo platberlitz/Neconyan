@@ -9,6 +9,7 @@ import { readRoleplayChatLocked, readRoleplayEntityLocked } from './roleplay-sou
 import { buildConversationRoleplayContext, formatPromptText } from '../../public/scripts/neconyan-conversation/shared-helpers.js';
 import { buildGroupAsideDirective, buildRoleplayDMDirective, getRoleplayGroupRevision, getRoleplaySourceMessageRevision } from '../../public/scripts/neconyan-conversation/roleplay-source.js';
 import { canGroupMemberSee, readGroupScene, readGroupSceneRules } from '../../public/scripts/group-chat-visibility.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const GROUP_ASIDE_CONTEXT_LIMIT = 8;
 const GROUP_ASIDE_COOLDOWN_MS = 8 * 60 * 1000;
@@ -225,7 +226,7 @@ function readAsideSource(directories, locator, groupId, accountLease = null) {
     const base = roleplayAccountBase(directories);
     if (!base) {
         const record = readChatJsonlStrict(chatPath(directories, locator));
-        if (record.status === 'missing') throw fail('The saved Roleplay chat could not be found.', 404, 'roleplay_chat_not_found');
+        if (record.status === 'missing') throw fail(uiText('The saved Roleplay chat could not be found.'), 404, 'roleplay_chat_not_found');
         if (record.status !== 'ok' || !Array.isArray(record.records)) {
             throw fail('The saved Roleplay chat could not be read.', 409, 'roleplay_chat_unreadable');
         }
@@ -333,17 +334,17 @@ export function captureConversationRoleplaySource(request, submission, { charact
         const members = Array.isArray(group.members) ? group.members.map(String) : [];
         const disabled = Array.isArray(group.disabled_members) ? group.disabled_members.map(String) : [];
         if (!members.includes(submission.target.avatar) || disabled.includes(submission.target.avatar)) {
-            throw fail('The recipient is no longer an active member of the source group.', 409, 'roleplay_member_unavailable');
+            throw fail(uiText('The recipient is no longer an active member of the source group.'), 409, 'roleplay_member_unavailable');
         }
         // A member who is away, or who did not hear the line, has nothing to say about it.
         const metadata = saved.records[0]?.chat_metadata;
         if (!groupAsideHearers(metadata, messages, [submission.target.avatar], submission.messageIndex).length) {
-            throw fail('The recipient did not hear that line in the Roleplay scene.', 409, 'roleplay_member_unheard');
+            throw fail(uiText('The recipient did not hear that line in the Roleplay scene.'), 409, 'roleplay_member_unheard');
         }
         const rules = readGroupSceneRules(metadata, messages);
         const groupContext = buildGroupContext(messages, submission.messageIndex, message => canGroupMemberSee(message, submission.target.avatar, rules));
         if (!groupContext) {
-            throw fail('The saved Roleplay chat has no usable context.', 409, 'roleplay_chat_unreadable');
+            throw fail(uiText('The saved Roleplay chat has no usable context.'), 409, 'roleplay_chat_unreadable');
         }
         return {
             kind: 'group-aside',

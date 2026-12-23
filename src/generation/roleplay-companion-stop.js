@@ -1,5 +1,6 @@
 import { getJob } from '../jobs/store.js';
 import { roleplayError } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /**
  * Stops for single Companions in a running pass. They live in memory only: a
@@ -9,7 +10,7 @@ import { roleplayError } from '../roleplay-store.js';
  */
 const scopes = new Map();
 const CODE = 'ROLEPLAY_COMPANION_STOPPED';
-const stopped = () => roleplayError(CODE, 'This companion was stopped.', 409);
+const stopped = () => roleplayError(CODE, uiText('This companion was stopped.'), 409);
 
 export function isRoleplayCompanionStop(error) {
     return error?.code === CODE;

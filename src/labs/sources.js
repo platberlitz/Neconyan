@@ -10,14 +10,15 @@ import { captureEnhancedMacros } from '../macros/enhanced.js';
 import { selectSavedRoleplayPersona } from '../generation/world-info.js';
 import { labError } from './store.js';
 import { readAccountSettingsFile } from '../account-settings-file.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Saved chats are read with the same ceiling as replies, so long chats open in Labs too. */
 export const LAB_CHAT_LIMIT = 64 * 1024 * 1024;
 
 export function readLabSettings(base) {
     const file = readAccountSettingsFile(base.directories);
-    if (!file) throw labError('Save the account settings before running a Lab.');
-    try { return JSON.parse(file.bytes.toString('utf8')); } catch { throw labError('The saved account settings are unreadable.'); }
+    if (!file) throw labError(uiText('Save the account settings before running a Lab.'));
+    try { return JSON.parse(file.bytes.toString('utf8')); } catch { throw labError(uiText('The saved account settings are unreadable.')); }
 }
 
 export function captureLabChat(base, account, locator) {
@@ -25,9 +26,9 @@ export function captureLabChat(base, account, locator) {
     return withRoleplayAccount(base, account, lease => {
         const { scope } = roleplayLease(lease);
         const file = readRoleplayFile(roleplayChatPath(scope, selected), LAB_CHAT_LIMIT, { allowMissingParent: true });
-        if (!file) throw labError('The selected saved chat no longer exists.');
+        if (!file) throw labError(uiText('The selected saved chat no longer exists.'));
         const parsed = parseChatJsonl(file.bytes);
-        if (parsed.status !== 'ok') throw labError('The selected saved chat is damaged.');
+        if (parsed.status !== 'ok') throw labError(uiText('The selected saved chat is damaged.'));
         let character = {}, groupId = null;
         if (selected.group) {
             const owners = [];
@@ -41,7 +42,7 @@ export function captureLabChat(base, account, locator) {
         }
         if (!selected.group) {
             const card = readRoleplayFile(path.join(base.directories.characters, selected.avatar), 16 * 1024 * 1024);
-            if (!card) throw labError('The chat character no longer exists.');
+            if (!card) throw labError(uiText('The chat character no longer exists.'));
             const data = roleplayEntityContent('character', selected.avatar, card.bytes).data;
             character = data.data ?? data;
         }

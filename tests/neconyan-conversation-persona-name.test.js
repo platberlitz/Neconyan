@@ -17,6 +17,7 @@ await jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
         },
     },
 }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw({ raw: strings }, ...values) }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/context.js', () => ({
     getConversationGroupIdForAvatar: () => '',
     getConversationPersonaId: value => String(typeof value === 'undefined' ? 'active.png' : value || ''),

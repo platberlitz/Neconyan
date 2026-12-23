@@ -5,6 +5,7 @@ import * as helpers from '../public/scripts/pinned-prompt-toggles.js';
 import * as inspection from '../public/scripts/in-chat-agent-inspection.js';
 import { getPromptPreview } from '../public/scripts/prompt-preview.js';
 import * as promptOptions from '../public/scripts/prompt-options.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 export const translate = (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
 export const escapeHtml = text => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -17,7 +18,8 @@ export async function loadIsolated(filename, overrides = {}, globals = {}, extra
     const context = vm.createContext({ console, structuredClone, DOMException, setTimeout, clearTimeout,
         window: { matchMedia: () => ({ matches: true }) }, ...globals });
     const dependencies = {
-        './i18n.js': { t: translate },
+        './i18n.js': { t: translate, translate: text => text },
+        './localization-format.js': { formatLocaleSlots },
         './utils.js': { debounce: fn => fn, escapeHtml, ensurePlainObject: value => value },
         './constants.js': { debounce_timeout: { relaxed: 0 } },
         './pinned-prompt-toggles.js': helpers,

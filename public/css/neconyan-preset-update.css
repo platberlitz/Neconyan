@@ -73,11 +73,11 @@ body.neconyan dialog.popup .nn-preset-update [aria-expanded] > i { flex: 0 0 aut
 body.neconyan dialog.popup .nn-preset-update [aria-expanded='true'] > i { rotate: 180deg; }
 body.neconyan dialog.popup .nn-preset-update-drawer-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 12px 12px; }
 
-body.neconyan dialog.popup .nn-preset-update-fact { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 20px; }
-body.neconyan dialog.popup .nn-preset-update-fact > b { font-size: 12px; font-weight: 600; color: var(--neco-muted); }
+body.neconyan dialog.popup .nn-preset-update-fact { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 20px; }
+body.neconyan dialog.popup .nn-preset-update-fact > b { font-size: 12px; font-weight: 600; color: var(--neco-muted); overflow-wrap: anywhere; }
 body.neconyan dialog.popup .nn-preset-update-fact > span { overflow-wrap: anywhere; }
 body.neconyan dialog.popup .nn-preset-update-restore {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-inline-start: 86px; padding: 8px 10px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-inline-start: 98px; padding: 8px 10px;
     border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-raised);
 }
 body.neconyan dialog.popup .nn-preset-update-restore > p { font-size: 13px; line-height: 20px; color: var(--neco-muted); }
@@ -119,7 +119,7 @@ body.neconyan dialog.popup .nn-preset-update .nn-preset-update-error { font-size
     body.neconyan dialog.popup .nn-preset-update-summary > li,
     body.neconyan dialog.popup .nn-preset-update-row { grid-template-columns: minmax(0, 1fr); }
     body.neconyan dialog.popup .nn-preset-update-drawer-body { padding: 0 8px 8px; }
-    body.neconyan dialog.popup .nn-preset-update-fact { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
+    body.neconyan dialog.popup .nn-preset-update-fact { grid-template-columns: 88px minmax(0, 1fr); gap: 8px; }
     body.neconyan dialog.popup .nn-preset-update-restore { margin-inline-start: 0; }
     body.neconyan dialog.popup .nn-preset-update-restore > .nn-preset-update-choice { flex: 1 1 auto; }
     body.neconyan dialog.popup .nn-preset-update-card { padding: 8px; }

@@ -28,6 +28,7 @@ import { createMessageTokenCounter, getReplyReasoning } from './message-token-co
 import { publishConversationPreview } from './conversation-preview.js';
 import { conversationPromptKey, lastPromptRecorder } from '../scratchpad/last-prompts.js';
 import { applyConversationJobCommands, captureConversationTarget, commitConversationEffect, readConversationTarget } from './conversation-effects.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const REWRITE_MODES = new Set(['regenerate', 'polish']);
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -44,7 +45,7 @@ function scopedRequest(context) {
 function rewriteSpeaker(message, mode, target) {
     if (!message || ['user', 'system'].includes(message.role || '')) throw fail('Only a character reply can be rewritten.', 409);
     if (mode === 'polish') {
-        if (!String(message.mes || '').trim()) throw fail('This reply has no text to polish.', 409);
+        if (!String(message.mes || '').trim()) throw fail(uiText('This reply has no text to polish.'), 409);
         return target.avatar;
     }
     return String(message.extra?.partner_avatar || target.avatar);
@@ -66,11 +67,11 @@ function rewriteRequestHash(body) {
  * elsewhere in the thread does not discard the paid result.
  */
 function verifyRewriteSource(current, snapshot) {
-    if (String(current.branch.createdAt) !== String(snapshot.target.createdAt)) throw fail('The Conversation branch was replaced. The original reply was kept.', 409);
+    if (String(current.branch.createdAt) !== String(snapshot.target.createdAt)) throw fail(uiText('The Conversation branch was replaced. The original reply was kept.'), 409);
     try {
         verifyConversationAnchors(current, snapshot.target, snapshot.anchors);
     } catch {
-        throw fail('The message changed before it could be rewritten. The original reply was kept.', 409);
+        throw fail(uiText('The message changed before it could be rewritten. The original reply was kept.'), 409);
     }
 }
 
@@ -101,13 +102,13 @@ export function prepareConversationRewrite(snapshot, text) {
 async function finalizeRewriteSubmission(request, job, preparedSnapshot) {
     try {
         const snapshot = preparedSnapshot || readArtifact(request.user.directories, job.id, 'request');
-        if (!snapshot) throw fail('The rewrite request was not saved before the server stopped. Try again.', 409);
+        if (!snapshot) throw fail(uiText('The rewrite request was not saved before the server stopped. Try again.'), 409);
         if (job.config?.requestHash && hash(snapshot) !== job.config.requestHash) throw fail('The rewrite request changed while it was being prepared.', 409);
         writeArtifact(request.user.directories, job.id, 'request', snapshot);
     } catch (error) {
         updateJob(request.user.directories, job.id, {
             state: 'failed', stage: null, finishedAt: Date.now(),
-            error: { message: error?.message || 'The rewrite request could not be prepared.', code: error?.code || 'REWRITE_PREPARE_FAILED', ...imageInputFields(error) },
+            error: { message: error?.message || uiText('The rewrite request could not be prepared.'), code: error?.code || 'REWRITE_PREPARE_FAILED', ...imageInputFields(error) },
             recoverability: 'needs-retry',
         });
         return getJob(request.user.directories, job.id);
@@ -150,7 +151,7 @@ export async function acceptConversationRewrite(request, body = {}) {
     const current = readConversationTarget(request, target);
     const message = (current.branch.messages || []).find(item => String(item?.id || '') === body.messageId);
     const speakerAvatar = rewriteSpeaker(message, body.mode, target);
-    if ((body.speakerAvatar || target.avatar) !== speakerAvatar) throw fail('The selected speaker did not write this reply.', 409);
+    if ((body.speakerAvatar || target.avatar) !== speakerAvatar) throw fail(uiText('The selected speaker did not write this reply.'), 409);
     const binding = submitted.participants[speakerAvatar];
     if (!binding) throw fail('The selected speaker has no captured connection.', 409);
     const participant = await buildConversationParticipantSnapshot(request, current, target, { avatar: speakerAvatar }, { binding, directive: '', timeZone: 'UTC' });
@@ -214,7 +215,7 @@ async function runConversationRewriteJob(context, { generate }) {
     }
     const rewrite = prepareConversationRewrite(snapshot, reply.text);
     if (!rewrite.text) {
-        throw fail(snapshot.mode === 'polish' ? 'Could not rewrite the reply. The model returned no text.' : 'Regenerate returned no message.', 502);
+        throw fail(snapshot.mode === 'polish' ? uiText('Could not rewrite the reply. The model returned no text.') : uiText('Regenerate returned no message.'), 502);
     }
     setJobResume(directories, job.id, 'apply');
     const counter = await createMessageTokenCounter(() => {});
@@ -226,7 +227,7 @@ async function runConversationRewriteJob(context, { generate }) {
     const now = Date.now();
     await commitConversationEffect(context, snapshot.target, 'rewrite', (branch, store) => {
         const index = branch.messages.findIndex(item => String(item?.id || '') === snapshot.messageId);
-        if (index < 0) throw fail('The message was deleted before it could be rewritten.', 409);
+        if (index < 0) throw fail(uiText('The message was deleted before it could be rewritten.'), 409);
         const message = branch.messages[index];
         message.mes = stored[0];
         message.extra = { ...message.extra, ...counter.counts(message.mes, reply.reasoning) };

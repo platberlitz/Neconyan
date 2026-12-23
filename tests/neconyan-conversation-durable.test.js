@@ -134,7 +134,11 @@ async function loadAttachments() {
     await jest.unstable_mockModule('../public/scripts/neconyan-conversation/timeline-slash-commands.js', () => ({ handleConversationSlashAction: jest.fn() }));
     await jest.unstable_mockModule('../public/scripts/neconyan-conversation/typing.js', () => ({ splitChatroomMessages: text => String(text).split(/\n\s*\n/).map(part => part.trim()).filter(Boolean) }));
     // The shared reply notice brings the translator, which does not load here.
-    await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw({ raw: strings }, ...values) }));
+    await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+        getCurrentLocale: () => 'en',
+        localizeMessage: text => String(text ?? ''),
+        t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+    }));
     return import('../public/scripts/neconyan-conversation/attachments.js');
 }
 

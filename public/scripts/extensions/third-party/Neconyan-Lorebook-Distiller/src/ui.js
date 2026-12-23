@@ -23,6 +23,11 @@ function el(tag, className = '', text = '') {
     return node;
 }
 
+/** Why a distillation ended, without its full stop, because the sentence around it brings its own. */
+function distillCause(error) {
+    return shownError(error || uiText('No completed result was saved')).replace(/[.。]\s*$/, '');
+}
+
 function option(value, label) {
     const node = el('option', '', label);
     node.value = value;
@@ -311,7 +316,7 @@ async function showDistiller(ctx, opener) {
             ? (record.state === 'preparing' ? t`The earlier acceptance is incomplete.` + ' ' : '') + t`The previous request may still be processing, or its reply may have been lost. Trying again may use tokens again.`
             : record.lifecycle?.removed ? record.lifecycle.reason === 'cleared' ? t`The previous job was cleared. You can distill with current selections.`
                 : t`The previous job is no longer available. You can distill with current selections.`
-                : record.lifecycle?.retired ? t`Previous distillation: ${shownError(record.error || record.lifecycle.reason)}. You can distill with current selections.`
+                : record.lifecycle?.retired ? t`Previous distillation: ${distillCause(record.error)}. You can distill with current selections.`
                     : t`The previous distillation is still on the server. Check its progress or stop it.`;
     }
     function reportDistillError(error) {
@@ -370,7 +375,7 @@ async function showDistiller(ctx, opener) {
                 list.replaceChildren(...(saved.partial?.proposals ?? []).map(proposalCard));
                 status.textContent = saved.partial?.proposals?.length
                     ? t`Partial proposals from an earlier distillation. They remain saved; this view does not start or replace work.`
-                    : t`Earlier distillation: ${shownError(saved.error || saved.lifecycle.reason)}.`;
+                    : t`Earlier distillation: ${distillCause(saved.error)}.`;
                 if (saved.lifecycle.uncertain) status.textContent += ' ' + t`Its request may still be processing, or its reply may have been lost.`;
             } else showResult(await client.observe(saved, observation));
         } catch (error) { if (!abort.signal.aborted) status.textContent = error.message; } finally { busy = false; distillButton.disabled = !retryButton.hidden; }

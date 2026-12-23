@@ -1,10 +1,11 @@
-import { t, translate } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
 import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import {
     PRESET_GUIDE_QUESTIONS,
     createDefaultPresetAnswers,
     describePresetStart,
+    presetGuideLabel,
     recommendPresetStart,
 } from './miso-preset-guide.js';
 
@@ -84,7 +85,9 @@ export async function openNewPresetDialog({ isNameTaken, createPreset }) {
     summary.setAttribute('aria-live', 'polite');
     const syncSummary = () => {
         const { purpose, maxTokens, temperature } = describePresetStart(answers);
-        const purposeText = translate(purpose).toLocaleLowerCase();
+        const purposeLabel = translate(purpose);
+        // German nouns keep their capital inside a sentence.
+        const purposeText = /^de\b/i.test(getCurrentLocale()) ? purposeLabel : purposeLabel.toLocaleLowerCase();
         summary.textContent = t`Miso will set: ${purposeText} instructions, replies up to about ${maxTokens} tokens, creativity ${temperature}. You can change all of it later.`;
         const isDefault = PRESET_GUIDE_QUESTIONS.every(question => answers[question.id] === question.initial);
         summary.hidden = guide.hidden && isDefault;
@@ -99,7 +102,7 @@ export async function openNewPresetDialog({ isNameTaken, createPreset }) {
         choices.setAttribute('role', 'group');
         choices.setAttribute('aria-labelledby', questionLabel.id);
         for (const item of question.choices) {
-            const option = button(translate(item.label), 'nn-new-preset-choice');
+            const option = button(presetGuideLabel(item.label, translate), 'nn-new-preset-choice');
             option.dataset.value = item.id;
             option.setAttribute('aria-pressed', String(item.id === answers[question.id]));
             option.addEventListener('click', () => {

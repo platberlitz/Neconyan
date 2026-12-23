@@ -6,6 +6,7 @@ import { roleplayAccountBase, roleplayHash, roleplayLease, roleplayStoreDirector
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseProposals, normalizeProposals, mergeProposals, markDuplicates } from '../../public/scripts/extensions/third-party/Neconyan-Lorebook-Distiller/src/core.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const LAB_RECORD_LIMIT = 16 * 1024 * 1024;
 export const LAB_STORE_LIMIT = 512 * 1024 * 1024;
@@ -110,13 +111,13 @@ export function fenceDistillation(lease, { previousKey, previousRevision, previo
                 requestHash: previousBody ? roleplayHash({ kind: 'distill', input: Object.fromEntries(Object.entries(previousBody).filter(([name]) => !['key', 'kind'].includes(name))) }) : roleplayHash(['fenced', previousKey]),
                 lifecycle: { revision: 0, retired: true, uncertain: true, reason: 'missing', removed: true } };
         }
-        if (old.kind !== 'distill') throw labError('Only a distillation can be replaced.', 400);
+        if (old.kind !== 'distill') throw labError(uiText('Only a distillation can be replaced.'), 400);
         if (old.lifecycle?.replacement?.key === key) return;
         const linked = old.lifecycle?.replacement && tx.read(old.lifecycle.replacement.key);
-        if (linked && linked.state !== 'refused') throw Object.assign(labError('An earlier retry already owns this attempt. Check its saved status.'), { replacementKey: linked.key });
+        if (linked && linked.state !== 'refused') throw Object.assign(labError(uiText('An earlier retry already owns this attempt. Check its saved status.')), { replacementKey: linked.key });
         if (!missing) reconcileDistillation(old, base);
-        if (old.state === 'completed') throw Object.assign(labError('The previous distillation finished. Review its saved proposals before starting another.'), { code: 'DISTILL_COMPLETED', recordKey: old.key });
-        if ((old.lifecycle?.revision ?? 0) !== previousRevision) throw Object.assign(labError('The previous request changed. Check its status before trying again.'), { code: 'DISTILL_CHANGED' });
+        if (old.state === 'completed') throw Object.assign(labError(uiText('The previous distillation finished. Review its saved proposals before starting another.')), { code: 'DISTILL_COMPLETED', recordKey: old.key });
+        if ((old.lifecycle?.revision ?? 0) !== previousRevision) throw Object.assign(labError(uiText('The previous request changed. Check its status before trying again.')), { code: 'DISTILL_CHANGED' });
         const job = old.jobId ? getJob(base.directories, old.jobId) : null;
         const uncertain = old.lifecycle?.uncertain ?? distillUncertain(base, job);
         if ((uncertain || job && ['queued', 'running', 'waiting'].includes(job.state)) && consent !== true) {
@@ -135,7 +136,7 @@ export function fenceDistillation(lease, { previousKey, previousRevision, previo
 
 export function assertDistillActive(context) {
     return withLabRecord(context, ({ value }) => {
-        if (value.lifecycle?.retired) throw Object.assign(labError('This earlier distillation has been retired. Start another from Lorebook Distiller.'), { code: 'DISTILL_RETIRED' });
+        if (value.lifecycle?.retired) throw Object.assign(labError(uiText('This earlier distillation has been retired. Start another from Lorebook Distiller.')), { code: 'DISTILL_RETIRED' });
     });
 }
 
@@ -143,8 +144,8 @@ export function retryDistillJob(base, job) {
     return withExistingRoleplayAccount(base, lease => records.transactionLocked(lease, (_lease, tx) => {
         const value = tx.read(job.intent?.labs?.key);
         if (value?.kind === 'distill' && reconcileDistillation(value, base)) tx.write(value);
-        if (value?.state === 'completed') throw Object.assign(labError('This distillation already has saved proposals. Review them in Lorebook Distiller.'), { code: 'DISTILL_COMPLETED' });
-        if (!value || value.kind !== 'distill' || value.lifecycle?.retired) throw Object.assign(labError('This earlier distillation is no longer active. Try again with current selections in Lorebook Distiller.'), { code: 'DISTILL_RETIRED' });
+        if (value?.state === 'completed') throw Object.assign(labError(uiText('This distillation already has saved proposals. Review them in Lorebook Distiller.')), { code: 'DISTILL_COMPLETED' });
+        if (!value || value.kind !== 'distill' || value.lifecycle?.retired) throw Object.assign(labError(uiText('This earlier distillation is no longer active. Try again with current selections in Lorebook Distiller.')), { code: 'DISTILL_RETIRED' });
         return updateJob(base.directories, job.id, { state: 'queued', finishedAt: null, error: null, dismissed: false }).job;
     }));
 }

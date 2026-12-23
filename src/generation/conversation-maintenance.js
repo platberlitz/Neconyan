@@ -37,6 +37,7 @@ import {
     retainConversationAutomaticAcceptance,
     wasConversationAutomaticOccurrenceAccepted,
 } from './conversation-effects.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const SUMMARY_SYSTEM_PROMPT = 'You maintain a concise private DM memory summary for realistic ongoing chat continuity.';
 const SCHEDULE_SYSTEM_PROMPT = [
@@ -170,7 +171,7 @@ async function finalizeSummarySubmission(request, job, preparedSnapshot) {
     } catch (error) {
         updateJob(request.user.directories, job.id, {
             state: 'failed', stage: null, finishedAt: Date.now(),
-            error: { message: error?.message || 'The summary request could not be prepared.', code: error?.code || 'SUMMARY_PREPARE_FAILED' },
+            error: { message: error?.message || uiText('The summary request could not be prepared.'), code: error?.code || 'SUMMARY_PREPARE_FAILED' },
             recoverability: 'needs-retry',
         });
         return getJob(request.user.directories, job.id);
@@ -200,7 +201,7 @@ async function captureMaintenanceBinding(request, body, target) {
     const submitted = normalizeBindingRequest(body.bindingRequest);
     const captured = normalizeBindingRequest(await preflightConversationBindings(request, { ...body, target, speakerAvatar: target.avatar, bindingOnly: true,
         acknowledgement: submitted?.acknowledgement || body.acknowledgement }));
-    if (submitted && hash(submitted) !== hash(captured)) throw fail('The captured connection changed. Try again.', 409);
+    if (submitted && hash(submitted) !== hash(captured)) throw fail(uiText('The captured connection changed. Try again.'), 409);
     return captured.participants[target.avatar];
 }
 
@@ -233,7 +234,7 @@ export async function acceptConversationSummary(request, body = {}, { automatic 
             for (const field of ['memorySummary', 'memoryMessageCount', 'memoryUpdatedAt', 'memorySummaryThrough']) thread[field] = current.branch[field];
         }
         const saved = await saveConversationStore(request, current.store, current.version, { trustedConversationEffects: true });
-        if (!saved.ok) throw fail('The Conversation memory could not be saved.', saved.status || 409);
+        if (!saved.ok) throw fail(uiText('The Conversation memory could not be saved.'), saved.status || 409);
         return { created: false, applied: true };
     }
     const requestHash = maintenanceRequestHash(body, 'summary');
@@ -301,7 +302,7 @@ async function runConversationSummaryJob(context, dependencies) {
         writeArtifact(context.directories, context.job.id, 'reply', { text: response.text });
     }
     const text = String(response.text || '').trim();
-    if (!text || text.length > MAX_RESPONSE_BYTES) throw fail('The summary model returned unusable text.', 502);
+    if (!text || text.length > MAX_RESPONSE_BYTES) throw fail(uiText('The summary model returned unusable text.'), 502);
     setJobResume(context.directories, context.job.id, 'apply');
     await commitConversationMemorySummary(context, snapshot.target, { summary: text, throughId: snapshot.throughId, count: snapshot.count,
         memoryFingerprint: snapshot.memoryFingerprint });
@@ -332,7 +333,7 @@ async function finalizeScheduleSubmission(request, job, preparedSnapshot) {
     } catch (error) {
         updateJob(request.user.directories, job.id, {
             state: 'failed', stage: null, finishedAt: Date.now(),
-            error: { message: error?.message || 'The schedule request could not be prepared.', code: error?.code || 'SCHEDULE_PREPARE_FAILED' },
+            error: { message: error?.message || uiText('The schedule request could not be prepared.'), code: error?.code || 'SCHEDULE_PREPARE_FAILED' },
             recoverability: 'needs-retry',
         });
         return getJob(request.user.directories, job.id);
@@ -355,7 +356,7 @@ async function saveEditedConversationSchedule(request, body, avatar) {
     if (!getConversationThreadStore(store, avatar, target.groupId, { create: true, personaId: target.personaId })) throw fail('The Conversation target is invalid.');
     applyConversationSchedule(store, avatar, target, schedule);
     const result = await saveConversationStore(request, store, getSettingsVersion(saved.data), { trustedConversationEffects: true });
-    if (!result.ok) throw fail('The schedule could not be saved.', result.status || 409);
+    if (!result.ok) throw fail(uiText('The schedule could not be saved.'), result.status || 409);
     return { created: false, applied: true, schedule };
 }
 
@@ -440,7 +441,7 @@ async function runConversationScheduleJob(context, dependencies) {
     const reply = String(response.text ?? '');
     const schedule = parseScheduleResponse(reply)
         ?? parseScheduleResponse(reply.replace(/^[\s\S]*<\/think(?:ing)?>(?=[\s\S]*\{)/i, ''));
-    if (!schedule || !schedule.days) throw fail('The schedule model returned unusable output.', 502);
+    if (!schedule || !schedule.days) throw fail(uiText('The schedule model returned unusable output.'), 502);
     setJobResume(context.directories, context.job.id, 'apply');
     await commitConversationStoreEffect(context, `schedule:${snapshot.avatar}`, store => {
         applyConversationSchedule(store, snapshot.avatar, snapshot.target, schedule);

@@ -8,23 +8,24 @@ import { parseSavedWorldInfo } from '../world-info-file.js';
 import { newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry.js';
 import { isNativeLorebook, syncLorebookOriginalEntry } from '../../public/scripts/neconyan-lorebook-tools-core.js';
 import { labError, mutateLabRecordLocked, readLabRecord, withLabRecord } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export function captureLabBookLocked(lease, requestedName, { create = false, allowMissing = false } = {}) {
     const { scope } = roleplayLease(lease);
-    if (typeof requestedName !== 'string' || !requestedName || requestedName !== getWorldInfoName(requestedName)) throw labError('Choose a valid saved lorebook name.', 400);
+    if (typeof requestedName !== 'string' || !requestedName || requestedName !== getWorldInfoName(requestedName)) throw labError(uiText('Choose a valid saved lorebook name.'), 400);
     const directories = scope.directories;
     const existing = getExistingWorldInfoFilename(directories, requestedName);
     if (create && (existing || fs.readdirSync(directories.worlds).some(name => name.toLowerCase() === `${requestedName}.json`.toLowerCase()))) {
-        throw labError('A lorebook with that name already exists.');
+        throw labError(uiText('A lorebook with that name already exists.'));
     }
     const filename = path.join(directories.worlds, existing || getWorldInfoFilename(requestedName));
     const file = readAuthoringFileLocked(lease, filename);
     if (!file && !create) {
         if (allowMissing) return null;
-        throw labError('The selected lorebook no longer exists.');
+        throw labError(uiText('The selected lorebook no longer exists.'));
     }
     let book;
-    try { book = file ? parseSavedWorldInfo(file.bytes.toString('utf8')) : { entries: {} }; } catch { throw labError('The selected lorebook is unreadable.'); }
+    try { book = file ? parseSavedWorldInfo(file.bytes.toString('utf8')) : { entries: {} }; } catch { throw labError(uiText('The selected lorebook is unreadable.')); }
     if (!isNativeLorebook(book)) throw labError('The selected lorebook is invalid.');
     return { name: requestedName, relative: path.relative(directories.root, filename), book, create,
         revision: file ? worldInfoRevision(book) : null, evidence: authoringEvidence(file) };
@@ -36,7 +37,7 @@ export function captureLabBook(base, account, name, options) {
 
 /** A reviewed subset may edit its text, but cannot name another proposal or destination. */
 function appendReviewedEntries(book, proposals, selected) {
-    if (!Array.isArray(selected) || !selected.length || selected.length > proposals.length) throw labError('Select the proposed entries to add.', 400);
+    if (!Array.isArray(selected) || !selected.length || selected.length > proposals.length) throw labError(uiText('Select the proposed entries to add.'), 400);
     const seen = new Set();
     for (const item of selected) {
         if (!Number.isSafeInteger(item.id) || !proposals.some(proposal => proposal.id === item.id) || seen.has(item.id)
@@ -56,16 +57,16 @@ function appendReviewedEntries(book, proposals, selected) {
 
 export function captureLabApply(base, account, input) {
     const proposal = readLabRecord(base, input.proposalKey);
-    if (!proposal || proposal.state !== 'completed' || proposal.resultHash !== input.resultHash || !proposal.result?.target) throw labError('The reviewed proposal is missing or changed.');
+    if (!proposal || proposal.state !== 'completed' || proposal.resultHash !== input.resultHash || !proposal.result?.target) throw labError(uiText('The reviewed proposal is missing or changed.'));
     if (proposal.kind === 'apply') throw labError('An applied result is not a new proposal.', 400);
     const target = proposal.review?.target ?? proposal.result.target;
     const book = structuredClone(target.book);
     let selected = [];
     if (proposal.kind === 'distill') {
         selected = appendReviewedEntries(book, proposal.result.proposals, input.selected);
-        if (selected.some(id => proposal.review?.usedIds?.includes(id))) throw labError('A selected proposal has already been added.');
+        if (selected.some(id => proposal.review?.usedIds?.includes(id))) throw labError(uiText('A selected proposal has already been added.'));
     } else if (['lorestitch', 'world-info.batch', 'world-info.case'].includes(proposal.kind)) {
-        if (Object.keys(proposal.review?.applies ?? {}).length) throw labError('This proposal has already been applied.');
+        if (Object.keys(proposal.review?.applies ?? {}).length) throw labError(uiText('This proposal has already been applied.'));
         if (!isNativeLorebook(proposal.result.book)) throw labError('The proposed lorebook is invalid.');
         Object.keys(book).forEach(key => delete book[key]);
         Object.assign(book, structuredClone(proposal.result.book));
@@ -81,12 +82,12 @@ export function applyLabBook(context, { afterPublication } = {}) {
         const plan = value.plan;
         if (!value.effects.book) {
             mutateLabRecordLocked(lease, plan.proposalKey, proposal => {
-                if (proposal.resultHash !== plan.proposalHash || roleplayHash(proposal.review ?? null) !== plan.reviewHash) throw labError('This proposal was applied or changed after the selection was submitted.');
+                if (proposal.resultHash !== plan.proposalHash || roleplayHash(proposal.review ?? null) !== plan.reviewHash) throw labError(uiText('This proposal was applied or changed after the selection was submitted.'));
                 return { unchanged: true };
             });
             const current = captureLabBookLocked(lease, plan.target.name, { create: plan.target.create });
             if (current.relative !== plan.target.relative || current.revision !== plan.target.revision
-                || roleplayHash(current.evidence) !== roleplayHash(plan.target.evidence)) throw labError('The lorebook changed while this proposal was being reviewed. Review a new proposal before applying it.');
+                || roleplayHash(current.evidence) !== roleplayHash(plan.target.evidence)) throw labError(uiText('The lorebook changed while this proposal was being reviewed. Review a new proposal before applying it.'));
             const filename = path.join(base.directories.root, current.relative);
             const history = readWorldInfoHistory(filename, lease) || newWorldInfoHistory();
             if (!current.create) appendWorldInfoCommit(history, current.book, 'Before reviewed Labs changes');

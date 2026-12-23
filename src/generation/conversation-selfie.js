@@ -18,6 +18,7 @@ import { getConversationThreadKey } from '../endpoints/conversation-store.js';
 import { appendConversationJobMessage, captureConversationTarget, commitConversationEffect, isConversationDeliveryStopped, readConversationTarget } from './conversation-effects.js';
 import { withRoleplayAccount } from '../roleplay-store.js';
 import { createConversationNarrator } from './conversation-narration.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const SELFIE_SCENE = 'a casual selfie in the current moment';
 const FALLBACK_CAPTION = 'Here, I took this for you.';
@@ -89,10 +90,10 @@ function generationOptions(snapshot, system, prompt, maxTokens) {
  */
 function verifySelfieSource(current, snapshot) {
     if (String(current.branch.createdAt) !== String(snapshot.target.createdAt)) {
-        throw fail('The Conversation branch was replaced before the selfie was posted.', 409);
+        throw fail(uiText('The Conversation branch was replaced before the selfie was posted.'), 409);
     }
     if (snapshot.target.groupId && !isConversationGroupSpeakerEligible(current.group, snapshot.speakerAvatar)) {
-        throw fail('The selfie speaker is no longer available in this group.', 409);
+        throw fail(uiText('The selfie speaker is no longer available in this group.'), 409);
     }
     return current;
 }
@@ -100,13 +101,13 @@ function verifySelfieSource(current, snapshot) {
 async function finalizeSelfieSubmission(request, job, preparedSnapshot) {
     try {
         const snapshot = preparedSnapshot || readArtifact(request.user.directories, job.id, 'request');
-        if (!snapshot) throw fail('The selfie request was not saved before the server stopped. Try again.', 409);
+        if (!snapshot) throw fail(uiText('The selfie request was not saved before the server stopped. Try again.'), 409);
         if (job.config?.requestHash && hash(snapshot) !== job.config.requestHash) throw fail('The selfie request changed while it was being prepared.', 409);
         writeArtifact(request.user.directories, job.id, 'request', snapshot);
     } catch (error) {
         updateJob(request.user.directories, job.id, {
             state: 'failed', stage: null, finishedAt: Date.now(),
-            error: { message: error?.message || 'The selfie request could not be prepared.', code: error?.code || 'SELFIE_PREPARE_FAILED', ...imageInputFields(error) },
+            error: { message: error?.message || uiText('The selfie request could not be prepared.'), code: error?.code || 'SELFIE_PREPARE_FAILED', ...imageInputFields(error) },
             recoverability: 'needs-retry',
         });
         return getJob(request.user.directories, job.id);

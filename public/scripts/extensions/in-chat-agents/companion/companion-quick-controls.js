@@ -390,7 +390,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
             <details class="ica--companion-quick-links"${open ? ' open' : ''}${isConnected ? ' data-connected="true"' : ''}>
                 <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span data-i18n="scoped.links.connections">Connections</span><small>${escapeHtml(summaryText)}</small></summary>
                 ${groups}
-                ${companions.length ? '<button type="button" class="menu_button ica--companion-quick-more" data-quick-more>More connection options</button>' : ''}
+                ${companions.length ? '<button type="button" class="menu_button ica--companion-quick-more" data-quick-more data-i18n="scoped.companion.more_link_options">More connection options</button>' : ''}
             </details>
         </div>`;
 }

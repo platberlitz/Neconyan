@@ -32,6 +32,12 @@ let trackMissingDynamicTranslate = null;
 
 export const getCurrentLocale = () => localeFile;
 
+let resolveLocaleReady;
+/** Settles once the page has its language, or startup failed. Panels that write their text only once wait for it. */
+export const localeReady = new Promise(resolve => { resolveLocaleReady = resolve; });
+/** Settles {@link localeReady}. Further calls do nothing. */
+export const settleLocale = () => resolveLocaleReady();
+
 /**
  * The one place an explicit lookup picks its table: a 'scoped.' key reads the scoped table and every other key reads the
  * matching dictionary. translate(), data-i18n and addLocaleData() all route through it. Either table is undefined
@@ -432,6 +438,7 @@ export async function initLocales(installationData) {
     if (localeFile !== 'en' && !hasLocaleData) localeFile = 'en';
     document.documentElement.lang = localeFile;
     applyLocale();
+    settleLocale();
     addLanguagesToDropdown(stored);
     updateSecretDisplay();
 
