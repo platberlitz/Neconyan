@@ -225,6 +225,7 @@ function hearingProblems(hearing, sealed, scene, known) {
     }
     if (!costly || !isText(costly.text, asks.labelMax) || !list(costly.effects).length) found.push('no-costly-way');
     else found.push(...costly.effects.flatMap(effect => costProblems(effect, known)).map(error => `costly-way:${error}`));
+    if (costly?.says !== undefined && !isText(costly.says, REVEAL_MAX)) found.push('costly-way:says');
     return found.map(error => `testimony.${hearing.id}:${error}`);
 }
 

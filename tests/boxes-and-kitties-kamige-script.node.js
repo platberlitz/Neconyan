@@ -5,6 +5,7 @@ import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { scriptedReply, scriptProblems } from '../src/boxes-and-kitties/rules/script.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
+import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { newKamige, nextChapter, press } from './boxes-and-kitties-kamige-fixture.js';
 
@@ -146,6 +147,7 @@ describe('Bundled hearings', () => {
             }
             assert.equal(play.state.turn, turn);
             over(play, 'solved');
+            if (hearing.routes.costly.says) assert.ok(publicKamige(play.state, story.world).verdict.text.includes(`'${hearing.routes.costly.says}'`), 'the last words are heard');
         };
 
         it(`solves '${hearing.title}' with the right evidence`, () => argue(atHearing(story, hearing.id, 'evidence')));
@@ -164,12 +166,20 @@ describe('Bundled hearings', () => {
             assert.fail('no game showed every weak statement');
         });
 
-        it(`gets through '${hearing.title}' by the costly way, with no roll`, () => {
+        it(`gets through '${hearing.title}' by the costly way, with no roll and the same last words`, async () => {
             const play = atHearing(story, hearing.id, 'costly');
             const from = play.log.length;
             const cost = hearing.routes.costly.effects.find(effect => effect.type === 'meter.add');
             const before = play.state.kamige.story[cost.meter] ?? 0;
-            press(play, byRoute(play, 'costly'));
+            const { says } = hearing.routes.costly;
+            assert.ok(says);
+            const pressed = play.step(play.state, tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: byRoute(play, 'costly').id }).events);
+            const told = await narrate(play, pressed, tm.turnJob(pressed, play.game).events);
+            assert.deepEqual(told.asked, []);
+            const words = told.events.find(event => event.type === 'turn.narrated').data;
+            assert.equal(words.source, 'script');
+            assert.deepEqual(words.lines.filter(line => line.text === says).map(line => [line.tag, line.speaker]), [['say', hearing.npc]]);
+            play.state = play.step(pressed, told.events);
             assert.ok(!play.log.slice(from).some(event => event.type === 'roll.resolved'));
             assert.equal(play.state.kamige.story[cost.meter], before + cost.amount);
             over(play, 'forced');
@@ -223,8 +233,8 @@ describe('Written-ahead kamige', () => {
 
     it('quotes speech only where narration stands beside it', () => {
         const reply = (sceneId, topic) => scriptedReply({ kamige: { scene: { id: sceneId } } }, bundledKamige().entries['kneading-you'].world, topic);
-        assert.match(reply('before-the-bread', 'line-noor-roll').text, /^\u201c[^\u201d]+\u201d\n\nShe writes something/);
-        assert.doesNotMatch(reply('before-the-bread', 'line-toby-letter').text, /[\u201c\u201d]/);
+        assert.match(reply('before-the-bread', 'line-noor-roll').text, /^'.+'\n\nShe writes something/);
+        assert.doesNotMatch(reply('before-the-bread', 'line-toby-letter').text, /^'/);
         assert.equal(reply('before-the-bread', 'ask-here'), null);
     });
 

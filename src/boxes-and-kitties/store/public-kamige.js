@@ -69,12 +69,14 @@ function publicVerdict(state, world) {
     const def = (isHearing ? testimonies : deductions).find(entry => entry.id === verdict.id);
     if (!def) return null;
     const ending = verdict.reason === 'solved' ? def.reveal : def.missed;
+    const says = verdict.reason === 'forced' && def.routes.costly.says;
+    const heard = says ? `'${says}'` : def.contradictions?.[verdict.breaks]?.reveal;
     return {
         kind: verdict.kind,
         title: isHearing ? def.title : def.question,
         npc: isHearing ? def.npc : null,
         reason: verdict.reason,
-        text: verdict.text ?? (isHearing ? def.contradictions[verdict.breaks]?.reveal : ending) ?? '',
+        text: verdict.text ?? (isHearing ? heard : ending) ?? '',
         expression: verdict.expression ?? null,
     };
 }

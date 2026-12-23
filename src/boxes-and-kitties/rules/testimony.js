@@ -518,6 +518,14 @@ export function hintHearing(state, game, scene, input) {
     return { events: record.events, outcome: { puzzleId: subject.id, level: HINT_LEVELS[level], text: texts.at(-1) ?? '' } };
 }
 
+/** What the person says when the costly way gets through to them, as the turn's own words. */
+export function yielded(state, world) {
+    const choice = list(state.choices?.offered).find(entry => entry.id === state.current?.choiceId);
+    if (choice?.hearing?.route !== 'costly') return [];
+    const def = byId(world?.sealed?.kamige?.testimonies, choice.hearing.id);
+    return def?.routes.costly.says ? [{ tag: 'say', speaker: def.npc, text: def.routes.costly.says }] : [];
+}
+
 /**
  * What a turn spent on 'press hard' or the costly way settled, for the story's
  * words and the check that they claim nothing else. Null for any other turn.
@@ -528,7 +536,8 @@ export function turnHearing(state, world, outcome) {
     if (!def) return null;
     const name = byId(world.sealed?.cast, def.npc)?.name ?? def.npc;
     if (choice.hearing.route === 'costly') {
-        return { result: 'contradiction', statement: '', show: `${name} stops holding out and tells the truth.` };
+        const { says } = def.routes.costly;
+        return { result: 'contradiction', statement: '', show: `${name} stops holding out and tells the truth${says ? `: '${says}'` : '.'}` };
     }
     if (!WON.has(outcome)) return { result: 'no-match', statement: '', show: `${name} gives nothing away and stands by every word.` };
     const statement = byId(def.statements, list(state.kamige.testimony?.marked).at(-1))?.text ?? '';

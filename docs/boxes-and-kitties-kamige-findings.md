@@ -226,7 +226,7 @@ The full run came before the later edits (the `scene` label, the fixed place and
 
 **The fix.** Each action in a bundled kamige file now names its own skill, and nothing of the stock line's person or flags is kept. A bundled file with an action that names no skill, or an unknown one, is refused. Code cannot judge whether a sentence fits its skill, so `tests/boxes-and-kitties-kamige-bundled.node.js` pins all 70 actions in a table to be read by a person. Plain text still takes the stock skill by position, so V9 must have a build name the skill too.
 
-**The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. V6 adds the choice that settles the route, and the sentence moves on to it.
+**The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. A player never sees a goal, so today nobody reads the warning: the only decision in that scene of 'Twelve for Supper' is how to spend the last hour. V6 adds the choice that settles the route. The sentence must stand on that decision, pinned by a test of what the player sees.
 
 ### Chapter one script, corrected after V3
 

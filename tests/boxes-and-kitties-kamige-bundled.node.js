@@ -249,13 +249,22 @@ describe('Bundled kamige', () => {
         assert.deepEqual(errorsAfter(words => { words.finale.actions[3].skill = 'baking'; }), ['finale.3:skill']);
     });
 
+    it('quotes speech with single quotes everywhere', () => {
+        const curly = (value, at) => (typeof value === 'string'
+            ? (/[\u201c\u201d]/.test(value) ? [at] : [])
+            : Object.entries(value ?? {}).flatMap(([key, entry]) => curly(entry, `${at}.${key}`)));
+        for (const [id, entry] of Object.entries(bundledKamige().entries)) {
+            assert.deepEqual([...curly(entry.world, `${id}.world`), ...curly(entry.scenario, `${id}.scenario`), ...curly(entry.card, `${id}.card`)], []);
+        }
+    });
+
     it('tells everybody what the outline needs known in chapter one', () => {
         // Only the lines a scene opens with: an answer or a question is not heard by every player.
         const opening = (id, scene) => bundledKamige().entries[id].world.sealed.kamige.scripts.scenes[scene].lines.map(line => line.text).join('\n');
         assert.match(opening('kneading-you', 'before-the-bread'), /Noor.*back for another at four/, 'the four o\'clock customer');
         const tram = opening('kneading-you', 'last-tram-first-loaf');
-        assert.match(tram, /where we turn round and go home/);
-        assert.match(tram, /They got on where they could, on the way up/);
+        assert.match(tram, /where we usually turn round and go home/);
+        assert.match(tram, /They got on during the way up to be sure of a seat, because nothing else runs back down tonight/);
         assert.match(opening('twelve-for-supper', 'the-bus-does-not-wait'), /her left hand dragged across it/);
         assert.match(opening('twelve-for-supper', 'twelve-chairs'), /Kit has pushed his away, and drinks from a flask/);
 

@@ -477,6 +477,7 @@ describe('Kamige checks', () => {
     it('refuses a hearing without its skill way or its costly way', () => {
         refuses(sealed => { delete argued(sealed).hearing.routes.skill; }, /:testimony\.the-table:no-skill-way$/);
         refuses(sealed => { delete argued(sealed).hearing.routes.costly; }, /:testimony\.the-table:no-costly-way$/);
+        for (const says of ['', 'x'.repeat(281)]) refuses(sealed => { argued(sealed).hearing.routes.costly.says = says; }, /:testimony\.the-table:costly-way:says$/);
     });
 
     it('keeps a final hearing in a finale, and every hearing in a finale final', () => {

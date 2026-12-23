@@ -52,7 +52,7 @@ export function scriptedReply(state, world, topicId) {
     const voice = lines.find(line => line.tag === 'say');
     // A reply is shown as one text, so speech beside narration carries its own quotes.
     const mixed = lines.some(line => line.tag !== 'say');
-    const text = plainWords(lines.map(line => (mixed && line.tag === 'say' ? { ...line, text: `\u201c${line.text}\u201d` } : line)));
+    const text = plainWords(lines.map(line => (mixed && line.tag === 'say' ? { ...line, text: `'${line.text}'` } : line)));
     return { text, source: 'script', ...(voice?.expression ? { expression: voice.expression } : {}) };
 }
 

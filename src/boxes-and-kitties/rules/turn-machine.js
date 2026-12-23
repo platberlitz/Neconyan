@@ -46,7 +46,7 @@ import {
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
 import { currentScene, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
-import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn } from './testimony.js';
+import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
 
@@ -775,8 +775,10 @@ export function turnJob(state, game) {
     })];
     // What follows the player's answer, then the words the next scene opens with.
     const chosen = state.kamige ? lockedChoice(state) : null;
-    const said = answerLines(state, game.world, chosen?.decision);
-    const told = TOLD_BY_SCRIPT.has(chosen?.kind) && scripted(state, game.world);
+    const written = Boolean(chosen) && scripted(state, game.world);
+    const given = written ? yielded(state, game.world) : [];
+    const said = given.length ? given : answerLines(state, game.world, chosen?.decision);
+    const told = written && (given.length > 0 || TOLD_BY_SCRIPT.has(chosen.kind));
     let opened = [];
     if (nextPhase === 'awaiting-choice') {
         let previewed = applyPreview(state, events, game.at);

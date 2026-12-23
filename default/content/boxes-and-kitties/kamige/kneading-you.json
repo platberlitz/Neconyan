@@ -2763,7 +2763,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "grim",
-                "text": "It is an apron. It keeps the flour off. Put it on or don't."
+                "text": "It's an apron. It keeps the flour off. Put it on or don't."
               },
               {
                 "tag": "narrate",
@@ -2828,11 +2828,11 @@
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "pleased",
-              "text": "Good evening, Pennywick. This is your driver. This is Marchpane's, where we turn round and go home, and I'm sorry to say we're staying."
+              "text": "Good evening, Pennywick. This is your driver. This is Marchpane's, where we usually turn round and go home. Tonight, I'm sorry to say, we're staying."
             },
             {
               "tag": "narrate",
-              "text": "The driver jumps down with a lantern and a scarf as long as she is. Behind her, eleven faces look out through eleven patches of rubbed glass. They got on where they could, on the way up, because nothing else runs back down tonight."
+              "text": "The driver jumps down with a lantern and a scarf as long as she is. Behind her, eleven faces look out through eleven patches of rubbed glass. They got on during the way up to be sure of a seat, because nothing else runs back down tonight."
             },
             {
               "tag": "say",
