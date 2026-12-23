@@ -7,10 +7,10 @@ import { isPathUnderParent } from '../util.js';
 import { StoryStudioError } from '../story-studio/errors.js';
 import { assertIdeasFit, emptyIdeas, IDEA_LIMITS, ideasAreValid } from '../story-studio/idea-limits.js';
 import {
-    assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, listManuscripts, manuscriptExists,
-    readManuscript, renameManuscript, saveManuscript,
+    assertManuscriptId, branchManuscript, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, linkManuscriptLorebook, listManuscriptCasts, listManuscriptLorebooks,
+    listManuscripts, listManuscriptTimelines, manuscriptExists, readManuscript, renameManuscript, saveManuscript,
 } from '../story-studio/manuscripts.js';
-import { copyStoryLorebook, withLorebooks } from '../story-studio/story-lorebook.js';
+import { copyStoryLorebook, withLorebooks, writeStoryLorebook } from '../story-studio/story-lorebook.js';
 
 export const router = express.Router();
 
@@ -455,6 +455,75 @@ function duplicateStory(directories, id) {
     });
 }
 
+/** Runs every undo step, even when one of them fails, so one stuck file cannot leave the others behind. */
+function undoAll(steps) {
+    for (const undo of steps.reverse()) {
+        try {
+            undo();
+        } catch (error) {
+            console.warn('[Meownuscript] Could not clear up after a failed copy:', error?.code ?? error?.message);
+        }
+    }
+}
+
+const IMPORTED_SLICES = ['archive', 'librarian', 'ideas'];
+
+/** Writes the saved state of a story that is just being made. Returns the undo. */
+function writeNewState(directories, id, state) {
+    const file = locatorFile(directories, { scope: 'standalone', chatId: id });
+    writeStateFile(file, normalizeStoryStudioState({
+        ...defaultStoryStudioState(id), ...state, updatedAt: Date.now(),
+        revisions: Object.fromEntries(SLICES.map(key => [key, crypto.randomUUID()])),
+    }, id));
+    return () => fs.rmSync(file, { force: true });
+}
+
+function writeImportedState(directories, id, state) {
+    if (state === undefined || state === null) return null;
+    if (!isPlainObject(state) || !Object.keys(state).every(key => IMPORTED_SLICES.includes(key))) invalid('Invalid saved story data.');
+    if (!Object.keys(state).length) return null;
+    for (const [key, value] of Object.entries(state)) validateSlice(key, value);
+    return writeNewState(directories, id, state);
+}
+
+/**
+ * Opens a story from a file as a new story. Its lorebook and saved data are written first and the story itself last,
+ * so a story never shows up in the list without the people and ideas that came with it.
+ */
+function importStory(directories, body) {
+    return withLorebooks(directories, lease => {
+        const undo = [];
+        try {
+            return importManuscript(directories, body, (metadata, id) => {
+                undo.push(writeStoryLorebook(directories, metadata, { to: id, lorebook: body.lorebook, lease }) ?? (() => {}));
+                undo.push(writeImportedState(directories, id, body.state) ?? (() => {}));
+            });
+        } catch (error) {
+            undoAll(undo);
+            throw error;
+        }
+    });
+}
+
+/** Branches a blank story. The branch gets a lorebook and saved state of its own; its folder is written last. */
+function branchStory(directories, { id, mesId, label }) {
+    return withLorebooks(directories, lease => {
+        const undo = [];
+        try {
+            return branchManuscript(directories, id, { mesId, label }, (metadata, branchId) => {
+                undo.push(copyStoryLorebook(directories, metadata, { from: id, to: branchId, lease }) ?? (() => {}));
+                const source = { scope: 'standalone', chatId: id };
+                if (!fs.existsSync(locatorFile(directories, source))) return;
+                const state = trimStoryStudioState(readStoryStudioState(directories, source), mesId);
+                undo.push(writeNewState(directories, branchId, Object.fromEntries(SLICES.map(key => [key, state[key]]))));
+            });
+        } catch (error) {
+            undoAll(undo);
+            throw error;
+        }
+    });
+}
+
 function deleteStory(directories, id) {
     const removed = deleteManuscript(directories, id);
     deleteStoryStudioSidecar(directories, { scope: 'standalone', chatId: id });
@@ -483,9 +552,15 @@ route('/state/save', (directories, body) => saveStoryStudioState(directories, bo
 route('/state/clone', (directories, body) => cloneStoryStudioState(directories, body));
 
 route('/manuscripts/list', directories => listManuscripts(directories), 'stories');
+route('/manuscripts/casts', directories => listManuscriptCasts(directories), 'stories');
+route('/manuscripts/lorebooks', directories => listManuscriptLorebooks(directories), 'stories');
+route('/manuscripts/lorebook', (directories, body) => linkManuscriptLorebook(directories, body), 'story');
 route('/manuscripts/create', (directories, body) => createManuscript(directories, body), 'story');
 route('/manuscripts/get', (directories, body) => readManuscript(directories, body.id), 'story');
 route('/manuscripts/save', (directories, body) => saveManuscript(directories, body), 'story');
 route('/manuscripts/rename', (directories, body) => renameManuscript(directories, body.id, body.title), 'story');
+route('/manuscripts/timelines', directories => listManuscriptTimelines(directories), 'stories');
+route('/manuscripts/branch', (directories, body) => branchStory(directories, body), 'story');
 route('/manuscripts/duplicate', (directories, body) => duplicateStory(directories, body.id), 'story');
+route('/manuscripts/import', (directories, body) => importStory(directories, body), 'story');
 route('/manuscripts/delete', (directories, body) => deleteStory(directories, body.id), 'story');

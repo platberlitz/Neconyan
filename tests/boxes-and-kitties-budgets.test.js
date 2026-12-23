@@ -125,6 +125,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 172 -> 172.5 KiB (176,632 B measured) so a press that meets a background change still counts (views/table.js).
         // Raised 172.5 -> 173.5 KiB (177,640 B measured) so a late redraw keeps the story page being read and its scroll
         // (views/story-pages.js), and choices that return after a talk are dealt afresh (views/table.js).
+        // Raised 173.5 -> 174 KiB (178,067 B measured) for main-character and GM Talk speaker/portrait lookup and names
+        // (shared/actor-art.js, shared/beats.js, views/table.js).
         // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
         // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
             .toBeLessThanOrEqual(175 * KIB);
@@ -145,7 +147,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,645 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,647.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -233,6 +235,8 @@ describe('Boxes & Kitties budgets', () => {
         // 'Edit styles' is pressed, and that button for the room and the builder. Startup is unchanged.
         // Raised 1583.5 -> 1586.5 KiB (1,624,514 B measured) for staging's own additions above, counted together with the
         // Campaign Builder, character sheets and Chatroom. Startup, the table and the builder's opening graph are unchanged.
+        // Raised 1586.5 -> 1587.5 KiB (1,625,237 B measured) for main-character and GM Talk support across table, bag,
+        // ending, actor-art and beats. Startup and all lazy caps are unchanged.
         // Raised 1586.5 -> 1605 KiB (1,643,145 B measured) for Kamige Maker (V3): the lazy views/kamige-scene.js and views/kamige-setup.js,
         // components/kamige-reader.js and components/kamige-prefs.js, its Hall words, and their hooks. The Hall left the startup graph.
         // Raised 1605 -> 1605.5 KiB (1,644,029 B measured) for the V3 review: Auto's dialog check, 'Talk to' cards and the kamige sheet's skills.

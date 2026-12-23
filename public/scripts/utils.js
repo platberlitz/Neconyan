@@ -23,6 +23,7 @@ import { SlashCommandClosure } from './slash-commands/SlashCommandClosure.js';
 import { getTagsList } from './tags.js';
 import { groups, selected_group } from './group-chats.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
+import { shownError } from './shown-error.js';
 import { createTimestampCache } from './util/timestamp-cache.js';
 import { importWorldInfo } from './world-info.js';
 
@@ -1620,7 +1621,7 @@ export async function promptForAvatarFile() {
                 resolve(base64);
             } catch (error) {
                 console.error('Error processing selected image:', error);
-                toastr.error(t`Could not process selected image: ${error.message}`);
+                toastr.error(t`Could not process selected image: ${shownError(error)}`);
                 resolve(null);
             }
         };
@@ -1678,7 +1679,7 @@ export async function resolveAvatarData(input) {
             return await getBase64Async(converted);
         } catch (error) {
             console.error('Error fetching local avatar:', error);
-            toastr.warning(t`Could not load avatar from path: ${error.message}`);
+            toastr.warning(t`Could not load avatar from path: ${shownError(error)}`);
             return null;
         }
     }

@@ -22,6 +22,7 @@ await jest.unstable_mockModule('../public/scripts/events.js', () => ({
 await jest.unstable_mockModule('../public/scripts/extensions.js', () => ({ extension_settings: {} }));
 await jest.unstable_mockModule('../public/scripts/personas.js', () => ({ user_avatar: 'active.png' }));
 await jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: powerUser }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (strings, ...values) => String.raw({ raw: strings }, ...values) }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/context.js', () => ({
     getConversationGroupIdForAvatar: () => '',
     getConversationPersonaId: value => String(typeof value === 'undefined' ? 'active.png' : value || ''),

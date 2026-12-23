@@ -18,6 +18,7 @@ import {
     shouldRunTropeGuardRewrite,
 } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { isLikelyPromptTransformRefusal } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-refusal.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('ROLEPLAY_COMPANION_INVALID', message, 409);
 
@@ -88,10 +89,10 @@ export async function runRoleplayTropeGuardRewrite(context, options) {
             isEmptyOutput: output => !normalizeTropeGuardRewriteOutput(output), buildMessages: () => messages, fallbackOnRefusal: true,
             acceptOutput: output => !refusalGuard || !isLikelyPromptTransformRefusal(normalizeTropeGuardRewriteOutput(output), original) });
         const rewritten = normalizeTropeGuardRewriteOutput(model?.text);
-        if (!model || !rewritten) failure = 'The rewrite came back empty.';
-        else if (model.lengthLimited) failure = 'The rewrite was cut off by the token limit.';
-        else if (refusalGuard && isLikelyPromptTransformRefusal(rewritten, original)) failure = 'The model declined to rewrite the reply.';
-        else if (rewritten === original.trim()) failure = 'The rewrite came back unchanged.';
+        if (!model || !rewritten) failure = uiText('The rewrite came back empty.');
+        else if (model.lengthLimited) failure = uiText('The rewrite was cut off by the token limit.');
+        else if (refusalGuard && isLikelyPromptTransformRefusal(rewritten, original)) failure = uiText('The model declined to rewrite the reply.');
+        else if (rewritten === original.trim()) failure = uiText('The rewrite came back unchanged.');
         else text = rewritten;
     } catch (error) {
         // A Stop or a cancelled job keeps its own error; any other failure keeps the original reply.

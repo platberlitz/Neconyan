@@ -1940,7 +1940,7 @@ export async function quickConversationSelfie() {
     const groupId = getConversationGroupIdForAvatar(avatar);
     const personaId = getConversationPersonaId();
     const branchId = getConversationThreadStore(avatar, { create: false, groupId, personaId })?.activeBranchId || '';
-    const context = globalThis.prompt?.('Describe the selfie context', 'a casual selfie in the current DM conversation');
+    const context = globalThis.prompt?.(t`Describe the selfie context`, 'a casual selfie in the current DM conversation');
     if (typeof context !== 'string') {
         return;
     }
@@ -1984,12 +1984,12 @@ export async function quickConversationReminder() {
     const groupId = getConversationGroupIdForAvatar(avatar);
     const personaId = getConversationPersonaId();
     const branchId = getConversationThreadStore(avatar, { create: false, groupId, personaId })?.activeBranchId || '';
-    const delay = globalThis.prompt?.('When should the reminder fire?', '1h');
+    const delay = globalThis.prompt?.(t`When should the reminder fire?`, '1h');
     if (typeof delay !== 'string' || !delay.trim()) {
         return;
     }
 
-    const memo = globalThis.prompt?.('Reminder text', 'Reply to this later');
+    const memo = globalThis.prompt?.(t`Reminder text`, 'Reply to this later');
     if (typeof memo !== 'string') {
         return;
     }

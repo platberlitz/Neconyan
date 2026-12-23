@@ -11,6 +11,8 @@ import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-st
 import { readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { assertRoleplayWorldInfoCurrent } from './world-info.js';
 import { getConfigValue } from '../util.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const PROVIDERS = new Set(['libre', 'google', 'yandex', 'lingva', 'deepl', 'oneringtranslator', 'deeplx', 'bing']);
 const DEFAULT_URLS = Object.freeze({ lingva: 'https://lingva.ml/api/v1',
@@ -41,9 +43,9 @@ export function translatorCredentials(directories, provider, options) {
 }
 
 function validateCredentials(provider, credentials) {
-    if (provider === 'deepl' && !credentials.key) throw bad('The configured translation key is unavailable.');
+    if (provider === 'deepl' && !credentials.key) throw bad(uiText('The configured translation key is unavailable.'));
     if (['libre', 'deepl', 'lingva', 'oneringtranslator', 'deeplx'].includes(provider)) {
-        if (!credentials.url) throw bad('The configured translation address is unavailable.');
+        if (!credentials.url) throw bad(uiText('The configured translation address is unavailable.'));
         endpoint(credentials.url, provider);
     }
 }
@@ -154,7 +156,7 @@ function splitChunks(text, size) {
 }
 
 async function responseText(response, field) {
-    if (!response.ok) throw Object.assign(bad(`The translation provider returned HTTP ${response.status}.`,
+    if (!response.ok) throw Object.assign(bad(formatLocaleSlots(uiText('The translation provider returned HTTP ${0}.'), response.status),
         'ROLEPLAY_TRANSLATION_PROVIDER', response.status), { translationProviderResponse: true });
     let result;
     try { result = JSON.parse(await readResponseText(response, 1024 * 1024)); } catch {
@@ -162,7 +164,7 @@ async function responseText(response, field) {
     }
     const text = field(result);
     if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_TRANSLATION_BYTES) {
-        throw bad('The translation provider returned no bounded text.', 'ROLEPLAY_TRANSLATION_PROVIDER', 502);
+        throw bad(uiText('The translation provider returned no bounded text.'), 'ROLEPLAY_TRANSLATION_PROVIDER', 502);
     }
     return text;
 }
@@ -219,7 +221,7 @@ async function transport({ provider, chunks, policy, credentials, fetchImpl, sig
             return responseText(response, data => data?.data);
         }
         case 'bing': return (await bingTranslate(text, null, lang))?.translation;
-        default: throw bad('The selected translation provider is unavailable.');
+        default: throw bad(uiText('The selected translation provider is unavailable.'));
     }
 }
 
@@ -309,7 +311,7 @@ export async function translateCapturedFields(context, { base, account, policy, 
                     } catch (error) {
                         if (context.signal?.aborted) throw error;
                         if (error.translationProviderResponse && isDefiniteProviderRefusal(error.status)) throw providerRefused(error);
-                        throw bad('The translation provider did not return a result.', 'ROLEPLAY_TRANSLATION_PROVIDER', 502);
+                        throw bad(uiText('The translation provider did not return a result.'), 'ROLEPLAY_TRANSLATION_PROVIDER', 502);
                     }
                     if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_TRANSLATION_BYTES) {
                         throw bad('The translation provider result is invalid.', 'ROLEPLAY_TRANSLATION_PROVIDER', 502);

@@ -1,5 +1,6 @@
 // A small kamige made from The Lantern Below, played in memory with no model.
 // Shared by the kamige rule, public view and simulation suites.
+import { offeredTalks } from '../src/boxes-and-kitties/rules/dialogue.js';
 import { LANTERN_BELOW_WORLD } from '../src/boxes-and-kitties/content/the-lantern-below.js';
 import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
 import { adventureTerms } from '../src/boxes-and-kitties/rules/version.js';
@@ -148,7 +149,8 @@ export function nextChapter(play) {
  * `answer(cards, state)` picks among a decision's answers.
  */
 export function nextCard(state, world, answer) {
-    const { offered, talks = [] } = state.choices;
+    const { offered } = state.choices;
+    const talks = offeredTalks(state, { world });
     if (state.adventure.talk) return offered.find(card => card.line?.topic.startsWith('line-')) ?? offered.at(-1);
     const unheard = (world.sealed.kamige.talks[state.kamige.scene.id] ?? [])
         .filter(line => !line.when || evaluateCondition(line.when, state))

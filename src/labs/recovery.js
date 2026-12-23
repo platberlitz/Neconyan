@@ -2,6 +2,7 @@ import { getJob, updateJob } from '../jobs/store.js';
 import { noteOwner } from '../jobs/runner.js';
 import { finishLabJob, labError, listLabRecords, readLabRecord, withLabRecord } from './store.js';
 import { promptingCompletion, readPromptingDatabaseLocked } from './prompting-storage.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const physical = new Set(['apply', 'prompting.publish', 'prompting.embed-apply']);
 const database = new Set(['prompting.storage', 'prompting.suite', 'prompting.publish', 'prompting.transfer', 'prompting.embed']);
@@ -36,7 +37,7 @@ export function recoverLabPublication(base, key) {
     } else {
         // Do not clear provider uncertainty. These handlers only finish their recorded local writes.
         updateJob(base.directories, found.context.job.id, current => {
-            if (!['cancelled', 'failed', 'interrupted'].includes(current.state)) throw labError('The saved job is already active.');
+            if (!['cancelled', 'failed', 'interrupted'].includes(current.state)) throw labError(uiText('The saved job is already active.'));
             return { ...current, state: 'queued', finishedAt: null, error: null, dismissed: false,
                 cancellation: { requested: false, requestedAt: null, reason: null } };
         });

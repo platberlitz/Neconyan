@@ -50,8 +50,11 @@ async function runSuiteTracked(suite, {
 } = {}) {
     const caseIds = cases ? [...new Set([...cases.map(item => item.id), ...blocked.map(item => item.caseId)])] : undefined;
     return runPromptingLab('suite', { suiteId: suite.id, ...(caseIds ? { caseIds } : {}), ...(setups ? { setups } : {}) }, {
-        signal, onProgress: progress => onProgress?.({ status: 'running', caseName: progress.stage.replace(/^Testing /, ''),
-            index: progress.completed, total: progress.total }),
+        signal, onProgress: progress => {
+            // The last stage says that the results are saved; it names no case.
+            if (!progress.stage.startsWith('Testing ')) return;
+            onProgress?.({ status: 'running', caseName: progress.stage.replace(/^Testing /, ''), index: progress.completed, total: progress.total });
+        },
     });
 }
 

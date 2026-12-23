@@ -7,6 +7,7 @@ import { withoutAssistantPrefillProbe } from '../public/scripts/assistant-prefil
 import { abortOnRequestClose } from './util.js';
 import { normalisePrefillReply } from './structured-prefill-formats.js';
 import { assertStructuredPrefillRuntime } from './runtime-support.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 /** Decode a JSON string incrementally, including escapes split across network frames. */
 export function createPrefillDecoder(compiled, overlap = '') {
@@ -39,7 +40,7 @@ export function createPrefillDecoder(compiled, overlap = '') {
             const start = content.slice(0, 32000);
             lastMatchLength = content.length;
             let match;
-            try { match = matcher.runInNewContext({ text: start }, { timeout: 25 }); } catch { throw new Error('The prefill pattern is too costly to match. Simplify its regex slots or turn off prefix hiding.'); }
+            try { match = matcher.runInNewContext({ text: start }, { timeout: 25 }); } catch { throw new Error(uiText('The prefill pattern is too costly to match. Simplify its regex slots or turn off prefix hiding.')); }
             if (match && (final || match.length < start.length)) {
                 hiddenPrefix = match.hidden;
                 prefixComplete = true;
@@ -52,7 +53,7 @@ export function createPrefillDecoder(compiled, overlap = '') {
         if (overlap) {
             if (content.length < overlap.length && overlap.startsWith(content)) text = '';
             else if (content.startsWith(overlap)) text = content.slice(overlap.length);
-            else throw new Error('The provider did not return the requested Continue overlap. The saved reply was not changed.');
+            else throw new Error(uiText('The provider did not return the requested Continue overlap. The saved reply was not changed.'));
         }
         const delta = text.slice(emitted.length); emitted = text;
         return { text: delta, metadata: { ...compiled.context, applied: true, accepted: true, verification,
@@ -66,7 +67,7 @@ export function createPrefillDecoder(compiled, overlap = '') {
                 if (stage === 'header') {
                     header += char;
                     if (/^\s*\{\s*"response"\s*:\s*"$/.test(header)) stage = 'string';
-                    else if (header.length > 256) throw new Error('The provider did not return the Structured Prefill response format.');
+                    else if (header.length > 256) throw new Error(uiText('The provider did not return the Structured Prefill response format.'));
                 } else if (stage === 'tail') {
                     tail += char;
                     if (tail.length > 256) throw new Error('The provider returned unexpected data after the structured reply.');
@@ -83,7 +84,7 @@ export function createPrefillDecoder(compiled, overlap = '') {
             return snapshot(false);
         },
         finish({ partial = false } = {}) {
-            if (!partial && (stage !== 'tail' || !/^\s*}\s*$/.test(tail))) throw new Error('The provider ended an incomplete Structured Prefill response.');
+            if (!partial && (stage !== 'tail' || !/^\s*}\s*$/.test(tail))) throw new Error(uiText('The provider ended an incomplete Structured Prefill response.'));
             verification = 'incomplete';
             if (!partial) {
                 try { verification = validator.runInNewContext({ text: rawContent }, { timeout: 25 }) ? 'matched' : 'mismatch'; } catch { verification = 'unchecked'; }
@@ -189,7 +190,7 @@ export async function prepareStructuredPrefill(request) {
         const schema = outgoing?.response_format?.json_schema?.schema ?? outgoing?.response_format?.schema
             ?? outgoing?.output_config?.format?.schema ?? outgoing?.generationConfig?.responseJsonSchema ?? outgoing?.text?.format?.schema;
         if (config.output_method === 'schema' && schema?.properties?.response?.pattern !== compiled.pattern) {
-            throw new Error('This connection does not offer the requested schema format. Choose Instructions in Structured Prefill, or use a model with schema support.');
+            throw new Error(uiText('This connection does not offer the requested schema format. Choose Instructions in Structured Prefill, or use a model with schema support.'));
         }
         const response = await send(...args);
         if (!response.ok) return response;

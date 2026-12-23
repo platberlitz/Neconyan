@@ -8,7 +8,7 @@ import { refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { addLongPressEvent, escapeHtml } from './utils.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { SWIPE_DIRECTION } from './constants.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 
 let handlers;
 let memoryIds = 0;
@@ -90,7 +90,7 @@ export async function openGroupSpeakerMenu(avatar) {
         }
     }
     buttons.push(
-        { text: muted ? t`Unmute` : t`Mute`, result: 2, icon: muted ? 'fa-volume-high' : 'fa-volume-xmark' },
+        { text: muted ? t`Unmute` : translate('Mute', 'scoped.group.mute_member'), result: 2, icon: muted ? 'fa-volume-high' : 'fa-volume-xmark' },
         { text: away ? t`Bring into the scene` : t`Mark away`, result: 3, icon: away ? 'fa-door-open' : 'fa-door-closed' },
     );
     if (missed && !seesAll) buttons.push({ text: t`Catch up on what was said`, result: 9, icon: 'fa-forward' });

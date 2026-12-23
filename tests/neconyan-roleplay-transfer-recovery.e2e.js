@@ -63,7 +63,7 @@ for (const phone of [false, true]) test(`${phone ? 'phone orphaned' : 'desktop c
     await expect(card.getByRole('button', { name: 'Back up and repair', exact: true })).toBeHidden();
     await expect(card.getByRole('button', { name: 'Reload repaired account', exact: true })).toBeHidden();
     await card.getByRole('button', { name: 'Check transferred data', exact: true }).click();
-    await expect(status).toContainText('2 chats');
+    await expect(status).toContainText('Chats checked: 2.');
     await expect(status).toContainText('Repair will leave out this file and keep it unchanged on disk:');
     await expect(status).toContainText('Broken copy.jsonl');
     const repair = card.getByRole('button', { name: 'Back up and repair', exact: true });

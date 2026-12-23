@@ -9,19 +9,20 @@ import { getJob } from '../jobs/store.js';
 import { buildAnalysisMessages, buildExperimentMessages } from '../../public/scripts/extensions/third-party/Neconyan-Prompting-Lab/src/experiment.js';
 import { captureLabChat, captureLabConnection, readLabSettings } from './sources.js';
 import { labError, withLabRecord } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 function promptValue(value) {
     if (typeof value === 'string' && value.trim()) return value;
     if (Array.isArray(value) && value.length && value.every(message => message && ['system', 'user', 'assistant'].includes(message.role)
         && typeof message.content === 'string')) return structuredClone(value);
-    throw labError('Choose a non-empty captured prompt.', 400);
+    throw labError(uiText('Choose a non-empty captured prompt.'), 400);
 }
 
 function characterValue(base, avatar) {
     if (!avatar) return null;
-    if (typeof avatar !== 'string' || path.basename(avatar) !== avatar) throw labError('Choose a saved character.', 400);
+    if (typeof avatar !== 'string' || path.basename(avatar) !== avatar) throw labError(uiText('Choose a saved character.'), 400);
     const file = readRoleplayFile(path.join(base.directories.characters, avatar), 16 * 1024 * 1024);
-    if (!file) throw labError('The selected experiment character no longer exists.');
+    if (!file) throw labError(uiText('The selected experiment character no longer exists.'));
     const card = roleplayEntityContent('character', avatar, file.bytes).data;
     const data = card.data ?? card;
     return { avatar, name: String(data.name || avatar), description: String(data.description || ''),
@@ -33,7 +34,7 @@ function characterValue(base, avatar) {
 export async function capturePromptingRequests(base, account, input) {
     if (!['send', 'compare', 'experiment', 'analysis'].includes(input.operation)) throw labError('Choose a Prompting Lab operation.', 400);
     const maxTokens = input.maxTokens ?? (input.operation === 'analysis' ? 800 : 300);
-    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) throw labError('Choose a reply limit between 1 and 32768 tokens.', 400);
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) throw labError(uiText('Choose a reply limit between 1 and 32768 tokens.'), 400);
     const settings = readLabSettings(base);
     const character = characterValue(base, input.characterAvatar);
     const macros = input.locator ? captureLabChat(base, account, input.locator).macros : {
@@ -53,7 +54,7 @@ export async function capturePromptingRequests(base, account, input) {
         requests = [{ profileId: input.profileId, messages: buildAnalysisMessages(details) }];
     } else {
         const ids = input.operation === 'compare' ? input.profileIds : [input.profileId];
-        if (!Array.isArray(ids) || ids.length !== (input.operation === 'compare' ? 2 : 1) || new Set(ids).size !== ids.length) throw labError('Choose two distinct connection profiles.', 400);
+        if (!Array.isArray(ids) || ids.length !== (input.operation === 'compare' ? 2 : 1) || new Set(ids).size !== ids.length) throw labError(uiText('Choose two distinct connection profiles.'), 400);
         requests = ids.map(profileId => ({ profileId, messages: promptValue(input.prompt) }));
     }
     requests = await Promise.all(requests.map(async request => {
@@ -86,7 +87,7 @@ export async function runPromptingRequests(context, plan, { generate = runChatPr
                     characterName: plan.macros.names.char, rawOptions: request.rawOptions,
                     beforeDispatch: () => withLabRecord(context, () => {}) });
                 const text = typeof reply === 'string' ? reply : String(reply?.text ?? '');
-                result = { profileId: request.profileId, text, error: text.trim() ? null : 'The model returned an empty reply.', durationMs: Date.now() - startedAt };
+                result = { profileId: request.profileId, text, error: text.trim() ? null : uiText('The model returned an empty reply.'), durationMs: Date.now() - startedAt };
             } catch (error) {
                 context.signal.throwIfAborted();
                 const saved = getJob(context.directories, context.job.id);

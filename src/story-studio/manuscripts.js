@@ -55,6 +55,15 @@ function existingDirectory(directories, id) {
     return folder;
 }
 
+/** A folder an unfinished import has only prepared holds none of these files yet, so it is not a story. */
+function hasStoryFiles(folder) {
+    return [STORY_FILE, PREVIOUS_FILE, DETAILS_FILE].some(name => fs.existsSync(path.join(folder, name)));
+}
+
+export function manuscriptIsSaved(directories, id) {
+    return manuscriptExists(directories, id) && hasStoryFiles(storyDirectory(directories, id));
+}
+
 function readText(filename) {
     try {
         return fs.readFileSync(filename, 'utf8');
@@ -84,6 +93,14 @@ function parseStory(text, id) {
     } catch {
         return null;
     }
+}
+
+/** Throws unless these bytes are a whole saved story with this id, within the limits. */
+export function assertStoryFile(id, bytes) {
+    const chat = parseStory(new TextDecoder('utf-8', { fatal: true }).decode(bytes), id);
+    if (!chat) fail(422, 'STORY_DAMAGED', 'This story file is damaged.');
+    if (bytes.length > MANUSCRIPT_MAX_BYTES) fail(413, 'STORY_TOO_LARGE', 'This story is over the size limit.', { bytes: bytes.length, limit: MANUSCRIPT_MAX_BYTES });
+    assertStoryCastFits(chat[0]);
 }
 
 function serialiseStory(chat) {
@@ -138,9 +155,76 @@ export function listManuscripts(directories) {
         if (error?.code === 'ENOENT') return [];
         throw error;
     }
-    return entries.filter(entry => entry.isDirectory() && isManuscriptId(entry.name))
+    return entries.filter(entry => entry.isDirectory() && isManuscriptId(entry.name) && hasStoryFiles(path.join(root, entry.name)))
         .map(entry => summary(entry.name, readDetails(path.join(root, entry.name))))
         .sort((left, right) => right.updated - left.updated || left.id.localeCompare(right.id));
+}
+
+/** The first record of a story file, which holds everything but the passages. */
+function readHeader(filename, id) {
+    let file;
+    try {
+        file = fs.openSync(filename, 'r');
+        const pieces = [];
+        const piece = Buffer.alloc(64 * 1024);
+        for (let size = fs.readSync(file, piece); size > 0; size = fs.readSync(file, piece)) {
+            const end = piece.subarray(0, size).indexOf(10);
+            pieces.push(Buffer.from(piece.subarray(0, end < 0 ? size : end)));
+            if (end >= 0) break;
+        }
+        const header = JSON.parse(Buffer.concat(pieces).toString('utf8'));
+        return isPlainObject(header) && isPlainObject(header.chat_metadata) && header.manuscript?.id === id ? header : null;
+    } catch {
+        return null;
+    } finally {
+        if (file !== undefined) fs.closeSync(file);
+    }
+}
+
+/** The people of every story that has any. A story that can't be read is left out, so it never hides the others. */
+export function listManuscriptCasts(directories) {
+    const root = manuscriptsDirectory(directories);
+    return listManuscripts(directories).flatMap(({ id, title, updated }) => {
+        const header = readHeader(path.join(root, id, STORY_FILE), id) ?? readHeader(path.join(root, id, PREVIOUS_FILE), id);
+        const people = header?.chat_metadata.story_mode?.cast?.people;
+        return Array.isArray(people) && people.length ? [{ id, title, updated, people }] : [];
+    });
+}
+
+/** Every blank story with the place it branched from, or null for a story of its own. */
+export function listManuscriptTimelines(directories) {
+    const root = manuscriptsDirectory(directories);
+    return listManuscripts(directories).map(story => {
+        const header = readHeader(path.join(root, story.id, STORY_FILE), story.id) ?? readHeader(path.join(root, story.id, PREVIOUS_FILE), story.id);
+        const timeline = header?.chat_metadata.story_mode?.timeline;
+        return { ...story, timeline: isPlainObject(timeline) ? timeline : null };
+    });
+}
+
+/** The lorebook each story links, for the stories that link one. */
+export function listManuscriptLorebooks(directories) {
+    const root = manuscriptsDirectory(directories);
+    return listManuscripts(directories).flatMap(({ id, title }) => {
+        const lorebook = readHeader(path.join(root, id, STORY_FILE), id)?.chat_metadata.world_info;
+        return typeof lorebook === 'string' && lorebook ? [{ id, title, lorebook }] : [];
+    });
+}
+
+/** Points a story at another lorebook, or at none (''), only while it still links `from`. Nothing else in it changes. */
+export function linkManuscriptLorebook(directories, { id, from, to } = {}) {
+    if (typeof from !== 'string' || typeof to !== 'string') {
+        fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'Name the lorebook this story links.');
+    }
+    const { chat, title, words, revision } = readManuscript(directories, id);
+    const [header, ...passages] = chat;
+    const current = header.chat_metadata.world_info ?? '';
+    if (current !== from) return { id, title, lorebook: current, changed: false };
+    const metadata = { ...header.chat_metadata };
+    if (to) metadata.world_info = to;
+    else delete metadata.world_info;
+    const next = { ...header, chat_metadata: metadata, manuscript: { ...header.manuscript, revision: crypto.randomUUID() } };
+    saveManuscript(directories, { id, chat: [next, ...passages], revision, words });
+    return { id, title, lorebook: to, changed: true };
 }
 
 function writeNewStory(directories, title, source = null, prepare = null) {
@@ -243,6 +327,79 @@ export function duplicateManuscript(directories, id, prepare = null) {
     const copy = { ...writeNewStory(directories, `${title} copy`, source, prepare) };
     delete copy.chat;
     return copy;
+}
+
+/** Adds a number when another story already has the title, so two stories never look the same in the list. */
+function freeTitle(directories, wanted) {
+    const taken = new Set(listManuscripts(directories).map(story => story.title.toLowerCase()));
+    if (!taken.has(wanted.toLowerCase())) return wanted;
+    for (let number = 2; ; number++) {
+        const suffix = ` ${number}`;
+        const title = Array.from(wanted).slice(0, MANUSCRIPT_TITLE_LENGTH - suffix.length).join('').trimEnd() + suffix;
+        if (!taken.has(title.toLowerCase())) return title;
+    }
+}
+
+/** Makes a new story out of passages and story data that came from a file. No story already here is touched. */
+export function importManuscript(directories, { title, metadata, passages } = {}, prepare = null) {
+    if (!isPlainObject(metadata) || !Array.isArray(passages)
+        || !passages.every(passage => isPlainObject(passage) && typeof passage.mes === 'string')
+        || (metadata.story_mode !== undefined && !isPlainObject(metadata.story_mode))) {
+        fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'The story could not be read. Nothing was changed.');
+    }
+    const header = { chat_metadata: { ...metadata, story_mode: { ...metadata.story_mode, enabled: true } } };
+    // A lorebook link in a file names a book on somebody else's account.
+    delete header.chat_metadata.world_info;
+    assertStoryCastFits(header);
+    const story = { ...writeNewStory(directories, freeTitle(directories, cleanTitle(title)), [header, ...passages], (saved, id) => {
+        // The cast belongs to the new story, not to the one the file was made from.
+        if (isPlainObject(saved.story_mode.cast)) saved.story_mode.cast = { ...saved.story_mode.cast, story: id };
+        prepare?.(saved, id);
+    }) };
+    delete story.chat;
+    return story;
+}
+
+/** The writing details a branch shares with its parent: headings and beats up to the passage it leaves from. */
+function branchState(state, mesId, timeline) {
+    const shared = isPlainObject(state) ? structuredClone(state) : {};
+    const upTo = item => Number(item?.anchor) <= mesId;
+    if (Array.isArray(shared.outline)) shared.outline = shared.outline.filter(upTo);
+    if (Array.isArray(shared.beats)) {
+        shared.beats = shared.beats.filter(upTo).map(beat => {
+            if (!(beat.written > mesId)) return beat;
+            delete beat.accepted;
+            return { ...beat, status: 'pending', written: null };
+        });
+    }
+    delete shared.optedOut;
+    delete shared.counts;
+    return { ...shared, enabled: true, timeline };
+}
+
+/**
+ * Makes a new story from the passages up to and including `mesId`. Only the branch
+ * records where it came from, so the story it leaves is never written to.
+ */
+export function branchManuscript(directories, id, { mesId, label = '' } = {}, prepare = null) {
+    const folder = existingDirectory(directories, id);
+    // The copy saved before this one can have other passage numbers, so it is no stand-in here.
+    const source = parseStory(readText(path.join(folder, STORY_FILE)), id);
+    if (!source) fail(422, 'STORY_DAMAGED', 'This story file is damaged, so nothing was branched.');
+    if (!Number.isInteger(mesId) || mesId < 0 || mesId > source.length - 2 || typeof label !== 'string') {
+        fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'That passage is not in this story any more. Nothing was changed.');
+    }
+    const timeline = {
+        id: `timeline_${crypto.randomUUID()}`, title: '', parentChatId: id, forkMesId: mesId,
+        forkLabel: Array.from(label).slice(0, 80).join(''), createdAt: new Date().toISOString(),
+    };
+    const metadata = source[0].chat_metadata;
+    const header = { chat_metadata: { ...metadata, story_mode: branchState(metadata.story_mode, mesId, timeline) } };
+    const suffix = ' - branch';
+    const title = Array.from(readDetails(folder, source).title.replace(/ - branch(?: \d+)?$/, '')).slice(0, MANUSCRIPT_TITLE_LENGTH - suffix.length).join('') + suffix;
+    const branch = { ...writeNewStory(directories, freeTitle(directories, title), [header, ...source.slice(1, mesId + 2)], prepare) };
+    delete branch.chat;
+    return branch;
 }
 
 /** Keeps one recovery copy in the account's backups folder before anything is removed. */

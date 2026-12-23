@@ -241,6 +241,24 @@ export async function duplicateBlankStory(id) {
     return request('duplicate', { id });
 }
 
+/** Makes a new story from the passages up to and including `mesId`. The open story is saved first and stays as it is. */
+export async function branchBlankStory(id, mesId, label) {
+    const open = openStory();
+    if (open?.id === id && !open.readOnly && await ctx().saveChat({ throwOnError: true }) !== true) {
+        throw new Error('The story could not be saved first, so nothing was branched.');
+    }
+    return request('branch', { id, mesId, label });
+}
+
+/** Every blank story with the place it branched from. */
+export const listBlankTimelines = () => request('timelines');
+
+/** The casts of all blank stories, read without opening any of them. */
+export const listBlankCasts = () => request('casts');
+
+/** Makes a new story from the parts of a file. The server writes all of it or none of it. */
+export const importBlankStory = (body) => request('import', body);
+
 export async function deleteBlankStory(id) {
     const result = await request('delete', { id });
     const open = openStory();

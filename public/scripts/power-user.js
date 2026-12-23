@@ -996,14 +996,15 @@ function switchReducedMotion() {
     const startupCatSource = effectiveReducedMotion
         ? 'img/neconyan-pixel-cat-rest.webp?v=20260913g'
         : 'img/neconyan-pixel-cat-running.webp?v=20260913g';
+    // Setting the same source again makes the browser request the picture a second time.
     for (const image of document.querySelectorAll('img.neconyan-startup-cat')) {
-        image.src = startupCatSource;
+        if (image.getAttribute('src') !== startupCatSource) image.src = startupCatSource;
     }
     const workspaceKittySource = effectiveReducedMotion
         ? 'img/neconyan/workspace-kitty-still.webp'
         : 'img/neconyan/workspace-kitty-wave.webp';
     for (const image of document.querySelectorAll('.neconyan-workspace-kitty img')) {
-        image.src = workspaceKittySource;
+        if (image.getAttribute('src') !== workspaceKittySource) image.src = workspaceKittySource;
     }
 }
 
@@ -1608,7 +1609,7 @@ function switchUiMode() {
     });
     if (effectiveFastUiMode) {
         $('#blur-strength-block').css('opacity', '0.2');
-        $('#blur_strength').prop('disabled', true).attr('title', 'Disabled: Fast UI Mode is on');
+        $('#blur_strength').prop('disabled', true).attr('title', t`Disabled: Fast UI Mode is on`);
     } else {
         $('#blur-strength-block').css('opacity', '1');
         $('#blur_strength').prop('disabled', false).attr('title', '');
@@ -1717,7 +1718,7 @@ function applyNoShadows() {
     $('#noShadowsmode').prop('checked', power_user.noShadows);
     if (power_user.noShadows) {
         $('#shadow-width-block').css('opacity', '0.2');
-        $('#shadow_width').prop('disabled', true).attr('title', 'Disabled: No Shadows mode is on');
+        $('#shadow_width').prop('disabled', true).attr('title', t`Disabled: No Shadows mode is on`);
     } else {
         $('#shadow-width-block').css('opacity', '1');
         $('#shadow_width').prop('disabled', false).attr('title', '');

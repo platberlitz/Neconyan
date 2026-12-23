@@ -58,7 +58,7 @@ export function renderCast(host, actions) {
         return;
     }
     view?.request?.abort();
-    view = { host, actions, source: captureSource(api.ctx()), nodes: null, request: null, candidates: null, picking: false, draft: null };
+    view = { host, actions, source: captureSource(api.ctx()), nodes: null, request: null, candidates: null, picking: false, copying: false, draft: null };
     drawView();
     if (!help) void loadHelp();
     void offerDraft(view);
@@ -88,16 +88,17 @@ function drawList() {
 
     const detail = button('New person', { className: 'sbstory-cast-new', title: 'New person with every detail', onClick: () => void openNewPerson() });
     const card = button('Add from a character card', { className: 'sbstory-cast-from-card', pressed: view.picking, onClick: () => togglePicker() });
+    const story = button('Copy from another story', { className: 'sbstory-cast-from-story', pressed: view.copying, onClick: () => toggleCopying() });
     const suggest = button('Suggest someone new', { className: 'sbstory-cast-suggest', attrs: { 'aria-describedby': 'sbstory-cast-suggest-note' }, onClick: () => void runSuggest() });
     const tools = h('div', 'sbstory-cast-tools');
-    tools.append(detail, card, suggest);
+    tools.append(detail, card, story, suggest);
 
     const status = h('p', 'sbstory-codex-note sbstory-cast-status', '', { role: 'status' });
     const suggestNote = h('p', 'sbstory-codex-note sbstory-cast-suggest-note', '', { id: 'sbstory-cast-suggest-note' });
     const extra = h('div', 'sbstory-cast-extra');
     const rows = h('div', 'sbstory-cast-list');
     const space = h('p', 'sbstory-codex-note sbstory-cast-space');
-    view.nodes = { line, lineFull, add, card, suggest, suggestNote, extra, rows, space, status };
+    view.nodes = { line, lineFull, add, card, story, suggest, suggestNote, extra, rows, space, status };
     view.host.replaceChildren(h('h4', 'sbstory-codex-heading', 'People in this story'), quick, lineFull, status, rows, space, h('h4', 'sbstory-codex-heading', 'More ways to add someone'), tools, suggestNote, extra);
     drawExtra();
     refreshRows();
@@ -237,6 +238,7 @@ async function runSuggest() {
     const request = mine.request = new AbortController();
     mine.suggestNote = '';
     mine.picking = false;
+    mine.copying = false;
     mine.candidates = null;
     drawExtra();
     refreshHelp();
@@ -253,17 +255,28 @@ async function runSuggest() {
 
 function togglePicker() {
     view.picking = !view.picking;
+    view.copying = false;
     view.candidates = null;
     drawExtra();
     if (view.picking) view.nodes.extra.querySelector('input')?.focus();
 }
 
+function toggleCopying() {
+    view.copying = !view.copying;
+    view.picking = false;
+    view.candidates = null;
+    drawExtra();
+}
+
 function drawExtra() {
-    const { extra, card } = view.nodes;
+    const { extra, card, story } = view.nodes;
     card.setAttribute('aria-pressed', String(view.picking));
+    story.setAttribute('aria-pressed', String(view.copying));
     extra.replaceChildren();
     if (view.picking) {
         drawPicker(extra);
+    } else if (view.copying) {
+        void drawCopying(extra);
     } else if (view.candidates) {
         extra.append(h('p', 'sbstory-codex-note', 'Open one to see their page. Nobody is saved until you press Save.'));
         for (const person of view.candidates) {
@@ -273,6 +286,32 @@ function drawExtra() {
             row.append(words, button('Open', { className: 'sbstory-cast-open-candidate', title: t`Open ${person.name}`, onClick: () => void openNewPerson({ ...person, source: 'suggested' }) }));
             extra.append(row);
         }
+    }
+}
+
+async function drawCopying(extra) {
+    const mine = view;
+    // A box of its own, so a list that arrives late can't land in whatever was opened since.
+    const host = h('div', 'sbstory-cast-copy');
+    extra.append(host);
+    const isCurrent = () => view === mine && mine.copying && host.isConnected && sourceIsCurrent(mine.source, api.ctx());
+    try {
+        const { drawCastCopy } = await import('./cast-copy.js');
+        if (!isCurrent()) return;
+        await drawCastCopy(host, {
+            isCurrent,
+            say,
+            failure,
+            onCopied: (text) => {
+                mine.copying = false;
+                drawExtra();
+                say(text);
+                mine.nodes.story.focus();
+            },
+        });
+    } catch (error) {
+        console.warn('[Story Mode] The other stories could not be listed', error);
+        if (isCurrent()) host.replaceChildren(h('p', 'sbstory-codex-note', 'Your other stories didn\'t load. Try again.', { role: 'status' }));
     }
 }
 
@@ -428,7 +467,14 @@ function buildEditor(page) {
     if (page.id) actions.append(button('Delete', { className: 'sbstory-cast-delete', title: t`Delete ${page.base.name}`, onClick: () => void remove(page) }));
     actions.append(page.save);
     page.status = h('p', 'sbstory-codex-note sbstory-cast-page-status', '', { role: 'status' });
-    node.append(top, page.note, fields, page.status, actions);
+    node.append(top, page.note, fields);
+    if (page.id) {
+        page.card = button('Save as a character card', { className: 'sbstory-cast-save-card', onClick: () => void saveCard(page) });
+        const more = h('div', 'sbstory-cast-tools');
+        more.append(page.card);
+        node.append(more);
+    }
+    node.append(page.status, actions);
     return node;
 }
 
@@ -560,6 +606,29 @@ async function remove(page) {
         if (!page.popup) focusAfter(page);
     } catch (error) {
         page.status.textContent = failure(error);
+    } finally {
+        page.saving = false;
+    }
+}
+
+async function saveCard(page) {
+    if (page.saving) return;
+    const person = findPerson(page.id);
+    if (!person || isDirty(page)) {
+        page.status.textContent = 'Save your changes first. The card is made from what is saved.';
+        return;
+    }
+    const tell = (text) => {
+        if (editor === page) page.status.textContent = text;
+        else if (text) say(text);
+    };
+    page.saving = true;
+    try {
+        const { saveAsCard } = await import('./cast-card.js');
+        tell(await saveAsCard(person, { onStart: () => tell('Saving the card...') }));
+    } catch (error) {
+        console.error('[Story Mode] Saving as a card did not start', error);
+        tell('The card was not made. Try again.');
     } finally {
         page.saving = false;
     }

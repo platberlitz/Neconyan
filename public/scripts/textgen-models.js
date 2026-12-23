@@ -750,11 +750,11 @@ document.addEventListener('DOMContentLoaded', function () {
         if (featherlessIsGridView) {
             modelCardBlock.classList.remove('grid-view');
             modelCardBlock.classList.add('list-view');
-            this.title = 'Toggle to grid view';
+            this.title = t`Toggle to grid view`;
         } else {
             modelCardBlock.classList.remove('list-view');
             modelCardBlock.classList.add('grid-view');
-            this.title = 'Toggle to list view';
+            this.title = t`Toggle to list view`;
         }
 
         featherlessIsGridView = !featherlessIsGridView;

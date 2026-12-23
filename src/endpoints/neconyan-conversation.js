@@ -80,6 +80,7 @@ import { claimConversationPresentations } from '../generation/conversation-effec
 import { acceptConversationRewrite } from '../generation/conversation-rewrite.js';
 import { acceptConversationSelfie } from '../generation/conversation-selfie.js';
 import { conversationPromptKey, recordLastPrompt } from '../scratchpad/last-prompts.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const PREFER_REAL_IP_HEADER = getConfigValue('rateLimiting.preferRealIpHeader', false, 'boolean');
 const MESSAGE_SEND_RATE_LIMIT = getConfigValue('rateLimiting.conversationMessageSendPoints', 20, 'number');
@@ -205,7 +206,7 @@ async function consumeMessageSendLimit(response, limiter, key) {
         retryAfter(response, rateLimitError);
         response.status(429).send({
             error: 'rate_limit_exceeded',
-            message: 'Too many message send requests. Please wait before trying again.',
+            message: uiText('Too many message send requests. Please wait before trying again.'),
         });
         return false;
     }
@@ -763,7 +764,7 @@ router.post('/binding/preflight', asyncRoute(async (request, response) => {
         return response.status(error.status || 500).send({
             error: needsAcknowledgement ? error.apiError : 'connection_binding_invalid',
             message: needsAcknowledgement ? 'Save the active connection settings before generating a reply.'
-                : 'The saved connection is unavailable or has changed. Check its provider, model, presets and saved key, then try again.',
+                : uiText('The saved connection is unavailable or has changed. Check its provider, model, presets and saved key, then try again.'),
         });
     }
 }));
@@ -1067,7 +1068,7 @@ router.post('/message/send', asyncRoute(async (request, response) => {
         if (rawReplyText.length > MAX_CONVERSATION_MESSAGE_TEXT_LENGTH) {
             return response.status(502).send({
                 error: 'generation_too_large',
-                detail: 'Model response exceeded the Conversation message limit',
+                detail: uiText('Model response exceeded the Conversation message limit'),
                 ...retryState,
             });
         }
@@ -1077,7 +1078,7 @@ router.post('/message/send', asyncRoute(async (request, response) => {
         if (!replyText) {
             return response.status(502).send({
                 error: 'empty_generation',
-                detail: 'Model returned empty response',
+                detail: uiText('Model returned empty response'),
                 ...retryState,
             });
         }

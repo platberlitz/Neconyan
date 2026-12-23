@@ -19,6 +19,9 @@ import { applyKamigeEffect, isKamigeEffect } from './kamige-conditions.js';
 import { allowedMove } from './meters.js';
 import { stowItem } from './trade.js';
 import { sheetStatusTurns } from './persona-sheet.js';
+import { startMorale } from './party.js';
+import { findPartnerMember } from './talk-targets.js';
+import { LOYALTY_MAX } from './tables/battle-v1.js';
 import {
     DISPOSITION_MAX,
     DISPOSITION_MIN,
@@ -186,10 +189,17 @@ export function applyEffect(state, effect) {
             return;
         }
         case 'npc.disposition': {
-            const npc = state.npcs?.[effect.npc];
             const value = requireInteger(effect);
-            if (!npc || !npc.alive) return;
-            npc.disposition = clamp((npc.disposition || 0) + value, DISPOSITION_MIN, DISPOSITION_MAX);
+            const npc = state.npcs?.[effect.npc];
+            if (npc) {
+                if (!npc.alive) return;
+                npc.disposition = clamp((npc.disposition || 0) + value, DISPOSITION_MIN, DISPOSITION_MAX);
+                return;
+            }
+            const member = findPartnerMember(state, effect.npc);
+            if (!member) return;
+            member.loyalty = clamp((Number(member.loyalty) || 0) + value, 0, LOYALTY_MAX);
+            member.morale = startMorale(member);
             return;
         }
         case 'npc.kill': {
@@ -249,7 +259,7 @@ export function applyEffect(state, effect) {
 
 // Effects only touch these parts of the state, so the long history (turns, journal,
 // offered choices) is shared with the original instead of being copied every check.
-const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'flags', 'revealedFacts', 'scene', 'adventure', 'kamige'];
+const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'party', 'flags', 'revealedFacts', 'scene', 'adventure', 'kamige'];
 
 export function effectDraft(state) {
     const draft = { ...state };
@@ -334,7 +344,7 @@ function stillMeaningful(state, effect) {
             if (state.adventure && isKeyItem(effect.item)) return !state.adventure.pockets.some(item => item.key === effect.item.key);
             return state.sheet.inventory.length < INVENTORY_SLOTS || Boolean(state.adventure);
         case 'npc.disposition':
-            return Boolean(state.npcs?.[effect.npc]?.alive);
+            return Boolean(state.npcs?.[effect.npc]?.alive) || Boolean(findPartnerMember(state, effect.npc));
         case 'npc.kill':
             return Boolean(state.npcs?.[effect.npc]?.alive);
         case 'fact.reveal':

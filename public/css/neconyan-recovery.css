@@ -150,6 +150,7 @@
     background: var(--neco-surface);
     color: var(--neco-ink);
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
 }
 
@@ -319,6 +320,11 @@
     background: var(--neco-raised);
 }
 
+#sb-roleplay-recovery :is(.sb-recovery-footer, .sb-import-action-row) > .menu_button {
+    height: auto;
+    white-space: normal;
+}
+
 #sb-roleplay-recovery .sb-recovery-tally {
     font-weight: 600;
     color: var(--neco-ink);
@@ -404,7 +410,7 @@
     }
 
     #sb-roleplay-recovery .sb-recovery-filters > .sb-recovery-filter {
-        flex: 1 1 0;
+        flex: 1 1 auto;
     }
 
     #sb-roleplay-recovery .sb-recovery-footer {

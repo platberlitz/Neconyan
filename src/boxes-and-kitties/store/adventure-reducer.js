@@ -209,6 +209,7 @@ export const ADVENTURE_HANDLERS = {
         if (!adventure || !text(data.npc)) return state;
         adventure.talk = {
             npc: data.npc,
+            ...(data.partner ? { partner: clone(data.partner) } : {}),
             turn: data.turn ?? state.turn,
             exchange: 0,
             patience: Number.isInteger(data.patience) ? data.patience : 3,
@@ -290,6 +291,7 @@ export const ADVENTURE_HANDLERS = {
         if (!talk) return state;
         adventure.lastTalk = {
             npc: talk.npc,
+            ...(talk.partner ? { partner: talk.partner } : {}),
             exchanges: talk.exchange,
             reason: String(data.reason ?? 'left'),
             lastChoiceId: text(data.choiceId) ?? talk.lastChoiceId ?? null,

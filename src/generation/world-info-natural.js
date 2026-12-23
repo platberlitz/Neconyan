@@ -11,6 +11,8 @@ import { defaultDecisionThreshold, effectiveDecisionMode, JEV_DECISION_PRESETS }
 import { normalizeNaturalSettings } from '../../public/scripts/world-info-natural.js';
 import { buildNaturalChooserMessages, buildNaturalDecisionPayload, NATURAL_CHOOSER_LIMITS, NATURAL_CHOOSER_VERSION,
     parseNaturalChooserReply, parseNaturalDecisionReply } from '../../public/scripts/world-info-natural-chooser.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const NATURAL_CHOICE_ARTIFACT = 'roleplay-natural-choice';
 
@@ -53,7 +55,7 @@ function presetKey(directories, endpoint) {
     const { hostname } = new URL(endpoint);
     if (isLocalHost(hostname)) return '';
     const key = readSecret(directories, naturalKeySlot(hostname)) || accountKey(directories, hostname);
-    if (!key) throw unavailable(`Save an API key for ${hostname} under Decision preset in Natural activation before 'Let AI choose' can use this model.`);
+    if (!key) throw unavailable(formatLocaleSlots(uiText('Save an API key for ${0} under Decision preset in Natural activation before \'Let AI choose\' can use this model.'), hostname));
     return key;
 }
 
@@ -87,20 +89,20 @@ export function resolveNaturalModel(directories, value) {
     const saved = readJsonShared(path.join(directories.root, 'settings.json'), {});
     if (settings.modelSource === 'decision') {
         const preset = JEV_DECISION_PRESETS.find(item => item.id === settings.decisionPreset);
-        if (!preset) throw unavailable('Choose a decision model for \'Let AI choose\' in Natural activation.');
+        if (!preset) throw unavailable(uiText('Choose a decision model for \'Let AI choose\' in Natural activation.'));
         return decisionModel({ url: preset.endpoint, model: preset.model, key: presetKey(directories, preset.endpoint),
             threshold: preset.threshold ?? defaultDecisionThreshold(preset.model) });
     }
     if (settings.modelSource === 'profile') {
-        if (!settings.profileId) throw unavailable('Choose a connection profile for \'Let AI choose\' in Natural activation.');
+        if (!settings.profileId) throw unavailable(uiText('Choose a connection profile for \'Let AI choose\' in Natural activation.'));
         const profile = saved.extension_settings?.connectionManager?.profiles?.find(item => item?.id === settings.profileId);
-        if (!profile) throw unavailable('The connection profile chosen for \'Let AI choose\' no longer exists. Choose another one in Natural activation.');
+        if (!profile) throw unavailable(uiText('The connection profile chosen for \'Let AI choose\' no longer exists. Choose another one in Natural activation.'));
         if (!CHAT_SOURCES.has(PROFILE_ALIASES[profile.api] || profile.api)) return { useExistingConnection: true };
         let connection;
         try {
             connection = resolveModelProfile(directories, settings.profileId, false, '');
         } catch (error) {
-            throw unavailable(`The connection profile chosen for 'Let AI choose' cannot be used: ${error.message}`);
+            throw unavailable(formatLocaleSlots(uiText('The connection profile chosen for \'Let AI choose\' cannot be used: ${0}'), error.message));
         }
         if (effectiveDecisionMode({ model: connection.model, endpoint: connection.endpoint }) === 'decision') {
             const key = connection.payload.reverse_proxy ? connection.payload.proxy_password
@@ -116,7 +118,7 @@ export function resolveNaturalModel(directories, value) {
     const source = active.chat_completion_source;
     const model = String(saved.active_generation?.model ?? '').trim();
     if (!SIMPLE_MAIN_SOURCES.has(source) || saved.active_generation?.source !== source) return { useExistingConnection: true };
-    if (!model) throw unavailable('Save a model for the main connection before \'Let AI choose\' uses it.');
+    if (!model) throw unavailable(uiText('Save a model for the main connection before \'Let AI choose\' uses it.'));
     const endpoint = active.reverse_proxy || (source === 'custom' ? active.custom_url : '');
     const secretId = source === 'custom' ? saved.selected_custom_endpoint_preset?.secretId || '' : '';
     if (effectiveDecisionMode({ model, endpoint }) === 'decision') {
@@ -154,7 +156,7 @@ export async function requestNaturalChoice(directories, model, request, { signal
                 const response = await fetchImpl(model.url, { method: 'POST', redirect: 'error', size: 1024 * 1024, signal: combined,
                     headers: { 'Content-Type': 'application/json', ...(model.key ? { Authorization: `Bearer ${model.key}` } : {}) },
                     body: JSON.stringify(part) });
-                if (!response.ok) throw Object.assign(new Error(`The decision model returned HTTP ${response.status}.`), { status: response.status });
+                if (!response.ok) throw Object.assign(new Error(formatLocaleSlots(uiText('The decision model returned HTTP ${0}.'), response.status)), { status: response.status });
                 return response.json();
             };
             const data = await requestDecisionBatches(model.url, body, dispatch);

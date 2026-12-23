@@ -12,6 +12,7 @@ import { computeLab } from './compute.js';
 import { labError, withLabRecord } from './store.js';
 import { promptingMemoryPreparation } from './prompting-memory.js';
 import { prepareRoleplayCapabilities } from '../generation/roleplay-capabilities.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const usableBaseline = (run, id) => run?.caseId === id && hasCanonicalCapture(run) && ![STATUS.ERROR, STATUS.SKIPPED].includes(run.status);
 
@@ -29,18 +30,18 @@ export async function capturePromptingSuite(base, account, input) {
     const database = withRoleplayAccount(base, account, readPromptingDatabaseLocked);
     const { storage } = promptingMemory(database.value.data);
     const suite = await storage.getSuite(input.suiteId);
-    if (!suite) throw labError('The saved test suite no longer exists.');
+    if (!suite) throw labError(uiText('The saved test suite no longer exists.'));
     const ids = input.caseIds ?? suite.caseIds;
     if (!Array.isArray(ids) || ids.length > 500 || new Set(ids).size !== ids.length || ids.some(id => !suite.caseIds.includes(id))) {
-        throw labError('Choose saved cases belonging to this suite.', 400);
+        throw labError(uiText('Choose saved cases belonging to this suite.'), 400);
     }
     const setups = input.setups ?? [null];
-    if (!Array.isArray(setups) || !setups.length || setups.length > 16 || ids.length * setups.length > 500) throw labError('This setup comparison is too large.', 400);
+    if (!Array.isArray(setups) || !setups.length || setups.length > 16 || ids.length * setups.length > 500) throw labError(uiText('This setup comparison is too large.'), 400);
     const suiteRunId = randomUUID(), cases = [], runnable = [], blocked = [];
     for (const id of ids) {
         const original = await storage.getCase(id);
         if (!original) {
-            const reason = 'The saved test case no longer exists.';
+            const reason = uiText('The saved test case no longer exists.');
             blocked.push({ caseId: id, caseName: id, reason });
             cases.push({ run: { id: randomUUID(), suiteRunId, suiteId: suite.id, caseId: id, caseName: id,
                 variantLabel: '', startedAt: new Date().toISOString() }, error: reason });

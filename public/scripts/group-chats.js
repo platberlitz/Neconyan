@@ -119,7 +119,8 @@ import { isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
-import { formatInterfaceCount } from './localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
+import { uiText } from './ui-text.js';
 import { isImageInputIssue } from './prompt-media-policy.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
@@ -163,7 +164,7 @@ import { getGroupSpeakerPool } from './group-chat-speakers.js';
 import { initGroupSpeakerMenu, openGroupSpeakerMenu, toggleGroupMemberMute } from './group-chat-speaker-menu.js';
 import { pruneSpeakerQueue, queuePosition, toggleQueuedSpeaker } from './group-chat-queue.js';
 import { describeGroupStage } from './group-chat-stage.js';
-import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard, openGroupMemberCard, refreshGroupMemberCard, speakingOrdinal } from './group-chat-member-card.js';
+import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard, openGroupMemberCard, refreshGroupMemberCard, speakingPlace } from './group-chat-member-card.js';
 import { initGroupHeardEditor, refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
@@ -237,7 +238,7 @@ const queuedGroupChatIntegrityByFile = new Map();
 export async function captureGroupImportTarget(groupId = selected_group) {
     const group = groups.find(item => item.id === groupId);
     const stamp = roleplayAccountStamp();
-    if (!group || selected_group !== groupId || stamp.owner !== getCurrentUserHandle()) throw new Error('The selected group changed.');
+    if (!group || selected_group !== groupId || stamp.owner !== getCurrentUserHandle()) throw new Error(uiText('The selected group changed.'));
     const delayed = pendingGroupMetadataSaves.get(groupId);
     if (delayed) {
         clearTimeout(delayed.timer);
@@ -248,15 +249,15 @@ export async function captureGroupImportTarget(groupId = selected_group) {
     if (selected_group !== groupId || groups.find(item => item.id === groupId) !== group
         || roleplayAccountStamp() !== stamp || stamp.owner !== getCurrentUserHandle()
         || (groupSaveStates.get(groupId)?.status && groupSaveStates.get(groupId).status !== 'saved')) {
-        throw new Error('The selected group changed before import.');
+        throw new Error(uiText('The selected group changed before import.'));
     }
     const applied = groupBackgroundState.get(group);
-    if (applied?.failed) throw new Error('Reload the group before importing a chat.');
+    if (applied?.failed) throw new Error(uiText('Reload the group before importing a chat.'));
     if (applied && JSON.stringify(snapshotGroupMetadata(group)) !== JSON.stringify(applied.contents)) {
-        throw new Error('Save the group changes before importing a chat.');
+        throw new Error(uiText('Save the group changes before importing a chat.'));
     }
     const source = applied?.evidence?.source ?? groupReadEvidence.get(group)?.source;
-    if (!source) throw new Error('Reload the group before importing a chat.');
+    if (!source) throw new Error(uiText('Reload the group before importing a chat.'));
     return { groupId, group, stamp, source: structuredClone(source),
         revision: groupSaveStates.get(groupId)?.revision, readEvidence: groupReadEvidence.get(group),
         backgroundState: groupBackgroundState.get(group), contents: snapshotGroupMetadata(group) };
@@ -1206,20 +1207,20 @@ function syncGroupSpeakerFaces(group, nextRing = [], reason = '') {
         face.find('.group_speaker_state')
             .toggleClass('fa-comment-slash', muted)
             .toggleClass('fa-moon', isAway && !muted);
-        face.find('.group_speaker_tag').attr('data-label', (muted ? t`Muted` : isAway ? t`Away` : isNext ? t`next` : narrator ? t`Narrator` : '') || null);
+        face.find('.group_speaker_tag').attr('data-label', (muted ? translate('Muted', 'scoped.group.member_muted') : isAway ? t`Away` : isNext ? translate('next', 'scoped.group.face_next') : narrator ? t`Narrator` : '') || null);
         const label = [
             name,
             narrator ? t`Narrator / GM` : '',
-            muted ? t`muted` : '',
-            isAway ? t`away` : '',
+            muted ? translate('muted', 'scoped.group.label_muted') : '',
+            isAway ? translate('away', 'scoped.group.label_away') : '',
             position === 1 ? t`speaks next` : '',
-            position ? t`${speakingOrdinal(position)} in queue` : '',
+            position ? formatLocaleSlots(translate('${0} in queue', 'scoped.group.queue_position'), speakingPlace(position)) : '',
             isNext ? t`up next` : '',
         ].filter(Boolean).join(', ');
         face.attr({
             'aria-label': label,
             'aria-pressed': String(position > 0),
-            title: isNext ? `${t`Next up: ${name}`}${reason ? ` · ${reason}` : ''}` : position === 1 ? t`Next up: ${name}` : `${name}: speak next / now`,
+            title: isNext ? `${t`Next up: ${name}`}${reason ? ` · ${reason}` : ''}` : position === 1 ? t`Next up: ${name}` : t`${name}: speak next / now`,
         });
     });
     if (!faces.filter('[tabindex="0"]').length) {
@@ -1264,7 +1265,7 @@ function setGroupTypingIndicator(characterName = '', directorNote = '') {
     }
 
     const note = activeGroupTypingName && directorNote ? ` · ${directorNote}` : '';
-    indicator.text(activeGroupTypingName ? `${activeGroupTypingName} is typing...${note}` : '');
+    indicator.text(activeGroupTypingName ? formatLocaleSlots(translate('${0} is typing...', 'scoped.group.is_typing'), activeGroupTypingName) + note : '');
     indicator.toggleClass('displayNone', !activeGroupTypingName);
     $('#group_speaker_controls').toggleClass('is-typing', Boolean(activeGroupTypingName));
     syncGroupSpeakingFace();
@@ -1648,7 +1649,7 @@ function updateGroupNextUp(directed = null) {
         location: scene.location,
         present: group.members.filter(avatar => !scene.away.includes(avatar)).length,
         total: group.members.length,
-    }, t);
+    }, t, (english, key, ...values) => formatLocaleSlots(translate(english, key), ...values));
     const phone = isGroupPhoneLayout();
     const usesNames = Boolean(notice || whispers.length || queue.length || predicted.length);
     nextUp[0]?.toggleAttribute('data-i18n-ignore', usesNames);
@@ -3842,7 +3843,7 @@ export async function editGroup(id, immediately, reload = true, account = getCur
     if (background && (!backgroundChanges || Object.keys(backgroundChanges).some(key => !['memberRename', 'conversation_settings'].includes(key))
         || (!prior && !coalesced && !applied))) {
         if (applied) applied.failed = true;
-        throw new Error('Reload the group before background changes.');
+        throw new Error(uiText('Reload the group before background changes.'));
     }
     const revision = background ? groupSaveStates.get(id)?.revision ?? 0 : markGroupSaveDirty(id);
     const base = background ? structuredClone(coalesced?.snapshot ?? prior?.snapshot ?? applied.contents) : null;
@@ -3850,7 +3851,7 @@ export async function editGroup(id, immediately, reload = true, account = getCur
     if (changes?.memberRename) {
         const { from, to } = changes.memberRename;
         if (typeof from !== 'string' || typeof to !== 'string' || !Array.isArray(base.members) || !base.members.includes(from)) {
-            throw new Error('Reload the group before renaming its member.');
+            throw new Error(uiText('Reload the group before renaming its member.'));
         }
         Object.assign(changes, renameGroupMemberFields(base, from, to));
         delete changes.memberRename;
@@ -4551,7 +4552,7 @@ function syncGroupRosterRow(row, group, character) {
     row.find('.sb-cast-chattiness-bar > i').css('width', `${chattiness}%`);
     row.find('.sb-cast-mute').attr('aria-pressed', String(muted))
         .attr('title', muted ? t`Enable automatic replies from this character` : t`Temporarily disable automatic replies from this character`)
-        .find('span').text(muted ? t`Muted` : t`Mute`);
+        .find('span').text(muted ? translate('Muted', 'scoped.group.member_muted') : translate('Mute', 'scoped.group.mute_member'));
     row.find('.sb-cast-chattiness-hint').text(getRosterChattinessHint(group, character));
     row.find('.sb-cast-reset').prop('disabled', getMemberChattinessOverride(group, avatar) === null);
     row.find('.sb-cast-segmented [data-role]').each(function () {
@@ -4578,13 +4579,14 @@ function getGroupRosterBlock(character) {
     const name = getCharacterChatName(character) || character.name;
     const isFav = !!character.fav || character.fav == 'true';
     const detailsId = `sb_cast_details_${++rosterDetailsId}`;
+    const detailsLabel = formatLocaleSlots(translate('Details for ${0}', 'scoped.group.details_for'), name);
     template.data('id', character.avatar);
     template.attr('data-chid', characters.indexOf(character));
     template.toggleClass('is_fav', isFav);
     template.find('.avatar img').attr({ 'src': getThumbnailUrlForViewport('avatar', character.avatar), 'title': character.avatar });
     template.find('.ch_name').text(character.name);
     template.find('.sb-cast-grip').attr('aria-label', t`Drag ${name} to reorder`);
-    template.find('.sb-cast-chevron').attr({ 'aria-label': t`Details for ${name}`, 'title': t`Details for ${name}` });
+    template.find('.sb-cast-chevron').attr({ 'aria-label': detailsLabel, 'title': detailsLabel });
     template.find('.sb-cast-details').attr('id', detailsId);
     template.find('[data-action="details"]').attr('aria-controls', detailsId);
     template.find('.sb-cast-role-label').attr('id', `${detailsId}_role`);

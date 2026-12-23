@@ -4,12 +4,13 @@ const EXT = '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 const model = await import(EXT + 'cast-model.js');
 const server = await import('../src/story-studio/cast-limits.js');
 
-const state = { meta: {}, books: {}, names: [], context: null, failSave: false, conflict: 0, saves: [] };
+const state = { meta: {}, books: {}, names: [], context: null, failSave: false, conflict: 0, cutOff: false, saves: [] };
 
 jest.unstable_mockModule('../public/scripts/world-info.js', () => ({
     world_names: state.names,
     loadWorldInfo: async (name) => (state.books[name] ? structuredClone(state.books[name]) : null),
     saveWorldInfo: async (name, data) => {
+        if (state.cutOff) throw new TypeError('Failed to fetch');
         if (state.conflict > 0) {
             state.conflict--;
             return null;
@@ -61,6 +62,7 @@ beforeEach(() => {
     state.names.length = 0;
     state.failSave = false;
     state.conflict = 0;
+    state.cutOff = false;
     state.saves = [];
     notices.length = 0;
     state.context = {
@@ -260,6 +262,71 @@ describe('cast and its lorebook entries', () => {
     it('never leaves a new person or one coming back switched on before the story is saved', async () => {
         await cast.savePerson({ name: 'Mara' });
         expect(state.saves.map(([, data]) => data.entries[0].disable)).toEqual([true, false]);
+    });
+
+    it('copies people from another story as new people with entries of their own', async () => {
+        await cast.savePerson({ name: 'Kuro' });
+        state.saves = [];
+        const theirs = [
+            { ...person({ name: 'Coco', aliases: ['the cook'], secret: 'Owes the harbour', privateNotes: PRIVATE, presence: 'always' }), loreUid: 7 },
+            { ...person({ name: 'Fran', presence: 'off' }), loreUid: 8 },
+        ];
+        const before = structuredClone(theirs);
+        await cast.addPeople(theirs);
+        expect(theirs).toEqual(before);
+        expect(people().map((item) => [item.name, item.loreUid, item.presence])).toEqual([['Kuro', 0, 'mentioned'], ['Coco', 1, 'always'], ['Fran', 2, 'off']]);
+        const theirIds = theirs.map((item) => item.id);
+        expect(people().some((item) => theirIds.includes(item.id))).toBe(false);
+        expect(people()[1]).toMatchObject({ aliases: ['the cook'], secret: 'Owes the harbour', privateNotes: PRIVATE });
+        expect(entries().map((entry) => entry.sbstoryCast)).toEqual(people().map((item) => item.id));
+        expect(entries().slice(1)).toMatchObject([{ comment: 'Coco', constant: true, disable: false }, { comment: 'Fran', disable: true, agentBlacklisted: true }]);
+        expect(JSON.stringify(state.books)).not.toContain(PRIVATE);
+        expect(state.saves.map(([, data]) => [data.entries[1].disable, data.entries[2].disable])).toEqual([[true, true], [false, true]]);
+    });
+
+    it('copies nobody when one of the names or aliases is taken, or the cast would be past a limit', async () => {
+        await cast.savePerson({ name: 'Kuro', aliases: ['Blackie'] });
+        const before = structuredClone([state.books, state.meta]);
+        await expect(cast.addPeople([person({ name: 'Coco' }), person({ name: 'blackie' })])).rejects.toThrow('blackie is already in the cast.');
+        await expect(cast.addPeople(Array.from({ length: 60 }, (_, index) => person({ name: `P${index}` })))).rejects.toThrow('A story can hold 60 people.');
+        const full = Object.fromEntries(model.MODEL_FIELDS.map((id) => [id, 'x'.repeat(4000)]));
+        await expect(cast.addPeople(Array.from({ length: 20 }, (_, index) => person({ name: `P${index}`, ...full })))).rejects.toThrow('This story\'s cast is full.');
+        await expect(cast.addPeople([])).rejects.toThrow('Pick someone to copy first.');
+        expect([state.books, state.meta]).toEqual(before);
+    });
+
+    it('keeps copied people, switched off, when the connection drops after they were saved', async () => {
+        await cast.savePerson({ name: 'Kuro' });
+        let armed = true;
+        cast.onCastChange(() => {
+            if (armed) state.cutOff = true;
+            armed = false;
+        });
+        await expect(cast.addPeople([person({ name: 'Coco' })])).rejects.toThrow('the connection dropped');
+        expect(people().map((item) => item.name)).toEqual(['Kuro', 'Coco']);
+        expect(entries()[1]).toMatchObject({ comment: 'Coco', disable: true, sbstoryCast: people()[1].id });
+    });
+
+    it('leaves no half copied people behind when any of the three saves fails', async () => {
+        await cast.savePerson({ name: 'Kuro' });
+        const before = structuredClone([state.books, state.meta]);
+        const theirs = [person({ name: 'Coco' }), person({ name: 'Fran' })];
+        state.conflict = 2;
+        await expect(cast.addPeople(theirs)).rejects.toThrow('changed somewhere else');
+        expect([state.books, state.meta]).toEqual(before);
+        state.failSave = true;
+        await expect(cast.addPeople(theirs)).rejects.toThrow('could not be saved');
+        expect([state.books, state.meta]).toEqual(before);
+        state.failSave = false;
+        let armed = true;
+        cast.onCastChange(() => {
+            if (armed) state.conflict = 2;
+            armed = false;
+        });
+        await expect(cast.addPeople(theirs)).rejects.toThrow('changed somewhere else');
+        expect([state.books, state.meta]).toEqual(before);
+        await cast.addPeople(theirs);
+        expect(people().map((item) => item.name)).toEqual(['Kuro', 'Coco', 'Fran']);
     });
 
     it('deletes a person and their entry, and nothing else', async () => {

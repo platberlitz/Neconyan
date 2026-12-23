@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { localizeMessage, t } from './i18n.js';
 import { providerFailureText } from './provider-failure-wording.js';
 import { SUBMISSION_UNCONFIRMED, isUnconfirmedSubmission } from './submission-outcome.js';
 
@@ -77,7 +77,7 @@ function keptReason(error) {
     }
     if (code === 'ROLEPLAY_AGENT_RECOVERY') return t`The after-reply Agent work couldn't finish.`;
     if (STORAGE_TERMS.test(raw)) return t`The reply ended while Neconyan was checking its save.`;
-    return raw;
+    return localizeMessage(raw);
 }
 
 /**

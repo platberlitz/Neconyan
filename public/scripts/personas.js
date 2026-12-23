@@ -63,6 +63,7 @@ import { groups, selected_group } from './group-chats.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
+import { shownError } from './shown-error.js';
 import { openWorldInfoEditor, world_info, world_names } from './world-info.js';
 import { renderTemplateAsync } from './templates.js';
 import { saveMetadataDebounced } from './extensions.js';
@@ -3166,7 +3167,7 @@ async function uploadPersonaAvatar(avatarId, base64Data, { resizePrompt = false 
         return true;
     } catch (error) {
         console.error('Error uploading persona avatar:', error);
-        toastr.warning(t`Could not upload avatar: ${error.message}`);
+        toastr.warning(t`Could not upload avatar: ${shownError(error)}`);
         return false;
     }
 }

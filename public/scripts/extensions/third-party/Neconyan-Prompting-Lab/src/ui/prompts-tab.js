@@ -1,6 +1,6 @@
 import { copyPrompt } from '../clipboard.js';
-import { button, confirmButton, element, emptyState, errorMessage, field, formatTokens, hostT, joined, promptField, replace, shownError, statusRegion, translate, written } from '../dom.js';
-import { countTokens } from '../host.js';
+import { button, confirmButton, element, emptyState, errorMessage, field, hostT, joined, promptField, replace, shownError, statusRegion, translate, written } from '../dom.js';
+import { countTokens, getContext } from '../host.js';
 import { registerActiveTask } from '../operations.js';
 import {
     addVersion,
@@ -16,7 +16,7 @@ import * as storage from '../storage.js';
 import { debounce } from './debounce.js';
 import { roleName, roleOption } from './options.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
-import { formatLocaleSlots } from '../../../../../localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
 
 const ROLES = ['system', 'user', 'assistant'];
 
@@ -265,7 +265,7 @@ export function createPromptsTab({ onChanged = null } = {}) {
         label.append(written(version.label, { className: 'sbpl-module-name' }), tokens);
         void countTokens(version.content).then((count) => {
             if (count !== null) {
-                tokens.textContent = `${formatTokens(count)} tokens`;
+                tokens.textContent = formatInterfaceCount('tokens', count, getContext());
             }
         }).catch(() => {});
 

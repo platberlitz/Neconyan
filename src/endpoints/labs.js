@@ -4,6 +4,7 @@ import { listLabRecords, readLabRecord, refuseLabSubmission, reconcileDistillati
 import { listWorldInfoCases } from '../labs/world-info-cases.js';
 import { readPromptingStorage } from '../labs/prompting-storage.js';
 import { listLabRecovery, recoverLabPublication } from '../labs/recovery.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 const publicRecord = record => record && ({ key: record.key, kind: record.kind, label: record.label, state: record.state,
@@ -40,7 +41,7 @@ router.post('/distill/replace', submit(true));
 router.post('/distill/:key/resume', route(async (request, response) => {
     const { base } = labAccount(request);
     const record = readLabRecord(base, request.params.key);
-    if (!record || record.kind !== 'distill' || !record.requestInput) return response.status(404).json({ error: 'That retained distillation could not be resumed.' });
+    if (!record || record.kind !== 'distill' || !record.requestInput) return response.status(404).json({ error: uiText('That retained distillation could not be resumed.') });
     const accepted = await acceptLabJob(request, { ...record.requestInput, key: record.key, kind: 'distill' });
     if (accepted.job) response.set('X-Neconyan-Job', accepted.job.id);
     response.status(accepted.created ? 202 : 200).json({ ...accepted, record: publicRecord(accepted.record) });
@@ -69,6 +70,6 @@ router.post('/prompting/read', route(async (request, response) => {
 router.get('/records/:key', route((request, response) => {
     const { base } = labAccount(request);
     const record = readLabRecord(base, request.params.key);
-    if (!record) return response.status(404).json({ error: 'That Labs result could not be found.' });
+    if (!record) return response.status(404).json({ error: uiText('That Labs result could not be found.') });
     response.json(publicRecord(record));
 }));

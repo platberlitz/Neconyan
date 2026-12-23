@@ -306,7 +306,7 @@ export function createSettingsTab({ onChanged = null } = {}) {
 
         const danger = button('Delete all saved runs', async () => {
             const confirmed = globalThis.confirm?.(
-                'This deletes every saved run, including the runs your baselines point at, so every suite starts over without baselines. Test cases and suites are kept. Continue?',
+                translate('This deletes every saved run, including the runs your baselines point at, so every suite starts over without baselines. Test cases and suites are kept. Continue?'),
             );
             if (!confirmed) {
                 return;

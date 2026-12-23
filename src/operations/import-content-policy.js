@@ -3,18 +3,30 @@ import { SETTINGS_FILE, USER_DIRECTORY_TEMPLATE } from '../constants.js';
 import { operationError } from './store.js';
 
 export const CORE_IMPORT_PARTS = ['chats', 'personas', 'characters', 'lorebooks'];
+/** Blank stories come along only when they are asked for by name. */
+export const IMPORT_PARTS = [...CORE_IMPORT_PARTS, 'stories'];
 const ATTACHMENT_DIRECTORIES = [USER_DIRECTORY_TEMPLATE.files, USER_DIRECTORY_TEMPLATE.userImages];
 
 export function normaliseCoreImportParts(parts = CORE_IMPORT_PARTS) {
-    if (!Array.isArray(parts) || !parts.length || parts.length > CORE_IMPORT_PARTS.length || new Set(parts).size !== parts.length || parts.some(part => !CORE_IMPORT_PARTS.includes(part))) {
-        throw operationError('Select at least one library: chats, personas, character cards or lorebooks.', 400);
+    if (!Array.isArray(parts) || !parts.length || parts.length > IMPORT_PARTS.length || new Set(parts).size !== parts.length || parts.some(part => !IMPORT_PARTS.includes(part))) {
+        throw operationError('Select at least one library: chats, personas, character cards, lorebooks or blank stories.', 400);
     }
-    return CORE_IMPORT_PARTS.filter(part => parts.includes(part));
+    return IMPORT_PARTS.filter(part => parts.includes(part));
+}
+
+/** The blank story a file belongs to; a file with its notes is named by a hash, so that one has no id here. */
+export function storyImportFile(relative) {
+    const text = /^story-studio\/manuscripts\/(ms_[0-9a-f]{16})\/(manuscript\.jsonl|manuscript\.previous\.jsonl|meta\.json)$/.exec(relative);
+    if (text) return { id: text[1], kind: text[2] };
+    if (/^story-studio\/standalone\/[0-9a-f]{64}\.story-studio\.json$/.test(relative)) return { id: null, kind: 'notes' };
+    const book = /^worlds\/Chat Book (ms_[0-9a-f]{16})(?![0-9a-f])[^/]*\.json$/.exec(relative);
+    return book ? { id: book[1], kind: 'lorebook' } : null;
 }
 
 function importPart(relative, directory) {
     if (relative === MANAGED_IMAGE_MARKER && !directory) return 'chats';
     const root = relative.split('/')[0];
+    if (root === 'story-studio') return !directory && storyImportFile(relative) ? 'stories' : null;
     if (root === 'characters') return 'characters';
     if (root === USER_DIRECTORY_TEMPLATE.worlds) return 'lorebooks';
     if (root === USER_DIRECTORY_TEMPLATE.avatars || relative === SETTINGS_FILE && !directory) return 'personas';
@@ -25,13 +37,14 @@ function importPart(relative, directory) {
 
 /** Keep the four libraries and the files their chats need, not the source application's configuration. */
 export function coreImportPath(relative, directory = false, parts = CORE_IMPORT_PARTS) {
-    return parts.includes(importPart(relative, directory));
+    return parts.includes(importPart(relative, directory))
+        || !directory && parts.includes('stories') && Boolean(storyImportFile(relative));
 }
 
 export function importExclusionReason(relative, parts = CORE_IMPORT_PARTS) {
     const part = importPart(relative, false);
     if (part && !parts.includes(part)) {
-        const labels = { chats: 'Chats', personas: 'Personas', characters: 'Character cards', lorebooks: 'Lorebooks' };
+        const labels = { chats: 'Chats', personas: 'Personas', characters: 'Character cards', lorebooks: 'Lorebooks', stories: 'Blank stories' };
         return `${labels[part]} were not selected for this import.`;
     }
     const root = relative.split('/')[0];

@@ -599,10 +599,10 @@ function menuItem(label, onPick) {
     });
 }
 
-/** The entries of a passage's `...` menu, for the registered actions only. A blank story has no timelines or Character Chat. */
+/** The entries of a passage's `...` menu, for the registered actions only. A blank story has no Character Chat. */
 export function passageMenuLabels({ blank = false } = {}) {
     return [
-        !blank && actions.onBranch && 'Branch timeline from here',
+        actions.onBranch && 'Branch timeline from here',
         callbacks.onIllustrate && 'Illustrate passage',
         !blank && callbacks.onSetCutoff && 'Set Character Chat cutoff here',
         actions.onArchive && 'Archive passage',

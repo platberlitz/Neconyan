@@ -10,6 +10,7 @@ import { resolveGenerationProfile } from './profiles.js';
 import { cleanGeneratedText, createRawPrompt, extractMessageFromData, removePartialStops } from '../../public/scripts/generation-format.js';
 import { resolveCustomStoppingStrings } from '../../public/scripts/chat-request-controls.js';
 import { notifyPromptReady } from './prompt-ready.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const novelTokenizer = model => model.includes('clio') ? 'nerdstash' : model.includes('kayra') ? 'nerdstash_v2'
     : model.includes('erato') ? 'llama3' : null;
@@ -17,7 +18,7 @@ const cleanupFields = ['collapse_newlines', 'allow_name1_display', 'allow_name2_
     'auto_fix_generated_markdown', 'trim_spaces'];
 
 function terminalHordeError() {
-    return Object.assign(new Error('The saved Horde task expired or failed. Retry to start a new task.'), { code: 'HORDE_TASK_TERMINAL', status: 502 });
+    return Object.assign(new Error(uiText('The saved Horde task expired or failed. Retry to start a new task.')), { code: 'HORDE_TASK_TERMINAL', status: 502 });
 }
 
 async function pollHorde({ context, jobContext, key, taskId, cleanup, signal, fetch: fetchImpl, userName, characterName, groupNames, trimNames }) {
@@ -43,7 +44,7 @@ async function pollHorde({ context, jobContext, key, taskId, cleanup, signal, fe
         if (status?.faulted) terminal();
         if (status?.done) {
             const rawText = status.generations?.[0]?.text;
-            if (typeof rawText !== 'string' || !rawText.trim()) fail('Horde completed without a text result.', 502);
+            if (typeof rawText !== 'string' || !rawText.trim()) fail(uiText('Horde completed without a text result.'), 502);
             const text = cleanGeneratedText(removePartialStops(rawText, cleanup.stops), { power: cleanup.power, mainApi: 'koboldhorde',
                 name1: userName, name2: characterName, groupNames, trimNames, trimWrongNames: trimNames, displayIncompleteSentences: true });
             const result = { response: { text: rawText }, text, generation: { backend: 'horde', source: 'koboldhorde',
@@ -108,7 +109,7 @@ export async function runLegacyProfile({ context, binding, messages, maxTokens, 
         || Object.keys(overridePayload || {}).length || Object.keys(rawOptions || {}).some(key => !['instructOverride', 'quietToLoud', 'systemPrompt', 'prefill', 'trimNames'].includes(key))) {
         fail('This bound legacy request has unsupported controls.', 409);
     }
-    if (stream) fail('This AI service streams replies in a way Neconyan cannot save safely for a Roleplay reply.', 409);
+    if (stream) fail(uiText('This AI service streams replies in a way Neconyan cannot save safely for a Roleplay reply.'), 409);
     const key = hash({ binding, messages, maxTokens, ephemeralStops, userName, characterName, groupNames, rawOptions,
         ...(preparedText !== undefined ? { preparedText } : {}), ...(cfgValues ? { cfgValues } : {}), ...(stepNamespace ? { stepNamespace } : {}) });
     const resultName = 'horde-result:' + key;

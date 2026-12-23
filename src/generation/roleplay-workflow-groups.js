@@ -9,6 +9,8 @@ import { buildNarratorReminder, getGroupMemberRole } from '../../public/scripts/
 import { getListRotateNextAvatar, getMemberChattiness } from '../../public/scripts/group-chat-options.js';
 import { MAX_DIRECTOR_REASON_LENGTH } from '../../public/scripts/group-chat-turn-state.js';
 import { captureChatProfile } from './profiles.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', message, 409); };
 const MAX_SPEAKERS = 64;
@@ -22,7 +24,7 @@ function memberConnection(directories, group, avatar, name) {
     try {
         binding = captureChatProfile(directories, profileId.trim());
     } catch (error) {
-        invalid(`${name}'s connection profile is unavailable: ${error?.message || 'it could not be read.'} Pick another profile or the chat's connection.`);
+        invalid(formatLocaleSlots(uiText('${0}\'s connection profile is unavailable: ${1} Pick another profile or the chat\'s connection.'), name, error?.message || 'it could not be read.'));
     }
     return { kind: 'profile', ...binding };
 }
@@ -107,7 +109,7 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
         const whisper = effect === 'append' ? readGroupScene(metadata, group.members).whisper_to : [];
         const enabled = group.members.filter(avatar => !group.disabled_members?.includes(avatar) && !away.includes(avatar)
             && (!whisper.length || whisper.includes(avatar)));
-        if (!enabled.length) invalid(whisper.length ? 'Nobody the whisper is for can answer it.' : 'The group has no enabled saved speakers.');
+        if (!enabled.length) invalid(whisper.length ? uiText('Nobody the whisper is for can answer it.') : uiText('The group has no enabled saved speakers.'));
         const cards = new Map(enabled.map(avatar => {
             const card = readRoleplayEntityLocked(lease, 'character', avatar).data;
             const name = getCharacterChatName(card);

@@ -30,7 +30,11 @@ const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items', chatro
 function namesFor(view) {
     const names = {};
     for (const item of view.state?.sheet?.inventory || []) names[item.key] = item.name;
-    for (const npc of view.state?.npcs || []) names[npc.id] = npc.name;
+    for (const npc of [...(view.state?.npcs || []), ...(view.state?.adventure?.targets?.npcs || [])]) names[npc.id] = npc.name;
+    for (const m of [...(view.state?.party?.active || []), ...(view.state?.party?.reserve || [])]) {
+        if (m?.name) { names[m.id] = m.name; if (m.castId) names[m.castId] = m.name; }
+    }
+    if (view.state?.avatar?.name) names[view.state.avatar.id] = view.state.avatar.name;
     return names;
 }
 

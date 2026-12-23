@@ -1,5 +1,6 @@
 import { event_types, eventSource } from './events.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
 import { POPUP_RESULT, Popup } from './popup.js';
 import { recognisePreset, suggestCopyName, updateNotice } from './preset-update.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -113,7 +114,7 @@ function syncNotice(notice, recognised) {
     const name = document.createElement('strong');
     name.setAttribute('data-i18n-ignore', '');
     name.textContent = latestName(recognised);
-    const [before, after] = t`${'\u0001'} is here.`.split('\u0001');
+    const [before, after] = formatLocaleSlots(translate('${0} is here.', 'scoped.preset_update.is_here'), '\u0001').split('\u0001');
     const origin = recognised.exact ? t`This preset is based on ${notice.from}.` : t`This preset looks like an older Pura preset.`;
     text.append(before, name, `${after} ${origin}`);
     const actions = document.createElement('div');

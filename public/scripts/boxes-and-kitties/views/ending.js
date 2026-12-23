@@ -25,6 +25,10 @@ export function namesFor(chronicle) {
     const names = {};
     for (const item of chronicle?.character?.inventory || []) names[item.key] = item.name;
     for (const npc of chronicle?.npcs || []) names[npc.id] = npc.name;
+    for (const m of [...(chronicle?.party?.active || []), ...(chronicle?.party?.reserve || [])]) {
+        if (m?.name) { names[m.id] = m.name; if (m.castId) names[m.castId] = m.name; }
+    }
+    if (chronicle?.avatar?.name) names[chronicle.avatar.id] = chronicle.avatar.name;
     return names;
 }
 

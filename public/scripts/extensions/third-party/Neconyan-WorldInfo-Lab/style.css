@@ -1191,7 +1191,7 @@
 .sbwil-saved-test-form {
     display: grid;
     max-width: 900px;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 14px 18px;
     margin-bottom: 12px;
@@ -1203,6 +1203,11 @@
 .sbwil-save-availability,
 .sbwil-form-actions {
     grid-column: 1;
+}
+
+.sbwil-form-actions .sbwil-button {
+    max-width: 100%;
+    white-space: normal;
 }
 
 .sbwil-saved-test-form > h4 {

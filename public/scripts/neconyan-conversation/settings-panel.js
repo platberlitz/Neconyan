@@ -1,6 +1,7 @@
 import { isUiClosing, setUiVisibility } from '../ui-motion.js';
 import { t, translate } from '../i18n.js';
 import { formatLocaleSlots } from '../localization-format.js';
+import { shownError } from '../shown-error.js';
 import {
     CHROME_IDS,
     DEFAULT_INACTIVITY_THRESHOLD,
@@ -441,7 +442,7 @@ export function openScheduleEditorModal(initialAvatar = getCurrentCharAvatar()) 
             await saveEditedCharacterSchedule(editAvatar, normalizeEditedSchedule(editedSchedule), { groupId: editGroupId, personaId });
         } catch (error) {
             console.error('Schedule save error:', error);
-            toastr.error(error?.message ? `Could not save the schedule. ${error.message}` : 'Could not save the schedule. Try again.', '', CONVERSATION_SAFE_TOAST_OPTIONS);
+            toastr.error(error?.message ? t`Could not save the schedule. ${shownError(error)}` : t`Could not save the schedule. Try again.`, '', CONVERSATION_SAFE_TOAST_OPTIONS);
             saveBtn.removeAttribute('disabled');
             return;
         }
@@ -506,7 +507,7 @@ export function renderScheduleDisplay() {
         }).join('');
         blocksHtml = `<p class="sb-conversation-schedule-label">${escapeHtmlText(WEEKDAY_LABELS[todayIndex])} today</p><ul class="sb-conversation-schedule-blocks">${rows}</ul>`;
     } else {
-        blocksHtml = `<p class="sb-conversation-schedule-empty">No blocks scheduled for ${escapeHtmlText(WEEKDAY_LABELS[todayIndex])}.</p>`;
+        blocksHtml = `<p class="sb-conversation-schedule-empty">${escapeHtmlText(t`No blocks scheduled for ${translate(WEEKDAY_LABELS[todayIndex])}.`)}</p>`;
     }
 
     const metaParts = [t`Talkativeness ${talkativeness}`];
@@ -535,8 +536,8 @@ export function renderConversationMemoryPanel() {
 
     memoryInput.value = memorySummary;
     memoryInput.placeholder = messageCount
-        ? 'No memory summary yet. Click Refresh memory to write one now, or keep chatting and it will update automatically.'
-        : 'No memory summary yet. This branch has no messages to summarize.';
+        ? t`No memory summary yet. Click Refresh memory to write one now, or keep chatting and it will update automatically.`
+        : t`No memory summary yet. This branch has no messages to summarize.`;
 
     if (meta instanceof HTMLElement) {
         const branchName = branch?.name || 'Current branch';
@@ -555,7 +556,7 @@ export async function forceCreateMemoryFromPanel() {
 
     const groupId = getConversationGroupIdForAvatar(avatar);
     const currentMemory = getConversationMemorySummary(avatar, { groupId }) || '';
-    const newMemory = globalThis.prompt?.('Enter or override the memory summary for this Conversation:', currentMemory);
+    const newMemory = globalThis.prompt?.(t`Enter or override the memory summary for this Conversation:`, currentMemory);
     if (typeof newMemory !== 'string') {
         return;
     }
@@ -589,7 +590,7 @@ export async function clearConversationMemoryFromPanel() {
     }
 
     const confirmed = typeof globalThis.confirm === 'function'
-        ? globalThis.confirm('Clear the memory summary for this Conversation? This does not delete chat messages.')
+        ? globalThis.confirm(t`Clear the memory summary for this Conversation? This does not delete chat messages.`)
         : true;
     if (!confirmed) {
         return;

@@ -1,7 +1,7 @@
 import { characters, chat_metadata, updateChatMetadata, saveMetadata, getThumbnailUrlForViewport, eventSource, event_types, is_send_press } from '../script.js';
 import { groups, is_group_generating, selected_group, updateGroupSpeakerControls } from './group-chats.js';
 import { readGroupScene } from './group-chat-visibility.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { getGroupMemberRole } from './group-chat-roles.js';
 
 let initialised = false;
@@ -113,7 +113,7 @@ export function renderGroupScene() {
             button.append($('<small class="group_scene_member_tag"></small>').text(t`With the group`));
         }
         if (muted.includes(avatar)) {
-            button.append($('<small class="group_scene_member_tag"></small>').text(t`Muted`));
+            button.append($('<small class="group_scene_member_tag"></small>').text(translate('Muted', 'scoped.group.member_muted')));
         }
         if (!isPresent) {
             button.append($('<small class="group_scene_member_tag"></small>').text(t`Away`));

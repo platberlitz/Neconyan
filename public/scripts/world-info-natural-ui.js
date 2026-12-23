@@ -3,7 +3,7 @@
 
 import { characters, getRequestHeaders } from '../script.js';
 import { getContext } from './extensions.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { getCharaFilename } from './utils.js';
 import { getCharacterCast, getCastMemberLookupNames, suggestCastFromName } from './character-cast.js';
@@ -337,7 +337,7 @@ function buildRow(row, selected, { suggestion = null } = {}) {
     const head = element('span', 'nn-card-exclusion-head');
     head.append(userText('span', 'nn-card-exclusion-title', row.title || t`Untitled entry`));
     if (row.status === 'changed') head.append(element('span', 'nn-card-exclusion-flag', t`Changed`));
-    if (row.status === 'missing') head.append(element('span', 'nn-card-exclusion-flag', t`Missing`));
+    if (row.status === 'missing') head.append(element('span', 'nn-card-exclusion-flag', translate('Missing', 'scoped.natural.entry_missing')));
     text.append(head, userText('span', 'nn-card-exclusion-book', row.book));
     if (suggestion?.name) {
         const why = suggestion.reason === 'title' ? t`Same name as ${suggestion.name}` : t`Keywords name ${suggestion.name}`;

@@ -255,3 +255,20 @@ export function editedCopy17() {
     withOptions(length, '{{// How long replies run}}{{trim}}\n{{setvar::length::{{options}}}}', lengthOptions);
     return { preset };
 }
+
+/** Base, own copy and new version of an invented preset whose option sets clash in all six ways. */
+export function optionConflicts() {
+    const option = (id, name, text) => ({ id, name, text, on: false });
+    const preset = sets => {
+        const { content, options } = compilePromptOptions('Direct the scene.\n{{options}}', { version: 1, sets });
+        return { prompts: [{ identifier: 'director', name: 'Director', role: 'system', content, neconyan_options: options }],
+            prompt_order: [{ character_id: 100001, order: [{ identifier: 'director', enabled: true }] }] };
+    };
+    const extras = text => ({ id: 'extras', name: 'Extras', pick: 'any', options: [option('rain', 'Rain', text)] });
+    const mood = pick => ({ id: 'mood', name: 'Mood', pick, options: [option('calm', 'Calm', '- Calm.')] });
+    return [
+        preset([{ id: 'pace', name: 'Pace', pick: 'any', options: [option('fast', 'Fast', '- Fast.'), option('slow', 'Slow', '- Slow.')] }, extras('- Rain.')]),
+        preset([{ id: 'pace', name: 'My pace', pick: 'any', options: [option('fast', 'My fast', '- My fast.'), option('slow', 'Slow', '- My slow.')] }, mood('any'), extras('- My rain.')]),
+        preset([{ id: 'pace', name: 'New pace', pick: 'any', options: [option('fast', 'New fast', '- New fast.')] }, mood('one')]),
+    ];
+}

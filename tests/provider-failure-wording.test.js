@@ -3,6 +3,7 @@ import { PROVIDER_UNREACHABLE_MESSAGES } from '../src/generation/provider-reach.
 import { isUnconfirmedSubmission, unconfirmedSubmissionError } from '../public/scripts/submission-outcome.js';
 
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    localizeMessage: text => String(text ?? ''),
     t: (strings, ...values) => String.raw({ raw: strings }, ...values),
 }));
 

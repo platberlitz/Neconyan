@@ -2,6 +2,7 @@ import { createDefaultRules } from '../../public/scripts/extensions/third-party/
 import { normalizeRules } from '../../public/scripts/extensions/third-party/Neconyan-PromptTags/src/settings.js';
 import { normalizePresetData } from '../../public/scripts/extensions/third-party/Neconyan-PromptTags/src/preset-store.js';
 import { labError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Resolve the same saved scopes as Prompt Tags, without changing their assignments. */
 export function capturePromptingTags(settings, metadata, character, controls, pin) {
@@ -17,7 +18,7 @@ export function capturePromptingTags(settings, metadata, character, controls, pi
     };
     const preset = normalizePresetData(controls.extensions?.promptTags);
     const selected = pin ? find(pin.id, pin.name) : find(raw.activeProfileId, raw.activeProfile) ?? entries[0];
-    if (pin && !selected) throw labError('The pinned Prompt Tags profile no longer exists.');
+    if (pin && !selected) throw labError(uiText('The pinned Prompt Tags profile no longer exists.'));
     const scopes = [['chat', assigned(metadata.promptTags)], ['character', assigned(character.extensions?.promptTags)],
         ['preset', assigned(preset)], ['global', selected]];
     const [scope, resolved] = scopes.find(([, profile]) => profile) ?? ['global', ['Default', { id: '', rules: createDefaultRules() }]];

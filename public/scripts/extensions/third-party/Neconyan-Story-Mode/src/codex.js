@@ -53,6 +53,8 @@ let createForm = null;
 let noteTimer = 0;
 let cardNoteTimer = 0;
 let codexNodes = null;
+/** The story whose cast was checked against its lorebook. The panel may be drawn before or after that. */
+let castChecked = null;
 let memoryNodes = null;
 let hooks = {};
 let optimizing = null;
@@ -1142,7 +1144,10 @@ function renderCast(container, who) {
 /** The inspector stays mounted even when another tab is selected or Story Mode is off. */
 export function syncCodexPanel() {
     const container = mountOf('codex');
-    if (!sourceIsCurrent(codexNodes?.source, api.ctx())) followCast();
+    if (!sourceIsCurrent(castChecked, api.ctx())) {
+        castChecked = source();
+        followCast();
+    }
     if (container && !sourceIsCurrent(codexNodes?.source, api.ctx())) renderCodex(container);
 }
 
@@ -1583,6 +1588,7 @@ export function unmount() {
     entries = [];
     memoryView = null;
     codexNodes = null;
+    castChecked = null;
     memoryNodes = null;
     delete renderers.codex;
     delete renderers.memory;

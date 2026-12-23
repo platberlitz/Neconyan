@@ -10,10 +10,10 @@ import {
  * The Options section of the prompt edit form. Loaded when a prompt is first opened for editing.
  * @param {HTMLElement} host
  * @param {{sets: object[]}} draft Changed in place; the form saves it
- * @param {{onChange?: () => void, t: (strings: TemplateStringsArray, ...values: any[]) => string}} context
+ * @param {{onChange?: () => void, t: (strings: TemplateStringsArray, ...values: any[]) => string, translate: (text: string, key?: string) => string}} context
  * @returns {{refresh: () => void, addSet: () => void}}
  */
-export function mountPromptOptionsEditor(host, draft, { onChange = () => {}, t }) {
+export function mountPromptOptionsEditor(host, draft, { onChange = () => {}, t, translate }) {
     const growsByItself = Boolean(globalThis.CSS?.supports?.('field-sizing', 'content'));
 
     function element(tag, className, attributes = {}, ...children) {
@@ -184,12 +184,12 @@ export function mountPromptOptionsEditor(host, draft, { onChange = () => {}, t }
 
     function render() {
         const empty = !draft.sets.length;
-        const add = button('menu_button prompt-options-add-set', {}, icon('fa-plus'), element('span', '', {}, empty ? t`Add options` : t`Add set`));
+        const add = button('menu_button prompt-options-add-set', {}, icon('fa-plus'), element('span', '', {}, empty ? t`Add options` : translate('Add set', 'scoped.prompt_options.add_set')));
         add.disabled = draft.sets.length >= PROMPT_OPTIONS_MAX_SETS;
         add.addEventListener('click', addSet);
         host.replaceChildren(
             element('div', 'prompt-options-editor-head', {},
-                element('span', 'prompt-options-editor-title', {}, t`Options`),
+                element('span', 'prompt-options-editor-title', {}, translate('Options', 'scoped.prompt_options.options')),
                 element('small', 'text_muted', {}, t`Extra pieces of this prompt. Only the ones switched on are sent.`)),
             ...draft.sets.map(renderSet),
             add,

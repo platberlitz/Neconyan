@@ -12,6 +12,7 @@ import { PlayError } from './play-error.js';
 import { applyPreview } from './preview.js';
 import { leadCardLive, leadCards, matchTrigger, progressEvents, puzzleObjects } from './puzzles.js';
 import { talkItemEvents } from './dialogue.js';
+import { findPartnerMember, partnerCanReceiveGift, talkPartners } from './talk-targets.js';
 import { signatureFor } from './signature.js';
 import { sealChoice } from './stakes.js';
 import { tradeOn } from './trade.js';
@@ -24,7 +25,7 @@ import {
     STOCK_RECIPES,
     V1_CONSUMABLE_KINDS,
 } from './tables/adventure-v1.js';
-import { BATTLE_STATUSES } from './tables/battle-v1.js';
+import { BATTLE_STATUSES, LOYALTY_MAX } from './tables/battle-v1.js';
 import { CONSUMABLES } from './tables/v1.js';
 
 /**
@@ -55,18 +56,26 @@ function findCarried(state, key) {
     return carried(state).find(entry => entry.item?.key === key) ?? null;
 }
 
-export function itemTargets(state, world) {
+export function itemTargets(state, world, people = {}) {
     const cast = new Map((world?.sealed?.cast || []).map(member => [member.id, member]));
     const npcs = (state.scene?.npcsPresent || [])
         .filter(id => state.npcs?.[id]?.alive !== false && cast.has(id))
         .map(id => ({ id, name: String(cast.get(id).name || id) }));
+    const addPartner = person => {
+        if (!person?.id || npcs.some(entry => entry.id === person.id)) return;
+        const showOnly = !partnerCanReceiveGift(state, person);
+        npcs.push({ id: person.id, name: person.name || person.id, partner: person, ...(showOnly ? { showOnly: true } : {}) });
+    };
+    for (const person of talkPartners(state, people)) addPartner(person);
+    const talking = state.adventure?.talk;
+    if (talking?.partner) addPartner({ id: talking.npc, ...talking.partner });
     const objects = (state.scene?.objects || [])
         .filter(entry => entry && typeof entry.id === 'string')
         .map(entry => ({ id: entry.id, name: String(entry.name || entry.id) }));
     for (const entry of puzzleObjects(state)) {
         if (objects.length < SCENE_OBJECTS_MAX && !objects.some(seen => seen.id === entry.id)) objects.push(entry);
     }
-    return { npcs, objects };
+    return { npcs: talking ? npcs.filter(person => person.id === talking.npc) : npcs, objects };
 }
 
 function nextHiddenFact(state, world) {
@@ -127,9 +136,8 @@ function useReason(state, item, { tierId, world }) {
 }
 
 /** Each verb for one item, with the reason when it cannot be used now. */
-export function itemVerbs(state, item, { tierId, world } = {}) {
+export function itemVerbs(state, item, { tierId, world, targets = itemTargets(state, world) } = {}) {
     const battle = state.mode === 'battle';
-    const targets = itemTargets(state, world);
     const fiddled = quickState(state, tierId).wrongLeft <= 0 ? FIDDLING_LINE : null;
     const fight = battle ? 'Not in the middle of a fight' : null;
     const others = carried(state).length > 1 ? null : 'Nothing else to combine it with';
@@ -139,7 +147,7 @@ export function itemVerbs(state, item, { tierId, world } = {}) {
         verb('use', useReason(state, item, { tierId, world })),
         verb('combine', fight || others || fiddled),
         verb('show', fight || (targets.npcs.length ? null : 'Nobody here to show it to') || fiddled),
-        verb('give', fight || (targets.npcs.length ? null : 'Nobody here to give it to') || (gift ? null : fiddled)),
+        verb('give', fight || (targets.npcs.some(person => !person.showOnly) ? null : 'Nobody here to give it to') || (gift ? null : fiddled)),
         verb('use-on', fight || (targets.objects.length ? null : 'Nothing here to use it on') || fiddled),
     ];
 }
@@ -201,6 +209,18 @@ function battleUse(state, item) {
 // is never a wrong try and never uses the item up unless the step says so.
 function puzzleMatch(state, input) {
     if (!['show', 'give', 'use-on', 'combine'].includes(input.verb)) return null;
+    // A companion can help present the proof, and the narrator can confirm
+    // it at the table. Check a direct step first, then any open local Show step here.
+    if (input.verb === 'show' && input.partner) {
+        const direct = matchTrigger(state, { type: 'show', item: input.item.key, npc: input.npc });
+        if (direct) return direct;
+        for (const npc of state.scene?.npcsPresent ?? []) {
+            if (!state.npcs?.[npc]?.alive) continue;
+            const match = matchTrigger(state, { type: 'show', item: input.item.key, npc });
+            if (match?.entry.status === 'open') return match;
+        }
+        return null;
+    }
     return matchTrigger(state, {
         type: input.verb,
         item: input.item.key,
@@ -226,12 +246,22 @@ function act(state, input, outcome) {
         return { result: 'matched', made: made.name, effects: [lose(outcome.first), lose(outcome.second), { type: 'item.add', item: made }] };
     }
     if (input.verb === 'give' && kind === 'gift') {
+        if (input.partner) {
+            const member = findPartnerMember(state, input.npc, input.partner);
+            if (!member) return { result: 'refused', line: `${input.partner.name} cannot take gifts right now.` };
+            if ((Number(member.loyalty) || 0) >= LOYALTY_MAX) {
+                return { result: 'refused', line: `${input.partner.name} already trusts you completely and waves the gift away.` };
+            }
+        }
         const once = `gift:${input.npc}`;
         if (state.adventure.once?.[once] === state.act) return { result: 'refused', line: state.kamige ? 'They already have a gift from you this chapter.' : 'They already have a gift from you this act.' };
         const value = ADVENTURE_CONSUMABLES[input.item.consumable].disposition;
         return { result: 'applied', once, effects: [{ type: 'item.use', key: input.item.key, source: 'item' }, { type: 'npc.disposition', npc: input.npc, value, ...(state.kamige ? { source: 'gift' } : {}) }] };
     }
     if (input.verb === 'give' && handsOver(state, input.item)) {
+        if (input.partner && !findPartnerMember(state, input.npc, input.partner)) {
+            return { result: 'refused', line: `${input.partner.name} cannot take items right now.` };
+        }
         // With trading on anything ordinary can change hands; the first thing each act warms them.
         const once = `gift:${input.npc}`;
         const lose = { type: 'item.lose', key: input.item.key };
@@ -337,7 +367,8 @@ export function actOnItem(state, game, input) {
     if (!SETTLED_PHASES.has(state.phase) || state.pending) throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
     const first = findCarried(state, input.itemKey);
     if (!first) throw new PlayError(409, 'no_item', 'You are not carrying that.');
-    const verbs = itemVerbs(state, first.item, { tierId: game.tierId, world: game.world });
+    const targets = itemTargets(state, game.world, game);
+    const verbs = itemVerbs(state, first.item, { tierId: game.tierId, world: game.world, targets });
     const verb = verbs.find(entry => entry.id === input.verb);
     if (!verb) throw new PlayError(400, 'bad_verb', 'Unknown item verb.');
     if (!verb.enabled) throw new PlayError(409, 'item_unavailable', verb.reason);
@@ -345,9 +376,12 @@ export function actOnItem(state, game, input) {
     if (input.verb === 'combine' && (!second || second.item.key === first.item.key)) {
         throw new PlayError(409, 'no_item', 'Pick a second item you carry.');
     }
-    const targets = itemTargets(state, game.world);
-    if ((input.verb === 'show' || input.verb === 'give') && !targets.npcs.some(npc => npc.id === input.npc)) {
+    const person = targets.npcs.find(npc => npc.id === input.npc);
+    if (TALK_VERBS.has(input.verb) && !person) {
         throw new PlayError(409, 'no_target', 'They are not here.');
+    }
+    if (input.verb === 'give' && person?.showOnly) {
+        throw new PlayError(409, 'item_unavailable', `${person.name} cannot take items directly.`);
     }
     // Mid-conversation, Show and Give go to the person you are talking to.
     const talking = state.mode === 'dialogue' && state.adventure.talk ? state.adventure.talk : null;
@@ -358,7 +392,7 @@ export function actOnItem(state, game, input) {
         throw new PlayError(409, 'no_target', 'That is not here.');
     }
 
-    const outcome = act(state, { ...input, item: first.item, other: second?.item, world: game.world }, { first, second });
+    const outcome = act(state, { ...input, partner: person?.partner ?? null, showOnly: Boolean(person?.showOnly), item: first.item, other: second?.item, world: game.world }, { first, second });
     const effectCtx = {
         seed: game.seed,
         campaignId: game.campaignId,

@@ -7,7 +7,8 @@ import { bindPortraitUrls } from '../../../portrait-urls.js';
 import { eventSource, event_types } from '../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { escapeHtml } from '../../../utils.js';
-import { formatLocalizedList } from '../../../localization-format.js';
+import { formatLocaleSlots, formatLocalizedList } from '../../../localization-format.js';
+import { shownError } from '../../../shown-error.js';
 import { attachTextareaFullscreen } from '../textarea-fullscreen.js';
 import { getAgentResultModelName } from '../model-label.js';
 import { withReadOnlyVariables } from '../../../variable-read-only.js';
@@ -333,7 +334,7 @@ function buildCompanionBody(agentId, result, message) {
     }
 
     if (status === 'error') {
-        return `<div class="ica--companion-error">${escapeHtml(result.error || 'Companion run failed.')}</div>`;
+        return `<div class="ica--companion-error">${escapeHtml(shownError(result.error || 'Companion run failed.'))}</div>`;
     }
 
     if (status === 'cancelled') {
@@ -359,7 +360,7 @@ export function buildTropeGuardRewriteNotice(result = {}) {
 
     if (rewrite.status === 'failed') {
         const reason = String(rewrite.error ?? '').trim();
-        return `<div class="ica--trope-rewrite-notice" data-status="failed" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${escapeHtml(translate(TROPE_GUARD_REWRITE_FAILED_MESSAGE))}${named ? ` <span data-i18n-ignore>(${named})</span>` : ''}${reason ? ` <span class="ica--trope-rewrite-reason" data-i18n-ignore>${escapeHtml(reason)}</span>` : ''}</span></div>`;
+        return `<div class="ica--trope-rewrite-notice" data-status="failed" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${escapeHtml(translate(TROPE_GUARD_REWRITE_FAILED_MESSAGE))}${named ? ` <span data-i18n-ignore>(${named})</span>` : ''}${reason ? ` <span class="ica--trope-rewrite-reason" data-i18n-ignore>${escapeHtml(shownError(reason))}</span>` : ''}</span></div>`;
     }
 
     return '';
@@ -368,7 +369,7 @@ export function buildTropeGuardRewriteNotice(result = {}) {
 export function buildLastRunErrorNotice(result = {}) {
     const failure = String(result?.lastRunError ?? '').trim();
     return failure
-        ? `<div class="ica--companion-error">Last run failed (${escapeHtml(failure)}). Showing the previous note.</div>`
+        ? `<div class="ica--companion-error">${escapeHtml(formatLocaleSlots(translate('Last run failed (${0}). Showing the previous note.'), shownError(failure)))}</div>`
         : '';
 }
 

@@ -29,6 +29,7 @@ import { applyManualAgentRecords } from './generation/agent-manual-records.js';
 import { applyPathfinderNotebookRecords } from './generation/pathfinder-notebook-records.js';
 import { assertRoleplayTransactionCapacity, confirmRoleplayAccount, releaseUnwritableRoleplayReservations, roleplayError, roleplayHash, roleplayLease,
     saveRoleplayAccount, withRoleplayAccount } from './roleplay-store.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 export const ROLEPLAY_JOB_EFFECTS = Object.freeze(['append', 'continue', 'swipe', 'alternative', 'replace', 'caption', 'agent', 'notebook']);
 // A closed receipt holds one chat-write result twice (outcome and effect) plus its keys.
@@ -98,7 +99,7 @@ export function admitRoleplayJob(base, account, { operationKey, effect, source, 
         if (prior && prior.intentHash !== intentHash) throw roleplayError('ROLEPLAY_INTENT_CONFLICT', 'This Roleplay request was already sent with different details.');
         if (prior && prior.state !== 'preparing') return { jobId: prior.jobId, state: prior.state, created: false };
         if (!prior) {
-            if (state.pending) throw roleplayError('ROLEPLAY_RECOVERY_REQUIRED', 'An earlier Roleplay action must finish first.');
+            if (state.pending) throw roleplayError('ROLEPLAY_RECOVERY_REQUIRED', uiText('An earlier Roleplay action must finish first.'));
             assertRoleplaySourceLocked(lease, source);
             if (releaseUnwritableRoleplayReservations(lease).length) saveRoleplayAccount(lease);
             state.submissions[keyHash] = { accountId: state.accountId, dataEpoch: state.dataEpoch, intentHash, jobId: null,
@@ -153,7 +154,7 @@ function effectRecords(records, source, effect, output, request, job, directorie
         if (!accepted || change.index !== accepted.index || change.recordHash !== accepted.recordHash || !record?.is_user
             || roleplayHash(records[change.index + 1]) !== accepted.recordHash || typeof change.text !== 'string' || typeof change.displayText !== 'string'
             || Buffer.byteLength(change.text) > 256 * 1024 || Buffer.byteLength(change.displayText) > 256 * 1024) {
-            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The translated message no longer matches the message it came from.');
+            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('The translated message no longer matches the message it came from.'));
         }
         record.mes = change.text;
         record.extra = { ...record.extra, display_text: change.displayText };
@@ -356,7 +357,7 @@ export function completeRoleplayCandidateJob(base, account, { operationKey, jobI
  * unchanged, such as Dialogue Colors recolouring an earlier reply.
  */
 function assertAnchor(saved, source, effect, { followHash = null } = {}) {
-    const changed = () => roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The chat has moved on since this reply was requested, so the reply was not saved.');
+    const changed = () => roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('The chat has moved on since this reply was requested, so the reply was not saved.'));
     if (saved.instanceId !== source.instanceId) throw changed();
     const followed = () => typeof followHash === 'string' && roleplayChatFollowHash(saved) === followHash;
     if (effect === 'append' || effect === 'notebook') {
@@ -400,9 +401,9 @@ export function applyRoleplayJobEffect(base, account, { operationKey, jobId, out
         const rejected = message => roleplayError('ROLEPLAY_JOB_REJECTED', message, 409);
         if (!receipt || receipt.jobId !== jobId) throw rejected('This job does not match that Roleplay record.');
         if (receipt.state === 'closed') return structuredClone(receipt.outcome);
-        if (receipt.state !== 'accepted') throw rejected('This Roleplay job was withdrawn.');
+        if (receipt.state !== 'accepted') throw rejected(uiText('This Roleplay job was withdrawn.'));
         const job = getJob(scope.directories, jobId);
-        if (!job || job.cancellation?.requested || job.intent?.roleplay?.operationKey !== operationKey) throw rejected('This Roleplay job is no longer active.');
+        if (!job || job.cancellation?.requested || job.intent?.roleplay?.operationKey !== operationKey) throw rejected(uiText('This Roleplay job is no longer active.'));
         const { effect, source, request } = job.intent;
         // The job log is ordinary storage: its intent must be the one the receipt admitted.
         if (roleplayHash({ accountId: state.accountId, dataEpoch: state.dataEpoch, intent: { effect, source, request } }) !== receipt.intentHash) {

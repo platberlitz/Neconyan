@@ -1,13 +1,14 @@
 import { getJob, updateJob } from '../jobs/store.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const key = 'roleplay-agent-stop';
 const partialFailureKey = 'roleplay-agent-failures';
 /** Stops Neconyan makes on its own, as opposed to the owner's Stop. */
 const AUTOMATIC_ROLEPLAY_AGENT_STOP_REASONS = Object.freeze(['failed', 'refused']);
 const controllers = new Map();
-const stopped = () => roleplayError('ROLEPLAY_AGENTS_STOPPED', 'The remaining Agents were stopped; the completed reply will be saved.', 409);
+const stopped = () => roleplayError('ROLEPLAY_AGENTS_STOPPED', uiText('The remaining Agents were stopped; the completed reply will be saved.'), 409);
 
 export function isRoleplayAgentStop(error) {
     return error?.code === 'ROLEPLAY_AGENTS_STOPPED';

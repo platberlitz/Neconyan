@@ -347,9 +347,11 @@ import {
     formatInstructModeStoryString,
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
-import { initLocales, localizeMessage, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
+import { initLocales, localizeMessage, settleLocale, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
 import { confirmDelete, isLitterboxOn, sendDelete } from './scripts/litterbox-policy.js';
 import { formatInterfaceSlots } from './scripts/localization-format.js';
+import { shownError } from './scripts/shown-error.js';
+import { uiText } from './scripts/ui-text.js';
 import { describeServedCodeChange, hasServedCodeChanged, isPlaceholderPackageVersion } from './scripts/server-restart-monitor.js';
 import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
 import {
@@ -1834,6 +1836,7 @@ async function firstLoadInit() {
         window.dispatchEvent(new Event('neconyan:ready'));
         scheduleStartupLoaderCleanup('app ready');
     } catch (error) {
+        settleLocale();
         console.error('Application initialization failed.', error);
         await releaseStartupLoader('startup failed');
         window.NeconyanBootGuard?.showStartupFailure(error);
@@ -10459,8 +10462,8 @@ async function nativeRoleplayWorkflowFor(type, options, collector = null) {
     };
     if (!workflows || !name || (preferServer && workflows.isNativeRoleplayWorkflowReady?.() === false)) {
         report('workflow-module');
-        if (options.skipNativeRoleplay === false) throw new Error('The server reply workflow is unavailable. Please reload and try again.');
-        if (!await browserFallbackAllowed()) throw new Error('The selected Notebook context needs a server reply. Please reload and try again.');
+        if (options.skipNativeRoleplay === false) throw new Error(uiText('The server reply workflow is unavailable. Please reload and try again.'));
+        if (!await browserFallbackAllowed()) throw new Error(uiText('The selected Notebook context needs a server reply. Please reload and try again.'));
         return null;
     }
     // A page prompt addition the server cannot carry faithfully keeps this call on
@@ -10469,8 +10472,8 @@ async function nativeRoleplayWorkflowFor(type, options, collector = null) {
     // collector is passed on, so only the emitting decision point writes the line.
     const page = await workflows.capturePagePrompts(name, collector);
     if (!page) {
-        if (options.skipNativeRoleplay === false) throw new Error('The server cannot carry these page prompts. Nothing was generated.');
-        if (!await browserFallbackAllowed()) throw new Error('The selected Notebook context cannot be combined with these page prompts. Nothing was generated.');
+        if (options.skipNativeRoleplay === false) throw new Error(uiText('The server cannot carry these page prompts. Nothing was generated.'));
+        if (!await browserFallbackAllowed()) throw new Error(uiText('The selected Notebook context cannot be combined with these page prompts. Nothing was generated.'));
         return null;
     }
     return { name, workflows, browserFallbackAllowed };
@@ -10498,7 +10501,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     if (storyRetryPrefix) {
         validateStoryRoute();
         if (type !== 'continue' || !suppressUserMessage || !skipNativeRoleplay || selected_group
-            || !['openai', 'textgenerationwebui'].includes(main_api)) throw new Error('This connection cannot retry a continuation without replacing the original passage.');
+            || !['openai', 'textgenerationwebui'].includes(main_api)) throw new Error(uiText('This connection cannot retry a continuation without replacing the original passage.'));
     }
     const standalone = getStandaloneChat();
     if (!dryRun && standalone) {
@@ -11218,7 +11221,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     const savedChat = JSON.stringify(chat);
                     const savedIntegrity = chat_metadata.integrity;
                     const message = document.createElement('p');
-                    message.textContent = error.message + ' Your message is saved. Retry this reply when memory is ready, or reply now with extra original messages.';
+                    const [reason, advice] = [document.createElement('span'), document.createElement('span')];
+                    reason.textContent = shownError(error);
+                    advice.textContent = t`Your message is saved. Retry this reply when memory is ready, or reply now with extra original messages.`;
+                    message.append(reason, ' ', advice);
                     const choice = await callGenericPopup(message, POPUP_TYPE.CONFIRM, null, {
                         okButton: 'Retry reply', cancelButton: 'Cancel',
                         customButtons: [{ text: 'Reply now', result: POPUP_RESULT.CUSTOM1 }],
@@ -11597,7 +11603,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 arrMes[index] = item;
                 lastAddedIndex = Math.max(lastAddedIndex, index);
             } else {
-                if (mewmoryContext?.enabled) throw new Error('Mewmory: protected context exceeds the model limit. Increase context or reduce pinned material.');
+                if (mewmoryContext?.enabled) throw new Error(uiText('Mewmory: protected context exceeds the model limit. Increase context or reduce pinned material.'));
                 break;
             }
         }
@@ -11634,7 +11640,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 arrMes[i] = item;
                 lastAddedIndex = Math.max(lastAddedIndex, i);
             } else {
-                if (mewmoryContext?.enabled) throw new Error('Mewmory: retained history exceeds the model limit. Increase context or finish preservation in Mewmory.');
+                if (mewmoryContext?.enabled) throw new Error(uiText('Mewmory: retained history exceeds the model limit. Increase context or finish preservation in Mewmory.'));
                 break;
             }
         }
@@ -11823,7 +11829,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     count_exm_add--;                            // remove the example messages...
                     await checkPromptSize();                            // and try agin...
                 } else if (mesSend.length > 0) {                    // if the chat history is longer than 0
-                    if (mewmoryContext?.enabled) throw new Error('Mewmory: the completed prompt exceeds the model limit. Retained history was kept.');
+                    if (mewmoryContext?.enabled) throw new Error(uiText('Mewmory: the completed prompt exceeds the model limit. Retained history was kept.'));
                     mesSend.shift();                            // remove the first (oldest) chat entry..
                     await checkPromptSize();                            // and check size again..
                 } else {
@@ -12036,7 +12042,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         if (assistantKnowledge?.text && main_api !== 'openai'
             && await getTokenCountAsync(generate_data.prompt ?? finalPrompt, power_user.token_padding) > this_max_context) {
-            throw new Error('The assistant help reference and required prompt exceed the model context. Increase the context allowance or shorten the required prompt.');
+            throw new Error(uiText('The assistant help reference and required prompt exceed the model context. Increase the context allowance or shorten the required prompt.'));
         }
         if (mewmoryContext?.enabled) {
             syncMewmoryMacroUse(mewmoryContext);
@@ -13344,7 +13350,7 @@ export async function sendStreamingRequest(type, data, options = {}) {
         case 'kobold':
             return await generateKoboldWithStreaming(data, streamingProcessor.requestAbortController.signal, { quiet });
         default:
-            throw new Error('Streaming is enabled, but the current API does not support streaming.');
+            throw new Error(uiText('Streaming is enabled, but the current API does not support streaming.'));
     }
 }
 
@@ -15881,7 +15887,7 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         const locator = { group: false, avatar: characters[characterId].avatar, chat: resolvedChat.chatName };
         const { records: data, evidence } = await loadRoleplayChat(locator, { allowCreate: resolvedChat.created });
         if (!navigationGuard()) return false;
-        if (expectedSourceId && evidence?.source?.instanceId !== expectedSourceId) throw Object.assign(new Error('The saved chat changed while opening.'), { status: 409 });
+        if (expectedSourceId && evidence?.source?.instanceId !== expectedSourceId) throw Object.assign(new Error(uiText('The saved chat changed while opening.')), { status: 409 });
         const displayProofs = prepareSavedRoleplayRegexDisplay(data);
         if (displayProofs) await displayProofs;
         if (!navigationGuard() || account !== getCurrentUserHandle() || this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
@@ -15889,7 +15895,7 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         if (!navigationGuard() || account !== getCurrentUserHandle()) return false;
         if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
         if (exactChat) characters[characterId].chat = exactChat;
-        if (!rememberRoleplayRead(locator, evidence, { resetBlocked: true })) throw new Error('A chat save is still in progress. Keep your current edits.');
+        if (!rememberRoleplayRead(locator, evidence, { resetBlocked: true })) throw new Error(uiText('A chat save is still in progress. Keep your current edits.'));
         clearSaveFailureNotice(chatSaveNoticeKey(locator.avatar, locator.chat));
         // What the server holds for this file version, taken before the page changes any message.
         if (Array.isArray(data) && data.length > 0) rememberChatPatchBase(evidence.source, fingerprintMessages(data, 1));
@@ -16555,7 +16561,7 @@ export async function pauseSettingsForAccountImport({ flush = true } = {}) {
     const account = getCurrentUserHandle();
     if (accountImportSettingsPause?.account === account) {
         if (!flush) return accountImportSettingsPause.resume;
-        throw new Error('Reload the page before starting another account import.');
+        throw new Error(uiText('Reload the page before starting another account import.'));
     }
     // Enqueue the final save before pausing. All later callers use the same guard above.
     const ready = flush ? saveSettings(0, { returnResult: true }) : settingsSaveQueue.then(() => true);
@@ -16570,7 +16576,7 @@ export async function pauseSettingsForAccountImport({ flush = true } = {}) {
     pause.resume = resume;
     try {
         if (!await ready || account !== getCurrentUserHandle()) {
-            throw new Error('Save the current settings before importing account data.');
+            throw new Error(uiText('Save the current settings before importing account data.'));
         }
     } catch (error) { resume(); throw error; }
     acknowledgedGenerationSettings = null;
@@ -18743,7 +18749,7 @@ async function loadChatForAutoLabel(fileName, { isGroupChat, groupId, characterI
     });
 
     if (!response.ok) {
-        throw new Error('Could not load chat for labeling.');
+        throw new Error(uiText('Could not load chat for labeling.'));
     }
 
     return await response.json();
@@ -18752,7 +18758,7 @@ async function loadChatForAutoLabel(fileName, { isGroupChat, groupId, characterI
 async function generateChatAutoLabel(fileName, chatData, displayName, signal) {
     const transcript = buildChatLabelTranscript(chatData);
     if (!transcript) {
-        throw new Error('This chat does not have enough message text to label.');
+        throw new Error(uiText('This chat does not have enough message text to label.'));
     }
 
     const prompt = [
@@ -18815,7 +18821,7 @@ ${transcript}`,
         throw generationError;
     }
 
-    throw new Error('The model did not return a usable chat label.');
+    throw new Error(uiText('The model did not return a usable chat label.'));
 }
 
 async function buildAutoLabeledChatFileName(label, { displayName, isGroupChat, existingNames, oldFileName } = {}) {
@@ -19887,14 +19893,14 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
 
     //create text poles
     $('#rm_button_back').css('display', '');
-    $('#rm_button_back').attr('aria-label', 'Back to library').attr('data-i18n', '[aria-label]Back to library');
-    $('#rm_button_back span').text('Back to library').attr('data-i18n', 'Back to library');
+    $('#rm_button_back').attr('aria-label', t`Back to library`).attr('data-i18n', '[aria-label]Back to library');
+    $('#rm_button_back span').text(t`Back to library`).attr('data-i18n', 'Back to library');
     //$("#character_import_button").css("display", "none");
     $('#create_button').attr('value', 'Save');              // what is the use case for this?
     $('#dupe_button').show();
     $('#create_button_label').css('display', '');
-    $('#create_button_label').attr('title', 'Save now').attr('aria-label', 'Save now').attr('data-i18n', '[title]Save now;[aria-label]Save now');
-    $('#create_button_label span').text('Save now').attr('data-i18n', 'Save now');
+    $('#create_button_label').attr('title', t`Save now`).attr('aria-label', t`Save now`).attr('data-i18n', '[title]Save now;[aria-label]Save now');
+    $('#create_button_label span').text(t`Save now`).attr('data-i18n', 'Save now');
     $('#char_connections_button').show();
 
     // Hide the chat scenario button if we're peeking the group member defs
@@ -19995,8 +20001,8 @@ function select_rm_create({ switchMenu = true, resetForm = true } = {}) {
     $('#delete_button').css('display', 'none');
     $('#export_button').css('display', 'none');
     $('#create_button_label').css('display', '');
-    $('#create_button_label').attr('title', 'Create character').attr('aria-label', 'Create character').attr('data-i18n', '[title]Create character;[aria-label]Create character');
-    $('#create_button_label span').text('Create character').attr('data-i18n', 'Create character');
+    $('#create_button_label').attr('title', t`Create character`).attr('aria-label', t`Create character`).attr('data-i18n', '[title]Create character;[aria-label]Create character');
+    $('#create_button_label span').text(t`Create character`).attr('data-i18n', 'Create character');
     $('#create_button').attr('value', 'Create');
     $('#dupe_button').hide();
     $('#char_connections_button').hide();
@@ -20008,8 +20014,8 @@ function select_rm_create({ switchMenu = true, resetForm = true } = {}) {
 
     //create text poles
     $('#rm_button_back').css('display', '');
-    $('#rm_button_back').attr('aria-label', 'Cancel').attr('data-i18n', '[aria-label]Cancel');
-    $('#rm_button_back span').text('Cancel').attr('data-i18n', 'Cancel');
+    $('#rm_button_back').attr('aria-label', t`Cancel`).attr('data-i18n', '[aria-label]Cancel');
+    $('#rm_button_back span').text(t`Cancel`).attr('data-i18n', 'Cancel');
     $('#character_import_button').css('display', '');
     $('#character_name_pole').val(create_save.name);
     $('#character_nickname_pole').val(create_save.nickname);
@@ -20886,7 +20892,7 @@ export function captureChatImportTarget() {
     const groupId = selected_group;
     if (groupId) return captureGroupImportTarget(groupId);
     const avatar = characters[this_chid]?.avatar;
-    if (!avatar || stamp.owner !== getCurrentUserHandle()) throw new Error('Choose a character before importing a chat.');
+    if (!avatar || stamp.owner !== getCurrentUserHandle()) throw new Error(uiText('Choose a character before importing a chat.'));
     return { avatar, characterId: this_chid, stamp };
 }
 
@@ -20916,7 +20922,7 @@ function durableChatImportAttempt(key, attemptId, operationKey, source) {
         if (localStorage.getItem(key) !== frozen) throw new Error('Import intent was not retained.');
         return attempt;
     } catch (cause) {
-        throw Object.assign(new Error('This browser cannot retain the import retry identity. The upload was not started.'), { cause });
+        throw Object.assign(new Error(uiText('This browser cannot retain the import retry identity. The upload was not started.')), { cause });
     }
 }
 
@@ -20927,24 +20933,24 @@ function clearDurableChatImportAttempt(key, attempt) {
         if (localStorage.getItem(key) !== null) throw new Error('Import identity was not cleared.');
         return true;
     } catch (cause) {
-        throw Object.assign(new Error('The saved import retry identity could not be cleared.'), { cause });
+        throw Object.assign(new Error(uiText('The saved import retry identity could not be cleared.')), { cause });
     }
 }
 
 /** Send one frozen file and import key; CSRF retries rebuild only the header. */
 export async function sendChatImport(formData, { target, group, refresh = true, operationKey = uuidv4(), onAccepted, importAsNewInstance = false }) {
-    if (!isCurrentChatImportTarget(target)) throw new Error('The selected chat changed before import.');
+    if (!isCurrentChatImportTarget(target)) throw new Error(uiText('The selected chat changed before import.'));
     const file = formData.get('avatar');
-    if (!(file instanceof File)) throw new Error('Choose one chat file to import.');
+    if (!(file instanceof File)) throw new Error(uiText('Choose one chat file to import.'));
     const bytes = await file.arrayBuffer();
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
-    if (!isCurrentChatImportTarget(target)) throw new Error('The selected chat changed before import.');
+    if (!isCurrentChatImportTarget(target)) throw new Error(uiText('The selected chat changed before import.'));
     const attemptId = JSON.stringify([target.stamp.owner, target.stamp.account.accountId, target.stamp.account.dataEpoch,
         group ? target.groupId : target.avatar,
         file.name, hash, formData.get('file_type'), formData.get('user_name'), formData.get('character_name'),
         ...(importAsNewInstance ? ['new-instance'] : [])]);
     const keyHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(attemptId)))].map(value => value.toString(16).padStart(2, '0')).join('');
-    if (!isCurrentChatImportTarget(target)) throw new Error('The selected chat changed before import.');
+    if (!isCurrentChatImportTarget(target)) throw new Error(uiText('The selected chat changed before import.'));
     const retryKey = CHAT_IMPORT_RETRY_PREFIX + keyHash;
     const attempt = durableChatImportAttempt(retryKey, attemptId, operationKey, group ? structuredClone(target.source) : null);
     formData.set('roleplay', JSON.stringify({ account: target.stamp.account, operationKey: attempt.operationKey,
@@ -20954,7 +20960,7 @@ export async function sendChatImport(formData, { target, group, refresh = true, 
     else formData.set('avatar_url', target.avatar);
     const resource = group ? '/api/chats/group/import' : '/api/chats/import';
     const send = () => fetchWithCsrfRetry(resource, () => {
-        if (!isCurrentChatImportTarget(target)) throw new Error('The selected chat changed before import.');
+        if (!isCurrentChatImportTarget(target)) throw new Error(uiText('The selected chat changed before import.'));
         return { method: 'POST', body: formData, headers: {
             ...getRequestHeaders({ omitContentType: true }), 'X-Neconyan-Account': target.stamp.owner }, cache: 'no-cache' };
     }, { refreshCsrfToken });
@@ -20975,7 +20981,7 @@ export async function sendChatImport(formData, { target, group, refresh = true, 
         throw new Error(t`The chat could not be imported. Check that the file is a valid chat export, then try again.`);
     }
     const result = await response.json();
-    if (!result.res || !Array.isArray(result.fileNames)) throw new Error('The chat import response was incomplete.');
+    if (!result.res || !Array.isArray(result.fileNames)) throw new Error(uiText('The chat import response was incomplete.'));
     const owned = clearDurableChatImportAttempt(retryKey, attempt);
     if (owned && isCurrentChatImportTarget(target)) {
         const applied = group && JSON.stringify(attempt.source) === JSON.stringify(target.source)
@@ -22385,7 +22391,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
         if (wasActiveTarget) {
             const didFlush = await flushPendingChatSaves({ silent: !showErrorPopup });
             if (!didFlush) {
-                throw new Error('Could not save the current chat before renaming.');
+                throw new Error(uiText('Could not save the current chat before renaming.'));
             }
         }
         if (canCommit && !canCommit()) {
@@ -22436,7 +22442,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
             try {
                 await sendRenameRequest(rollbackBody);
             } catch (rollbackError) {
-                throw new AggregateError([persistenceError, rollbackError], 'Chat rename and rollback both failed.');
+                throw new AggregateError([persistenceError, rollbackError], uiText('Chat rename and rollback both failed.'));
             }
             throw persistenceError;
         }
@@ -22452,7 +22458,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
                     await reloadCurrentChat();
                 } else if (!await adoptRenamedChatRead(renamedChatSnapshot)) {
                     if (JSON.stringify(chat) !== renamedChatSnapshot || this_edit_mes_id !== undefined || hasPendingChatSave()) {
-                        throw new Error('The renamed chat could not be refreshed safely; the unsaved messages were kept on screen.');
+                        throw new Error(uiText('The renamed chat could not be refreshed safely; the unsaved messages were kept on screen.'));
                     }
                     await refreshCurrentChatFromSaved();
                 }
@@ -23641,7 +23647,7 @@ jQuery(async function () {
                 // display error message
                 console.log(data.message);
                 await delay(250);
-                toastr.error(`Error: ${data.message}`);
+                toastr.error(t`Error: ${shownError(data.message)}`);
                 return;
             } else {
                 const mimeType = format == 'txt' ? 'text/plain' : 'application/octet-stream';
@@ -23655,7 +23661,7 @@ jQuery(async function () {
             // display error message
             console.log(`An error has occurred: ${error.message}`);
             await delay(250);
-            toastr.error(`Error: ${error.message}`);
+            toastr.error(t`Error: ${shownError(error)}`);
         }
     });
 
