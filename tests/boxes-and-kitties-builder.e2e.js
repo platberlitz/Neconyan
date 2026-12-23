@@ -239,7 +239,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(second.locator(`${GALLERY} .bk-scn-status`)).toHaveText(`The Salt Road ${device} (copy) is in Mine.`);
         const exportHref = await original.locator('[data-bk-build-export]').getAttribute('href');
         const file = await (await second.request.get(exportHref)).json();
-        expect(file.schema).toBe('bk.build-file/1');
+        expect(file.schema).toBe('bk.build-file/2');
         expect(JSON.stringify(file)).not.toMatch(/Current Neconyan connection|profileId/);
         file.title = `Imported Road ${device}`;
         await second.locator(`${GALLERY} input.bk-scn-file`).setInputFiles({ name: 'salt.bk-build.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });

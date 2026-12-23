@@ -375,6 +375,7 @@ export async function duplicateBuild(root, id, { at = nowIso() } = {}) {
     setup.castSelection = copiedSelection(root, source.setup.castSelection);
     try {
         const build = await store.createBuild(root, {
+            kind: source.kind,
             title: `${title.slice(0, 80 - COPY_SUFFIX.length).trimEnd()}${COPY_SUFFIX}`,
             origin: { ...clone(source.origin), buildId: source.id },
             sealed: source.sealed,

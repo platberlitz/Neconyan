@@ -1,5 +1,5 @@
 // Campaign builds on disk: one folder per build in builds/<id>/ holding
-// build.json (bk.build/1), versions/<n>.json (bk.build-version/1) and a
+// build.json (bk.build/2), versions/<n>.json (bk.build-version/1) and a
 // world.json cache that is always safe to delete. Every write runs under the
 // build's lock and carries the revision it was made against, so two screens
 // cannot overwrite each other. A build written by a newer version of Neconyan
@@ -137,7 +137,7 @@ function writeChecked(root, id, record) {
 /**
  * Makes a new build. At 40 builds the player is told to delete one first.
  * @param {string} root feature root
- * @param {{title?: string, origin?: object, sealed?: boolean, brief?: object, setup?: object, parts?: object}} [init]
+ * @param {{kind?: 'campaign'|'kamige', title?: string, origin?: object, sealed?: boolean, brief?: object, setup?: object, parts?: object}} [init]
  */
 export async function createBuild(root, init = {}, { at = nowIso(), id = newId(), seed = newId() } = {}) {
     return withLock(buildsLockKey(root), async () => {
@@ -155,7 +155,8 @@ export async function createBuild(root, init = {}, { at = nowIso(), id = newId()
  * Changes a build under its lock. `revision` is the revision the change was
  * made against; a different one is refused with 409 build_changed. A job that
  * only appends suggestions may leave it out. A re-sent save whose saveId
- * already landed returns the saved build instead of failing.
+ * already landed returns the saved build instead of failing. The kind is
+ * fixed when a build is made, so a change to it is ignored.
  * @param {(build: object) => object|Promise<object>} mutate gets a copy, returns the next record
  */
 export async function updateBuild(root, id, { revision, at = nowIso(), saveId = null } = {}, mutate) {
@@ -169,6 +170,7 @@ export async function updateBuild(root, id, { revision, at = nowIso(), saveId = 
         return writeChecked(root, id, {
             ...next,
             id,
+            kind: current.kind,
             revision: current.revision + 1,
             saveId: saveId ?? null,
             createdAt: current.createdAt,

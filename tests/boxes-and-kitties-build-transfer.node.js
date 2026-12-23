@@ -81,7 +81,7 @@ test('export holds the current build only: no versions, plays, models, connectio
     const { file, fileName } = await exportBuild(saved.root, saved.id, { directories: saved.directories });
     assert.equal(fileName, 'crown-of-thistles-rebuilt.bk-build.json');
     assert.equal(file.schema, BUILD_FILE_SCHEMA);
-    assert.deepEqual(Object.keys(file).sort(), ['brief', 'cards', 'interview', 'parts', 'schema', 'sealed', 'seed', 'setup', 'title']);
+    assert.deepEqual(Object.keys(file).sort(), ['brief', 'cards', 'interview', 'kind', 'parts', 'schema', 'sealed', 'seed', 'setup', 'title']);
     assert.equal(file.seed, 'fixture-seed');
     assert.deepEqual(Object.keys(file.parts), PART_IDS);
     for (const part of PART_IDS) assert.deepEqual(Object.keys(file.parts[part]).sort(), ['at', 'basis', 'locked', 'status', 'value'], part);
@@ -198,7 +198,7 @@ test('import refuses what is not a build file, a newer file, an over-long brief 
     await refuses({ schema: 'bk.scenario/1', title: 'A scenario' }, 400, 'scenario_file');
     await refuses({ schema: 'bk.build/1' }, 400, 'bad_build_file');
     await refuses({ title: 'No schema' }, 400, 'bad_build_file');
-    await refuses({ ...exportBuildFile(completeBuild()), schema: 'bk.build-file/2' }, 409, 'build_file_newer');
+    await refuses({ ...exportBuildFile(completeBuild()), schema: 'bk.build-file/3' }, 409, 'build_file_newer');
     await refuses({ ...exportBuildFile(completeBuild()), brief: { text: 'x'.repeat(8001) } }, 413, 'brief_too_long');
     await refuses({ ...exportBuildFile(completeBuild()), padding: 'x'.repeat(2 * 1024 * 1024) }, 413, 'build_file_too_large');
     assert.equal(fs.existsSync(path.join(acct.root, 'builds')), false, 'nothing was written');

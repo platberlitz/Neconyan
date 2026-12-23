@@ -9,9 +9,11 @@ import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
 import { NAMED_OWNER } from './notes.js';
 
-export const BUILD_SCHEMA = 'bk.build/1';
+export const BUILD_SCHEMA = 'bk.build/2';
 export const BUILD_SCHEMA_NAME = 'bk.build';
-export const BUILD_SCHEMA_MAJOR = 1;
+export const BUILD_SCHEMA_MAJOR = 2;
+/** What a build makes: a campaign, or a kamige (a visual novel). Fixed when the build is made. */
+export const BUILD_KINDS = Object.freeze(['campaign', 'kamige']);
 export const BUILD_VERSION_SCHEMA = 'bk.build-version/1';
 
 export const BUILD_LIMITS = Object.freeze({
@@ -695,12 +697,13 @@ function sanitisePlays(ctx, raw) {
     });
 }
 
-const TOP_KEYS = ['schema', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays'];
+const TOP_KEYS = ['schema', 'kind', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays'];
 
 /**
- * Cleans a build record into the bk.build/1 shape: known fields only, text
+ * Cleans a build record into the bk.build/2 shape: known fields only, text
  * capped, counts bounded, defaults filled. Errors are things that must be
- * refused rather than trimmed (an over-long brief, a keepsake with a bonus).
+ * refused rather than trimmed (an over-long brief, a keepsake with a bonus,
+ * a missing or unknown kind).
  * @returns {{build: object, advisories: string[], errors: string[]}}
  */
 export function sanitiseBuild(raw) {
@@ -709,8 +712,11 @@ export function sanitiseBuild(raw) {
     known(ctx, raw, TOP_KEYS, 'build');
     const partsRaw = isObject(raw.parts) ? raw.parts : {};
     known(ctx, partsRaw, PART_IDS, 'parts');
+    // A build that does not say what it makes is never guessed to be a campaign.
+    if (!BUILD_KINDS.includes(raw.kind)) ctx.errors.push('kind');
     const build = {
         schema: BUILD_SCHEMA,
+        kind: oneOf(raw.kind, BUILD_KINDS, null),
         id: typeof raw.id === 'string' && ID_PATTERN.test(raw.id) ? raw.id : null,
         revision: int(raw.revision, 1, Number.MAX_SAFE_INTEGER, 1),
         saveId: typeof raw.saveId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.saveId) ? raw.saveId : null,
@@ -739,6 +745,7 @@ export function validateBuild(build) {
     const errors = [];
     if (!isObject(build)) return ['build:type'];
     if (build.schema !== BUILD_SCHEMA) errors.push('schema');
+    if (!BUILD_KINDS.includes(build.kind)) errors.push('kind');
     if (typeof build.id !== 'string' || !ID_PATTERN.test(build.id)) errors.push('id');
     if (!Number.isInteger(build.revision) || build.revision < 1) errors.push('revision');
     if (typeof build.seed !== 'string' || !build.seed) errors.push('seed');
@@ -757,11 +764,12 @@ export function validateBuild(build) {
 
 /**
  * A new, empty build. The store supplies the id, seed and time.
- * @param {{id: string, seed: string, at: string, title?: string, origin?: object, sealed?: boolean, brief?: object, interview?: object, setup?: object, parts?: object}} init
+ * @param {{id: string, seed: string, at: string, kind?: 'campaign'|'kamige', title?: string, origin?: object, sealed?: boolean, brief?: object, interview?: object, setup?: object, parts?: object}} init
  */
-export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, sealed = false, brief = {}, interview = {}, setup = {}, parts = {} } = {}) {
+export function newBuild({ id, seed, at, kind = 'campaign', title = '', origin = { kind: 'mine' }, sealed = false, brief = {}, interview = {}, setup = {}, parts = {} } = {}) {
     const { build, errors } = sanitiseBuild({
         schema: BUILD_SCHEMA,
+        kind,
         id,
         revision: 1,
         createdAt: at,
@@ -785,10 +793,12 @@ export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, 
 
 /**
  * Routes from one schema major to the next: MIGRATIONS[n] turns a bk.build/n
- * record into bk.build/(n+1). Empty while /1 is the only version; a /2 adds
- * MIGRATIONS[1] here and a fixture test of its own.
+ * record into bk.build/(n+1). /2 gives every build a kind; a build from
+ * before that is a campaign, and nothing else in it changes.
  */
-export const BUILD_MIGRATIONS = Object.freeze({});
+export const BUILD_MIGRATIONS = Object.freeze({
+    1: record => ({ ...record, schema: 'bk.build/2', kind: 'campaign' }),
+});
 
 /**
  * Reads any stored build. Runs on read; the file is rewritten only on the
@@ -807,6 +817,7 @@ export function migrateBuild(raw) {
         if (typeof step !== 'function') return { ok: false, readOnly: false, reason: 'no_route' };
         value = step(value);
     }
+    if (!BUILD_KINDS.includes(value.kind)) return { ok: false, readOnly: false, reason: 'bad_kind' };
     const { build, advisories } = sanitiseBuild(value);
     return { ok: true, build, from, advisories };
 }
@@ -940,12 +951,13 @@ export function versionRecord(build, { n, name = '', at }) {
 
 /**
  * The build after restoring a snapshot: the snapshot's words, answers and
- * choices, with this build's id, revision, play history and origin kept.
+ * choices, with this build's id, kind, revision, play history and origin kept.
  */
 export function restoredBuild(current, snapshot, { at }) {
     const { build } = sanitiseBuild({
         ...clone(snapshot),
         id: current.id,
+        kind: current.kind,
         revision: current.revision,
         saveId: null,
         createdAt: current.createdAt,
