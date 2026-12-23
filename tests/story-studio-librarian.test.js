@@ -273,6 +273,16 @@ describe('Librarian state', () => {
         expect(prompt.system.length).toBeGreaterThan(40);
     });
 
+    test('leaves switched-off lore out of the prompt', () => {
+        const prompt = buildLibrarianPrompt({
+            passages: [{ mesId: 3, text: 'The tide turned.' }],
+            lore: [{ comment: 'Edda', key: ['Edda'], content: 'Grey eyes.' }, { comment: 'Tom Hidden', key: ['Tommy'], content: 'OFF-SENTINEL', disable: true }],
+        });
+        const sent = JSON.stringify(prompt);
+        expect(sent).toContain('Grey eyes.');
+        for (const hidden of ['Tom Hidden', 'Tommy', 'OFF-SENTINEL']) expect(sent).not.toContain(hidden);
+    });
+
     test('writes integer badge counts into chat metadata', () => {
         const metadata = {};
         expect(syncCountsToMetadata(metadata, { openContradictions: 2.7, pendingSuggestions: '3' })).toBe(true);
@@ -413,6 +423,15 @@ describe('Librarian requests and storage', () => {
         expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toMatchObject({ chatId: 'A', expectedRevisions: { librarian: 'l' } });
         fetchImpl.mockResolvedValueOnce({ ok: false, status: 404 });
         await expect(fetchStudioState(options)).rejects.toThrow();
+    });
+
+    test('never writes over an entry the Cast owns', async () => {
+        const entry = { uid: 7, key: ['Mara'], comment: 'Mara', content: 'Ferrywoman.', sbstoryCast: 'p_mara' };
+        const worldInfo = { loadWorldInfo: jest.fn(async () => ({ entries: { 7: { ...entry } } })), saveWorldInfo: jest.fn(async () => true), createWorldInfoEntry: jest.fn() };
+        const update = { target: 'world-info', name: 'Mara', keywords: ['Mara'], content: 'A queen.', world: 'Harbour', uid: 7, previousContent: 'Ferrywoman.' };
+        await expect(applyLoreSuggestion(update, { worldInfo, lore: [{ ...entry, world: 'Harbour' }] })).rejects.toThrow('Mara is in the Cast.');
+        expect(worldInfo.saveWorldInfo).not.toHaveBeenCalled();
+        expect(worldInfo.createWorldInfoEntry).not.toHaveBeenCalled();
     });
 
     test('applies a lore suggestion only when the entry and the book revision are unchanged', async () => {
