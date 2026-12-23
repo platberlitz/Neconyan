@@ -1,1 +1,0 @@
-**Plot Compass** objectives for a card, group or chat no longer vanish when a chat is named or renamed, a card is renamed or you branch a chat, and each level has a new **More objectives** section with optional **Character objectives**, **Short-term objectives** and **Long-term objectives**.
