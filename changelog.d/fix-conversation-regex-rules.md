@@ -1,0 +1,1 @@
+On the active connection, regex rules on AI replies now handle capture groups, and fill in the user and character name placeholders in **Conversation** and server-written Roleplay. In **Conversation**, a rule with any other macro is left out instead of stopping the reply.

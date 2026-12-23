@@ -19501,7 +19501,7 @@
   "The account reset request is missing. Start again.": "A solicitação de redefinição da conta não foi encontrada. Comece novamente.",
   "This request belongs to a different task. Start again.": "Esta solicitação pertence a outra tarefa. Comece novamente.",
   "That code is not correct.": "Esse código não está correto.",
-  "Server-side text rules for AI replies must use plain find-and-replace. Macros (placeholders such as {{user}}) and capture groups only work in the browser, so remove them or use a rule that only changes the prompt.": "No servidor, as regras de texto para respostas da IA só podem usar localizar e substituir simples. As macros (marcadores como {{user}}) e os grupos de captura só funcionam no navegador, então remova-os ou use uma regra que altere apenas o prompt.",
+  "Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.": "No servidor, as regras de texto para respostas da IA não executam algumas macros, como {{random}} ou, fora de Conversa e Roleplay, {{user}}. Remova-as ou use uma regra que altere apenas o prompt.",
   "The character edit changed before it was reviewed.": "A edição do personagem mudou antes de ser revisada.",
   "The approved character change has no finished save record.": "A alteração aprovada do personagem não tem um registro de salvamento concluído.",
   "The caption key is missing.": "A chave de legendagem não foi encontrada.",
