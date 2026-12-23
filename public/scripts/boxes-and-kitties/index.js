@@ -421,6 +421,7 @@ function routeCtx() {
         show,
         loadLook,
         lookControls,
+        ensureLazyStyles,
         ensureStudioStyles,
         confirmDialog,
         showHall,

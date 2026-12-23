@@ -157,6 +157,7 @@ export function renderSetupRoute(ctx, state, overview) {
             state.api.notes().catch(() => null),
             state.api.lorebooks().catch(() => null),
             state.root.dataset.bkKind ? import('./views/kamige-setup.js') : null,
+            state.root.dataset.bkKind ? ctx.ensureLazyStyles('kamige') : null,
         ]);
         if (!isCurrent()) return;
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
@@ -191,6 +192,7 @@ export function renderSetupRoute(ctx, state, overview) {
                 beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
         }));
+        kamigeSetup?.followSetup(state.root);
     });
 }
 

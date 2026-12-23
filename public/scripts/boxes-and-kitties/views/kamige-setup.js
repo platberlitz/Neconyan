@@ -1,9 +1,13 @@
 // What Setup says and offers for a kamige in place of the campaign words.
 import { h } from '../ui.js';
+import { mountMore } from '../components/kamige-more.js';
 import { SPEEDS, readingPrefs, saveReadingPrefs } from '../components/kamige-prefs.js';
 
 const FOCUS = Object.freeze({ mystery: 'Mystery', romance: 'Romance', both: 'Mystery and romance' });
 const HUES = Object.freeze({ romance: 345 });
+
+/** Setup scrolls as a whole, so its bar says when a step goes on below. */
+export const followSetup = root => mountMore(root.querySelector('.bk-setup-pager'), root, root);
 
 export function createKamigeSetup(cards = []) {
     const prefs = readingPrefs();

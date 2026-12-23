@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
-import { follow, openKamige, phase, playOne, scrollCue, settled, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { atRest, follow, openKamige, phase, playOne, scrollCue, settled, setupCue, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Kamige Maker (milestone V3): the sixth mode opens its own Hall, and chapter one of both bundled
 // stories reads from the first page to the chapter break with no model connected.
@@ -90,12 +90,21 @@ for (const phone of [true, false]) {
             await expect(card).toContainText(story.genre);
             await press(page, card, phone);
             await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
+            await expect.poll(() => setupCue(page), { message: 'setup' }).toBe('');
             await screenshot(page, info, `kamige-setup-${story.id}-${size}`);
             await goToSetupStep(page, 'character', phone);
             await page.locator('#bk-setup-name').fill('Wren Ashdown');
             await goToSetupStep(page, 'rules', phone);
             await expect(page.locator(`${ROOT} details[data-bk-setup-extra='kamige']`)).toBeVisible();
+            await expect.poll(() => setupCue(page), { message: 'rules' }).toBe('');
             await screenshot(page, info, `kamige-rules-${story.id}-${size}`);
+            const setupMore = page.locator(`${ROOT} .bk-setup-pager .bk-more-below`);
+            for (let n = 0; n < 12 && await setupMore.isVisible(); n++) {
+                await press(page, setupMore, phone);
+                await atRest(page, ROOT);
+                await expect.poll(() => setupCue(page)).toBe('');
+            }
+            await expect(setupMore).toBeHidden();
             await goToSetupStep(page, 'terms', phone);
             await expect(page.locator(`${ROOT} .bk-setup`)).toContainText(`Difficulty: ${story.tier}`);
             await press(page, page.locator('#bk-setup-accept'), phone);
@@ -165,7 +174,7 @@ for (const phone of [true, false]) {
                 const from = await page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(node => node.scrollTop);
                 await press(page, more, phone);
                 await expect.poll(() => page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(node => node.scrollTop)).toBeGreaterThan(from);
-                await page.waitForTimeout(400);
+                await atRest(page, `${ROOT} .bk-page[data-bk-active="true"]`);
             }
             for (const reached of ['.bk-rest-more', '.bk-advance-go']) expect(await wholeInPage(page, reached), reached).toBeTruthy();
             await screenshot(page, info, `kamige-chapter-rest-${story.id}-${size}`);

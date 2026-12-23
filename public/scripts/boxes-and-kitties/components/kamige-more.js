@@ -8,11 +8,12 @@ const SLACK = 4;
  * Says when the open page goes on below its edge.
  * @param {object} host the story pager
  * @param {object} root the mode's root, which knows whether motion is wanted
+ * @param {object} [scroller] what scrolls, when that is not the open page itself
  */
-export function mountMore(host, root) {
+export function mountMore(host, root, scroller = null) {
     const doc = host.ownerDocument;
     const view = doc?.defaultView;
-    const page = () => host.querySelector('[data-bk-active="true"]');
+    const page = () => scroller ?? host.querySelector('[data-bk-active="true"]');
     let frame = 0;
     let watched = [];
 
@@ -29,6 +30,7 @@ export function mountMore(host, root) {
 
     function sync() {
         frame = 0;
+        if (scroller && !host.isConnected) return void destroy();
         const open = page();
         if (!open) return;
         watch(open);
@@ -61,18 +63,19 @@ export function mountMore(host, root) {
     host.querySelector('.bk-pager-bar')?.append(element);
     if (changes) {
         changes.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bk-active'] });
-        host.addEventListener('scroll', soon, true);
+        (scroller ?? host).addEventListener('scroll', soon, true);
         view.addEventListener('resize', soon);
         soon();
     }
 
-    return {
-        destroy() {
-            changes?.disconnect();
-            sizes?.disconnect();
-            host.removeEventListener('scroll', soon, true);
-            view?.removeEventListener('resize', soon);
-            if (frame) view.cancelAnimationFrame(frame);
-        },
-    };
+    function destroy() {
+        changes?.disconnect();
+        sizes?.disconnect();
+        (scroller ?? host).removeEventListener('scroll', soon, true);
+        view?.removeEventListener('resize', soon);
+        if (frame) view.cancelAnimationFrame(frame);
+        if (scroller) delete scroller.dataset.bkMore;
+    }
+
+    return { destroy };
 }
