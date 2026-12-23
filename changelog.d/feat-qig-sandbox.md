@@ -1,0 +1,1 @@
+**Image Sandbox** is a new page in the sidebar for playing with Quick Image Gen without touching a chat: queue up prompts, draw variations side by side, compare them and only keep the settings you like. Quick Image Gen can also draw with **Kie.ai** now.
