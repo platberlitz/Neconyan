@@ -3,6 +3,7 @@ const REFERENCE_ARRAY_FIELDS = Object.freeze({
     custom: "customApiRefImages",
     nanobanana: "nanobananaRefImages",
     nanogpt: "nanogptRefImages",
+    kie: "kieRefImages",
 });
 
 export const DEFAULT_REGENERATION_REFERENCE_RESULT_LIMIT = 50;

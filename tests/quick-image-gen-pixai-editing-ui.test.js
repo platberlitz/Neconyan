@@ -144,7 +144,7 @@ describe('Quick Image Gen wires PixAI editing into the browser', () => {
         expect(index).toMatch(/pixai: \["pixaiKey", "pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras", "pixaiRefImages"\]/);
         expect(index).toMatch(/if \(s\.provider === "pixai"\) return s\.pixaiRefImages \|\| \[\];/);
         expect(index).toMatch(/pixaiRefImages: \[\.\.\.\(s\.pixaiRefImages \|\| \[\]\)\]/);
-        expect(index).toMatch(/"nanogptRefImages", "pixaiRefImages"\]\)/);
+        expect(index).toMatch(/"nanogptRefImages", "pixaiRefImages", "kieRefImages"\]\)/);
         expect(index).toMatch(/settings\.pixaiRefImages = \[\];/);
     });
 

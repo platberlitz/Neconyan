@@ -41,7 +41,7 @@ const OVERRIDE_NORMALIZERS = Object.freeze({
 export const SANDBOX_OVERRIDE_KEYS = Object.freeze(Object.keys(OVERRIDE_NORMALIZERS));
 
 export const SANDBOX_IMAGE_LIST_KEYS = Object.freeze([
-    "proxyRefImages", "customApiRefImages", "pixaiRefImages", "nanobananaRefImages", "nanogptRefImages",
+    "proxyRefImages", "customApiRefImages", "pixaiRefImages", "nanobananaRefImages", "nanogptRefImages", "kieRefImages",
 ]);
 
 const FORCED_RUN_SETTINGS = Object.freeze({

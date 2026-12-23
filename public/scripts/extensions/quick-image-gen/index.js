@@ -215,6 +215,19 @@ import {
 } from "./lib/pixai-editing.js";
 import { decodePixaiDataUrl } from "./lib/pixai-editing-pixels.js";
 import {
+    KIE_CREATE_URL,
+    KIE_DEFAULT_MODEL,
+    KIE_MODELS,
+    KIE_RESOLUTIONS,
+    buildKieImageRequestFromSettings,
+    createKieTask,
+    getKieModel,
+    getKieModelName,
+    getKieReferenceLimit,
+    pollKieTask,
+    uploadKieReference,
+} from "./lib/kie.js";
+import {
     buildContextMediaCandidates,
     canDeleteContextMediaPath,
     contextMediaBytesMatchFormat,
@@ -1043,6 +1056,7 @@ const PROVIDER_KEY_FIELDS = {
     together: "togetherKey",
     zai: "zaiKey",
     pixai: "pixaiKey",
+    kie: "kieKey",
     pollinations: "pollinationsKey",
     custom: "customApiKey",
 };
@@ -1073,7 +1087,7 @@ function collectQigStatus(s = getSettings()) {
     items.push(providerName);
     const model = s.provider === "pixai"
         ? (getPixaiModelName(s.pixaiModel) || getProviderModelId(s))
-        : getProviderModelId(s);
+        : s.provider === "kie" ? (getKieModelName(s.kieModel) || getProviderModelId(s)) : getProviderModelId(s);
     if (model) items.push(model);
     items.push(`${s.width}\u00d7${s.height}`);
     items.push(getPromptSourceLabel(derivePromptSource(s)));
@@ -1330,6 +1344,12 @@ const defaultSettings = {
     pixaiPromptHelper: PIXAI_DEFAULT_PROMPT_HELPER,
     pixaiLoras: "",
     pixaiRefImages: [],
+    kieKey: "",
+    kieModel: KIE_DEFAULT_MODEL,
+    kieResolution: "1K",
+    kieOutputFormat: "png",
+    kieQuality: "standard",
+    kieRefImages: [],
     // Pollinations
     pollinationsKey: "",
     pollinationsModel: "",
@@ -2435,6 +2455,7 @@ const PROVIDER_KEYS = {
     together: ["togetherKey", "togetherModel"],
     zai: ["zaiKey", "zaiModel", "zaiQuality"],
     pixai: ["pixaiKey", "pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras", "pixaiRefImages"],
+    kie: ["kieKey", "kieModel", "kieResolution", "kieOutputFormat", "kieQuality", "kieRefImages"],
     local: ["localUrl", "localType", "localModel", "localRefImage", "localDenoise", "a1111Model", "a1111ClipSkip", "a1111Scheduler", "a1111RestoreFaces", "a1111Tiling", "a1111Subseed", "a1111SubseedStrength", "a1111Adetailer", "a1111AdetailerModel", "a1111AdetailerPrompt", "a1111AdetailerNegative", "a1111AdetailerDenoise", "a1111AdetailerConfidence", "a1111AdetailerMaskBlur", "a1111AdetailerDilateErode", "a1111AdetailerInpaintOnlyMasked", "a1111AdetailerInpaintPadding", "a1111Adetailer2", "a1111Adetailer2Model", "a1111Adetailer2Prompt", "a1111Adetailer2Negative", "a1111Adetailer2Denoise", "a1111Adetailer2Confidence", "a1111Adetailer2MaskBlur", "a1111Adetailer2DilateErode", "a1111Adetailer2InpaintOnlyMasked", "a1111Adetailer2InpaintPadding", "a1111Loras", "a1111Vae", "a1111HiresFix", "a1111HiresUpscaler", "a1111HiresScale", "a1111HiresSteps", "a1111HiresDenoise", "a1111HiresSampler", "a1111HiresScheduler", "a1111HiresPrompt", "a1111HiresNegative", "a1111HiresResizeX", "a1111HiresResizeY", "a1111SaveToWebUI", "a1111IpAdapter", "a1111IpAdapterMode", "a1111IpAdapterWeight", "a1111IpAdapterPixelPerfect", "a1111IpAdapterResizeMode", "a1111IpAdapterControlMode", "a1111IpAdapterStartStep", "a1111IpAdapterEndStep", "a1111ControlNet", "a1111ControlNetModel", "a1111ControlNetModule", "a1111ControlNetWeight", "a1111ControlNetResizeMode", "a1111ControlNetControlMode", "a1111ControlNetPixelPerfect", "a1111ControlNetGuidanceStart", "a1111ControlNetGuidanceEnd", "a1111ControlNetImage", "comfyWorkflow", "comfyModelLoader", "comfyClipSkip", "comfyDenoise", "comfyScheduler", "comfyTimeout", "comfyUpscale", "comfyUpscaleModel", "comfyLoras", "comfyOutputNodeIds", "comfyOutputImageIndex", "comfyAllowLegacyInterrupt", "comfySkipNegativePrompt", "comfyFluxClipModel1", "comfyFluxClipModel2", "comfyFluxVaeModel", "comfyFluxClipType", "a1111InterruptServer", "comfyWorkflowComponentOverrides"],
     proxy: ["proxyUrl", "proxyKey", "proxyModel", "proxyLoras", "proxyFacefix", "proxyExtraInstructions", "proxyRefImages", "proxyTimeout", "proxyComfyMode", "proxyComfyTimeout", "proxyComfyNodeId", "proxyComfyWorkflow"],
     custom: ["customApiUrl", "customApiKey", "customApiAuthType", "customApiAuthName", "customApiModel", "customApiPollUrl", "customApiRefImages"]
@@ -2459,6 +2480,7 @@ const PROVIDERS = {
     together: { name: "Together AI", needsKey: true },
     zai: { name: "Z.AI", needsKey: true },
     pixai: { name: "PixAI", needsKey: true },
+    kie: { name: "Kie.ai", needsKey: true },
     local: { name: "Local (A1111/ComfyUI)", needsKey: false },
     proxy: { name: uiText("Reverse Proxy (OpenAI-compatible)"), needsKey: false },
     custom: { name: "Custom API", needsKey: false }
@@ -10108,6 +10130,13 @@ function addReferenceImageToSettings(settings, source, provider = settings.provi
         }
         return append("pixaiRefImages", PIXAI_CONTEXT_IMAGE_LIMITS.maxCount, `Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`, "");
     }
+    if (provider === "kie") {
+        const maxReferences = getKieReferenceLimit(settings.kieModel);
+        if (!maxReferences) return "This Kie.ai model does not take reference images. Choose one that does.";
+        return append("kieRefImages", maxReferences, maxReferences === 1
+            ? "This Kie.ai model takes one reference image"
+            : `Maximum ${maxReferences} reference images reached`, "Reference images are limited to 25 MiB total");
+    }
     if (provider === "nanobanana" || provider === "nanogpt") {
         const maxReferences = provider === "nanogpt" ? getNanoGptReferenceLimit(settings) : NANOBANANA_MAX_REFERENCE_IMAGES;
         return append(provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages", maxReferences,
@@ -10132,6 +10161,7 @@ async function useImageAsReference(source, popup) {
     saveSettingsDebounced();
     if (s.provider === "custom") renderCustomApiRefImages();
     else if (s.provider === "pixai") renderPixaiRefImages();
+    else if (s.provider === "kie") renderKieRefImages();
     else if (s.provider === "nanobanana") renderNanobananaRefImages();
     else if (s.provider === "nanogpt") renderNanogptRefImages();
     else syncLocalReferencePreview(s);
@@ -13981,6 +14011,42 @@ async function genPixAI(prompt, negative, s, signal, options = {}) {
     return { url, effectiveRequest: { parameters: effectiveParameters } };
 }
 
+async function readKieReference(source) {
+    if (/^data:/i.test(source)) return source;
+    const response = await fetch(source, { credentials: "same-origin", redirect: "error" });
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText("The reference image could not be read (${0})."), response.status));
+    const buffer = await readResponseArrayBuffer(response, MAX_IMAGE_BYTES);
+    const format = detectImageFormat(buffer);
+    if (!format) throw new Error(uiText("The reference image is not a supported picture."));
+    return `data:${format.mime};base64,${arrayBufferToBase64(buffer)}`;
+}
+
+async function genKie(prompt, negative, s, signal) {
+    const apiKey = String(s.kieKey || "").trim();
+    if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Kie.ai"));
+    const seed = resolveRandomSeed(s.seed, s);
+    const sources = getKieReferenceLimit(s.kieModel) ? s.kieRefImages || [] : [];
+    const build = referenceUrls => buildKieImageRequestFromSettings(s, prompt, negative, seed, referenceUrls);
+    // Check the whole request before anything is uploaded.
+    build(sources);
+    const referenceUrls = [];
+    for (const [index, source] of sources.entries()) {
+        const publicUrl = /^https:/i.test(source) && normalizePublicHttpsImageUrl(source);
+        referenceUrls.push(publicUrl || await uploadKieReference({
+            dataUrl: await readKieReference(source), fileName: `qig-${generateUUID()}-${index + 1}`, apiKey, fetchImpl: corsFetch, signal,
+        }));
+    }
+    const { body, effectiveParameters } = build(referenceUrls);
+    if (body.input.prompt?.length < String(prompt || "").length) {
+        log(`Kie.ai: prompt shortened to ${body.input.prompt.length} characters, the most this model reads`);
+    }
+    const taskId = await createKieTask({ body, apiKey, fetchImpl: corsFetch, signal });
+    log(`Kie.ai: task ${taskId} submitted`);
+    // Kie.ai documents no way to cancel: a stopped run ends the waiting, and the task may still finish and be charged.
+    const urls = await pollKieTask({ taskId, apiKey, fetchImpl: corsFetch, signal, wait: abortableSleep });
+    return { images: urls.map(url => ({ url })), effectiveRequest: { parameters: effectiveParameters } };
+}
+
 async function genOpenAICompatibleImageProvider(provider, providerName, apiUrl, apiKey, model, prompt, negative, s, signal, options = {}) {
     if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), providerName));
     const trimmedModel = String(model || "").trim();
@@ -14127,6 +14193,7 @@ const providerGenerators = {
     together: genTogether,
     zai: genZai,
     pixai: genPixAI,
+    kie: genKie,
     local: genLocal,
     comfyui: genLocal,
     proxy: genProxy,
@@ -14295,6 +14362,9 @@ function getHostedProviderOutputRequest(provider, settings) {
         case "pixai":
             // The image host is another origin, so the key header never reaches it.
             return { requestUrl: PIXAI_CREATE_URL, headers: { Authorization: `Bearer ${settings.pixaiKey}` } };
+        case "kie":
+            // The image host never receives the key.
+            return { requestUrl: KIE_CREATE_URL, headers: { Authorization: `Bearer ${settings.kieKey}` } };
         default:
             return null;
     }
@@ -14733,6 +14803,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
         customApiRefImages: [],
         nanobananaRefImages: [],
         nanogptRefImages: [],
+        kieRefImages: [],
         localRefImage: "",
         a1111ControlNetImage: "",
         ...(reproducibleSettings || {}),
@@ -16336,6 +16407,7 @@ function getCurrentRefImages(s) {
     if (s.provider === "nanobanana") return s.nanobananaRefImages || [];
     if (s.provider === "nanogpt") return s.nanogptRefImages || [];
     if (s.provider === "pixai") return s.pixaiRefImages || [];
+    if (s.provider === "kie") return s.kieRefImages || [];
     if (s.provider === "local") return s.localRefImage || "";
     return [];
 }
@@ -16352,6 +16424,7 @@ function cloneCharScopedState(s = getSettings()) {
         nanobananaRefImages: [...(s.nanobananaRefImages || [])],
         nanogptRefImages: [...(s.nanogptRefImages || [])],
         pixaiRefImages: [...(s.pixaiRefImages || [])],
+        kieRefImages: [...(s.kieRefImages || [])],
         localRefImage: s.localRefImage || "",
     };
 }
@@ -16364,7 +16437,7 @@ function applyCharScopedStateToGenerationSettings(settings, state) {
             settings[key] = state[key] ?? fallback[key];
         }
     }
-    for (const key of ["proxyRefImages", "customApiRefImages", "nanobananaRefImages", "nanogptRefImages", "pixaiRefImages"]) {
+    for (const key of ["proxyRefImages", "customApiRefImages", "nanobananaRefImages", "nanogptRefImages", "pixaiRefImages", "kieRefImages"]) {
         if (Object.prototype.hasOwnProperty.call(state, key)) {
             settings[key] = [...(state[key] || [])];
         }
@@ -16380,6 +16453,7 @@ function clearCharacterReferenceSettings(settings) {
     settings.nanobananaRefImages = [];
     settings.nanogptRefImages = [];
     settings.pixaiRefImages = [];
+    settings.kieRefImages = [];
     settings.localRefImage = "";
 }
 
@@ -16425,6 +16499,7 @@ function getScopedCharacterGenerationSettings(baseSettings, context) {
     if (settings.provider === "custom") settings.customApiRefImages = referenceList;
     if (settings.provider === "nanobanana") settings.nanobananaRefImages = referenceList;
     if (settings.provider === "nanogpt") settings.nanogptRefImages = referenceList;
+    if (settings.provider === "kie") settings.kieRefImages = referenceList;
     if (settings.provider === "local") settings.localRefImage = typeof references === "string" ? references : "";
     return settings;
 }
@@ -16457,6 +16532,7 @@ function applyCharScopedState(state, s = getSettings(), { forcePrompt = false } 
     s.customApiRefImages = [...(state.customApiRefImages || [])];
     s.nanobananaRefImages = [...(state.nanobananaRefImages || [])];
     s.nanogptRefImages = [...(state.nanogptRefImages || [])];
+    s.kieRefImages = [...(state.kieRefImages || [])];
     s.localRefImage = state.localRefImage || "";
 
     const negativeEl = document.getElementById("qig-negative");
@@ -16483,6 +16559,7 @@ function applyCharScopedState(state, s = getSettings(), { forcePrompt = false } 
     renderCustomApiRefImages();
     renderNanobananaRefImages();
     renderNanogptRefImages();
+    renderKieRefImages();
     const localPreview = document.getElementById("qig-local-ref-preview");
     if (localPreview) {
         localPreview.src = s.localRefImage || "";
@@ -16511,6 +16588,7 @@ function getGlobalConfigurationSettings(s = getSettings()) {
         customApiRefImages: Array.isArray(base.customApiRefImages) ? [...base.customApiRefImages] : [...(s.customApiRefImages || [])],
         nanobananaRefImages: Array.isArray(base.nanobananaRefImages) ? [...base.nanobananaRefImages] : [...(s.nanobananaRefImages || [])],
         nanogptRefImages: Array.isArray(base.nanogptRefImages) ? [...base.nanogptRefImages] : [...(s.nanogptRefImages || [])],
+        kieRefImages: Array.isArray(base.kieRefImages) ? [...base.kieRefImages] : [...(s.kieRefImages || [])],
         localRefImage: typeof base.localRefImage === "string" ? base.localRefImage : (s.localRefImage || ""),
     };
 }
@@ -17056,6 +17134,7 @@ async function performLoadCharSettings(isCurrent) {
     s.customApiRefImages = [];
     s.nanobananaRefImages = [];
     s.nanogptRefImages = [];
+    s.kieRefImages = [];
     s.localRefImage = "";
     if (hasRefs) {
         if (s.provider === "proxy") {
@@ -17066,6 +17145,8 @@ async function performLoadCharSettings(isCurrent) {
             s.nanobananaRefImages = [...refs];
         } else if (s.provider === "nanogpt") {
             s.nanogptRefImages = [...refs];
+        } else if (s.provider === "kie") {
+            s.kieRefImages = [...refs];
         } else if (s.provider === "local") {
             s.localRefImage = refs;
         }
@@ -17074,6 +17155,7 @@ async function performLoadCharSettings(isCurrent) {
     renderCustomApiRefImages();
     renderNanobananaRefImages();
     renderNanogptRefImages();
+    renderKieRefImages();
     const localPreview = document.getElementById("qig-local-ref-preview");
     if (localPreview) {
         localPreview.src = s.localRefImage || "";
@@ -18241,6 +18323,7 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         together: [["qig-together-key", "togetherKey"], ["qig-together-model", "togetherModel"]],
         zai: [["qig-zai-key", "zaiKey"], ["qig-zai-model", "zaiModel"], ["qig-zai-quality", "zaiQuality"]],
         pixai: [["qig-pixai-key", "pixaiKey"], ["qig-pixai-mode", "pixaiMode"], ["qig-pixai-prompt-helper", "pixaiPromptHelper"]],
+        kie: [["qig-kie-key", "kieKey"], ["qig-kie-model", "kieModel"], ["qig-kie-resolution", "kieResolution"], ["qig-kie-format", "kieOutputFormat"], ["qig-kie-quality", "kieQuality"]],
         local: [
             ["qig-local-url", "localUrl"],
             ["qig-local-type", "localType"],
@@ -18420,6 +18503,7 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         renderPixaiLoraRows(s);
         setupPixaiLoraRows();
     }
+    if (provider === "kie") syncKieModelControls(s);
     syncGenerationSettingsControls(s);
     if (updateProviderVisibility) updateProviderUI();
 }
@@ -18805,6 +18889,47 @@ function removePixaiRefImage(idx) {
     s.pixaiRefImages.splice(idx, 1);
     saveSettingsDebounced();
     renderPixaiRefImages();
+}
+
+// Shows only the options the chosen Kie.ai model has.
+function syncKieModelControls(settings = getSettings()) {
+    const model = getKieModel(settings.kieModel);
+    const show = (id, visible) => {
+        const field = document.getElementById(id);
+        if (field) field.hidden = !visible;
+    };
+    show("qig-kie-resolution-field", Boolean(model?.resolutions));
+    show("qig-kie-format-field", Boolean(model?.formats));
+    show("qig-kie-quality-field", Boolean(model?.qualities));
+    show("qig-kie-reference-fields", Boolean(model?.references));
+    for (const option of document.querySelectorAll("#qig-kie-resolution option")) {
+        option.disabled = Boolean(model?.resolutions) && !model.resolutions.includes(option.value);
+    }
+    const hint = document.getElementById("qig-kie-reference-hint");
+    if (hint && model?.references) {
+        hint.textContent = model.references.required
+            ? formatLocaleSlots(translate("This model needs an input image. It takes up to ${0}."), model.references.max)
+            : formatLocaleSlots(translate("This model takes up to ${0} reference images."), model.references.max);
+    }
+    renderKieRefImages();
+}
+
+function kieModelOptions(current) {
+    const selected = getKieModel(current)?.id;
+    return [...new Set(KIE_MODELS.map(model => model.group))].map(group => `<optgroup label="${group}">${KIE_MODELS
+        .filter(model => model.group === group)
+        .map(model => `<option value="${model.id}" ${model.id === selected ? "selected" : ""}>${model.name}</option>`).join("")}</optgroup>`).join("");
+}
+
+function renderKieRefImages() {
+    const container = getOrCacheElement("qig-kie-refs");
+    if (container) renderReferenceImageList(container, getSettings().kieRefImages || [], removeKieRefImage);
+}
+
+function removeKieRefImage(idx) {
+    getSettings().kieRefImages.splice(idx, 1);
+    saveSettingsDebounced();
+    renderKieRefImages();
 }
 
 function renderNanogptRefImages() {
@@ -19694,6 +19819,45 @@ function createUI() {
                         <option value="medium" ${s.pixaiPromptHelper === "medium" ? "selected" : ""}>Medium rewrite (extra cost)</option>
                     </select>
                     <div class="form-hint">Width and height snap to the nearest PixAI aspect ratio; a long side over 1280 px uses the larger 1.5k size. Steps, CFG and sampler apply to Haruka v2 and Hoshino v2 only.</div>
+                </div>
+
+                <div id="qig-kie-settings" class="qig-provider-section">
+                    <label for="qig-kie-key">Kie.ai API Key</label>
+                    <input id="qig-kie-key" type="password" value="${esc(s.kieKey)}" autocomplete="off">
+                    <small>Create one on the API Key page at kie.ai. Each image spends credits from your Kie.ai account.</small>
+                    <label for="qig-kie-model">Model</label>
+                    <select id="qig-kie-model">${kieModelOptions(s.kieModel)}</select>
+                    <div id="qig-kie-resolution-field">
+                        <label for="qig-kie-resolution">Resolution</label>
+                        <select id="qig-kie-resolution">${KIE_RESOLUTIONS.map(value => `<option value="${value}" ${s.kieResolution === value ? "selected" : ""}>${value}</option>`).join("")}</select>
+                        <small>Larger pictures usually cost more.</small>
+                    </div>
+                    <div id="qig-kie-quality-field">
+                        <label for="qig-kie-quality">Quality</label>
+                        <select id="qig-kie-quality">
+                            <option value="standard" ${s.kieQuality !== "high" ? "selected" : ""}>Standard</option>
+                            <option value="high" ${s.kieQuality === "high" ? "selected" : ""}>High (may cost more)</option>
+                        </select>
+                    </div>
+                    <div id="qig-kie-format-field">
+                        <label for="qig-kie-format">File format</label>
+                        <select id="qig-kie-format">
+                            <option value="png" ${s.kieOutputFormat !== "jpeg" ? "selected" : ""}>PNG</option>
+                            <option value="jpeg" ${s.kieOutputFormat === "jpeg" ? "selected" : ""}>JPEG</option>
+                        </select>
+                    </div>
+                    <div id="qig-kie-reference-fields" class="qig-field">
+                        <label>Reference Images</label>
+                        <div id="qig-kie-refs" class="qig-ref-grid"></div>
+                        <input type="file" id="qig-kie-ref-input" accept="image/*" multiple style="display:none">
+                        <div class="qig-ref-controls">
+                            <button id="qig-kie-ref-btn" class="menu_button" type="button" title="Add reference image files"><span class="fa-solid fa-paperclip"></span><span>Files</span></button>
+                            <input id="qig-kie-ref-url" type="text" placeholder="Paste image URL and press Enter">
+                        </div>
+                        <small id="qig-kie-reference-hint"></small>
+                        <small>Reference images are uploaded to Kie.ai, which deletes them after 24 hours.</small>
+                    </div>
+                    <div class="form-hint">Width and height snap to the nearest shape the model accepts. Stopping only ends the wait here: Kie.ai has no way to cancel a running image, so it may still finish and be charged.</div>
                 </div>
 
                 <div id="qig-local-settings" class="qig-provider-section">
@@ -20857,6 +21021,14 @@ function createUI() {
     bind("qig-zai-key", "zaiKey");
     bind("qig-zai-model", "zaiModel");
     bind("qig-zai-quality", "zaiQuality");
+    bind("qig-kie-key", "kieKey");
+    bind("qig-kie-model", "kieModel", false, false, () => {
+        syncKieModelControls();
+        updateGenerationCapabilitiesUI();
+    });
+    bind("qig-kie-resolution", "kieResolution");
+    bind("qig-kie-quality", "kieQuality");
+    bind("qig-kie-format", "kieOutputFormat");
     bind("qig-pixai-key", "pixaiKey");
     bind("qig-pixai-mode", "pixaiMode");
     bind("qig-pixai-prompt-helper", "pixaiPromptHelper");
@@ -21472,6 +21644,36 @@ function createUI() {
         pixaiRefUrl.value = "";
     };
     renderPixaiRefImages();
+
+    // Kie.ai reference images handling
+    const kieRefInput = getOrCacheElement("qig-kie-ref-input");
+    document.getElementById("qig-kie-ref-btn").onclick = () => kieRefInput.click();
+    kieRefInput.onchange = async (e) => {
+        try {
+            const s = getSettings();
+            const { sources, errors } = await readValidatedReferenceFiles(e.target.files, s.kieRefImages || [], getKieReferenceLimit(s.kieModel));
+            reportReferenceFileErrors(errors);
+            if (!sources.length) return;
+            s.kieRefImages = [...(s.kieRefImages || []), ...sources];
+            saveSettingsDebounced();
+            renderKieRefImages();
+        } finally {
+            kieRefInput.value = "";
+        }
+    };
+    const kieRefUrl = getOrCacheElement("qig-kie-ref-url");
+    kieRefUrl.onkeydown = (e) => {
+        if (e.key !== "Enter" || !kieRefUrl.value.trim()) return;
+        const problem = addReferenceImageToSettings(getSettings(), kieRefUrl.value.trim(), "kie");
+        if (problem) {
+            qigToast.warning(problem);
+            return;
+        }
+        saveSettingsDebounced();
+        renderKieRefImages();
+        kieRefUrl.value = "";
+    };
+    syncKieModelControls();
 
     // NanoGPT reference images handling
     const nanogptRefInput = getOrCacheElement("qig-nanogpt-ref-input");
@@ -24235,6 +24437,7 @@ const PROVIDER_MODEL_KEYS = Object.freeze({
     together: "togetherModel",
     zai: "zaiModel",
     pixai: "pixaiModel",
+    kie: "kieModel",
     proxy: "proxyModel",
     custom: "customApiModel",
 });
@@ -24250,6 +24453,7 @@ function getProviderModelId(settings, provider = settings?.provider) {
     const key = getProviderModelKey(provider, settings);
     const model = key ? settings?.[key] : null;
     if (provider === "pixai") return String(model || "").trim() || PIXAI_DEFAULT_MODEL;
+    if (provider === "kie") return String(model || "").trim() || KIE_DEFAULT_MODEL;
     if (provider === "pollinations") return model || "flux";
     if (provider === "zai") return model || "cogview-4-250304";
     return model || null;
@@ -24677,6 +24881,7 @@ async function handleMetadataDrop(e) {
                     case "together": s.togetherModel = params.model; break;
                     case "zai": s.zaiModel = params.model; break;
                     case "pixai": s.pixaiModel = String(params.model).trim(); break;
+                    case "kie": if (getKieModel(params.model)) s.kieModel = String(params.model).trim(); break;
                     case "local":
                         if ((importedBackend || s.localType) === "comfyui") {
                             s.localModel = params.model;
@@ -24778,7 +24983,7 @@ function sandboxAcceptsImages(settings) {
     if (["local", "proxy", "nanobanana"].includes(settings.provider)) return true;
     const { capabilities, customCapabilities } = getEffectiveGenerationCapabilities(settings);
     if (settings.provider === "custom") return Boolean(customCapabilities?.referenceImages);
-    return ["pixai", "nanogpt"].includes(settings.provider) && Boolean(capabilities.referenceImages);
+    return ["pixai", "nanogpt", "kie"].includes(settings.provider) && Boolean(capabilities.referenceImages);
 }
 
 function getSandboxController() {
@@ -24820,8 +25025,8 @@ function describeSandboxSettings() {
     return {
         provider,
         providerName: PROVIDERS[provider]?.name || provider,
-        modelName: (provider === "pixai" ? getPixaiModelName(modelId) : modelId) || "",
-        models: PROVIDER_MODELS[provider] || [],
+        modelName: (provider === "pixai" ? getPixaiModelName(modelId) : provider === "kie" ? getKieModelName(modelId) : modelId) || "",
+        models: provider === "kie" ? KIE_MODELS : PROVIDER_MODELS[provider] || [],
         hasModel: Boolean(getProviderModelKey(provider, settings)),
         values: readSandboxValues(settings, getProviderModelKey),
         capabilities,

@@ -458,6 +458,7 @@ const CHARACTER_REFERENCE_ARRAY_KEYS = Object.freeze({
     custom: "customApiRefImages",
     nanobanana: "nanobananaRefImages",
     nanogpt: "nanogptRefImages",
+    kie: "kieRefImages",
 });
 
 export function normalizeCharacterReferenceRecord(value, legacyProvider = "") {

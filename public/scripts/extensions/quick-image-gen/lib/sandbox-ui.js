@@ -8,7 +8,7 @@ import {
 const ASPECTS = Object.freeze(["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9"]);
 const RECENT_LIMIT = 60;
 // These services have no way to cancel a task that has started.
-const UNCANCELLABLE_PROVIDERS = Object.freeze(["pixai"]);
+const UNCANCELLABLE_PROVIDERS = Object.freeze(["pixai", "kie"]);
 const REMOVABLE_ATTRIBUTES = Object.freeze(["hidden", "disabled", "aria-disabled", "data-state", "src"]);
 
 function escapeHtml(value) {
@@ -394,7 +394,7 @@ export function createSandboxView(mount, api) {
         const text = drew ? fill("Drew ${0} of ${1}. ${2} failed: ${3}", drew, drew + failed, failed, cause) : cause;
         const retry = group.length === 1 ? button("job-retry", "fa-rotate-right", translate("Try again"), { attributes: `data-value="${last.id}"` }) : "";
         return `<div class="qig-sandbox-callout" role="alert" data-key="failed">
-            ${drew ? "" : `<h4>${translate("The picture could not be drawn")}</h4>`}
+            ${drew ? "" : `<strong>${translate("The picture could not be drawn")}</strong>`}
             <p data-i18n-ignore>${escapeHtml(text)}</p>
             <div class="qig-sandbox-actions">${retry}${button("open-logs", "fa-list-check", translate("Open logs"))}${button("open-settings", "fa-gear", translate("Open Quick Image Gen settings"))}</div></div>`;
     }
