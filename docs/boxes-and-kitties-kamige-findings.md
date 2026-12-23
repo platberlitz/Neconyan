@@ -156,7 +156,7 @@ The replies to a line that rolls, a decision and a gift are tested through the r
 
 - V2: the chart check must refuse a line id that appears in more than one scene. A repeated line would count as already heard. (Done in V2.)
 - V3: the view still sends a reroll count and a goal clock, which stays at zero in a kamige. The screen should show neither.
-- V5: limits on meter points per scene, stage events and attitude following the stage are not enforced yet. Only the range of each meter is.
+- V5: limits on meter points per scene, stage events and attitude following the stage are not enforced yet. Only the range of each meter is. (Done in V5.)
 
 ### Simulated games
 
@@ -258,7 +258,7 @@ Everything in the approved outlines must exist by V8. The milestone for each ite
 | Spoken script, chapter three and the finales | V6, with the routes; V8 adds the lines only later tellings hear |
 | Testimony, its five statements, contradictions and hints, and the deductions | Done in V4 |
 | Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | First evidence done in V4 (the label on the bottle of well water); V6 for the scenes that tell it |
-| Giving gifts, and scene 3 of 'Kneading You' ('An Hour While It Proves') teaching them, as the outline asks | V5 |
+| Giving gifts, and scene 3 of 'Kneading You' ('An Hour While It Proves') teaching them, as the outline asks | Done in V5, through the lost property box; free time itself is V6 |
 | The nine heart events | V6 |
 | The choice in the route-lock scene, and the reason Noor's route is closed | V6; the route itself opens in V8 |
 | The finales' own content, and Bryony's second lamp request in hers | V6 |
@@ -382,7 +382,30 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - V6 plays the three questions of chapter three and the decisive hearing. The rules and checks for both are tested on test stories only, as nothing past the route lock can be played yet.
 - A hearing ended by the costly way has no moment picture, as no statement breaks.
 - V9: a costly way paid in Resolve, Supplies or Doom could be out of reach, and a player with no evidence would then have no way out. The checker refuses such a price and takes only a meter, which can always be paid. The Maker must offer only meters there.
-- Before V5, the table view needs room. Its picture preloading (about 5,000 bytes) can move to a file loaded after the first page is drawn, which should free about 4,500 bytes. Its safe look control (about 1,500 bytes) can join the table menu if more is needed.
+- Before V5, the table view needed room. Its picture preloading moved to a file loaded after the first page is drawn. That freed about 1,380 bytes, not the 4,500 I had estimated. Its safe look control (about 1,500 bytes) can join the table menu if more is needed.
+
+## V5: meters, bonds and the Bonds page
+
+**Where things live.** `rules/meters.js` holds the limits per scene, `rules/bonds.js` the stages, drift and what each kind of moment does. `prompts/kamige-bonds.js` tells the storyteller about each bond. The page is `views/kamige-bonds.js` with `components/meter-track.js`, both loaded only for a kamige.
+
+**What moves a bond.** Only the rules do: authored points, a liked or disliked approach on a pressed answer or line, a present, help given, a failure with somebody at stake, and a chapter without a word on the two harder difficulties. Typed text and model replies move nothing. The stage word climbs or falls one rung when a scene closes.
+
+**The bond simulation** plays 100 games per cell to the route lock, at each length's route ceiling, with one, two and four meters. Reaching the lock stage, out of 100: devoted 100 in all twelve cells; careless 98 at standard with two and with four meters, 100 elsewhere; even-handed 75 at standard with one meter, 100 elsewhere, and not gated. Nobody reached the top stage before half. An epic story with one meter first did, so the pack now holds the top stage back until scene 6, 8, 11 or 14 by length, and plan section 3.5 says so.
+
+**Choices of mine to review**
+
+- 'Heart +1' is shown beside the story, as the approved picture has it. Everywhere else figures stay hidden unless 'Show exact numbers' is on.
+- The reason ('Liked: honest. Heart +1.') has a line of its own under the story page, not a place in the ruling card. The chip and the line are hidden while answers are open, where they covered other text.
+- 'Show exact numbers' sits at the foot of the Bonds page and is hidden in Simple Mode.
+- A partial success with somebody at stake costs one Safety. The plan names only a failure and a critical failure.
+- 'flattering' is tagged at 'The Tasting', where Toby and Noor both dislike it, so Toby now reacts as well.
+- The level words, clues, wants and guards, and the lost property box, are my wording and not approved yet.
+
+**Not proven**
+
+- No real model has been asked. The checks `invented-bond` and `bond_overreach` are tested with written replies only.
+- The brief covers a bonded Game Master, but no story can have one until their bond sheets arrive in V6.
+- The harm of the assisting Game Master is not shared out by scenes, as the hero's is.
 
 ## Repeating the shell measurement
 
