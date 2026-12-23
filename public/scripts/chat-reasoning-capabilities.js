@@ -163,10 +163,14 @@ export function resolveCustomReasoningModel(model) {
     return hit ? { id: hit.id, maker: hit.maker, efforts: [...hit.efforts], aliases: { ...hit.aliases } } : null;
 }
 
+// Google documents that reasoning cannot be turned off from Gemini 3 onwards; the '-latest' names point there too.
+const ALWAYS_REASONING_GEMINI = /gemini-?(?:helium|(?:flash|flash-lite|pro)-latest|[3-9](?!\d)|[1-9]\d(?!\d))/;
+
 /** Google documents no 'max' level for any Gemini model, so new Gemini names are covered too. */
 function customFamilyRule(model) {
-    return /gemini/i.test(String(model ?? '').split('/').pop())
-        ? { forbiddenEfforts: ['max'], forbiddenReason: 'gemini-has-no-max' } : null;
+    const name = stripModelBracketTags(model).toLowerCase().split('/').pop();
+    if (!name.includes('gemini')) return null;
+    return { forbiddenEfforts: ALWAYS_REASONING_GEMINI.test(name) ? ['max', 'none'] : ['max'], forbiddenReason: 'gemini-family-limit' };
 }
 
 /** Levels apply to the OpenAI effort string with a named parameter, and to every format with an effort field of its own. */
@@ -288,16 +292,16 @@ export function getChatReasoningCapabilities({ source, model, metadata, route } 
             return { ...unknown, state: 'effort-list', declaredEfforts, supportedEfforts: [...declaredEfforts],
                 forbiddenEfforts: [...(reported.mandatory ? ['none'] : []), ...(family?.forbiddenEfforts ?? [])],
                 reason: 'endpoint-reported-efforts', provenance, ...(family ? { forbiddenReason: family.forbiddenReason } : {}),
-                noneAlwaysOffered: !reported.mandatory, nativeFallback: false };
+                noneAlwaysOffered: !reported.mandatory && !family?.forbiddenEfforts.includes('none'), nativeFallback: false };
         }
         const match = route?.customReasoningLevels === true ? resolveCustomReasoningModel(model) : null;
         if (!match) return family ? { ...unknown, ...family, reason: 'documented-family-limit' } : unknown;
         const formatRow = route.customApiFormat === CUSTOM_API_FORMATS.RESPONSES && match.maker === 'openai' ? OPENAI_RESPONSES_EFFORTS[match.id] : null;
-        const declaredEfforts = [...(formatRow ?? match.efforts)];
-        return { ...unknown, state: 'effort-list', declaredEfforts,
+        const declaredEfforts = (formatRow ?? match.efforts).filter(value => !family?.forbiddenEfforts.includes(value));
+        return { ...unknown, ...family, state: 'effort-list', declaredEfforts,
             supportedEfforts: REASONING_CONTROL_VALUES.filter(value => declaredEfforts.includes(value)),
             reason: 'documented-compatible-efforts', provenance: `custom-${match.maker}-documentation`,
-            noneAlwaysOffered: true, effortAliases: { ...match.aliases } };
+            noneAlwaysOffered: !family?.forbiddenEfforts.includes('none'), effortAliases: { ...match.aliases } };
     }
     if (source !== 'openrouter') {
         const rules = Object.hasOwn(NATIVE_EFFORTS, source) ? NATIVE_EFFORTS[source] : null;
@@ -332,7 +336,10 @@ export function getChatReasoningCapabilities({ source, model, metadata, route } 
 
 export function resolveKnownInvalidNoneEffort({ effort, ...identity } = {}) {
     if (comparisonValue(effort) !== 'none') return effort;
-    return checkChatReasoningEffort({ effort, ...identity }).supported ? effort : undefined;
+    const support = checkChatReasoningEffort({ effort, ...identity });
+    // Dropping None would let these Gemini models reason anyway: keep it, so it is refused or stepped down.
+    const refused = support.forbidden && support.forbiddenReason === 'gemini-family-limit';
+    return support.supported || refused ? effort : undefined;
 }
 
 export function checkChatReasoningEffort({ effort, ...identity } = {}) {
@@ -348,7 +355,9 @@ export function checkChatReasoningEffort({ effort, ...identity } = {}) {
 /** Levels background work may fall back to on Custom, or null when the refusal is not one to work around. */
 export function getCustomFallbackEfforts(support) {
     if (support?.reason === 'documented-family-limit') {
-        return ['min', 'low', 'medium', 'high', 'xhigh'].filter(effort => !support.forbiddenEfforts.includes(effort));
+        // Not every Gemini model from 3 onwards takes Minimum, and this one is not in the table.
+        const lowest = support.forbiddenEfforts.includes('none') ? [] : ['min'];
+        return [...lowest, 'low', 'medium', 'high', 'xhigh'];
     }
     return ['endpoint-reported-efforts', 'documented-compatible-efforts'].includes(support?.reason) ? support.supportedEfforts : null;
 }

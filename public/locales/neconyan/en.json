@@ -4170,6 +4170,7 @@
   "This endpoint reports samplers for this model, not reasoning levels. The levels its maker documents are shown.": "This endpoint reports samplers for this model, not reasoning levels. The levels its maker documents are shown.",
   "This endpoint does not report what this model accepts. The standard samplers and the reasoning levels its maker documents are shown.": "This endpoint does not report what this model accepts. The standard samplers and the reasoning levels its maker documents are shown.",
   "Maximum is not a level Gemini models accept. Choose another level.": "Maximum is not a level Gemini models accept. Choose another level.",
+  "Reasoning cannot be turned off for this Gemini model. Choose another level.": "Reasoning cannot be turned off for this Gemini model. Choose another level.",
   "This model takes temperature or top P, not both. Temperature is sent.": "This model takes temperature or top P, not both. Temperature is sent.",
   "Gemini thoughts are asked for automatically. For GPT and Claude, the API Format under the Custom Endpoint decides whether thoughts can come back.": "Gemini thoughts are asked for automatically. For GPT and Claude, the API Format under the Custom Endpoint decides whether thoughts can come back.",
   "Thought Request": "Thought Request",

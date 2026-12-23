@@ -150,6 +150,52 @@ test('a plain Custom request keeps the fields it had', async () => {
         max_tokens: 4096, temperature: 0.8, top_p: 0.9, reasoning_effort: 'high' });
 });
 
+const EXTRAS = { logit_bias: { 101: 3 }, stop: ['User:'], logprobs: 5 };
+
+test('GPT 6.3 Astra on Custom Chat Completions gets no word bias, stop strings or token probabilities', async () => {
+    for (const model of ['gpt-6.3-astra', 'openai/gpt-6.3-astra']) {
+        await generate({ ...EXTRAS, model });
+        const { body } = provider.generations.at(-1);
+        for (const key of ['logit_bias', 'stop', 'logprobs', 'top_logprobs']) assert.ok(!(key in body), `${key} was sent for ${model}`);
+        assert.equal(body.max_tokens, 4096, 'the token limit keeps the name some proxies need');
+    }
+});
+
+test('an ordinary Custom model still gets word bias, stop strings and token probabilities', async () => {
+    await generate({ ...EXTRAS, model: 'plain-model' });
+    const sent = { ...provider.generations[0].body };
+    delete sent.cache_prompt;
+    assert.deepEqual(sent, { model: 'plain-model', messages: [{ role: 'user', content: 'Which road?' }], stream: false,
+        max_tokens: 4096, temperature: 0.8, top_p: 0.9, reasoning_effort: 'high',
+        logit_bias: { 101: 3 }, stop: ['User:'], logprobs: true, top_logprobs: 5 });
+});
+
+test('a chat asking Gemini 3 or later for None is refused before anything is sent', async () => {
+    for (const [model, levels] of [['gemini-helium', ['min', 'low', 'medium', 'high', 'xhigh']], ['proxy/gemini-helium', ['min', 'low', 'medium', 'high', 'xhigh']], ['gemini-3-something-new', null]]) {
+        const body = payload({ model, reasoning_effort: 'none' });
+        const capture = createCapturingResponse({ stream: false });
+        await handleChatCompletionsGenerate(requestFor(body), capture);
+        assert.equal(capture.statusCode, 400, model);
+        if (levels) assert.deepEqual(capture.body.error.supported_reasoning_efforts, levels);
+        else assert.match(capture.body.error.message, /Reasoning cannot be turned off for this Gemini model/);
+    }
+    assert.equal(provider.generations.length, 0);
+});
+
+test('background work steps None down on Gemini 3 and later', async () => {
+    for (const [model, sent] of [['gemini-helium', 'minimal'], ['gemini-3-something-new', 'low']]) {
+        const body = payload({ model, reasoning_effort: 'none', reasoning_effort_step_down: true });
+        await handleChatCompletionsGenerate(requestFor(body), createCapturingResponse({ stream: false }));
+        assert.equal(provider.generations.at(-1).body.reasoning_effort, sent);
+    }
+});
+
+test('None still reaches Gemini 2.5, and any Gemini when every level is offered', async () => {
+    await generate({ model: 'gemini-2.5-flash', reasoning_effort: 'none' });
+    await generate({ model: 'gemini-helium', reasoning_effort: 'none', custom_reasoning_offer_all_levels: true });
+    assert.deepEqual(provider.generations.map(call => call.body.reasoning_effort), ['none', 'none']);
+});
+
 test('GPT 6.3 Astra never receives top P or the other samplers', async () => {
     const samplers = { temperature: 0.8, top_p: 0.9, frequency_penalty: 0.2, presence_penalty: 0.2 };
     for (const stream of [false, true]) {
