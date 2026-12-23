@@ -188,6 +188,7 @@
 - New **Ideas** tab in Meownuscript for what-ifs and possible futures, with **Story foundations** for planning before you've written a word. Nothing there touches your story until you pick **Use this idea**.
 - The examples in Agents, **Meownuscript**, the Agent theme previews and the lorebook tour now use my own personas' names instead of Mara, Mira and the other names every AI seems to reach for.
 - Deleted characters, chats, groups, lorebooks, presets, personas, backgrounds, Conversation DMs, Agents and starter kits now wait in the **Litterbox**, where you can restore them or choose how long they stay (30 days by default); **Delete for good** skips it.
+- Group chats, **chat recovery**, **device sync**, the **Labs**, presets, personas and most chat and reply messages now appear in all 17 languages. A few rare error messages are still in English.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -406,6 +407,7 @@
 - PR #1334 (2026-12-23) `fix(conversation): stop regex rules from breaking weekly schedules`
 - PR #1335 (2026-12-23) `fix(agents): use persona names in bundled examples`
 - PR #1336 (2026-12-23) `feat(litterbox): keep deleted items for a set time before removing them`
+- PR #1339 (2026-12-23) `fix(i18n): translate chats, group chats, device sync and the Labs in all 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
