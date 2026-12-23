@@ -1,6 +1,7 @@
 import { translate } from "../../../i18n.js";
 import { uiText } from "../../../ui-text.js";
 import { formatLocaleSlots } from "../../../localization-format.js";
+import { prefersReducedUiMotion } from "../../../ui-motion.js";
 import { VARIATION_CONFIRM_ABOVE, VARIATION_LIMIT } from "./sandbox-plan.js";
 import {
     IMPORT_PROMPT_LIMIT, NEGATIVE_PRESETS, appendTags, applySuggestion, parsePromptFile, suggestTags,
@@ -508,6 +509,7 @@ export function createSandboxView(mount, api) {
         message = warning ? translate(warning) : "";
         if (!warning) pinned = null;
         render();
+        readingAt = null;
         // From the top, because the stage grows once the picture and its buttons arrive.
         region("stage").scrollIntoView({ block: "start" });
         if (warning === "Type a prompt first.") promptBox.focus();
@@ -628,6 +630,33 @@ export function createSandboxView(mount, api) {
         api.toast.success(translate(uiText("Added to your input images.")), "Image Sandbox");
     }
 
+    const isOneColumn = () => getComputedStyle(root.querySelector(".qig-sandbox-controls")).display === "contents";
+
+    // A picture that arrives while someone reads a tab below it must not push that tab away.
+    const scroller = root.closest(".sb-shell-panel-scroller");
+    const tabsOffset = () => region("tabs").getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    // Where the tab row stands while someone reads a tab, or null while they look at the picture.
+    let readingAt = null;
+    let ownScroll = false;
+    // The browser also moves the page when the picture area shrinks; only the reader's own scrolling counts.
+    const onScroll = () => {
+        if (!ownScroll && readingAt !== null) {
+            const pictureInView = region("stage").getBoundingClientRect().top >= scroller.getBoundingClientRect().top;
+            readingAt = pictureInView ? null : tabsOffset();
+        }
+        ownScroll = false;
+    };
+    const stageObserver = new ResizeObserver(() => {
+        if (readingAt === null || !isOneColumn()) return;
+        const from = scroller.scrollTop;
+        scroller.scrollTop += tabsOffset() - readingAt;
+        ownScroll ||= scroller.scrollTop !== from;
+    });
+    if (scroller) {
+        scroller.addEventListener("scroll", onScroll, { passive: true });
+        stageObserver.observe(region("stage"));
+    }
+
     function setTab(tab, focus = false) {
         api.updateDraft({ tab });
         const element = root.querySelector(`#qig-sandbox-tab-${tab}`);
@@ -645,7 +674,13 @@ export function createSandboxView(mount, api) {
             setTab("settings");
             region("tabs").scrollIntoView({ block: "start" });
         },
-        tab: value => setTab(value),
+        tab: value => {
+            setTab(value);
+            // In one column the picture sits above the tabs and would leave their content behind the Generate bar.
+            if (!isOneColumn()) return;
+            region("tabs").scrollIntoView({ block: "start", behavior: prefersReducedUiMotion() ? "instant" : "smooth" });
+            if (scroller) readingAt = tabsOffset();
+        },
         toggle: (_value, element) => {
             const key = element.dataset.open;
             api.updateDraft({ open: { [key]: !api.getState().draft.open[key] } });
@@ -873,6 +908,8 @@ export function createSandboxView(mount, api) {
             destroyed = true;
             unsubscribe();
             clearInterval(timer);
+            stageObserver.disconnect();
+            scroller?.removeEventListener("scroll", onScroll);
             aiRequest?.abort();
             for (const id of ["qig-sandbox-viewer", "qig-sandbox-compare"]) {
                 const popup = document.getElementById(id);

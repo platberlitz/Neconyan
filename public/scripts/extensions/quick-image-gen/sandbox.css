@@ -274,6 +274,7 @@
 }
 
 .qig-sandbox-tabs {
+    scroll-margin-top: 8px;
     display: flex;
     gap: 6px;
     overflow-x: auto;

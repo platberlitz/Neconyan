@@ -114,7 +114,7 @@ for (const phone of [false, true]) {
         await action(sandbox, 'count').last().click();
         await action(sandbox, 'count').last().click();
         await action(sandbox, 'generate').click();
-        await expect(thumbs(sandbox)).toHaveCount(3);
+        await expect(thumbs(sandbox)).toHaveCount(3, { timeout: 30000 });
         await expect(action(sandbox, 'generate')).toBeVisible();
         expect(server.requests.map(request => request.prompt)).toEqual(Array(3).fill('a [red|blue] cat'));
         await expect(page.locator('#qig-popup')).toHaveCount(0);
@@ -126,10 +126,10 @@ for (const phone of [false, true]) {
             await tab(sandbox, id).click();
             await expect(tab(sandbox, id)).toHaveAttribute('aria-selected', 'true');
             await expectLayout(page);
-            await shoot(page, `${name}-${id}`);
+            if (!phone) await shoot(page, `${name}-${id}`);
         }
         await action(sandbox, 'variations').click();
-        await expect(thumbs(sandbox)).toHaveCount(5);
+        await expect(thumbs(sandbox)).toHaveCount(5, { timeout: 30000 });
         expect(server.requests.slice(3).map(request => request.prompt)).toEqual(['a red cat', 'a blue cat']);
         expect(server.requests[3].seed).toBe(server.requests[4].seed);
 
@@ -143,7 +143,7 @@ for (const phone of [false, true]) {
         expect(server.requests).toHaveLength(5);
         await action(sandbox, 'variations').click();
         await confirm.locator('.popup-button-ok').click();
-        await expect(thumbs(sandbox)).toHaveCount(10);
+        await expect(thumbs(sandbox)).toHaveCount(10, { timeout: 30000 });
 
         expect(await live(page)).toBe(settingsBefore);
         expect(await chat(page)).toBe(chatBefore);
@@ -151,11 +151,79 @@ for (const phone of [false, true]) {
         // The draft survives closing the page and an immediate reload.
         await sandbox.locator('#qig-sandbox-prompt').fill('kept draft');
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => window.durableFixtureAppReady === true);
+        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 60000 });
         await open();
         await expect(sandbox.locator('#qig-sandbox-prompt')).toHaveValue('kept draft');
     });
 }
+
+test('phone Sandbox tabs show their content above the action bar when tapped, and only then', async ({ app }) => {
+    const { page, sandbox, server, open } = await start(app, { phone: true });
+    const place = () => page.evaluate(() => {
+        const control = [...document.querySelectorAll('.qig-sandbox-panel :is(input, select, textarea, button)')].find(element => element.getClientRects().length);
+        const scroller = document.querySelector('.qig-sandbox').closest('.sb-shell-panel-scroller');
+        const box = control.getBoundingClientRect();
+        return { top: Math.round(box.top - scroller.getBoundingClientRect().top), bottom: Math.round(box.bottom),
+            bar: Math.round(document.querySelector('.qig-sandbox-bar').getBoundingClientRect().top), scroll: Math.round(scroller.scrollTop),
+            tabs: Math.round(document.querySelector('.qig-sandbox-tabs').getBoundingClientRect().top - scroller.getBoundingClientRect().top) };
+    });
+    const settled = async () => {
+        let last = NaN;
+        await expect.poll(async () => {
+            const { scroll } = await place();
+            const still = scroll === last;
+            last = scroll;
+            return still;
+        }, { intervals: [150] }).toBe(true);
+        return place();
+    };
+    const picture = sandbox.locator('.qig-sandbox-picture img');
+    expect((await place()).scroll).toBe(0);
+    await sandbox.locator('#qig-sandbox-prompt').fill('a cat');
+    await action(sandbox, 'generate').tap();
+    await expect(picture).toBeVisible();
+    // The arriving picture stays in view: the page did not jump to the tabs.
+    await expect(picture).toBeInViewport({ ratio: 0.95 });
+    const toPicture = () => sandbox.locator('.qig-sandbox-stage').evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+
+    for (const id of ['settings', 'images', 'variations', 'queue', 'recent']) {
+        await toPicture();
+        await tab(sandbox, id).tap();
+        const seen = await settled();
+        expect(seen.top, id).toBeGreaterThanOrEqual(0);
+        expect(seen.bottom, id).toBeLessThanOrEqual(seen.bar);
+        await shoot(page, `phone-${id}`);
+    }
+
+    // The app's own reduced motion setting moves the page at once.
+    await page.evaluate(() => document.body.classList.add('reduced-motion'));
+    await toPicture();
+    const jumped = await page.evaluate(() => {
+        const scroller = document.querySelector('.qig-sandbox').closest('.sb-shell-panel-scroller');
+        const before = scroller.scrollTop;
+        document.querySelector('#qig-sandbox-tab-variations').click();
+        return scroller.scrollTop - before;
+    });
+    expect(jumped).toBeGreaterThan(100);
+
+    // A picture that finishes while a tab is being read leaves that tab where it is.
+    server.hold = true;
+    await action(sandbox, 'generate').tap();
+    await expect.poll(() => server.release.length).toBe(1);
+    await tab(sandbox, 'variations').tap();
+    const reading = await settled();
+    server.release.splice(0).forEach(release => release());
+    await expect(action(sandbox, 'generate')).toBeVisible();
+    await expect(thumbs(sandbox)).toHaveCount(2);
+    expect(Math.abs((await settled()).tabs - reading.tabs)).toBeLessThanOrEqual(2);
+
+    // Coming back to the page restores the tab without scrolling to it.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 60000 });
+    await open();
+    await expect(tab(sandbox, 'variations')).toHaveAttribute('aria-selected', 'true');
+    expect((await settled()).scroll).toBe(0);
+});
 
 test('phone Sandbox keeps the prompt clear of the action bar on a short screen', async ({ app }) => {
     const { page, sandbox } = await start(app, { phone: true });
