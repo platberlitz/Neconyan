@@ -178,6 +178,7 @@
 - On the active connection, regex rules on AI replies now handle capture groups, and fill in the user and character name placeholders in **Conversation** and server-written Roleplay. In **Conversation**, a rule with any other macro is left out instead of stopping the reply.
 - Turning off **Dialogue Colors** no longer sends a stray `{{dialoguecolors}}` to the model with every reply, and that includes disabling it in the **Extensions** list.
 - Stories have a **Cast**. Add someone with a name and a line, fill in the rest when it matters, and choose whether the model hears about them always, when mentioned, or never. **Private notes** never go to a model.
+- **Image Sandbox** is a new page in the sidebar for playing with Quick Image Gen without touching a chat: queue up prompts, draw variations side by side, compare them and only keep the settings you like. Quick Image Gen can also draw with **Kie.ai** now.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -379,6 +380,7 @@
 - PR #1316 (2026-12-23) `feat(meownuscript): give stories a cast of characters`
 - PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
 - PR #1318 (2026-12-23) `fix(i18n): translate the welcome screen and more of Settings in all 17 languages`
+- PR #1319 (2026-12-23) `feat(quick-image-gen): add Image Sandbox page`
 - PR #1320 (2026-12-23) `docs(agents): leave full test runs to GitHub`
 - PR #1322 (2026-12-23) `docs(presets): refresh the Pura 17.0 readme for Neconyan`
 - PR #1323 (2026-12-23) `feat(presets): tell people when a newer version of their preset ships`
