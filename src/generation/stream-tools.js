@@ -67,7 +67,7 @@ export function createStreamTools() {
                 let args;
                 try { args = JSON.parse(call.function.arguments || '{}'); } catch { throw new Error('The model tool arguments are not JSON.'); }
                 if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('The model tool arguments must be an object.');
-                return { type: call.type, id: call.id, function: call.function, ...(call.signature ? { signature: call.signature } : {}),
+                return { type: call.type, ...(call.id ? { id: call.id } : {}), function: call.function, ...(call.signature ? { signature: call.signature } : {}),
                     ...(call.extra_content ? { extra_content: call.extra_content } : {}) };
             });
         },

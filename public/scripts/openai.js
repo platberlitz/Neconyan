@@ -4038,10 +4038,14 @@ function updateCustomCapabilitySourceHint() {
     const sources = describeCapabilitySource(capabilityRecordFromEntry(entry));
     const reasoning = sources.reasoning !== 'not-reported' && getChatReasoningRoute(oai_settings)?.customReportedLevels === true;
     const samplers = sources.samplers === 'reported';
-    hint.textContent = reasoning && samplers ? t`Reasoning levels and samplers for this model come from the endpoint.`
-        : samplers ? t`This endpoint reports samplers for this model, not reasoning levels. Every level stays available.`
-            : reasoning ? t`This endpoint reports reasoning levels for this model, not samplers. The standard samplers are shown.`
-                : t`This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.`;
+    const documented = !reasoning && checkChatReasoningEffort({ source: chat_completion_sources.CUSTOM, model, metadata: getChatCompletionSamplerMetadata(oai_settings, model),
+        route: getChatReasoningRoute(oai_settings), effort: oai_settings.reasoning_effort }).reason?.startsWith('documented');
+    if (reasoning && samplers) hint.textContent = t`Reasoning levels and samplers for this model come from the endpoint.`;
+    else if (reasoning) hint.textContent = t`This endpoint reports reasoning levels for this model, not samplers. The standard samplers are shown.`;
+    else if (samplers && documented) hint.textContent = t`This endpoint reports samplers for this model, not reasoning levels. The levels its maker documents are shown.`;
+    else if (samplers) hint.textContent = t`This endpoint reports samplers for this model, not reasoning levels. Every level stays available.`;
+    else if (documented) hint.textContent = t`This endpoint does not report what this model accepts. The standard samplers and the reasoning levels its maker documents are shown.`;
+    else hint.textContent = t`This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.`;
     hint.hidden = false;
 }
 
