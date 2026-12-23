@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
-import { follow, openKamige, phase, playOne, scrollCue, settled, showEvidence, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { closeStageCard, follow, openKamige, phase, playOne, scrollCue, settled, showEvidence, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Testimony and deductions (milestone V4): the bundled mystery's hearing, reached and won by a reader with no model connected.
 
@@ -66,6 +66,7 @@ for (const phone of [true, false]) {
         // Chapter one, with its question at the end.
         let asked = false;
         for (let turn = 0; turn < 60 && await phase(page) !== 'awaiting-advance'; turn += 1) {
+            await closeStageCard(page, phone);
             await goToChoicesPage(page, phone);
             if (!asked && await at('.bk-hearing').count()) {
                 asked = true;
@@ -80,6 +81,7 @@ for (const phone of [true, false]) {
         expect(asked, 'chapter one asks its question').toBe(true);
         expect(await phase(page)).toBe('awaiting-advance');
 
+        await closeStageCard(page, phone);
         const next = page.locator(`${ROOT} .bk-pager-next`);
         for (let turned = 0; turned < 40 && await next.isEnabled(); turned += 1) await press(page, next, phone);
         await press(page, page.locator(`${ROOT} .bk-offer`).first(), phone);
@@ -91,6 +93,7 @@ for (const phone of [true, false]) {
         // Chapter two, up to the hearing.
         const hear = at('.bk-plaque-plain[data-bk-kind="hearing"]:not([disabled])');
         for (let turn = 0; turn < 60; turn += 1) {
+            await closeStageCard(page, phone);
             await goToChoicesPage(page, phone);
             if (await hear.count()) break;
             await follow(page, () => playOne(page, phone, turn));
@@ -106,6 +109,7 @@ for (const phone of [true, false]) {
         await expect(at('.bk-hearing-number')).toHaveCount(5);
         await expect(pips).toHaveAttribute('aria-label', 'Patience: 5 of 5');
         await shot('open');
+        await expect(page.locator(`${ROOT} .bk-bond-chip:visible, ${ROOT} .bk-bond-why:visible`), 'nothing lies over the hearing or pushes it up').toHaveCount(0);
         // On a desktop the panel starts below the narrator's chin, about 0.15 of the way down him.
         if (!phone) expect(await panelStart(page)).toBeGreaterThan(0.17);
         expect(await layoutProblems(page)).toEqual([]);

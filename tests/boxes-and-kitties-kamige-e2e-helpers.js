@@ -117,6 +117,15 @@ export async function atRest(page, selector) {
     }, { intervals: [150] }).toBe(true);
 }
 
+/** Does something that scrolls, and waits until it has both begun and stopped: a smooth scroll starts a moment late. */
+export async function scrollsOn(page, selector, act) {
+    const where = () => page.locator(selector).evaluate(node => node.scrollTop);
+    const before = await where();
+    await act();
+    await expect.poll(where).toBeGreaterThan(before);
+    await atRest(page, selector);
+}
+
 /** Setup scrolls as a whole: its bar stays on screen and says when a step goes on. Resolves to '' when all is well. */
 export const setupCue = page => page.evaluate(() => {
     const root = document.querySelector('#bk-root');

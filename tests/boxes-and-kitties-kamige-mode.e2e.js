@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
-import { atRest, follow, openKamige, phase, playOne, scrollCue, settled, setupCue, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { atRest, closeStageCard, follow, openKamige, phase, playOne, scrollCue, scrollsOn, settled, setupCue, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Kamige Maker (milestone V3): the sixth mode opens its own Hall, and chapter one of both bundled
 // stories reads from the first page to the chapter break with no model connected.
@@ -100,8 +100,7 @@ for (const phone of [true, false]) {
             await screenshot(page, info, `kamige-rules-${story.id}-${size}`);
             const setupMore = page.locator(`${ROOT} .bk-setup-pager .bk-more-below`);
             for (let n = 0; n < 12 && await setupMore.isVisible(); n++) {
-                await press(page, setupMore, phone);
-                await atRest(page, ROOT);
+                await scrollsOn(page, ROOT, () => press(page, setupMore, phone));
                 await expect.poll(() => setupCue(page)).toBe('');
             }
             await expect(setupMore).toBeHidden();
@@ -143,6 +142,7 @@ for (const phone of [true, false]) {
             if (motion) await useReaderRow(page, phone);
 
             for (let turn = 0; turn < 60 && await phase(page) !== 'awaiting-advance'; turn += 1) {
+                await closeStageCard(page, phone);
                 await goToChoicesPage(page, phone);
                 if (turn < 4) {
                     expect(await cutOff(page, '.bk-plaque-plain'), 'every answer shows whole').toEqual([]);
@@ -156,6 +156,7 @@ for (const phone of [true, false]) {
             expect(await phase(page)).toBe('awaiting-advance');
             await screenshot(page, info, `kamige-chapter-end-${story.id}-${size}`);
 
+            await closeStageCard(page, phone);
             const next = page.locator(`${ROOT} .bk-pager-next`);
             for (let turned = 0; turned < 40 && await next.isEnabled(); turned += 1) await press(page, next, phone);
             const ending = page.locator(`${ROOT} .bk-act-break`);

@@ -4,7 +4,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, openAccount, openWebKitAccount, press } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, follow, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 const FILES = ['views/kamige-testimony.js', 'components/present-picker.js'];
 
@@ -54,10 +54,12 @@ for (const engine of ['Chromium', 'WebKit']) {
             const first = await block(page, FILES[0]);
             for (let turn = 0; turn < 60 && !await at('.bk-hearing').count(); turn += 1) {
                 expect(await phase(page)).not.toBe('awaiting-advance');
+                await closeStageCard(page, phone);
                 await goToChoicesPage(page, phone);
                 await follow(page, () => playOne(page, phone, turn));
                 await settled(page);
             }
+            await closeStageCard(page, phone);
             await tryAgain(first);
 
             // A fresh page has none of the files yet, so the second one can be the one that fails.
