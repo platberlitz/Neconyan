@@ -472,6 +472,8 @@ describe('Conversation extension media integration', () => {
             activeExternalGenerationRun: null,
             externalGenerationTail: Promise.resolve(),
             nextExternalGenerationRunId: 1,
+            activeGenerationRun: null,
+            hideStatus: jest.fn(),
             log: jest.fn(),
         });
         const cancelledPrompts = [];
@@ -604,6 +606,24 @@ describe('Conversation extension media integration', () => {
         expect(local.slice(local.lastIndexOf('finally {'))).toContain('options.externalRun.a1111InterruptUrl = ""');
     });
 
+    test('a finished external run takes its progress bubble with it, unless Quick Image Gen is busy', async () => {
+        const context = createQigContext({
+            activeGenerationRun: null,
+            activeExternalGenerationRun: null,
+            externalGenerationTail: Promise.resolve(),
+            nextExternalGenerationRunId: 1,
+            hideStatus: jest.fn(),
+        });
+        evaluateInContext('getAbortError', context);
+        evaluateInContext('abortExternalGenerationRun', context);
+        const enqueue = evaluateInContext('enqueueExternalGeneration', context);
+        await enqueue(async () => 'done');
+        expect(context.hideStatus).toHaveBeenCalledTimes(1);
+        context.activeGenerationRun = { id: 1 };
+        await enqueue(async () => 'done');
+        expect(context.hideStatus).toHaveBeenCalledTimes(1);
+    });
+
     test('tracked Comfy prompt cancellation is deduplicated per prompt', async () => {
         const cancelTrackedComfyPrompt = jest.fn(async () => ({ cancelled: true }));
         const cancelOnce = evaluateFunction('cancelTrackedComfyPromptOnce', { cancelTrackedComfyPrompt });
@@ -643,6 +663,7 @@ describe('Conversation extension media integration', () => {
             verifyRenderableImage: jest.fn(async () => {}),
             releaseTransientBlobUrl: jest.fn(),
             getProviderModelId: () => 'test-model',
+            hideStatus: jest.fn(),
         });
         for (const name of ['getAbortError', 'abortExternalGenerationRun', 'assertExternalGenerationRun', 'accountInlineGenerationOutput', 'releaseTransientProviderResult']) {
             evaluateInContext(name, context);

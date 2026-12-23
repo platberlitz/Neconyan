@@ -4476,6 +4476,7 @@ function enqueueExternalGeneration(task, parentSignal = null) {
             return await task(run);
         } finally {
             if (activeExternalGenerationRun === run) activeExternalGenerationRun = null;
+            if (!activeGenerationRun) hideStatus();
             parentSignal?.removeEventListener("abort", abortFromParent);
         }
     };
@@ -8689,7 +8690,7 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
     throw new Error(uiText("No image in response"));
 }
 
-function startA1111ProgressPolling(baseUrl, generationSignal) {
+function startA1111ProgressPolling(baseUrl, generationSignal, report = message => showStatus(message, { finalText: true })) {
     const controller = new AbortController();
     const pollingSignal = generationSignal
         ? combineAbortSignals([generationSignal, controller.signal])
@@ -8722,7 +8723,7 @@ function startA1111ProgressPolling(baseUrl, generationSignal) {
                     if (progress.eta_relative) {
                         parts.push(formatInterfaceSlots(translate('~${0}s left', 'scoped.qig.progress_left'), i18n, Math.round(progress.eta_relative)));
                     }
-                    showStatus(parts.join(" | "), { finalText: true });
+                    report(parts.join(" | "));
                 }
             }
         } catch { /* ignore polling errors */ }
@@ -8886,7 +8887,8 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
                 }
                 activeComfyPrompt = trackedPrompt;
             }
-            showStatus(t`🖼️ ComfyUI workflow queued...`);
+            if (options.onStatus) options.onStatus(t`🖼️ ComfyUI workflow queued...`);
+            else showStatus(t`🖼️ ComfyUI workflow queued...`);
             try {
                 const historyResult = await pollComfyHistory(promptResponse.prompt_id, {
                     baseUrl,
@@ -9330,7 +9332,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
 
     log(`A1111: steps=${s.steps}, cfg=${s.cfgScale}, clip_skip=${clipSkip}, loras=${s.a1111Loras || 'none'}, hires=${s.a1111HiresFix && !isImg2Img ? 'on' : 'off'}, adetailer=${s.a1111Adetailer ? 'on' : 'off'}, ip-adapter=${s.a1111IpAdapter && s.localRefImage ? 'on' : 'off'}, controlnet=${s.a1111ControlNet ? 'on' : 'off'}`);
 
-    stopProgressPolling = startA1111ProgressPolling(baseUrl, requestSignal);
+    stopProgressPolling = startA1111ProgressPolling(baseUrl, requestSignal, options.onStatus);
 
     const getAlternateControlNetScriptKey = (key) => key === "ControlNet" ? "sd_forge_controlnet" : "ControlNet";
     const parseA1111ErrorDetail = async (res) => {
