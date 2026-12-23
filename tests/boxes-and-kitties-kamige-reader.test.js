@@ -164,6 +164,26 @@ describe('Kamige reader row', () => {
         expect(table.turned()).toBe(1);
     });
 
+    it('holds Auto for a dialog that shows, not for a closed one the app keeps in the page', () => {
+        const reading = page({ prefs: { speed: 'instant', auto: true } });
+        let shows = false;
+        const dialog = h('div', { 'aria-modal': 'true' });
+        dialog.getClientRects = () => (shows ? [{}] : []);
+        reading.view.getComputedStyle = () => ({ visibility: 'visible' });
+        reading.doc.body.append(dialog);
+        reading.reader.sync();
+        reading.ring();
+        expect(reading.turned()).toBe(1);
+
+        shows = true;
+        reading.reader.sync();
+        reading.ring();
+        expect(reading.turned()).toBe(1);
+        dialog.remove();
+        reading.ring();
+        expect(reading.turned()).toBe(2);
+    });
+
     it('holds Auto while a voice speaks, while the tab is hidden and on the Choices page', () => {
         const reading = page({ prefs: { speed: 'instant', auto: true } });
         const voice = h('button', { type: 'button', 'data-bk-voice-state': 'speaking' });

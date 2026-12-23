@@ -1,4 +1,4 @@
-/* global document, window, requestAnimationFrame */
+/* global document, localStorage, window, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
@@ -13,6 +13,46 @@ const STORIES = [
     { id: 'kneading-you', title: 'Kneading You', genre: 'Romance', tier: 'Housecat' },
     { id: 'twelve-for-supper', title: 'Twelve for Supper', genre: 'Gothic Horror', tier: 'Alley Cat' },
 ];
+
+/** The open page's line, and how much of it is still unread. */
+const reading = page => page.evaluate(() => ({
+    length: document.querySelector('#bk-root .bk-story-pager [data-bk-active="true"] .bk-bubble-text')?.textContent.length ?? 0,
+    unread: [...window.CSS.highlights.get('bk-unread') ?? []].reduce((sum, range) => sum + range.toString().length, 0),
+    page: [...document.querySelectorAll('#bk-root .bk-story-pager .bk-page')].findIndex(node => node.dataset.bkActive === 'true'),
+}));
+
+/** Presses Speed and Auto as a reader would, and leaves both as they were. */
+async function useReaderRow(page, phone) {
+    const [, auto, speed] = await page.locator(`${ROOT} .bk-reader button`).all();
+    await press(page, page.locator(`${ROOT} .bk-pager-next`), phone);
+    await expect.poll(async () => (await reading(page)).unread).toBeGreaterThan(0);
+    await expect(speed).toHaveAttribute('aria-label', 'Speed: Normal');
+    await press(page, speed, phone);
+    await expect(speed).toHaveAttribute('aria-label', 'Speed: Fast');
+    await press(page, speed, phone);
+    await expect(speed).toHaveAttribute('aria-label', 'Speed: Instant');
+    const whole = await reading(page);
+    expect(whole.length).toBeGreaterThan(0);
+    expect(whole.unread).toBe(0);
+
+    await press(page, auto, phone);
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await reading(page)).page, { timeout: 20000 }).toBe(whole.page + 1);
+    await press(page, auto, phone);
+    await expect(auto).toHaveAttribute('aria-pressed', 'false');
+    for (const name of ['Slow', 'Normal']) {
+        await press(page, speed, phone);
+        await expect(speed).toHaveAttribute('aria-label', `Speed: ${name}`);
+    }
+}
+
+/** What a reader cannot see whole of `selector` without scrolling the open page. */
+const cutOff = (page, selector) => page.evaluate(wanted => {
+    const open = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').getBoundingClientRect();
+    return [...document.querySelectorAll(`#bk-root .bk-story-pager .bk-page[data-bk-active="true"] ${wanted}`)]
+        .filter(node => node.getBoundingClientRect().bottom > open.bottom + 1 || node.getBoundingClientRect().top < open.top - 1)
+        .map(node => node.textContent);
+}, selector);
 
 /** Opens the kamige Hall and returns every heading painted on the way. */
 async function openKamige(page) {
@@ -140,12 +180,17 @@ for (const phone of [true, false]) {
             for (const box of await row.locator('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
                 expect(box.height).toBeGreaterThanOrEqual(44);
             }
+            // The narrator fades in just after the table does.
+            await expect(page.locator(`${ROOT} .bk-actor-slot img`).last()).toBeVisible();
+            await expect.poll(() => page.locator(`${ROOT} .bk-actor-slot`).evaluateAll(slots => slots.some(slot => window.getComputedStyle(slot).opacity === '1'))).toBe(true);
             await screenshot(page, info, `kamige-story-${story.id}-${size}`);
             await expect(page.locator(`${ROOT} .bk-reroll`)).toHaveCount(0);
+            if (motion) await useReaderRow(page, phone);
 
             for (let turn = 0; turn < 60 && await phase(page) !== 'awaiting-advance'; turn += 1) {
                 await goToChoicesPage(page, phone);
                 if (turn < 4) {
+                    expect(await cutOff(page, '.bk-plaque-plain'), 'every answer shows whole').toEqual([]);
                     await screenshot(page, info, `kamige-choices-${story.id}-${turn}-${size}`);
                     expect(await layoutProblems(page)).toEqual([]);
                 }
@@ -166,6 +211,7 @@ for (const phone of [true, false]) {
                 return Math.abs(panel.left - track.left);
             })).toBeLessThan(2);
             await screenshot(page, info, `kamige-chapter-break-${story.id}-${size}`);
+            expect(await cutOff(page, '.bk-offer'), 'every advance shows whole').toEqual([]);
             const room = await page.evaluate(root => {
                 const row = document.querySelector(`${root} .bk-reader`).getBoundingClientRect();
                 const tabs = document.querySelector(`${root} .bk-tabs`).getBoundingClientRect();
@@ -177,10 +223,20 @@ for (const phone of [true, false]) {
 
             // A link that names the other mode still ends up in the right one.
             const id = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview?kind=kamige')).json()).active[0].id);
+            if (motion) await page.evaluate(() => localStorage.setItem('neconyan:boxes-and-kitties:perf:v1', 'lite'));
             await page.goto(new URL(`/?neconyanView=boxes-and-kitties&campaign=${id}`, page.url()).href);
             await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30_000 });
             await expect(page.locator('#sb-topbar-title')).toContainText('Kamige™ Maker');
             await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', 'kamige-maker');
+            if (motion) {
+                // Lite shows whole lines too, although this reader asked for motion at Normal speed.
+                await expect(page.locator(ROOT)).toHaveAttribute('data-bk-perf', 'lite');
+                await expect(page.locator(`${ROOT} .bk-reader button`).last()).toHaveAttribute('aria-label', 'Speed: Normal');
+                const back = page.locator(`${ROOT} .bk-pager-prev`);
+                while (await back.isEnabled()) await press(page, back, phone);
+                await expect.poll(async () => (await reading(page)).length).toBeGreaterThan(0);
+                expect((await reading(page)).unread).toBe(0);
+            }
             expect(errors).toEqual([]);
         });
     }

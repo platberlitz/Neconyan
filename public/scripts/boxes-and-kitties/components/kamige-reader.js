@@ -48,6 +48,9 @@ export function createReader({ host, root, logButton = null }) {
     const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed].filter(Boolean));
 
     const isSpeaking = () => Boolean(root.querySelector('[data-bk-voice-state="speaking"], [data-bk-voice-state="loading"]'));
+    // The app keeps closed dialogs in the page, so only one that shows holds Auto back.
+    const isCovered = () => [...doc.querySelectorAll('dialog[open], [aria-modal="true"]')]
+        .some(node => node.getClientRects().length > 0 && view.getComputedStyle(node).visibility !== 'hidden');
     const activePage = () => host.querySelector('[data-bk-active="true"]');
     const rate = () => (!canHide || root.dataset.bkPerf === 'lite' || isReducedMotionActive({ doc, win: view })
         ? 0
@@ -146,7 +149,7 @@ export function createReader({ host, root, logButton = null }) {
         if (destroyed || !prefs.auto || !line?.done) return;
         // A hidden tab starts the pause again when it is shown (onVisibility).
         if (doc.hidden) return;
-        if (isSpeaking() || doc.querySelector('dialog[open], [aria-modal="true"]')) {
+        if (isSpeaking() || isCovered()) {
             timer = view.setTimeout(turn, AUTO_RETRY_MS);
             return;
         }

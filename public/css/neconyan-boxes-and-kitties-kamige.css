@@ -9,14 +9,25 @@
 #bk-root[data-bk-kind='kamige'] .bk-talk-row { flex-direction: column; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-chip { width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: var(--bk-radius-plaque); text-align: start; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-verb::after { content: none; }
-#bk-root .bk-kamige-pointer { margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--neco-ginger); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
-#bk-root [data-bk-pointed='true'] { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+/* A dark accent alone would sink into the card, so the mark leans on the ink. */
+#bk-root { --bk-point: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); }
+#bk-root .bk-kamige-pointer { margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
+#bk-root [data-bk-pointed='true'] { outline: 2px solid var(--bk-point); outline-offset: 2px; }
 
 #bk-root[data-bk-kind='kamige'] .bk-clock[data-bk-clock='objective'] { display: none; }
 #bk-root[data-bk-kind='kamige'] .bk-gm-tabs[hidden] { display: none; }
 
+/* Keeps the edge of the page beside the open one out of sight when widths round. */
+#bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page { padding-inline: 1px; }
+
 /* The chapter's end is read over a standing figure, so it brings its own ground; a tall page leaves room for the reader row. */
-#bk-root[data-bk-kind='kamige'] .bk-act-break { padding: 0.75rem; border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); }
+#bk-root[data-bk-kind='kamige'] .bk-act-break { padding: 0.75rem; border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); gap: 0.5rem; }
+/* Compact, so that the three advances are read without hiding the figure's face. */
+#bk-root[data-bk-kind='kamige'] .bk-act-banner { gap: 0.125rem; padding: 0.375rem 0.5rem; }
+#bk-root[data-bk-kind='kamige'] .bk-act-banner .bk-ornament { display: none; }
+#bk-root[data-bk-kind='kamige'] .bk-act-title { font-size: 1.25rem; }
+#bk-root[data-bk-kind='kamige'] .bk-act-banner .bk-quiet { margin: 0; font-size: 0.875rem; }
+#bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true']:has(.bk-act-break) { max-height: min(23rem, 44dvh); }
 @media (min-width: 1001px) {
   #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true'] { max-height: min(30rem, calc(62dvh - 6rem)); }
 }
@@ -32,5 +43,7 @@
   #bk-root[data-bk-kind='kamige'] .bk-topbar > [data-bk-art-progress] { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); }
   #bk-root[data-bk-kind='kamige'] .bk-topbar-titles { min-width: min-content; }
   #bk-root .bk-plaque.bk-plaque-plain { min-height: 3.5rem; }
+  /* A question with four answers fits above the page buttons. */
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true'] { max-height: min(23.5rem, 45dvh); }
   #bk-root[data-bk-kind='kamige'] .bk-topbar-title { width: 0; min-width: 100%; }
 }
