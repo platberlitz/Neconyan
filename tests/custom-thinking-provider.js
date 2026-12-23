@@ -37,13 +37,13 @@ function chatCompletions(body) {
     const gemini = model.includes('gemini');
     const wantsThoughts = body.extra_body?.google?.thinking_config?.include_thoughts === true;
     if (model.startsWith('strict-') && body.extra_body) return refused('Unrecognized request argument supplied: extra_body');
-    if (gemini && body.reasoning_effort === 'max') return refused("Invalid value at 'reasoning_effort': 'max'. Supported values are: 'minimal', 'low', 'medium', 'high', and 'xhigh'.");
+    if (gemini && body.reasoning_effort === 'max') return refused('Invalid value at \'reasoning_effort\': \'max\'. Supported values are: \'minimal\', \'low\', \'medium\', \'high\', and \'xhigh\'.');
     if (model.includes('gpt-6.3-astra')) {
         const name = ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'].find(key => body[key] !== undefined);
         if (name) return unsupported(name);
     }
     const toolTurn = body.messages.findLast(message => message.tool_calls);
-    const answered = body.messages.at(-1)?.role === 'tool';
+    const answered = hasPendingToolResult(body.messages, message => message.role === 'tool', message => message.role === 'assistant');
     if (answered && gemini && !toolTurn?.tool_calls?.[0]?.extra_content?.google?.thought_signature) {
         return refused('Function call is missing a thought_signature in functionCall parts.');
     }
@@ -84,12 +84,19 @@ function chatCompletions(body) {
         usage: { prompt_tokens: 10, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 120 } } } };
 }
 
+// The browser can add an instruction after a tool result, so the result need not be the last message.
+function hasPendingToolResult(turns, isResult, isModelTurn) {
+    if (!Array.isArray(turns)) return false;
+    const result = turns.findLastIndex(isResult);
+    return result >= 0 && result > turns.findLastIndex(isModelTurn);
+}
+
 function responses(body) {
     const name = ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'].find(key => body[key] !== undefined);
     if (name) return unsupported(name);
-    const answered = body.input.some?.(item => item.type === 'function_call_output');
+    const answered = hasPendingToolResult(body.input, item => item.type === 'function_call_output', item => item.role === 'assistant');
     if (answered && !body.input.some(item => item.type === 'reasoning' && item.encrypted_content)) {
-        return refused("Item 'fc_1' of type 'function_call' was provided without its required 'reasoning' item: 'rs_1'.");
+        return refused('Item \'fc_1\' of type \'function_call\' was provided without its required \'reasoning\' item: \'rs_1\'.');
     }
     const summary = body.reasoning?.summary ? [{ type: 'summary_text', text: PLAN }] : [];
     const output = [{ type: 'reasoning', id: 'rs_1', summary, ...(body.include?.includes('reasoning.encrypted_content') ? { encrypted_content: 'openai-encrypted' } : {}) }];
@@ -116,8 +123,8 @@ function responses(body) {
 function messages(body) {
     if (['temperature', 'top_p', 'top_k'].some(key => body[key] !== undefined)) return refused('`temperature` is not supported on this model.');
     const thinks = body.thinking && body.thinking.type !== 'disabled';
-    const last = body.messages.at(-1);
-    const answered = Array.isArray(last?.content) && last.content.some(part => part.type === 'tool_result');
+    const answered = hasPendingToolResult(body.messages,
+        message => Array.isArray(message.content) && message.content.some(part => part.type === 'tool_result'), message => message.role === 'assistant');
     if (answered && thinks && !body.messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'thinking' && part.signature === 'claude-signature'))) {
         return refused('messages.1.content.0.type: Expected `thinking` or `redacted_thinking`, but found `tool_use`.');
     }
@@ -148,8 +155,7 @@ function gemini(body, stream) {
     const config = body.generationConfig ?? {};
     if (config.thinkingConfig?.thinkingLevel && String(config.thinkingConfig.thinkingLevel).toLowerCase() === 'max') return refused('Invalid value at generation_config.thinking_config.thinking_level');
     const parts = [];
-    const last = body.contents.at(-1);
-    const answered = last?.parts?.some(part => part.functionResponse);
+    const answered = hasPendingToolResult(body.contents, turn => turn.parts?.some(part => part.functionResponse), turn => turn.role === 'model');
     if (answered && !body.contents.some(turn => turn.parts?.some(part => part.functionCall && part.thoughtSignature === 'google-signature'))) {
         return refused('Function call is missing a thought_signature in functionCall parts.');
     }

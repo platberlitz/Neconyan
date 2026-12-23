@@ -319,8 +319,9 @@ for (const mobile of [false, true]) {
                         await configure(page, { stream_openai: streaming, show_thoughts: true, function_calling: true });
                         provider.reset();
                         await sendMessage(page, `Look it up, ${route.name}.`);
-                        await expect(page.locator('#chat .mes:not([is_user="true"])').last().locator('.mes_text')).toHaveText(TOOL_ANSWER, { timeout: 30000 });
-                        expect(provider.generations).toHaveLength(2);
+                        // The previous step can leave the same text on screen, so the two requests come first.
+                        await expect.poll(() => provider.generations.length, { timeout: 30000 }).toBe(2);
+                        await expect(page.locator('#chat .mes:not([is_user="true"])').last().locator('.mes_text')).toHaveText(TOOL_ANSWER);
                         expect(JSON.stringify(provider.generations[1].body)).toMatch(/google-signature|openai-encrypted|claude-signature/);
                         await expect(page.locator('#send_but')).toBeVisible();
                         // The same turn, answered again by another model.

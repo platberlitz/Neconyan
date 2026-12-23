@@ -144,7 +144,8 @@ test('no thoughts are asked for when the user turned them off', async () => {
 test('a plain Custom request keeps the fields it had', async () => {
     await generate({ model: 'plain-model' });
     // cache_prompt is what a local address already received.
-    const { cache_prompt: _localOnly, ...sent } = provider.generations[0].body;
+    const sent = { ...provider.generations[0].body };
+    delete sent.cache_prompt;
     assert.deepEqual(sent, { model: 'plain-model', messages: [{ role: 'user', content: 'Which road?' }], stream: false,
         max_tokens: 4096, temperature: 0.8, top_p: 0.9, reasoning_effort: 'high' });
 });
