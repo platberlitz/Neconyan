@@ -100,7 +100,7 @@ for (const phone of [true, false]) {
                 const ctx = window.SillyTavern.getContext();
                 const syntheticMessage = {
                     mes: 'Reply',
-                    name: 'Mira',
+                    name: 'Miruku',
                     is_user: false,
                     extra: { inChatAgentCompanionResults: { [transientPlotAgent.id]: plotResult } },
                 };
@@ -144,7 +144,7 @@ for (const phone of [true, false]) {
                     plotFallbackText: plotFallback,
                 };
             });
-            expect(storedNote.wearers).toEqual([expect.stringMatching(/^(?!.*\{\{user\}\}).+$/), 'Mira', 'Léa O’Connor']);
+            expect(storedNote.wearers).toEqual([expect.stringMatching(/^(?!.*\{\{user\}\}).+$/), 'Miruku', 'Léa O’Connor']);
             expect(storedNote.empty).toBe('');
             expect(storedNote.clothingMeta).toEqual({ enabled: false, execution: 'companion', phase: 'post', format: 'html' });
             expect(storedNote.plotMeta).toEqual({
@@ -202,13 +202,13 @@ for (const phone of [true, false]) {
                 const screenshot = new URL(`regex-companions-${stage}-${deviceName}.png`, directory).pathname;
                 await page.screenshot({ path: screenshot, fullPage: true });
                 await info.attach(`${stage} ${deviceName}`, { path: screenshot, contentType: 'image/png' });
-                for (const value of ['Harbour at dusk', 'Mira', 'Tavern', 'Docks', 'Health', '23', 'Bruised ribs', 'Sheltered']) {
+                for (const value of ['Harbour at dusk', 'Miruku', 'Tavern', 'Docks', 'Health', '23', 'Bruised ribs', 'Sheltered']) {
                     await expect(page.locator('#tracker-captures')).toContainText(value);
                 }
                 const outfits = page.locator('[data-capture="clothing"] [data-clothing-outfit]');
                 await expect(outfits).toHaveCount(3);
                 await expect(outfits.nth(0)).toContainText('Rain-darkened navy coat');
-                await expect(outfits.nth(1)).toContainText('Mira');
+                await expect(outfits.nth(1)).toContainText('Miruku');
                 await expect(outfits.nth(1)).toContainText('Cream jumper');
                 await expect(outfits.nth(2)).toContainText('Léa O’Connor');
                 await expect(outfits.nth(2)).toContainText('Wool waistcoat');
@@ -717,7 +717,7 @@ for (const phone of [true, false]) {
                 const ctx = window.SillyTavern.getContext();
                 const syntheticMessage = {
                     mes: 'Memory shard host reply',
-                    name: 'Mira',
+                    name: 'Miruku',
                     is_user: false,
                     extra: { inChatAgentCompanionResults: { [shardAgent.id]: result } },
                 };

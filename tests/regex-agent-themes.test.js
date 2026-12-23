@@ -67,7 +67,7 @@ describe('bundled tracker contracts', () => {
     });
 
     test('Vitals keeps its health icon while Relationship Bond translates Heart', () => {
-        const reading = 'vitals|Mira|Resting\nbar|Health|68|0|Heart\nvitals-end';
+        const reading = 'vitals|Miruku|Resting\nbar|Health|68|0|Heart\nvitals-end';
         const bond = SAMPLES['relationship-bond'].full.replace('Honest answers', 'Heart');
         const translate = (source, key) => key === 'scoped.regex_display.heart' ? 'Trái tim' : source;
         const visible = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
@@ -218,7 +218,7 @@ describe('bundled tracker contracts', () => {
             });
             check('tpl-thought-cabinet', '[THOUGHT|Name|Status|Phase]\nnote: Report', text => expect(text).toMatch(/TenancyFixture.*Report/));
             check('tpl-the-becoming', '[BECOMING|Name|Status|Phase]\nnote: Report', text => expect(text).toMatch(/EvidenceFixture.*Report/));
-            check('tpl-the-census', '[CENSUS:SIGHTING|Mira|Night|Sighting]', text => {
+            check('tpl-the-census', '[CENSUS:SIGHTING|Miruku|Night|Sighting]', text => {
                 expect(text).toContain('SightingFixture');
                 expect(text).toMatch(/\bSighting\b/);
             });
@@ -365,8 +365,8 @@ describe('bundled tracker contracts', () => {
         const id = 'tpl-relationship-tracker';
         const built = buildAgentScripts(id, scriptsFor(id), theme, { meters: true });
         const rendered = applyList(SAMPLES['relationship-bond'].full, built.scripts);
-        expect(rendered).toContain('/thumbnail/portrait?name=Mira&amp;char={{char}}');
-        expect(rendered).toContain('Tell her who sent you');
+        expect(rendered).toContain('/thumbnail/portrait?name=Miruku&amp;char={{char}}');
+        expect(rendered).toContain('Say who sent you');
         expect(rendered).toContain('Route Progress');
         expect(rendered).toContain('Keepsake Memory');
         expect(rendered).toContain('Would Say Yes To');
@@ -392,13 +392,13 @@ describe('bundled tracker contracts', () => {
             expect({ slug, wraps: /flex-wrap:\s*wrap/.test(summaryStyle) }).toEqual({ slug, wraps: true });
             expect({ slug, nameFloor: /flex:\s*1 1 0;\s*min-width:\s*min\(7em,\s*100%\)/.test(summary) }).toEqual({ slug, nameFloor: true });
             expect({ slug, nowrap: summary.includes('nowrap') }).toEqual({ slug, nowrap: false });
-            expect(summary).toContain('Mira');
+            expect(summary).toContain('Miruku');
         }
     });
 
     for (const [id, text, values, parts] of [
-        ['tpl-the-tally', '[TALLY|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/TALLY]', ['Mira', 'A lost hour', 'Before dawn', 'The clerk is waiting', 'OWED TO THE STRANGE', 'What Is Owed', 'audit'], { row: 2 }],
-        ['tpl-the-census', '[CENSUS:LODGER|Mira]\nb: Archivist\n[/CENSUS]', ['Mira', 'Archivist', 'LODGER', 'filed, provisionally'], { section: 1 }],
+        ['tpl-the-tally', '[TALLY|Miruku|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/TALLY]', ['Miruku', 'A lost hour', 'Before dawn', 'The clerk is waiting', 'OWED TO THE STRANGE', 'What Is Owed', 'audit'], { row: 2 }],
+        ['tpl-the-census', '[CENSUS:LODGER|Miruku]\nb: Archivist\n[/CENSUS]', ['Miruku', 'Archivist', 'LODGER', 'filed, provisionally'], { section: 1 }],
         ['tpl-doors-fate-checks', '[DOORS]\n1. Take the stairs [LUCK 12]\n2. Knock\n[/DOORS]', ['Take the stairs [LUCK 12]', 'Knock', 'THE CORRIDOR', 'one is ajar'], { row: 1 }],
         ['tpl-four-winds', '[WINDS]\nA. North\nB. South\n[/WINDS]', ['A. North', 'B. South', 'The Four Winds', 'choose a weather'], { slot: 2 }],
         ['tpl-drift-tracker', '[DRIFT|SLIGHTLY ASKANCE|A faint tilt in the floorboards]\nThe staircase has one more step than yesterday.\n[/DRIFT]', ['SLIGHTLY ASKANCE', 'A faint tilt in the floorboards', 'The staircase has one more step than yesterday.', 'D R I F T'], { row: 1 }],
@@ -433,11 +433,11 @@ describe('bundled tracker contracts', () => {
     test('every theme keeps companion map, movement, outfit and vital data intact', () => {
         for (const selected of THEMES) {
             for (const [id, key, values] of [
-                ['tpl-position-tracker-companion', 'position', ['Harbour at dusk', 'Tavern', 'Mira', 'Nearby', 'Ezra', 'Away', 'Recent moves']],
-                ['tpl-clothing-tracker-companion', 'clothing', ['Scene wardrobe', '{{user}}', 'Rain-darkened navy coat', 'Mira', 'Cream jumper', 'Léa O’Connor', 'Wool waistcoat', 'data-clothing-icon="footwear"', 'data-clothing-icon="other"']],
-                ['tpl-visual-map-companion', 'visual-map', ['Harbour at dusk', 'Tavern', 'Docks', 'Mira', 'Beside the boat', 'Trail']],
+                ['tpl-position-tracker-companion', 'position', ['Harbour at dusk', 'Tavern', 'Miruku', 'Nearby', 'Makiri', 'Away', 'Recent moves']],
+                ['tpl-clothing-tracker-companion', 'clothing', ['Scene wardrobe', '{{user}}', 'Rain-darkened navy coat', 'Miruku', 'Cream jumper', 'Léa O’Connor', 'Wool waistcoat', 'data-clothing-icon="footwear"', 'data-clothing-icon="other"']],
+                ['tpl-visual-map-companion', 'visual-map', ['Harbour at dusk', 'Tavern', 'Docks', 'Miruku', 'Beside the boat', 'Trail']],
                 ['tpl-vitals-companion', 'vitals', ['Tired but safe', 'Health', 'Critical', 'Low', 'Fair', 'Good', 'Bruised ribs', 'Sheltered']],
-                ['tpl-plot-compass-companion', 'plot-compass', ['Recover the sealed harbour ledger before the night watch changes.', 'Rain hammers the pier roof', 'Mira bribes the dock clerk', '<strong>brass token</strong>', '<em>limping courier</em>', '2. Have the courier pause under the bridge lamp', 'data-pc-card="1"', 'data-pc-opts="1"', 'pura-choice']],
+                ['tpl-plot-compass-companion', 'plot-compass', ['Recover the sealed harbour ledger before the night watch changes.', 'Rain hammers the pier roof', 'Miruku bribes the dock clerk', '<strong>brass token</strong>', '<em>limping courier</em>', '2. Have the courier pause under the bridge lamp', 'data-pc-card="1"', 'data-pc-opts="1"', 'pura-choice']],
             ]) {
                 const built = buildAgentScripts(id, scriptsFor(id), selected);
                 const rendered = applyList(SAMPLES[key].full, built.scripts);
@@ -461,19 +461,19 @@ describe('bundled tracker contracts', () => {
 
     test('companion cards handle unknown values and maps without movement', () => {
         const position = buildAgentScripts('tpl-position-tracker-companion', scriptsFor('tpl-position-tracker-companion'), theme);
-        const positionHtml = applyList('map-start|Market|Morning\nplace|Stall|Open\nwho|Mira|hidden|Behind boxes|Waiting\nmap-end', position.scripts);
-        for (const value of ['Mira', 'hidden', 'Behind boxes', 'Waiting']) expect(positionHtml).toContain(value);
+        const positionHtml = applyList('map-start|Market|Morning\nplace|Stall|Open\nwho|Miruku|hidden|Behind boxes|Waiting\nmap-end', position.scripts);
+        for (const value of ['Miruku', 'hidden', 'Behind boxes', 'Waiting']) expect(positionHtml).toContain(value);
         expect(positionHtml).not.toContain('Recent moves');
 
         const map = buildAgentScripts('tpl-visual-map-companion', scriptsFor('tpl-visual-map-companion'), theme);
-        const mapHtml = applyList('map-start|Market|Morning\nplace|Stall|unknown|shop|Open\npin|Mira|Behind boxes|Waiting\nmap-end', map.scripts);
+        const mapHtml = applyList('map-start|Market|Morning\nplace|Stall|unknown|shop|Open\npin|Miruku|Behind boxes|Waiting\nmap-end', map.scripts);
         expect(mapHtml).toContain('data-vm-d="unknown"');
         expect(mapHtml).toContain('data-vm-k="shop"');
         expect(mapHtml).toContain('Behind boxes');
         expect(mapHtml).not.toContain('class="ratvm-' + theme.slug + '-trail"');
 
         const vitals = buildAgentScripts('tpl-vitals-companion', scriptsFor('tpl-vitals-companion'), theme);
-        const vitalsHtml = applyList('vitals|Mira|Resting\nbar|Magic|Unknown|0|Not measured\nstatus|Curious|other\nvitals-end', vitals.scripts);
+        const vitalsHtml = applyList('vitals|Miruku|Resting\nbar|Magic|Unknown|0|Not measured\nstatus|Curious|other\nvitals-end', vitals.scripts);
         for (const value of ['Magic', 'Unknown', 'Not measured', 'Curious']) expect(vitalsHtml).toContain(value);
         expect(vitalsHtml).not.toContain('[[vitals-change:');
         expect(applyList('tracker-none', vitals.scripts)).toContain('No vitals to show yet');
@@ -510,7 +510,7 @@ describe('bundled tracker contracts', () => {
     test('every theme keeps each chatroom platform look, scoped to that theme', () => {
         const id = 'tpl-chatroom-companion';
         const feed = SAMPLES.chatroom.full.replace('dockside', 'thread-board/4chan')
-            .replace('notice\n', 'notice\n>be me\nchatroom-you|ezra|I will take the south gate.\n');
+            .replace('notice\n', 'notice\n>be me\nchatroom-you|makiri|I will take the south gate.\n');
         for (const selected of THEMES) {
             const html = applyList(feed, buildAgentScripts(id, scriptsFor(id), selected).scripts);
             const scope = `.rat-cr-chatroom-${selected.slug}`;
@@ -673,11 +673,11 @@ describe('tracker-family selection through the real apply path', () => {
 
     test('cards from messages written before the tag was renamed still render', () => {
         const built = buildAgentScripts('tpl-the-tally', scriptsFor('tpl-the-tally'), theme).scripts;
-        const block = '[TALLY|Mira|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/TALLY]';
+        const block = '[TALLY|Miruku|A lost hour|Before dawn]\ncontext: The clerk is waiting\n[/TALLY]';
         expect(applyList(block.replaceAll('TALLY', 'LEDGER'), built)).toBe(applyList(block, built));
         const doors = buildAgentScripts('tpl-doors-fate-checks', scriptsFor('tpl-doors-fate-checks'), theme).scripts;
         for (const tag of ['TALLY', 'LEDGER']) {
-            expect(applyList(`[DOORS]\n1. Knock\n[${tag}|Mira|A lost hour|Soon]`, doors)).toContain(`[${tag}|Mira|A lost hour|Soon]`);
+            expect(applyList(`[DOORS]\n1. Knock\n[${tag}|Miruku|A lost hour|Soon]`, doors)).toContain(`[${tag}|Miruku|A lost hour|Soon]`);
         }
     });
 

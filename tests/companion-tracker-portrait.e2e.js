@@ -22,7 +22,7 @@ for (const phone of [false, true]) {
         await fs.rename(path.join(app.dataRoot, 'default-user', 'characters', originalAvatar),
             path.join(app.dataRoot, 'default-user', 'characters', avatar));
         const page = await account.open({ workspace: false });
-        const tracker = SAMPLES['relationship-bond'].full.replaceAll('Mira', 'Mimi');
+        const tracker = SAMPLES['relationship-bond'].full.replaceAll('Miruku', 'Mimi');
         const regexScripts = bundles['tpl-relationship-tracker'];
         await page.evaluate(async ({ avatar, tracker, regexScripts }) => {
             const core = await import('/script.js');
@@ -93,7 +93,7 @@ for (const phone of [false, true]) {
                 await core.getCharacters();
                 if (!await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false })) throw new Error('Could not select ' + avatar);
                 core.chat.splice(0, core.chat.length, {
-                    name: 'Mira', is_user: false, is_system: false, mes: 'The scene continues.', original_avatar: avatar,
+                    name: 'Miruku', is_user: false, is_system: false, mes: 'The scene continues.', original_avatar: avatar,
                     send_date: new Date().toISOString(),
                     extra: { inChatAgentCompanionResults: { 'companion-portrait': {
                         status: 'done', content: tracker, agentName: 'Relationship Tracker', format: 'markdown', displayMode: 'card',
@@ -113,7 +113,7 @@ for (const phone of [false, true]) {
         }
 
         // The speaker's file is named unlike her, so the portrait can only come from the card itself.
-        const renamed = await create({ ch_name: 'The Songbird', ch_nickname: 'Mira', description: 'A card with a {{char}} name.', first_mes: 'Hello.' });
+        const renamed = await create({ ch_name: 'The Songbird', ch_nickname: 'Miruku', description: 'A card with a {{char}} name.', first_mes: 'Hello.' });
         await fs.rename(path.join(app.dataRoot, 'default-user', 'characters', renamed), path.join(app.dataRoot, 'default-user', 'characters', songbirdAvatar));
         await page.evaluate(async regexScripts => {
             const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
@@ -122,13 +122,13 @@ for (const phone of [false, true]) {
                 execution: 'companion', companion: { displayMode: 'card', format: 'markdown' }, regexScripts });
         }, regexScripts);
         const own = await portraitSpokenBy(songbirdAvatar);
-        expect(own.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: songbirdAvatar });
+        expect(own.params).toMatchObject({ name: 'Miruku', char: 'The Songbird', nickname: 'Miruku', avatar: songbirdAvatar });
         expect(own.file).toBe(songbirdAvatar);
 
         // A friend's message carries a tracker naming her: the entry binds to her single card in the library.
         const kris = await create({ ch_name: 'Kris', description: 'A friend who keeps a tracker on her.', first_mes: 'Hello.' });
         const friends = await portraitSpokenBy(kris);
-        expect(friends.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: songbirdAvatar });
+        expect(friends.params).toMatchObject({ name: 'Miruku', char: 'The Songbird', nickname: 'Miruku', avatar: songbirdAvatar });
         expect(friends.file).toBe(songbirdAvatar);
     });
 }

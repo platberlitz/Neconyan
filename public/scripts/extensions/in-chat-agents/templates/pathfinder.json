@@ -11,7 +11,7 @@
     "agentic",
     "pathfinder"
   ],
-  "version": 1,
+  "version": 2,
   "author": "Neconyan",
   "prompt": "",
   "phase": "both",
@@ -73,7 +73,7 @@
         "properties": {
           "title": {
             "type": "string",
-            "description": "Title for the new entry (e.g., \"Sable - Personality\" or \"[Tracker] Mood\")"
+            "description": "Title for the new entry (e.g., \"Kuro - Personality\" or \"[Tracker] Mood\")"
           },
           "content": {
             "type": "string",

@@ -14,7 +14,7 @@
   "message that gains them": "Nachricht, die sie erhält",
   "same as from": "wie from",
   "same as to": "wie to",
-  "Moves one member's memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Mira keep=true": "Überträgt das Gedächtnis eines Mitglieds auf ein anderes: Überall, wo das erste eine Nachricht gehört hat, hat sie nun das zweite gehört. Beispiel: /heard-transfer name=Kit to=Mira keep=true",
+  "Moves one member's memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Miruku keep=true": "Überträgt das Gedächtnis eines Mitglieds auf ein anderes: Überall, wo das erste eine Nachricht gehört hat, hat sie nun das zweite gehört. Beispiel: /heard-transfer name=Kit to=Miruku keep=true",
   "member whose memory moves": "Mitglied, dessen Gedächtnis übertragen wird",
   "member who gains it": "Mitglied, das es erhält",
   "the first member also keeps their memory": "das erste Mitglied behält sein Gedächtnis ebenfalls bei",
