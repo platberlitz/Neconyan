@@ -166,6 +166,30 @@ describe('Agent setup apply and recovery', () => {
         expect(runtime.presets.size).toBe(0);
     });
 
+    test('loading an older setup keeps the card and chat objectives saved since', async () => {
+        const runtime = await storeRuntime();
+        const card = JSON.stringify(['character', 'mira.png']);
+        const chat = JSON.stringify(['character', 'mira.png', 'one']);
+        const old = JSON.stringify(['character', 'mira.png', 'old']);
+        const settings = runtime.preset.agents[0].settings = { plotCompassObjectives: { [card]: 'Old card plan', [chat]: 'Cleared since', [old]: 'Only in the setup' } };
+        await runtime.store.saveAgent('a', { update: agent => ({ ...agent, settings: { ...agent.settings,
+            plotCompassObjectives: { [card]: 'New card plan' }, plotCompassObjectiveEnabled: { [card]: true, [chat]: true } } }) });
+        await runtime.store.applyAgentSetupPreset(runtime.preset);
+        const saved = runtime.agents.get('a');
+        expect(saved.prompt).toBe('new A');
+        expect(saved.settings.plotCompassObjectives).toEqual({ [card]: 'New card plan', [old]: 'Only in the setup' });
+        expect(settings.plotCompassObjectives[chat]).toBe('Cleared since');
+    });
+
+    test('a template refresh or stale copy cannot put back older objectives', async () => {
+        const runtime = await storeRuntime();
+        const stale = structuredClone(runtime.store.getAgentById('a'));
+        const card = JSON.stringify(['character', 'mira.png']);
+        await runtime.store.saveAgent('a', { update: agent => ({ ...agent, settings: { ...agent.settings, plotCompassObjectives: { [card]: 'Saved meanwhile' } } }) });
+        await runtime.store.saveAgent({ ...stale, prompt: 'refreshed' });
+        expect(runtime.agents.get('a')).toMatchObject({ prompt: 'refreshed', settings: { plotCompassObjectives: { [card]: 'Saved meanwhile' } } });
+    });
+
     test('setup snapshots omit the account preference and applying a setup preserves it', async () => {
         const runtime = await storeRuntime();
         runtime.extensionSettings.inChatAgents = { excludedCompanionPromptIds: ['a'] };

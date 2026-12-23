@@ -93,3 +93,27 @@ describe('Plot Compass objective scopes', () => {
         expect(prompt.length).toBeGreaterThan(6000);
     });
 });
+
+describe('Plot Compass goals', () => {
+    const identity = { avatar: 'mira.png', chatId: 'one' };
+
+    test('each level labels its own goals and empty ones add nothing', () => {
+        const settings = setPlotCompassObjectives({}, identity, [
+            { scope: 'global', objective: 'Stay hopeful', goals: { shortTerm: 'Meet the crew', longTerm: '  ' } },
+            { scope: 'character', goals: { character: 'Mira wants to be believed' } },
+            { scope: 'chat', goals: { longTerm: 'Leave the city' } },
+        ]);
+        expect(getPlotCompassPrompt(settings, identity, text => text)).toBe(`[Plot Compass Objective]\n[Global objective]\nStay hopeful\n\n[Global: short-term objectives]\nMeet the crew\n\n[This character card: character objectives]\nMira wants to be believed\n\n[This chat only: long-term objectives]\nLeave the city\n\n${PLOT_COMPASS_CHOICES_INSTRUCTION}`);
+        const elsewhere = getPlotCompassPrompt(settings, { groupId: 'g1', chatId: 'one' }, text => text);
+        expect(elsewhere).toContain('Meet the crew');
+        expect(elsewhere).not.toMatch(/Mira wants|Leave the city/);
+    });
+
+    test('the switch covers the goals and clearing them leaves the main objective', () => {
+        let settings = setPlotCompassObjectives({}, identity, [{ scope: 'chat', objective: 'Main', enabled: false, goals: { shortTerm: 'Next' } }]);
+        expect(getPlotCompassPrompt(settings, identity, text => text)).toContain('none set');
+        settings = setPlotCompassObjectives(settings, identity, [{ scope: 'chat', enabled: true, goals: { shortTerm: '' } }]);
+        expect(getPlotCompassPrompt(settings, identity, text => text)).toContain('Main');
+        expect(getPlotCompassPrompt(settings, identity, text => text)).not.toContain('short-term');
+    });
+});

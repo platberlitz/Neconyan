@@ -139,6 +139,8 @@ export const refreshedKnowledgeCases = [
     ['Can Scratchpad preview HTML and CSS?', 'scratchpad.html-preview', 'scripts, external resources and links are blocked'],
     ['How do Plot Compass objectives combine?', 'agents.plot-compass', 'Enabled objectives add together'],
     ['Can I disable a Plot Compass objective without deleting it?', 'agents.plot-compass', 'without deleting its text'],
+    ['Where do I add short-term and long-term objectives in Plot Compass?', 'agents.plot-compass', 'Short-term objectives and Long-term objectives'],
+    ['What happens to my Plot Compass objective when I rename a chat?', 'agents.plot-compass', 'stay with their owner when a card or chat is renamed'],
     ['Can I pick where Plot Compass takes the next reply?', 'agents.plot-compass', 'make it Your pick for the next reply'],
     ['How do I stop the bot using tropes I hate?', 'agents.trope-guard', 'every reply is asked to avoid the listed tropes'],
     ['Can Trope Guard ban a trope only for this chat?', 'agents.trope-guard', 'This chat only'],
