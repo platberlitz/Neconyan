@@ -287,9 +287,11 @@ export function stockLocations(ctx, cast, flags) {
     const ids = stockPlaceIds(ctx);
     const npcIds = Object.fromEntries(cast.filter(entry => entry.slot !== 'local').map(entry => [entry.slot, entry.id]));
     const fills = words(ctx, cast);
+    // Shared by every place: two names with the same first twelve letters
+    // ('The Harbour Office', 'The Harbour Gate') must not give two actions one id.
+    const affordanceIds = new Set();
     return LOCATION_SKELETON.map((slot, index) => {
         const place = ctx.places[index];
-        const affordanceIds = new Set();
         return {
             id: ids[index],
             name: place.name,

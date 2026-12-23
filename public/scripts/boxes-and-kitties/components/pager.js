@@ -205,15 +205,19 @@ export function createPager({
     }
 
     function setPages(nextItems, { jumpTo = 0, instant = true, silent = false } = {}) {
+        // A page drawn from the same node stays in the document, with its focus and any press.
+        const nodes = entries.map(entry => entry?.node);
+        const old = slides;
         entries = Array.isArray(nextItems) ? nextItems : [];
-        clear(track);
+        const keep = entries.map(entry => entry?.node && old[nodes.indexOf(entry.node)]);
+        for (const slide of [...track.childNodes]) if (!keep.includes(slide)) slide.remove();
         clear(dotsBox);
         slides = [];
         dots = [];
 
         for (let i = 0; i < entries.length; i += 1) {
             const entry = entries[i];
-            const slide = h('div', {
+            const slide = keep[i] || h('div', {
                 class: ['bk-page', entry?.className].filter(Boolean).join(' '),
                 dataset: {
                     bkPageIndex: String(i),
@@ -222,13 +226,16 @@ export function createPager({
                     bkHydrated: 'false',
                 },
             });
-            if (!lazy) {
+            if (keep[i]) slide.dataset.bkPageIndex = String(i);
+            else if (!lazy) {
                 const node = typeof entry?.render === 'function' ? entry.render() : entry?.node;
                 if (node) slide.append(node);
                 slide.dataset.bkHydrated = 'true';
             }
             slides.push(slide);
-            track.append(slide);
+            const next = keep.slice(i).find(Boolean);
+            if (!next) track.append(slide);
+            else if (next !== slide) next.before(slide);
         }
 
         if (showDots && entries.length > 1 && entries.length <= 9) {

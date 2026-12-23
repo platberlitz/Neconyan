@@ -1,6 +1,7 @@
 import { applyClaudeModelParameterConstraints, applyKimiK3ModelParameterConstraints, filterChatCompletionSamplingParameters, isKimiK3Model } from './openai-model-capabilities.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { getChatProtocolSource } from './custom-api-format.js';
+import { getOpenAiGpt6ConstraintPlan } from './openai-gpt6-rules.js';
 import { getChatReasoningCapabilities, getNativeReasoningRoute, stripModelBracketTags } from './chat-reasoning-capabilities.js';
 
 /** Copy settings once so every field of one request comes from the same moment. */
@@ -19,6 +20,23 @@ function usesAssistantPrefill(settings, model, type) {
     const source = getChatProtocolSource(settings);
     const anthropic = source === 'claude' || (source === 'linkapi' && getLinkApiRequestFormat(model) === 'anthropic');
     return anthropic && type !== 'quiet' && !(type === 'continue' && settings.continue_prefill);
+}
+
+/** Whether a request for this model carries Logit Bias. The settings panel hides the box when it does not. */
+export function sendsLogitBias(settings, model, effort = settings.reasoning_effort) {
+    const protocol = getChatProtocolSource(settings);
+    if (!['openai', 'azure_openai', 'openrouter', 'electronhub', 'chutes', 'custom'].includes(protocol)) return false;
+    const id = String(model ?? '');
+    if (['openai', 'azure_openai', 'openrouter'].includes(protocol)) {
+        if (id.includes('gpt') && id.includes('vision')) return false;
+        if ((protocol === 'openrouter' ? /^openai\/(o1|o3|o4)/ : /^(o1|o3|o4)/).test(id)) return false;
+        if (/gpt-5/.test(id) && !/gpt-5-chat-latest/.test(id)) return false;
+    }
+    if (['openai', 'custom'].includes(protocol)) {
+        const effortSent = protocol !== 'custom' || String(settings.custom_reasoning_param_name ?? 'reasoning_effort').trim();
+        if (getOpenAiGpt6ConstraintPlan(id, effortSent ? effort : undefined).stripSamplers) return false;
+    }
+    return true;
 }
 
 /** Build a request using explicit operation capabilities, without reading browser state. */
@@ -51,7 +69,7 @@ export async function createChatGenerationParameters(liveSettings, model, type, 
     const serviceTier = source === 'nanogpt' ? await context.getServiceTier(settings) : undefined;
     let bias = {};
     const biasEntries = settings.bias_preset_selected && settings.bias_presets?.[settings.bias_preset_selected];
-    if (Array.isArray(biasEntries) && biasEntries.length && ['openai', 'azure_openai', 'openrouter', 'electronhub', 'chutes', 'custom'].includes(protocol)) {
+    if (Array.isArray(biasEntries) && biasEntries.length && sendsLogitBias(settings, model, reasoningEffort)) {
         bias = await context.getLogitBias(biasEntries, settings, model);
     }
     // Keep malformed NanoGPT inputs distinguishable from genuine zeroes until projection.

@@ -10,13 +10,16 @@ const OWN_CHECK_NAMES = new Set(['🐯 Miso merge check']);
 const OWN_WORKFLOW_NAMES = new Set(['🐯 Miso Merge Check']);
 // Keep in sync with .github/workflows/pr-auto-manager.yml ('PR Label Warning')
 const ADVISORY_CHECK_NAMES = new Set(['PR Label Warning']);
-// Keep in sync with .github/workflows/pr-checks.yml (workflow name and all job names)
+// Keep in sync with .github/workflows/pr-checks.yml (workflow name and all emitted job/matrix check names)
 const REQUIRED_WORKFLOW_NAMES = new Set(['✅ Pull Request Checks']);
 const REQUIRED_PR_CHECK_NAMES = new Set([
     '✅ Block tracked default-user state',
     '✅ Check ESLint on PR',
     '✅ Run Unit Tests on PR',
-    '✅ Run Server Tests on PR',
+    '✅ Run Server Tests on PR (1/4)',
+    '✅ Run Server Tests on PR (2/4)',
+    '✅ Run Server Tests on PR (3/4)',
+    '✅ Run Server Tests on PR (4/4)',
     '✅ Check Frontend Assets',
     '✅ Check Bun Runtime',
     '🐾 Check Browser Smoke on PR',

@@ -5,9 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { deleteCastSelection } from './cast.js';
 import { listDirectories, readJson, writeJsonAtomic } from './files.js';
 import { StoreError, draftDir, isCampaignId } from './paths.js';
 import { POWERS_SCHEMA } from './schemas.js';
+import { readDraftSheet } from './sheet-drafts.js';
 
 export const DRAFT_SCHEMA = 'bk.draft/1';
 // Setups open at once (was 5). Only untouched quick-start shells left idle for
@@ -26,7 +28,7 @@ export function isDisposableDraft(root, draft) {
     if (!draft || draft.disposable !== true) return false;
     if ((draft.revision ?? 1) !== 1) return false;
     if (draft.surprise || draft.worldJobId || draft.worldInputHash) return false;
-    if (readDraftPowers(root, draft.id) || readDraftWorld(root, draft.id)) return false;
+    if (readDraftPowers(root, draft.id) || readDraftWorld(root, draft.id) || readDraftSheet(root, draft.id)) return false;
     return true;
 }
 
@@ -81,6 +83,23 @@ export function writeDraftPowers(root, id, powers) {
     return saved;
 }
 
+/**
+ * The copy of a build's invited characters that 'Play' made for this setup
+ * (builder/begin.js). Never a selection the player made.
+ */
+export function dropPlayCast(root, draft) {
+    const id = draft?.build?.cast?.id;
+    if (typeof id === 'string' && isCampaignId(id)) deleteCastSelection(root, id);
+}
+
 export function removeDraft(root, id) {
+    // A setup from 'Play' takes its own copy of the cast with it, however it goes: deleted, pruned or begun.
+    let draft = null;
+    try {
+        draft = readDraft(root, id);
+    } catch {
+        // A damaged draft is still removed; it can name no copy to remove with it.
+    }
+    dropPlayCast(root, draft);
     fs.rmSync(draftDir(root, id), { recursive: true, force: true });
 }

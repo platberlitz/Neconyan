@@ -1,0 +1,130 @@
+{
+  "tier": "alley-cat",
+  "genreId": "cosmic-horror",
+  "budget": {
+    "count": 3,
+    "points": 7,
+    "heavyMax": 1
+  },
+  "cards": [
+    {
+      "schema": "bk.power/1",
+      "id": "pw-harpoon-thrust",
+      "name": "Harpoon Thrust",
+      "description": "A hard, low thrust with the old whaling iron.",
+      "source": "stock",
+      "tags": {
+        "domain": "martial",
+        "school": null,
+        "loreRef": null
+      },
+      "kind": "attack",
+      "skill": "melee",
+      "band": "solid",
+      "target": "single",
+      "range": "close",
+      "frames": [
+        "fight",
+        "showdown",
+        "chase"
+      ],
+      "cost": 2,
+      "cooldown": 1,
+      "rider": null,
+      "drawback": {
+        "kind": "recoil",
+        "note": null
+      },
+      "outside": {
+        "asChoice": false,
+        "bonus": 0
+      },
+      "points": 2,
+      "groundedIn": null,
+      "clampNotes": []
+    },
+    {
+      "schema": "bk.power/1",
+      "id": "pw-lantern-flare",
+      "name": "Lantern Flare",
+      "description": "Unshutter the lamp at once and let the light do the shoving.",
+      "source": "stock",
+      "tags": {
+        "domain": "gadget",
+        "school": null,
+        "loreRef": null
+      },
+      "kind": "control",
+      "skill": "tinker",
+      "band": "light",
+      "target": "single",
+      "range": "mid",
+      "frames": [
+        "fight",
+        "showdown",
+        "chase"
+      ],
+      "cost": 1,
+      "cooldown": 2,
+      "rider": {
+        "status": "staggered",
+        "rounds": 1
+      },
+      "drawback": {
+        "kind": "overheat",
+        "note": null
+      },
+      "outside": {
+        "asChoice": false,
+        "bonus": 0
+      },
+      "points": 1,
+      "groundedIn": null,
+      "clampNotes": []
+    },
+    {
+      "schema": "bk.power/1",
+      "id": "pw-salt-ward",
+      "name": "Salt Ward",
+      "description": "A line of salt and a muttered rhyme between a friend and harm.",
+      "source": "stock",
+      "tags": {
+        "domain": "arcane",
+        "school": null,
+        "loreRef": null
+      },
+      "kind": "guard",
+      "skill": "lore",
+      "band": "light",
+      "target": "ally",
+      "range": "mid",
+      "frames": [
+        "fight",
+        "showdown",
+        "chase"
+      ],
+      "cost": 2,
+      "cooldown": 1,
+      "rider": null,
+      "drawback": {
+        "kind": "drain",
+        "note": null
+      },
+      "outside": {
+        "asChoice": false,
+        "bonus": 0
+      },
+      "points": 1,
+      "groundedIn": null,
+      "clampNotes": []
+    }
+  ],
+  "hash": "d9b23f9e9998be2c2597b4c89ab17f232923e6f1bb5220efa22080dcb2a3a6d8",
+  "clampNotes": [],
+  "typed": "",
+  "compiles": 0,
+  "source": "fit",
+  "sources": null,
+  "frozenAt": "2026-12-21T23:12:07.882Z",
+  "schema": "bk.powers/1"
+}

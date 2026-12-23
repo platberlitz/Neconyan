@@ -26,6 +26,7 @@ import { reduce } from './reducer.js';
 import { countActive, readRegister } from './register.js';
 import { inspectSaveSlot, readFamily, withFamilyLock } from './saves.js';
 import { CAMPAIGN_SCHEMA, CAST_SCHEMA, PERSONA_SCHEMA, POWERS_SCHEMA, WORLD_SCHEMA } from './schemas.js';
+import { CHATROOM_FILE, readRoom, roomAtTurn } from './chatroom.js';
 import { crashPoint } from './crash-points.js';
 import { verifyArchive } from './seal.js';
 import { createSecret } from './secret.js';
@@ -150,6 +151,28 @@ function saveOf(root, familyId) {
         savedTurn: manifest.turn,
         savedAct: manifest.act,
     };
+}
+
+/**
+ * A campaign's beginning, only read (for 'Keep as a build', plan 2.7): its
+ * campaign record, its world and its opening scene, never its progress or its
+ * save. An ended campaign is read from its sealed archive, back to its
+ * family's true beginning; a running one from its own folder. Nothing is
+ * written, the Campaign Register included.
+ * @returns {{campaign: object, world: object, opening: string|null, ended: boolean}}
+ */
+export function readBeginning(root, campaignId) {
+    assertCampaignId(campaignId);
+    if (exists(archiveDir(root, campaignId))) {
+        const found = beginningOf(root, resolveFamilyId(root, campaignId));
+        if (!found) throw new StoreError(409, 'beginning_unavailable', 'The opening of this adventure is no longer on this device, so it cannot be kept as a build.');
+        return { campaign: found.campaign, world: found.world, opening: found.state?.opening?.text ?? null, ended: true };
+    }
+    const dir = campaignDir(root, campaignId);
+    if (!exists(dir)) throw new StoreError(404, 'unknown_campaign', 'No campaign has that id.');
+    const bundle = readBundle(dir);
+    const { events } = readLog(eventsPath(dir), campaignId);
+    return { campaign: bundle.campaign, world: bundle.world, opening: openingStateOf(events)?.opening?.text ?? null, ended: false };
 }
 
 function readReceipt(root, requestId) {
@@ -293,6 +316,9 @@ export async function restartArchivedCampaign(root, {
             if (source.powers) writeFileAtomic(campaignFile(staging, 'powers.json'), jsonText(source.powers));
             if (source.cast) writeFileAtomic(campaignFile(staging, 'cast.json'), jsonText(source.cast));
             copySlotAssets(source.dir, staging);
+            // From the save the room comes along as it stood; from the beginning the story is new, and so is the room.
+            const room = from === 'save' ? roomAtTurn(readRoom(source.dir), source.savedTurn) : null;
+            if (room) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(room));
 
             const initialState = resetForPlay(source.state, id);
             const batch = buildBatch({

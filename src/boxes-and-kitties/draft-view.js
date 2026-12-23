@@ -72,8 +72,9 @@ function publicDraftArt(art) {
  * @param {object|null} world the draft's world, when it is ready
  * @param {{id: string, status: string, progress?: object}|null} job
  * @param {object|null} art optional sanitised preview art
+ * @param {object|null} chatroom a build's Chatroom choices, for the terms
  */
-export function publicDraftView(draft, world, job, art = null) {
+export function publicDraftView(draft, world, job, art = null, chatroom = null) {
     const sealed = draft.scenario.spoilerSealed === true;
     const scenario = scenarioView(draft.scenario);
     if (draft.surprise && !draft.surprise.ready) {
@@ -98,5 +99,7 @@ export function publicDraftView(draft, world, job, art = null) {
         job: job ? { id: job.id, status: job.status, progress: job.progress ?? null } : null,
     };
     if (draft.surprise) view.draft.surprise = surpriseView(draft.surprise);
+    // A setup from a campaign build says which build and how many parts are still to write, never the words.
+    if (draft.build) view.draft.build = { id: draft.build.id, missing: draft.build.missing.length, opening: Boolean(draft.build.opening), cast: draft.build.cast ? clone(draft.build.cast) : null, ...(chatroom ? { chatroom } : {}) };
     return view;
 }

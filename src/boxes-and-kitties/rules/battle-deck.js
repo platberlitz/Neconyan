@@ -7,6 +7,7 @@ import {
     areaTargets,
     bandUp,
     battleRoll,
+    battleSituation,
     defenceBand,
     hasBattleStatus,
     partyChance,
@@ -105,7 +106,7 @@ export function cardCheck({ battle, sheet, pc, tierId, card, adventure = null })
     if (position) extra.push(position);
     const primed = adventure ? { adventure } : null;
     if (primed) extra.push(...primedModifiers(primed, card.skill));
-    const { target, modifiers } = pcTarget({ sheet, actor: pc, skill: card.skill, band, tierId, extra });
+    const { target, modifiers } = pcTarget({ sheet, actor: pc, skill: card.skill, band, tierId, extra, situation: battleSituation(battle, pc, foe) });
     const edge = primed ? activeEdge(primed) : null;
     return { target, chance: partyChance(target, tierId), modifiers, band, ...(edge ? { edge } : {}) };
 }

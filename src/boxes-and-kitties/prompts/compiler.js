@@ -63,14 +63,25 @@ export const LAYER_TABLE = Object.freeze({
     'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'setup-field': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
+    // The persona sheet draft (plan 8.4): the whole persona and every Scenario Note, nothing else.
+    'sheet-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
+    // An earned perk's name (plan 9.5): a small call that reads only what its task carries.
+    'perk-name': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
+    // Campaign Builder steps (plan 3.10): the persona and invited cards whole, lore as evidence.
+    // 'build-prose' is for parts the player reads in play as prose (the endings' epilogues).
+    build: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null, guests: true },
+    'build-prose': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: true, bans: true, spoken: false, story: null, guests: true },
+    // The Game Master's wording of a question round (plan 3.13): the questions, the names
+    // and the Voice Sheet travel in the task as data; never a card, the persona or the lore.
+    'build-ask': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
 });
 
 const LANGUAGE_DIRECTIVE_MODULES = new Set([
     'narration', 'opening', 'epilogue', 'battle-narration',
     'choices', 'summary', 'worldgen', 'gm-voice', 'surprise',
-    'pc-card', 'pc-suggest', 'setup-field', 'power-draft',
+    'pc-card', 'pc-suggest', 'setup-field', 'power-draft', 'sheet-draft', 'perk-name', 'build', 'build-prose', 'build-ask',
 ]);
 
 export const GENRE_TONES = Object.freeze({
@@ -397,6 +408,7 @@ export function compilePrompt(input) {
         story = null,
         dead = false,
         storyPiece = null,
+        characterSheet = '',
         allowNames = [],
         tropeGuardText = '',
         limits = null,
@@ -521,6 +533,8 @@ export function compilePrompt(input) {
             { id: 'L3', text: worldText },
             { id: 'L3b', text: playerText },
             { id: 'L3n', text: notesText },
+            // The persona sheet's words (plan 8.8), only in campaigns that have one.
+            { id: 'L3s', text: typeof characterSheet === 'string' ? characterSheet.trim() : '' },
             ...(sharedL5 ? l5Blocks : []),
         ].filter(part => part.text);
         const userBlocks = [

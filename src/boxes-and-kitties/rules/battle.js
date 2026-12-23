@@ -13,6 +13,7 @@ import {
     addBattleStatus,
     areaTargets,
     battleRoll,
+    battleSituation,
     byId,
     clamp,
     defenceBand,
@@ -60,6 +61,7 @@ import {
 import { CONSUMABLES } from './tables/v1.js';
 import { isSignatureImplemented, signatureFor } from './signature.js';
 import { SCAR_MAX_HEALTH_COST } from './constants.js';
+import { memberTrait } from './persona-sheet.js';
 import { buildCheckRecord } from './check-record.js';
 
 // The battle resolver (spec 14.2 to 14.8). A battle is a plain object on
@@ -305,6 +307,9 @@ export function createBattle({ encounter, state, tierId, genreId, ctx }) {
     battle.actors[PC_ID] = pcActor({ sheet: state.sheet, frame, genreId, powers: state.powers?.cards || [] });
     for (const id of memberIds) {
         const actor = memberActor(party.members[id], { act: state.act, frame });
+        // With persona sheets on, each party member fights with a light sheet's one trait (plan 8.6).
+        const trait = state.sheetPack ? memberTrait(actor.role) : null;
+        if (trait) actor.trait = trait;
         if (avatar?.alive && party.members[id].gm === avatar.gmId && Number.isFinite(avatar.health?.now)) {
             actor.hp = Math.max(1, Math.min(actor.hpMax, avatar.health.now));
         }
@@ -628,8 +633,8 @@ function partyCheck(battle, actor, { skill, band, extra = [], targetActor = null
     if (primed) ctx.primedUsed = true;
     const finalBand = band ?? (targetActor?.side === 'foe' ? defenceBand(targetActor, battle.frame) : 'standard');
     const { target, modifiers, rating } = actor.kind === 'pc'
-        ? pcTarget({ sheet, actor, skill, band: finalBand, tierId: ctx.tierId, extra: mods })
-        : memberTarget({ actor, band: finalBand, tierId: ctx.tierId, extra: mods });
+        ? pcTarget({ sheet, actor, skill, band: finalBand, tierId: ctx.tierId, extra: mods, situation: battleSituation(battle, actor, targetActor) })
+        : memberTarget({ actor, band: finalBand, tierId: ctx.tierId, extra: mods, frame: battle.frame });
     let roll = battleRoll(ctx, battle.round, actor.kind === 'pc' ? 'check' : 'ally', slotId);
     const dice = edge ? [roll, battleRoll(ctx, battle.round, 'check', `${slotId}:b`)] : null;
     if (dice) roll = EDGE_KEEP[edge] === 'lower' ? Math.min(...dice) : Math.max(...dice);

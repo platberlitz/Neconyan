@@ -85,7 +85,8 @@ export const worldCoreModule = part('core', {
     ].join('\n'),
     repair: 'Give exactly six places and exactly three acts, each with exactly three beats.',
     check(parsed, ctx, errors) {
-        const digest = cleanLine(parsed.digest, 600);
+        // A campaign build's truth may run longer (worldgen/authored.js passes digestMax).
+        const digest = cleanLine(parsed.digest, Number.isInteger(ctx.digestMax) ? ctx.digestMax : 600);
         if (!digest) errors.push('digest');
         const places = cleanLines(parsed.places, ctx.skeleton.locations.length, 48, errors, 'places');
         if (places && new Set(places.map(name => name.toLowerCase())).size !== places.length) errors.push('places:duplicate');
@@ -132,7 +133,8 @@ export const worldCastModule = part('cast', {
             }
             return entry;
         });
-        if (new Set(people.map(person => person.name.toLowerCase())).size !== people.length) errors.push('people:duplicate');
+        // A kept world may give two people one name, as its stock words did (worldgen/authored.js keptWorld).
+        if (!ctx.allowDuplicates && new Set(people.map(person => person.name.toLowerCase())).size !== people.length) errors.push('people:duplicate');
         return errors.length ? null : { people };
     },
 });
@@ -151,7 +153,9 @@ export const worldPlacesModule = part('places', {
             errors.push('places:count');
             return null;
         }
-        const places = parsed.places.map((place, index) => cleanLines(place?.actions, locations[index].affordances.length, 120, errors, `place.${index + 1}`));
+        // A campaign build's actions may run to the stock length (worldgen/pinned.js passes actionMax).
+        const max = Number.isInteger(ctx.actionMax) ? ctx.actionMax : 120;
+        const places = parsed.places.map((place, index) => cleanLines(place?.actions, locations[index].affordances.length, max, errors, `place.${index + 1}`));
         return errors.length ? null : { places };
     },
 });

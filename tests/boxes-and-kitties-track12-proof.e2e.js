@@ -116,7 +116,7 @@ async function seedTalk(app, page, phone) {
         world,
         at: new Date().toISOString(),
     };
-    let state = commitEvents(root, id, loaded.state, [
+    const state = commitEvents(root, id, loaded.state, [
         ...(own ? [] : [{ type: 'puzzle.authored', turn, data: { puzzle: def, source: 'world' } }]),
         { type: 'puzzle.found', turn, data: { id: lead, turn } },
         { type: 'effects.applied', turn, data: { stage: 'outcome', effects: [
@@ -127,7 +127,7 @@ async function seedTalk(app, page, phone) {
         { type: 'puzzle.advanced', turn, data: { id: lead, step: 's1', by: 'arrive', solved: false, turn } },
         { type: 'scene.updated', turn, data: { scene: { ...loaded.state.scene, location: ada.location, npcsPresent: ['ada'] } } },
     ], { campaign: loaded.campaign });
-    state = commitEvents(root, id, state, [tm.offerEvent(state, game, 0)], { campaign: loaded.campaign });
+    commitEvents(root, id, state, [tm.offerEvent(state, game, 0)], { campaign: loaded.campaign });
     await page.evaluate(async () => { await window.NeconyanShell.activateMode('roleplay'); });
     await expect(page.locator(ROOT)).toHaveCount(0);
     await openMode(page);
@@ -414,8 +414,10 @@ for (const device of ['phone', 'desktop']) {
             await sheet.locator('.bk-free-action-input').fill(teaseLine);
             await press(page, sheet.locator('.bk-free-action-submit, button:has-text("Send")').first(), phone);
         } else {
+            // The box from step 3 stays, switched off, until that line is sent; then it folds back to the pill.
             const actPill = page.locator(`${ROOT} .bk-free-action-pill`).first();
-            if (await actPill.isVisible().catch(() => false)) await press(page, actPill, phone);
+            await expect(actPill).toBeVisible({ timeout: 20000 });
+            await press(page, actPill, phone);
             const actInput = page.locator(`${ROOT} .bk-free-action-input`).first();
             await expect(actInput).toBeVisible();
             await actInput.fill(teaseLine);

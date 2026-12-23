@@ -146,7 +146,7 @@ export function moveCheck(battle, actor, move, tierId) {
         }
     }
     if (actor.coordinated) extra.push({ source: 'coordinate', value: actor.coordinated });
-    const { target, modifiers } = memberTarget({ actor, band, tierId, extra });
+    const { target, modifiers } = memberTarget({ actor, band, tierId, extra, frame: battle.frame });
     return { target, band, modifiers, chance: partyChance(target, tierId) / 100 };
 }
 

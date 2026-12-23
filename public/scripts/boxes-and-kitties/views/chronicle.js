@@ -363,6 +363,40 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         })
         : null;
 
+    // 'Keep as a build' (plan 2.7): the scenario, the world and the opening become an open campaign build in Mine.
+    const keepBtn = api.call ? button('Keep as a build', {
+        iconName: 'fa-cubes-stacked',
+        className: 'bk-chronicle-keep',
+        onclick: async event => {
+            const trigger = event.currentTarget;
+            trigger.disabled = true;
+            try {
+                const kept = await api.call('POST', `/builds/from-campaign/${campaignId}`, {});
+                trigger.querySelector('span').textContent = 'Kept';
+                status.textContent = ['Kept as a build. Find it in Mine.', ...(kept?.notices ?? [])].join(' ');
+            } catch (error) {
+                status.textContent = error?.message || 'This campaign could not be kept as a build. Try again.';
+                trigger.disabled = false;
+            }
+        },
+    }) : null;
+
+    // The room beside a finished story, when it had one; the Chronicle itself never holds it.
+    const roomBtn = result?.chatroom?.last && api.call ? button('Read the Chatroom', {
+        iconName: 'fa-comments',
+        className: 'bk-chronicle-room',
+        onclick: async event => {
+            const trigger = event.currentTarget;
+            try {
+                const room = await import('./table-chatroom.js');
+                await room.loadRoomStyles();
+                room.openChatroomDialog({ api, campaignId, trigger });
+            } catch {
+                status.textContent = 'The Chatroom could not load. Try again.';
+            }
+        },
+    }) : null;
+
     const removeBtn = actions.remove
         ? button('Delete campaign', {
             iconName: 'fa-trash-can',
@@ -374,7 +408,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
-            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, restartBtn, copy, exportLink, removeBtn].filter(Boolean)),
+            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, restartBtn, roomBtn, keepBtn, copy, exportLink, removeBtn].filter(Boolean)),
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio bk-custom-look-scope', dataset: { bkLookScope: 'history' } }, [
             bookPager.element,

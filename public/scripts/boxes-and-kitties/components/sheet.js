@@ -65,6 +65,19 @@ function skillList(skills) {
     ]);
 }
 
+// A persona sheet's rows load on first use, so campaigns without one fetch nothing more.
+let rowsModule = null;
+function sheetSkills(sheet, levels) {
+    if (!sheet.traits) return skillList(sheet.skills);
+    if (rowsModule) return rowsModule.sheetRows(sheet, levels);
+    const host = h('div', { class: 'bk-vt-section', dataset: { bkWidget: 'persona-sheet' } });
+    import('./sheet-rows.js').then(mod => {
+        rowsModule = mod;
+        host.replaceWith(mod.sheetRows(sheet, levels));
+    }).catch(() => host.replaceWith(skillList(sheet.skills) || ''));
+    return host;
+}
+
 function attachedLore(view) {
     const lore = view?.frozen?.lore;
     const books = Array.isArray(lore?.books) ? lore.books.filter(Boolean) : [];
@@ -73,6 +86,20 @@ function attachedLore(view) {
         sectionTitle('Lorebooks'),
         h('div', { class: 'bk-lore-chips' }, books.map(book => h('span', { class: 'bk-chip', 'data-i18n-ignore': 'true', text: book }))),
         h('p', { class: 'bk-quiet bk-lore-note', text: lore.pathfinder ? 'Read-only · Pawthfinder active' : 'Read-only reference' }),
+    ]);
+}
+
+/** A campaign build's keepsakes: story notes about the character, never inventory, so no rule reads them. */
+function keepsakeList(view) {
+    const items = Array.isArray(view?.keepsakes) ? view.keepsakes.filter(item => item?.name) : [];
+    if (!items.length) return null;
+    return h('div', { class: 'bk-vt-section', dataset: { bkWidget: 'keepsakes' } }, [
+        sectionTitle('Keepsakes'),
+        h('ul', { class: 'bk-inventory bk-vt-inv' }, items.map(item => h('li', { 'data-i18n-ignore': 'true' }, [
+            h('span', { class: 'bk-vt-item-name', text: item.mine ? item.name : `${item.name}, carried by ${item.owner}` }),
+            item.about ? h('span', { class: 'bk-quiet', text: ` ${item.about}` }) : null,
+        ]))),
+        h('p', { class: 'bk-quiet bk-lore-note', text: 'Story only: no dice bonus' }),
     ]);
 }
 
@@ -120,8 +147,9 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         ]),
         h('div', { class: 'bk-sheet-statuses bk-vt-section', dataset: { bkWidget: 'statuses' } }, [sectionTitle('Conditions'), statuses]),
         scars,
-        skillList(sheet.skills),
+        sheetSkills(sheet, state.levels),
         h('div', { class: 'bk-sheet-carried bk-vt-section' }, [sectionTitle('Carried'), bag || inventory]),
+        keepsakeList(view),
         attachedLore(view),
         webSearchNote(view),
         people ? peopleHere(view) : null,

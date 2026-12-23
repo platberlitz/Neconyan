@@ -99,6 +99,9 @@ export function createTalk(ctx) {
         if (!result?.state) {
             said = prevSaid;
             suppressNextReplyAnnounce = true;
+        } else if (words.kind === 'typed') {
+            // Emptied before the redraw below, which may be the last one.
+            ctx.composer?.()?.sent(body.say ? { speech: body.say } : null);
         }
         const told = result?.dialogue;
         if (result?.state) ctx.apply(result.state);
@@ -209,16 +212,13 @@ export function createTalk(ctx) {
         if (taken.spoken) body.say = taken.spoken;
         const label = taken.spoken ? `${cleaned} "${taken.spoken}"` : cleaned;
         const result = await send(body, { kind: 'typed', label, verbatim: Boolean(taken.spoken) });
-        if (result?.state) composer?.sent(taken.spoken ? { speech: taken.spoken } : null);
         return Boolean(result?.state);
     }
 
     async function speak(line) {
         const cleaned = String(line ?? '').trim();
         if (!cleaned) return false;
-        const composer = ctx.composer?.();
         const result = await send({ say: cleaned }, { kind: 'typed', label: cleaned, verbatim: true });
-        if (result?.state) composer?.sent({ speech: cleaned });
         return Boolean(result?.state);
     }
 

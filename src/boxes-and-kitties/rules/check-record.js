@@ -4,10 +4,15 @@ import { successChance } from './outcome.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+// Persona sheet entries carry their own name, so the ruling card can say which one applied.
+const NAMED_SOURCE = /^(speciality|perk|weakness|trait):/;
+
 function cleanModifiers(modifiers) {
     return (Array.isArray(modifiers) ? modifiers : [])
         .filter(entry => entry && typeof entry.source === 'string' && Number.isFinite(entry.value) && entry.value !== 0)
-        .map(entry => ({ source: entry.source, value: Math.trunc(entry.value) }));
+        .map(entry => (NAMED_SOURCE.test(entry.source) && typeof entry.label === 'string' && entry.label
+            ? { source: entry.source, value: Math.trunc(entry.value), label: entry.label.slice(0, 40) }
+            : { source: entry.source, value: Math.trunc(entry.value) }));
 }
 
 /**

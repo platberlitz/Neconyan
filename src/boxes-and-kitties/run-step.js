@@ -226,20 +226,27 @@ function narratorMacroEnvironment() {
     );
 }
 
-/** Request options that switch model reasoning off for every binding kind. */
-export function reasoningOptions(binding) {
+/**
+ * Request options that switch model reasoning off for every binding kind.
+ * With `think` (a Campaign Builder planning step with 'Let the model think
+ * while planning' on) there is no override, so the connection's own thinking
+ * level applies; the app never picks an effort level of its own.
+ */
+export function reasoningOptions(binding, { think = false } = {}) {
+    if (think === true) return {};
     if (binding?.backend && binding.backend !== 'chat') return {};
     if (binding?.kind === 'active') return { rawOptions: { reasoningEffort: 'none' } };
     return { overridePayload: { reasoning_effort: 'none' } };
 }
 
 /**
- * Every request option a Boxes & Kitties call adds: reasoning off, and Merge in
- * place of `Single user message` so the story rules stay a system message.
- * Only this request changes; the saved profile keeps its own setting.
+ * Every request option a Boxes & Kitties call adds: reasoning off (unless the
+ * step may think), and Merge in place of `Single user message` so the story
+ * rules stay a system message. Only this request changes; the saved profile
+ * keeps its own setting.
  */
-export function modelRequestOptions(binding, promptMode = '') {
-    const options = reasoningOptions(binding);
+export function modelRequestOptions(binding, promptMode = '', { think = false } = {}) {
+    const options = reasoningOptions(binding, { think });
     if (binding?.backend && binding.backend !== 'chat') return options;
     const prompt = promptProcessingOverride(promptMode);
     if (Object.keys(prompt).length === 0) return options;
@@ -312,7 +319,7 @@ function withAttemptTimeout(limitMs, parentSignal, work) {
     });
 }
 
-async function callModel(jobContext, { generate, binding, limits, messages: drafted, maxTokens, stepNamespace, stream = false, onStream = null }) {
+async function callModel(jobContext, { generate, binding, limits, messages: drafted, maxTokens, stepNamespace, stream = false, onStream = null, think = false }) {
     if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
     // Every request leaves here, and none ends on an assistant prefill.
     const messages = finalUserMessages(drafted);
@@ -342,7 +349,7 @@ async function callModel(jobContext, { generate, binding, limits, messages: draf
         }
         : {};
     const wantStream = Boolean(stream && typeof onStream === 'function');
-    const requestOptions = modelRequestOptions(binding, promptModeFor(jobContext, binding));
+    const requestOptions = modelRequestOptions(binding, promptModeFor(jobContext, binding), { think });
 
     const invokeWithSignal = attemptSignal => {
         const request = {
@@ -692,7 +699,9 @@ export async function runBkRewrite(jobContext, {
 
 /**
  * Runs one module as a model step across the role's bounded candidate chain.
- * Never clamps maxTokens below BK_OUTPUT_FLOOR (16,384).
+ * Never clamps maxTokens below BK_OUTPUT_FLOOR (16,384). `think` lifts the
+ * reasoning override for every candidate in the chain (builder/plan.js
+ * decides it); the output budget is the same either way.
  */
 export async function runBkModelStep(jobContext, {
     module,
@@ -706,6 +715,7 @@ export async function runBkModelStep(jobContext, {
     stream = false,
     onStream = null,
     onStreamReset = null,
+    think = false,
 }) {
     const key = `bk-step:${namespace}:${module.id}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
@@ -809,6 +819,7 @@ export async function runBkModelStep(jobContext, {
                 stepNamespace: stepNamespaceFor(namespace, module.id, i),
                 stream,
                 onStream,
+                think,
             });
         } catch (error) {
             onStreamReset?.('error');
@@ -918,6 +929,7 @@ export async function runBkModelStep(jobContext, {
                 stepNamespace: stepNamespaceFor(namespace, module.id, i, 'repair'),
                 stream,
                 onStream,
+                think,
             });
         } catch (error) {
             onStreamReset?.('error');

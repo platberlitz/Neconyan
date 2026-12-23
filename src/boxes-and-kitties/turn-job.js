@@ -33,18 +33,21 @@ import { createStoryStreamParser } from './story-stream.js';
 import { linkPropToLead } from './stage-prop-html.js';
 import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
+import perkNameModule from './modules/perk-name.js';
+import { levelledBatch } from './rules/levels-flow.js';
+import { campaignSeed } from './store/secret.js';
 import { readBattleBlock } from './prompts/battle-block.js';
 import { baseContext, battleContext, epilogueContext, loreScanText, openingContext, sheetSummary, turnContext } from './prompts/context.js';
 import { renderLines } from './prompts/narration-format.js';
 import { battleTemplate } from './templates/battle-narration.js';
-import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
-import { housePackFor } from './content/gm-packs.js';
+import { PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
+import { gmVoiceSheet } from './gm-voice-source.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
 import { createStepContext, isTerminalStepError, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
-import { isCustomWorld } from './genres.js';
+import { GENRES, isCustomWorld } from './genres.js';
 import { shortfallOf } from './narrative-policy.js';
 import { participationFor } from './scene-cast.js';
 
@@ -76,11 +79,11 @@ export function resolveProfile(setting) {
 
 const SOURCE_NAMES = Object.freeze({ model: 'model', repair: 'repaired', fallback: 'template' });
 
-// Mecha-Kris's voice follows his Home card as Kris writes it, so campaigns
-// begun before a correction read his current sheet. Nothing on disk changes.
-const LIVE_HOUSE_VOICES = new Set(['mecha-kris']);
-
-/** The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM. */
+/**
+ * The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM.
+ * Mecha-Kris's voice follows his Home card as Kris writes it, so campaigns
+ * begun before a correction read his current sheet (gm-voice-source.js).
+ */
 export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
     const frozen = campaign?.frozen?.gm;
     const gmId = frozen?.id;
@@ -88,13 +91,12 @@ export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
     const packHash = frozen?.hash ?? null;
     const attachedWardrobe = wardrobe ?? frozen?.wardrobe ?? null;
     if (frozen?.voiceSheet?.schema === VOICE_SCHEMA) {
-        const live = (kind === 'bundled' || kind === 'house') && LIVE_HOUSE_VOICES.has(gmId) ? housePackFor(gmId)?.voiceSheet : null;
         return {
             id: gmId,
             kind,
             packHash,
             displayName: frozen.displayName ?? null,
-            voiceSheet: clampVoiceSheet(live ?? frozen.voiceSheet),
+            voiceSheet: gmVoiceSheet({ id: gmId, kind, voiceSheet: frozen.voiceSheet }),
             ...(attachedWardrobe ? { wardrobe: attachedWardrobe } : {}),
         };
     }
@@ -1134,6 +1136,50 @@ async function narrateOpening(jobContext, options, state, data) {
     };
 }
 
+/** One small call for an earned perk's words (plan 9.5), or null when it fails or does not pass. */
+async function perkWords(jobContext, settings, perk) {
+    const optional = optionalStepContext(jobContext);
+    if (!optional) return null;
+    const { loaded, binding, generate } = settings;
+    const sheet = loaded.state.sheet ?? {};
+    const ctx = {
+        perk,
+        name: loaded.persona?.name ?? sheet.name ?? '',
+        genreLabel: GENRES[loaded.campaign?.frozen?.genre]?.label ?? '',
+        skillLabels: sheet.skillLabels ?? {},
+        limits: jobContext.limits ?? null,
+    };
+    try {
+        const named = await runBkModelStep(optional, { module: perkNameModule, ctx, binding, generate, namespace: `bk:${loaded.campaign.id}:perk-${perk.level ?? perk.earnedAt}`, countFallback: false });
+        return named.source === 'fallback' || !named.value ? null : named.value;
+    } catch (error) {
+        if (isTerminalStepError(error)) throw error;
+        return null;
+    }
+}
+
+/**
+ * Words each perk earned this turn with one small call (plan 9.5): a perk in
+ * this batch is named in place, and one the turn's choice already earned gets
+ * a perk.named event ahead of the narration. A failed or refused call keeps
+ * the stock words, and the perk stays earned.
+ */
+async function namePerks(jobContext, settings, events) {
+    const state = settings.loaded.state;
+    const named = [];
+    for (const perk of state.sheet?.perks ?? []) {
+        if (!perk.stock || perk.earnedTurn !== state.turn) continue;
+        const words = await perkWords(jobContext, settings, perk);
+        if (words) named.push(event('perk.named', state.turn, { id: perk.id, ...words }));
+    }
+    const out = [];
+    for (const item of events) {
+        const words = item.type === 'perk.earned' && item.data?.stock ? await perkWords(jobContext, settings, item.data) : null;
+        out.push(words ? { ...item, data: { ...item.data, ...words, stock: false } } : item);
+    }
+    return [...named, ...out];
+}
+
 /**
  * Replaces template narration in a job's events with model narration.
  * Without a binding every step takes its fallback, which keeps the template prose.
@@ -1149,7 +1195,9 @@ async function narrateOpening(jobContext, options, state, data) {
  * @returns {Promise<{events: object[], usage: object}>}
  */
 export async function narrateJobEvents(options) {
-    const { loaded, events, at = null } = options;
+    const { loaded, at = null } = options;
+    // Levelling first (plan 9.7), so the narration knows a level was gained and an earned perk has its name.
+    let events = options.events;
     const jobContext = options.jobContext ?? createStepContext({ concurrency: options.concurrency });
     const settings = {
         loaded,
@@ -1166,6 +1214,10 @@ export async function narrateJobEvents(options) {
         jobId: options.jobId ?? null,
     };
     if (!settings.binding || typeof settings.generate !== 'function') return { events, usage: jobContext.usage };
+    if (loaded.state?.levels) {
+        events = levelledBatch(loaded.state, events, { campaignId: loaded.campaign.id, seed: () => loaded.seed ?? campaignSeed(loaded.dir), at });
+        events = await namePerks(jobContext, settings, events);
+    }
     let state = loaded.state;
     const out = [];
     // Set by a narrated turn that goes on to a choice set in this job.

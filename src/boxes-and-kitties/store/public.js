@@ -7,6 +7,7 @@ import { normaliseAutoArtSettings } from '../art/qig.js';
 import { isArtPlaceholder } from '../art/match.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
+import { publicSheetEntries } from '../rules/persona-sheet-view.js';
 import { canChangeCampaignLength, effectiveLengthId, effectiveLimits, isPastTurnCap } from '../rules/arc.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
@@ -16,6 +17,8 @@ import { signatureFor } from '../rules/signature.js';
 import { publicCheck } from '../rules/check-record.js';
 import { publicAdventure, publicItemActs, publicTurnTalk } from './public-adventure.js';
 import { publicTrade } from './public-trade.js';
+import { actBreakLevel, publicLevels } from './public-levels.js';
+import { optInView } from '../rules/opt-ins.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -60,6 +63,8 @@ function publicSheet(sheet) {
         scars: (sheet.scars ?? []).map(scar => ({ group: scar.group, source: scar.source ?? null, turn: scar.turn ?? null })),
         inventory: (sheet.inventory ?? []).map(publicItem),
         secondWinds: sheet.secondWinds ?? 0,
+        // A persona sheet's words and ratings (plan 8.7); absent for campaigns without one.
+        ...publicSheetEntries(sheet),
     };
 }
 
@@ -75,7 +80,11 @@ function publicChoice(choice) {
         reward: [...(choice.reward ?? [])],
         target: choice.target,
         chance: choice.chance,
-        modifiers: (choice.modifiers ?? []).map(modifier => ({ source: String(modifier.source), value: Number(modifier.value) || 0 })),
+        modifiers: (choice.modifiers ?? []).map(modifier => ({
+            source: String(modifier.source),
+            value: Number(modifier.value) || 0,
+            ...(typeof modifier.label === 'string' && /^(speciality|perk|weakness|trait):/.test(String(modifier.source)) ? { label: modifier.label.slice(0, 40) } : {}),
+        })),
         npc: choice.npc ?? null,
         item: choice.item ?? null,
         source: choice.source ?? null,
@@ -578,6 +587,10 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             canEditLength,
             castPriority: state.castPriority ? clone(state.castPriority) : null,
             sheet: publicSheet(state.sheet),
+            // Levelling (plan 9.6); absent for campaigns without it.
+            ...(state.levels ? { levels: publicLevels(state, world) } : {}),
+            // An older campaign's upgrades still open to it, each with its refusal or null (plan 8.9, 9.9).
+            optIns: optInView(state, { tierId: campaign.frozen?.tier }),
             clocks: {
                 doom: { now: state.clocks?.doom?.now ?? 0, max: state.clocks?.doom?.max ?? 0 },
                 objective: { now: state.clocks?.objective?.now ?? 0, max: state.clocks?.objective?.max ?? 0 },
@@ -608,6 +621,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 act: state.advance.act,
                 offers: clone(state.advance.offers ?? []),
                 restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
+                ...(actBreakLevel(state, world) ? { level: actBreakLevel(state, world) } : {}),
             } : null,
             journal: (state.journal ?? []).map(String),
             revealedFacts: publicFacts(state, world),
@@ -672,7 +686,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             ...(adventure ? { adventure } : {}),
             ...(trade ? { trade } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
-            party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
+            party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits, traits: Boolean(state.sheetPack) }),
             powers: publicPowers(state.powers),
             avatar: publicAvatar(state.avatar),
         },

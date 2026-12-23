@@ -110,6 +110,20 @@ test('stock worlds are deterministic for a seed and differ between seeds', () =>
     assert.notDeepEqual(a.sealed.locations.map(l => l.name), b.sealed.locations.map(l => l.name));
 });
 
+test('places whose names start alike still give every action its own id', () => {
+    // 'The Harbour Office' and 'The Harbour Gate' share their first twelve letters.
+    const world = stockWorld(worldgenInput({
+        genreId: 'high-fantasy',
+        seed: 'twin-names',
+        premise: { objective: 'Reach the ford.' },
+        seeds: { locations: ['The Harbour Office', 'The Harbour Gate', 'The Old Mill', 'The Old Market', 'Saint Ailsa Chapel', 'Duskwater Ford'], cast: [] },
+    }));
+    const ids = world.sealed.locations.flatMap(place => place.affordances.map(entry => entry.id));
+    assert.equal(new Set(ids).size, ids.length);
+    const verdict = checkWorld(world);
+    assert.equal(verdict.ok, true, verdict.errors.join(', '));
+});
+
 test('the bundled Lantern Below world passes the checks', () => {
     const verdict = checkWorld(LANTERN_BELOW_WORLD, { minCast: 3 });
     assert.equal(verdict.ok, true, verdict.errors.join(', '));

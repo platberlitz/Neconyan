@@ -56,12 +56,13 @@ export function readGenerationRecord(directories, owner, id, root = null) {
     return stale ? settleStale(directories, record, stale) : record;
 }
 
-export function listGenerationRecords(directories, owner, { campaignId = null, draftId = null, live = false, root = null } = {}) {
+export function listGenerationRecords(directories, owner, { campaignId = null, draftId = null, buildId = null, live = false, root = null } = {}) {
     let records;
     try {
         records = selectJobs(directories, job => isGenerationRecord(job, owner)
             && (!campaignId || job.bk.campaignId === campaignId)
-            && (!draftId || job.bk.draftId === draftId));
+            && (!draftId || job.bk.draftId === draftId)
+            && (!buildId || job.bk.buildId === buildId));
     } catch {
         return [];
     }
@@ -82,7 +83,8 @@ function settleStale(directories, record, reason) {
     }
 }
 
-const RETRYABLE_KINDS = new Set(['opening', 'begin', 'turn']);
+// A campaign build carries on from the parts already on disk, so retry never pays twice.
+const RETRYABLE_KINDS = new Set(['opening', 'begin', 'turn', 'build']);
 
 export function retryableKind(kind) {
     return RETRYABLE_KINDS.has(kind);
@@ -170,8 +172,10 @@ export function generationTicket(record) {
         campaignId: bk.campaignId ?? null,
         draftId: bk.draftId ?? null,
         gmId: bk.gmId ?? null,
+        ...(bk.buildId ? { buildId: bk.buildId, run: bk.buildRun ?? null } : {}),
         createdAt: record.createdAt ?? null,
         updatedAt: bk.updatedAt ?? record.updatedAt ?? null,
-        ...(record.state === 'completed' && bk.result != null ? { result: bk.result } : {}),
+        // A build's report names each part that failed and why, so a failed build keeps it too.
+        ...((record.state === 'completed' || (bk.buildId && record.state === 'failed')) && bk.result != null ? { result: bk.result } : {}),
     };
 }

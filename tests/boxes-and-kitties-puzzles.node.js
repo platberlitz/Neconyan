@@ -555,9 +555,12 @@ test('an item between turns that fills the act goal opens the act break at once,
     assert.equal(shown.data.state.turn, turn, 'no turn passed');
     assert.equal(shown.data.state.advance.act, 1);
     assert.deepEqual(shown.data.state.advance.offers.map(offer => offer.id), ['train-most', 'train-two', 'hardy']);
-    const tail = records(srv.root, id).filter(record => record.type !== 'batch.end').slice(-2);
-    assert.deepEqual(tail.map(record => record.type), ['puzzle.advanced', 'act.completed']);
-    assert.equal(tail[1].data.settled, true);
+    // New campaigns level (plan 9.3): the solved lead is a milestone and the act end a level, in the same batch.
+    const tail = records(srv.root, id).filter(record => record.type !== 'batch.end').slice(-4);
+    assert.deepEqual(tail.map(record => record.type), ['puzzle.advanced', 'milestone.reached', 'act.completed', 'level.gained']);
+    assert.equal(tail[1].data.kind, 'mystery-solved');
+    assert.equal(tail[2].data.settled, true);
+    assert.equal(tail[3].data.atActEnd, true);
     assert.equal(records(srv.root, id).filter(record => record.type === 'choices.resealed' && record.seq > seeded.seq).length, 0, 'no cards are sealed again for a closed act');
     await testing.idle();
     assert.equal(records(srv.root, id).filter(record => record.type === 'turn.narrated').length, 0, 'nothing to narrate: the item took no turn');

@@ -1,0 +1,50 @@
+{
+  "the-lantern-below": {
+    "bytes": 28059,
+    "sha256": "42ca6a30cf0d9d268de9e1f121fa05cdd422daed4bf0be24db9cbc3038b0daed"
+  },
+  "crown-of-thistles": {
+    "bytes": 33558,
+    "sha256": "62274f9c9d123bafb3f43bfe724738ee93dd7f8f15a10950592be13d356ae471"
+  },
+  "the-ninth-bell": {
+    "bytes": 34022,
+    "sha256": "1b08bd80f47f7fa85f2eebea6dc25308045fa3e3494138ed7489c9c8ece121d9"
+  },
+  "neon-wake": {
+    "bytes": 34867,
+    "sha256": "df30d5b97d352d219e97942d93e53e888d4c0a9069b347cf2c32075e3d683f14"
+  },
+  "last-train-to-perdition": {
+    "bytes": 33390,
+    "sha256": "257cb6aedfaf783cdbe34adec47d9e362ee815d3d568c347e9415922dc09f83d"
+  },
+  "the-glass-vault": {
+    "bytes": 33652,
+    "sha256": "2797fd9a10a8fdbdf9851289f253e7f085a96674b03f2b7f7028f1076621b89b"
+  },
+  "salt-and-thunder": {
+    "bytes": 32855,
+    "sha256": "287ee2716f36258006a4a7a23548e38dcddd298a2c660a65717d518bd11844e6"
+  },
+  "ashfall-road": {
+    "bytes": 33956,
+    "sha256": "235aba9bd7ea0d2c430a50ad3d4170372be6d96f9ba9c9d2d4a1e19edecd452f"
+  },
+  "murder-at-wren-cottage": {
+    "bytes": 33678,
+    "sha256": "d68782798a1792e0838a28ef6c265d011e9e050f013a8b88d7512ab57b277907"
+  },
+  "the-quiet-between-stars": {
+    "bytes": 34654,
+    "sha256": "e168eac3c6799b665b911a5c43ff97ca6f67f6dd877f730d26f07354f319a996"
+  },
+  "blackwater-manor": {
+    "bytes": 35761,
+    "sha256": "d7c1f149e6dbd977d2405952ddf077f08b61737c03a55bd9a74a746d80081017"
+  },
+  "the-jade-stair": {
+    "bytes": 34461,
+    "sha256": "0fd6cadeead91296ea04e68389ed92c5a235f7f6004162cd9a30c542a6e30891"
+  }
+}

@@ -11,7 +11,6 @@ import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
-    buildWardrobeSnapshot,
     campaignArt,
     downloadChapter as downloadArtChapter,
     endingPlateArt,
@@ -24,7 +23,6 @@ import {
     removeChapter as removeArtChapter,
     resolveArtAsset,
     resolveArtDataRoot,
-    resolveGmAppearance,
     scenarioArt,
 } from './art/packs.js';
 import {
@@ -83,15 +81,21 @@ import {
     listAvailableLorebooks,
     loadLorebookEntries,
     normalizeLoreConfig,
-    retrieveLoreForScene,
 } from './lore.js';
 import {
     WEB_SEARCH_MODES,
     getWebSearchStatus,
     normalizeWebSearchMode,
-    searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
+import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
+import { writeSampleOpening } from './builder/sample.js';
+import { keepCampaign, keepSurprise } from './builder/commands.js';
+import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
+import { createBuildJobs } from './builder/jobs.js';
+import { createSheetJobs, personaFingerprint } from './sheet-jobs.js';
+import { readDraftSheet, writeDraftSheet } from './store/sheet-drafts.js';
+import { trainingPointsFor } from './rules/persona-sheet.js';
 import {
     configureGenerationJobs,
     fenceAccount,
@@ -128,7 +132,8 @@ import freeActionAdjudicateModule, { freeActionScene } from './modules/free-acti
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
-import { personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
+import { openingContext, personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
+import { characterSheetText } from './prompts/character-sheet.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -137,8 +142,13 @@ import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
-import { adventureTerms, battleTerms, rulesTerms, tradeTerms } from './rules/version.js';
+import { adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from './rules/version.js';
+import { levelsEnabledData, withLevelEvents } from './rules/levels-flow.js';
+import { normaliseLevelChoices } from './rules/levels.js';
+import { powerUpgradeEvent } from './rules/power-upgrades.js';
+import { optInEvent, optInRefusal } from './rules/opt-ins.js';
 import {
+    campaignInMemory,
     commitEvents,
     createCampaign,
     loadCampaign,
@@ -153,6 +163,7 @@ import {
     DRAFT_IDLE_MS,
     MAX_DRAFTS,
     dropDraftWorld,
+    dropPlayCast,
     isDisposableDraft,
     listDraftIds,
     readDraft,
@@ -205,20 +216,23 @@ import {
     loadFromOneTimeSave,
     resolveFamilyId,
 } from './store/continuations.js';
-import { restartArchivedCampaign as restartFromArchive } from './store/restart.js';
+import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
+    readSafeCastCard,
 } from './cast-library.js';
 import {
     buildFrozenCast,
     createCastSelection,
     deleteCastSelection,
     getCastSelection,
+    guestSheet,
     pageCampaignCast,
     readCampaignCast,
     updateCastSelection,
-    withWholeCards,
 } from './store/cast.js';
+import { tidyCastSelections } from './store/cast-sweep.js';
+import { evidenceResolverFor, gmVoiceWithWardrobeFor, narrationInputFor } from './opening-input.js';
 import {
     UI_GROUPS,
     UI_PROFILE_IMPORT_MAX_BYTES,
@@ -337,6 +351,7 @@ import {
     resolveDecisionChain,
 } from './decision.js';
 import {
+    DEFAULT_BUILDER,
     DEFAULT_EDITOR_ROLE,
     DEFAULT_STORY_CALLS,
     PROFILE_ID_PATTERN,
@@ -345,11 +360,14 @@ import {
     STORY_CALL_MODES,
     dropPrimaryFallbacks,
     expandRoleChoices,
+    mergeBuilderSettings,
+    normaliseBuilderSettings,
     normaliseDecisionFallbacks,
     normaliseEditorRole,
     normaliseFallbackList,
     promptProcessingOf,
     resolveRoleCandidates,
+    validateBuilderSettings,
     validateDecisionFallbacks,
     validateEditorRole,
     validateFallbackList,
@@ -361,6 +379,7 @@ import {
     MAX_USER_SCENARIOS,
     bundledEntry,
     bundledScenarios,
+    bundledWorldInput,
     exportScenario as exportedScenario,
     fitIntensity,
     sanitiseScenario,
@@ -371,6 +390,7 @@ import { drawSurprise, isSurpriseProfile, normaliseSurpriseProfile, surpriseOpti
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { createCampaignStreamHub } from './story-stream.js';
+import { createChatroom } from './chatroom.js';
 import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
 import { stockWorld } from './worldgen/stock.js';
 
@@ -666,7 +686,8 @@ function gameFor(loaded, world, at = now(), root = null) {
     const committedDraws = root ? readFamilyDraws(root, familyIdFor(campaign)) : null;
     return {
         campaignId: campaign.id,
-        seed: campaignSeed(dir),
+        // A campaign begun in memory only carries its seed; a saved one keeps it in its secret file.
+        seed: loaded.seed ?? campaignSeed(dir),
         tierId: campaign.frozen.tier,
         lengthId: effectiveLengthId(loaded.state, campaign),
         signatureId: signatureIdFor(campaign),
@@ -692,21 +713,7 @@ function housePackView(pack, dataRoot) {
 }
 
 function gmVoiceWithWardrobe(root, loaded) {
-    const dataRoot = resolveArtDataRoot(root);
-    const useArtPacks = loaded.state?.table?.useArtPacks !== false;
-    const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
-    const genreKey = lookKeyFor(loaded.campaign?.frozen, loaded.state?.table);
-    const appearance = resolveGmAppearance({
-        gm: loaded.campaign?.frozen?.gm,
-        genreKey,
-        table: loaded.state?.table,
-        assets: loaded.state?.assets,
-        assetsManifest,
-        campaignId: loaded.campaign?.id ?? null,
-        installedChapters: installedChaptersSet(dataRoot),
-        useArtPacks,
-    });
-    return gmVoiceFor(loaded.campaign, null, { wardrobe: buildWardrobeSnapshot(appearance) });
+    return gmVoiceWithWardrobeFor(loaded, { dataRoot: resolveArtDataRoot(root) });
 }
 
 const storySummaryDrafts = new Set();
@@ -800,6 +807,9 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
         cast,
     );
+    // A campaign build's keepsakes, shown on the character sheet as story notes (builder/notes.js).
+    if (loaded.campaign?.keepsakes?.length) view.keepsakes = clone(loaded.campaign.keepsakes);
+    if (loaded.dir) Object.assign(view, chatroom.summary(loaded.dir));
     const liveJob = runner.liveFor(streamKey(root, id));
     const job = liveJob && needsJob(loaded.state) ? liveJob : null;
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
@@ -924,6 +934,7 @@ function ensureJob(root, id, state) {
         attempt: state.pending?.attempt ?? 1,
     });
     if (!job) return null;
+    chatroom.beforeTurn(root, id);
     if (state.pending) {
         state.pending.jobId = job.id;
         saveVolatileState(root, id, state);
@@ -938,6 +949,11 @@ function jobEvents(state, game) {
     if (state.phase === 'narrating') return tm.turnJob(state, game).events;
     if (state.phase === 'rerolling') return tm.rerollJob(state, game).events;
     return null;
+}
+
+/** The feature root once recovery has run, for routes kept in their own modules (campaign builds). */
+export async function readyRoot(accountRoot) {
+    return ready(accountRoot);
 }
 
 /** Remembers an account's folders so background jobs can reach its saved connection profiles. */
@@ -1106,7 +1122,10 @@ function specialistRolesOf(values = {}) {
 }
 
 function narratorSetting(root) {
-    const values = readSettings(root).values ?? {};
+    return narratorSettingOf(readSettings(root).values ?? {});
+}
+
+function narratorSettingOf(values) {
     return {
         ...narratorChoice(values.narrator),
         narratorFallbacks: normaliseFallbackList(values.narratorFallbacks),
@@ -1208,8 +1227,9 @@ function labelForChoice(settings, choice) {
  * suppresses all text calls even when fallbacks or editor roles are saved.
  * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
  */
-async function resolveNarrator(root, role = 'story', { profileId = null } = {}) {
-    const setting = narratorSetting(root);
+async function resolveNarrator(root, role = 'story', { profileId = null, values = null } = {}) {
+    // A Campaign Builder job routes from the settings it took when it was accepted.
+    const setting = values ? narratorSettingOf(values) : narratorSetting(root);
     if (narratorOverride) {
         return {
             narrator: {
@@ -1534,7 +1554,10 @@ function finishJob(root, id, loaded, world, events, at) {
         }
         crashPoint('job:after-commit');
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
-        if (state.status === 'active') scheduleAutoArtCheck(root, id);
+        if (state.status === 'active') {
+            scheduleAutoArtCheck(root, id);
+            chatroom.afterCommit(root, id, loaded.dir, state, events);
+        }
     } else {
         clearCheckpoint(root, id);
     }
@@ -1562,81 +1585,13 @@ function holdForRetry(root, id, loaded, world, game, notice) {
     return true;
 }
 
-async function narrationInput(root, loaded, world) {
-    const accountSettings = readSettings(root).values ?? {};
-    const lore = { spokenLinesWakeLore: accountSettings.spokenLinesWakeLore !== false };
-    return {
-        campaign: loaded.campaign,
-        world,
-        state: loaded.state,
-        persona: readPersona(loaded.dir),
-        cast: await withWholeCards(readCampaignCast(loaded.dir), accountDirectories.get(root)),
-        accountSettings,
-        lore,
-    };
+// A saved campaign, or one begun in memory only (opening-input.js).
+function narrationInput(root, loaded, world) {
+    return narrationInputFor(loaded, world, { accountSettings: readSettings(root).values ?? {}, directories: accountDirectories.get(root) });
 }
 
 function resolveEvidenceFor(root, loaded, world) {
-    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore);
-    const webSearchMode = normalizeWebSearchMode(loaded.campaign.frozen?.webSearch);
-    if (!loreConfig && webSearchMode === 'off') return null;
-    const directories = accountDirectories.get(root) ?? null;
-    if (!directories) return null;
-    const persona = readPersona(loaded.dir);
-    const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
-    return async ({ step, state, ctx, scanText, limits, decision, signal }) => {
-        const evidence = {};
-        let loreHits = [];
-        let webSources = [];
-
-        if (loreConfig) {
-            const loreResult = await retrieveLoreForScene({
-                directories,
-                loreConfig,
-                scanText,
-                personaDescription: [persona?.description || persona?.card?.text, persona?.campaignNotes, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
-                limits: limits ?? ctx?.limits ?? null,
-                decision,
-                signal,
-            });
-            if (loreResult.entries.length) evidence.lore = loreResult.entries;
-            loreHits = loreResult.hits;
-        }
-
-        if (webSearchMode !== 'off') {
-            const currentTurn = state?.turns?.at(-1) ?? null;
-            const privateTexts = [
-                persona?.card?.text,
-                persona?.description,
-                ...(persona?.notes ?? []).map(note => note?.description),
-                ...(persona?.notes ?? []).map(note => note?.name),
-                persona?.campaignNotes,
-            ].filter(Boolean);
-            const webResult = await searchForScene({
-                mode: webSearchMode,
-                step,
-                directories,
-                genre: genreLabel,
-                sceneTitle: ctx?.scene?.title ?? state?.scene?.title ?? '',
-                location: ctx?.scene?.location ?? state?.scene?.location ?? '',
-                chosenLabel: ctx?.turn?.chosenLabel ?? currentTurn?.chosen?.label ?? '',
-                spoken: ctx?.spoken?.text ?? currentTurn?.spoken?.text ?? '',
-                world: world?.public ?? null,
-                persona: persona ? { name: persona.name, title: persona.title, description: persona.description } : null,
-                privateTexts,
-                decision,
-                signal,
-            });
-            if (webResult.entries.length) evidence.web = webResult.entries;
-            webSources = webResult.sources;
-        }
-
-        return {
-            evidence: Object.keys(evidence).length ? evidence : null,
-            loreHits,
-            webSources,
-        };
-    };
+    return evidenceResolverFor(loaded, world, { directories: accountDirectories.get(root) ?? null });
 }
 
 // Whether an in-flight narration or opening job may still commit its finished
@@ -1703,6 +1658,9 @@ async function executeJob(job) {
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
     if (job.kind === 'power-compile') return executePowerCompile(job);
+    if (job.kind === 'sheet-draft') return sheetJobs.execute(job);
+    if (job.kind === 'build') return buildJobs.execute(job);
+    if (job.kind === 'chatroom' || job.kind === 'chatroom-reply') return chatroom.execute(job);
     const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
@@ -2239,6 +2197,8 @@ function powersJobKey(root, draftId) {
 }
 
 function draftWorldInput(draft) {
+    // A setup from a campaign build keeps the input its words were compiled over.
+    if (draft.build) return draft.build.input;
     const scenario = draft.scenario;
     return worldgenInput({
         genreId: scenario.genre,
@@ -2277,6 +2237,7 @@ async function executeWorldgen(job) {
         generate: narrator?.generate ?? null,
         namespace: `bk-world:${job.draftId}`,
         prose,
+        pinned: job.pinned ?? null,
         progress: progress => {
             job.progress = progress;
         },
@@ -2303,6 +2264,8 @@ function settleWorld(job, input, world, stockUsed, notice = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft || draftWorldInput(draft).hash !== input.hash) return;
+        // A setup Play refreshed since this job began holds other words under the same input.
+        if (draft.build && draft.worldJobId !== job.id) return;
         if (!world) {
             const failed = { ...draft, worldReady: false, worldInputHash: null, stockUsed: [], worldFailed: notice ?? { reason: 'model_error' }, updatedAt: now() };
             delete failed.worldNotice;
@@ -2602,7 +2565,11 @@ function crashNotice(error) {
 
 async function handleJobFailure(job, error) {
     // The code-made card stays when its optional refinement fails.
-    if (job.kind === 'pc-card' || job.kind === 'aux') return;
+    // A build keeps every part it finished; its ticket names the step that failed.
+    if (job.kind === 'pc-card' || job.kind === 'aux' || job.kind === 'build') return;
+    // A failed sheet draft leaves the archetype route for Begin and says why.
+    if (job.kind === 'sheet-draft') return sheetJobs.fail(job, error);
+    if (job.kind === 'chatroom' || job.kind === 'chatroom-reply') return chatroom.fail(job, error);
     if (job.kind === 'opening') {
         // The opening is saved; only the optional card refinement failed.
         if (job.openingCommitted) return;
@@ -2621,7 +2588,8 @@ async function handleJobFailure(job, error) {
     if (job.kind === 'worldgen') {
         // A crashed pipeline still leaves a playable world: the genre's stock
         // one. The player's own world says what failed instead.
-        const own = job.input?.genreId === OPEN_TABLE_ID;
+        // A campaign build never stands stock in for its own words either.
+        const own = job.input?.genreId === OPEN_TABLE_ID || Boolean(job.pinned);
         await settleWorld(job, job.input, own ? null : stockWorld(job.input), own ? [] : ['all'], crashNotice(error));
         return;
     }
@@ -2758,7 +2726,7 @@ function speechContext(root, id, choiceId) {
             choiceText: choice?.text ?? '',
             sceneTitle: state.scene?.title ?? '',
             campaign: loaded.campaign,
-            persona: personaFor(state, world, readPersona(loaded.dir)),
+            persona: personaFor(state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes),
         };
     } catch {
         return null;
@@ -2809,7 +2777,7 @@ function freeActionSnapshot(root, id, body) {
     return {
         campaign: loaded.campaign,
         world,
-        persona: personaFor(state, world, readPersona(loaded.dir)),
+        persona: personaFor(state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes),
         state,
     };
 }
@@ -3003,7 +2971,7 @@ async function talkAdjudication(root, id, snap, rawText) {
             ctx: {
                 campaign: snap.loaded.campaign,
                 world: snap.world,
-                persona: personaFor(snap.state, snap.world, readPersona(snap.loaded.dir)),
+                persona: personaFor(snap.state, snap.world, readPersona(snap.loaded.dir), snap.loaded.campaign?.keepsakes),
                 state: snap.state,
                 rawText,
                 topics,
@@ -3031,8 +2999,9 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
     const talk = after.adventure?.talk ?? after.adventure?.lastTalk;
     const exchange = after.adventure?.talk ? talk.exchange : talk?.exchanges;
     if (!talk || !Number.isInteger(exchange)) return null;
-    const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
-    const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
+    // A thing the player named in their own typed line is no secret to them.
+    const known = `${dialogue.replyCtx.gist ?? ''}\n${dialogue.kind === 'free' ? dialogue.replyCtx.line : ''}`.toLowerCase();
+    const secrets = talkSecrets(after).filter(name => !known.includes(name.toLowerCase()));
     const effectiveProse = proseFor(after, accountSettings);
     const personaMode = personaModeOf(after.table);
     const writeForPlayer = personaMode !== 'off';
@@ -3047,6 +3016,7 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
         groundedInline: effectiveProse.groundedInline === true,
         groundedInlineText: effectiveProse.groundedInlineText || '',
         storyLanguage: effectiveProse.storyLanguage ?? null,
+        ...(characterSheetText(after) ? { characterSheet: characterSheetText(after) } : {}),
     };
     const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
@@ -3163,7 +3133,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
         job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay) }) : null;
         // The person answers the hero the player made: the whole persona and its notes go along.
-        if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir));
+        if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir), loaded.campaign?.keepsakes);
         if (job) talkReplies.set(key, job);
         return result;
     };
@@ -3342,6 +3312,42 @@ export async function useItem(accountRoot, id, body) {
     };
 }
 
+// An older campaign's one-way upgrade (plan 8.9 and 9.9): traits, perks and
+// weaknesses, or levelling. Refused with a plain reason where it is not safe.
+export async function optIn(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        const refusal = optInRefusal(state, input.kind, { tierId: game.tierId });
+        if (refusal?.code === 'already_on') return { duplicate: true, events: [] };
+        if (refusal) throw new PlayError(409, refusal.code, refusal.message);
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
+            && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
+        if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then try again.');
+        return { events: [optInEvent(state, input.kind)] };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, duplicate: Boolean(result.duplicate), state: view.state } };
+}
+
+// A power upgrade a level left waiting (plan 9.5): taken any time outside a
+// battle, never during a turn, checked again here against the raised budget.
+export async function upgradePower(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (!state.levels?.pendingPowerUpgrades) throw new PlayError(409, 'no_upgrade', 'No power upgrade is waiting.');
+        if (state.mode === 'battle') throw new PlayError(409, 'in_battle', 'Upgrade a power once the fight is over.');
+        const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
+            && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
+        if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then upgrade the power.');
+        const data = powerUpgradeEvent(state, input.cardId, input.option, { tierId: game.tierId });
+        if (!data) throw new PlayError(409, 'bad_upgrade', 'That upgrade is not on offer for this power.');
+        return { events: [{ type: 'power.upgraded', turn: state.turn, data }] };
+    };
+    const { view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
+}
+
 // One way only, like the adventure rules: coins and shops for a campaign
 // begun before trading. It packs no starting kit, so nothing is handed out twice.
 export async function enableTrade(accountRoot, id, body) {
@@ -3447,7 +3453,7 @@ function draftPlayPuzzle(root, id) {
     const promise = talkModelStep(root, id, 'turnChecks', async (jobContext, narrator) => {
         const step = await runBkModelStep(jobContext, {
             module: puzzleDraftModule,
-            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir)), storyLanguage: readSettings(root).values?.storyLanguage ?? null },
+            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes), storyLanguage: readSettings(root).values?.storyLanguage ?? null },
             binding: narrator.binding,
             generate: narrator.generate,
             namespace: `bk-puzzle-draft:${id}:${plan.id}`,
@@ -3723,6 +3729,7 @@ export async function skipNarration(accountRoot, id) {
 // replaying a paid call by itself; other work simply stops.
 async function stopGenerationWork(accountRoot, ticket) {
     const id = ticket.campaignId;
+    if (ticket.buildId) return buildJobs.stopForTicket(ticket);
     if (!id) {
         const job = ticket.jobId ? runner.get(ticket.jobId) : null;
         if (job && runner.isLive(job.id)) runner.abort(job.key, 'stopped');
@@ -3772,6 +3779,7 @@ async function stopGenerationWork(accountRoot, ticket) {
 }
 
 async function retryGenerationWork(accountRoot, ticket) {
+    if (ticket.kind === 'build') return buildJobs.retry(accountRoot, ticket);
     const id = ticket.campaignId;
     if ((ticket.kind === 'opening' || ticket.kind === 'begin') && id) {
         const root = await ready(accountRoot);
@@ -3787,8 +3795,9 @@ async function retryGenerationWork(accountRoot, ticket) {
     throw new StoreError(409, 'not_retryable', 'There is nothing left to try again here.');
 }
 
-function findLiveGenerationJob(accountRoot, { kind, campaignId, draftId }) {
+function findLiveGenerationJob(accountRoot, { kind, campaignId, draftId, buildId }) {
     const root = rootFor(accountRoot);
+    if (buildId) return buildJobs.liveJob(root, buildId);
     if (campaignId) return runner.liveFor(streamKey(root, campaignId)) ?? runner.liveFor(openingJobKey(root, campaignId));
     if (draftId) {
         const keys = kind === 'powers'
@@ -3814,6 +3823,133 @@ function abortAccountWork(root, reason) {
     settled.push(...(cancelAccountAudioJobs(root).settled ?? []));
     return settled;
 }
+
+const buildJobs = createBuildJobs({
+    runner,
+    ready,
+    readValues: root => readSettings(root).values ?? {},
+    directoriesOf: root => accountDirectories.get(root) ?? null,
+    resolveNarrator,
+    stepContext,
+    sampleOpening: (root, build, options) => writeSampleOpening(build, { ...options, begin: (body, at) => sampleCampaign(root, build, body, at), notice: templateNotice }),
+});
+
+// Setup's 'Character sheet' step (sheet-jobs.js): drafted beside the powers, checked again at Begin.
+const sheetJobs = createSheetJobs({
+    runner,
+    ready,
+    withLock,
+    draftLockKey,
+    requireDraft,
+    readDraft,
+    draftJobKey,
+    personaSnapshotFor: (root, choice) => personaSnapshotFor(root, choice),
+    resolveNarrator,
+    stepContext,
+    genreLabel: id => (id && hasGenre(id) ? genreFor(id).label : ''),
+    now,
+});
+
+// The optional Chatroom (chatroom.js): one background call after a narrated turn, never part of it.
+const chatroom = createChatroom({
+    runner,
+    ready,
+    withLock,
+    campaignLockKey,
+    campaignJobKey,
+    openLive,
+    readCampaign: loadCampaign,
+    publicView: (root, loaded) => publicCampaign(loaded.campaign, readWorld(loaded.dir), loaded.state, readPersona(loaded.dir)),
+    readCast: readCampaignCast,
+    readCard: readSafeCastCard,
+    cardText: guestSheet,
+    directoriesOf: root => accountDirectories.get(root) ?? null,
+    resolveNarrator,
+    stepContext,
+    isFenced: isCampaignFenced,
+    isSingleSlot: root => (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot',
+    publish,
+    now,
+});
+
+export const getChatroom = (accountRoot, id) => chatroom.get(accountRoot, id);
+export const putChatroom = (accountRoot, id, body) => chatroom.put(accountRoot, id, body);
+export const replyInChatroom = (accountRoot, id, body) => chatroom.reply(accountRoot, id, body);
+export const retryChatroom = (accountRoot, id, body) => chatroom.retry(accountRoot, id, body);
+export const chatroomStyles = chatroom.styles;
+
+export function draftSheet(accountRoot, id, body) {
+    return sheetJobs.start(accountRoot, id, body);
+}
+
+export function getSheet(accountRoot, id, query = {}) {
+    return sheetJobs.get(accountRoot, id, { catalogue: query.catalogue === '1' });
+}
+
+export function putSheet(accountRoot, id, body) {
+    return sheetJobs.put(accountRoot, id, body);
+}
+
+// 'Write a sample opening' (builder/sample.js): the build begun in memory with
+// Begin's own steps, and what the opening step reads of it. No campaign
+// folder, Campaign Register row or cast list is written or used up.
+async function sampleCampaign(root, build, body, at) {
+    const plan = playPlan(build);
+    // As at Play, a build whose cast list has gone is played without it.
+    if (body.castSelection) {
+        try {
+            getCastSelection(root, body.castSelection.id);
+        } catch {
+            delete body.castSelection;
+        }
+    }
+    const entry = { scenario: plan.scenario, world: plan.world };
+    const inputs = await beginInputs(root, body, entry);
+    const { world, frozen, initialState } = campaignTerms(root, body, entry, inputs);
+    const persona = inputs.snapshot?.persona ?? null;
+    const cast = inputs.frozenCast.manifest;
+    const created = campaignInMemory({
+        title: inputs.title, frozen, world, initialState, at,
+        seed: sha256Hex(`${build.seed}:sample-opening`),
+        ...campaignNotes(plan.play, plan.input, world, inputs),
+        firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: inputs.powers, companion: inputs.companion, persona, cast, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
+    });
+    const loaded = { campaign: created.campaign, state: created.state, seed: created.seed, persona, cast };
+    return {
+        loaded,
+        world,
+        game: gameFor(loaded, world, at),
+        input: await narrationInput(root, loaded, world),
+        gm: gmVoiceWithWardrobe(root, loaded),
+        resolveEvidence: resolveEvidenceFor(root, loaded, world),
+    };
+}
+
+// 'Keep this surprise' (builder/commands.js): the draw, its world and the input it was laid out over.
+async function keepSurpriseBuild(accountRoot, draftId) {
+    const root = await ready(accountRoot);
+    const draft = requireDraft(root, draftId);
+    if (!draft.surprise) throw new StoreError(409, 'not_a_surprise', 'This setup is not a surprise.');
+    if (!draft.surprise.ready) throw new StoreError(409, 'surprise_not_ready', 'The surprise is still being drawn. Keep it once its card shows.');
+    return keepSurprise(root, { draft, world: draftWorld(root, draft), input: draftWorldInput(draft) });
+}
+
+// 'Keep as a build' (builder/commands.js): the campaign's beginning, read under its lock and never written.
+async function keepCampaignBuild(accountRoot, campaignId) {
+    const root = await ready(accountRoot);
+    assertCampaignId(campaignId);
+    return keepCampaign(root, { ...await withCampaignLocks(root, [campaignId], () => readBeginning(root, campaignId)), campaignId });
+}
+
+/** Campaign build jobs (builder/jobs.js): estimate, start or join, follow, stop; and keeping a start as a build. */
+export const builds = Object.freeze({
+    estimate: buildJobs.estimate,
+    start: buildJobs.start,
+    view: buildJobs.view,
+    stop: async (accountRoot, id, reason) => buildJobs.stop(await ready(accountRoot), id, reason),
+    keepSurprise: keepSurpriseBuild,
+    keepCampaign: keepCampaignBuild,
+});
 
 configureGenerationJobs({
     findLiveJob: findLiveGenerationJob,
@@ -4046,7 +4182,7 @@ export async function sayCheck(accountRoot, id, body) {
             choiceText: choice?.text ?? '',
             sceneTitle: state.scene?.title ?? '',
             campaign: loaded.campaign,
-            persona: personaFor(state, readWorld(loaded.dir), readPersona(loaded.dir)),
+            persona: personaFor(state, readWorld(loaded.dir), readPersona(loaded.dir), loaded.campaign?.keepsakes),
         };
     });
     const { spoken } = checked;
@@ -4386,7 +4522,7 @@ export async function draftStorySummary(accountRoot, id, { signal = null } = {})
     }
     const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
     try {
-        const persona = personaFor(loaded.state, world, readPersona(loaded.dir));
+        const persona = personaFor(loaded.state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes);
         const ctx = {
             campaign: loaded.campaign,
             persona,
@@ -4543,12 +4679,20 @@ export async function campaignPortrait(accountRoot, id) {
 
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
-function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, at }) {
-    const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, at }) {
+    const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
+    // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
+    const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
     if (!created.state.trade) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
+    enabled.push(...sheet);
+    // Levelling (plan 9.8): on unless Setup turned it off, at the chosen pace.
+    if (levels?.enabled && !created.state.levels) {
+        const levelling = { type: 'levels.enabled', turn: 0, data: levelsEnabledData({ pace: levels.pace, startLevel: levels.startLevel, source: 'begin' }) };
+        enabled.push(...withLevelEvents(tm.applyPreview(created.state, enabled, at), [levelling], { tierId: game.tierId, draw: () => 1, at }).events);
+    }
     const joined = [
         ...enabled,
         ...puzzleAuthorEvents(tm.applyPreview(created.state, enabled, at), game),
@@ -4581,12 +4725,15 @@ export async function beginCampaign(accountRoot, body) {
     if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
     if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
     const powersDraftId = body.powersDraftId ?? null;
-    const claim = powersDraftId
-        ? await withLock(draftLockKey(root), () => claimBeginDrafts(root, [requireDraft(root, powersDraftId)]))
+    // The setup that holds the powers or the character sheet is used up by Begin.
+    const claimed = [...new Set([powersDraftId, body.sheetDraftId].filter(Boolean))];
+    const claim = claimed.length
+        ? await withLock(draftLockKey(root), () => claimBeginDrafts(root, claimed.map(id => requireDraft(root, id))))
         : null;
     try {
         const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), {
             powersDraftId,
+            worldInput: prebuiltInput(root, body.scenarioId),
             assertSetup: claim ? () => assertBeginClaim(root, claim, powersDraftId, { scenarioId: body.scenarioId, powersRevision: body.powersRevision }) : null,
         });
         if (claim) await consumeBeginClaim(root, claim);
@@ -4634,14 +4781,18 @@ function assertBeginClaim(root, claim, powersDraftId, { scenarioId = null, power
 function consumeBeginClaim(root, claim) {
     return withLock(draftLockKey(root), () => {
         for (const [draftId, revision] of Object.entries(claim.revisions)) {
-            const job = runner.liveFor(powersJobKey(root, draftId));
-            if (job) job.abandoned = true;
+            for (const key of [powersJobKey(root, draftId), sheetJobs.jobKey(root, draftId)]) {
+                const job = runner.liveFor(key);
+                if (job) job.abandoned = true;
+            }
             if (readDraft(root, draftId)?.revision === revision) removeDraft(root, draftId);
         }
     });
 }
 
-async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null } = {}) {
+// What Begin reads before it takes the account lock: the difficulty, the
+// character, the Game Master, the powers and the invited cast. Nothing is written.
+async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild = false } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -4650,9 +4801,15 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
     if (!length) throw new StoreError(400, 'bad_length', 'Choose a length from the list.');
     const snapshot = body.persona ? await personaSnapshotFor(root, body.persona) : null;
     let sheet;
+    // A ready persona sheet, checked again here, or the archetype route (plan 8.4).
+    const { checked, fields: sheetFields } = sheetJobs.forBegin(root, body, tierId);
     try {
-        const character = snapshot ? { ...body.character, name: snapshot.persona.name.slice(0, 200) } : body.character;
-        sheet = buildCharacter(character, tierId);
+        const named = snapshot ? { ...body.character, name: snapshot.persona.name.slice(0, 200) } : body.character;
+        if (checked.kind === 'persona') {
+            sheet = buildCharacter({ name: named?.name, look: named?.look, attributes: checked.attributes, training: checked.training }, tierId, { trainingPoints: trainingPointsFor(checked) });
+        } else {
+            sheet = buildCharacter(named, tierId);
+        }
     } catch (error) {
         if (error instanceof CharacterError) throw new StoreError(400, error.code, error.message);
         throw error;
@@ -4690,6 +4847,138 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             frozenCast = await buildFrozenCast(selection, directories, { at: now() });
         }
     }
+    // Setup's levelling choices (plan 9.8): Simple Mode and Surprise Me send none and take the
+    // defaults. A campaign from Setup always starts at level 1; only a build may start higher.
+    const chosen = normaliseLevelChoices(body.levels, lengthId);
+    const levels = fromBuild ? chosen : { ...chosen, startLevel: 1 };
+    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
+}
+
+// A campaign's frozen terms and first state, from Begin's inputs and the account's settings. Nothing is written.
+function campaignTerms(root, body, entry, inputs) {
+    const { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, gmPack, inStory, frozenCast } = inputs;
+    const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
+    const accountSettingsValues = readSettings(root).values ?? {};
+    const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
+    const customPrompt = normaliseCustomPrompt(
+        body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
+        CUSTOM_PROMPT_MAX_CHARS,
+    );
+    const personaMode = body.personaMode !== undefined || body.writeForPlayer !== undefined
+        ? personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer })
+        : personaModeOf(accountSettingsValues);
+    const writeForPlayer = personaMode !== 'off';
+    const prose = (() => {
+        if (typeof body.prose?.groundedInlineText === 'string' && body.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
+            throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
+        }
+        return normaliseProseSettings(body.prose, accountSettingsValues.prose);
+    })();
+    const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
+    const storyBase = body.story?.toneInstructions !== undefined
+        ? STORY_DEFAULTS
+        : { ...STORY_DEFAULTS, toneInstructions: savedToneDefaults };
+    const story = normaliseStorySettings(body.story, storyBase);
+    const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
+    const useArtPacks = body.useArtPacks !== undefined
+        ? Boolean(body.useArtPacks)
+        : (accountSettingsValues.useArtPacks !== false);
+    const matchGmOutfitToGenre = body.matchGmOutfitToGenre !== undefined
+        ? Boolean(body.matchGmOutfitToGenre)
+        : (accountSettingsValues.matchGmOutfitToGenre !== false);
+    const autoArt = normaliseAutoArtSettings(body.autoArt);
+    // A world of the player's own uses the open table rules, no style pack, and the classic Game Master look.
+    const custom = entry.scenario.genre === OPEN_TABLE_ID;
+    const wardrobeGenre = custom ? null : resolveWardrobeGenre({
+        genre: entry.scenario.genre,
+        secondaryGenre: entry.scenario.secondaryGenre ?? null,
+        locked: entry.scenario.source !== 'custom',
+        title: entry.scenario.title ?? title,
+        pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
+    });
+    const frozen = {
+        ...rulesTerms(),
+        ...rulesPromptTerms(),
+        schema: 2,
+        worldMode: custom ? 'custom' : 'pack',
+        rulesKit: entry.scenario.genre,
+        stylePack: custom ? null : entry.scenario.genre,
+        tier: tierId,
+        length: lengthId,
+        genre: entry.scenario.genre,
+        secondaryGenre: custom ? null : (entry.scenario.secondaryGenre ?? null),
+        wardrobeGenre,
+        signature: signatureId,
+        content: { intensity },
+        scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
+        gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
+        battleRules: battleTerms(),
+        powersHash: powers.hash,
+        persona: snapshot ? personaTerms(snapshot.persona) : null,
+        ...(frozenCast.manifest ? {
+            cast: {
+                count: frozenCast.manifest.members.length,
+                starters: frozenCast.manifest.members.filter(m => m.role === 'starter').map(m => m.id),
+                manifestHash: frozenCast.manifest.manifestHash,
+            },
+        } : {}),
+        lore: normalizeLoreConfig(body.lore),
+        webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
+        views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
+        limits: {
+            rerollsPerTurn: tier.rerollsPerTurn,
+            rerollsPerCampaign: campaignBudget(tier, lengthId),
+            secondWinds: tier.secondWinds,
+            turnCap: length.turnCap,
+            speech: { maxChars: SPEECH_MAX_CHARS },
+            customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+            hardRulesLocked: true,
+        },
+    };
+    const initialState = createInitialState({
+        sheet,
+        world,
+        tierId,
+        lengthId,
+        customPrompt,
+        writeForPlayer,
+        personaMode,
+        prose,
+        story,
+        tropeGuard,
+        useArtPacks,
+        matchGmOutfitToGenre,
+        autoArt,
+    });
+    if (custom) {
+        initialState.register = emptyCampaignRegister();
+        for (const member of frozenCast.manifest?.members ?? []) {
+            if (!member?.id || !member.name) continue;
+            initialState.register.people[member.id] = { id: member.id, name: String(member.name).slice(0, 60), role: '', look: '', manner: '', where: null, main: true };
+        }
+    }
+    return { world, frozen, initialState, autoArt };
+}
+
+// What a campaign record keeps beside its terms: the build it came from, the
+// input its world was laid out over, and the build's Bible, keepsakes and opening direction.
+function campaignNotes(build, worldInput, world, { sheet, frozenCast }) {
+    return {
+        builtFrom: build ? { buildId: build.id, version: build.version } : null,
+        worldInput,
+        bible: campaignBible(build?.bible),
+        openingDirection: campaignOpeningDirection(build?.direction),
+        keepsakes: campaignKeepsakes(build?.keepsakes, {
+            player: sheet.name,
+            ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
+            members: frozenCast.manifest?.members,
+        }),
+    };
+}
+
+async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null, worldInput = null } = {}) {
+    const inputs = await beginInputs(root, body, entry, powersDraftId, { fromBuild: Boolean(build) });
+    const { tierId, snapshot, title, companion, powers, savedPowers, frozenCast, castSelection } = inputs;
     const at = now();
     return withLock(accountLockKey(root), async () => {
         const register = readRegister(root) ?? emptyRegister();
@@ -4709,108 +4998,10 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
                 throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
             }
         }
-        const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
-        const accountSettingsValues = readSettings(root).values ?? {};
-        const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
-        const customPrompt = normaliseCustomPrompt(
-            body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
-            CUSTOM_PROMPT_MAX_CHARS,
-        );
-        const personaMode = body.personaMode !== undefined || body.writeForPlayer !== undefined
-            ? personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer })
-            : personaModeOf(accountSettingsValues);
-        const writeForPlayer = personaMode !== 'off';
-        const prose = (() => {
-            if (typeof body.prose?.groundedInlineText === 'string' && body.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
-                throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
-            }
-            return normaliseProseSettings(body.prose, accountSettingsValues.prose);
-        })();
-        const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
-        const storyBase = body.story?.toneInstructions !== undefined
-            ? STORY_DEFAULTS
-            : { ...STORY_DEFAULTS, toneInstructions: savedToneDefaults };
-        const story = normaliseStorySettings(body.story, storyBase);
-        const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
-        const useArtPacks = body.useArtPacks !== undefined
-            ? Boolean(body.useArtPacks)
-            : (accountSettingsValues.useArtPacks !== false);
-        const matchGmOutfitToGenre = body.matchGmOutfitToGenre !== undefined
-            ? Boolean(body.matchGmOutfitToGenre)
-            : (accountSettingsValues.matchGmOutfitToGenre !== false);
-        const autoArt = normaliseAutoArtSettings(body.autoArt);
-        // A world of the player's own uses the open table rules, no style pack, and the classic Game Master look.
-        const custom = entry.scenario.genre === OPEN_TABLE_ID;
-        const wardrobeGenre = custom ? null : resolveWardrobeGenre({
-            genre: entry.scenario.genre,
-            secondaryGenre: entry.scenario.secondaryGenre ?? null,
-            locked: entry.scenario.source !== 'custom',
-            title: entry.scenario.title ?? title,
-            pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
-        });
-        const frozen = {
-            ...rulesTerms(),
-            ...rulesPromptTerms(),
-            schema: 2,
-            worldMode: custom ? 'custom' : 'pack',
-            rulesKit: entry.scenario.genre,
-            stylePack: custom ? null : entry.scenario.genre,
-            tier: tierId,
-            length: lengthId,
-            genre: entry.scenario.genre,
-            secondaryGenre: custom ? null : (entry.scenario.secondaryGenre ?? null),
-            wardrobeGenre,
-            signature: signatureId,
-            content: { intensity },
-            scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
-            gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
-            battleRules: battleTerms(),
-            powersHash: powers.hash,
-            persona: snapshot ? personaTerms(snapshot.persona) : null,
-            ...(frozenCast.manifest ? {
-                cast: {
-                    count: frozenCast.manifest.members.length,
-                    starters: frozenCast.manifest.members.filter(m => m.role === 'starter').map(m => m.id),
-                    manifestHash: frozenCast.manifest.manifestHash,
-                },
-            } : {}),
-            lore: normalizeLoreConfig(body.lore),
-            webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
-            views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
-            limits: {
-                rerollsPerTurn: tier.rerollsPerTurn,
-                rerollsPerCampaign: campaignBudget(tier, lengthId),
-                secondWinds: tier.secondWinds,
-                turnCap: length.turnCap,
-                speech: { maxChars: SPEECH_MAX_CHARS },
-                customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
-                hardRulesLocked: true,
-            },
-        };
-        const initialState = createInitialState({
-            sheet,
-            world,
-            tierId,
-            lengthId,
-            customPrompt,
-            writeForPlayer,
-            personaMode,
-            prose,
-            story,
-            tropeGuard,
-            useArtPacks,
-            matchGmOutfitToGenre,
-            autoArt,
-        });
-        if (custom) {
-            initialState.register = emptyCampaignRegister();
-            for (const member of frozenCast.manifest?.members ?? []) {
-                if (!member?.id || !member.name) continue;
-                initialState.register.people[member.id] = { id: member.id, name: String(member.name).slice(0, 60), role: '', look: '', manner: '', where: null, main: true };
-            }
-        }
+        const { world, frozen, initialState, autoArt } = campaignTerms(root, body, entry, inputs);
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
+            ...campaignNotes(build, worldInput, world, inputs),
             persona: snapshot?.persona ?? null,
             cast: frozenCast.manifest,
             assets: [...(snapshot?.assets ?? []), ...(frozenCast.assets ?? [])],
@@ -4829,20 +5020,39 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             },
             // The party, powers and opening land before the folder is published,
             // so a new adventure is never visible without its first playable state.
-            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, at }),
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
         });
+        chatroom.begin(created.dir, body.chatroom, build?.chatroom);
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             let state = created.state;
             if (workshop.copyOnBegin(root, created.id) > 0) state = loadCampaign(root, created.id).state;
-            ensureOpeningJob(root, created.id);
+            const kept = build?.opening ? keptOpening(root, created, world, build.opening, at) : null;
+            if (kept?.state) state = kept.state;
+            else ensureOpeningJob(root, created.id);
+            // The player is told why their kept opening was not used.
+            if (kept?.missing) sideNotices.set(streamKey(root, created.id), { step: 'opening', reason: 'opening_unkept', detail: kept.missing });
             scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
     });
+}
+
+// A build's kept opening, word for word, in place of the template one, when
+// it shows every main character the opening must (the written opening's own
+// check): { state }. Otherwise { missing } names who it left out, and the
+// opening is written as for any campaign.
+function keptOpening(root, created, world, text, at) {
+    const loaded = loadCampaign(root, created.id);
+    const cast = readCampaignCast(loaded.dir);
+    const { openingCast } = openingContext({ ...loaded, world, persona: readPersona(loaded.dir), cast, accountSettings: readSettings(root).values ?? {} }, { text });
+    const missing = openingLeavesOut(text, openingCast);
+    if (missing.length) return { missing: namesList(missing) };
+    const event = { type: 'opening.narrated', turn: loaded.state.turn, data: { narration: text, source: 'build' } };
+    return { state: commitEvents(root, created.id, loaded.state, [event], { at, campaign: loaded.campaign }) };
 }
 
 const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
@@ -4857,6 +5067,14 @@ function scenarioEntry(root, scenarioId) {
     const base = own.prebuiltWorld ? bundledEntry(own.prebuiltWorld) : null;
     const world = base && worldShape(base.scenario) === worldShape(own) ? base.world : null;
     return { scenario: own, world };
+}
+
+// The input a bundled world was laid out over, for a bundled scenario or a copy that still uses its world.
+function prebuiltInput(root, scenarioId) {
+    const entry = scenarioEntry(root, scenarioId);
+    if (!entry?.world) return null;
+    const bundled = bundledEntry(scenarioId) ?? bundledEntry(entry.scenario.prebuiltWorld);
+    return bundled ? bundledWorldInput(bundled.scenario) : null;
 }
 
 function checkGenres(genreId, secondaryId) {
@@ -4924,7 +5142,7 @@ function draftView(root, draft) {
             pitch: draft.scenario?.pitch,
         };
     const art = scenarioArt(publicScenario, { dataRoot, useArtPacks });
-    return publicDraftView(draft, draftWorld(root, draft), job, art);
+    return publicDraftView(draft, draftWorld(root, draft), job, art, draft.build?.chatroom ? chatroomTerms(root, draft.build.chatroom) : null);
 }
 
 function checkRevision(draft, revision) {
@@ -4937,11 +5155,12 @@ function checkRevision(draft, revision) {
 // DRAFT_IDLE_MS make room; user-authored, edited and legacy setups are never
 // deleted silently.
 function makeRoomForDraft(root, at = Date.now()) {
+    tidyCastSelections(root, { now: at });
     const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
     if (drafts.length < MAX_DRAFTS) return;
     const idle = drafts
         .filter(draft => isDisposableDraft(root, draft))
-        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)))
+        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)) && !runner.liveFor(sheetJobs.jobKey(root, draft.id)))
         .filter(draft => at - (Date.parse(draft.updatedAt) || 0) >= DRAFT_IDLE_MS)
         .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
     const surplus = drafts.length - MAX_DRAFTS + 1;
@@ -5001,6 +5220,7 @@ export async function rerollSurprise(accountRoot, id, body) {
 export async function createDraft(accountRoot, body) {
     const root = await ready(accountRoot);
     if (body.surprise !== undefined) return createSurpriseDraft(root, body);
+    if (body.buildId !== undefined) return createBuildDraft(root, body.buildId);
     let scenario;
     let prebuilt = false;
     if (body.scenarioId !== undefined) {
@@ -5029,6 +5249,85 @@ export async function createDraft(accountRoot, body) {
             createdAt: at,
             updatedAt: at,
         });
+        return { status: 201, body: draftView(root, draft) };
+    });
+}
+
+// 'Play' on a campaign build (builder/begin.js): a setup holding its own copy
+// of the build's words. A complete build's world is ready at once. Pressing
+// Play again refreshes the setup an earlier Play left unbegun, so Play and
+// Back never fill the setup limit; any other setup for the build goes.
+async function createBuildDraft(root, buildId) {
+    const plan = playPlanFor(root, buildId);
+    const room = await playChatroom(root, directoriesFor(root), plan.room);
+    // A sheet kept in the build (plan 8.4) is used only while its persona is unchanged.
+    let sheetFits = false;
+    if (plan.sheet?.sheet && plan.persona?.id === plan.sheet.personaId) {
+        try {
+            sheetFits = personaFingerprint((await personaSnapshotFor(root, plan.persona)).persona) === plan.sheet.personaHash;
+        } catch {
+            sheetFits = false;
+        }
+    }
+    return withLock(draftLockKey(root), () => {
+        const earlier = listDraftIds(root).map(id => readDraft(root, id)).filter(draft => draft?.build?.id === buildId)
+            .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+        const [kept, ...extra] = earlier;
+        for (const draft of earlier) {
+            const job = runner.liveFor(draftJobKey(root, draft.id));
+            if (!job) continue;
+            job.abandoned = true;
+            runner.abort(job.key, 'replaced');
+        }
+        for (const draft of extra) removeDraft(root, draft.id);
+        if (kept) {
+            dropPlayCast(root, kept);
+            dropDraftWorld(root, kept.id);
+        } else {
+            makeRoomForDraft(root);
+        }
+        const at = now();
+        const id = kept?.id ?? newId();
+        if (plan.world) writeDraftWorld(root, id, plan.world);
+        const cast = copiedCast(root, plan.castRef);
+        const draft = writeDraft(root, {
+            id,
+            revision: (kept?.revision ?? 0) + 1,
+            scenarioId: null,
+            scenario: plan.scenario,
+            seed: plan.input.seed,
+            prebuilt: false,
+            worldReady: Boolean(plan.world),
+            worldInputHash: plan.world ? plan.input.hash : null,
+            worldJobId: null,
+            stockUsed: [],
+            build: { ...plan.play, cast, chatroom: room },
+            ...(plan.levels ? { buildLevels: clone(plan.levels) } : {}),
+            ...(plan.sheet && !sheetFits ? { sheetNotice: 'persona-changed' } : {}),
+            disposable: true,
+            createdAt: kept?.createdAt ?? at,
+            updatedAt: at,
+        });
+        const earlierSheet = readDraftSheet(root, id);
+        if (plan.sheet && !sheetFits && earlierSheet?.sheet) {
+            // A sheet left from an earlier Play was made for the persona as it was then.
+            writeDraftSheet(root, id, { ...earlierSheet, revision: earlierSheet.revision + 1, status: 'none', sheet: null, notes: [], updatedAt: at });
+        }
+        if (sheetFits) {
+            writeDraftSheet(root, id, {
+                revision: (earlierSheet?.revision ?? 0) + 1,
+                status: 'ready',
+                tier: plan.scenario.recommendedTier ?? 'alley-cat',
+                personaId: plan.sheet.personaId,
+                personaHash: plan.sheet.personaHash,
+                section: null,
+                drafts: 0,
+                sheet: clone(plan.sheet.sheet),
+                notes: [],
+                createdAt: at,
+                updatedAt: at,
+            });
+        }
         return { status: 201, body: draftView(root, draft) };
     });
 }
@@ -5096,11 +5395,12 @@ export async function deleteDraft(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), () => {
         requireDraft(root, id);
-        for (const key of [draftJobKey(root, id), powersJobKey(root, id)]) {
+        for (const key of [draftJobKey(root, id), powersJobKey(root, id), sheetJobs.jobKey(root, id)]) {
             const job = runner.liveFor(key);
             if (job) job.abandoned = true;
         }
         removeDraft(root, id);
+        tidyCastSelections(root);
         return { removed: true, id };
     });
 }
@@ -5120,12 +5420,13 @@ export async function requestWorld(accountRoot, id, body) {
             return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
         }
         const input = draftWorldInput(draft);
-        const job = live && live.input?.hash === input.hash ? live : runner.accept({
+        const job = live && live.input?.hash === input.hash && !live.abandoned ? live : runner.accept({
             key: draftJobKey(root, id),
             kind: 'worldgen',
             root,
             draftId: id,
             input,
+            pinned: draft.build?.pinned ?? null,
             progress: { stage: 'queued', completed: 0, total: WORLDGEN_TOTAL },
         });
         if (live && live !== job) live.abandoned = true;
@@ -5365,14 +5666,18 @@ export async function beginDraft(accountRoot, id, body) {
         const built = draftWorld(root, found);
         if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
         const powersDraft = powersDraftId !== id ? readDraft(root, powersDraftId) : null;
-        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : [])]) };
+        const sheetDraft = body.sheetDraftId && body.sheetDraftId !== id && body.sheetDraftId !== powersDraftId ? readDraft(root, body.sheetDraftId) : null;
+        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : []), ...(sheetDraft ? [sheetDraft] : [])]) };
     });
     try {
         // Picks the player handed to the surprise stand, whatever the form says.
         const picks = draft.surprise?.draws ?? {};
-        const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
+        // A build's levelling choices stand when Setup sends none (Simple Mode hides the row).
+        const settled = { ...(draft.buildLevels ? { levels: draft.buildLevels } : {}), ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
         const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
             powersDraftId,
+            build: draft.build ?? null,
+            worldInput: draft.prebuilt ? prebuiltInput(root, draft.scenarioId) : draftWorldInput(draft),
             assertSetup: () => assertBeginClaim(root, claim, powersDraftId, {
                 scenarioId: powersDraftId !== id ? draft.scenarioId : null,
                 powersRevision: body.powersRevision,
@@ -5380,6 +5685,7 @@ export async function beginDraft(accountRoot, id, body) {
         });
         await consumeBeginClaim(root, claim);
         const campaignId = result?.body?.campaignId;
+        if (draft.build) await recordPlay(root, draft.build, campaignId, { at: now() });
         if (campaignId && draft.worldNotice?.reason) sideNotices.set(streamKey(root, campaignId), { step: 'world', ...draft.worldNotice });
         return result;
     } finally {
@@ -5990,6 +6296,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     preparation: DEFAULT_EDITOR_ROLE,
     tropeGuardRoute: DEFAULT_EDITOR_ROLE,
     summary: DEFAULT_EDITOR_ROLE,
+    chatroom: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
@@ -6013,8 +6320,10 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     storyCalls: DEFAULT_STORY_CALLS,
     audio: AUDIO_SETTINGS_DEFAULTS,
     surpriseProfile: null,
+    builder: DEFAULT_BUILDER,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES, WORKSHOP_PROMPT_MODES };
+export { SHEET_SECTIONS } from './sheet-jobs.js';
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
@@ -6052,6 +6361,7 @@ function settingsView(settings) {
             storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
             audio: normaliseAudioSettings(values.audio),
             surpriseProfile: normaliseSurpriseProfile(values.surpriseProfile),
+            builder: normaliseBuilderSettings(values.builder),
         },
         ui: safeUi(settings.ui),
         proseDefaults: {
@@ -6233,6 +6543,11 @@ export async function putSettings(accountRoot, body) {
     if (patch.surpriseProfile !== undefined && !isSurpriseProfile(patch.surpriseProfile)) {
         throw new StoreError(400, 'bad_surprise_profile', 'That Surprise Me connection is not valid.');
     }
+    if (patch.builder !== undefined) {
+        const check = validateBuilderSettings(patch.builder);
+        if (!check.ok) throw new StoreError(400, check.code, check.message);
+        patch.builder = check.value;
+    }
     return writeSettings(accountRoot, body.revision, (settings, root) => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
@@ -6258,6 +6573,9 @@ export async function putSettings(accountRoot, body) {
         }
         if (patch.surpriseProfile !== undefined) {
             nextValues.surpriseProfile = normaliseSurpriseProfile(patch.surpriseProfile);
+        }
+        if (patch.builder !== undefined) {
+            nextValues.builder = mergeBuilderSettings(settings.values?.builder, patch.builder);
         }
         const directories = accountDirectories.get(root);
         const activeId = directories ? activeSelectedProfileId(accountSettings(directories)) : null;
@@ -6634,6 +6952,7 @@ export async function getArchive(accountRoot, id) {
             verification: verification.status,
             problems: verification.problems,
             save,
+            ...chatroom.summary(archiveDir(root, id)),
             ...(verification.verified ? { restart: restartOptionsFor(save) } : {}),
         };
     });
@@ -7515,8 +7834,11 @@ export async function browseCastLibrary(accountRoot, { q = '', tag = '', cursor 
 export async function createDraftCastSelection(accountRoot, body = {}) {
     const root = await ready(accountRoot);
     const initialItems = Array.isArray(body?.items) ? body.items : [];
-    const created = createCastSelection(root, { items: initialItems, at: now() });
-    return { status: 201, body: created };
+    return withLock(draftLockKey(root), () => {
+        tidyCastSelections(root);
+        const created = createCastSelection(root, { items: initialItems, at: now() });
+        return { status: 201, body: created };
+    });
 }
 
 export async function readDraftCastSelection(accountRoot, selectionId) {

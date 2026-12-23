@@ -20,6 +20,8 @@ import {
 } from '../modules/worldgen.js';
 import { checkWeaknesses, checkWorldFit } from '../decision-sites.js';
 import { checkWorld } from './checks.js';
+import { BUILD_PART_LIMITS, authoredAllies, authoredFacts, authoredPart, isSettingFact, settingFact } from './pinned.js';
+import { buildPuzzles } from './puzzles.js';
 import {
     assembleWorld,
     stockActs,
@@ -193,7 +195,7 @@ const RERUN_PARTS = Object.freeze(['places', 'endings']);
  * are kept only when the model manages them. Cast secrets are not asked
  * about: the other parts were written from the cast, so it is never re-run.
  */
-async function decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources, prose, allowNames }) {
+async function decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources, prose, allowNames, isPinned = () => false }) {
     const { decision } = jobContext;
     const premise = [skeleton.genreLabel, skeleton.public?.pitch, skeleton.public?.setting, skeleton.public?.objective, skeleton.ctx?.premise?.threat]
         .filter(Boolean).join(' ');
@@ -203,7 +205,8 @@ async function decidedParts(jobContext, { skeleton, values, binding, generate, n
         {
             key: 'bestiary',
             stepNamespace: `${namespace}:j16`,
-            run: stepCtx => groundBestiary(decision, skeleton, values, stepCtx.signal),
+            // Pinned words stand as the build wrote them.
+            run: stepCtx => (isPinned('bestiary') ? values.bestiary : groundBestiary(decision, skeleton, values, stepCtx.signal)),
         },
         {
             key: 'fit',
@@ -221,7 +224,7 @@ async function decidedParts(jobContext, { skeleton, values, binding, generate, n
     if (!verdict.ok) return applyParts(skeleton, values);
 
     const rerunTasks = RERUN_PARTS
-        .filter(part => verdict.failed.has(part))
+        .filter(part => verdict.failed.has(part) && !isPinned(part))
         .map(part => {
             const module = FAN_OUT_MODULES.find(entry => entry.part === part);
             return {
@@ -259,15 +262,29 @@ async function decidedParts(jobContext, { skeleton, values, binding, generate, n
  * @param {(progress: {stage: string, completed: number, total: number}) => void} [options.progress]
  * @param {string} [options.namespace] artifact namespace for cached steps
  * @param {object} [options.evidence] {lore, web} background notes
+ * @param {object} [options.pinned] a campaign build's own words for the parts it has, in the shape
+ *   authoredWorld reads. Those parts are laid over the skeleton as written and never sent to a model;
+ *   only the rest is written. A pinned run never stands stock parts in for a part it could not write.
  * @returns {Promise<{world: object, stockUsed: string[], sources: object, errors: string[], dropped: string[], failure: {errors: string[], detail?: string}|null}>}
  */
-export async function runWorldgen(jobContext, { input, binding = null, generate = null, progress = null, namespace = 'bk-world', evidence = null, budget, prose = null, allowNames = [] } = {}) {
+export async function runWorldgen(jobContext, { input, binding = null, generate = null, progress = null, namespace = 'bk-world', evidence = null, budget, prose = null, allowNames = [], pinned = null } = {}) {
     let completed = 0;
     const sources = {};
+    const pins = pinned && typeof pinned === 'object' ? pinned : null;
+    const isPinned = part => pins?.[part] !== undefined;
+    const pinErrors = [];
+    // A pinned run counts only the parts it writes, then the checks.
+    const total = pins ? WORLDGEN_PARTS.filter(part => !isPinned(part)).length + 1 : WORLDGEN_TOTAL;
     // The first part a configured model failed to write: { errors, detail }.
     let failure = null;
-    const report = stage => progress?.({ stage, completed, total: WORLDGEN_TOTAL });
+    const report = stage => progress?.({ stage, completed, total });
     const step = async (module, skeleton, activeContext = jobContext) => {
+        if (isPinned(module.part)) {
+            const checked = authoredPart(module, pins[module.part], skeleton, BUILD_PART_LIMITS[module.part] ?? {});
+            pinErrors.push(...checked.errors);
+            sources[module.part] = checked.value ? 'build' : 'stock';
+            return checked.value;
+        }
         const result = await runBkModelStep(activeContext, {
             module,
             ctx: { skeleton, evidence, budget, prose, allowNames, limits: activeContext?.limits ?? null },
@@ -323,16 +340,28 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     }
     let parts = applyParts(skeleton, values);
     if (jobContext.decision) {
-        parts = await decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources, prose, allowNames });
+        parts = await decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources, prose, allowNames, isPinned });
     }
     report('checks');
 
     const stockUsed = WORLDGEN_PARTS.filter(name => sources[name] === 'stock');
     const ownWorld = input.genreId === OPEN_TABLE_ID;
-    if (ownWorld && stockUsed.length) {
+    // The player's own world and a campaign build never run on stock parts.
+    const strict = ownWorld || pins !== null;
+    if (pinErrors.length) {
+        report('done');
+        return { world: null, stockUsed, sources, errors: pinErrors, dropped: [], failure: { errors: ['checks'] } };
+    }
+    if (strict && stockUsed.length) {
         report('done');
         return { world: null, stockUsed, sources, errors: [], dropped: [], failure: failure ?? { errors: ['no-model'] } };
     }
+    const pinnedErrors = [];
+    // The player's own world keeps the one fact from its setting unless the build wrote all nine.
+    const ownFacts = ownWorld && (!isPinned('facts') || isSettingFact(pins.facts));
+    const facts = ownFacts
+        ? settingFact(ctx, cast, isPinned('facts') ? pins.facts : null, pinnedErrors)
+        : isPinned('facts') ? authoredFacts(ctx, cast, pins.facts, pinnedErrors) : stockFacts(ctx, cast);
     const draft = assembleWorld({
         core: {
             public: skeleton.public,
@@ -344,29 +373,35 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
         acts: parts.acts,
         calamities: parts.calamities,
         finale: parts.finale,
-        facts: ownWorld ? stockFacts(ctx, cast).slice(0, 1) : stockFacts(ctx, cast),
-        encounters: ownWorld ? parts.encounters.map(encounter => {
+        facts,
+        encounters: ownFacts ? parts.encounters.map(encounter => {
             if (!encounter.rewards?.fact) return encounter;
             const rewards = { ...encounter.rewards };
             delete rewards.fact;
             return { ...encounter, rewards };
         }) : parts.encounters,
         bestiary: parts.bestiary,
-        allies: ownWorld ? [] : stockAllies(ctx),
+        allies: ownWorld ? [] : isPinned('ally') ? authoredAllies(ctx, pins.ally, pinnedErrors) : stockAllies(ctx),
         endings: parts.endings,
         // The player's own world never runs on stock parts, so it has no stock leads.
-        ...(ownWorld ? { puzzles: [] } : {}),
+        ...(ownWorld && !isPinned('puzzles') ? { puzzles: [] } : {}),
     }, {
-        source: 'worldgen',
+        source: pins ? 'build' : 'worldgen',
         stockUsed,
-        madeBy: { kind: stockUsed.length === WORLDGEN_PARTS.length ? 'stock' : 'worldgen' },
+        madeBy: { kind: pins ? 'build' : stockUsed.length === WORLDGEN_PARTS.length ? 'stock' : 'worldgen' },
     });
     draft.checks.inputHash = input.hash ?? sha256Hex(canonicalJson(input));
+    if (isPinned('puzzles')) {
+        // The build's own lead words, over the same puzzle shapes a complete build compiles to.
+        const leads = buildPuzzles(draft.sealed, ownWorld && Array.isArray(pins.puzzles) ? { words: pins.puzzles, count: pins.puzzles.length } : { words: pins.puzzles });
+        pinnedErrors.push(...leads.errors);
+        draft.sealed.puzzles = leads.puzzles;
+    }
     const verdict = checkWorld(draft);
     completed += 1;
-    if (!verdict.ok && ownWorld) {
+    if ((!verdict.ok || pinnedErrors.length) && strict) {
         report('done');
-        return { world: null, stockUsed: [], sources, errors: verdict.errors, dropped: [], failure: failure ?? { errors: ['checks'] } };
+        return { world: null, stockUsed: [], sources, errors: [...pinnedErrors, ...verdict.errors], dropped: [], failure: failure ?? { errors: ['checks'] } };
     }
     if (!verdict.ok) {
         const world = stockWorld(input);

@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, requestAnimationFrame, window */
+/* global document, getComputedStyle, window */
 import { expect, webkit } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
@@ -112,6 +112,21 @@ async function runCdpVerticalSwipe(page, cdp, { scrollerSelector, touchSelector,
         style,
         moved: after.scrollTopAfter - info.scrollTop,
     };
+}
+
+// Adds filler with `fill` (run in the page) until `scrollerSelector` can scroll, and requires that
+// to hold for two checks 300ms apart, so a late redraw cannot take the overflow away mid-gesture.
+async function keepScrollable(page, scrollerSelector, fill) {
+    const scrollable = selector => {
+        const node = document.querySelector(selector);
+        return Boolean(node && node.scrollHeight > node.clientHeight + 40);
+    };
+    await expect.poll(async () => {
+        await page.evaluate(fill);
+        if (!await page.evaluate(scrollable, scrollerSelector)) return false;
+        await page.waitForTimeout(300);
+        return page.evaluate(scrollable, scrollerSelector);
+    }, { message: `${scrollerSelector} never became scrollable`, timeout: 15000 }).toBe(true);
 }
 
 async function runDomTouchGuardCheck(page, { scrollerSelector, touchSelector, style = 'clean', distance = 120, directTarget = false }) {
@@ -525,6 +540,8 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     await press(page, page.locator(`${ROOT} .bk-studio-back`), true);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'pages');
+    // The setting changes before the table is redrawn, so wait for the page the choices move back to.
+    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveCount(1);
 
     // 6. Chronicle: play short campaign to end and test vertical scroll inside .bk-pages!
     await playToEnd(page, { phone: true });
@@ -690,16 +707,17 @@ test('real Linux WebKit + iOS Safari emulation: touch guard & touch-action allow
             }
         };
 
-        // 1. Hall (ensure overflow when account has 0 campaigns yet)
-        await page.evaluate(() => {
-            const root = document.querySelector('#bk-root');
+        // 1. Hall (ensure overflow when account has 0 campaigns yet). The Hall draws after openMode
+        // returns and redraws as its lists arrive, so the filler goes in once the Hall is there and is
+        // put back until the Hall really scrolls; a surface with nothing to scroll is rightly guarded.
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
+        await keepScrollable(page, '#bk-root', () => {
             const hall = document.querySelector('#bk-root .bk-hall');
-            if (root && hall && root.scrollHeight <= root.clientHeight + 120) {
-                const filler = document.createElement('div');
-                filler.className = 'bk-scroll-test-filler';
-                filler.style.height = '640px';
-                hall.appendChild(filler);
-            }
+            if (!hall || hall.querySelector('.bk-scroll-test-filler')) return;
+            const filler = document.createElement('div');
+            filler.className = 'bk-scroll-test-filler';
+            filler.style.height = '640px';
+            hall.appendChild(filler);
         });
         for (const style of ['clean', 'diagonal-start', 'boundary-wobble']) {
             await page.evaluate(() => { document.querySelector('#bk-root').scrollTop = 0; });
@@ -729,10 +747,12 @@ test('real Linux WebKit + iOS Safari emulation: touch guard & touch-action allow
             if (await prev.isDisabled()) break;
             await press(page, prev, true);
         }
-        await page.evaluate(() => {
+        // The story page can redraw after the choices arrive (a narrated opening replacing the
+        // template one), so the filler is put back until the page really scrolls.
+        await keepScrollable(page, '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]', () => {
             const activePage = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
             const body = activePage?.querySelector('.bk-bubble-body, .bk-prose, p') || activePage;
-            if (body) {
+            if (body && !activePage.querySelector('.bk-scroll-test-filler')) {
                 for (let i = 0; i < 8; i += 1) {
                     const p = document.createElement('p');
                     p.className = 'bk-scroll-test-filler';

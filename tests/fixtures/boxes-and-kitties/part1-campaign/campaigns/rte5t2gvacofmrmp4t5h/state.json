@@ -1,0 +1,1944 @@
+{
+  "schema": "bk.state/1",
+  "seq": 14,
+  "headHash": "c4255c0dc919562c3f703b9c1dae10cead2878a8c58560da5076d217091534c7",
+  "eventCount": 57,
+  "status": "active",
+  "tierId": "alley-cat",
+  "lengthId": "short",
+  "turn": 7,
+  "act": 1,
+  "phase": "awaiting-choice",
+  "sheet": {
+    "name": "Pip",
+    "look": "",
+    "archetype": "scout",
+    "attributes": {
+      "strength": 4,
+      "perception": 8,
+      "endurance": 5,
+      "presence": 3,
+      "intelligence": 4,
+      "agility": 7,
+      "luck": 4
+    },
+    "skills": {
+      "melee": 0,
+      "ranged": 20,
+      "defence": 0,
+      "athletics": 0,
+      "stealth": 15,
+      "survival": 10,
+      "tinker": 0,
+      "lore": 0,
+      "notice": 15,
+      "persuade": 0,
+      "deceive": 0,
+      "intimidate": 0
+    },
+    "health": {
+      "now": 30,
+      "max": 40
+    },
+    "resolve": {
+      "now": 13,
+      "max": 13
+    },
+    "supplies": 4,
+    "statuses": [],
+    "scars": [],
+    "inventory": [
+      {
+        "key": "start-1",
+        "id": "strong-coffee",
+        "name": "Strong coffee",
+        "tags": [
+          "consumable",
+          "primer"
+        ],
+        "uses": 1,
+        "consumable": "focus-10:utility",
+        "damaged": false
+      },
+      {
+        "key": "start-2",
+        "id": "field-dressing",
+        "name": "Field dressing",
+        "tags": [
+          "consumable"
+        ],
+        "uses": 1,
+        "consumable": "heal-8",
+        "damaged": false
+      }
+    ],
+    "secondWinds": 1
+  },
+  "clocks": {
+    "doom": {
+      "now": 2,
+      "max": 6
+    },
+    "objective": {
+      "now": 2,
+      "max": 3
+    },
+    "extra": {
+      "actTurns": 6,
+      "calamitiesUsed": [],
+      "skillsUsed": {
+        "survival": 1,
+        "athletics": 3,
+        "intimidate": 1,
+        "tinker": 1
+      },
+      "timeCritAct": null,
+      "calloutHeat": 0,
+      "calloutCleanTurns": 0,
+      "calloutPenalty": 0
+    }
+  },
+  "scene": {
+    "title": "The Harbour Office",
+    "location": "harbour-office",
+    "npcsPresent": [
+      "ada"
+    ],
+    "npcExpressions": {},
+    "artCue": null,
+    "stage": 1,
+    "act": 1
+  },
+  "npcs": {
+    "ada": {
+      "alive": true,
+      "disposition": -2,
+      "health": 20
+    },
+    "martin": {
+      "alive": true,
+      "disposition": 0,
+      "health": 16
+    },
+    "the-keeper": {
+      "alive": true,
+      "disposition": -2,
+      "health": 30
+    }
+  },
+  "flags": {},
+  "revealedFacts": [
+    "lb-f1"
+  ],
+  "journal": [],
+  "choices": {
+    "set": 0,
+    "source": "template",
+    "finale": false,
+    "turnRerollsUsed": 0,
+    "campaignRerollsUsed": 0,
+    "offered": [
+      {
+        "id": "t7s0c0",
+        "text": "Press Ada for the name of the last keeper",
+        "skill": "intimidate",
+        "band": "standard",
+        "risk": "medium",
+        "stakes": [
+          "relationship"
+        ],
+        "reward": [
+          "progress"
+        ],
+        "kind": "act",
+        "target": 18,
+        "chance": 28,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "sealed": {
+          "criticalSuccess": [
+            {
+              "type": "objective",
+              "value": 2
+            },
+            {
+              "type": "momentum"
+            }
+          ],
+          "success": [
+            {
+              "type": "objective",
+              "value": 1
+            }
+          ],
+          "partial": [
+            {
+              "type": "objective",
+              "value": 1
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": -1
+            }
+          ],
+          "failure": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": -1
+            }
+          ],
+          "criticalFailure": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "critical"
+            },
+            {
+              "type": "calamity",
+              "slot": "calamity:70",
+              "stakes": [
+                "relationship"
+              ]
+            }
+          ]
+        },
+        "npc": "ada",
+        "source": "template",
+        "affordance": "h-press"
+      },
+      {
+        "id": "t7s0c1",
+        "text": "Clear the way ahead from a distance before moving up",
+        "skill": "ranged",
+        "band": "easy",
+        "risk": "medium",
+        "stakes": [
+          "harm"
+        ],
+        "reward": [
+          "progress"
+        ],
+        "kind": "act",
+        "target": 69,
+        "chance": 79,
+        "modifiers": [
+          {
+            "source": "band:easy",
+            "value": 15
+          },
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "sealed": {
+          "criticalSuccess": [
+            {
+              "type": "objective",
+              "value": 2
+            },
+            {
+              "type": "momentum"
+            }
+          ],
+          "success": [
+            {
+              "type": "objective",
+              "value": 1
+            }
+          ],
+          "partial": [
+            {
+              "type": "objective",
+              "value": 1
+            },
+            {
+              "type": "health",
+              "value": -3,
+              "source": "physical"
+            }
+          ],
+          "failure": [
+            {
+              "type": "health",
+              "value": -5,
+              "source": "physical"
+            }
+          ],
+          "criticalFailure": [
+            {
+              "type": "health",
+              "value": -11,
+              "source": "physical"
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "critical"
+            },
+            {
+              "type": "calamity",
+              "slot": "calamity:70",
+              "stakes": [
+                "harm"
+              ]
+            }
+          ]
+        },
+        "source": "template"
+      },
+      {
+        "id": "t7s0c2",
+        "text": "Convince Ada Marsh that you came to help with the lamp",
+        "skill": "persuade",
+        "band": "standard",
+        "risk": "low",
+        "stakes": [
+          "relationship"
+        ],
+        "reward": [
+          "ally"
+        ],
+        "kind": "act",
+        "target": 14,
+        "chance": 24,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "sealed": {
+          "criticalSuccess": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 2
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            },
+            {
+              "type": "momentum"
+            }
+          ],
+          "success": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "partial": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "resolve",
+              "value": -1,
+              "source": "nerve"
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "failure": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": -1
+            }
+          ],
+          "criticalFailure": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "critical"
+            },
+            {
+              "type": "calamity",
+              "slot": "calamity:70",
+              "stakes": [
+                "relationship"
+              ]
+            }
+          ]
+        },
+        "npc": "ada",
+        "flagOnSuccess": "ada_trusts_you",
+        "source": "template",
+        "affordance": "h-ada"
+      },
+      {
+        "id": "t7s0c3",
+        "text": "Time the beam from the office window and learn its rhythm",
+        "skill": "notice",
+        "band": "easy",
+        "risk": "low",
+        "stakes": [
+          "time"
+        ],
+        "reward": [
+          "position"
+        ],
+        "kind": "act",
+        "target": 64,
+        "chance": 74,
+        "modifiers": [
+          {
+            "source": "band:easy",
+            "value": 15
+          },
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "sealed": {
+          "criticalSuccess": [
+            {
+              "type": "status.add",
+              "id": "advantage"
+            },
+            {
+              "type": "status.remove",
+              "id": "cornered"
+            },
+            {
+              "type": "status.remove",
+              "id": "marked"
+            },
+            {
+              "type": "momentum"
+            },
+            {
+              "type": "doom",
+              "value": -1,
+              "rule": "time-crit"
+            }
+          ],
+          "success": [
+            {
+              "type": "status.add",
+              "id": "advantage"
+            }
+          ],
+          "partial": [
+            {
+              "type": "status.add",
+              "id": "advantage"
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            }
+          ],
+          "failure": [
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            }
+          ],
+          "criticalFailure": [
+            {
+              "type": "doom",
+              "value": 2,
+              "source": "time"
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "critical"
+            },
+            {
+              "type": "calamity",
+              "slot": "calamity:70",
+              "stakes": [
+                "time"
+              ]
+            }
+          ]
+        },
+        "source": "template",
+        "affordance": "h-window"
+      }
+    ],
+    "burned": [],
+    "leads": [
+      {
+        "id": "t7s0c8",
+        "text": "Win Ada round with a frank account of the burning lamp",
+        "skill": "intimidate",
+        "band": "standard",
+        "risk": "medium",
+        "stakes": [
+          "nerve"
+        ],
+        "reward": [
+          "progress"
+        ],
+        "kind": "act",
+        "target": 18,
+        "chance": 28,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "sealed": {
+          "criticalSuccess": [
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            },
+            {
+              "type": "momentum"
+            }
+          ],
+          "success": [
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "partial": [
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            },
+            {
+              "type": "resolve",
+              "value": -1,
+              "source": "nerve"
+            }
+          ],
+          "failure": [
+            {
+              "type": "resolve",
+              "value": -2,
+              "source": "nerve"
+            }
+          ],
+          "criticalFailure": [
+            {
+              "type": "resolve",
+              "value": -4,
+              "source": "nerve"
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "critical"
+            },
+            {
+              "type": "calamity",
+              "slot": "calamity:70",
+              "stakes": [
+                "nerve"
+              ]
+            }
+          ]
+        },
+        "lead": {
+          "id": "pz-1",
+          "step": "s2",
+          "route": "skill"
+        }
+      },
+      {
+        "id": "t7s0c9",
+        "text": "Pay for Ada's silence and her trust with supplies and lost time",
+        "skill": null,
+        "band": null,
+        "risk": "low",
+        "stakes": [],
+        "reward": [],
+        "kind": "act",
+        "target": null,
+        "chance": 100,
+        "modifiers": [],
+        "sealed": {
+          "criticalSuccess": [
+            {
+              "type": "supplies",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            },
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "success": [
+            {
+              "type": "supplies",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            },
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "partial": [
+            {
+              "type": "supplies",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            },
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "failure": [
+            {
+              "type": "supplies",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            },
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ],
+          "criticalFailure": [
+            {
+              "type": "supplies",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1,
+              "source": "time"
+            },
+            {
+              "type": "objective",
+              "value": 3
+            },
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ]
+        },
+        "lead": {
+          "id": "pz-1",
+          "step": "s2",
+          "route": "costly",
+          "costs": [
+            {
+              "type": "supplies",
+              "value": -2
+            },
+            {
+              "type": "doom",
+              "value": 1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "pending": null,
+  "current": null,
+  "advance": null,
+  "ending": null,
+  "epilogue": null,
+  "opening": {
+    "text": "The lighthouse at Saltmere has been dark for nine nights. Tonight it is lit, and nobody is inside. Tam Wren travels with you: The drowned keeper's nephew, handy with a boathook and reckless when trouble breaks. Find out who lit the lamp, and put it out for good.",
+    "source": "template"
+  },
+  "summary": {
+    "text": "",
+    "throughTurn": 0
+  },
+  "table": {
+    "voice": null,
+    "art": null,
+    "useArtPacks": true,
+    "matchGmOutfitToGenre": true,
+    "gmOutfitChoice": null,
+    "autoArt": {
+      "backgrounds": false,
+      "sprites": false,
+      "limit": 4
+    },
+    "customPrompt": "",
+    "writeForPlayer": false,
+    "personaMode": "off",
+    "prose": {
+      "directorStyle": "standard",
+      "styleBudget": "auto",
+      "groundedRules": "auto",
+      "groundedInline": false,
+      "groundedInlineText": "",
+      "banDefaultNames": true,
+      "banExtendedNames": true,
+      "extraBannedNames": [],
+      "allowNames": [],
+      "extraBannedPhrases": [],
+      "polishMode": "auto"
+    },
+    "tropeGuard": {
+      "enabled": false,
+      "tropes": [],
+      "mode": "prevent-and-check",
+      "autoRewrite": false,
+      "showCard": true
+    },
+    "story": {
+      "nsfwMode": false,
+      "goonerMode": false,
+      "focus": "none",
+      "switches": {
+        "friction": false,
+        "warningSigns": false,
+        "callbacks": false
+      },
+      "tones": [],
+      "toneInstructions": {},
+      "note": "",
+      "targetWords": null,
+      "minExchanges": 0,
+      "styledObjects": true,
+      "dialogueReplies": "written"
+    }
+  },
+  "promptCache": {},
+  "meta": {
+    "usage": {}
+  },
+  "counters": {
+    "criticalFailures": 0,
+    "criticalSuccesses": 0,
+    "rerollsUsed": 0,
+    "secondWindsUsed": 0,
+    "fallbackTurns": 0,
+    "calloutsTotal": 0
+  },
+  "turns": [
+    {
+      "n": 1,
+      "act": 1,
+      "sceneTitle": "Saltmere Quay",
+      "location": "saltmere-quay",
+      "choiceSets": [
+        {
+          "set": 0,
+          "source": "template",
+          "burned": false,
+          "choices": [
+            {
+              "id": "t1s0c0",
+              "text": "Follow the wet footprints that lead off the end of the quay",
+              "skill": "survival",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 32
+            },
+            {
+              "id": "t1s0c1",
+              "text": "Clear the way ahead from a distance before moving up",
+              "skill": "ranged",
+              "band": "easy",
+              "risk": "medium",
+              "kind": "act",
+              "target": 69
+            },
+            {
+              "id": "t1s0c2",
+              "text": "Watch the townsfolk drifting towards the waterline",
+              "skill": "notice",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 64
+            },
+            {
+              "id": "t1s0c3",
+              "text": "Cross the moored boats to reach the lighthouse causeway",
+              "skill": "athletics",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 30
+            }
+          ]
+        }
+      ],
+      "chosen": "t1s0c0",
+      "spoken": null,
+      "roll": 29,
+      "target": 32,
+      "outcome": "PARTIAL SUCCESS",
+      "effects": [
+        {
+          "type": "objective",
+          "value": 1
+        },
+        {
+          "type": "supplies",
+          "value": -1
+        }
+      ],
+      "narration": "Follow the wet footprints that lead off the end of the quay. It works, at a cost.",
+      "narrationSource": "template",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "check": {
+        "die": "d100",
+        "rating": 30,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "target": 32,
+        "chance": 42,
+        "clamped": false,
+        "critTo": 1,
+        "failFrom": 100,
+        "margin": 3,
+        "dice": [
+          29
+        ],
+        "kept": 0,
+        "edge": null
+      }
+    },
+    {
+      "n": 2,
+      "act": 1,
+      "sceneTitle": "Saltmere Quay",
+      "location": "saltmere-quay",
+      "choiceSets": [
+        {
+          "set": 0,
+          "source": "template",
+          "burned": false,
+          "choices": [
+            {
+              "id": "t2s0c0",
+              "text": "Cross the moored boats to reach the lighthouse causeway",
+              "skill": "athletics",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 30
+            },
+            {
+              "id": "t2s0c1",
+              "text": "Clear the way ahead from a distance before moving up",
+              "skill": "ranged",
+              "band": "easy",
+              "risk": "medium",
+              "kind": "act",
+              "target": 69
+            },
+            {
+              "id": "t2s0c2",
+              "text": "Watch the townsfolk drifting towards the waterline",
+              "skill": "notice",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 64
+            },
+            {
+              "id": "t2s0c3",
+              "text": "Search the abandoned net sheds for anything useful",
+              "skill": "tinker",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 33
+            }
+          ]
+        }
+      ],
+      "chosen": "t2s0c0",
+      "spoken": null,
+      "roll": 66,
+      "target": 30,
+      "outcome": "FAILURE",
+      "effects": [
+        {
+          "type": "health",
+          "value": -5,
+          "source": "physical"
+        }
+      ],
+      "narration": "Cross the moored boats to reach the lighthouse causeway. It goes wrong.",
+      "narrationSource": "template",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "check": {
+        "die": "d100",
+        "rating": 28,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "target": 30,
+        "chance": 40,
+        "clamped": false,
+        "critTo": 1,
+        "failFrom": 100,
+        "margin": -36,
+        "dice": [
+          66
+        ],
+        "kept": 0,
+        "edge": null
+      }
+    },
+    {
+      "n": 3,
+      "act": 1,
+      "sceneTitle": "Saltmere Quay",
+      "location": "saltmere-quay",
+      "choiceSets": [
+        {
+          "set": 0,
+          "source": "template",
+          "burned": false,
+          "choices": [
+            {
+              "id": "t3s0c0",
+              "text": "Push on towards the causeway, whatever the tide is doing",
+              "skill": "athletics",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 30
+            },
+            {
+              "id": "t3s0c1",
+              "text": "Clear the way ahead from a distance before moving up",
+              "skill": "ranged",
+              "band": "easy",
+              "risk": "medium",
+              "kind": "act",
+              "target": 69
+            },
+            {
+              "id": "t3s0c2",
+              "text": "Watch the townsfolk drifting towards the waterline",
+              "skill": "notice",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 64
+            },
+            {
+              "id": "t3s0c3",
+              "text": "Pose as a town clerk and ask the dockhands what they saw",
+              "skill": "deceive",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 14
+            }
+          ]
+        }
+      ],
+      "chosen": "t3s0c0",
+      "spoken": null,
+      "roll": 5,
+      "target": 30,
+      "outcome": "SUCCESS",
+      "effects": [
+        {
+          "type": "objective",
+          "value": 1
+        }
+      ],
+      "narration": "Push on towards the causeway, whatever the tide is doing. It works.",
+      "narrationSource": "template",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "check": {
+        "die": "d100",
+        "rating": 28,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "target": 30,
+        "chance": 40,
+        "clamped": false,
+        "critTo": 1,
+        "failFrom": 100,
+        "margin": 25,
+        "dice": [
+          5
+        ],
+        "kept": 0,
+        "edge": null
+      }
+    },
+    {
+      "n": 4,
+      "act": 1,
+      "sceneTitle": "The Harbour Office",
+      "location": "harbour-office",
+      "choiceSets": [
+        {
+          "set": 0,
+          "source": "template",
+          "burned": false,
+          "choices": [
+            {
+              "id": "t4s0c0",
+              "text": "Press Ada for the name of the last keeper",
+              "skill": "intimidate",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 18
+            },
+            {
+              "id": "t4s0c1",
+              "text": "Clear the way ahead from a distance before moving up",
+              "skill": "ranged",
+              "band": "easy",
+              "risk": "medium",
+              "kind": "act",
+              "target": 69
+            },
+            {
+              "id": "t4s0c2",
+              "text": "Time the beam from the office window and learn its rhythm",
+              "skill": "notice",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 64
+            },
+            {
+              "id": "t4s0c3",
+              "text": "Read the harbour records for the nights the lamp burned",
+              "skill": "lore",
+              "band": "standard",
+              "risk": "low",
+              "kind": "act",
+              "target": 18
+            },
+            {
+              "id": "t4s0c8",
+              "text": "Win Ada round with a frank account of the burning lamp",
+              "skill": "intimidate",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 18
+            },
+            {
+              "id": "t4s0c9",
+              "text": "Pay for Ada's silence and her trust with supplies and lost time",
+              "skill": null,
+              "band": null,
+              "risk": "low",
+              "kind": "act",
+              "target": null
+            }
+          ]
+        }
+      ],
+      "chosen": "t4s0c0",
+      "spoken": null,
+      "roll": 66,
+      "target": 18,
+      "outcome": "FAILURE",
+      "effects": [
+        {
+          "type": "npc.disposition",
+          "npc": "ada",
+          "value": -1
+        }
+      ],
+      "narration": "Press Ada for the name of the last keeper. It goes wrong.",
+      "narrationSource": "template",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "check": {
+        "die": "d100",
+        "rating": 16,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "target": 18,
+        "chance": 28,
+        "clamped": false,
+        "critTo": 1,
+        "failFrom": 100,
+        "margin": -48,
+        "dice": [
+          66
+        ],
+        "kept": 0,
+        "edge": null
+      }
+    },
+    {
+      "n": 5,
+      "act": 1,
+      "sceneTitle": "The Harbour Office",
+      "location": "harbour-office",
+      "choiceSets": [
+        {
+          "set": 0,
+          "source": "template",
+          "burned": false,
+          "choices": [
+            {
+              "id": "t5s0c0",
+              "text": "Pick the lock on the harbourmaster's strongbox",
+              "skill": "tinker",
+              "band": "hard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 5
+            },
+            {
+              "id": "t5s0c1",
+              "text": "Clear the way ahead from a distance before moving up",
+              "skill": "ranged",
+              "band": "easy",
+              "risk": "medium",
+              "kind": "act",
+              "target": 69
+            },
+            {
+              "id": "t5s0c2",
+              "text": "Time the beam from the office window and learn its rhythm",
+              "skill": "notice",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 64
+            },
+            {
+              "id": "t5s0c3",
+              "text": "Read the harbour records for the nights the lamp burned",
+              "skill": "lore",
+              "band": "standard",
+              "risk": "low",
+              "kind": "act",
+              "target": 18
+            },
+            {
+              "id": "t5s0c8",
+              "text": "Win Ada round with a frank account of the burning lamp",
+              "skill": "intimidate",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 18
+            },
+            {
+              "id": "t5s0c9",
+              "text": "Pay for Ada's silence and her trust with supplies and lost time",
+              "skill": null,
+              "band": null,
+              "risk": "low",
+              "kind": "act",
+              "target": null
+            }
+          ]
+        }
+      ],
+      "chosen": "t5s0c0",
+      "spoken": null,
+      "roll": 94,
+      "target": 5,
+      "outcome": "FAILURE",
+      "effects": [
+        {
+          "type": "doom",
+          "value": 1,
+          "source": "time"
+        }
+      ],
+      "narration": "Pick the lock on the harbourmaster's strongbox. It goes wrong.",
+      "narrationSource": "template",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "check": {
+        "die": "d100",
+        "rating": 16,
+        "modifiers": [
+          {
+            "source": "band:hard",
+            "value": -15
+          },
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "target": 5,
+        "chance": 15,
+        "clamped": true,
+        "critTo": 1,
+        "failFrom": 100,
+        "margin": -89,
+        "dice": [
+          94
+        ],
+        "kept": 0,
+        "edge": null
+      }
+    },
+    {
+      "n": 6,
+      "act": 1,
+      "sceneTitle": "The Harbour Office",
+      "location": "harbour-office",
+      "choiceSets": [
+        {
+          "set": 0,
+          "source": "template",
+          "burned": false,
+          "choices": [
+            {
+              "id": "t6s0c0",
+              "text": "Push on towards the causeway, whatever the tide is doing",
+              "skill": "athletics",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 30
+            },
+            {
+              "id": "t6s0c1",
+              "text": "Clear the way ahead from a distance before moving up",
+              "skill": "ranged",
+              "band": "easy",
+              "risk": "medium",
+              "kind": "act",
+              "target": 69
+            },
+            {
+              "id": "t6s0c2",
+              "text": "Time the beam from the office window and learn its rhythm",
+              "skill": "notice",
+              "band": "easy",
+              "risk": "low",
+              "kind": "act",
+              "target": 64
+            },
+            {
+              "id": "t6s0c3",
+              "text": "Convince Ada Marsh that you came to help with the lamp",
+              "skill": "persuade",
+              "band": "standard",
+              "risk": "low",
+              "kind": "act",
+              "target": 14
+            },
+            {
+              "id": "t6s0c8",
+              "text": "Win Ada round with a frank account of the burning lamp",
+              "skill": "intimidate",
+              "band": "standard",
+              "risk": "medium",
+              "kind": "act",
+              "target": 18
+            },
+            {
+              "id": "t6s0c9",
+              "text": "Pay for Ada's silence and her trust with supplies and lost time",
+              "skill": null,
+              "band": null,
+              "risk": "low",
+              "kind": "act",
+              "target": null
+            }
+          ]
+        }
+      ],
+      "chosen": "t6s0c0",
+      "spoken": null,
+      "roll": 81,
+      "target": 30,
+      "outcome": "FAILURE",
+      "effects": [
+        {
+          "type": "health",
+          "value": -5,
+          "source": "physical"
+        },
+        {
+          "type": "doom",
+          "value": 1,
+          "source": "overtime"
+        }
+      ],
+      "narration": "Push on towards the causeway, whatever the tide is doing. It goes wrong.",
+      "narrationSource": "template",
+      "writeForPlayer": false,
+      "personaMode": "off",
+      "check": {
+        "die": "d100",
+        "rating": 28,
+        "modifiers": [
+          {
+            "source": "tier:alley-cat",
+            "value": 2
+          }
+        ],
+        "target": 30,
+        "chance": 40,
+        "clamped": false,
+        "critTo": 1,
+        "failFrom": 100,
+        "margin": -51,
+        "dice": [
+          81
+        ],
+        "kept": 0,
+        "edge": null
+      }
+    }
+  ],
+  "turnSets": [
+    {
+      "set": 0,
+      "source": "template",
+      "burned": false,
+      "choices": [
+        {
+          "id": "t7s0c0",
+          "text": "Press Ada for the name of the last keeper",
+          "skill": "intimidate",
+          "band": "standard",
+          "risk": "medium",
+          "kind": "act",
+          "target": 18
+        },
+        {
+          "id": "t7s0c1",
+          "text": "Clear the way ahead from a distance before moving up",
+          "skill": "ranged",
+          "band": "easy",
+          "risk": "medium",
+          "kind": "act",
+          "target": 69
+        },
+        {
+          "id": "t7s0c2",
+          "text": "Convince Ada Marsh that you came to help with the lamp",
+          "skill": "persuade",
+          "band": "standard",
+          "risk": "low",
+          "kind": "act",
+          "target": 14
+        },
+        {
+          "id": "t7s0c3",
+          "text": "Time the beam from the office window and learn its rhythm",
+          "skill": "notice",
+          "band": "easy",
+          "risk": "low",
+          "kind": "act",
+          "target": 64
+        },
+        {
+          "id": "t7s0c8",
+          "text": "Win Ada round with a frank account of the burning lamp",
+          "skill": "intimidate",
+          "band": "standard",
+          "risk": "medium",
+          "kind": "act",
+          "target": 18
+        },
+        {
+          "id": "t7s0c9",
+          "text": "Pay for Ada's silence and her trust with supplies and lost time",
+          "skill": null,
+          "band": null,
+          "risk": "low",
+          "kind": "act",
+          "target": null
+        }
+      ]
+    }
+  ],
+  "mode": "exploration",
+  "battle": null,
+  "battles": [],
+  "party": {
+    "active": [
+      "tam"
+    ],
+    "reserve": [],
+    "members": {
+      "tam": {
+        "schema": "bk.member/1",
+        "id": "tam",
+        "npcId": null,
+        "name": "Tam Wren",
+        "role": "striker",
+        "gm": null,
+        "hpMax": 16,
+        "guardMax": 4,
+        "resource": {
+          "label": "Nerve",
+          "max": 5
+        },
+        "speed": 22,
+        "rating": 60,
+        "powers": [
+          {
+            "schema": "bk.power/1",
+            "id": "pw-harpoon-thrust",
+            "name": "Harpoon Thrust",
+            "description": "A hard, low thrust with the old whaling iron.",
+            "source": "stock",
+            "tags": {
+              "domain": "martial",
+              "school": null,
+              "loreRef": null
+            },
+            "kind": "attack",
+            "skill": "melee",
+            "band": "solid",
+            "target": "single",
+            "range": "close",
+            "frames": [
+              "fight",
+              "showdown",
+              "chase"
+            ],
+            "cost": 2,
+            "cooldown": 1,
+            "rider": null,
+            "drawback": {
+              "kind": "recoil",
+              "note": null
+            },
+            "outside": {
+              "asChoice": false,
+              "bonus": 0
+            },
+            "points": 2,
+            "groundedIn": null,
+            "clampNotes": []
+          },
+          {
+            "schema": "bk.power/1",
+            "id": "pw-lantern-flare",
+            "name": "Lantern Flare",
+            "description": "Unshutter the lamp at once and let the light do the shoving.",
+            "source": "stock",
+            "tags": {
+              "domain": "gadget",
+              "school": null,
+              "loreRef": null
+            },
+            "kind": "control",
+            "skill": "tinker",
+            "band": "light",
+            "target": "single",
+            "range": "mid",
+            "frames": [
+              "fight",
+              "showdown",
+              "chase"
+            ],
+            "cost": 1,
+            "cooldown": 2,
+            "rider": {
+              "status": "staggered",
+              "rounds": 1
+            },
+            "drawback": {
+              "kind": "overheat",
+              "note": null
+            },
+            "outside": {
+              "asChoice": false,
+              "bonus": 0
+            },
+            "points": 1,
+            "groundedIn": null,
+            "clampNotes": []
+          }
+        ],
+        "loyalty": 5,
+        "morale": 7,
+        "stance": "balanced",
+        "injuries": [],
+        "downsThisAct": 0,
+        "status": "active"
+      }
+    },
+    "fallen": [],
+    "parted": []
+  },
+  "powers": {
+    "cards": [
+      {
+        "schema": "bk.power/1",
+        "id": "pw-harpoon-thrust",
+        "name": "Harpoon Thrust",
+        "description": "A hard, low thrust with the old whaling iron.",
+        "source": "stock",
+        "tags": {
+          "domain": "martial",
+          "school": null,
+          "loreRef": null
+        },
+        "kind": "attack",
+        "skill": "melee",
+        "band": "solid",
+        "target": "single",
+        "range": "close",
+        "frames": [
+          "fight",
+          "showdown",
+          "chase"
+        ],
+        "cost": 2,
+        "cooldown": 1,
+        "rider": null,
+        "drawback": {
+          "kind": "recoil",
+          "note": null
+        },
+        "outside": {
+          "asChoice": false,
+          "bonus": 0
+        },
+        "points": 2,
+        "groundedIn": null,
+        "clampNotes": []
+      },
+      {
+        "schema": "bk.power/1",
+        "id": "pw-lantern-flare",
+        "name": "Lantern Flare",
+        "description": "Unshutter the lamp at once and let the light do the shoving.",
+        "source": "stock",
+        "tags": {
+          "domain": "gadget",
+          "school": null,
+          "loreRef": null
+        },
+        "kind": "control",
+        "skill": "tinker",
+        "band": "light",
+        "target": "single",
+        "range": "mid",
+        "frames": [
+          "fight",
+          "showdown",
+          "chase"
+        ],
+        "cost": 1,
+        "cooldown": 2,
+        "rider": {
+          "status": "staggered",
+          "rounds": 1
+        },
+        "drawback": {
+          "kind": "overheat",
+          "note": null
+        },
+        "outside": {
+          "asChoice": false,
+          "bonus": 0
+        },
+        "points": 1,
+        "groundedIn": null,
+        "clampNotes": []
+      },
+      {
+        "schema": "bk.power/1",
+        "id": "pw-salt-ward",
+        "name": "Salt Ward",
+        "description": "A line of salt and a muttered rhyme between a friend and harm.",
+        "source": "stock",
+        "tags": {
+          "domain": "arcane",
+          "school": null,
+          "loreRef": null
+        },
+        "kind": "guard",
+        "skill": "lore",
+        "band": "light",
+        "target": "ally",
+        "range": "mid",
+        "frames": [
+          "fight",
+          "showdown",
+          "chase"
+        ],
+        "cost": 2,
+        "cooldown": 1,
+        "rider": null,
+        "drawback": {
+          "kind": "drain",
+          "note": null
+        },
+        "outside": {
+          "asChoice": false,
+          "bonus": 0
+        },
+        "points": 1,
+        "groundedIn": null,
+        "clampNotes": []
+      }
+    ],
+    "hash": "d9b23f9e9998be2c2597b4c89ab17f232923e6f1bb5220efa22080dcb2a3a6d8",
+    "budget": {
+      "count": 3,
+      "points": 7,
+      "heavyMax": 1
+    },
+    "notes": [],
+    "earned": 0
+  },
+  "avatar": null,
+  "visited": [
+    "saltmere-quay",
+    "harbour-office"
+  ],
+  "met": [
+    "ada"
+  ],
+  "day": 1,
+  "parked": false,
+  "castPriority": null,
+  "castSeen": {},
+  "adventure": {
+    "v": 1,
+    "version": "bk-adventure/1",
+    "hash": "a35b4a919969451d75525be4ae49fd32ace2b3785b4402099ae27ea797aedf91",
+    "pockets": [
+      {
+        "key": "pz-1-k1",
+        "name": "Keeper's last tide log",
+        "tags": [
+          "key"
+        ],
+        "kind": "key"
+      }
+    ],
+    "primed": [],
+    "quick": {
+      "turn": null,
+      "round": null,
+      "used": 0,
+      "wrong": 0
+    },
+    "leftBehind": [],
+    "acts": [],
+    "puzzles": {
+      "pz-1": {
+        "def": {
+          "schema": "bk.puzzle/1",
+          "id": "pz-1",
+          "title": "The Other Key",
+          "goal": "Ada Marsh holds the only other key to the lighthouse. Give her a reason to trust you with the truth.",
+          "act": 1,
+          "site": "saltmere-quay",
+          "holder": {
+            "npc": "ada"
+          },
+          "pattern": "learn-and-tell",
+          "labels": {
+            "npcs": {
+              "ada": "Ada Marsh"
+            },
+            "places": {
+              "saltmere-quay": "Saltmere Quay",
+              "harbour-office": "The Harbour Office"
+            }
+          },
+          "items": [
+            {
+              "key": "pz-1-k1",
+              "name": "Keeper's last tide log"
+            }
+          ],
+          "objects": [],
+          "steps": [
+            {
+              "id": "s1",
+              "trigger": {
+                "type": "arrive",
+                "site": "saltmere-quay"
+              },
+              "effects": [
+                {
+                  "type": "fact.reveal",
+                  "id": "lb-f1"
+                },
+                {
+                  "type": "item.add",
+                  "item": {
+                    "key": "pz-1-k1",
+                    "name": "Keeper's last tide log",
+                    "tags": [
+                      "key"
+                    ],
+                    "kind": "key"
+                  }
+                }
+              ],
+              "reveal": "Tangled in a net on the quay you found the keeper's last tide log, still legible."
+            },
+            {
+              "id": "s2",
+              "trigger": {
+                "type": "show",
+                "item": "pz-1-k1",
+                "npc": "ada"
+              },
+              "effects": [],
+              "reveal": "Ada read the tide log twice, went pale, and finally believed you about the lamp."
+            }
+          ],
+          "routes": {
+            "skill": {
+              "step": "s2",
+              "site": "harbour-office",
+              "skill": "persuade",
+              "skills": [
+                "persuade",
+                "deceive",
+                "intimidate"
+              ],
+              "band": "standard",
+              "risk": "medium",
+              "stakes": [
+                "nerve"
+              ],
+              "text": "Win Ada round with a frank account of the burning lamp"
+            },
+            "costly": {
+              "step": "s2",
+              "site": "harbour-office",
+              "effects": [
+                {
+                  "type": "supplies",
+                  "value": -2
+                },
+                {
+                  "type": "doom",
+                  "value": 1,
+                  "source": "time"
+                }
+              ],
+              "text": "Pay for Ada's silence and her trust with supplies and lost time"
+            }
+          },
+          "hints": [
+            [
+              "The quay has been collecting more than fish this week.",
+              "Search the nets on Saltmere Quay for something of the keeper's."
+            ],
+            [
+              "Ada will not trust an assessor on their word alone.",
+              "Ada needs to see the keeper's own record of those nights."
+            ]
+          ],
+          "recipes": [],
+          "rewards": [
+            {
+              "type": "npc.disposition",
+              "npc": "ada",
+              "value": 1
+            },
+            {
+              "type": "flag.set",
+              "id": "ada_trusts_you"
+            }
+          ]
+        },
+        "steps": {
+          "s1": {
+            "turn": 2,
+            "by": "arrive"
+          }
+        },
+        "hints": {
+          "s2": 0
+        },
+        "status": "open",
+        "foundTurn": 2
+      }
+    },
+    "talk": null,
+    "lastTalk": null,
+    "topics": {},
+    "counters": {
+      "item": 0,
+      "puzzle": 1,
+      "talk": 0
+    },
+    "source": "begin",
+    "enabledTurn": 1,
+    "requestId": null,
+    "autoNudgeTurn": 6
+  },
+  "trade": {
+    "v": 1,
+    "version": "bk-trade/1",
+    "hash": "e96744c879603e381d37a3c753b4701c056068852e6927c40bb72c434388089e",
+    "source": "begin",
+    "salt": "9aa19ec7c0bf15c1",
+    "coins": 9,
+    "shops": [
+      {
+        "id": "shop-saltmere-quay",
+        "location": "saltmere-quay",
+        "name": "Saltmere Quay",
+        "kind": "pedlar",
+        "keeper": null
+      },
+      {
+        "id": "shop-tide-caves",
+        "location": "tide-caves",
+        "name": "The Tide Caves",
+        "kind": "pedlar",
+        "keeper": null
+      },
+      {
+        "id": "shop-drowned-chapel",
+        "location": "drowned-chapel",
+        "name": "The Drowned Chapel",
+        "kind": "pedlar",
+        "keeper": null
+      }
+    ],
+    "bought": {},
+    "held": [],
+    "asked": {},
+    "requests": [],
+    "deals": []
+  }
+}
