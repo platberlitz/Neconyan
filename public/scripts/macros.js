@@ -363,13 +363,29 @@ export function evaluateMacros(content, env, postProcessFn) {
     return evaluateLegacyMacros(content, env, operation.extra, postProcessFn);
 }
 
+const DIALOGUE_COLORS_EXTENSION = 'sillytavern-character-colors';
+
+/**
+ * Bundled presets contain {{dialoguecolors}}, but the extension that owns it does
+ * not load while it is disabled in the Extensions list. Resolve it to nothing until
+ * the extension registers the real macro. This stays out of the shared macro
+ * definitions because the server must keep refusing a prompt whose page capture is
+ * missing.
+ */
+function registerDialogueColorsFallback() {
+    MacrosParser.registerMacro('dialoguecolors', '', 'Dialogue Colors prompt instruction. Empty while Dialogue Colors is off.');
+}
+
 export function initMacros() {
     if (!extensionMacroCleanupBound) {
         eventSource.on(event_types.EXTENSION_DISABLED, extensionName => {
             MacrosParser.unregisterMacrosBySource(extensionName);
+            if (normalizeMacroSourceName(extensionName) === DIALOGUE_COLORS_EXTENSION) registerDialogueColorsFallback();
         });
         extensionMacroCleanupBound = true;
     }
+
+    registerDialogueColorsFallback();
 
     // Only manually register those is new macro engine is not on. In the new one, they are already registered automatically
     if (!power_user.experimental_macro_engine) {
