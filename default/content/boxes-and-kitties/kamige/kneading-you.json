@@ -4376,7 +4376,7 @@
           "lines": [
             {
               "tag": "narrate",
-              "text": "At four in the morning there is a light under your kitchen door. Toby has a key, for emergencies. He has decided that tea is one."
+              "text": "At four in the morning somebody knocks at your door, quietly. It is Toby. He has decided that tea is an emergency, and you let him in."
             },
             {
               "tag": "say",
@@ -4911,6 +4911,10 @@
             {
               "tag": "narrate",
               "text": "The second notice is shorter than the first. The line will close, and not in the spring. The last tram runs on the night before the Market. Someone has put it up perfectly straight."
+            },
+            {
+              "tag": "narrate",
+              "text": "At the hearing on Tuesday morning the council listened to everybody who came, thanked them all, and voted to close the line anyway."
             },
             {
               "tag": "narrate",
@@ -5506,7 +5510,7 @@
               "tag": "say",
               "speaker": "noor-castellan",
               "expression": "neutral",
-              "text": "It is eleven minutes longer. I have timed it."
+              "text": "It is nine minutes longer. I have timed it."
             },
             {
               "tag": "narrate",
