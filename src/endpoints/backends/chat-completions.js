@@ -747,6 +747,8 @@ async function sendClaudeRequest(request, response) {
 
         const reasoningEffort = request.body.reasoning_effort;
         const budgetTokens = calculateClaudeBudgetTokens(requestBody.max_tokens, reasoningEffort, requestBody.stream, isAdaptiveModel);
+        const alwaysThinks = isFableModel || /^claude-(?:opus|sonnet)-5-(?:[5-9]|\d{2})(?!\d)/.test(claudeId);
+        const highVerbosity = ['xhigh', 'max'].includes(request.body.verbosity);
 
         // Adaptive thinking: returns a string effort level (like Gemini 3)
         if (useThinking && typeof budgetTokens === 'string') {
@@ -781,13 +783,22 @@ async function sendClaudeRequest(request, response) {
             delete requestBody.temperature;
             delete requestBody.top_p;
             delete requestBody.top_k;
-        } else if (isSonnetOrOpus5 && budgetTokens === null) {
+        } else if (alwaysThinks) {
+            // Neconyan: these models refuse 'disabled'. Without a thinking field they think and leave the text out.
+            if (/^claude-sonnet-5-5(?!\d)/.test(claudeId) && reasoningEffort === 'none' && !highVerbosity) {
+                requestBody.thinking = { type: 'between_tools' };
+            } else if (request.body.include_reasoning) {
+                requestBody.thinking = { type: 'adaptive', display: 'summarized' };
+            }
+        } else if (isSonnetOrOpus5 && budgetTokens === null && !(highVerbosity && !/^claude-sonnet-5(?!-\d(?!\d))/.test(claudeId))) {
             // Neconyan: Claude 5 enables adaptive thinking by default; explicitly disable when effort is none/auto.
+            // Opus 5 and Haiku 5.5 refuse that above high effort, which verbosity sets here.
             requestBody.thinking = { type: 'disabled' };
         }
 
         // Signed thoughts are only accepted back while the model is thinking.
-        if (!requestBody.thinking || requestBody.thinking.type === 'disabled' || !useTools) {
+        const thinks = requestBody.thinking ? requestBody.thinking.type !== 'disabled' : alwaysThinks;
+        if (!thinks || !useTools) {
             for (const message of convertedPrompt.messages) {
                 message.content = message.content.filter(block => !['thinking', 'redacted_thinking'].includes(block.type));
             }

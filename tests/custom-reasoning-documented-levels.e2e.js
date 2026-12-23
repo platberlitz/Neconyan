@@ -182,7 +182,7 @@ test('L10N-40 and L10N-IS-LISTFORMAT-OR: full Icelandic title and reasoning hint
     await expect(select).toHaveValue('medium');
     await expect(select.locator('option[value="medium"]')).toBeDisabled();
     await expect(select).toHaveAttribute('data-reasoning-unavailable', 'true');
-    await expect(select).toHaveAttribute('data-reasoning-title', 'Rökhugsunaráreynsla: Miðlungs, ekki í boði fyrir þetta líkan. Veldu Lágt, Hátt eða Hámark.');
+    await expect(select).toHaveAttribute('data-reasoning-title', 'Rökhugsunarstig: Miðlungs, ekki í boði fyrir þetta líkan. Veldu Lágt, Hátt eða Hámark.');
     await expect(hint).toHaveText('Þetta líkan styður Lágt, Hátt og Hámark. Veldu eitt áður en þú sendir.');
 });
 
