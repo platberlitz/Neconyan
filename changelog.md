@@ -173,6 +173,8 @@
 - **Del + Reswipe** now lines up with **More**, **Edit**, **Delete** and **Copy** under a reply on iPhones and iPads.
 - **Trope Guard** now shows only the trope's name under **Caught and rewritten**, instead of repeating its whole explanation.
 - **Miso's settings helper**, the welcome screen, and many more captions on the main tabs and in **Settings** now appear in all 17 languages, and names you typed stay as you typed them. A few parts, such as **Device Sync**, are still in English.
+- The **!README!** in Pura's Director Preset 17.0 now talks about Neconyan and what's in it, instead of sending you to my old SillyTavern extensions.
+- When Neconyan ships a newer version of a preset you've made your own, like Pura's Director Preset, **Presets** now gets a small dot and a notice. **Review changes** shows what's new, keeps your edits unless you say otherwise, and saves the result as a fresh copy so your own preset isn't touched. You can **Dismiss** it, and **Check for updates** is under **More** if you change your mind.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -373,6 +375,9 @@
 - PR #1315 (2026-12-23) `fix(chat): keep Del + Reswipe level with other message actions`
 - PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
 - PR #1318 (2026-12-23) `fix(i18n): translate the welcome screen and more of Settings in all 17 languages`
+- PR #1320 (2026-12-23) `docs(agents): leave full test runs to GitHub`
+- PR #1322 (2026-12-23) `docs(presets): refresh the Pura 17.0 readme for Neconyan`
+- PR #1323 (2026-12-23) `feat(presets): tell people when a newer version of their preset ships`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

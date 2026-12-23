@@ -89,3 +89,43 @@ test('seeding leaves existing accounts on untouched 16.0, edited 16.0, or anothe
         fs.rmSync(tempRoot, { recursive: true, force: true });
     }
 });
+
+test('seeding never replaces an earlier 17.0 file, edited or not, even when the bundled copy is newer', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pura-seed-earlier-17-'));
+    const prevDataRoot = globalThis.DATA_ROOT;
+    globalThis.DATA_ROOT = tempRoot;
+    const name = 'Pura\'s Director Preset 17.0';
+    const bundled = fs.readFileSync(path.join(REPO_ROOT, `default/content/presets/openai/${name}.json`), 'utf8');
+    try {
+        const earlier = JSON.parse(bundled);
+        earlier.prompts.find(prompt => prompt.name === '!README!').content = '{{// An earlier readme }}{{trim}}';
+        const edited = structuredClone(earlier);
+        edited.prompts.find(prompt => prompt.identifier === 'main').content += '\nMy own line.';
+
+        const accounts = [];
+        for (const [label, preset] of Object.entries({ earlier, edited })) {
+            for (const logged of [true, false]) {
+                const dirs = makeUserDirectories(path.join(tempRoot, `${label}-${logged ? 'logged' : 'unlogged'}`));
+                if (logged) await contentManager.checkForNewContent([dirs]);
+                const presetFile = path.join(dirs.openAI_Settings, `${name}.json`);
+                const settingsFile = path.join(dirs.root, 'settings.json');
+                const presetText = JSON.stringify(preset, null, 4);
+                const settingsText = JSON.stringify({ oai_settings: { preset_settings_openai: name, prompts: preset.prompts } }, null, 4);
+                assert.notEqual(presetText, bundled);
+                fs.writeFileSync(presetFile, presetText);
+                fs.writeFileSync(settingsFile, settingsText);
+                accounts.push({ dirs, presetFile, settingsFile, presetText, settingsText });
+            }
+        }
+
+        await contentManager.checkForNewContent(accounts.map(account => account.dirs));
+
+        for (const { presetFile, settingsFile, presetText, settingsText } of accounts) {
+            assert.equal(fs.readFileSync(presetFile, 'utf8'), presetText);
+            assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsText);
+        }
+    } finally {
+        globalThis.DATA_ROOT = prevDataRoot;
+        fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+});
