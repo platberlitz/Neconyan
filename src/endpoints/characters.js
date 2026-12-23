@@ -39,6 +39,8 @@ import { CharXParser, persistCharXAssets } from '../charx.js';
 import { getSuspiciousEmptyCharacterDefinitionFields } from '../character-save-guard.js';
 import { serverDirectory } from '../server-directory.js';
 import { forgetSharedScratchpadsLocked, moveSharedScratchpadsLocked } from '../scratchpad/shared-sessions.js';
+import { disposalOf, sendLitterboxError, settleFailedMove } from '../litterbox/disposal.js';
+import { beginCharacterDeleteLocked, captureCharacter, finishCharacterDeleteLocked, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
 import { assertScratchpadAvatarWriteLocked } from '../scratchpad/images.js';
 import { scratchpadAccountBase, withScratchpad } from '../scratchpad/store.js';
 import { createFileSummaryCache, createLimiter, fileStatIdentity, sameFileStatIdentity } from '../file-summary-cache.js';
@@ -315,7 +317,7 @@ function setCharacterListCache(handle, data, directories, probes) {
  * @param {string} handle User handle
  * @returns {void}
  */
-function invalidateCharacterListCache(handle) {
+export function invalidateCharacterListCache(handle) {
     characterListCache.delete(handle);
 }
 // Some Android devices require tighter memory management
@@ -2905,10 +2907,12 @@ router.post('/last-chat', getFileNameValidationFunction('avatar'), async functio
 });
 
 // ponytail: server-generated keys; the browser does not retry deletions with a stable key yet.
-function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, deleteChats) {
+/** With a Litterbox `item` the originals go only after a last look at the copy, and the memory they own stays until the item is purged. */
+function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, deleteChats, item = null) {
     return withRoleplayAccount(characterBase(request), null, lease => {
         assertNativeMediaTargetIdle(lease, { kind: 'character', id: avatar });
         assertExpectedCardRevision(request, avatarPath);
+        if (item) beginCharacterDeleteLocked(lease, item);
         const card = enrolCharacterCard(lease, avatar);
         const cardTracked = card === 'tracked';
         const chats = deleteChats ? characterChats(lease, request, avatar) : { tracked: [], untracked: [], vanished: [], loose: [] };
@@ -2934,6 +2938,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
             try { forgetSharedScratchpadsLocked(lease, { kind: 'character', id: avatar }); } catch (error) {
                 console.warn('Could not remove shared Scratchpad files after character deletion.', error);
             }
+            if (item) return finishCharacterDeleteLocked(lease, item);
             removeSourceMemory(request.user.directories, { avatar, deleteChats });
             return null;
         }
@@ -2948,7 +2953,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
             auxiliary: [
                 ...all.map(locator => ({ task: 'chat-recovery-clear', locator })),
                 ...sidecars.map(locator => ({ task: 'studio-remove', locator })),
-                { task: 'source-memory-remove', avatar, world: '', deleteChats },
+                ...item ? [] : [{ task: 'source-memory-remove', avatar, world: '', deleteChats }],
                 ...deleteChats ? [{ task: 'chat-folder-remove', avatar }] : [],
                 ...looseCard ? [looseCard] : [],
             ],
@@ -2956,7 +2961,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
         try { forgetSharedScratchpadsLocked(lease, { kind: 'character', id: avatar }); } catch (error) {
             console.warn('Could not remove shared Scratchpad files after character deletion.', error);
         }
-        return result;
+        return item ? finishCharacterDeleteLocked(lease, item) : result;
     });
 }
 
@@ -2992,9 +2997,15 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
     }
 
     const deleteChats = request.body.delete_chats == true;
+    let item = null;
+    let litterbox = null;
     try {
-        deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, deleteChats);
+        if (disposalOf(request) === 'litterbox') item = await captureCharacter({ base: characterBase(request), avatar, deleteChats, batch: request.body.batch });
+        const result = deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, deleteChats, item);
+        if (item) litterbox = result;
     } catch (error) {
+        if (item) settleFailedMove(characterBase(request), item, LITTERBOX_KIND_HOOKS, { host: roleplayNativeHost });
+        if (sendLitterboxError(response, error)) return;
         if (error?.roleplayWritePending || String(error?.code).startsWith('ROLEPLAY_')) return sendCharacterRoleplayError(response, error);
         console.error('Could not delete character.', error);
         return response.sendStatus(500);
@@ -3016,7 +3027,7 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
     invalidateThumbnail(request.user.directories, 'avatar', avatar);
     invalidateCharacterListCache(request.user.profile.handle);
 
-    return response.sendStatus(200);
+    return litterbox ? response.json({ ok: true, litterbox }) : response.sendStatus(200);
 });
 
 /**

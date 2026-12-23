@@ -11,7 +11,7 @@ export const LITTERBOX_MAX_RETENTION_DAYS = 365;
 export const LITTERBOX_KINDS = Object.freeze(['character', 'chat', 'group-chat', 'group', 'lorebook', 'preset', 'persona', 'background',
     'conversation-dm', 'conversation-group', 'agent', 'agent-group']);
 const KINDS = new Set(LITTERBOX_KINDS);
-const ROLES = new Set(['card', 'chat', 'memory-archive', 'memory-guard', 'story-sidecar', 'scratchpad-sessions', 'scratchpad-selection', 'history', 'record']);
+const ROLES = new Set(['card', 'chat', 'memory-archive', 'memory-guard', 'story-sidecar', 'scratchpad-sessions', 'scratchpad-selection', 'history', 'record', 'leftover']);
 const STATES = new Set(['staging', 'staged', 'committed', 'restoring', 'purging']);
 const MOVES = Object.freeze({
     staging: ['staged'],
@@ -42,7 +42,7 @@ function invalid(message = 'The Litterbox item is invalid.') {
     return roleplayError('LITTERBOX_INVALID', message, 409);
 }
 
-function changed() {
+export function sourceChanged() {
     return roleplayError('LITTERBOX_SOURCE_CHANGED', 'This changed while it was being moved. Nothing was deleted. Try again.', 409);
 }
 
@@ -90,7 +90,7 @@ function assertPlainParents(root, filename) {
 
 function assertPlainFile(filename) {
     const stat = exists(filename);
-    if (!stat) throw changed();
+    if (!stat) throw sourceChanged();
     if (!stat.isFile()) throw invalid('Only ordinary files can be moved to the Litterbox.');
     return stat;
 }
@@ -240,8 +240,8 @@ function prepareCopy(item, relative, role) {
     return { source, target };
 }
 
-function recordCopy(item, relative, role, { size, sha256 }) {
-    const file = { path: relative, size, sha256, role };
+function recordCopy(item, relative, role, { size, sha256 }, extra) {
+    const file = { ...extra, path: relative, size, sha256, role };
     item.manifest.files.push(file);
     item.manifest.bytes += size;
     return file;
@@ -249,7 +249,8 @@ function recordCopy(item, relative, role, { size, sha256 }) {
 
 const COPY_FLAGS = fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE;
 
-export async function copyIntoItem(item, relative, role) {
+/** `extra` is kept on the file's record, such as the chat a file belongs to. */
+export async function copyIntoItem(item, relative, role, extra) {
     const { source, target } = prepareCopy(item, relative, role);
     await fs.promises.copyFile(source, target, COPY_FLAGS);
     await fs.promises.chmod(target, 0o600);
@@ -267,7 +268,7 @@ export async function copyIntoItem(item, relative, role) {
         await handle.close();
     }
     fsyncDirectorySync(path.dirname(target));
-    return recordCopy(item, relative, role, { size, sha256: hash.digest('hex') });
+    return recordCopy(item, relative, role, { size, sha256: hash.digest('hex') }, extra);
 }
 
 export function copyIntoItemSync(item, relative, role) {
@@ -314,7 +315,7 @@ export function assertOriginalsUnchangedLocked(lease, item) {
         if (file.derived) continue;
         const source = originalPath(item, file.path);
         assertPlainParents(root, source);
-        if (!fileMatches(source, file)) throw changed();
+        if (!fileMatches(source, file)) throw sourceChanged();
     }
 }
 
@@ -429,7 +430,8 @@ export const restoreStepKey = (id, n) => `litterbox:${id}:restore:${n}`;
 /** Linked data the server puts back or reports by itself. Anything else is written by the page. */
 const SERVER_LINKS = new Set(['notebooks', 'defaultMarker']);
 
-export const pageMustConfirm = item => Object.keys(item.manifest.linked).some(name => !SERVER_LINKS.has(name));
+/** A restore of only some of the files carries no links: they stay with the rest of the item. */
+export const pageMustConfirm = item => !item.manifest.restore?.partial && Object.keys(item.manifest.linked).some(name => !SERVER_LINKS.has(name));
 /** Every file is back. Such an item only waits for the page to confirm the links it writes. */
 export const restoreDone = item => item.manifest.state === 'restoring' && item.manifest.restore.steps.every(step => step.done);
 
@@ -460,10 +462,25 @@ export function saveRestorePlanLocked(lease, item) {
     return saveManifest(item);
 }
 
+/** After a restore of only some of the files, the rest stays in the Litterbox as the same item. */
+function keepRestOfItem(item) {
+    const { manifest } = item;
+    const restored = new Set(manifest.restore.steps.filter(step => !step.result?.kept).flatMap(step => step.files ?? []));
+    const removed = manifest.files.filter(file => restored.has(file.path));
+    moveState(item, 'committed');
+    manifest.files = manifest.files.filter(file => !restored.has(file.path));
+    manifest.bytes = manifest.files.reduce((total, file) => total + file.size, 0);
+    if (manifest.counts.chats !== undefined) manifest.counts.chats = manifest.files.filter(file => file.role === 'chat').length;
+    manifest.restore = null;
+    saveManifest(item);
+    for (const file of removed) fs.rmSync(payloadPath(item, file.path), { force: true });
+}
+
 export function finishRestoreLocked(lease, item) {
     assertLeaseItem(lease, item);
     if (item.manifest.state !== 'restoring' || item.manifest.restore.steps.some(step => !step.done)) throw invalid();
-    removeItemFolder(item.directory);
+    if (item.manifest.restore.partial) keepRestOfItem(item);
+    else removeItemFolder(item.directory);
 }
 
 /** Only while nothing has been put back yet. */

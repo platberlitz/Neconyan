@@ -1,7 +1,10 @@
 import { lorebookKind, presetKind } from './authoring-kinds.js';
+import { characterKind } from './character-kind.js';
 import { resumeRestoreLocked } from './restore.js';
 
-const kinds = { lorebook: lorebookKind, preset: presetKind };
+const kinds = { lorebook: lorebookKind, preset: presetKind, character: characterKind };
+
+export { beginCharacterDeleteLocked, captureCharacter, finishCharacterDeleteLocked } from './character-kind.js';
 
 /** How each kind of item is restored, recovered after a crash and tidied up when it is deleted for good. */
 export const LITTERBOX_KIND_HOOKS = Object.freeze(Object.fromEntries(Object.entries(kinds).map(([name, kind]) => [

@@ -5,42 +5,15 @@ import { clearDefaultPresetDeletion, findDefaultPreset } from '../endpoints/cont
 import { removeSourceMemory } from '../mewmory/store.js';
 import { roleplayError } from '../roleplay-store.js';
 import { deleteWorldInfoHistory, worldInfoHistoryPath } from '../world-info-history.js';
+import { freeRestoreName } from './names.js';
 import { fileMatches, originalPath, payloadIntact, payloadPath, readAllItems, saveRestorePlanLocked } from './store.js';
 
 const EXTENSION = '.json';
-/** The longest name both libraries accept, leaving room for the extension and a temporary file's suffix. */
-const NAME_BYTES = 255 - EXTENSION.length - 16;
 
 const recordOf = item => item.manifest.files.find(file => file.role === 'record');
 const fileOf = (item, step) => item.manifest.files.find(file => file.path === step.path);
 const folderOf = item => path.dirname(originalPath(item, recordOf(item).path));
 const nameOf = item => path.basename(recordOf(item).path, EXTENSION);
-
-function shorten(value, bytes) {
-    let result = '';
-    for (const character of value) {
-        if (Buffer.byteLength(result + character) > bytes) break;
-        result += character;
-    }
-    return result;
-}
-
-/** The old name when it is free, otherwise 'Name (restored)', then 'Name (restored 2)'. */
-export function freeRestoreName(folder, name, extension = EXTENSION) {
-    let entries = [];
-    try { entries = fs.readdirSync(folder); } catch (error) {
-        if (error?.code !== 'ENOENT') throw error;
-    }
-    const taken = new Set(entries.map(entry => entry.toLowerCase()));
-    const free = candidate => !taken.has((candidate + extension).toLowerCase());
-    if (free(name)) return name;
-    const base = name.replace(/ \(restored(?: \d+)?\)$/, '');
-    for (let n = 1; ; n++) {
-        const suffix = n === 1 ? ' (restored)' : ` (restored ${n})`;
-        const candidate = shorten(base, NAME_BYTES - Buffer.byteLength(suffix)) + suffix;
-        if (free(candidate)) return candidate;
-    }
-}
 
 /** Preset templates also carry their name inside the file, and the list shows that one. */
 function recordBytes(item, name) {

@@ -843,6 +843,46 @@ export function chatMemoryExists(directories, locator) {
     return Boolean(directories.root) && (fs.existsSync(statePath(directories, locator)) || fs.existsSync(recoveryPath(directories, locator)));
 }
 
+/** The two files that hold one chat's memory. */
+export const chatMemoryFiles = (directories, locator) => ({ archive: statePath(directories, locator), guard: recoveryPath(directories, locator) });
+
+/** Every private chat of a character that has saved memory, also when the chat file itself is gone. */
+export function listCharacterMemory(directories, avatar) {
+    const found = new Map();
+    for (const kind of ['stories', 'recovery']) {
+        for (const name of libraryArchives(directories, kind)) {
+            if (found.has(name)) continue;
+            const state = readLibraryArchive(path.join(directories.root, 'mewmory', kind, name), kind === 'recovery');
+            if (state && !state.locator.group && state.locator.avatar === avatar) found.set(name, normalizeLocator(state.locator));
+        }
+    }
+    return [...found.values()];
+}
+
+/** Reads a memory file or its guard. A copy kept elsewhere works while it has its own file name. */
+export const readSavedMemory = (filename, guard = false) => readLibraryArchive(filename, guard);
+
+/** Only the two files. Removing the shared memories that came from the chat is a separate step. */
+export function removeChatMemoryFiles(directories, locator) {
+    const { archive, guard } = chatMemoryFiles(directories, locator);
+    return withChatFileLocks([archive], () => {
+        fs.rmSync(archive, { force: true });
+        fs.rmSync(guard, { force: true });
+    });
+}
+
+/** Files a saved memory under another chat name, as a rename does. */
+export function refileChatMemory(directories, state, newLocator) {
+    return withChatFileLocks([statePath(directories, newLocator)], () => {
+        state.locator = normalizeLocator(newLocator);
+        for (const job of state.jobs.filter(job => job.status === 'processing')) {
+            Object.assign(job, { status: 'failed', error: 'The chat was renamed while this was running. Open the renamed chat and try again.', finishedAt: Date.now() });
+        }
+        state.revision++;
+        writeState(directories, state);
+    });
+}
+
 /**
  * `resume` finishes a recorded rename from any point a crash could leave it: a stale guard written before
  * the new archive, a new archive beside the old one, or a finished move whose old guard remained.

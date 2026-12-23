@@ -1,8 +1,9 @@
 import fs from 'node:fs';
-import { roleplayError } from '../roleplay-store.js';
+import { settleRoleplayPendingLocked } from '../roleplay-lifecycle.js';
+import { roleplayError, withRoleplayAccount } from '../roleplay-store.js';
 import { settleStagedLocked } from './recovery.js';
 import {
-    commitItemLocked, copyIntoItemSync, createItem, discardItem, freeSpaceFor, itemInProgress, itemPathOf, litterboxEnabled, markStaged, noRoom, releaseItem,
+    commitItemLocked, copyIntoItem, copyIntoItemSync, createItem, discardItem, freeSpaceFor, itemInProgress, itemPathOf, litterboxEnabled, markStaged, noRoom, releaseItem, sourceChanged,
 } from './store.js';
 
 /**
@@ -17,7 +18,7 @@ export function disposalOf(request) {
     throw roleplayError('LITTERBOX_DISPOSAL_INVALID', 'The delete choice is invalid.', 400);
 }
 
-const diskFull = error => error?.code === 'ENOSPC' || error?.code === 'EDQUOT';
+export const diskFull = error => error?.code === 'ENOSPC' || error?.code === 'EDQUOT';
 
 /** Answers a Litterbox refusal with its own words, or returns null so the route handles the error as it always has. */
 export function sendLitterboxError(response, error) {
@@ -52,6 +53,44 @@ export function moveToLitterboxLocked(lease, { directories, kind, label, origin,
             console.error('Litterbox: a delete that failed will be settled later.', item.id, settling);
         }
         throw error;
+    } finally {
+        if (itemInProgress(item.id)) releaseItem(item);
+    }
+}
+
+/**
+ * Copies files that may be large, before the account is locked for the delete. `describe` adds what is known once the copies exist.
+ * @param {{directories: any, kind: string, label: string, origin?: object, batch?: string, entries: {filename: string, role: string, extra?: object}[], describe?: (item: any) => object}} options
+ */
+export async function captureItem({ directories, kind, label, origin, batch, entries, describe = () => ({}) }) {
+    let item;
+    try {
+        if (!freeSpaceFor(directories, entries.reduce((total, { filename }) => total + fs.lstatSync(filename).size, 0))) throw noRoom(label);
+        item = createItem(directories, { kind, label, origin, batch });
+        for (const { filename, role, extra } of entries) await copyIntoItem(item, itemPathOf(directories, filename), role, extra);
+        markStaged(item, describe(item));
+        return item;
+    } catch (error) {
+        if (item) discardItem(directories, item.id);
+        if (error?.code === 'ENOENT') throw sourceChanged();
+        throw diskFull(error) ? noRoom(label) : error;
+    }
+}
+
+/** After a delete with a captured item failed. `item.deleting` tells whether the delete had begun. */
+export function settleFailedMove(base, item, kinds, context) {
+    try {
+        if (item.manifest.state !== 'staged') return;
+        if (!item.deleting) {
+            discardItem(item.directories, item.id);
+            return;
+        }
+        withRoleplayAccount(base, null, lease => {
+            settleRoleplayPendingLocked(lease, context.host);
+            settleStagedLocked(lease, item, kinds[item.manifest.kind], context);
+        });
+    } catch (error) {
+        console.error('Litterbox: a delete that failed will be settled later.', item.id, error);
     } finally {
         if (itemInProgress(item.id)) releaseItem(item);
     }

@@ -6,6 +6,7 @@ import { purgeItemLocked } from '../litterbox/purge.js';
 import { recoverLitterboxLocked } from '../litterbox/recovery.js';
 import { confirmRestoreLocked, restoreAnswer, restoreItemLocked } from '../litterbox/restore.js';
 import { annotateItemLocked, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, restoreDone } from '../litterbox/store.js';
+import { invalidateCharacterListCache } from './characters.js';
 import { roleplayNativeHost } from './chats.js';
 
 const context = Object.freeze({ host: roleplayNativeHost });
@@ -41,6 +42,7 @@ export const router = express.Router();
 router.post('/list', route((request, response, lease) => {
     const { directories } = request.user;
     recoverLocked(lease, directories);
+    invalidateCharacterListCache(request.user.profile.handle);
     const { offset, limit, kind } = request.body ?? {};
     const restored = readAllItems(directories).items.filter(restoreDone).map(restoreAnswer);
     return response.json({ ...listItems(directories, { offset, limit, kind }), restored, enabled: litterboxEnabled(), settings: readLitterboxSettings(directories) });
@@ -48,7 +50,12 @@ router.post('/list', route((request, response, lease) => {
 
 router.post('/restore', route((request, response, lease) => {
     settleRoleplayPendingLocked(lease, roleplayNativeHost);
-    return response.json(restoreItemLocked(lease, request.body?.id, request.body?.options, LITTERBOX_KIND_HOOKS, context));
+    // Also after a restore that stopped half-way: part of it may be back already.
+    try {
+        return response.json(restoreItemLocked(lease, request.body?.id, request.body?.options, LITTERBOX_KIND_HOOKS, context));
+    } finally {
+        invalidateCharacterListCache(request.user.profile.handle);
+    }
 }));
 
 router.post('/restore/done', route((request, response, lease) => {
