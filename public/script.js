@@ -7690,7 +7690,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         // or enter the virtualised history window before the server publishes it.
         messageElement.removeAttr('mesid swipeid').attr('data-roleplay-draft', 'true');
         messageElement.find('.mes_buttons').attr('inert', '').attr('aria-disabled', 'true');
-        messageElement.find('.mes_delete_add_swipe').toggle(isDeleteAddSwipeApplicable(messageId, chat[messageId], previewAddsSwipe));
+        messageElement.find('.mes_delete_add_swipe').toggleClass('displayNone', !isDeleteAddSwipeApplicable(messageId, chat[messageId], previewAddsSwipe));
         // The empty checkbox spacer contributes a flex gap in saved rows too.
         messageElement.find('.mes_edit_buttons, .mes_reasoning_actions, .swipe_left, .swipeRightBlock, .del_checkbox')
             .addClass('displayNone').attr('inert', '');
@@ -20486,8 +20486,9 @@ function refreshSwipeButtonsInPlace(updateCounters, fade) {
     const swipingAllowed = isSwipingAllowed();
     chatElement.children('.mes[mesid]').each((_, div) => {
         const messageId = Number(div.getAttribute('mesid'));
+        // jQuery's toggle() can leave an inline display: block here in WebKit, which breaks the label's alignment.
         $(div).find('.mes_delete_add_swipe')
-            .toggle(isDeleteAddSwipeApplicable(messageId))
+            .toggleClass('displayNone', !isDeleteAddSwipeApplicable(messageId))
             .attr('aria-disabled', String(!swipingAllowed))
             .prop('inert', !swipingAllowed);
     });

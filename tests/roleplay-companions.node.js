@@ -1405,7 +1405,7 @@ test('server Companions receive composed character, persona and chat Author\'s N
 const tropeGuard = (settings = {}) => ({ ...companion('guard', { feedback: { enabled: true, depth: 1 } }), name: 'Trope Guard',
     sourceTemplateId: 'tpl-trope-guard-companion', prompt: 'TROPE_GUARD_WATCH',
     settings: { tropeGuardTropes: 'Possessive growling', ...settings } });
-const slippedNote = '**Verdict:** Slipped\n**Caught:** Possessive growling\n**At risk:** None\n**Fresh pivots:** Let her laugh it off.';
+const slippedNote = '**Verdict:** Slipped\n**Caught:** Possessive growling - he answers with a threat; then blocks the door\n**At risk:** None\n**Fresh pivots:** Let her laugh it off.';
 const isRewrite = messages => JSON.stringify(messages).includes('You revise one roleplay reply');
 
 test('Trope Guard puts the ban list in the main prompt and rewrites a slipped reply once', async t => {
@@ -1429,7 +1429,8 @@ test('Trope Guard puts the ban list in the main prompt and rewrites a slipped re
     const result = row.extra.inChatAgentCompanionResults.guard;
     assert.equal(result.content, slippedNote);
     assert.equal(result.tropeGuardRewrite.status, 'rewritten');
-    assert.deepEqual(result.tropeGuardRewrite.tropes, ['Possessive growling']);
+    assert.deepEqual(result.tropeGuardRewrite.tropes, ['Possessive growling - he answers with a threat', 'then blocks the door']);
+    assert.deepEqual(result.tropeGuardRewrite.names, ['Possessive growling']);
     const last = row.extra.inChatAgentTransformHistory.at(-1);
     assert.equal(last.beforeText, 'He growled possessively.');
     assert.equal(last.afterText, 'He laughed and stepped aside.');

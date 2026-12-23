@@ -67,6 +67,7 @@ import {
     getPlotCompassOpeningNote,
     isPlotCompassAgent,
     isSuppressedCompanionResult,
+    getTropeGuardCaughtNames,
     isTropeGuardAgent,
     isValidCompanionMessage,
     normalizeChatOnlyInput,
@@ -348,8 +349,9 @@ export function buildTropeGuardRewriteNotice(result = {}) {
         return '';
     }
 
-    const tropes = Array.isArray(rewrite.tropes) ? rewrite.tropes.map(trope => String(trope ?? '').trim()).filter(Boolean) : [];
-    const named = tropes.length ? escapeHtml(tropes.join('; ')) : '';
+    // Notes saved before names were recorded hold the whole Caught text, so trim it here.
+    const names = Array.isArray(rewrite.names) ? rewrite.names : getTropeGuardCaughtNames(Array.isArray(rewrite.tropes) ? rewrite.tropes : []);
+    const named = escapeHtml(names.map(name => String(name ?? '').trim()).filter(Boolean).join('; '));
     if (rewrite.status === 'rewritten') {
         return `<div class="ica--trope-rewrite-notice" data-status="rewritten" role="status"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>${named ? `<span>${escapeHtml(translate('Caught and rewritten:'))}</span> <strong data-i18n-ignore>${named}</strong>` : escapeHtml(translate('Caught a trope and rewrote the reply.'))}</span></div>`;
     }

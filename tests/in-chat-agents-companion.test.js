@@ -251,6 +251,11 @@ describe('companion card ui', () => {
         expect(rewritten).toContain('Caught and rewritten:');
         expect(rewritten).toContain('Possessive &lt;growling&gt;; Amnesia');
 
+        const explained = buildTropeGuardRewriteNotice({ tropeGuardRewrite: { status: 'rewritten', tropes: ['Wall pins - she pins him; by the door'] } });
+        expect(explained).toContain('<strong data-i18n-ignore>Wall pins</strong>');
+        const saved = buildTropeGuardRewriteNotice({ tropeGuardRewrite: { status: 'rewritten', tropes: ['Enemies - lovers - they kiss'], names: ['Enemies - lovers'] } });
+        expect(saved).toContain('<strong data-i18n-ignore>Enemies - lovers</strong>');
+
         const failed = buildTropeGuardRewriteNotice({ tropeGuardRewrite: { status: 'failed', tropes: ['Amnesia'], error: 'Provider offline' } });
         expect(failed).toContain('data-status="failed"');
         expect(failed).toContain('could not rewrite the reply, so the original is kept.');
