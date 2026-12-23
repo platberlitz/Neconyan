@@ -151,6 +151,19 @@ describe('Kamige routes', () => {
         }
     });
 
+    it('has Kit give his warning to everybody on his route, before the scene that remembers it', () => {
+        const world = worldOf('twelve-for-supper');
+        const KIT = 'kit-arkwright';
+        const prefer = ['kit-bag:thank', 'at-the-table:kit', 'route:kit', 'hour-before-dark:alone', 'petals:alone'];
+        const at = id => state => state.kamige.scene?.id === id;
+        const play = playKamige(start('twelve-for-supper'), player(world, { prefer }), { solve: true, until: at('clean-boots') });
+        assert.equal(play.state.kamige.bonds[KIT].values.trust, 3, 'the least his route asks for');
+        const later = playKamige(start('twelve-for-supper'), player(world, { prefer }), { solve: true, until: at('an-honest-spade') });
+        const said = later.log.findIndex(entry => entry.type === 'dialogue.replied' && /If I ever stop humming, walk away/.test(entry.data.text));
+        const opened = later.log.findIndex(entry => entry.type === 'scene.opened' && entry.data.scene === 'an-honest-spade');
+        assert.ok(said > 0 && said < opened, `${said} before ${opened}`);
+    });
+
     it('lets the route decide the ending, whatever the last roll was', () => {
         const world = worldOf('kneading-you');
         const { state } = start('kneading-you');

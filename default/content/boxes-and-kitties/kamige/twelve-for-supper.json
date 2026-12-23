@@ -1085,7 +1085,9 @@
               ]
             }
           ],
-          "required": [],
+          "required": [
+            "kit-warning"
+          ],
           "checked": []
         },
         {
@@ -1555,12 +1557,6 @@
           "kind": "ask",
           "label": "Ask Kit what he is trying to tell you",
           "gist": "He says, 'If I ever stop humming, walk away.' He says it kindly, and he does not look up.",
-          "when": {
-            "meter": "trust",
-            "npc": "kit-arkwright",
-            "op": ">=",
-            "value": 5
-          },
           "effects": []
         }
       ],
@@ -3066,13 +3062,7 @@
               },
               {
                 "tag": "narrate",
-                "text": "If I ever stop humming, walk away. You had taken it for shyness.",
-                "when": {
-                  "meter": "trust",
-                  "npc": "kit-arkwright",
-                  "op": ">=",
-                  "value": 3
-                }
+                "text": "If I ever stop humming, walk away. You had taken it for shyness."
               }
             ]
           }
