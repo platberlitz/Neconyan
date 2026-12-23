@@ -55,6 +55,15 @@ function existingDirectory(directories, id) {
     return folder;
 }
 
+/** A folder an unfinished import has only prepared holds none of these files yet, so it is not a story. */
+function hasStoryFiles(folder) {
+    return [STORY_FILE, PREVIOUS_FILE, DETAILS_FILE].some(name => fs.existsSync(path.join(folder, name)));
+}
+
+export function manuscriptIsSaved(directories, id) {
+    return manuscriptExists(directories, id) && hasStoryFiles(storyDirectory(directories, id));
+}
+
 function readText(filename) {
     try {
         return fs.readFileSync(filename, 'utf8');
@@ -84,6 +93,14 @@ function parseStory(text, id) {
     } catch {
         return null;
     }
+}
+
+/** Throws unless these bytes are a whole saved story with this id, within the limits. */
+export function assertStoryFile(id, bytes) {
+    const chat = parseStory(new TextDecoder('utf-8', { fatal: true }).decode(bytes), id);
+    if (!chat) fail(422, 'STORY_DAMAGED', 'This story file is damaged.');
+    if (bytes.length > MANUSCRIPT_MAX_BYTES) fail(413, 'STORY_TOO_LARGE', 'This story is over the size limit.', { bytes: bytes.length, limit: MANUSCRIPT_MAX_BYTES });
+    assertStoryCastFits(chat[0]);
 }
 
 function serialiseStory(chat) {
@@ -138,7 +155,7 @@ export function listManuscripts(directories) {
         if (error?.code === 'ENOENT') return [];
         throw error;
     }
-    return entries.filter(entry => entry.isDirectory() && isManuscriptId(entry.name))
+    return entries.filter(entry => entry.isDirectory() && isManuscriptId(entry.name) && hasStoryFiles(path.join(root, entry.name)))
         .map(entry => summary(entry.name, readDetails(path.join(root, entry.name))))
         .sort((left, right) => right.updated - left.updated || left.id.localeCompare(right.id));
 }

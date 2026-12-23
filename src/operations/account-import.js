@@ -14,6 +14,7 @@ import { captureExtensionReport } from './import-extension-report.js';
 import { captureImportTarget, assertImportTarget, importNeedsCheck, importSkipReason, prepareImportValue, stageImportFile, publishImportFile } from './import-publication.js';
 import { importBatches, publishImportBatches, readPlannedInput, stageImportBatch } from './import-batches.js';
 import { normaliseCoreImportParts } from './import-content-policy.js';
+import { arrangeStoryImports, storyFilesLeftOut } from './import-stories.js';
 import { publishFileDeletions } from './file-deletion.js';
 import { BINARY_FILE_LIMIT } from './binary-files.js';
 import { registerOperation } from './jobs.js';
@@ -72,6 +73,11 @@ export async function captureAccountImport(base, account, input, { defaults } = 
     const content = { version: 1, ...(input.mode === 'extensions' || coreOnly ? { directories: [], files: [] } : defaults ?? captureUserResetContent(base.directories)) };
     const defaultsHash = prepareRoleplayResetContent(base, account, content);
     return withRoleplayAccount(base, account, lease => {
+        if (parts?.includes('stories')) {
+            const arranged = arrangeStoryImports(lease, base.directories, captured.files, { lorebooks: parts.includes('lorebooks') });
+            captured = { ...captured, files: arranged.files, excluded: [...captured.excluded, ...arranged.excluded],
+                total: arranged.files.reduce((total, file) => total + file.size, 0) };
+        }
         const files = captured.files.map(file => coreOnly && file.relative === 'settings.json'
             ? { ...file, personaSettings: true, target: { relative: file.relative, resource: null, personaSettings: true } }
             : { ...file, target: captureImportTarget(lease, file.relative) });
@@ -199,6 +205,7 @@ async function runBatchedImport(context, plan, dependencies) {
                 }
                 await report('Checking chats, characters, lorebooks and settings', position + 1, checked.length);
             }
+            skipped.push(...storyFilesLeftOut(plan, skipped));
             const assertTargets = lease => {
                 const skip = new Set(skipped.map(item => item.index));
                 for (const [index, file] of plan.files.entries()) if (!skip.has(index) && !managed.has(index)) assertImportTarget(lease, file.target);

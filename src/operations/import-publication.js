@@ -21,6 +21,8 @@ import { BINARY_FILE_LIMIT, openOperationBinary } from './binary-files.js';
 import { readImportInput } from './import-inputs.js';
 import { operationError, withOperation } from './store.js';
 import { readImportPersonas } from './import-personas.js';
+import { storyImportFile } from './import-content-policy.js';
+import { checkStoryImport } from './import-stories.js';
 import { isNativeLorebook } from '../../public/scripts/neconyan-lorebook-tools-core.js';
 import { validateWorldInfoHistory } from '../world-info-history.js';
 
@@ -89,11 +91,13 @@ function object(bytes, label, current = false) {
 const MERGED_FILES = ['settings.json', 'secrets.json', ENTITY_DATE_ADDED_FILE, ENTITY_LAST_CHAT_FILE];
 const CHAT_IMPORT_LIMIT = 64 * 1024 * 1024;
 const isLorebookFile = relative => /^worlds\/[^/]+\.json$/.test(relative);
+// Only a chosen blank story names its story; a complete account import carries these files as they are.
+const isStoryFile = file => Boolean(file.story) && storyImportFile(file.relative)?.kind !== 'lorebook';
 const isLorebookHistoryFile = relative => /^worlds\/\.history\/[^/]+\.json$/.test(relative);
 
 /** Files whose bytes are read and checked before any destination is published. */
 export const importNeedsCheck = file => Boolean(file.target.resource) || MERGED_FILES.includes(file.relative)
-    || isLorebookFile(file.relative) || isLorebookHistoryFile(file.relative);
+    || isLorebookFile(file.relative) || isLorebookHistoryFile(file.relative) || isStoryFile(file);
 export const importInputLimit = file => file.target.resource?.kind === 'chat' ? CHAT_IMPORT_LIMIT : STRUCTURED_LIMIT;
 
 /** Chat records are derived again from the same retained bytes, so they never need to be stored in the record. */
@@ -143,6 +147,7 @@ export function prepareImportValue(context, file, index, input) {
         // Backup imports retain the original names and bytes, including unknown metadata and history.
         return null;
     }
+    if (isStoryFile(file)) { checkStoryImport(file, read()); return null; }
     if (!MERGED_FILES.includes(file.relative)) return null;
     const incoming = object(read(), file.relative);
     return withOperation(context, ({ lease }) => {

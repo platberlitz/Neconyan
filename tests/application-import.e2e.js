@@ -381,6 +381,65 @@ for (const phone of [false, true]) {
         await expect(reopened.card.getByRole('status').filter({ hasText: 'Selected libraries: Personas.' })).toContainText('2 files were left out on purpose:');
     });
 
+    test(`${viewport} ZIP brings back blank stories only when they are ticked, and keeps the ones already here`, async ({ app }) => {
+        const account = await app.account({ phone });
+        const { page, card } = await showImporter(account);
+        const root = path.join(app.directory, 'data/default-user');
+        const stories = await page.evaluate(async () => {
+            const { importBlankStory } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/standalone.js');
+            const make = (title) => importBlankStory({
+                title,
+                metadata: { story_mode: { enabled: true } },
+                passages: [{ name: 'Narrator', is_user: false, is_system: false, mes: `${title} begins at the harbour.`, extra: {} }],
+                lorebook: { entries: { 0: { uid: 0, key: ['harbour'], keysecondary: [], comment: 'Harbour', content: `${title} harbour lore.` } } },
+                state: { archive: [{ id: 'cut', text: `${title} cut passage.`, originalIndex: 0 }] },
+            });
+            return [await make('Lost story'), await make('Kept story')];
+        });
+        const [lost, kept] = stories;
+        const read = async () => {
+            const files = {};
+            for (const folder of ['story-studio', 'worlds']) {
+                for (const entry of await fs.readdir(path.join(root, folder), { recursive: true, withFileTypes: true })) {
+                    if (!entry.isFile()) continue;
+                    const name = path.join(entry.parentPath, entry.name);
+                    files[path.relative(root, name)] = await fs.readFile(name);
+                }
+            }
+            return files;
+        };
+        const before = await read();
+        const archive = archiver('zip'); const chunks = [];
+        archive.on('data', chunk => chunks.push(chunk));
+        for (const [name, bytes] of Object.entries(before)) archive.append(bytes, { name: `default-user/${name}` });
+        await archive.finalize();
+        const file = { name: 'default-user.zip', mimeType: 'application/zip', buffer: Buffer.concat(chunks) };
+        await page.evaluate(async id => (await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/standalone.js')).deleteBlankStory(id), lost.id);
+        expect(Object.keys(await read()).filter(name => name.includes(`manuscripts/${lost.id}`))).toEqual([]);
+
+        const choice = card.getByRole('checkbox', { name: 'Blank stories', exact: true });
+        await expect(choice).not.toBeChecked();
+        expect(await choice.evaluate(input => input.closest('label').getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+        await expect(card).toContainText('Ones already here are kept.');
+        for (const name of ['Chats', 'Personas', 'Character cards', 'Lorebooks']) await card.getByRole('checkbox', { name, exact: true }).uncheck();
+        await choice.check();
+        const questions = [];
+        page.on('dialog', dialog => questions.push(dialog.message()));
+        const submitted = await submit(page, () => card.getByLabel('Choose a SillyTavern backup ZIP').setInputFiles(file));
+        expect(submitted.requestBody.parts).toEqual(['stories']);
+        expect(questions[0]).toContain('Blank stories already in this account are kept, not replaced.');
+        await account.settled(submitted.job.id);
+        const note = card.locator('.sb-import-note');
+        await expect(note).toContainText('Selected libraries: Blank stories.', { timeout: 60000 });
+        await expect(note).toContainText(`story-studio/manuscripts/${kept.id}/manuscript.jsonl: This story is already in this account. The copy here was kept.`);
+        await expect(note).not.toContainText('damaged');
+
+        const after = await read();
+        for (const [name, bytes] of Object.entries(before)) expect(after[name]?.equals(bytes), name).toBe(true);
+        const listed = await page.evaluate(async () => (await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/standalone.js')).listBlankStories());
+        expect(listed.map(story => story.title).sort()).toEqual(['Kept story', 'Lost story']);
+    });
+
     test(`${viewport} backup ZIP skips a damaged file, imports the rest and lists the skip after reopening`, async ({ app }) => {
         const account = await app.account({ phone });
         const relative = `characters/${'LongCharacterName'.repeat(6)}.png`;

@@ -288,6 +288,7 @@ export const refreshedKnowledgeCases = [
     ['Android crashes sending a message in my existing chat with signal 11. A new chat works.', 'start.android-crashes', 'keep the existing chat'],
     ['Does the Android crash record show where the server crashed?', 'start.android-crashes', 'decoded crash record'],
     ['Why did my Android app crash in a chat with Mewmory memories?', 'start.android-crashes', 'full ICU language data'],
+    ['Can I import blank stories from a backup?', 'recovery.selective-import', 'a story already in the account is kept, not replaced'],
     ['How do I Import as new instance from another installation?', 'recovery.import-new-instance', 'without merging existing history'],
     ['My Termux chats disappeared after I copied folders and reloaded', 'recovery.transferred-data', 'Check transferred data'],
     ['How do I fix ROLEPLAY_SOURCE_CHANGED?', 'recovery.transferred-data', 'Reload repaired account'],

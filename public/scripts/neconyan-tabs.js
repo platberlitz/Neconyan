@@ -16621,7 +16621,7 @@ function logSillyTavernExtensionSyncReport(reportData) {
 function selectedAccountImportParts(refs) {
     const parts = Array.from(refs.card.querySelectorAll('[data-import-part]:checked'), input => input.value);
     if (!parts.length) {
-        setServerAdminMessage(refs.note, 'Choose at least one library to import: chats, personas, character cards or lorebooks.', 'warn');
+        setServerAdminMessage(refs.note, 'Choose at least one library to import: chats, personas, character cards, lorebooks or blank stories.', 'warn');
         toastr.warning('Choose at least one library to import.', 'Import SillyTavern');
         return null;
     }
@@ -16629,8 +16629,12 @@ function selectedAccountImportParts(refs) {
 }
 
 function accountImportPartNames(parts) {
-    const labels = { chats: translate('chats'), personas: translate('personas'), characters: translate('character cards'), lorebooks: translate('lorebooks') };
+    const labels = { chats: translate('chats'), personas: translate('personas'), characters: translate('character cards'), lorebooks: translate('lorebooks'), stories: translate('blank stories') };
     return parts.map(part => labels[part]).join(', ');
+}
+
+function confirmAccountImport(parts, question) {
+    return window.confirm(parts.includes('stories') ? `${question}\n\n${t`Blank stories already in this account are kept, not replaced.`}` : question);
 }
 
 async function handleSillyTavernFolderImport() {
@@ -16651,7 +16655,7 @@ async function handleSillyTavernFolderImport() {
 
     const parts = selectedAccountImportParts(refs);
     if (!parts) return;
-    const confirmed = window.confirm(t`Import ${accountImportPartNames(parts)} from this folder?\n\n${sourcePath}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
+    const confirmed = confirmAccountImport(parts, t`Import ${accountImportPartNames(parts)} from this folder?\n\n${sourcePath}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
     if (!confirmed) {
         return;
     }
@@ -16751,7 +16755,7 @@ async function handleSillyTavernZipImport(file) {
 
     const parts = selectedAccountImportParts(refs);
     if (!parts) { refs.zipFileInput.value = ''; return; }
-    const confirmed = window.confirm(t`Import ${accountImportPartNames(parts)} from this backup ZIP?\n\n${file.name}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
+    const confirmed = confirmAccountImport(parts, t`Import ${accountImportPartNames(parts)} from this backup ZIP?\n\n${file.name}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
     if (!confirmed) {
         if (refs.zipFileInput instanceof HTMLInputElement) {
             refs.zipFileInput.value = '';
@@ -16854,13 +16858,14 @@ function injectSillyTavernImportCard() {
 
     const choicesTitle = createElement('strong', { text: 'Choose what to import' });
     const hintRow = createElement('div', { className: 'sb-import-hints', attrs: { role: 'group', 'aria-label': 'Choose what to import' } });
-    for (const [value, text] of [['chats', 'Chats'], ['personas', 'Personas'], ['characters', 'Character cards'], ['lorebooks', 'Lorebooks']]) {
+    for (const [value, text] of [['chats', 'Chats'], ['personas', 'Personas'], ['characters', 'Character cards'], ['lorebooks', 'Lorebooks'], ['stories', 'Blank stories']]) {
         const label = createElement('label', { className: 'sb-import-chip' });
         const input = createElement('input', { attrs: { type: 'checkbox', value, 'data-import-part': value } });
-        input.checked = true;
+        input.checked = value !== 'stories';
         label.append(input, createElement('span', { text }));
         hintRow.appendChild(label);
     }
+    const storiesNote = createElement('small', { className: 'sb-import-file-name', text: 'Blank stories come from a Neconyan backup, with their cast, ideas and own lorebook. Ones already here are kept.' });
 
     const grid = createElement('div', { className: 'sb-import-grid' });
     const folderPane = createElement('div', { className: 'sb-import-pane' });
@@ -16944,7 +16949,7 @@ function injectSillyTavernImportCard() {
     const progress = createElement('progress', { attrs: { max: '100', 'aria-labelledby': 'sb-import-progress-label' } });
     progress.hidden = true;
     progress.style.width = '100%';
-    card.append(header, choicesTitle, hintRow, grid, progressLabel, progress, note, report);
+    card.append(header, choicesTitle, hintRow, storiesNote, grid, progressLabel, progress, note, report);
     cardHost.prepend(card);
 
     void import('./roleplay-recovery-ui.js').then(module => module.mountRoleplayRecovery(cardHost))

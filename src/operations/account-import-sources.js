@@ -14,7 +14,7 @@ import { serverDirectory } from '../server-directory.js';
 import { inspectRoleplayFile, roleplayHash, roleplayStoreDirectory } from '../roleplay-store.js';
 import { operationError } from './store.js';
 import { BINARY_FILE_LIMIT } from './binary-files.js';
-import { coreImportPath, importExclusionReason } from './import-content-policy.js';
+import { CORE_IMPORT_PARTS, IMPORT_PARTS, coreImportPath, importExclusionReason } from './import-content-policy.js';
 
 const ROOT_FILES = [SETTINGS_FILE, SECRETS_FILE, ENTITY_DATE_ADDED_FILE, ENTITY_LAST_CHAT_FILE];
 const ROOT_DIRECTORIES = [...new Set(Object.values(USER_DIRECTORY_TEMPLATE).filter(Boolean).map(value => value.split('/')[0]))];
@@ -55,14 +55,14 @@ function isGitMetadataPath(parts) {
     return parts.length === 3 ? GIT_EXTENSION_ROOT_FILES.has(top) || GIT_EXTENSION_ROOT_DIRECTORIES.has(top) : GIT_EXTENSION_ROOT_DIRECTORIES.has(top);
 }
 
-export function importRelativePath(value, { managedMetadata = false, completeAccount = false } = {}) {
+export function importRelativePath(value, { managedMetadata = false, completeAccount = false, stories = false } = {}) {
     const safe = safeRelativePath(value);
     if (!safe) return null;
     if (managedMetadata) assertManagedImportSpelling(safe);
     if (managedMetadata && safe === MANAGED_IMAGE_MARKER) return safe;
     const parts = safe.split('/');
     if (parts.some(part => /^\.neconyan-chat-[a-f0-9]{64}\.lock(?:\.owner)?$/.test(part))) return null;
-    if (!(parts.length === 1 && ROOT_FILES.includes(parts[0])) && !(completeAccount ? COMPLETE_ACCOUNT_DIRECTORIES : ROOT_DIRECTORIES).includes(parts[0])) return null;
+    if (!(parts.length === 1 && ROOT_FILES.includes(parts[0])) && !(stories && parts[0] === 'story-studio') && !(completeAccount ? COMPLETE_ACCOUNT_DIRECTORIES : ROOT_DIRECTORIES).includes(parts[0])) return null;
     if (parts.at(-1).endsWith(FILE_WRITE_RECOVERY_SUFFIX) || parts.at(-1).endsWith('.sillybunny-write-recovery') || isGitMetadataPath(parts)) return null;
     return parts.join('/');
 }
@@ -94,6 +94,7 @@ export function resolveAccountImportRoot(input) {
 }
 
 export function captureFolderImport(base, sourcePath, { extensionsOnly = false, coreOnly = false, parts } = {}) {
+    const stories = Boolean(coreOnly && parts?.includes('stories'));
     const sourceRoot = resolveAccountImportRoot(sourcePath);
     const targetRoot = path.resolve(base.directories.root);
     const resolvedSource = canonicalPath(sourceRoot);
@@ -113,7 +114,7 @@ export function captureFolderImport(base, sourcePath, { extensionsOnly = false, 
     const visit = (filename, relative, depth = 0) => {
         if (depth > 32 || visited++ >= 100000) throw operationError('The import exceeds its file or folder capacity.', 413);
         if (within(filename, targetRoot) || within(filename, roleplayStoreDirectory(base))) throw operationError('The import source contains this account or its protected records.', 400);
-        const normalized = importRelativePath(relative, { managedMetadata: true, completeAccount: !extensionsOnly && !coreOnly });
+        const normalized = importRelativePath(relative, { managedMetadata: true, completeAccount: !extensionsOnly && !coreOnly, stories });
         const safe = safeRelativePath(relative);
         if (!safe || !normalized && !coreOnly) return;
         const stat = fs.lstatSync(filename);
@@ -156,6 +157,7 @@ function openZip(source) {
 
 /** Read the central directory once, rejecting duplicate destinations and oversized expansion before writes. */
 export async function captureZipImport(source, { coreOnly = false, parts } = {}) {
+    const stories = Boolean(coreOnly && parts?.includes('stories'));
     const actual = inspectRoleplayFile(source.filename, BINARY_FILE_LIMIT);
     if (!actual || roleplayHash(evidence(actual)) !== roleplayHash(source.evidence)) throw operationError('The retained ZIP changed before inspection.');
     const zip = await openZip(source);
@@ -180,8 +182,8 @@ export async function captureZipImport(source, { coreOnly = false, parts } = {})
     for (const entry of entries) {
         if (entry.name.startsWith('__MACOSX/') || entry.name.endsWith('/')) continue;
         const segments = entry.name.split('/');
-        const recognised = index => importRelativePath(segments.slice(index).join('/'), { managedMetadata: true })
-            && (!coreOnly || coreImportPath(segments.slice(index).join('/'), false));
+        const recognised = index => importRelativePath(segments.slice(index).join('/'), { managedMetadata: true, stories })
+            && (!coreOnly || coreImportPath(segments.slice(index).join('/'), false, stories ? IMPORT_PARTS : CORE_IMPORT_PARTS));
         for (let index = 0; index < segments.length; index++) if (recognised(index)) {
             // A user may itself be named 'characters' or another recognised folder.
             if (segments[index - 1] === 'data' && recognised(index + 1)) index++;
@@ -214,7 +216,7 @@ export async function captureZipImport(source, { coreOnly = false, parts } = {})
     for (const entry of entries) {
         if (selected && !entry.name.startsWith(selected + '/')) continue;
         const value = selected ? entry.name.slice(selected.length + 1) : entry.name;
-        const relative = importRelativePath(value, { managedMetadata: true, completeAccount: !coreOnly });
+        const relative = importRelativePath(value, { managedMetadata: true, completeAccount: !coreOnly, stories });
         if (coreOnly && (!relative || !coreImportPath(relative, entry.name.endsWith('/'), parts))) {
             const safe = safeRelativePath(value);
             if (safe && !entry.name.endsWith('/')) excluded.push({ file: safe, reason: importExclusionReason(safe, parts) });

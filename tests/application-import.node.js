@@ -21,6 +21,8 @@ const { getJob, updateJob, recoverJobs } = await import('../src/jobs/store.js');
 const { stageImportBatch } = await import('../src/operations/import-batches.js');
 const { openSavedBinary, prepareBinaryOutput } = await import('../src/operations/binary-files.js');
 const { captureAccountBackup } = await import('../src/operations/account-backup.js');
+const { importManuscript, listManuscripts } = await import('../src/story-studio/manuscripts.js');
+const { defaultStoryStudioState, normalizeStoryStudioLocator, storyStudioSidecarPath } = await import('../src/endpoints/story-studio.js');
 
 function importRenameTest(name, run) {
     test(name, run);
@@ -1291,4 +1293,134 @@ test('reserved namespace path aliases refuse during capture before staging', asy
     await zipFile(filename, [['settings.json', '{}'], ['user/images/Neconyan-Repaired./anything.png', png]]);
     const upload = await retainUploadedArchive(p.base, p.f.scope, 'aliased-images', filename);
     await assert.rejects(captureZipImport(upload), /compatible-copy path that could be read two ways/);
+});
+
+/** A blank story in the backup, with its notes and a lorebook of its own. */
+function backupStory(p, title) {
+    const directories = { root: p.sourceRoot, worlds: path.join(p.sourceRoot, 'worlds') };
+    const people = [{ id: 'cast-kuro', name: 'Kuro', secret: 'Owes the harbour', privateNotes: 'Based on my uncle', presence: 'mentioned', loreUid: 0 }];
+    const { id } = importManuscript(directories, {
+        title,
+        metadata: { story_mode: { cast: { version: 1, people } } },
+        passages: [{ name: 'Narrator', is_user: false, is_system: false, mes: `${title}: the ferry left at nine.`, extra: {} }],
+    }, (metadata, storyId) => { metadata.world_info = `Chat Book ${storyId} (1)`; });
+    const notes = storyStudioSidecarPath(directories, normalizeStoryStudioLocator({ scope: 'standalone', chatId: id }));
+    sourceFile(p, path.relative(p.sourceRoot, notes), JSON.stringify(defaultStoryStudioState(id)));
+    sourceFile(p, `worlds/Chat Book ${id} (1).json`, JSON.stringify({ entries: { 0: { uid: 0, comment: 'Kuro', content: 'Kuro runs the ferry.' } } }));
+    const folder = `story-studio/manuscripts/${id}`;
+    return { id, text: `${folder}/manuscript.jsonl`, details: `${folder}/meta.json`, notes: path.relative(p.sourceRoot, notes), book: `worlds/Chat Book ${id} (1).json` };
+}
+
+const storyFilesOf = story => [story.text, story.details, story.notes, story.book];
+const bytesOf = (root, files) => files.map(relative => fs.readFileSync(path.join(root, relative), 'utf8'));
+const storyTitles = p => listManuscripts(p.base.directories).map(story => story.title).sort();
+
+async function storyInput(p, mode, key, parts) {
+    const input = { mode, content: 'core', ...(parts && { parts }) };
+    if (mode === 'folder') return { ...input, path: p.sourceRoot };
+    const entries = fs.readdirSync(p.sourceRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+        .map(entry => path.join(entry.parentPath, entry.name))
+        .map(filename => [`default-user/${path.relative(p.sourceRoot, filename)}`, fs.readFileSync(filename)]);
+    const upload = path.join(path.dirname(p.sourceRoot), `${key}.zip`);
+    await zipFile(upload, entries);
+    return { ...input, inputId: (await retainUploadedArchive(p.base, p.f.scope, key, upload)).id };
+}
+
+for (const mode of ['folder', 'zip']) test(`blank stories come from a ${mode} with their notes and lorebooks, beside one of the same title`, async t => {
+    const p = setup(t, `stories-${mode}`);
+    const { id: mine } = importManuscript(p.base.directories, { title: 'Lamp', metadata: {}, passages: [] });
+    const mineBefore = fs.readFileSync(path.join(p.base.directories.root, `story-studio/manuscripts/${mine}/manuscript.jsonl`), 'utf8');
+    const stories = [backupStory(p, 'Lamp'), backupStory(p, 'Night Ferry')];
+    sourceFile(p, 'worlds/Other.json', '{"entries":{"0":{"uid":0,"content":"Other lore"}}}');
+    const accepted = await accept(p, 'stories', await storyInput(p, mode, 'stories', ['stories']));
+    const root = p.base.directories.root;
+    let looks = 0;
+    await runOperation(accepted.context, { afterImportPublication() {
+        const listed = new Set(listManuscripts(p.base.directories).map(story => story.id));
+        for (const story of stories.filter(item => listed.has(item.id))) for (const relative of [story.text, story.notes, story.book]) assert.ok(fs.existsSync(path.join(root, relative)), relative);
+        looks++;
+    } });
+    const record = readOperation(p.base, 'stories');
+    assert.equal(record.state, 'completed');
+    assert.ok(looks > 0);
+    assert.deepEqual([record.result.parts, record.result.imported, record.result.skippedCount], [['stories'], 8, 0]);
+    assert.deepEqual(record.result.excluded, [{ file: 'worlds/Other.json', reason: 'Lorebooks were not selected for this import.' }]);
+    assert.deepEqual(storyTitles(p), ['Lamp', 'Lamp', 'Night Ferry']);
+    for (const story of stories) assert.deepEqual(bytesOf(root, storyFilesOf(story)), bytesOf(p.sourceRoot, storyFilesOf(story)));
+    assert.equal(fs.readFileSync(path.join(root, `story-studio/manuscripts/${mine}/manuscript.jsonl`), 'utf8'), mineBefore);
+});
+
+test('blank stories already in the account keep every byte, lorebook included', async t => {
+    const p = setup(t, 'stories-kept');
+    const old = backupStory(p, 'Lamp');
+    const root = p.base.directories.root;
+    for (const relative of storyFilesOf(old)) {
+        fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+        fs.writeFileSync(path.join(root, relative), fs.readFileSync(path.join(p.sourceRoot, relative), 'utf8').replace('nine', 'ten').replace('runs', 'owns'));
+    }
+    const before = bytesOf(root, storyFilesOf(old));
+    const fresh = backupStory(p, 'Night Ferry');
+    const accepted = await accept(p, 'kept', await storyInput(p, 'folder', 'kept', ['lorebooks', 'stories']));
+    await runOperation(accepted.context);
+    const record = readOperation(p.base, 'kept');
+    assert.equal(record.state, 'completed');
+    assert.equal(record.result.imported, 4);
+    assert.deepEqual(record.result.excluded.map(item => item.file).sort(), storyFilesOf(old).sort());
+    assert.ok(record.result.excluded.every(item => item.reason === 'This story is already in this account. The copy here was kept.'));
+    assert.deepEqual(bytesOf(root, storyFilesOf(old)), before);
+    assert.deepEqual(bytesOf(root, storyFilesOf(fresh)), bytesOf(p.sourceRoot, storyFilesOf(fresh)));
+});
+
+test('blank stories that are damaged stay behind whole, and damaged notes do not hold a story back', async t => {
+    const p = setup(t, 'stories-damaged');
+    const [damaged, noNotes, whole] = [backupStory(p, 'Damaged'), backupStory(p, 'No notes'), backupStory(p, 'Whole')];
+    sourceFile(p, damaged.text, '{"chat_metadata":');
+    sourceFile(p, noNotes.notes, '[]');
+    const accepted = await accept(p, 'damaged', await storyInput(p, 'folder', 'damaged', ['stories']));
+    await runOperation(accepted.context);
+    const record = readOperation(p.base, 'damaged');
+    const root = p.base.directories.root;
+    assert.equal(record.state, 'completed');
+    assert.equal(record.result.skippedCount, 5);
+    assert.deepEqual(storyTitles(p), ['No notes', 'Whole']);
+    for (const relative of storyFilesOf(damaged)) assert.equal(fs.existsSync(path.join(root, relative)), false, relative);
+    assert.equal(fs.existsSync(path.join(root, noNotes.notes)), false);
+    assert.deepEqual(bytesOf(root, storyFilesOf(whole)), bytesOf(p.sourceRoot, storyFilesOf(whole)));
+});
+
+test('blank stories in an import that stops part way are whole or not shown, and arrive when it goes on', async t => {
+    for (let stop = 1; stop <= 8; stop++) {
+        const p = setup(t, `stories-stop-${stop}`);
+        const stories = [backupStory(p, 'Lamp'), backupStory(p, 'Night Ferry')];
+        const root = p.base.directories.root;
+        const accepted = await accept(p, 'stop', await storyInput(p, 'folder', 'stop', ['stories']));
+        let published = 0;
+        await assert.rejects(runOperation(accepted.context, { afterImportPublication() {
+            if (++published === stop) throw new Error('stopped part way');
+        } }), /stopped part way/);
+        const listed = new Set(listManuscripts(p.base.directories).map(story => story.id));
+        for (const story of stories.filter(item => listed.has(item.id))) for (const relative of [story.text, story.notes, story.book]) {
+            assert.equal(fs.readFileSync(path.join(root, relative), 'utf8'), fs.readFileSync(path.join(p.sourceRoot, relative), 'utf8'), `${stop}: ${relative}`);
+        }
+        await runOperation(accepted.context);
+        const record = readOperation(p.base, 'stop');
+        assert.equal(record.state, 'completed');
+        assert.equal(record.result.skippedCount, 0);
+        for (const story of stories) assert.deepEqual(bytesOf(root, storyFilesOf(story)), bytesOf(p.sourceRoot, storyFilesOf(story)));
+        assert.deepEqual(storyTitles(p), ['Lamp', 'Night Ferry']);
+    }
+});
+
+test('blank stories stay out of an import that does not ask for them', async t => {
+    const p = setup(t, 'stories-unasked');
+    const story = backupStory(p, 'Lamp');
+    const accepted = await accept(p, 'unasked', await storyInput(p, 'folder', 'unasked', undefined));
+    await runOperation(accepted.context);
+    const record = readOperation(p.base, 'unasked');
+    assert.equal(record.state, 'completed');
+    assert.deepEqual(record.result.parts, ['chats', 'personas', 'characters', 'lorebooks']);
+    assert.deepEqual(storyTitles(p), []);
+    assert.deepEqual(record.result.excluded.map(item => item.file).sort(), [story.text, story.details, story.notes].sort());
+    assert.ok(record.result.excluded.every(item => item.reason === 'Blank stories were not selected for this import.'));
+    assert.equal(fs.existsSync(path.join(p.base.directories.root, story.book)), true);
 });
