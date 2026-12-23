@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import YAML from 'yaml';
 
 const require = createRequire(import.meta.url);
 const miso = require('../.github/miso/merge-bot.cjs');
@@ -563,7 +564,7 @@ test('own in-progress workflow on same-repo PR does not hold ready back', () => 
     assert.equal(result.state, 'ready');
 });
 
-test('unavailable workflow lookup requires all 7 PR checks and propagates non-403 errors', async () => {
+test('unavailable workflow lookup requires all 10 PR checks and propagates non-403 errors', async () => {
     const labelChecks = [
         check('Check Merge Blocking Labels'),
         check('Label PR by Title, Size and Files'),
@@ -576,6 +577,32 @@ test('unavailable workflow lookup requires all 7 PR checks and propagates non-40
     assert.equal(
         miso.evaluatePullRequest({ pr: pr(), checkRuns: [...labelChecks, ...prChecksRuns()], workflowRunsAvailable: false }).state,
         'ready',
+    );
+    assert.equal(
+        miso.evaluatePullRequest({
+            pr: pr(),
+            checkRuns: [...labelChecks, ...prChecksRuns().filter(run => run.name !== '✅ Run Server Tests on PR (4/4)')],
+            workflowRunsAvailable: false,
+        }).state,
+        'pending',
+    );
+    assert.deepEqual(
+        miso.evaluatePullRequest({
+            pr: pr(),
+            checkRuns: [
+                ...labelChecks,
+                ...prChecksRuns().map(run => (
+                    run.name === '✅ Run Server Tests on PR (2/4)'
+                        ? { ...run, conclusion: 'failure' }
+                        : run
+                )),
+            ],
+            workflowRunsAvailable: false,
+        }),
+        {
+            state: 'blocked',
+            reasons: ['The **✅ Run Server Tests on PR (2/4)** check failed.'],
+        },
     );
     assert.equal(
         miso.evaluatePullRequest({ pr: pr(), checkRuns: [...labelChecks, ...prChecksRuns({ conclusion: 'skipped' })], workflowRunsAvailable: false }).state,
@@ -671,11 +698,40 @@ test('workflow names, permissions, and advisory checks stay synced with workflow
     assert.match(permissions, /^\s{2}actions: read$/m);
 
     const prChecksWorkflow = fs.readFileSync(new URL('../.github/workflows/pr-checks.yml', import.meta.url), 'utf8');
-    const prChecksName = prChecksWorkflow.match(/^name:\s*(.+)$/m)?.[1]?.trim();
-    assert.deepEqual([...miso.REQUIRED_WORKFLOW_NAMES], [prChecksName]);
-    const jobNames = [...prChecksWorkflow.matchAll(/^ {4}name:\s*(.+)$/gm)].map(match => match[1].trim());
-    assert.equal(jobNames.length, 7);
-    assert.deepEqual([...miso.REQUIRED_PR_CHECK_NAMES].sort(), [...jobNames].sort());
+    const prChecksDoc = YAML.parse(prChecksWorkflow);
+    assert.deepEqual([...miso.REQUIRED_WORKFLOW_NAMES], [prChecksDoc.name]);
+
+    const expectedCheckNames = [];
+    for (const [jobId, job] of Object.entries(prChecksDoc.jobs)) {
+        const matrix = job.strategy?.matrix;
+        if (!matrix) {
+            expectedCheckNames.push(job.name);
+            continue;
+        }
+        assert.equal(matrix.exclude, undefined, `${jobId} must not define strategy.matrix.exclude`);
+        const axisEntries = Object.entries(matrix).filter(([key]) => key !== 'include' && key !== 'exclude');
+        let combinations = [{}];
+        for (const [axis, values] of axisEntries) {
+            assert.ok(Array.isArray(values) && values.length > 0, `${jobId} matrix axis ${axis} must be a non-empty array`);
+            combinations = combinations.flatMap(combo => values.map(value => ({ ...combo, [axis]: value })));
+        }
+        if (Array.isArray(matrix.include)) {
+            combinations.push(...matrix.include);
+        }
+        for (const combo of combinations) {
+            let expandedName = job.name;
+            for (const [axis, value] of Object.entries(combo)) {
+                const tokenRe = new RegExp(`\\$\\{\\{\\s*matrix\\.${axis}\\s*\\}\\}`, 'g');
+                assert.match(expandedName, tokenRe, `${jobId} name must interpolate matrix.${axis}`);
+                expandedName = expandedName.replace(tokenRe, String(value));
+            }
+            assert.doesNotMatch(expandedName, /\$\{\{/, `${jobId} name left unexpanded expression: ${expandedName}`);
+            expectedCheckNames.push(expandedName);
+        }
+    }
+
+    assert.equal(expectedCheckNames.length, 10);
+    assert.deepEqual([...miso.REQUIRED_PR_CHECK_NAMES].sort(), [...expectedCheckNames].sort());
 
     const autoManagerWorkflow = fs.readFileSync(new URL('../.github/workflows/pr-auto-manager.yml', import.meta.url), 'utf8');
     const warningTitle = autoManagerWorkflow.match(/name:\s*'(PR Label Warning)'/)?.[1];
