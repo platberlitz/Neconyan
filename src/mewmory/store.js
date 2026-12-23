@@ -839,6 +839,32 @@ function libraryArchives(directories, kind) {
     return fs.existsSync(directory) ? fs.readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name)) : [];
 }
 
+/** Story ids whose chat is still in the account, or null when a saved memory cannot be read and nobody can tell. */
+export function storiesInUse(directories) {
+    const used = new Set();
+    for (const [kind, guard] of [['stories', false], ['recovery', true]]) {
+        for (const name of libraryArchives(directories, kind)) {
+            const state = readLibraryArchive(path.join(directories.root, 'mewmory', kind, name), guard);
+            if (!state) return null;
+            if (fs.existsSync(chatPath(directories, state.locator))) used.add(state.storyId);
+        }
+    }
+    return used;
+}
+
+/** Removes the published copies of stories that nothing uses any more. Without a sure answer (`inUse` null) they all stay. */
+export function removeSharedForStories(directories, storyIds, { inUse }) {
+    if (!inUse) return;
+    const gone = new Set([...storyIds].filter(id => id && !inUse.has(id)));
+    try {
+        if (!gone.size || !readSharedMemories(directories).some(entry => gone.has(entry.storyId))) return;
+        updateSharedMemories(directories, entries => entries.filter(entry => !gone.has(entry.storyId)));
+    } catch (error) {
+        if (error.status !== 409) throw error;
+        console.warn('Could not remove published copies from the unreadable Mewmory shared catalogue.');
+    }
+}
+
 export function chatMemoryExists(directories, locator) {
     return Boolean(directories.root) && (fs.existsSync(statePath(directories, locator)) || fs.existsSync(recoveryPath(directories, locator)));
 }

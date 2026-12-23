@@ -5,7 +5,11 @@ import { LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
 import { purgeItemLocked } from '../litterbox/purge.js';
 import { recoverLitterboxLocked } from '../litterbox/recovery.js';
 import { confirmRestoreLocked, restoreAnswer, restoreItemLocked } from '../litterbox/restore.js';
-import { annotateItemLocked, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, restoreDone } from '../litterbox/store.js';
+import {
+    annotateItemLocked, isLitterboxId, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, restoreDone, validRetentionDays, writeLitterboxSettingsLocked,
+} from '../litterbox/store.js';
+import { startLitterboxSweeper } from '../litterbox/sweeper.js';
+import { countDueWith, markLitterboxLocked } from '../litterbox/timer.js';
 import { invalidateCharacterListCache } from './characters.js';
 import { roleplayNativeHost } from './chats.js';
 
@@ -20,6 +24,11 @@ function recoverLocked(lease, directories) {
 /** At server start, after the account's store is ready. */
 export function recoverLitterbox(base) {
     return withRoleplayAccount(base, null, lease => recoverLocked(lease, base.directories));
+}
+
+/** Starts the hourly look for items whose time is up. */
+export function startLitterbox({ owners, directoriesFor }) {
+    return startLitterboxSweeper({ owners, directoriesFor, recover: recoverLocked, kinds: LITTERBOX_KIND_HOOKS, context });
 }
 
 /** Finishes the restores whose links the server can only write after the lock. The rest wait for the page. */
@@ -67,7 +76,11 @@ router.post('/list', route((request, lease) => {
     invalidateCharacterListCache(request.user.profile.handle);
     const { offset, limit, kind } = request.body ?? {};
     const restored = readAllItems(directories).items.filter(restoreDone).map(restoreAnswer);
-    return { ...listItems(directories, { offset, limit, kind }), restored, enabled: litterboxEnabled(), settings: readLitterboxSettings(directories) };
+    // Looking may start the 24 hour notice, but it never deletes anything.
+    const { times, soon } = markLitterboxLocked(lease, { now: Date.now() });
+    const list = listItems(directories, { offset, limit, kind });
+    const items = list.items.map(row => ({ ...row, dueSince: times.get(row.id)?.dueSince ?? null, leavesAt: times.get(row.id)?.leavesAt ?? null }));
+    return { ...list, items, soon, restored, enabled: litterboxEnabled(), settings: readLitterboxSettings(directories) };
 }, async (answer, base, stamp) => ({ ...answer, restored: await completeRestores(base, stamp, answer.restored) })));
 
 router.post('/restore', route((request, lease) => {
@@ -94,6 +107,27 @@ router.post('/delete', route((request, lease) => {
     return { ok: true };
 }));
 
+/** Removes only the items the page showed, so something deleted meanwhile on another device stays. */
+router.post('/empty', route((request, lease) => {
+    const ids = request.body?.ids;
+    if (!Array.isArray(ids) || !ids.every(isLitterboxId)) throw roleplayError('LITTERBOX_INVALID', 'Choose which items to delete.', 400);
+    settleRoleplayPendingLocked(lease, roleplayNativeHost);
+    return [...new Set(ids)];
+}, async (ids, base, stamp) => {
+    let deleted = 0;
+    for (const id of ids) {
+        try {
+            withRoleplayAccount(base, stamp, lease => purgeItemLocked(lease, id, LITTERBOX_KIND_HOOKS, context));
+            deleted++;
+        } catch (error) {
+            if (error?.code === 'LITTERBOX_ITEM_GONE') deleted++;
+            else console.warn(`Litterbox: item ${id} could not be deleted.`, error);
+        }
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    return { ok: true, deleted, kept: ids.length - deleted };
+}));
+
 router.post('/annotate', route((request, lease) => {
     const linked = request.body?.linked;
     if (linked === null || typeof linked !== 'object' || Array.isArray(linked)) throw roleplayError('LITTERBOX_INVALID', 'The links are invalid.', 400);
@@ -102,3 +136,18 @@ router.post('/annotate', route((request, lease) => {
 }));
 
 router.post('/settings/get', route(request => ({ enabled: litterboxEnabled(), ...readLitterboxSettings(request.user.directories) })));
+
+router.post('/settings/save', route((request, lease) => {
+    const { directories } = request.user;
+    const { retentionDays, confirmed } = request.body ?? {};
+    if (!validRetentionDays(retentionDays)) throw roleplayError('LITTERBOX_SETTINGS_INVALID', 'Choose between 1 and 365 days, or Never.', 400);
+    const now = Date.now();
+    const length = days => days ?? Infinity;
+    if (confirmed !== true && length(retentionDays) < length(readLitterboxSettings(directories).retentionDays)) {
+        const due = countDueWith(directories, retentionDays, now);
+        if (due) return { ok: false, needsConfirm: true, due };
+    }
+    writeLitterboxSettingsLocked(lease, { retentionDays });
+    const { soon } = markLitterboxLocked(lease, { now });
+    return { ok: true, enabled: litterboxEnabled(), retentionDays, soon };
+}));

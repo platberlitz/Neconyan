@@ -11,6 +11,9 @@ export const LITTERBOX_MAX_RETENTION_DAYS = 365;
 export const LITTERBOX_KINDS = Object.freeze(['character', 'chat', 'group-chat', 'group', 'lorebook', 'preset', 'persona', 'background',
     'conversation-dm', 'conversation-group', 'agent', 'agent-group']);
 const KINDS = new Set(LITTERBOX_KINDS);
+const MAIN_ROLES = Object.freeze({ character: 'card', chat: 'chat', 'group-chat': 'chat' });
+/** The role of the one file that decides whether an item's original is still there. */
+export const mainRoleOf = kind => MAIN_ROLES[kind] ?? 'record';
 const ROLES = new Set(['card', 'chat', 'memory-archive', 'memory-guard', 'story-sidecar', 'scratchpad-sessions', 'scratchpad-selection', 'history', 'record', 'leftover']);
 const STATES = new Set(['staging', 'staged', 'committed', 'restoring', 'purging']);
 const MOVES = Object.freeze({
@@ -420,7 +423,7 @@ export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE
     const start = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
     const size = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, LITTERBOX_PAGE_SIZE) : LITTERBOX_PAGE_SIZE;
     return {
-        items: matching.slice(start, start + size), offset: start, total: matching.length,
+        items: matching.slice(start, start + size), offset: start, total: matching.length, ids: matching.map(row => row.id),
         bytes: rows.reduce((total, row) => total + row.bytes, 0), count: rows.length,
     };
 }

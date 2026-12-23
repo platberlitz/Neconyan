@@ -1,14 +1,10 @@
 import fs from 'node:fs';
 import { roleplayLease } from '../roleplay-store.js';
 import {
-    beginPurgeLocked, commitItemLocked, discardItem, fileMatches, itemFolders, itemInProgress, originalPath, readAllItems, readItem,
+    beginPurgeLocked, commitItemLocked, discardItem, fileMatches, itemFolders, itemInProgress, mainRoleOf, originalPath, readAllItems, readItem,
     removeEmptyFolderLocked,
 } from './store.js';
 import { finishPurgingLocked } from './purge.js';
-
-/** The one file whose absence proves that the delete ran. */
-const MAIN_ROLES = Object.freeze({ character: 'card', chat: 'chat', 'group-chat': 'chat' });
-export const mainRoleOf = kind => MAIN_ROLES[kind] ?? 'record';
 
 const present = filename => fs.lstatSync(filename, { throwIfNoEntry: false }) !== undefined;
 
