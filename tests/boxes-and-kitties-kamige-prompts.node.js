@@ -81,13 +81,13 @@ describe('What a model is told of a hearing', () => {
         const holds = (ctx, result, words) => {
             assert.equal(ctx.hearing?.result, result);
             assert.ok(ctx.ruling.mustShow.some(line => words.test(line)), JSON.stringify(ctx.ruling.mustShow));
-            const claim = result === 'no-match' ? 'You caught me. I lied about the lamp.' : 'That proves nothing.';
+            const claim = result === 'contradiction' ? 'That proves nothing.' : 'You caught me. I lied about the lamp.';
             assert.ok(verifyNarration(claim, { hearing: ctx.hearing }).errors.includes('invented-contradiction'));
         };
         for (let n = 0; n < 60 && seen.size < 2; n += 1) {
             const ctx = spend('skill', `hard-${n}`);
-            const won = ctx.hearing?.result === 'contradiction';
-            holds(ctx, won ? 'contradiction' : 'no-match', won ? /Somebody did\./ : /stands by every word/);
+            const won = ctx.hearing?.result === 'marked';
+            holds(ctx, won ? 'marked' : 'no-match', won ? /falters.*Nobody came up the stair\..*nothing is proved yet/ : /stands by every word/);
             seen.add(won);
         }
         assert.equal(seen.size, 2, 'a won and a lost roll were both told');

@@ -731,7 +731,8 @@ function hearingEnds(hearing, state) {
     };
     return [
         ...(argued.won ? [{ ...end(argued.state, 'solved', list(hearing.rewards)), effects: won, shown: true }] : []),
-        ...[state, argue(state, hearing, false).state].flatMap(from => [end(from, 'solved', won), end(from, 'forced', costly)]),
+        // Pressing hard only shows the weak statement, so without the evidence the costly way is the one left.
+        ...[state, argue(state, hearing, false).state].map(from => end(from, 'forced', costly)),
         // Nobody left to hear: the scene goes on with what it cannot do without.
         end(state, null, list(hearing.rewards).filter(isSummary)),
     ];

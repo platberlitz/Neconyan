@@ -53,6 +53,7 @@ function publicTestimony(state, world, scene) {
             text: statement.text,
             pressed: live.pressed.includes(statement.id) ? statement.press?.gist ?? '' : null,
             broken: broken.get(statement.id) ?? null,
+            marked: (live.marked ?? []).includes(statement.id),
         }] : [])),
         said: live.said ? { statement: live.said.statement, how: live.said.how, text: live.said.text ?? null, expression: live.said.expression ?? null } : null,
         hints: publicHints(state, world, scene),

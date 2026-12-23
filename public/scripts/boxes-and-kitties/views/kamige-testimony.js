@@ -97,7 +97,7 @@ export function createHearing({ api, view, intent, update, cue, say }) {
             // The picker is taller than the hearing, so its page may be left scrolled past the outcome.
             const page = node.closest('.bk-page');
             if (page) page.scrollTop = 0;
-            node.querySelector('.bk-hearing-present')?.focus({ preventScroll: true });
+            (node.querySelector('.bk-hearing-present:not([disabled])') || node.querySelector('.bk-hearing-number[aria-current]'))?.focus({ preventScroll: true });
         });
     }
 
@@ -150,11 +150,11 @@ export function createHearing({ api, view, intent, update, cue, say }) {
         },
     });
 
-    const showButton = label => button(label, {
+    const showButton = (label, done = false) => button(label, {
         variant: 'primary',
         iconName: 'fa-scale-balanced',
         className: 'bk-hearing-present',
-        disabled: busy,
+        disabled: busy || done,
         onclick: () => {
             picking = true;
             notice = '';
@@ -179,9 +179,9 @@ export function createHearing({ api, view, intent, update, cue, say }) {
                 class: 'bk-hearing-number',
                 'aria-label': entry.broken
                     ? `Statement ${entry.number}, broken`
-                    : (entry.pressed ? `Statement ${entry.number}, pressed` : `Statement ${entry.number}`),
+                    : entry.marked ? `Statement ${entry.number}, weak point` : (entry.pressed ? `Statement ${entry.number}, pressed` : `Statement ${entry.number}`),
                 'aria-current': entry.id === at ? 'true' : null,
-                dataset: { bkStatement: entry.id, bkBroken: String(Boolean(entry.broken)) },
+                dataset: { bkStatement: entry.id, bkBroken: String(Boolean(entry.broken)), bkMarked: String(Boolean(entry.marked && !entry.broken)) },
                 onclick: () => {
                     at = entry.id;
                     picking = false;
@@ -194,15 +194,16 @@ export function createHearing({ api, view, intent, update, cue, say }) {
             notice ? h('p', { class: 'bk-hearing-notice', text: notice }) : null,
             h('blockquote', { class: 'bk-hearing-statement', dataset: { bkBroken: String(Boolean(current.broken)) } }, [
                 words('bk-hearing-text', current.text),
-                reply ? words('bk-hearing-more', reply) : null,
+                current.marked && !current.broken ? h('p', { class: 'bk-hearing-marked', text: 'Weak point. Something you hold does not fit this.' }) : null,
                 reveal ? h('p', { class: 'bk-hearing-broken', text: 'Broken' }) : null,
                 reveal ? words('bk-hearing-more', reveal) : null,
+                reply ? words('bk-hearing-more', reply) : null,
                 answer && said.how === 'no-match' ? words('bk-hearing-more', answer) : null,
             ].filter(Boolean)),
             ...(picking ? [picker(`Show something against statement ${current.number}`, 'Present')] : [
                 h('div', { class: 'bk-hearing-actions' }, [
                     button('Press', { iconName: 'fa-comment', className: 'bk-hearing-press', disabled: busy || !press || press.disabled, onclick: () => press.click() }),
-                    showButton('Present'),
+                    showButton('Present', Boolean(current.broken)),
                 ]),
                 hintBox(hints),
             ]),

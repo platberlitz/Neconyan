@@ -179,9 +179,14 @@ function costsPayable(state, costs) {
         && state.sheet.resolve.now + total('resolve') > 0;
 }
 
+/** The next statement pressing hard would show up as weak: shown, still standing and not marked yet. */
+const weakPoint = (def, live) => unbroken(def, live)
+    .find(entry => live.shown.includes(entry.statement) && !list(live.marked).includes(entry.statement)) ?? null;
+
+/** Pressing hard never breaks a statement. It only shows which one is weak. */
 function skillCard(state, game, { def, live }, ctx, id) {
     const route = def.routes?.skill;
-    const entry = unbroken(def, live)[0];
+    const entry = weakPoint(def, live);
     if (!route || !entry) return null;
     const options = list(route.skills).length ? route.skills : [route.skill];
     const proposal = {
@@ -195,10 +200,9 @@ function skillCard(state, game, { def, live }, ctx, id) {
     };
     const sealCtx = { ...ctx, state, world: game.world, index: 0, consumables: CONSUMABLES, signature: signatureFor(game.signatureId ?? 'none') };
     const sealed = sealChoice(proposal, sealCtx);
-    const win = breakEffects(def, live, entry);
-    sealed.sealed.criticalSuccess = [...clone(win), { type: 'momentum' }];
-    sealed.sealed.success = clone(win);
-    sealed.sealed.partial = [...clone(win), ...partialCost(proposal, sealCtx)];
+    sealed.sealed.criticalSuccess = [{ type: 'momentum' }];
+    sealed.sealed.success = [];
+    sealed.sealed.partial = partialCost(proposal, sealCtx);
     return { ...sealed, id: id('hard'), hearing: { id: def.id, route: 'skill' } };
 }
 
@@ -296,7 +300,7 @@ export function pressStatement(state, game, statementId) {
 
 /** Breaks one contradiction, and ends the hearing when it was the last. */
 function breakStatement(record, def, entry, data) {
-    const { live } = { live: record.state().kamige.testimony };
+    const live = record.state().kamige.testimony;
     const last = unbroken(def, live).length === 1;
     const shows = byId(def.statements, entry.next)?.later ? entry.next : null;
     record.add(event('testimony.presented', record.state().turn, {
@@ -312,6 +316,10 @@ function breakStatement(record, def, entry, data) {
 
 function presentInHearing(state, game, { def, live }, input, evidence) {
     if (!live.shown.includes(input.statement)) throw new PlayError(400, 'statement_unknown', 'They have not said that. Pick one of the statements shown.');
+    const aimed = list(def.contradictions).filter(item => item.statement === input.statement);
+    if (aimed.length && !unbroken(def, live).some(item => aimed.includes(item))) {
+        throw new PlayError(409, 'statement_broken', 'That statement is already broken. Pick one that still stands.');
+    }
     const record = recorder(state, game);
     const data = { evidence: { [evidence.kind]: evidence.id }, requestId: input.requestId };
     const entry = unbroken(def, live).find(item => item.statement === input.statement && sameEvidence(item.evidence, evidence));
@@ -457,8 +465,8 @@ export function hearingTurnEvents(state, game, choice, outcome) {
     if (choice.hearing.route === 'costly') {
         record.add(event('testimony.ended', state.turn, { id: def.id, reason: 'forced' }));
     } else if (WON.has(outcome)) {
-        const last = breakStatement(record, def, unbroken(def, live)[0], { route: 'skill' });
-        if (last) record.add(event('testimony.ended', state.turn, { id: def.id, reason: 'solved' }));
+        const weak = weakPoint(def, live);
+        if (weak) record.add(event('testimony.marked', state.turn, { id: def.id, statement: weak.statement }));
     }
     return record.events;
 }
@@ -523,6 +531,6 @@ export function turnHearing(state, world, outcome) {
         return { result: 'contradiction', statement: '', show: `${name} stops holding out and tells the truth.` };
     }
     if (!WON.has(outcome)) return { result: 'no-match', statement: '', show: `${name} gives nothing away and stands by every word.` };
-    const { gist, hearing } = reactionContext(state, world)?.ctx ?? {};
-    return { result: 'contradiction', statement: hearing?.statement ?? '', show: `${name}'s account breaks. ${gist ?? ''}`.trim() };
+    const statement = byId(def.statements, list(state.kamige.testimony?.marked).at(-1))?.text ?? '';
+    return { result: 'marked', statement, show: `${name} falters over one thing they said: '${statement}' They take nothing back, and nothing is proved yet.` };
 }

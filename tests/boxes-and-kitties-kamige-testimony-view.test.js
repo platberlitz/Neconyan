@@ -3,7 +3,8 @@ import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
 
 installFakeDom();
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
-const { createHearing, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { createHearing } = await import('../public/scripts/boxes-and-kitties/views/kamige-testimony.js');
 
 const GAME = 'bcdefghijklmnopqrstu';
 const CARD = { skill: null, band: null, risk: 'low', stakes: [], reward: [], target: null, chance: null, modifiers: [] };
@@ -11,7 +12,7 @@ const PRESSES = ['one', 'two'].map((id, index) => ({ ...CARD, id: `p${index + 1}
 const COSTLY = { ...CARD, id: 'cost', kind: 'act', chance: 100, text: 'Show her the invitation', hearing: { route: 'costly', price: 'Dread rises' } };
 const HINTS = { id: 'supper', texts: [], next: { level: 'nudge', costs: [{ type: 'resolve', value: -1 }] } };
 
-const statement = (id, number, extra = {}) => ({ id, number, text: `Statement ${number}.`, pressed: null, broken: null, ...extra });
+const statement = (id, number, extra = {}) => ({ id, number, text: `Statement ${number}.`, pressed: null, broken: null, marked: false, ...extra });
 const testimony = (extra = {}) => ({
     title: 'The woman who lays the table', npc: 'agnes', warning: null, open: true, patience: { now: 5, max: 5 },
     statements: [statement('one', 1), statement('two', 2)], said: null, hints: HINTS, ...extra,
@@ -113,6 +114,23 @@ describe('Kamige hearing on the Choices page', () => {
         expect(box.dataset.bkFlourish).toBe('true');
         expect(play.cues).toEqual(['contradiction']);
         expect(play.said.at(-1)).toMatch(/account breaks\. She was poorly, love\./);
+    });
+
+    it('offers nothing to show against a statement that is already broken', () => {
+        const [box] = table({ testimony: testimony({ statements: [statement('one', 1, { broken: 'She was poorly, love.' }), statement('two', 2)] }) }).draw();
+        box.querySelectorAll('.bk-hearing-number')[0].click();
+        expect(box.querySelector('.bk-hearing-present').disabled).toBe(true);
+        box.querySelectorAll('.bk-hearing-number')[1].click();
+        expect(box.querySelector('.bk-hearing-present').disabled).toBe(false);
+    });
+
+    it('names the weak point in words once it has been found', () => {
+        const [box] = table({ testimony: testimony({ statements: [statement('one', 1), statement('two', 2, { marked: true })] }) }).draw();
+        const numbers = box.querySelectorAll('.bk-hearing-number');
+        expect(numbers[1].getAttribute('aria-label')).toBe('Statement 2, weak point');
+        numbers[1].click();
+        expect(textOf(box.querySelector('.bk-hearing-marked'))).toMatch(/Weak point/);
+        expect(box.querySelector('.bk-hearing-broken')).toBeNull();
     });
 
     it('keeps the warning of a final hearing in view, before and during it', () => {

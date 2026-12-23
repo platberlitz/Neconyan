@@ -79,16 +79,51 @@ describe('Kamige testimony', () => {
         assert.equal(live(open(play)).patience, 5);
     });
 
-    it('is won by a skill, which also leaves the final fact', () => {
+    it('shows the weak statement by skill, and leaves the breaking to the right evidence', () => {
+        const hard = play => cardOf(play, entry => entry.hearing?.route === 'skill');
+        const marked = play => live(play).marked;
         for (let n = 0; n < 40; n++) {
             const play = open(hearingGame({ seedText: `skill-${n}` }));
-            for (let tries = 0; tries < 6 && live(play); tries++) press(play, cardOf(play, entry => entry.hearing?.route === 'skill'));
-            if (play.state.kamige.solved?.['the-lamp'] !== 'solved') continue;
-            assert.ok(play.state.revealedFacts.includes('lb-f2'));
+            const trust = play.state.kamige.bonds.ada?.values.trust ?? 0;
+            for (let tries = 0; tries < 6 && !marked(play).length; tries++) press(play, hard(play));
+            if (!marked(play).length) continue;
             assert.ok(play.log.some(entry => entry.type === 'roll.resolved'));
+            assert.deepEqual(marked(play), ['s2']);
+            assert.deepEqual([live(play).broken, live(play).patience, live(play).shown], [[], 5, ['s1', 's2', 's3']]);
+            assert.equal(play.state.kamige.bonds.ada?.values.trust ?? 0, trust, 'marking gives nothing the evidence would');
+            assert.ok(!play.state.revealedFacts.includes('lb-f2'));
+            assert.equal(hard(play), undefined, 'nothing is left to show up until the next statement is out');
+
+            assert.equal(show(play, 's2', { fact: 'lb-f1' }).result, 'contradiction');
+            assert.ok(hard(play), 'the statement that came out can be pressed hard too');
+            assert.equal(show(play, 's4', { item: 'slip' }).result, 'contradiction');
+            assert.equal(play.state.kamige.solved['the-lamp'], 'solved');
+            assert.ok(play.state.revealedFacts.includes('lb-f2'));
             return;
         }
-        assert.fail('no seed won the hearing by skill');
+        assert.fail('no seed showed the weak statement');
+    });
+
+    it('goes on after a pause from what is already broken, and pays for it once', () => {
+        const play = open(hearingGame());
+        assert.equal(show(play, 's2', { fact: 'lb-f1' }).result, 'contradiction');
+        while (live(play)) show(play, 's1', { item: 'spoon' });
+        open(play);
+        assert.deepEqual([live(play).broken, live(play).shown, live(play).patience], [[0], ['s1', 's2', 's3', 's4'], 5]);
+        assert.throws(() => show(play, 's2', { fact: 'lb-f1' }), error => error.code === 'statement_broken');
+        assert.equal(show(play, 's4', { item: 'slip' }).result, 'contradiction');
+        assert.equal(play.state.kamige.solved['the-lamp'], 'solved');
+        assert.equal(play.state.kamige.bonds.ada.values.trust, 1, 'the reward came once');
+    });
+
+    it('refuses to argue with a broken statement, at no cost', () => {
+        const play = open(hearingGame());
+        show(play, 's2', { fact: 'lb-f1' });
+        const before = [purse(play.state), structuredClone(live(play)), play.log.length];
+        for (const evidence of [{ item: 'spoon' }, { fact: 'lb-f1' }]) {
+            assert.throws(() => show(play, 's2', evidence), error => error.status === 409 && error.code === 'statement_broken');
+        }
+        assert.deepEqual([purse(play.state), live(play), play.log.length], before);
     });
 
     it('is forced by the costly way, which never rolls', () => {

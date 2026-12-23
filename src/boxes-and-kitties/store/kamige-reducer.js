@@ -17,13 +17,16 @@ export const KAMIGE_HANDLERS = Object.freeze({
     'testimony.started'(state, data) {
         if (!state.kamige) return state;
         delete state.kamige.verdict;
+        // A hearing opened again after a pause goes on from what was already said and broken.
+        const kept = state.kamige.paused?.[data.id];
         state.kamige.testimony = {
             id: data.id,
             decisive: data.decisive === true,
-            shown: [...list(data.shown)],
-            pressed: [],
+            shown: [...new Set([...list(kept?.shown), ...list(data.shown)])],
+            pressed: [...list(kept?.pressed)],
             presented: [],
-            broken: [],
+            broken: [...list(kept?.broken)],
+            marked: [...list(kept?.marked)],
             patience: data.patience,
         };
         return state;
@@ -51,6 +54,11 @@ export const KAMIGE_HANDLERS = Object.freeze({
         noteRequest(state, data.requestId);
         return state;
     },
+    'testimony.marked'(state, data) {
+        const live = state.kamige?.testimony;
+        if (live?.id === data.id && !list(live.marked).includes(data.statement)) live.marked = [...list(live.marked), data.statement];
+        return state;
+    },
     'testimony.ended'(state, data) {
         const live = state.kamige?.testimony;
         if (live?.id !== data.id) return state;
@@ -63,7 +71,13 @@ export const KAMIGE_HANDLERS = Object.freeze({
             ...(broke ? { breaks: live.broken.at(-1), statement: live.said.statement, n: live.said.n, evidence: clone(live.presented.at(-1).evidence ?? null) } : {}),
         };
         state.kamige.testimony = null;
-        if (data.reason !== 'paused') settle(state.kamige, data.id, data.reason);
+        if (data.reason === 'paused') {
+            const { shown, pressed, broken, marked } = live;
+            state.kamige.paused = { ...state.kamige.paused, [data.id]: { shown, pressed, broken, marked: list(marked) } };
+        } else {
+            if (state.kamige.paused) delete state.kamige.paused[data.id];
+            settle(state.kamige, data.id, data.reason);
+        }
         return state;
     },
     // Words only: the reaction of the person heard, for the answer it was asked for.

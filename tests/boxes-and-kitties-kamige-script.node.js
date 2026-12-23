@@ -134,8 +134,8 @@ describe('Bundled hearings', () => {
             assert.equal(play.state.status, 'active');
         };
 
-        it(`solves '${hearing.title}' with the right evidence`, () => {
-            const play = atHearing(story, hearing.id, 'evidence');
+        /** Shows the right evidence against every statement, and loses no patience. */
+        const argue = play => {
             const { patience } = play.state.kamige.testimony;
             const { turn } = play.state;
             for (const [index, entry] of hearing.contradictions.entries()) {
@@ -146,17 +146,22 @@ describe('Bundled hearings', () => {
             }
             assert.equal(play.state.turn, turn);
             over(play, 'solved');
-        });
+        };
 
-        it(`solves '${hearing.title}' by skill`, () => {
+        it(`solves '${hearing.title}' with the right evidence`, () => argue(atHearing(story, hearing.id, 'evidence')));
+
+        it(`shows every weak statement of '${hearing.title}' by skill, for the evidence to break`, () => {
+            const weak = hearing.contradictions.map(entry => entry.statement);
             for (let n = 0; n < 12; n++) {
                 const play = atHearing(story, hearing.id, `skill-${n}`);
-                for (let tries = 0; tries < 6 && play.state.kamige.testimony; tries++) press(play, byRoute(play, 'skill'));
-                if (!play.state.kamige.solved[hearing.id]) continue;
-                over(play, 'solved');
+                for (let tries = 0; tries < 8 && byRoute(play, 'skill') && play.state.status === 'active'; tries++) press(play, byRoute(play, 'skill'));
+                if (play.state.kamige.testimony?.marked.length !== weak.length) continue;
+                assert.deepEqual(play.state.kamige.testimony.marked, weak);
+                assert.deepEqual([play.state.kamige.testimony.broken, play.state.kamige.solved?.[hearing.id]], [[], undefined]);
+                argue(play);
                 return;
             }
-            assert.fail('no game won the hearing by skill');
+            assert.fail('no game showed every weak statement');
         });
 
         it(`gets through '${hearing.title}' by the costly way, with no roll`, () => {

@@ -33,7 +33,7 @@ const ALLOWED = {
     decision: { prompt: 1 },
     testimony: {
         title: 1, npc: 1, warning: 1, open: 1, patience: { now: 1, max: 1 }, said: { statement: 1, how: 1, text: 1, expression: 1 }, hints: HINTS,
-        statements: [{ id: 1, number: 1, text: 1, pressed: 1, broken: 1 }],
+        statements: [{ id: 1, number: 1, text: 1, pressed: 1, broken: 1, marked: 1 }],
     },
     deduction: { question: 1, left: 1, max: 1, people: [{ id: 1, name: 1 }], hints: HINTS },
     verdict: { kind: 1, title: 1, npc: 1, reason: 1, text: 1, expression: 1 },
