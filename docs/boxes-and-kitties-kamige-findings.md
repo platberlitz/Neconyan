@@ -368,6 +368,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - V6 plays the three questions of chapter three and the decisive hearing. The rules and checks for both are tested on test stories only, as nothing past the route lock can be played yet.
 - A hearing ended by the costly way has no moment picture, as no statement breaks.
+- V9: a costly way paid in Resolve, Supplies or Doom could be out of reach, and a player with no evidence would then have no way out. The checker refuses such a price and takes only a meter, which can always be paid. The Maker must offer only meters there.
 - Before V5, the table view needs room. Its picture preloading (about 5,000 bytes) can move to a file loaded after the first page is drawn, which should free about 4,500 bytes. Its safe look control (about 1,500 bytes) can join the table menu if more is needed.
 
 ## Repeating the shell measurement

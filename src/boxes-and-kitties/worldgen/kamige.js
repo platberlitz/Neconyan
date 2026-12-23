@@ -164,11 +164,11 @@ function hearingWays(hearing) {
     return [{ effects: won }, { effects: [...effectsOf(hearing.routes?.costly ?? {}), ...won] }];
 }
 
-const COSTS = new Map([['resolve', -1], ['supplies', -1], ['doom', 1]]);
+const COSTS = new Set(['resolve', 'supplies', 'doom']);
 
-/** The costly way may also cost Resolve, Supplies or Doom, as a lead's costly way does. */
+/** Only a meter's price can always be paid, so that no hearing is ever left without a way out. */
 const costProblems = (effect, known) => (COSTS.has(effect?.type)
-    ? (Number.isInteger(effect.value) && Math.sign(effect.value) === COSTS.get(effect.type) ? [] : [`cost:${effect.type}`])
+    ? [`cost-not-always-payable:${effect.type}`]
     : effectProblems(effect, known));
 
 function evidenceProblems(evidence, kinds, known) {

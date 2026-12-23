@@ -76,7 +76,7 @@ function argued(sealed) {
         rewards: [{ type: 'fact.reveal', id: 'held-hand' }],
         routes: {
             skill: { text: 'Press them hard about the places', skill: 'persuade', band: 'easy', risk: 'low', stakes: ['nerve'] },
-            costly: { text: 'Tell them what it cost you to come', effects: [{ type: 'resolve', value: -1 }] },
+            costly: { text: 'Tell them what it cost you to come', effects: [{ type: 'meter.add', meter: sealed.kamige.meters[0].id, npc, amount: -1 }] },
         },
     };
     const question = {
@@ -445,6 +445,12 @@ describe('Kamige checks', () => {
         };
         refuses(ask(false), /deduction\.who-sat:evidence-unreachable/);
         assert.deepEqual(errorsAfter(ask(true)), []);
+    });
+
+    it('refuses a costly way that a player might not be able to pay', () => {
+        for (const effect of [{ type: 'resolve', value: -1 }, { type: 'supplies', value: -1 }, { type: 'doom', value: 1 }]) {
+            refuses(sealed => { argued(sealed).hearing.routes.costly.effects = [effect]; }, new RegExp(`costly-way:cost-not-always-payable:${effect.type}`));
+        }
     });
 
     it('still asks a campaign for every written part', () => {
