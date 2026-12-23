@@ -12,7 +12,7 @@ import {
     movePlotCompassChat,
 } from './companion-shared.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
-import { leavePlotCompassDrafts } from './plot-compass-drafts.js';
+import { dropPlotCompassDrafts, hasPlotCompassDrafts } from './plot-compass-drafts.js';
 import {
     getPendingPlotCompassRenames,
     isSamePlotCompassIdentity,
@@ -135,7 +135,11 @@ export function trackPlotCompassScopes(refresh) {
     eventSource.on(event_types.CHAT_RENAMED, ({ avatarId, groupId, oldFileName, newFileName } = {}) => {
         const owner = groupId ? { groupId: String(groupId) } : { avatar: avatarId };
         recordPlotCompassRename({ ...owner, chatId: chatName(oldFileName) }, { ...owner, chatId: chatName(newFileName) });
-        return enqueue(followRenames);
+        return enqueue(async () => {
+            await followRenames();
+            // The chat was redrawn before this rename was known, so unsaved text is only found for it now.
+            if (hasPlotCompassDrafts()) refreshControls();
+        });
     });
     eventSource.on(event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => {
         recordPlotCompassRename({ avatar: oldAvatar }, { avatar: newAvatar });
@@ -145,8 +149,14 @@ export function trackPlotCompassScopes(refresh) {
         await followRenames();
         if (areAgentsLoaded()) await updateScopes(settings => copyPlotCompassChat(settings, from, to));
     }));
-    eventSource.on(event_types.CHAT_CHANGED, () => {
-        leavePlotCompassDrafts(getPlotCompassIdentity());
-        void settlePlotCompassScopes();
+    eventSource.on(event_types.CHAT_DELETED, (chatId, avatar) => {
+        if (chatId && avatar) dropPlotCompassDrafts({ avatar, chatId });
     });
+    eventSource.on(event_types.GROUP_CHAT_DELETED, chatId => {
+        if (chatId) dropPlotCompassDrafts({ groupId: null, chatId });
+    });
+    eventSource.on(event_types.CHARACTER_DELETED, ({ character } = {}) => {
+        if (character?.avatar) dropPlotCompassDrafts({ avatar: character.avatar });
+    });
+    eventSource.on(event_types.CHAT_CHANGED, () => void settlePlotCompassScopes());
 }

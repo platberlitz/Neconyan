@@ -300,6 +300,74 @@ test('a branch starts with the objective of the chat it came from', async ({ app
     await expect(t.objective('chat')).toHaveValue('Find the missing letter');
 });
 
+test('renaming the open chat keeps text that was never saved', async ({ app }) => {
+    const t = await start(app);
+    await t.objective('chat').fill('A half-written idea');
+    const from = await t.chatId();
+    await t.page.evaluate(async ({ avatar, from }) => {
+        const core = await import('/script.js');
+        await core.renameGroupOrCharacterChat({ characterId: core.characters.findIndex(character => character.avatar === avatar), oldFileName: from, newFileName: 'The missing letter', loader: false });
+    }, { avatar: t.account.avatar, from });
+    expect(await t.chatId()).toBe('The missing letter');
+    await expect(t.objective('chat')).toHaveValue('A half-written idea');
+    expect(await t.save()).toContain('[This chat only objective]\\nA half-written idea');
+});
+
+for (const phone of [true, false]) {
+    test(`unsaved panel text waits for its own chat and card on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        const t = await start(app, { phone });
+        const first = await t.chatId();
+        await t.objective('global').fill('Global draft');
+        await t.objective('character').fill('Card draft');
+        await t.objective('chat').fill('Chat draft');
+        await t.goals('chat').locator('summary').click();
+        for (const name of GOALS) await t.goal('chat', name).fill(`${name} draft`);
+        const enabled = t.section.locator('[data-role="plot-compass-enabled"][data-plot-scope="chat"]');
+        await enabled.uncheck();
+
+        await t.newChat();
+        await expect(t.objective('chat')).toHaveValue('');
+        for (const name of GOALS) await expect(t.goal('chat', name)).toHaveValue('');
+        await expect(enabled).toBeChecked();
+        await expect(t.objective('character')).toHaveValue('Card draft');
+
+        await t.select(await t.createCharacter('Other director'));
+        await expect(t.objective('global')).toHaveValue('Global draft');
+        await expect(t.objective('character')).toHaveValue('');
+        await expect(t.objective('chat')).toHaveValue('');
+        const elsewhere = await t.save();
+        expect(elsewhere).toContain('Global draft');
+        expect(elsewhere).not.toMatch(/Card draft|Chat draft|shortTerm draft/);
+
+        await t.openChat(t.account.avatar, first);
+        await expect(t.objective('character')).toHaveValue('Card draft');
+        await expect(t.objective('chat')).toHaveValue('Chat draft');
+        for (const name of GOALS) await expect(t.goal('chat', name)).toHaveValue(`${name} draft`);
+        await expect(enabled).not.toBeChecked();
+        await enabled.check();
+        const own = await t.save();
+        for (const text of ['Global draft', 'Card draft', 'Chat draft', ...GOALS.map(name => `${name} draft`)]) expect(own).toContain(text);
+    });
+}
+
+test('unsaved text in a message card waits for its own chat', async ({ app }) => {
+    const t = await start(app, { displayMode: 'card', trigger: 'auto' });
+    const { page } = t;
+    await page.locator('#send_textarea').fill('I open the door.');
+    await startNativeReply(page);
+    const card = page.locator(`#chat .ica--companion-card[data-agent-id="${AGENT}"]`);
+    const field = card.locator('[data-role="plot-compass-objective"][data-plot-scope="chat"]');
+    await expect(card).toHaveCount(1, { timeout: 30000 });
+    await expect.poll(() => page.evaluate(async () => !(await import('/script.js')).is_send_press), { timeout: 30000 }).toBe(true);
+    const first = await t.chatId();
+    await card.evaluate(element => { element.open = true; });
+    await field.fill('Card note draft');
+    await t.newChat();
+    await expect(card).toHaveCount(0);
+    await t.openChat(t.account.avatar, first);
+    await expect(field).toHaveValue('Card note draft');
+});
+
 test('controls still showing the previous chat save to that chat', async ({ app }) => {
     const t = await start(app);
     const { page } = t;

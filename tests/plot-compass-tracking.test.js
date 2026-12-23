@@ -17,7 +17,8 @@ async function load({ settings = {}, context = {}, characters = [{ avatar: 'mira
         failSaves: 0,
         emit: (name, ...args) => Promise.all((listeners[name] ?? []).map(listener => listener(...args))),
     };
-    const types = { CHAT_RENAMED: 'chat_renamed', CHARACTER_RENAMED: 'character_renamed', CHAT_COPIED: 'chat_copied', CHAT_CHANGED: 'chat_id_changed' };
+    const types = { CHAT_RENAMED: 'chat_renamed', CHARACTER_RENAMED: 'character_renamed', CHAT_COPIED: 'chat_copied', CHAT_CHANGED: 'chat_id_changed',
+        CHAT_DELETED: 'chat_deleted', GROUP_CHAT_DELETED: 'group_chat_deleted', CHARACTER_DELETED: 'characterDeleted' };
     app.types = types;
     jest.unstable_mockModule('../public/script.js', () => ({ characters, getRequestHeaders: () => ({}) }));
     jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: types, eventSource: { on: (name, listener) => (listeners[name] ??= []).push(listener) } }));
@@ -39,6 +40,24 @@ async function load({ settings = {}, context = {}, characters = [{ avatar: 'mira
     globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => chats.map(name => ({ file_name: `${name}.jsonl` })) }));
     const tracking = await import(`${ICA}/companion/plot-compass-tracking.js`);
     const shared = await import(`${ICA}/companion/companion-shared.js`);
+    const drafts = await import(`${ICA}/companion/plot-compass-drafts.js`);
+    const stamps = await import(`${ICA}/companion/plot-compass-stamp.js`);
+    app.draw = (identity, scope = 'chat') => {
+        const near = {
+            '.ica--plot-objective-composer': { classList: { contains: name => name === 'ica--tpanel-plot-objective' } },
+            '[data-agent-id]': { dataset: { agentId: 'plot' } },
+            '[data-plot-identity]': { dataset: { plotIdentity: stamps.stampPlotCompassIdentity(identity) } },
+        };
+        const control = { dataset: { role: 'plot-compass-objective', plotScope: scope, plotSavedValue: '' }, value: '',
+            closest: selector => near[selector] ?? null, matches: () => true, querySelectorAll: () => [] };
+        drafts.restorePlotCompassDrafts([control]);
+        return control;
+    };
+    app.type = (identity, value, scope) => {
+        const control = app.draw(identity, scope);
+        control.value = value;
+        drafts.rememberPlotCompassDraft(control);
+    };
     app.refresh = jest.fn();
     tracking.trackPlotCompassScopes(app.refresh);
     app.settle = tracking.settlePlotCompassScopes;
@@ -133,5 +152,46 @@ describe('Recovering objectives left behind by earlier renames', () => {
         await app.settle();
         expect(app.prompt()).not.toContain('plan');
         expect(Object.keys(app.agents[0].settings.plotCompassObjectives)).toHaveLength(4);
+    });
+});
+
+describe('Unsaved text follows its owner', () => {
+    const mira = { avatar: 'mira.png', chatId: 'one' };
+
+    test('a chat renamed with nothing saved is redrawn once the rename is known', async () => {
+        await load();
+        app.type(mira, 'A draft');
+        const renamed = { ...mira, chatId: 'The coast' };
+        app.context.chatId = 'The coast';
+        // The rename reloads the chat first, so the field is drawn empty under the new name.
+        expect(app.draw(renamed).value).toBe('');
+        let shown = '';
+        app.refresh.mockImplementation(() => { shown = app.draw(renamed).value; });
+        await app.emit(app.types.CHAT_RENAMED, { avatarId: 'mira.png', oldFileName: 'one.jsonl', newFileName: 'The coast.jsonl' });
+        expect(shown).toBe('A draft');
+    });
+
+    test('a deleted chat takes only its own text with it', async () => {
+        await load();
+        app.type(mira, 'Mira draft');
+        app.type({ avatar: 'other.png', chatId: 'one' }, 'Other draft');
+        app.type(mira, 'Card draft', 'character');
+        await app.emit(app.types.CHAT_DELETED, 'one', 'mira.png');
+        expect(app.draw(mira).value).toBe('');
+        expect(app.draw({ avatar: 'other.png', chatId: 'one' }).value).toBe('Other draft');
+        expect(app.draw(mira, 'character').value).toBe('Card draft');
+    });
+
+    test('a deleted card or group chat does not hand its text to a new one of the same name', async () => {
+        await load();
+        const group = { groupId: 'g1', chatId: 'two' };
+        app.type(mira, 'Card draft', 'character');
+        app.type(group, 'Group chat draft');
+        app.type(mira, 'Global draft', 'global');
+        await app.emit(app.types.CHARACTER_DELETED, { id: 0, character: { avatar: 'mira.png' } });
+        await app.emit(app.types.GROUP_CHAT_DELETED, 'two');
+        expect(app.draw(mira, 'character').value).toBe('');
+        expect(app.draw(group).value).toBe('');
+        expect(app.draw(mira, 'global').value).toBe('Global draft');
     });
 });

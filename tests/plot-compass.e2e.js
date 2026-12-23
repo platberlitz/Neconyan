@@ -300,7 +300,9 @@ for (const phone of [true, false]) {
         });
         const firstReopened = await page.evaluate(async ({ avatar, chatName }) => (await import('/script.js')).openSavedCharacterChat(avatar, chatName), { avatar, chatName });
         expect(firstReopened).toBe(true);
-        await expect(objective).toHaveValue('Find the secret passage');
+        // The unsaved edit left here earlier comes back, while the saved objective stays as it was.
+        await expect(objective).toHaveValue('A draft to keep');
+        await expect(objective).toHaveAttribute('data-plot-saved-value', 'Find the secret passage');
 
         // A different card, even with the same chat name, gets neither local objective.
         const otherCreated = await account.context.request.post('/api/characters/create', { headers: account.headers, data: { ch_name: 'Other director', first_mes: '' } });
@@ -325,6 +327,7 @@ for (const phone of [true, false]) {
         expect(otherPrompt).toContain('Keep a hopeful tone');
         expect(otherPrompt).not.toContain('Reveal the family secret');
         expect(otherPrompt).not.toContain('Find the secret passage');
+        expect(otherPrompt).not.toContain('A draft to keep');
 
         for (const accent of [null, 'Pearl', 'Midnight Ink']) {
             if (accent) await page.locator(`.sb-accent-profile-apply[aria-label="Apply ${accent} accent profile"]`).evaluate(button => button.click());
