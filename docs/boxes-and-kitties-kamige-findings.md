@@ -323,16 +323,18 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 ## V4: testimony and deductions
 
-**Where things live.** Rules: `rules/testimony.js`. Checks: `worldgen/kamige.js`. Screen: `views/kamige-testimony.js` and `components/present-picker.js`, loaded only for a kamige. The mystery's hearing, questions and chapter two script are in `default/content/boxes-and-kitties/kamige/twelve-for-supper.json`, under `kamige.testimonies`, `kamige.deductions` and `kamige.scripts.scenes`.
+**Where things live.** Rules: `rules/testimony.js`. Checks: `worldgen/kamige.js`. Screen: `views/kamige-testimony.js` and `components/present-picker.js`, loaded only when a scene offers a hearing or asks a question. The mystery's hearing, questions and chapter two script are in `default/content/boxes-and-kitties/kamige/twelve-for-supper.json`, under `kamige.testimonies`, `kamige.deductions` and `kamige.scripts.scenes`.
 
 **Decisions the plan left open**
 
 - Opening a hearing, pressing, presenting and buying a hint take no turn. 'Press hard' and the costly way do.
-- 'Press hard' breaks the first statement still standing, as the right evidence would. The plan says only that it marks the weak one.
+- 'Press hard' only marks a weak statement, as the plan says. Breaking it still takes the right evidence, or the costly way. It goes from the page once every weak statement on show is marked.
+- A hearing that pauses keeps what was said, pressed, marked and broken for the next try, so no reward is given twice.
+- A statement that is already broken cannot be shown anything: **Present** is off, and the server refuses it at no cost.
 - Evidence held both as an item and as a Journal fact counts in either form.
 - A question can be answered with anybody met so far, or named by a fact in the Journal. The checker refuses an answer nobody can have found by then.
 - A deduction has `rewards`, given right or wrong, so a bad ending still teaches its facts. A decision marked `first` comes before the hearing or question.
-- Two events are not in the plan's list: `testimony.hinted` (a hint bought) and `testimony.replied` (the person's words, which change no outcome).
+- Three events are not in the plan's list: `testimony.hinted` (a hint bought), `testimony.marked` (a weak statement shown) and `testimony.replied` (the person's words, which change no outcome).
 - `POST /campaigns/:id/present` stands beside `/hint` in the existing router, not in a new file.
 - Only ordinary hearings count towards the number allowed by length. A final one is extra.
 - A new chapter's opening words are recorded as a turn of their own, so the turn count moves by one there.
@@ -340,14 +342,33 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 **Models.** A story written ahead asks no model during a hearing. A live one asks for the person's reaction once after a press or a present; the reply must agree with the settled outcome (`invented-contradiction`).
 
+**What `invented-contradiction` misses.** It knows a short list of English phrases. It does not see a confession in other words ('It was me at the door.'), one made by gesture ('She bows her head and nods.'), a refusal in other words after a break ('Prove it.'), a new false fact, a claim in the same sentence as a denial, or any other language. A miss changes no outcome: the rules settle it, and the page says it in the game's own words beside the reply. The bundled stories ask no model in a hearing, so it cannot matter there. It can in live stories from the Maker (V9), so V11 should try it with real models.
+
 **Fault found and fixed.** At each new chapter the campaign's lead writer also ran in a kamige, and would have put a puzzle of its own into a story written ahead. It no longer does.
 
-**Sizes.** All scripts 1,660,944 bytes, limit raised from 1,605.5 to 1,622.5 KiB. Entry 54,049 of 62,464. Table view 179,112 of 179,200, so 88 bytes are free: later milestones must keep new code in the lazy kamige files.
+**Sizes.** All scripts 1,667,556 bytes, limit raised from 1,605.5 to 1,622.5 KiB, then to 1,628.5 KiB for the wording fix below. Entry 54,039 of 62,464. Table view 179,198 of 179,200, so 2 bytes are free: later milestones must keep new code in the lazy kamige files.
+
+**Fixed after V4**
+
+- 'Act' or 'Chapter' and 'campaigns' or 'kamige' were placeholders inside shared sentences. Each mode now has whole sentences of its own, and the campaign ones are as they were before V3.
+- On a desktop the hearing's panel is shorter and scrolls inside, so the narrator's face stays clear.
+- Plain cards and Talk cards in a kamige have a border of at least 3:1 with the default accent, Mint Glass and Plum Wine, on light and dark Calico. The browser test measures it.
+- A page that scrolls inside fades at its edge and shows a 'More below' button. The browser tests check it on the choices, hearing and chapter-end pages.
+- The hidden art badge now has a test of its own in a campaign too.
+
+**Rulings on the V4 findings**
+
+- The new sentence about Noor in the four endings of Toby's and Billie's routes stays.
+- The gentler handling of typed actions in Cosy Mystery campaigns stays.
+- 'Press hard' only marks the weak statement. This replaces an earlier ruling.
+- V5 gives written stories neutral waiting words, with no 'is writing what happens next' when no model is asked.
+- Whether a kamige without fights may end by Health, Resolve or Doom is with the owner. Nothing changes until then.
 
 **For later milestones**
 
 - V6 plays the three questions of chapter three and the decisive hearing. The rules and checks for both are tested on test stories only, as nothing past the route lock can be played yet.
-- `kamige.verdict` is cleared when the next scene opens, so a hearing won by 'Press hard' in a scene that closes in the same turn can miss its moment picture.
+- A hearing ended by the costly way has no moment picture, as no statement breaks.
+- Before V5, the table view needs room. Its picture preloading (about 5,000 bytes) can move to a file loaded after the first page is drawn, which should free about 4,500 bytes. Its safe look control (about 1,500 bytes) can join the table menu if more is needed.
 
 ## Repeating the shell measurement
 
