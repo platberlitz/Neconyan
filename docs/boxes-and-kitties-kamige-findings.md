@@ -422,6 +422,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - After that, scenes of the other routes are skipped, and only the followed route's endings can be reached.
 - At the finale the route's conditions choose the ending. The last roll does not. Health, Resolve and Doom can still end a story early.
 - A person whose Trust falls to the bottom is Severed: shown once more, then gone from the Bonds page, with their route closed.
+- A line that reminds the player of a talk line names it in `recalls`. The checker refuses it unless an earlier scene of the same path always waits for that line. It cannot find a reminder that is not marked, so V9 must have a build mark its own.
 - Noor's route is shown as closed, with the reason, at the lock and on the Bonds page. It opens in a later telling, and later tellings arrive in V8.
 
 **Heart events**
@@ -432,14 +433,23 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 **A bonded Game Master**
 
 - The rules allow it, and the bond sheets for Beau, Bella and Mecha-Kris are in as drafted. Each route is followed to its good ending in a test story. No bundled story uses them, and nothing in the app offers them until the story builder does.
+- Talking to them is the same talk every campaign has with its Game Master. Beside it a kamige adds only the bond. A pressed line can move a meter; typed words and a model's reply cannot. A Game Master who is not bonded can be talked to as well, and moves nothing. Nobody can be taken aside while a hearing or a question is open.
 - A story that already has eight written people has no room for a bonded Game Master.
 - With romance off, the lines from Close upwards need a friendship version, which has not been drafted. Mecha-Kris's events assume cats, a couch and cooking.
 
+**Rulings on the V6 findings**
+
+- Kept as built: asking somebody to stay in scene 10 gives 1 Heart, and Bryony's second lamp request is heard only at Trust 3 or more in the finale.
+- Toby has no key to the player's flat. He knocks, and the player lets him in.
+- The hearing about Billie's line happens, and one sentence in scene 13 says how it went. It says nothing about the player being there, because only some players promised to go.
+- Kit did not know about Rumia's water test before he dug. On his route nobody now says whose name was on the certificate.
+- Noor's long way round is nine minutes longer. The other elevens stay, and so do all other invented details.
+- Kit gives his warning in scene 10 to everybody on his route, at any Trust.
+
 **Choices to review**
 
-- The question at the lock in 'Kneading You', its four answers, and the 1 Heart for asking.
-- The last chapters' invented details, such as the depot oven, Noor's first notebook entry and the jam jar on the thirteenth grave.
-- Bryony's second lamp request is heard only if her Trust is still 3 or more in the finale.
+- The question at the lock in 'Kneading You' and the wording of its four answers.
+- The two action cards of the oven scene, which now stand at the tram depot.
 - On a phone the reason Noor's route is closed stands above the answers, so two of the four answers are under 'More below'.
 
 **Not proven**
