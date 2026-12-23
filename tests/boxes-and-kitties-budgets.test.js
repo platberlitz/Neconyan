@@ -145,7 +145,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,630 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,645 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -242,7 +242,9 @@ describe('Boxes & Kitties budgets', () => {
         // components/kamige-more.js that shows when a page scrolls, and a hearing's weak points (views/kamige-testimony.js).
         // Raised 1628.5 -> 1630 KiB (1,668,876 B measured) for a hearing that can be loaded again after a failed download, and for a
         // kamige's Setup that says when a step goes on below (views/kamige-scene.js, views/kamige-setup.js, components/kamige-more.js).
-        expect(total).toBeLessThanOrEqual(1630 * KIB);
+        // Raised 1630 -> 1645 KiB (1,684,042 B measured) for the Bonds page (V5): the lazy views/kamige-bonds.js and
+        // components/meter-track.js, with the change chip, the stage card and their hooks in the table.
+        expect(total).toBeLessThanOrEqual(1645 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
