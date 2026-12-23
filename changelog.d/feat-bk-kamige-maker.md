@@ -1,0 +1,1 @@
+**Kamige™ Maker** is a new mode in the **Modes** list that plays like a visual novel: pick one of two finished stories, a bakery romance or a dark village mystery, get closer to its people on the **Bonds** page, question witnesses, and let your answers decide whose story you follow and how it ends.
