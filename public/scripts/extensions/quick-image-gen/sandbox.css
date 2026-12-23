@@ -639,11 +639,11 @@ img.qig-sandbox-viewer {
         min-height: 420px;
     }
 
-    .qig-sandbox-stage .qig-sandbox-actions {
+    .qig-sandbox-result .qig-sandbox-actions {
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
-    .qig-sandbox-stage .qig-sandbox-actions > .menu_button:last-child:nth-child(odd) {
+    .qig-sandbox-result .qig-sandbox-actions > .menu_button:last-child:nth-child(odd) {
         grid-column: auto;
     }
 }
