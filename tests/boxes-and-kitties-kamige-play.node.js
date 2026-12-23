@@ -138,4 +138,21 @@ describe('Bundled kamige through the server', () => {
         assert.equal((await call(server, 'GET', '/overview?kind=novel')).status, 400);
         assert.deepEqual((await ok(server, 'GET', '/archive?kind=kamige')), await ok(server, 'GET', '/archive'), 'both archives are empty');
     });
+
+    it('refuses the romance genre in a campaign, however it is asked for', async t => {
+        const server = await startServer(t);
+        const refused = (answer, error) => {
+            assert.equal(answer.status, 400, JSON.stringify(answer.data));
+            if (error) assert.equal(answer.data.error, error);
+        };
+        const made = { genre: 'noir-detective', premise: { setting: 'A wet city.', playerRole: 'A clerk.', objective: 'Find the thief.', threat: 'The mayor.' } };
+        refused(await call(server, 'POST', '/drafts', { ...made, genre: 'romance' }), 'unknown_genre');
+        refused(await call(server, 'POST', '/drafts', { ...made, secondaryGenre: 'romance' }), 'unknown_genre');
+        const { draft } = await ok(server, 'POST', '/drafts', made);
+        refused(await call(server, 'PUT', `/drafts/${draft.id}`, { revision: draft.revision, genre: 'romance' }), 'unknown_genre');
+
+        const { scenario } = await ok(server, 'GET', '/scenarios/ashfall-road');
+        refused(await call(server, 'POST', '/scenarios', { scenario: { ...scenario, id: undefined, prebuiltWorld: null, genre: 'romance', secondaryGenre: null } }));
+        refused(await call(server, 'POST', '/scenarios', { scenario: { ...scenario, id: undefined, prebuiltWorld: null, secondaryGenre: 'romance' } }));
+    });
 });

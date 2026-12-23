@@ -254,6 +254,11 @@ export function knownGenre(id) {
     return GENRES[id] ?? KAMIGE_GENRES[id];
 }
 
+// Whether a campaign may use this genre: the kamige-only ones are left out.
+export function hasCampaignGenre(id) {
+    return hasGenre(id) && !Object.hasOwn(KAMIGE_GENRES, id);
+}
+
 export function hasGenre(id) {
     return (id === OPEN_TABLE_ID && Boolean(OPEN)) || Object.hasOwn(GENRES, id) || Object.hasOwn(KAMIGE_GENRES, id);
 }

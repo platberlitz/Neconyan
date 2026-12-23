@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { genreFor } from './content/genres.js';
-import { genreSummaries, hasGenre, isCustomWorld, knownGenre, lookKeyFor } from './genres.js';
+import { genreSummaries, hasCampaignGenre, hasGenre, isCustomWorld, knownGenre, lookKeyFor } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
@@ -5134,9 +5134,10 @@ function prebuiltInput(root, scenarioId) {
     return bundled ? bundledWorldInput(bundled.scenario) : null;
 }
 
-function checkGenres(genreId, secondaryId) {
-    if (!hasGenre(genreId)) throw new StoreError(400, 'unknown_genre', 'Choose a genre from the list.');
-    if (secondaryId !== null && (!hasGenre(secondaryId) || secondaryId === genreId)) {
+// `own` is the genre the story already has: only a kamige has a kamige genre, and it keeps it.
+function checkGenres(genreId, secondaryId, own = null) {
+    if (!hasCampaignGenre(genreId) && !(genreId === own && hasGenre(genreId))) throw new StoreError(400, 'unknown_genre', 'Choose a genre from the list.');
+    if (secondaryId !== null && (!hasCampaignGenre(secondaryId) || secondaryId === genreId)) {
         throw new StoreError(400, 'unknown_genre', 'Choose a different second genre, or none.');
     }
 }
@@ -5413,7 +5414,7 @@ export async function putDraft(accountRoot, id, body) {
             if (locks.genre && genreId !== scenario.genre) {
                 throw new StoreError(409, 'locked_field', 'This scenario keeps its genre.');
             }
-            checkGenres(genreId, secondaryId);
+            checkGenres(genreId, secondaryId, scenario.genre);
             reshaped ||= genreId !== scenario.genre || secondaryId !== (scenario.secondaryGenre ?? null);
             if (genreId !== scenario.genre && !genreFor(genreId).content.allowed.includes(scenario.content?.intensity)) {
                 scenario.content = { intensity: genreFor(genreId).content.defaultIntensity };

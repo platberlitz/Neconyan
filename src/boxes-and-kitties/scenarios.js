@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
-import { complicationPool, genreFor, hasGenre } from './genres.js';
+import { complicationPool, genreFor, hasCampaignGenre, hasGenre } from './genres.js';
 import { promptLikeScore, sanitiseText } from './prompts/sanitise.js';
 import { canonicalJson, clone, deepFreeze, sha256Hex } from './rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
@@ -141,7 +141,7 @@ function cleanScenarioProps(rawProps, problems) {
  * @param {{source?: 'bundled'|'user', keepId?: boolean}} [options]
  * @returns {{ok: boolean, scenario: object|null, errors: string[], advisories: string[]}}
  */
-export function sanitiseScenario(raw, { source = 'user', keepId = true } = {}) {
+export function sanitiseScenario(raw, { source = 'user', keepId = true, kamige = false } = {}) {
     const problems = { errors: [], advisories: [] };
     if (!isPlainObject(raw)) return { ok: false, scenario: null, errors: ['scenario:type'], advisories: [] };
     if (raw.schema !== SCENARIO_SCHEMA) problems.errors.push('schema');
@@ -156,11 +156,11 @@ export function sanitiseScenario(raw, { source = 'user', keepId = true } = {}) {
     if (!title) problems.errors.push('title:missing');
     const pitch = cleanText(raw.pitch, SCENARIO_TEXT_CAPS.pitch, 'pitch', problems);
 
-    const genreOk = typeof raw.genre === 'string' && hasGenre(raw.genre);
+    const genreOk = typeof raw.genre === 'string' && (kamige ? hasGenre : hasCampaignGenre)(raw.genre);
     if (!genreOk) problems.errors.push('genre:unknown');
     let secondaryGenre = null;
     if (raw.secondaryGenre !== undefined && raw.secondaryGenre !== null) {
-        if (typeof raw.secondaryGenre === 'string' && hasGenre(raw.secondaryGenre) && raw.secondaryGenre !== raw.genre) {
+        if (typeof raw.secondaryGenre === 'string' && hasCampaignGenre(raw.secondaryGenre) && raw.secondaryGenre !== raw.genre) {
             secondaryGenre = raw.secondaryGenre;
         } else {
             problems.errors.push('secondaryGenre:unknown');
@@ -323,7 +323,7 @@ export function loadKamigeFile(file, expectedId) {
         return { ok: false, errors: [error?.code === 'ENOENT' ? 'missing' : 'bad_json'] };
     }
     if (!isPlainObject(raw) || raw.schema !== KAMIGE_FILE_SCHEMA) return { ok: false, errors: ['schema'] };
-    const checked = sanitiseScenario(raw.scenario, { source: 'bundled' });
+    const checked = sanitiseScenario(raw.scenario, { source: 'bundled', kamige: true });
     if (!checked.ok) return { ok: false, errors: checked.errors };
     if (checked.advisories.length) return { ok: false, errors: checked.advisories };
     if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
