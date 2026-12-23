@@ -1702,6 +1702,7 @@ const nnState = {
         navigationEpoch: 0,
         displacedWhilePinned: false,
         displacedCreator: false,
+        openFrame: 0,
         restoreFrame: 0,
     },
     mobileModal: {
@@ -3484,7 +3485,11 @@ function explainNeconyanNativeCharacterContext(tool) {
 }
 
 async function focusNeconyanCharacterAction() {
+    const navEpoch = nnState.characterDrawer.navigationEpoch;
     const action = await waitForNeconyanNativeReady(() => document.querySelector('#rm_button_create, #character_import_button, #rm_button_group_chats, #character_select'));
+    if (!isCharacterDrawerNavigationCurrent(navEpoch) || !isCharacterPanelOpen()) {
+        return;
+    }
     action?.focus?.({ preventScroll: true });
 }
 
@@ -12026,8 +12031,18 @@ function bindCharacterDrawerStateObserver() {
     syncCharacterDrawerStateFromDom({ force: true });
 }
 
+function cancelPendingCharacterPanelOpenFrame() {
+    if (!nnState.characterDrawer.openFrame) {
+        return;
+    }
+
+    window.cancelAnimationFrame?.(nnState.characterDrawer.openFrame);
+    nnState.characterDrawer.openFrame = 0;
+}
+
 function closeCharacterPanel() {
     advanceCharacterDrawerNavigationEpoch();
+    cancelPendingCharacterPanelOpenFrame();
     nnState.characterDrawer.displacedCreator = false;
     const panel = getCharacterPanel();
     const shouldResetViewport = panel instanceof HTMLElement
@@ -12264,9 +12279,12 @@ function toggleCharacterPanel({ restoreView = true } = {}) {
     syncMobileShellDrawerBounds();
     queueMobileShellDrawerBoundsSync();
 
-    window.requestAnimationFrame(() => {
-        if (!isCharacterPanelOpen()) {
-            forceDrawerState('right-nav-panel', true, '#rightNavDrawerIcon');
+    cancelPendingCharacterPanelOpenFrame();
+    const openEpoch = nnState.characterDrawer.navigationEpoch;
+    nnState.characterDrawer.openFrame = window.requestAnimationFrame(() => {
+        nnState.characterDrawer.openFrame = 0;
+        if (!isCharacterDrawerNavigationCurrent(openEpoch) || !isCharacterPanelOpen()) {
+            return;
         }
 
         if (restoreView) restoreLastCharacterPanelView();
