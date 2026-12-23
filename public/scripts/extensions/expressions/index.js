@@ -3942,7 +3942,7 @@ export async function init() {
                 <strong>Example:</strong>
                 <ul>
                     <li>
-                        <pre><code>/uploadsprite name=Mira label=joy /user/images/Mira/joy.png</code></pre>
+                        <pre><code>/uploadsprite name=Miruku label=joy /user/images/Miruku/joy.png</code></pre>
                     </li>
                 </ul>
             </div>

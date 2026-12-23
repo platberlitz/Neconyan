@@ -10,9 +10,9 @@
     "continuity",
     "pre-generation"
   ],
-  "version": 1,
+  "version": 2,
   "author": "Purachina",
-  "prompt": "{{// Fast pre-generation note. Up to three facts, inserted just before the main model writes.}}{{trim}}\nRead the recent scene in the context. List up to three facts the next reply is most likely to get wrong. Pick from:\n- who is present, and who has left\n- what each character is holding or wearing\n- injuries, restraints or other physical states\n- where everyone is, and the time of day\n- anything a character has just promised, revealed or refused\n\nWrite one short line per fact, stated plainly as it stands now, for example: Mara's left hand is bandaged.\n\nOnly use facts the context establishes. Never guess. If nothing stands out, write where the scene is and who is present. Write only the lines.",
+  "prompt": "{{// Fast pre-generation note. Up to three facts, inserted just before the main model writes.}}{{trim}}\nRead the recent scene in the context. List up to three facts the next reply is most likely to get wrong. Pick from:\n- who is present, and who has left\n- what each character is holding or wearing\n- injuries, restraints or other physical states\n- where everyone is, and the time of day\n- anything a character has just promised, revealed or refused\n\nWrite one short line per fact, stated plainly as it stands now, for example: Miruku's left hand is bandaged.\n\nOnly use facts the context establishes. Never guess. If nothing stands out, write where the scene is and who is present. Write only the lines.",
   "phase": "pre",
   "injection": {
     "position": 0,

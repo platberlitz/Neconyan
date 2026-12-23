@@ -29,6 +29,7 @@ import { call, makeBuild, startServer } from './boxes-and-kitties-build-run-fixt
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
 // SHA-256 of the messages each stock style sent before custom styles existed: a fresh feed, then a reply.
+// The newsroom pair was refreshed when its example names changed; nothing else in that prompt moved.
 const STOCK_HASHES = {
     'mixed': ['7478d4ca72ae5ea3931627615794c71b1ce9481c6b6f698ddd977ce0c3270249', '1f3019dbf1de05d443d9173039ca71c16867776a36e3e6ac87063c1a79f9725a'],
     'in-world': ['7d9c3fb1d826c74be72a0d8144fa40525e5edf1958e25f7a8327393ea378383d', '9a57b11f80854e8074a088c065f47858004305bddea491bf9c68774d0ea12f02'],
@@ -36,7 +37,7 @@ const STOCK_HASHES = {
     'twitter/x': ['4cf310e22e026d81a6e20a99d7c931c7e3839986b405a781329818e1c8bdad49', '07dbe7cd12f9efd6a4ba81b0ae46c52828e21f90eadad2e3fb67d25b61bb621d'],
     'reddit': ['008ef53e388b6695d1dea03d3bd3836a690f93bb984533f9a9d3348fb03a3d55', '11820d263ea211fb93a88b42a88f36c02dc228b6beefe7a786d12641d2f6f355'],
     'ao3/wattpad': ['ea2e4f43bf583bf82bd218a1aecc7fa79ffe11d91d2b48eae9c495472882b2d0', '5ca74ec459812aa9c3b7234297a577db33512feb610ed9dc8bc2275cce9aa0eb'],
-    'newsroom': ['f2319a318a5f1ef216cc66e079aaf38980d87a41eb7d1705802c94753e391c4b', '98213f2db16f225ef32df28cb11906b46b04edcb18e94b691cc7b60c30d8db51'],
+    'newsroom': ['6d539ea789ff5d71351c6c3478fce57964f4cca8e58df64777abdb8e0bdc59f3', 'df75b57e303550e5e65c91500762e54fd42b5b367baf316f0dc819effdd3341a'],
     'thread-board/4chan': ['b3456e47f467ab3d80d9dc30a4fdaa7ff798053f82b44ba2bbb97e7057886ebe', '82c3f055d99a1f408279b4fc61f0d4ff1e60a128e4c050acacdb95a40709ae54'],
     'infomercial': ['606b88fca15d85426ca9a567f272536a68b10faca1342f7dddec8fbaef39fe80', '6642a54a337409c45e1a10dfa7b93450393de9bcdf7b3f277dc9343ef3086518'],
 };

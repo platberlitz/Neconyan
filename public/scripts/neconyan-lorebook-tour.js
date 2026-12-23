@@ -70,7 +70,7 @@ const LOREBOOK_TOUR_STEPS = Object.freeze([
         targets: [ENTRY_KEYWORDS],
         title: 'Keywords wake an entry up',
         body: 'These are the **Primary Keywords**. Type a word and press Enter to add it: a name, a nickname, a place.\nWhen any of them appears in the recent messages, this entry is added to what the model reads for its next reply.',
-        hint: 'Pick words people actually say. \'Mara\' works. \'The fishmonger with the tragic past\' will never come up, trust me.',
+        hint: 'Pick words people actually say. \'Miruku\' works. \'The fishmonger with the tragic past\' will never come up, trust me.',
     },
     {
         id: 'content',
@@ -90,7 +90,7 @@ const LOREBOOK_TOUR_STEPS = Object.freeze([
         targets: ['.world_entry_edit .keysecondary', '.world_entry_edit select[name="entryLogicType"]'],
         title: 'Narrow it down with a filter',
         body: '**Optional Filter** is a second list of words that is checked after the keywords match. **Logic** decides what it needs.\n**AND ANY** needs at least one filter word as well. **AND ALL** needs every filter word. **NOT ANY** keeps the entry out if any filter word appears, and **NOT ALL** keeps it out only when all of them appear.\nLeave the filter empty and only the keywords count.',
-        hint: '\'Mara\' with NOT ANY \'funeral\' keeps her party plans out of the sad scene. I am a very sensitive cat.',
+        hint: '\'Miruku\' with NOT ANY \'funeral\' keeps the party plans out of the sad scene. I am a very sensitive cat.',
     },
     {
         id: 'placement',
