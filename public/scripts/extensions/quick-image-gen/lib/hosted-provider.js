@@ -4,7 +4,7 @@ import { MAX_PROVIDER_RESPONSE_BYTES, normalizeImageSource } from "./security.js
 
 export const HOSTED_PROVIDER_IDS = new Set([
     "pollinations", "novelai", "gptimage", "arliai", "routeway", "navy", "nanogpt",
-    "chutes", "civitai", "nanobanana", "stability", "replicate", "fal", "together", "zai", "pixai",
+    "chutes", "civitai", "nanobanana", "stability", "replicate", "fal", "together", "zai", "pixai", "kie",
 ]);
 
 export const PROVIDER_OUTPUT_HOST_SUFFIXES = Object.freeze({
@@ -27,6 +27,8 @@ export const PROVIDER_OUTPUT_HOST_SUFFIXES = Object.freeze({
     zai: ["z.ai", "sfile.chatglm.cn", "cdn.bigmodel.cn"],
     // PixAI serves finished images from its own CloudFront distribution: that one host, not all of cloudfront.net.
     pixai: ["pixai.art", "d2doj8oszwtcqy.cloudfront.net"],
+    // The one host every Kie.ai documentation example returns finished images from.
+    kie: ["tempfile.aiquickdraw.com"],
 });
 
 function hostMatchesSuffix(hostname, suffix) {

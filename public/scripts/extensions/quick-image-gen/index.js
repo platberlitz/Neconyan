@@ -215,6 +215,19 @@ import {
 } from "./lib/pixai-editing.js";
 import { decodePixaiDataUrl } from "./lib/pixai-editing-pixels.js";
 import {
+    KIE_CREATE_URL,
+    KIE_DEFAULT_MODEL,
+    KIE_MODELS,
+    KIE_RESOLUTIONS,
+    buildKieImageRequestFromSettings,
+    createKieTask,
+    getKieModel,
+    getKieModelName,
+    getKieReferenceLimit,
+    pollKieTask,
+    uploadKieReference,
+} from "./lib/kie.js";
+import {
     buildContextMediaCandidates,
     canDeleteContextMediaPath,
     contextMediaBytesMatchFormat,
@@ -297,6 +310,12 @@ import { shownError } from "../../shown-error.js";
 import { uiText } from "../../ui-text.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
+import { createSandboxController } from "./lib/sandbox-controller.js";
+import { buildSandboxPromptInstruction } from "./lib/sandbox-prompt-tools.js";
+import {
+    applySandboxOverrides, listIgnoredControls, readSandboxValues, withoutReferenceImages,
+} from "./lib/sandbox-state.js";
+import { loadStylesheetAsync } from "../../dynamic-styles.js";
 
 const { t, translate, localizeMessage } = i18n;
 
@@ -635,6 +654,7 @@ function updateGenerateShortcutHints() {
 }
 
 function handleQigKeyboardShortcut(event) {
+    if (event.target?.closest?.(".qig-sandbox")) return;
     // Editable fields outside QIG's own panel (the chat compose box, other extensions) keep their keys.
     if (isEditableShortcutTarget(event.target) && !event.target?.closest?.("#qig-settings")) return;
     if (event.target?.closest?.(".qig-popup, .qig-prompt-review")) {
@@ -1036,6 +1056,7 @@ const PROVIDER_KEY_FIELDS = {
     together: "togetherKey",
     zai: "zaiKey",
     pixai: "pixaiKey",
+    kie: "kieKey",
     pollinations: "pollinationsKey",
     custom: "customApiKey",
 };
@@ -1066,7 +1087,7 @@ function collectQigStatus(s = getSettings()) {
     items.push(providerName);
     const model = s.provider === "pixai"
         ? (getPixaiModelName(s.pixaiModel) || getProviderModelId(s))
-        : getProviderModelId(s);
+        : s.provider === "kie" ? (getKieModelName(s.kieModel) || getProviderModelId(s)) : getProviderModelId(s);
     if (model) items.push(model);
     items.push(`${s.width}\u00d7${s.height}`);
     items.push(getPromptSourceLabel(derivePromptSource(s)));
@@ -1323,6 +1344,12 @@ const defaultSettings = {
     pixaiPromptHelper: PIXAI_DEFAULT_PROMPT_HELPER,
     pixaiLoras: "",
     pixaiRefImages: [],
+    kieKey: "",
+    kieModel: KIE_DEFAULT_MODEL,
+    kieResolution: "1K",
+    kieOutputFormat: "png",
+    kieQuality: "standard",
+    kieRefImages: [],
     // Pollinations
     pollinationsKey: "",
     pollinationsModel: "",
@@ -1764,6 +1791,9 @@ let activeComfyPrompt = null;
 let activeExternalGenerationRun = null;
 let externalGenerationTail = Promise.resolve();
 let nextExternalGenerationRunId = 1;
+let sandboxController = null;
+let sandboxView = null;
+let sandboxMount = null;
 let unregisterQuickImageGenCapability = null;
 const blobUrls = new Set();
 let lifecycleCleanupInstalled = false;
@@ -2425,6 +2455,7 @@ const PROVIDER_KEYS = {
     together: ["togetherKey", "togetherModel"],
     zai: ["zaiKey", "zaiModel", "zaiQuality"],
     pixai: ["pixaiKey", "pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras", "pixaiRefImages"],
+    kie: ["kieKey", "kieModel", "kieResolution", "kieOutputFormat", "kieQuality", "kieRefImages"],
     local: ["localUrl", "localType", "localModel", "localRefImage", "localDenoise", "a1111Model", "a1111ClipSkip", "a1111Scheduler", "a1111RestoreFaces", "a1111Tiling", "a1111Subseed", "a1111SubseedStrength", "a1111Adetailer", "a1111AdetailerModel", "a1111AdetailerPrompt", "a1111AdetailerNegative", "a1111AdetailerDenoise", "a1111AdetailerConfidence", "a1111AdetailerMaskBlur", "a1111AdetailerDilateErode", "a1111AdetailerInpaintOnlyMasked", "a1111AdetailerInpaintPadding", "a1111Adetailer2", "a1111Adetailer2Model", "a1111Adetailer2Prompt", "a1111Adetailer2Negative", "a1111Adetailer2Denoise", "a1111Adetailer2Confidence", "a1111Adetailer2MaskBlur", "a1111Adetailer2DilateErode", "a1111Adetailer2InpaintOnlyMasked", "a1111Adetailer2InpaintPadding", "a1111Loras", "a1111Vae", "a1111HiresFix", "a1111HiresUpscaler", "a1111HiresScale", "a1111HiresSteps", "a1111HiresDenoise", "a1111HiresSampler", "a1111HiresScheduler", "a1111HiresPrompt", "a1111HiresNegative", "a1111HiresResizeX", "a1111HiresResizeY", "a1111SaveToWebUI", "a1111IpAdapter", "a1111IpAdapterMode", "a1111IpAdapterWeight", "a1111IpAdapterPixelPerfect", "a1111IpAdapterResizeMode", "a1111IpAdapterControlMode", "a1111IpAdapterStartStep", "a1111IpAdapterEndStep", "a1111ControlNet", "a1111ControlNetModel", "a1111ControlNetModule", "a1111ControlNetWeight", "a1111ControlNetResizeMode", "a1111ControlNetControlMode", "a1111ControlNetPixelPerfect", "a1111ControlNetGuidanceStart", "a1111ControlNetGuidanceEnd", "a1111ControlNetImage", "comfyWorkflow", "comfyModelLoader", "comfyClipSkip", "comfyDenoise", "comfyScheduler", "comfyTimeout", "comfyUpscale", "comfyUpscaleModel", "comfyLoras", "comfyOutputNodeIds", "comfyOutputImageIndex", "comfyAllowLegacyInterrupt", "comfySkipNegativePrompt", "comfyFluxClipModel1", "comfyFluxClipModel2", "comfyFluxVaeModel", "comfyFluxClipType", "a1111InterruptServer", "comfyWorkflowComponentOverrides"],
     proxy: ["proxyUrl", "proxyKey", "proxyModel", "proxyLoras", "proxyFacefix", "proxyExtraInstructions", "proxyRefImages", "proxyTimeout", "proxyComfyMode", "proxyComfyTimeout", "proxyComfyNodeId", "proxyComfyWorkflow"],
     custom: ["customApiUrl", "customApiKey", "customApiAuthType", "customApiAuthName", "customApiModel", "customApiPollUrl", "customApiRefImages"]
@@ -2449,6 +2480,7 @@ const PROVIDERS = {
     together: { name: "Together AI", needsKey: true },
     zai: { name: "Z.AI", needsKey: true },
     pixai: { name: "PixAI", needsKey: true },
+    kie: { name: "Kie.ai", needsKey: true },
     local: { name: "Local (A1111/ComfyUI)", needsKey: false },
     proxy: { name: uiText("Reverse Proxy (OpenAI-compatible)"), needsKey: false },
     custom: { name: "Custom API", needsKey: false }
@@ -4423,12 +4455,28 @@ function cancelTrackedComfyPromptOnce(tracked) {
     return tracked.cancelPromise;
 }
 
+// The next A1111 request to this server waits for the interrupt, so it cannot cancel newer work.
+function interruptA1111Server(baseUrl) {
+    const interruptController = new AbortController();
+    const timeoutId = setTimeout(() => interruptController.abort(), 2000);
+    const barrier = corsFetch(`${baseUrl}/sdapi/v1/interrupt`, {
+        method: "POST",
+        redirect: "error",
+        signal: interruptController.signal,
+    }).catch(() => {}).finally(() => clearTimeout(timeoutId));
+    localCancellationBarriers.set(baseUrl, barrier);
+    barrier.finally(() => {
+        if (localCancellationBarriers.get(baseUrl) === barrier) localCancellationBarriers.delete(baseUrl);
+    }).catch(() => {});
+}
+
 function abortExternalGenerationRun(run, reason) {
     if (!run || run.signal.aborted) return false;
     run.controller.abort(reason instanceof DOMException ? reason : new DOMException("Generation cancelled", "AbortError"));
     if (run.comfyPrompt) {
         void cancelTrackedComfyPromptOnce(run.comfyPrompt).catch(error => log(`ComfyUI cancellation failed: ${error.message}`));
     }
+    if (run.a1111InterruptUrl) interruptA1111Server(run.a1111InterruptUrl);
     return true;
 }
 
@@ -4445,6 +4493,7 @@ function enqueueExternalGeneration(task, parentSignal = null) {
         controller,
         signal: controller.signal,
         comfyPrompt: null,
+        a1111InterruptUrl: "",
         // Neconyan divergence: capability runs own budgets independently of interactive generation.
         context: { outputBudget: { count: 0, bytes: 0, error: null } },
     };
@@ -4459,6 +4508,7 @@ function enqueueExternalGeneration(task, parentSignal = null) {
             return await task(run);
         } finally {
             if (activeExternalGenerationRun === run) activeExternalGenerationRun = null;
+            if (!activeGenerationRun) hideStatus();
             parentSignal?.removeEventListener("abort", abortFromParent);
         }
     };
@@ -4530,17 +4580,7 @@ function requestGenerationCancel(reason = "Generation cancelled by user", { forc
                     }).catch(error => log(`ComfyUI cancellation failed: ${error.message}`));
                 }
             } else if (settings.a1111InterruptServer === true && a1111WorkSubmitted) {
-                const interruptController = new AbortController();
-                const timeoutId = setTimeout(() => interruptController.abort(), 2000);
-                const barrier = corsFetch(`${baseUrl}/sdapi/v1/interrupt`, {
-                    method: "POST",
-                    redirect: "error",
-                    signal: interruptController.signal,
-                }).catch(() => {}).finally(() => clearTimeout(timeoutId));
-                localCancellationBarriers.set(baseUrl, barrier);
-                barrier.finally(() => {
-                    if (localCancellationBarriers.get(baseUrl) === barrier) localCancellationBarriers.delete(baseUrl);
-                }).catch(() => {});
+                interruptA1111Server(baseUrl);
             } else {
                 log("A1111: Skipped global server interrupt (no owned request submitted or shared-server interrupt disabled)");
             }
@@ -8682,7 +8722,7 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
     throw new Error(uiText("No image in response"));
 }
 
-function startA1111ProgressPolling(baseUrl, generationSignal) {
+function startA1111ProgressPolling(baseUrl, generationSignal, report = message => showStatus(message, { finalText: true })) {
     const controller = new AbortController();
     const pollingSignal = generationSignal
         ? combineAbortSignals([generationSignal, controller.signal])
@@ -8715,7 +8755,7 @@ function startA1111ProgressPolling(baseUrl, generationSignal) {
                     if (progress.eta_relative) {
                         parts.push(formatInterfaceSlots(translate('~${0}s left', 'scoped.qig.progress_left'), i18n, Math.round(progress.eta_relative)));
                     }
-                    showStatus(parts.join(" | "), { finalText: true });
+                    report(parts.join(" | "));
                 }
             }
         } catch { /* ignore polling errors */ }
@@ -8879,7 +8919,8 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
                 }
                 activeComfyPrompt = trackedPrompt;
             }
-            showStatus(t`🖼️ ComfyUI workflow queued...`);
+            if (options.onStatus) options.onStatus(t`🖼️ ComfyUI workflow queued...`);
+            else showStatus(t`🖼️ ComfyUI workflow queued...`);
             try {
                 const historyResult = await pollComfyHistory(promptResponse.prompt_id, {
                     baseUrl,
@@ -9323,7 +9364,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
 
     log(`A1111: steps=${s.steps}, cfg=${s.cfgScale}, clip_skip=${clipSkip}, loras=${s.a1111Loras || 'none'}, hires=${s.a1111HiresFix && !isImg2Img ? 'on' : 'off'}, adetailer=${s.a1111Adetailer ? 'on' : 'off'}, ip-adapter=${s.a1111IpAdapter && s.localRefImage ? 'on' : 'off'}, controlnet=${s.a1111ControlNet ? 'on' : 'off'}`);
 
-    stopProgressPolling = startA1111ProgressPolling(baseUrl, requestSignal);
+    stopProgressPolling = startA1111ProgressPolling(baseUrl, requestSignal, options.onStatus);
 
     const getAlternateControlNetScriptKey = (key) => key === "ControlNet" ? "sd_forge_controlnet" : "ControlNet";
     const parseA1111ErrorDetail = async (res) => {
@@ -9347,6 +9388,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
 
     let requestPayload = payload;
     if (generationOwnerId) a1111SubmittedRunIds.add(generationOwnerId);
+    if (options.externalRun && s.a1111InterruptServer === true) options.externalRun.a1111InterruptUrl = baseUrl;
     let res = await postA1111(requestPayload);
         let responseDetail;
         if (!res.ok && controlNetUnits.length > 0 && res.status === 422) {
@@ -9399,6 +9441,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
         throw error;
     } finally {
         stopProgressPolling();
+        if (options.externalRun) options.externalRun.a1111InterruptUrl = "";
         requestDeadline.dispose();
     }
 }
@@ -9932,11 +9975,23 @@ function showPromptHistory() {
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <span class="qig-history-entry__meta">#${promptHistory.length - i} - ${escapeHtml(entry.time)}</span>
                     <button class="qig-copy-prompt menu_button" data-index="${i}">Copy</button>
+                    <button class="qig-sandbox-prompt-btn menu_button" data-index="${i}">Use in Sandbox</button>
                 </div>
                 <pre class="qig-history-entry__prompt">${escapeHtml(entry.prompt)}</pre>
                 ${entry.negative ? `<pre class="qig-history-entry__negative">Negative: ${escapeHtml(entry.negative)}</pre>` : ''}
             </div>
         `).join('');
+        container.querySelectorAll(".qig-sandbox-prompt-btn").forEach((btn) => {
+            btn.onclick = () => {
+                const { prompt, negative } = promptHistory[Number(btn.dataset.index)] ?? {};
+                if (!prompt) return;
+                // A saved prompt already contains its style and quality tags.
+                const controller = getSandboxController();
+                controller.updateDraft({ prompt, negative: negative || "" });
+                controller.updateOverrides({ style: "none", appendQuality: false });
+                openSandbox();
+            };
+        });
         container.querySelectorAll(".qig-copy-prompt").forEach((btn) => {
             btn.onclick = async () => {
                 const idx = parseInt(btn.dataset.index, 10);
@@ -10044,6 +10099,53 @@ function reportReferenceFileErrors(errors, limitMiB = 25) {
     ));
 }
 
+// Adds one reference image to the given settings under that service's own limits.
+// Returns the reason as text when the image does not fit, otherwise an empty string.
+function addReferenceImageToSettings(settings, source, provider = settings.provider) {
+    const append = (key, maxCount, countMessage, bytesMessage) => {
+        const images = Array.isArray(settings[key]) ? settings[key] : [];
+        if (images.length >= maxCount) return countMessage;
+        if (provider === "nanogpt" && !nanoGptReferencesFitRequest([...images, source])) {
+            return "NanoGPT references must fit within the 4 MiB encoded request limit";
+        }
+        const inlineBytes = [...images, source].reduce((total, value) => total + getInlineImageBytes(value), 0);
+        if (bytesMessage && inlineBytes > MAX_IMAGE_BYTES) return bytesMessage;
+        if (settings[key] !== images) settings[key] = images;
+        images.push(source);
+        return "";
+    };
+    if (provider === "proxy") {
+        const isUrlOnly = normalizeProxyRefImageSetting(settings.proxyRefImageMode) === "url_only";
+        if ((settings.proxyRefImages?.length || 0) < 15 && isUrlOnly && !normalizePublicHttpsImageUrl(source)) {
+            return "URL-only mode accepts only public HTTPS image URLs without credentials.";
+        }
+        return append("proxyRefImages", 15, "Maximum 15 reference images reached", "Reference images are limited to 25 MiB total");
+    }
+    if (provider === "custom") {
+        return append("customApiRefImages", 15, "Maximum 15 reference images reached", "Custom API references are limited to 25 MiB total");
+    }
+    if (provider === "pixai") {
+        if (!supportsPixaiContextImages(settings.pixaiModel)) {
+            return "PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash";
+        }
+        return append("pixaiRefImages", PIXAI_CONTEXT_IMAGE_LIMITS.maxCount, `Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`, "");
+    }
+    if (provider === "kie") {
+        const maxReferences = getKieReferenceLimit(settings.kieModel);
+        if (!maxReferences) return "This Kie.ai model does not take reference images. Choose one that does.";
+        return append("kieRefImages", maxReferences, maxReferences === 1
+            ? "This Kie.ai model takes one reference image"
+            : `Maximum ${maxReferences} reference images reached`, "Reference images are limited to 25 MiB total");
+    }
+    if (provider === "nanobanana" || provider === "nanogpt") {
+        const maxReferences = provider === "nanogpt" ? getNanoGptReferenceLimit(settings) : NANOBANANA_MAX_REFERENCE_IMAGES;
+        return append(provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages", maxReferences,
+            `Maximum ${maxReferences} reference images reached`, "Reference images are limited to 25 MiB total");
+    }
+    settings.localRefImage = source;
+    return "";
+}
+
 async function useImageAsReference(source, popup) {
     const persistedSource = await persistReferenceImageSource(source);
     const s = getSettings();
@@ -10051,73 +10153,18 @@ async function useImageAsReference(source, popup) {
         if (addProxyRefImage(persistedSource, "Image added to reference images")) hidePopup(popup);
         return;
     }
-
-    if (s.provider === "custom") {
-        if (!Array.isArray(s.customApiRefImages)) s.customApiRefImages = [];
-        if (s.customApiRefImages.length >= 15) {
-            qigToast.warning("Maximum 15 reference images reached");
-            return;
-        }
-        const inlineBytes = [...s.customApiRefImages, persistedSource].reduce((total, value) => {
-            const encoded = String(value).match(/^data:[^;,]+;base64,([A-Za-z0-9+/]*={0,2})$/i)?.[1];
-            return total + (encoded ? Math.floor(encoded.length * 3 / 4) : 0);
-        }, 0);
-        if (inlineBytes > MAX_IMAGE_BYTES) {
-            qigToast.warning("Custom API references are limited to 25 MiB total");
-            return;
-        }
-        s.customApiRefImages.push(persistedSource);
-        saveSettingsDebounced();
-        renderCustomApiRefImages();
-        hidePopup(popup);
+    const problem = addReferenceImageToSettings(s, persistedSource);
+    if (problem) {
+        qigToast.warning(problem);
         return;
     }
-
-    if (s.provider === "pixai") {
-        if (!supportsPixaiContextImages(s.pixaiModel)) {
-            qigToast.warning("PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash");
-            return;
-        }
-        if (!Array.isArray(s.pixaiRefImages)) s.pixaiRefImages = [];
-        if (s.pixaiRefImages.length >= PIXAI_CONTEXT_IMAGE_LIMITS.maxCount) {
-            qigToast.warning(`Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`);
-            return;
-        }
-        s.pixaiRefImages.push(persistedSource);
-        saveSettingsDebounced();
-        renderPixaiRefImages();
-        hidePopup(popup);
-        return;
-    }
-
-    if (s.provider === "nanobanana" || s.provider === "nanogpt") {
-        const key = s.provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages";
-        if (!Array.isArray(s[key])) s[key] = [];
-        const maxReferences = s.provider === "nanogpt" ? getNanoGptReferenceLimit(s) : NANOBANANA_MAX_REFERENCE_IMAGES;
-        if (s[key].length >= maxReferences) {
-            qigToast.warning(`Maximum ${maxReferences} reference images reached`);
-            return;
-        }
-        if (s.provider === "nanogpt" && !nanoGptReferencesFitRequest([...s[key], persistedSource])) {
-            qigToast.warning("NanoGPT references must fit within the 4 MiB encoded request limit");
-            return;
-        }
-        const inlineBytes = s[key].reduce((total, value) => total + getInlineImageBytes(value), 0) + getInlineImageBytes(persistedSource);
-        if (inlineBytes > MAX_IMAGE_BYTES) {
-            qigToast.warning("Reference images are limited to 25 MiB total");
-            return;
-        }
-        s[key].push(persistedSource);
-        saveSettingsDebounced();
-        if (s.provider === "nanobanana") renderNanobananaRefImages();
-        else renderNanogptRefImages();
-        hidePopup(popup);
-        return;
-    }
-
-    s.localRefImage = persistedSource;
     saveSettingsDebounced();
-    syncLocalReferencePreview(s);
+    if (s.provider === "custom") renderCustomApiRefImages();
+    else if (s.provider === "pixai") renderPixaiRefImages();
+    else if (s.provider === "kie") renderKieRefImages();
+    else if (s.provider === "nanobanana") renderNanobananaRefImages();
+    else if (s.provider === "nanogpt") renderNanogptRefImages();
+    else syncLocalReferencePreview(s);
     hidePopup(popup);
 }
 
@@ -12228,6 +12275,7 @@ async function initializeGalleryRepository() {
 }
 
 export function teardownQuickImageGen() {
+    destroySandbox();
     scratchpadGalleryRequest?.abort();
     scratchpadGalleryRequest = null;
     _automationRevision += 1;
@@ -12295,7 +12343,11 @@ function installLifecycleCleanup() {
     // is registered: Chromium has deprecated the event and logs a permissions
     // policy violation for each listener instead of running it, and Firefox keeps
     // pages that register one out of the back/forward cache.
+    pageLifecycleScope.listen(document, "visibilitychange", () => {
+        if (document.visibilityState === "hidden") sandboxController?.flushDraft();
+    });
     pageLifecycleScope.listen(window, "pagehide", (event) => {
+        sandboxController?.flushDraft();
         if (event?.persisted) return;
         teardownQuickImageGen();
     });
@@ -12426,6 +12478,12 @@ function savePromptHistory() {
     });
 }
 
+function rememberPromptHistory(prompt, negative) {
+    promptHistory.unshift({ prompt, negative, time: new Date().toLocaleTimeString() });
+    if (promptHistory.length > 50) promptHistory.pop();
+    savePromptHistory();
+}
+
 function commitSuccessfulPrompt(run, {
     prompt,
     negative = "",
@@ -12437,13 +12495,7 @@ function commitSuccessfulPrompt(run, {
     lastNegative = String(negative || "");
     lastPromptWasLLM = !!promptWasLLM;
     if (addHistory) {
-        promptHistory.unshift({
-            prompt: lastPrompt,
-            negative: lastNegative,
-            time: new Date().toLocaleTimeString(),
-        });
-        if (promptHistory.length > 50) promptHistory.pop();
-        savePromptHistory();
+        rememberPromptHistory(lastPrompt, lastNegative);
     }
 }
 
@@ -12499,6 +12551,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
             <button id="qig-use-as-ref" title="Use this image as reference for img2img"><span class="fa-solid fa-clone" aria-hidden="true"></span> Use as Reference</button>
             <button id="qig-edit-with-pixai" title="Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI"><span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit with PixAI</button>
             <button id="qig-background-btn" title="Set this image as the current chat background"><span class="fa-solid fa-panorama" aria-hidden="true"></span> Background</button>
+            <button id="qig-sandbox-btn" title="Continue with this picture's prompt and settings in the Image Sandbox"><span class="fa-solid fa-paintbrush" aria-hidden="true"></span> Open in Sandbox</button>
             <button id="qig-gallery-btn" title="Open Gallery"><span class="fa-solid fa-images" aria-hidden="true"></span> Gallery</button>
             <button id="qig-download-btn" title="Download image with metadata"><span class="fa-solid fa-download" aria-hidden="true"></span> Download</button>
             <button id="qig-close-popup" title="Close without inserting">Close</button>
@@ -12564,6 +12617,10 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
                 negative: candidateNegative,
                 promptWasLLM: false,
             });
+        };
+        document.getElementById("qig-sandbox-btn").onclick = (e) => {
+            e.stopPropagation();
+            openSandbox(entry);
         };
         document.getElementById("qig-gallery-btn").onclick = (e) => {
             e.stopPropagation();
@@ -12669,6 +12726,7 @@ function displayBatchResults(results, returnFocusElement = null) {
             <button id="qig-batch-use-as-ref" title="Use selected image as reference for img2img"><span class="fa-solid fa-clone" aria-hidden="true"></span> Use as Reference</button>
             <button id="qig-batch-edit-with-pixai" title="Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI"><span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit with PixAI</button>
             <button id="qig-batch-background" title="Set selected image as the current chat background"><span class="fa-solid fa-panorama" aria-hidden="true"></span> Background</button>
+            <button id="qig-batch-sandbox" title="Continue with this picture's prompt and settings in the Image Sandbox"><span class="fa-solid fa-paintbrush" aria-hidden="true"></span> Open in Sandbox</button>
             <button id="qig-batch-gallery" title="Open Gallery"><span class="fa-solid fa-images" aria-hidden="true"></span> Gallery</button>
             <button id="qig-batch-download" title="Download selected image"><span class="fa-solid fa-download" aria-hidden="true"></span> Download</button>
             <button id="qig-batch-save-all" title="Download all images"><span class="fa-solid fa-file-zipper" aria-hidden="true"></span> Save All</button>
@@ -12852,6 +12910,10 @@ function displayBatchResults(results, returnFocusElement = null) {
                 negative: candidateNegative,
                 promptWasLLM: false,
             });
+        };
+        document.getElementById("qig-batch-sandbox").onclick = (e) => {
+            e.stopPropagation();
+            openSandbox(getCurrentEntry());
         };
         document.getElementById("qig-batch-gallery").onclick = (e) => {
             e.stopPropagation();
@@ -13880,6 +13942,25 @@ async function generatePixaiEdit(prompt, negative, s, signal, edit) {
     return { url: imageUrl, effectiveRequest: { parameters: effectiveParameters } };
 }
 
+async function openPixaiEditSpec(source, prompt, pixaiModel) {
+    let constraints = PIXAI_INPAINT_CONSTRAINTS;
+    try {
+        constraints = (await fetchPixaiInpaintConstraints({ fetchImpl: fetch, cache: pixaiInpaintConstraintsCache })).constraints || PIXAI_INPAINT_CONSTRAINTS;
+    } catch (error) {
+        log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
+    }
+    // The editor and its canvas code load only when someone opens it.
+    const { openPixaiEditDialog } = await import("./lib/pixai-editing-ui.js");
+    return openPixaiEditDialog({
+        image: source,
+        prompt,
+        toolbox: supportsPixaiToolbox(pixaiModel),
+        constraints,
+        createPopup,
+        hidePopup,
+    });
+}
+
 async function editImageWithPixAI({ source, prompt = "", popup }) {
     if (isGenerating) {
         qigToast.warning("Generation already in progress");
@@ -13891,22 +13972,7 @@ async function editImageWithPixAI({ source, prompt = "", popup }) {
         return;
     }
     if (!source) return;
-    let constraints = PIXAI_INPAINT_CONSTRAINTS;
-    try {
-        constraints = (await fetchPixaiInpaintConstraints({ fetchImpl: fetch, cache: pixaiInpaintConstraintsCache })).constraints || PIXAI_INPAINT_CONSTRAINTS;
-    } catch (error) {
-        log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
-    }
-    // The editor and its canvas code load only when someone opens it.
-    const { openPixaiEditDialog } = await import("./lib/pixai-editing-ui.js");
-    const spec = await openPixaiEditDialog({
-        image: source,
-        prompt,
-        toolbox: supportsPixaiToolbox(s.pixaiModel),
-        constraints,
-        createPopup,
-        hidePopup,
-    });
+    const spec = await openPixaiEditSpec(source, prompt, s.pixaiModel);
     if (!spec) return;
     const promptBox = document.getElementById("qig-prompt");
     if (promptBox && spec.prompt.trim()) promptBox.value = spec.prompt;
@@ -13943,6 +14009,42 @@ async function genPixAI(prompt, negative, s, signal, options = {}) {
     // PixAI has no cancel endpoint: a cancelled run stops polling, and the task still finishes on PixAI.
     const url = await pollPixaiTask({ taskId, apiKey, fetchImpl: fetch, signal, wait: abortableSleep });
     return { url, effectiveRequest: { parameters: effectiveParameters } };
+}
+
+async function readKieReference(source) {
+    if (/^data:/i.test(source)) return source;
+    const response = await fetch(source, { credentials: "same-origin", redirect: "error" });
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText("The reference image could not be read (${0})."), response.status));
+    const buffer = await readResponseArrayBuffer(response, MAX_IMAGE_BYTES);
+    const format = detectImageFormat(buffer);
+    if (!format) throw new Error(uiText("The reference image is not a supported picture."));
+    return `data:${format.mime};base64,${arrayBufferToBase64(buffer)}`;
+}
+
+async function genKie(prompt, negative, s, signal) {
+    const apiKey = String(s.kieKey || "").trim();
+    if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Kie.ai"));
+    const seed = resolveRandomSeed(s.seed, s);
+    const sources = getKieReferenceLimit(s.kieModel) ? s.kieRefImages || [] : [];
+    const build = referenceUrls => buildKieImageRequestFromSettings(s, prompt, negative, seed, referenceUrls);
+    // Check the whole request before anything is uploaded.
+    build(sources);
+    const referenceUrls = [];
+    for (const [index, source] of sources.entries()) {
+        const publicUrl = /^https:/i.test(source) && normalizePublicHttpsImageUrl(source);
+        referenceUrls.push(publicUrl || await uploadKieReference({
+            dataUrl: await readKieReference(source), fileName: `qig-${generateUUID()}-${index + 1}`, apiKey, fetchImpl: corsFetch, signal,
+        }));
+    }
+    const { body, effectiveParameters } = build(referenceUrls);
+    if (body.input.prompt?.length < String(prompt || "").length) {
+        log(`Kie.ai: prompt shortened to ${body.input.prompt.length} characters, the most this model reads`);
+    }
+    const taskId = await createKieTask({ body, apiKey, fetchImpl: corsFetch, signal });
+    log(`Kie.ai: task ${taskId} submitted`);
+    // Kie.ai documents no way to cancel: a stopped run ends the waiting, and the task may still finish and be charged.
+    const urls = await pollKieTask({ taskId, apiKey, fetchImpl: corsFetch, signal, wait: abortableSleep });
+    return { images: urls.map(url => ({ url })), effectiveRequest: { parameters: effectiveParameters } };
 }
 
 async function genOpenAICompatibleImageProvider(provider, providerName, apiUrl, apiKey, model, prompt, negative, s, signal, options = {}) {
@@ -14091,6 +14193,7 @@ const providerGenerators = {
     together: genTogether,
     zai: genZai,
     pixai: genPixAI,
+    kie: genKie,
     local: genLocal,
     comfyui: genLocal,
     proxy: genProxy,
@@ -14259,6 +14362,9 @@ function getHostedProviderOutputRequest(provider, settings) {
         case "pixai":
             // The image host is another origin, so the key header never reaches it.
             return { requestUrl: PIXAI_CREATE_URL, headers: { Authorization: `Bearer ${settings.pixaiKey}` } };
+        case "kie":
+            // The image host never receives the key.
+            return { requestUrl: KIE_CREATE_URL, headers: { Authorization: `Bearer ${settings.kieKey}` } };
         default:
             return null;
     }
@@ -14371,7 +14477,7 @@ async function generateForProvider(prompt, negative, settings, signal, options =
     let result;
     try {
         // A PixAI edit chosen in the editing dialog applies to this run only.
-        const runOptions = settings.provider === "pixai" && pendingPixaiEdit && !options.pixaiEdit
+        const runOptions = settings.provider === "pixai" && pendingPixaiEdit && !options.pixaiEdit && !options.externalRun
             ? { ...options, pixaiEdit: pendingPixaiEdit }
             : options;
         result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative, settings), settings, runSignal, { ...runOptions, reserveOutput });
@@ -14537,6 +14643,55 @@ async function executeExternalImageGeneration(prompt, negative, settings, contex
     }, signal);
 }
 
+// Draws a Sandbox request. It takes nothing from the open chat and never writes to it: the context is
+// an empty object because null would make the proxy payload read the open chat. Each picture is its
+// own external run, so a stop or a failure keeps the pictures that are already finished.
+async function executeSandboxGeneration({ prompt, negative, settings, pixaiEdit = null }, {
+    signal = null, onProgress = () => {}, onStatus = () => {}, onEntries = () => {},
+} = {}) {
+    const count = normalizeBatchCount(settings.batchCount);
+    const baseSeed = getBatchBaseSeed(settings, count);
+    const context = {};
+    const drawOne = index => enqueueExternalGeneration(async run => {
+        assertExternalGenerationRun(run);
+        onProgress({ index, count });
+        const runSettings = { ...settings, proxyChatImageIncludePersonality: false };
+        setGenerationSeedValue(runSettings, settings.sequentialSeeds ? seedForBatchIndex(baseSeed, index) : baseSeed);
+        let finalPrompt = applyStyle(expandWildcards(prompt), runSettings);
+        if (runSettings.appendQuality && runSettings.qualityTags) finalPrompt = `${runSettings.qualityTags}, ${finalPrompt}`;
+        const finalNegative = getProviderNegativePrompt(runSettings.provider, expandWildcards(negative || ""), runSettings);
+        const commitGuard = () => assertExternalGenerationRun(run);
+        let providerResult = null;
+        try {
+            providerResult = await generateForProvider(finalPrompt, finalNegative, runSettings, run.signal, {
+                context,
+                externalRun: run,
+                onStatus,
+                ...(pixaiEdit ? { pixaiEdit } : {}),
+            });
+            commitGuard();
+            if (!providerResult) return null;
+            const entries = await finalizeGeneratedResults(providerResult, finalPrompt, finalNegative, runSettings, {
+                commitGuard,
+                context,
+                promptWasLLM: false,
+                serverSubfolder: sanitizeServerSubfolder("Sandbox"),
+                signal: run.signal,
+                sourceChatId: "",
+                sourceMessageId: "",
+                sourceMessageSignature: "",
+            });
+            onEntries([...entries]);
+            return entries;
+        } catch (error) {
+            if (providerResult) releaseTransientProviderResult(providerResult);
+            throw error;
+        }
+    }, signal);
+    const { errors } = await collectBatchResults(count, drawOne);
+    return { failures: errors };
+}
+
 function getCapabilitySettingsSnapshot({ avatar = "", character = null, characterName = "" } = {}) {
     const context = avatar || character || characterName
         ? createScopedCharacterGenerationContext({ avatar, character, characterName })
@@ -14648,6 +14803,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
         customApiRefImages: [],
         nanobananaRefImages: [],
         nanogptRefImages: [],
+        kieRefImages: [],
         localRefImage: "",
         a1111ControlNetImage: "",
         ...(reproducibleSettings || {}),
@@ -16251,6 +16407,7 @@ function getCurrentRefImages(s) {
     if (s.provider === "nanobanana") return s.nanobananaRefImages || [];
     if (s.provider === "nanogpt") return s.nanogptRefImages || [];
     if (s.provider === "pixai") return s.pixaiRefImages || [];
+    if (s.provider === "kie") return s.kieRefImages || [];
     if (s.provider === "local") return s.localRefImage || "";
     return [];
 }
@@ -16267,6 +16424,7 @@ function cloneCharScopedState(s = getSettings()) {
         nanobananaRefImages: [...(s.nanobananaRefImages || [])],
         nanogptRefImages: [...(s.nanogptRefImages || [])],
         pixaiRefImages: [...(s.pixaiRefImages || [])],
+        kieRefImages: [...(s.kieRefImages || [])],
         localRefImage: s.localRefImage || "",
     };
 }
@@ -16279,7 +16437,7 @@ function applyCharScopedStateToGenerationSettings(settings, state) {
             settings[key] = state[key] ?? fallback[key];
         }
     }
-    for (const key of ["proxyRefImages", "customApiRefImages", "nanobananaRefImages", "nanogptRefImages", "pixaiRefImages"]) {
+    for (const key of ["proxyRefImages", "customApiRefImages", "nanobananaRefImages", "nanogptRefImages", "pixaiRefImages", "kieRefImages"]) {
         if (Object.prototype.hasOwnProperty.call(state, key)) {
             settings[key] = [...(state[key] || [])];
         }
@@ -16295,6 +16453,7 @@ function clearCharacterReferenceSettings(settings) {
     settings.nanobananaRefImages = [];
     settings.nanogptRefImages = [];
     settings.pixaiRefImages = [];
+    settings.kieRefImages = [];
     settings.localRefImage = "";
 }
 
@@ -16340,6 +16499,7 @@ function getScopedCharacterGenerationSettings(baseSettings, context) {
     if (settings.provider === "custom") settings.customApiRefImages = referenceList;
     if (settings.provider === "nanobanana") settings.nanobananaRefImages = referenceList;
     if (settings.provider === "nanogpt") settings.nanogptRefImages = referenceList;
+    if (settings.provider === "kie") settings.kieRefImages = referenceList;
     if (settings.provider === "local") settings.localRefImage = typeof references === "string" ? references : "";
     return settings;
 }
@@ -16372,6 +16532,7 @@ function applyCharScopedState(state, s = getSettings(), { forcePrompt = false } 
     s.customApiRefImages = [...(state.customApiRefImages || [])];
     s.nanobananaRefImages = [...(state.nanobananaRefImages || [])];
     s.nanogptRefImages = [...(state.nanogptRefImages || [])];
+    s.kieRefImages = [...(state.kieRefImages || [])];
     s.localRefImage = state.localRefImage || "";
 
     const negativeEl = document.getElementById("qig-negative");
@@ -16398,6 +16559,7 @@ function applyCharScopedState(state, s = getSettings(), { forcePrompt = false } 
     renderCustomApiRefImages();
     renderNanobananaRefImages();
     renderNanogptRefImages();
+    renderKieRefImages();
     const localPreview = document.getElementById("qig-local-ref-preview");
     if (localPreview) {
         localPreview.src = s.localRefImage || "";
@@ -16426,6 +16588,7 @@ function getGlobalConfigurationSettings(s = getSettings()) {
         customApiRefImages: Array.isArray(base.customApiRefImages) ? [...base.customApiRefImages] : [...(s.customApiRefImages || [])],
         nanobananaRefImages: Array.isArray(base.nanobananaRefImages) ? [...base.nanobananaRefImages] : [...(s.nanobananaRefImages || [])],
         nanogptRefImages: Array.isArray(base.nanogptRefImages) ? [...base.nanogptRefImages] : [...(s.nanogptRefImages || [])],
+        kieRefImages: Array.isArray(base.kieRefImages) ? [...base.kieRefImages] : [...(s.kieRefImages || [])],
         localRefImage: typeof base.localRefImage === "string" ? base.localRefImage : (s.localRefImage || ""),
     };
 }
@@ -16971,6 +17134,7 @@ async function performLoadCharSettings(isCurrent) {
     s.customApiRefImages = [];
     s.nanobananaRefImages = [];
     s.nanogptRefImages = [];
+    s.kieRefImages = [];
     s.localRefImage = "";
     if (hasRefs) {
         if (s.provider === "proxy") {
@@ -16981,6 +17145,8 @@ async function performLoadCharSettings(isCurrent) {
             s.nanobananaRefImages = [...refs];
         } else if (s.provider === "nanogpt") {
             s.nanogptRefImages = [...refs];
+        } else if (s.provider === "kie") {
+            s.kieRefImages = [...refs];
         } else if (s.provider === "local") {
             s.localRefImage = refs;
         }
@@ -16989,6 +17155,7 @@ async function performLoadCharSettings(isCurrent) {
     renderCustomApiRefImages();
     renderNanobananaRefImages();
     renderNanogptRefImages();
+    renderKieRefImages();
     const localPreview = document.getElementById("qig-local-ref-preview");
     if (localPreview) {
         localPreview.src = s.localRefImage || "";
@@ -17276,17 +17443,7 @@ function updateSelectedConfiguration() {
     return runSynchronizedStoreMutations(["qig_configurations", "qig_char_settings"], updateSelectedConfigurationNow);
 }
 
-async function loadConfiguration(id) {
-    const p = cloneSynchronizedValue(configurations.find(entry => entry?.id === id));
-    if (!p) return;
-    normalizeGenerationPresetStore([p]);
-    delete pendingConfigurationChanges?.lastLoadedPresetId;
-    const s = getSettings();
-    const activeCharacterOverride = charSettingsOverrideApplied;
-    const target = activeCharacterOverride ? { ...getGlobalConfigurationSettings(s) } : s;
-    // Every queued automation job holds a snapshot of the old provider and credentials.
-    _automationRevision += 1;
-    resetAutoGenerateCadence({ clearTimer: true });
+function applyConfigurationRecord(target, p) {
     // Reset the common keys and this record's provider keys to defaults first, so a
     // configuration is reproducible. Other providers' settings are never touched.
     const keys = getConfigurationKeys(p);
@@ -17307,6 +17464,21 @@ async function loadConfiguration(id) {
         Object.assign(target, normalizeComfyIntegrationSettings(target));
     }
     normalizeGenerationNumericSettings(target);
+    return target;
+}
+
+async function loadConfiguration(id) {
+    const p = cloneSynchronizedValue(configurations.find(entry => entry?.id === id));
+    if (!p) return;
+    normalizeGenerationPresetStore([p]);
+    delete pendingConfigurationChanges?.lastLoadedPresetId;
+    const s = getSettings();
+    const activeCharacterOverride = charSettingsOverrideApplied;
+    const target = activeCharacterOverride ? { ...getGlobalConfigurationSettings(s) } : s;
+    // Every queued automation job holds a snapshot of the old provider and credentials.
+    _automationRevision += 1;
+    resetAutoGenerateCadence({ clearTimer: true });
+    applyConfigurationRecord(target, p);
     if (target !== s) Object.assign(s, target);
     rememberCharSettingsBaseState(s, s);
     // Record review changes before character settings can yield to another configuration load.
@@ -18151,6 +18323,7 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         together: [["qig-together-key", "togetherKey"], ["qig-together-model", "togetherModel"]],
         zai: [["qig-zai-key", "zaiKey"], ["qig-zai-model", "zaiModel"], ["qig-zai-quality", "zaiQuality"]],
         pixai: [["qig-pixai-key", "pixaiKey"], ["qig-pixai-mode", "pixaiMode"], ["qig-pixai-prompt-helper", "pixaiPromptHelper"]],
+        kie: [["qig-kie-key", "kieKey"], ["qig-kie-model", "kieModel"], ["qig-kie-resolution", "kieResolution"], ["qig-kie-format", "kieOutputFormat"], ["qig-kie-quality", "kieQuality"]],
         local: [
             ["qig-local-url", "localUrl"],
             ["qig-local-type", "localType"],
@@ -18330,6 +18503,7 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
         renderPixaiLoraRows(s);
         setupPixaiLoraRows();
     }
+    if (provider === "kie") syncKieModelControls(s);
     syncGenerationSettingsControls(s);
     if (updateProviderVisibility) updateProviderUI();
 }
@@ -18391,21 +18565,11 @@ function addProxyRefImage(src, successMessage = "") {
     const s = getSettings();
     const value = String(src || "").trim();
     if (!value) return false;
-    if (!s.proxyRefImages) s.proxyRefImages = [];
-    if (s.proxyRefImages.length >= 15) {
-        qigToast.warning("Maximum 15 reference images reached");
+    const problem = addReferenceImageToSettings(s, value, "proxy");
+    if (problem) {
+        qigToast.warning(problem);
         return false;
     }
-    if (normalizeProxyRefImageSetting(s.proxyRefImageMode) === "url_only" && !normalizePublicHttpsImageUrl(value)) {
-        qigToast.warning("URL-only mode accepts only public HTTPS image URLs without credentials.");
-        return false;
-    }
-    const inlineBytes = s.proxyRefImages.reduce((total, source) => total + getInlineImageBytes(source), 0) + getInlineImageBytes(value);
-    if (inlineBytes > MAX_IMAGE_BYTES) {
-        qigToast.warning("Reference images are limited to 25 MiB total");
-        return false;
-    }
-    s.proxyRefImages.push(value);
     saveSettingsDebounced();
     renderRefImages();
     updateProxyCompatibilityUI();
@@ -18556,13 +18720,7 @@ function updateCustomApiUI() {
     updateGenerationCapabilitiesUI(s);
 }
 
-function updateGenerationCapabilitiesUI(settings = getSettings()) {
-    const capabilityById = {
-        "qig-steps": "steps",
-        "qig-cfg": "cfgScale",
-        "qig-sampler": "sampler",
-        "qig-seed": "seed",
-    };
+function getEffectiveGenerationCapabilities(settings) {
     let customCapabilities = null;
     if (settings.provider === "custom") {
         try {
@@ -18578,6 +18736,17 @@ function updateGenerationCapabilitiesUI(settings = getSettings()) {
         ? { ...settings, __qigNanoGptModelMetadata: nanoMetadata }
         : settings;
     const capabilities = getProviderGenerationCapabilities(settings.provider, capabilitySettings, customCapabilities);
+    return { capabilities, customCapabilities, nanoMetadata };
+}
+
+function updateGenerationCapabilitiesUI(settings = getSettings()) {
+    const capabilityById = {
+        "qig-steps": "steps",
+        "qig-cfg": "cfgScale",
+        "qig-sampler": "sampler",
+        "qig-seed": "seed",
+    };
+    const { capabilities, customCapabilities, nanoMetadata } = getEffectiveGenerationCapabilities(settings);
     for (const [id, capability] of Object.entries(capabilityById)) {
         const field = document.getElementById(id)?.closest(".qig-field");
         if (field) field.style.display = !capabilities[capability] ? "none" : "";
@@ -18720,6 +18889,47 @@ function removePixaiRefImage(idx) {
     s.pixaiRefImages.splice(idx, 1);
     saveSettingsDebounced();
     renderPixaiRefImages();
+}
+
+// Shows only the options the chosen Kie.ai model has.
+function syncKieModelControls(settings = getSettings()) {
+    const model = getKieModel(settings.kieModel);
+    const show = (id, visible) => {
+        const field = document.getElementById(id);
+        if (field) field.hidden = !visible;
+    };
+    show("qig-kie-resolution-field", Boolean(model?.resolutions));
+    show("qig-kie-format-field", Boolean(model?.formats));
+    show("qig-kie-quality-field", Boolean(model?.qualities));
+    show("qig-kie-reference-fields", Boolean(model?.references));
+    for (const option of document.querySelectorAll("#qig-kie-resolution option")) {
+        option.disabled = Boolean(model?.resolutions) && !model.resolutions.includes(option.value);
+    }
+    const hint = document.getElementById("qig-kie-reference-hint");
+    if (hint && model?.references) {
+        hint.textContent = model.references.required
+            ? formatLocaleSlots(translate("This model needs an input image. It takes up to ${0}."), model.references.max)
+            : formatLocaleSlots(translate("This model takes up to ${0} reference images."), model.references.max);
+    }
+    renderKieRefImages();
+}
+
+function kieModelOptions(current) {
+    const selected = getKieModel(current)?.id;
+    return [...new Set(KIE_MODELS.map(model => model.group))].map(group => `<optgroup label="${group}">${KIE_MODELS
+        .filter(model => model.group === group)
+        .map(model => `<option value="${model.id}" ${model.id === selected ? "selected" : ""}>${model.name}</option>`).join("")}</optgroup>`).join("");
+}
+
+function renderKieRefImages() {
+    const container = getOrCacheElement("qig-kie-refs");
+    if (container) renderReferenceImageList(container, getSettings().kieRefImages || [], removeKieRefImage);
+}
+
+function removeKieRefImage(idx) {
+    getSettings().kieRefImages.splice(idx, 1);
+    saveSettingsDebounced();
+    renderKieRefImages();
 }
 
 function renderNanogptRefImages() {
@@ -19255,6 +19465,7 @@ function createUI() {
                     </button>
 
                     <nav class="qig-quick-links" aria-label="Quick Image Gen tools">
+                        <button id="qig-sandbox-open-btn" class="menu_button" title="Try prompts and settings without touching a chat"><span class="fa-solid fa-paintbrush" aria-hidden="true"></span><span>Sandbox</span></button>
                         <button id="qig-gallery-settings-btn" class="menu_button" title="Browse generated images (Ctrl+Shift+G)" aria-label="Open generated image gallery"><span class="fa-solid fa-images" aria-hidden="true"></span><span>Gallery</span></button>
                         <button id="qig-prompt-history-btn" class="menu_button" title="View prompt history (Ctrl+Shift+H)" aria-label="Open prompt history"><span class="fa-solid fa-clock-rotate-left" aria-hidden="true"></span><span>History</span></button>
                         <button class="menu_button qig-logs-btn" title="View generation logs and errors"><span class="fa-solid fa-list-check" aria-hidden="true"></span><span>Logs</span></button>
@@ -19608,6 +19819,45 @@ function createUI() {
                         <option value="medium" ${s.pixaiPromptHelper === "medium" ? "selected" : ""}>Medium rewrite (extra cost)</option>
                     </select>
                     <div class="form-hint">Width and height snap to the nearest PixAI aspect ratio; a long side over 1280 px uses the larger 1.5k size. Steps, CFG and sampler apply to Haruka v2 and Hoshino v2 only.</div>
+                </div>
+
+                <div id="qig-kie-settings" class="qig-provider-section">
+                    <label for="qig-kie-key">Kie.ai API Key</label>
+                    <input id="qig-kie-key" type="password" value="${esc(s.kieKey)}" autocomplete="off">
+                    <small>Create one on the API Key page at kie.ai. Each image spends credits from your Kie.ai account.</small>
+                    <label for="qig-kie-model">Model</label>
+                    <select id="qig-kie-model">${kieModelOptions(s.kieModel)}</select>
+                    <div id="qig-kie-resolution-field">
+                        <label for="qig-kie-resolution">Resolution</label>
+                        <select id="qig-kie-resolution">${KIE_RESOLUTIONS.map(value => `<option value="${value}" ${s.kieResolution === value ? "selected" : ""}>${value}</option>`).join("")}</select>
+                        <small>Larger pictures usually cost more.</small>
+                    </div>
+                    <div id="qig-kie-quality-field">
+                        <label for="qig-kie-quality">Quality</label>
+                        <select id="qig-kie-quality">
+                            <option value="standard" ${s.kieQuality !== "high" ? "selected" : ""}>Standard</option>
+                            <option value="high" ${s.kieQuality === "high" ? "selected" : ""}>High (may cost more)</option>
+                        </select>
+                    </div>
+                    <div id="qig-kie-format-field">
+                        <label for="qig-kie-format">File format</label>
+                        <select id="qig-kie-format">
+                            <option value="png" ${s.kieOutputFormat !== "jpeg" ? "selected" : ""}>PNG</option>
+                            <option value="jpeg" ${s.kieOutputFormat === "jpeg" ? "selected" : ""}>JPEG</option>
+                        </select>
+                    </div>
+                    <div id="qig-kie-reference-fields" class="qig-field">
+                        <label>Reference Images</label>
+                        <div id="qig-kie-refs" class="qig-ref-grid"></div>
+                        <input type="file" id="qig-kie-ref-input" accept="image/*" multiple style="display:none">
+                        <div class="qig-ref-controls">
+                            <button id="qig-kie-ref-btn" class="menu_button" type="button" title="Add reference image files"><span class="fa-solid fa-paperclip"></span><span>Files</span></button>
+                            <input id="qig-kie-ref-url" type="text" placeholder="Paste image URL and press Enter">
+                        </div>
+                        <small id="qig-kie-reference-hint"></small>
+                        <small>Reference images are uploaded to Kie.ai, which deletes them after 24 hours.</small>
+                    </div>
+                    <div class="form-hint">Width and height snap to the nearest shape the model accepts. Stopping only ends the wait here: Kie.ai has no way to cancel a running image, so it may still finish and be charged.</div>
                 </div>
 
                 <div id="qig-local-settings" class="qig-provider-section">
@@ -20636,6 +20886,7 @@ function createUI() {
     document.getElementById("qig-save-char-btn").onclick = saveCharSettings;
     document.getElementById("qig-reset-char-btn").onclick = resetCharSettings;
     document.getElementById("qig-gallery-settings-btn").onclick = () => showGallery();
+    document.getElementById("qig-sandbox-open-btn").onclick = () => openSandbox();
     document.getElementById("qig-prompt-history-btn").onclick = showPromptHistory;
     document.getElementById("qig-context-media-manage").onclick = showContextMediaManager;
     document.getElementById("qig-chatgpt-nbp-setup").onclick = () => {
@@ -20770,6 +21021,14 @@ function createUI() {
     bind("qig-zai-key", "zaiKey");
     bind("qig-zai-model", "zaiModel");
     bind("qig-zai-quality", "zaiQuality");
+    bind("qig-kie-key", "kieKey");
+    bind("qig-kie-model", "kieModel", false, false, () => {
+        syncKieModelControls();
+        updateGenerationCapabilitiesUI();
+    });
+    bind("qig-kie-resolution", "kieResolution");
+    bind("qig-kie-quality", "kieQuality");
+    bind("qig-kie-format", "kieOutputFormat");
     bind("qig-pixai-key", "pixaiKey");
     bind("qig-pixai-mode", "pixaiMode");
     bind("qig-pixai-prompt-helper", "pixaiPromptHelper");
@@ -21385,6 +21644,36 @@ function createUI() {
         pixaiRefUrl.value = "";
     };
     renderPixaiRefImages();
+
+    // Kie.ai reference images handling
+    const kieRefInput = getOrCacheElement("qig-kie-ref-input");
+    document.getElementById("qig-kie-ref-btn").onclick = () => kieRefInput.click();
+    kieRefInput.onchange = async (e) => {
+        try {
+            const s = getSettings();
+            const { sources, errors } = await readValidatedReferenceFiles(e.target.files, s.kieRefImages || [], getKieReferenceLimit(s.kieModel));
+            reportReferenceFileErrors(errors);
+            if (!sources.length) return;
+            s.kieRefImages = [...(s.kieRefImages || []), ...sources];
+            saveSettingsDebounced();
+            renderKieRefImages();
+        } finally {
+            kieRefInput.value = "";
+        }
+    };
+    const kieRefUrl = getOrCacheElement("qig-kie-ref-url");
+    kieRefUrl.onkeydown = (e) => {
+        if (e.key !== "Enter" || !kieRefUrl.value.trim()) return;
+        const problem = addReferenceImageToSettings(getSettings(), kieRefUrl.value.trim(), "kie");
+        if (problem) {
+            qigToast.warning(problem);
+            return;
+        }
+        saveSettingsDebounced();
+        renderKieRefImages();
+        kieRefUrl.value = "";
+    };
+    syncKieModelControls();
 
     // NanoGPT reference images handling
     const nanogptRefInput = getOrCacheElement("qig-nanogpt-ref-input");
@@ -24132,29 +24421,42 @@ function warnSaveToServer(msg) {
     qigToast.warning(msg, "", { throttleKey: "save-to-server", logMessage: true });
 }
 
+const PROVIDER_MODEL_KEYS = Object.freeze({
+    pollinations: "pollinationsModel",
+    novelai: "naiModel",
+    gptimage: "gptImageModel",
+    arliai: "arliModel",
+    routeway: "routewayModel",
+    navy: "navyModel",
+    nanogpt: "nanogptModel",
+    chutes: "chutesModel",
+    civitai: "civitaiModel",
+    nanobanana: "nanobananaModel",
+    replicate: "replicateModel",
+    fal: "falModel",
+    together: "togetherModel",
+    zai: "zaiModel",
+    pixai: "pixaiModel",
+    kie: "kieModel",
+    proxy: "proxyModel",
+    custom: "customApiModel",
+});
+
+// Stability has one fixed model, so it has no key.
+function getProviderModelKey(provider, settings) {
+    if (provider === "local") return settings?.localType === "a1111" ? "a1111Model" : "localModel";
+    return Object.hasOwn(PROVIDER_MODEL_KEYS, provider) ? PROVIDER_MODEL_KEYS[provider] : null;
+}
+
 function getProviderModelId(settings, provider = settings?.provider) {
-    switch (provider) {
-        case "pollinations": return settings?.pollinationsModel || "flux";
-        case "novelai": return settings?.naiModel || null;
-        case "gptimage": return settings?.gptImageModel || null;
-        case "arliai": return settings?.arliModel || null;
-        case "routeway": return settings?.routewayModel || null;
-        case "navy": return settings?.navyModel || null;
-        case "nanogpt": return settings?.nanogptModel || null;
-        case "chutes": return settings?.chutesModel || null;
-        case "civitai": return settings?.civitaiModel || null;
-        case "nanobanana": return settings?.nanobananaModel || null;
-        case "stability": return "stable-diffusion-xl-1024-v1-0";
-        case "replicate": return settings?.replicateModel || null;
-        case "fal": return settings?.falModel || null;
-        case "together": return settings?.togetherModel || null;
-        case "zai": return settings?.zaiModel || "cogview-4-250304";
-        case "pixai": return String(settings?.pixaiModel || "").trim() || PIXAI_DEFAULT_MODEL;
-        case "local": return settings?.localType === "a1111" ? (settings?.a1111Model || null) : (settings?.localModel || null);
-        case "proxy": return settings?.proxyModel || null;
-        case "custom": return settings?.customApiModel || null;
-        default: return null;
-    }
+    if (provider === "stability") return "stable-diffusion-xl-1024-v1-0";
+    const key = getProviderModelKey(provider, settings);
+    const model = key ? settings?.[key] : null;
+    if (provider === "pixai") return String(model || "").trim() || PIXAI_DEFAULT_MODEL;
+    if (provider === "kie") return String(model || "").trim() || KIE_DEFAULT_MODEL;
+    if (provider === "pollinations") return model || "flux";
+    if (provider === "zai") return model || "cogview-4-250304";
+    return model || null;
 }
 
 function getMetadataSettings(s, options = {}) {
@@ -24389,6 +24691,39 @@ async function readInfoFromPNG(file) {
     return readPngMetadataBundle(await file.arrayBuffer());
 }
 
+function readGenerationParams(info) {
+    const structuredData = info.structured?.data && typeof info.structured.data === "object"
+        ? info.structured.data
+        : null;
+    const structuredRequest = structuredData?.effectiveRequest
+        ? sanitizeEffectiveRequest(structuredData.effectiveRequest)
+        : null;
+    const params = { ...(parseGenerationParameters(info.parameters) || {}) };
+    if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "prompt") && typeof structuredData.prompt === "string") {
+        params.prompt = structuredData.prompt;
+    }
+    if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "negativePrompt") && typeof structuredData.negativePrompt === "string") {
+        params.negativePrompt = structuredData.negativePrompt;
+    }
+    if (structuredRequest) {
+        const effectiveParameters = structuredRequest.parameters || {};
+        const reproducibleSettings = structuredRequest.settings || {};
+        for (const key of ["model", "width", "height", "steps", "cfgScale", "sampler", "seed"]) {
+            if (Object.prototype.hasOwnProperty.call(effectiveParameters, key)) {
+                params[key] = effectiveParameters[key];
+            } else if ((key === "width" || key === "height") && Object.prototype.hasOwnProperty.call(reproducibleSettings, key)) {
+                // Symbolic-resolution providers (Nanobanana aspectRatio/imageSize, NanoGPT
+                // symbolic sizes) have no effective pixel dimensions; restore the requested
+                // dimensions from the reproducible settings instead of losing them.
+                params[key] = reproducibleSettings[key];
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(effectiveParameters, "schedule")) params.scheduler = effectiveParameters.schedule;
+        if (structuredRequest.provider && PROVIDERS[structuredRequest.provider]) params.provider = structuredRequest.provider;
+    }
+    return { params, structuredRequest };
+}
+
 async function handleMetadataDrop(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -24415,35 +24750,7 @@ async function handleMetadataDrop(e) {
             return;
         }
 
-        const structuredData = info.structured?.data && typeof info.structured.data === "object"
-            ? info.structured.data
-            : null;
-        const structuredRequest = structuredData?.effectiveRequest
-            ? sanitizeEffectiveRequest(structuredData.effectiveRequest)
-            : null;
-        const params = { ...(parseGenerationParameters(info.parameters) || {}) };
-        if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "prompt") && typeof structuredData.prompt === "string") {
-            params.prompt = structuredData.prompt;
-        }
-        if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "negativePrompt") && typeof structuredData.negativePrompt === "string") {
-            params.negativePrompt = structuredData.negativePrompt;
-        }
-        if (structuredRequest) {
-            const effectiveParameters = structuredRequest.parameters || {};
-            const reproducibleSettings = structuredRequest.settings || {};
-            for (const key of ["model", "width", "height", "steps", "cfgScale", "sampler", "seed"]) {
-                if (Object.prototype.hasOwnProperty.call(effectiveParameters, key)) {
-                    params[key] = effectiveParameters[key];
-                } else if ((key === "width" || key === "height") && Object.prototype.hasOwnProperty.call(reproducibleSettings, key)) {
-                    // Symbolic-resolution providers (Nanobanana aspectRatio/imageSize, NanoGPT
-                    // symbolic sizes) have no effective pixel dimensions; restore the requested
-                    // dimensions from the reproducible settings instead of losing them.
-                    params[key] = reproducibleSettings[key];
-                }
-            }
-            if (Object.prototype.hasOwnProperty.call(effectiveParameters, "schedule")) params.scheduler = effectiveParameters.schedule;
-            if (structuredRequest.provider && PROVIDERS[structuredRequest.provider]) params.provider = structuredRequest.provider;
-        }
+        const { params, structuredRequest } = readGenerationParams(info);
         const hasStructuredSettings = structuredRequest
             && (structuredRequest.provider
                 || Object.keys(structuredRequest.parameters || {}).length
@@ -24574,6 +24881,7 @@ async function handleMetadataDrop(e) {
                     case "together": s.togetherModel = params.model; break;
                     case "zai": s.zaiModel = params.model; break;
                     case "pixai": s.pixaiModel = String(params.model).trim(); break;
+                    case "kie": if (getKieModel(params.model)) s.kieModel = String(params.model).trim(); break;
                     case "local":
                         if ((importedBackend || s.localType) === "comfyui") {
                             s.localModel = params.model;
@@ -24655,6 +24963,278 @@ async function handleMetadataDrop(e) {
     }
 }
 
+// === Image Sandbox ===
+const SANDBOX_TOOL_ID = "image-sandbox";
+const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css?v=20261223-image-sandbox";
+
+// A shallow copy of the settings without the open character's overrides, so the open chat cannot
+// change what the Sandbox draws.
+function getSandboxBaseSettings(configurationId, { keepReferenceImages = false } = {}) {
+    const prepare = keepReferenceImages ? value => ({ ...value }) : withoutReferenceImages;
+    const base = prepare(getGlobalConfigurationSettings(getSettings()));
+    const record = configurationId ? configurations.find(entry => entry?.id === configurationId) : null;
+    if (!record) return base;
+    const copy = cloneSynchronizedValue(prepare(record));
+    normalizeGenerationPresetStore([copy]);
+    return applyConfigurationRecord(base, copy);
+}
+
+function sandboxAcceptsImages(settings) {
+    if (["local", "proxy", "nanobanana"].includes(settings.provider)) return true;
+    const { capabilities, customCapabilities } = getEffectiveGenerationCapabilities(settings);
+    if (settings.provider === "custom") return Boolean(customCapabilities?.referenceImages);
+    return ["pixai", "nanogpt", "kie"].includes(settings.provider) && Boolean(capabilities.referenceImages);
+}
+
+function getSandboxController() {
+    sandboxController ||= createSandboxController({
+        storage: localStorage,
+        getDraftKey: () => accountStorageScope?.sandboxDraftKey || "",
+        getBaseSettings: getSandboxBaseSettings,
+        snapshotSettings: snapshotGenerationRunSettings,
+        getModelKey: getProviderModelKey,
+        normalizeSettings: normalizeGenerationNumericSettings,
+        acceptsImages: sandboxAcceptsImages,
+        addReferenceImage: addReferenceImageToSettings,
+        execute: executeSandboxGeneration,
+        addToGallery: addBatchToGallery,
+        rememberPrompt: rememberPromptHistory,
+        createSeed: generateRandomSeed,
+        listConfigurations: listSandboxConfigurations,
+        notifyFinished: job => {
+            if (job.entries.length) qigToast.success(uiText("Your Sandbox picture is ready."), "Image Sandbox");
+            else qigToast.error(qigErrorText(job.error), "Image Sandbox");
+        },
+        log,
+    });
+    return sandboxController;
+}
+
+function listSandboxConfigurations() {
+    return configurations.filter(entry => entry?.id).map(({ id, name, provider }) => ({ id, name, provider }));
+}
+
+// Everything the page needs to know about the service the Sandbox would use now.
+function describeSandboxSettings() {
+    const settings = getSandboxController().getEffectiveSettings();
+    const { provider } = settings;
+    const { capabilities, nanoMetadata } = getEffectiveGenerationCapabilities(settings);
+    const supportsNegative = providerSupportsNegativePrompt(provider, settings);
+    const modelId = getProviderModelId(settings);
+    const acceptsImages = sandboxAcceptsImages(settings);
+    return {
+        provider,
+        providerName: PROVIDERS[provider]?.name || provider,
+        modelName: (provider === "pixai" ? getPixaiModelName(modelId) : provider === "kie" ? getKieModelName(modelId) : modelId) || "",
+        models: provider === "kie" ? KIE_MODELS : PROVIDER_MODELS[provider] || [],
+        hasModel: Boolean(getProviderModelKey(provider, settings)),
+        values: readSandboxValues(settings, getProviderModelKey),
+        capabilities,
+        supportsNegative,
+        ignored: listIgnoredControls(capabilities, supportsNegative),
+        acceptsImages,
+        usesStrength: (provider === "local" && settings.localType === "a1111" && !settings.a1111IpAdapter)
+            || (provider === "nanogpt" && acceptsImages && Boolean(getNanoGptStrengthParameter(nanoMetadata))),
+        usesExtraInstructions: ["nanobanana", "proxy"].includes(provider),
+        warnings: collectQigStatus({ ...settings, autoGenerate: false, injectEnabled: false }).warnings,
+    };
+}
+
+// The request goes out alone: no chat messages, character or persona.
+async function writeSandboxPrompt(request, style, signal) {
+    const settings = { ...getSettings(), llmOverrideChatDepth: 0 };
+    const instruction = buildSandboxPromptInstruction({ request, style });
+    const reply = settings.llmOverrideEnabled && settings.llmOverrideProfileId
+        ? await callOverrideLLM(instruction, "", signal, { settings, role: settings.llmRequestRole })
+        : await callInternalStandaloneLLM(instruction, {
+            signal, quietName: "ImageSandboxPrompt", label: "Image Sandbox prompt", role: settings.llmRequestRole,
+        });
+    const text = String(reply || "")
+        .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "")
+        .replace(/^\s*```[a-z]*\s*|\s*```\s*$/gi, "")
+        .trim()
+        .replace(/^prompt\s*:\s*/i, "")
+        .replace(/^"([\s\S]*)"$/, "$1")
+        .trim();
+    if (!text) throw new Error(uiText("The AI sent back an empty prompt. Try again."));
+    return text;
+}
+
+async function readSandboxSettingsFromImage(file) {
+    if (file.type !== "image/png" && !/\.png$/i.test(file.name)) return uiText("Only PNG images carry generation settings.");
+    if (file.size > MAX_PNG_FILE_BYTES) return uiText("That image is too large to read.");
+    const info = await readInfoFromPNG(file);
+    if (!info.parameters && !info.structured) return uiText("This image has no generation settings in it.");
+    const { params } = readGenerationParams(info);
+    const sampler = getSamplerControlValue(String(params.sampler || "").replace(/ Karras$/, ""));
+    getSandboxController().useEntry({
+        prompt: params.prompt,
+        negative: params.negativePrompt,
+        metadataSettings: { ...params, sampler: SAMPLERS.includes(sampler) ? sampler : undefined },
+    });
+    return "";
+}
+
+async function saveSandboxConfigurationNow() {
+    const { draft } = getSandboxController().getState();
+    const settings = applySandboxOverrides(
+        getSandboxBaseSettings(draft.configurationId, { keepReferenceImages: true }), draft.overrides, getProviderModelKey);
+    normalizeGenerationNumericSettings(settings);
+    Object.assign(settings, { prompt: draft.prompt.trim(), negativePrompt: draft.negative.trim() });
+    const choice = { activeId: draft.configurationId, provider: settings.provider };
+    const name = (await qigInput("Configuration name:", {
+        okButton: "Save", defaultValue: getConfigurationSaveDefaultName(configurations, choice), selectText: true,
+    }) || "").trim();
+    if (!name) return "";
+    const { existingIndex, needsConfirm } = resolveConfigurationSave(configurations, { name, ...choice });
+    if ((needsConfirm || existingIndex >= 0) && !await qigConfirm(t`Overwrite "${name}"?`, { okButton: "Overwrite", finalText: true })) return "";
+    const record = { id: existingIndex >= 0 ? configurations[existingIndex].id : generateUUID(), name };
+    for (const key of getConfigurationKeys(settings)) {
+        if (settings[key] !== undefined) record[key] = cloneSynchronizedValue(settings[key]);
+    }
+    const nextStore = existingIndex >= 0
+        ? configurations.map((entry, index) => (index === existingIndex ? record : entry))
+        : [...configurations, record];
+    if (!await commitConfigurationStore(nextStore)) return "";
+    renderConfigurationSelect();
+    return name;
+}
+
+// Changes the live settings the way editing the same fields in Quick Image Gen would.
+async function applySandboxToLiveSettings() {
+    const { configurationId, overrides } = getSandboxController().getState().draft;
+    if (!await qigConfirm("Use these Sandbox settings in Quick Image Gen? Your Quick Image Gen prompt stays as it is.", { okButton: "Apply" })) return false;
+    if (configurationId) await loadConfiguration(configurationId);
+    const s = getSettings();
+    _automationRevision += 1;
+    applySandboxOverrides(s, overrides, getProviderModelKey);
+    normalizeGenerationNumericSettings(s);
+    updateQigStatusLine();
+    saveSettingsDebounced();
+    refreshAllUI(s);
+    return true;
+}
+
+async function insertSandboxEntry(entry) {
+    try {
+        if (getSettings().insertAsHiddenReply) await insertImageAsHiddenReply(entry);
+        else await insertImageIntoMessage(entry, null, {});
+        announceChatInsert(t`Image inserted into the chat.`);
+    } catch (error) {
+        showInsertFailure(error);
+    }
+}
+
+async function downloadSandboxEntries(entries) {
+    const outcomes = [];
+    const stamp = Date.now();
+    for (const [index, entry] of entries.entries()) {
+        if (index) await abortableSleep(300);
+        outcomes.push(await downloadWithMetadata(entry.url, `sandbox-${stamp}-${index + 1}.png`, entry.prompt, entry.negative, {
+            ...entry.metadataSettings, effectiveRequest: entry.effectiveRequest,
+        }, { notify: false }));
+    }
+    const { failed } = summarizeOperationOutcomes(outcomes);
+    if (failed) qigToast.error(formatInterfaceSlots(translate("Could not download ${0} image(s)"), i18n, failed), "Image Sandbox");
+}
+
+function createSandboxApi(controller) {
+    return {
+        ...controller,
+        describe: describeSandboxSettings,
+        listProviders: () => Object.entries(PROVIDERS).map(([id, { name }]) => ({ id, name })),
+        listConfigurations: listSandboxConfigurations,
+        listStyles: () => Object.entries(STYLES).map(([id, { name }]) => ({ id, name })),
+        listSamplers: () => SAMPLERS.map(id => ({ id, name: SAMPLER_DISPLAY_NAMES[id] || id })),
+        listGallery: () => sessionGallery,
+        dimensionsForAspect,
+        createSeed: generateRandomSeed,
+        writePrompt: writeSandboxPrompt,
+        readSettingsFromImage: readSandboxSettingsFromImage,
+        saveAsConfiguration: () => runSynchronizedStoreMutations(["qig_configurations", "qig_char_settings"], saveSandboxConfigurationNow),
+        applyToQuickImageGen: applySandboxToLiveSettings,
+        async addImageFiles(files) {
+            const { sources, errors } = await readValidatedReferenceFiles(files, [], files.length);
+            if (errors.length) reportReferenceFileErrors(errors);
+            return controller.addImages(sources.map((source, index) => ({ source, name: files[index]?.name })));
+        },
+        async addEntryImage(entry) {
+            return controller.addImages([{ source: await persistReferenceImageSource(entry.url), name: entry.prompt }]);
+        },
+        async editEntryWithPixai(entry) {
+            const spec = await openPixaiEditSpec(entry.url, entry.prompt, controller.getEffectiveSettings().pixaiModel);
+            return spec ? controller.editWithPixai(spec.edit, spec.prompt.trim() || entry.prompt) : "";
+        },
+        hasChat: () => Boolean(getContext()?.chatId),
+        insertIntoChat: insertSandboxEntry,
+        download: downloadSandboxEntries,
+        openGallery: showGallery,
+        openLogs: showLogs,
+        openSettings: () => globalThis.NeconyanShell?.openIncludedTool?.("quick-image-gen"),
+        confirm: qigConfirm,
+        toast: qigToast,
+        errorText: qigErrorText,
+        createPopup,
+        hidePopup,
+    };
+}
+
+async function fillSandbox(mount) {
+    mount.innerHTML = `<p class="qig-sandbox-loading" role="status">${uiText("Getting the Sandbox ready...")}</p>`;
+    try {
+        await ensureQuickImageGenReady();
+        const [{ createSandboxView }] = await Promise.all([
+            import("./lib/sandbox-ui.js"),
+            loadStylesheetAsync(SANDBOX_STYLESHEET, { id: "qig-sandbox-css", priority: "high" }),
+        ]);
+        await galleryInitializationPromise;
+        if (sandboxMount !== mount) return;
+        const controller = getSandboxController();
+        controller.setMounted(true);
+        mount.replaceChildren();
+        sandboxView = createSandboxView(mount, createSandboxApi(controller));
+    } catch (error) {
+        if (sandboxMount !== mount) return;
+        log(`Image Sandbox failed to open: ${error.message}`);
+        mount.innerHTML = `<div class="qig-sandbox-loading" role="alert"><p>${uiText("The Image Sandbox could not open.")}</p><button type="button" class="menu_button">${uiText("Retry")}</button></div>`;
+        mount.querySelector("button").onclick = () => { void fillSandbox(mount); };
+    }
+}
+
+// The host page calls this and shows the returned element at once; the page fills in when ready.
+function mountSandbox(host) {
+    unmountSandbox();
+    const mount = document.createElement("div");
+    mount.className = "qig-sandbox-mount";
+    host.append(mount);
+    sandboxMount = mount;
+    void fillSandbox(mount);
+    return mount;
+}
+
+// Pictures keep drawing after the page closes.
+function unmountSandbox() {
+    sandboxView?.destroy();
+    sandboxView = null;
+    sandboxMount?.remove();
+    sandboxMount = null;
+    sandboxController?.setMounted(false);
+    sandboxController?.flushDraft();
+}
+
+function openSandbox(entry = null) {
+    if (entry) getSandboxController().useEntry(entry);
+    // Pictures can be opened from the Gallery, so close everything covering the page.
+    for (const popup of [...openQigPopups]) hidePopup(popup, { restoreFocus: false });
+    return globalThis.NeconyanShell?.openIncludedTool?.(SANDBOX_TOOL_ID);
+}
+
+function destroySandbox() {
+    unmountSandbox();
+    sandboxController?.destroy();
+    sandboxController = null;
+}
+
 const quickImageGenCapability = Object.freeze({
     ensureReady: ensureQuickImageGenReady,
     async openGallery(returnFocusElement) {
@@ -24664,10 +25244,14 @@ const quickImageGenCapability = Object.freeze({
     generateImage: generateCapabilityImage,
     generateScopedImage,
     getSettingsSnapshot: getCapabilitySettingsSnapshot,
+    mountSandbox,
+    unmountSandbox,
+    openSandbox,
 });
 unregisterQuickImageGenCapability = registerExtensionCapability(extensionName, quickImageGenCapability);
 
 export function deactivate() {
+    destroySandbox();
     abortExternalGenerationRun(activeExternalGenerationRun);
     unregisterQuickImageGenCapability?.();
     unregisterQuickImageGenCapability = null;

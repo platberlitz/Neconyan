@@ -22,15 +22,17 @@ function harness() {
     page.addEventListener = (type, ...rest) => { added.push(type); return add.call(page, type, ...rest); };
     page.removeEventListener = (type, ...rest) => { removed.push(type); return remove.call(page, type, ...rest); };
     const teardowns = [];
+    const draftSaves = [];
     const context = {
         window: page, document: new EventTarget(), teardowns,
         createLifecycleScope, bindImageInputRefreshPage: () => {}, refreshPromptImageEffectiveStateSoon: () => {},
         lifecycleCleanupInstalled: false, pageLifecycleScope: null,
+        sandboxController: { flushDraft: () => draftSaves.push('saved') },
     };
     vm.createContext(context);
     vm.runInContext(installation, context);
     vm.runInContext(`function teardownQuickImageGen() {\n    teardowns.push('teardown');\n${teardownTail}}`, context);
-    return { context, page, added, removed, teardowns };
+    return { context, page, added, removed, teardowns, draftSaves };
 }
 
 function pagehide(persisted) {
@@ -41,6 +43,20 @@ function pagehide(persisted) {
 }
 
 describe('Quick Image Gen page lifecycle', () => {
+    test('the Sandbox draft is saved when the page is hidden or left, even if the page is kept', () => {
+        const h = harness();
+        h.context.installLifecycleCleanup();
+        h.context.document.visibilityState = 'visible';
+        h.context.document.dispatchEvent(new Event('visibilitychange'));
+        expect(h.draftSaves).toHaveLength(0);
+        h.context.document.visibilityState = 'hidden';
+        h.context.document.dispatchEvent(new Event('visibilitychange'));
+        expect(h.draftSaves).toHaveLength(1);
+        h.page.dispatchEvent(pagehide(true));
+        expect(h.draftSaves).toHaveLength(2);
+        expect(h.teardowns).toEqual([]);
+    });
+
     test('listens for "pagehide" alone and tears down once when the page is really left', () => {
         const h = harness();
         h.context.installLifecycleCleanup();

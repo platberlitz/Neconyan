@@ -12,7 +12,7 @@ export const DIRECT_IMAGE_PROVIDERS = Object.freeze([
 ]);
 
 /** Providers whose paid submission is saved before read-only polling. */
-export const QUEUED_IMAGE_PROVIDERS = Object.freeze(['replicate', 'civitai', 'pixai']);
+export const QUEUED_IMAGE_PROVIDERS = Object.freeze(['replicate', 'civitai', 'pixai', 'kie']);
 
 const trustedErrors = new WeakSet();
 
@@ -102,6 +102,7 @@ export function assertQuickImageGenConfigured(settings) {
         case 'replicate': requireKey(settings.replicateKey, 'Replicate API key'); break;
         case 'civitai': requireKey(settings.civitaiKey, 'CivitAI API key'); break;
         case 'pixai': requireKey(settings.pixaiKey, 'PixAI API key'); break;
+        case 'kie': requireKey(settings.kieKey, 'Kie.ai API key'); break;
         case 'local':
             if (settings.localType === 'comfyui') comfyImageBaseUrl(settings);
             else a1111BaseUrl(settings);
