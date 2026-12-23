@@ -78,7 +78,7 @@ async function fixture({ ready = true, styled = true } = {}) {
     const types = Object.fromEntries(keys.map(key => [key, key]));
     const storage = { isReady: ready, value: null, getItem() { return this.value; }, setItem: jest.fn(function (_, value) { this.value = value; }) };
     const { manager } = await managerFixture({
-        './prompt-manager-lifecycle/index.js': { resolvePromptManagerScrollRestore: () => ({ shouldRestore: false }) },
+        './prompt-manager-lifecycle/index.js': {},
     }, {
         document: { activeElement: null, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
         window: { matchMedia: () => ({ matches: false }) },

@@ -65,6 +65,7 @@ import {
 } from './neconyan-native-workspaces.js';
 import { wireHomePersonaChoice } from './scratchpad/home-persona.js';
 import { setUserAvatar } from './personas.js';
+import { keepInPlace } from './scroll-place.js';
 import { styleUrl } from './style-url.js';
 
 wireHomePersonaChoice();
@@ -17814,7 +17815,7 @@ function createCompactModeSettingsGroup(mode = 'mobile') {
 
     checkbox.addEventListener('change', event => {
         const input = event.currentTarget;
-        setCompactMode(input instanceof HTMLInputElement && input.checked);
+        if (input instanceof HTMLInputElement) keepInPlace(input, () => setCompactMode(input.checked));
     });
 
     copy.append(title, description);

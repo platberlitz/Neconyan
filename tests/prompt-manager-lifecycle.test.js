@@ -4,7 +4,6 @@ import {
     PROMPT_MANAGER_RENDER_MODE,
     PROMPT_MANAGER_RENDER_SKIP_REASON,
     resolvePromptManagerRenderState,
-    resolvePromptManagerScrollRestore,
 } from '../public/scripts/prompt-manager-lifecycle/index.js';
 
 describe('prompt manager lifecycle helper', () => {
@@ -79,26 +78,6 @@ describe('prompt manager lifecycle helper', () => {
             shouldRender: true,
             shouldRunDryGenerate: false,
             mode: PROMPT_MANAGER_RENDER_MODE.LIVE,
-        });
-    });
-
-    test('resolves scroll restoration only for finite scroll positions', () => {
-        expect(resolvePromptManagerScrollRestore({ scrollPosition: 42 })).toEqual({
-            shouldRestore: true,
-            scrollPosition: 42,
-            shouldRestoreAfterAnimationFrame: true,
-        });
-
-        expect(resolvePromptManagerScrollRestore({ scrollPosition: null })).toEqual({
-            shouldRestore: false,
-            scrollPosition: null,
-            shouldRestoreAfterAnimationFrame: false,
-        });
-
-        expect(resolvePromptManagerScrollRestore({ scrollPosition: Number.NaN })).toEqual({
-            shouldRestore: false,
-            scrollPosition: null,
-            shouldRestoreAfterAnimationFrame: false,
         });
     });
 });

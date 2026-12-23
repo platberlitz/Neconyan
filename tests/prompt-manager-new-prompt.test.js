@@ -173,6 +173,7 @@ describe('unsaved new-prompt draft across async redraws', () => {
                 renderTemplateAsync: () => new Promise(resolve => resolvers.push(resolve)),
             },
             './power-user.js': { power_user: { prompt_manager_drag_locked: false } },
+            './scroll-place.js': { holdScrollPlace: () => () => {} },
         }, {
             HTMLElement: FakeElement,
             HTMLSelectElement: FakeSelect,
