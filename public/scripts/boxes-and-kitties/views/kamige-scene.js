@@ -1,6 +1,7 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { mountMore } from '../components/kamige-more.js';
 import { createReader } from '../components/kamige-reader.js';
+import { closedStory } from './kamige-bonds.js';
 
 export { mountBonds } from './kamige-bonds.js';
 
@@ -83,9 +84,12 @@ export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = 
     const group = (label, list) => (list.length ? h('div', { class: 'bk-plaques', role: 'group', 'aria-label': label }, list) : null);
     const decisions = cards(kind => kind === 'decision');
     const box = hearing?.draw({ primary, nodes });
+    const { scene, bonds = [] } = state.kamige;
+    const closed = decisions.length && scene?.kind === 'route-lock' ? bonds.filter(bond => scene.present.includes(bond.npc)) : [];
     return [
         box,
         hearing?.leads() ? null : sectionTitle((decisions.length && state.kamige.decision?.prompt) || 'What do you do?'),
+        ...closed.map(bond => closedStory(state, bond)).filter(Boolean).map(text => h('p', { class: 'bk-quiet bk-route-closed', text })),
         group('Your answer', decisions),
         group('Hearing', cards(kind => kind === 'hearing')),
         talkRow,

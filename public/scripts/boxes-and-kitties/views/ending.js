@@ -68,6 +68,13 @@ export function colophon(result, { kittyless = false } = {}) {
     ]);
 }
 
+/** Whose story a kamige turned out to be; nothing for a campaign. */
+export function storyLine(story) {
+    if (!story) return null;
+    const text = story.title || (story.name ? `${story.name}'s story` : 'Your own story');
+    return h('p', { class: 'bk-quiet bk-ending-story', text });
+}
+
 export function renderEnding({ result, kittyless = false, actions }) {
     const chronicle = result?.chronicle || {};
     const ending = chronicle.ending || {};
@@ -99,6 +106,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                 h('span', { class: 'bk-ending-mark' }, [icon(ENDING_ICONS[cls] || 'fa-book')]),
                 h('span', { class: 'bk-ending-class', text: endingClassLabel(cls) }),
                 heading(ending.title || chronicle.title || 'The end', 2, 'bk-heading bk-ending-title'),
+                storyLine(ending.story),
                 ending.cause ? h('p', { class: 'bk-quiet bk-ending-cause', text: ending.cause }) : null,
             ]),
             epilogue.length

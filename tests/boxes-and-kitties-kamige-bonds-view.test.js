@@ -88,6 +88,33 @@ describe('the Bonds page of a kamige', () => {
         play.bonds.destroy();
     });
 
+    test('says whose story is followed, and names the heart event of the last moment', () => {
+        const play = table();
+        const { kamige } = play.view.state;
+        const page = () => { play.tabs[1].click(); return textOf(play.folio); };
+        expect(page()).not.toContain('You are following');
+        kamige.route = { npc: 'toby', title: null };
+        expect(page()).toContain('You are following Toby\'s story.');
+        kamige.route = { npc: null, title: null };
+        expect(page()).toContain('You are following your own story.');
+        kamige.route = { npc: null, title: 'Nobody Walks You Home' };
+        expect(page()).toContain('You are following \'Nobody Walks You Home\'.');
+        kamige.bonds[0].last = { title: 'A Slow Afternoon', answer: 'Knead with Toby', heart: 'The Lopsided Loaf', from: null, to: null };
+        expect(page()).toContain('\'The Lopsided Loaf\', during \'A Slow Afternoon\'');
+    });
+
+    test('says why a story is closed, and never names somebody who has not been met', () => {
+        const play = table();
+        const { state } = play.view;
+        const noor = state.kamige.bonds[1];
+        noor.closed = ['toby'];
+        play.tabs[1].click();
+        expect(textOf(play.folio)).not.toContain('closed this time');
+        state.cast.push({ id: 'noor', name: 'Noor Castellan' });
+        play.tabs[1].click();
+        expect(textOf(play.folio)).toContain('Noor\'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: Toby.');
+    });
+
     test('saves the switch for exact numbers', async () => {
         const play = table();
         play.tabs[1].click();

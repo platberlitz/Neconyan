@@ -8,6 +8,7 @@ installFakeDom();
 const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
 const { createHearing, nameChapter, pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { renderEnding } = await import('../public/scripts/boxes-and-kitties/views/ending.js');
 const { createKamigeSetup } = await import('../public/scripts/boxes-and-kitties/views/kamige-setup.js');
 const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
 
@@ -51,6 +52,31 @@ describe('Kamige Choices page', () => {
         const parts = draw([CHECK]);
         expect(parts).toHaveLength(2);
         expect(textOf(parts[0])).toBe('What do you do?');
+    });
+
+    it('says at the route question whose story is closed, and says nothing in any other scene', () => {
+        const page = kind => sceneChoices({
+            state: {
+                cast: [{ id: 'toby', name: 'Toby' }, { id: 'noor', name: 'Noor Castellan' }],
+                kamige: { decision: { prompt: PROMPT }, scene: { kind, present: ['toby', 'noor'] }, bonds: [{ npc: 'toby', closed: null }, { npc: 'noor', closed: ['toby'] }] },
+            },
+            primary: [ANSWER],
+            nodes: [plaque(ANSWER, { state: 'rest' })],
+        });
+        const [question, reason, answers] = page('route-lock');
+        expect(textOf(question)).toBe(PROMPT);
+        expect(textOf(reason)).toMatch(/^Noor's own story is closed this time\. .* Toby\.$/);
+        expect(answers.getAttribute('aria-label')).toBe('Your answer');
+        expect(page('story')).toHaveLength(2);
+    });
+
+    it('says on the ending whose story it was, and nothing for a campaign', () => {
+        const ending = story => renderEnding({ result: { chronicle: { ending: { class: 'victory', title: 'The end', story } } }, actions: {} });
+        const line = story => ending(story).querySelector('.bk-ending-story');
+        expect(textOf(line({ name: 'Billie Oduya', title: null }))).toBe('Billie Oduya\'s story');
+        expect(textOf(line({ name: 'Kit Arkwright', title: 'What the Sexton Buried' }))).toBe('What the Sexton Buried');
+        expect(textOf(line({ name: null, title: null }))).toBe('Your own story');
+        expect(line(undefined)).toBeNull();
     });
 
     it('says when an answer is locked', () => {

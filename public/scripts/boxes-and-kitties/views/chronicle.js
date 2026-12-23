@@ -6,7 +6,7 @@ import { renderAside, renderBubble } from '../components/bubble.js';
 import { beatsForLines } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierDisplayLabel } from '../shared/labels.js';
-import { colophon, namesFor } from './ending.js';
+import { colophon, namesFor, storyLine } from './ending.js';
 
 function tally(summary = {}, turns = []) {
     const callouts = Number.isFinite(Number(summary.calloutsTotal))
@@ -294,6 +294,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ch
             h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
                 h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
                 ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
+                storyLine(ending.story),
                 (epilogue.length || (Array.isArray(chronicle.epilogue?.lines) && chronicle.epilogue.lines.length))
                     ? (renderLinesOrProse(chronicle.epilogue?.lines, chronicle.epilogue?.text, viewShape, kittyless)
                         || h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))))

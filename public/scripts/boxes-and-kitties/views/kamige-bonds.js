@@ -19,6 +19,17 @@ const CHIP_MS = 4200;
 const simple = () => document.documentElement.classList.contains('neconyan-simple-mode');
 const signed = amount => (amount > 0 ? `+${amount}` : `−${Math.abs(amount)}`);
 
+/** The name people use: the one in quotes when there is one, as in Tobias 'Toby' Penhallow. */
+const shortName = name => name.match(/['‘"“]([^'’"”]+)['’"”]\s/)?.[1] ?? name.split(' ')[0];
+
+/** Why somebody's story cannot be followed yet, or null when it can, or when they have not been met. */
+export function closedStory({ cast }, { npc, closed }) {
+    const names = [npc, ...closed ?? []].map(id => cast.find(entry => entry.id === id)?.name).filter(Boolean).map(shortName);
+    if (!closed || names.length <= closed.length) return null;
+    const [name, ...others] = names;
+    return `${name}'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: ${others.join(', ')}.`;
+}
+
 /**
  * The Bonds page of a kamige, with its tab, its switch in the desktop bar, and
  * what the story shows when a bond moves: a chip, the reason, a stage card.
@@ -59,8 +70,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
     // Everybody met so far: `npcs` holds only the people in the open scene.
     const known = npc => view().state.cast.find(entry => entry.id === npc)?.name;
     const nameOf = npc => known(npc) || 'Somebody';
-    /** The name people use: the one in quotes when there is one, as in Tobias 'Toby' Penhallow. */
-    const firstName = npc => nameOf(npc).match(/['‘"“]([^'’"”]+)['’"”]\s/)?.[1] ?? nameOf(npc).split(' ')[0];
+    const firstName = npc => shortName(nameOf(npc));
     const meterOf = change => (change.npc ? kamige().bonds.find(bond => bond.npc === change.npc)?.meters : kamige().meters)
         ?.find(meter => meter.id === change.meter);
 
@@ -100,11 +110,18 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
         ? list.map(word => h('span', { class: 'bk-bond-tag', text: word }))
         : [h('span', { class: 'bk-quiet', text: 'Still a mystery' })]);
 
-    function momentText({ title, answer }) {
+    function momentText({ title, answer, heart }) {
+        if (heart) return `'${heart}', during '${title}'`;
         return answer ? `In '${title}' you chose: ${answer}` : `In '${title}'`;
     }
 
+    function followed({ npc, title }) {
+        if (title) return `You are following '${title}'.`;
+        return npc ? `You are following ${firstName(npc)}'s story.` : 'You are following your own story.';
+    }
+
     function bondCard(bond) {
+        const shut = closedStory(view().state, bond);
         const drift = [DRIFT[bond.drift], bond.complicated ? 'Complicated' : '', bond.condition].filter(Boolean).join(' · ');
         return h('article', { class: 'bk-bond-card', dataset: { bkChosen: String(bond.npc === chosen) }, 'aria-label': nameOf(bond.npc) }, [
             h('div', { class: 'bk-bond-head' }, [
@@ -116,6 +133,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
                     bond.stage ? h('p', { class: 'bk-bond-drift', text: drift }) : null,
                 ].filter(Boolean)),
             ]),
+            shut ? h('p', { class: 'bk-quiet bk-bond-closed', text: shut }) : null,
             h('div', { class: 'bk-bond-meters' }, tracks(bond.npc, bond.meters)),
             h('dl', { class: 'bk-bond-facts' }, [
                 fact('Likes', words(bond.likes)),
@@ -123,7 +141,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
                 bond.last ? fact('Last moment', [h('span', { text: momentText(bond.last) })]) : null,
                 bond.clue ? fact('What might move them', [h('span', { text: bond.clue })]) : null,
             ].filter(Boolean)),
-        ]);
+        ].filter(Boolean));
     }
 
     function exactSwitch() {
@@ -140,13 +158,14 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
     }
 
     function draw() {
-        const { bonds, meters } = kamige();
+        const { bonds, meters, route } = kamige();
         if (!bonds.some(bond => bond.npc === chosen)) chosen = bonds[0]?.npc ?? null;
         const held = page.contains(document.activeElement) ? document.activeElement.dataset.bkHold : null;
         const people = h('div', { class: 'bk-bond-people', role: 'group', 'aria-label': 'Choose a person' }, bonds.map(({ npc }) => h('button', {
             type: 'button', class: 'bk-bond-pick', 'aria-pressed': String(npc === chosen), dataset: { bkHold: npc }, onclick: () => { chosen = npc; draw(); },
         }, [portrait(npc, 'bk-bond-mini'), h('span', { text: firstName(npc) })])));
         page.replaceChildren(...[
+            route ? h('p', { class: 'bk-bonds-route', text: followed(route) }) : null,
             meters.length ? h('div', { class: 'bk-bonds-band', role: 'group', 'aria-label': 'Story meters' }, tracks(null, meters)) : null,
             bonds.length > 1 ? people : null,
             h('div', { class: 'bk-bond-cards' }, bonds.map(bondCard)),
