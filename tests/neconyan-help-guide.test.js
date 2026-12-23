@@ -124,7 +124,7 @@ describe('Neconyan /? help guide', () => {
     });
 
     test('the guide stylesheet loads deferred and only styles the guide', () => {
-        expect(indexHtml).toMatch(/<link href="css\/neconyan-help\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+        expect(indexHtml).toMatch(/<link href="css\/neconyan-help\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
         const selectors = helpCss
             .replace(/\/\*[\s\S]*?\*\//g, '')
             .match(/[^{}]+(?=\{)/g)

@@ -7,21 +7,11 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const read = file => readFileSync(path.join(repoRoot, file), 'utf8').replace(/\r\n/g, '\n');
 
 const indexHtml = read('public/index.html');
-const swJs = read('public/sw.js');
-const tabsJs = read('public/scripts/neconyan-tabs.js');
 const tagsCss = read('public/css/neconyan-character-tags.css');
-
-const CACHE_VERSION = swJs.match(/NN_SW_CACHE_VERSION = 'neconyan-cache-v([^']+)'/)[1];
 
 describe('character tags accent styling', () => {
     test('loads as a deferred sheet so the blocking CSS budget is untouched', () => {
-        expect(indexHtml).toMatch(new RegExp(`<link href="css/neconyan-character-tags\\.css\\?v=${CACHE_VERSION}" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">`));
-    });
-
-    test('shares the cache version with the other stylesheet loaders and the service worker', () => {
-        expect(swJs).toContain(`NN_SW_CACHE_VERSION = 'neconyan-cache-v${CACHE_VERSION}'`);
-        expect(tabsJs).toContain(`NN_SHELL_STYLE_STYLESHEET_VERSION = '${CACHE_VERSION}'`);
-        expect(indexHtml).not.toMatch(/20261012g-page-close-blank/);
+        expect(indexHtml).toContain('<link href="css/neconyan-character-tags.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">');
     });
 
     test('colours come from the accent-aware tokens, never a hex value or !important', () => {

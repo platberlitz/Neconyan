@@ -106,7 +106,7 @@ function serverMemoryLine(report, translate, locale) {
 export function openCrashReportReader({ browserReports = globalThis.NeconyanCrashDiagnostics?.getReports?.() ?? { reports: [] }, selectedReportId,
     popup = showRetainedReportPopup, loadServerReports, nativeReader = typeof globalThis.NeconyanExport?.showCrashReports === 'function' ? openAndroidCrashReports : undefined,
     localizeMessage = text => text, translate = (text, key) => key ? text : localizeMessage(text) } = {}) {
-    const stylesheet = document.querySelector('link[href^="css/neconyan-crash-reports.css"]');
+    const stylesheet = document.querySelector('link[href*="css/neconyan-crash-reports.css"]');
     if (stylesheet) stylesheet.rel = 'stylesheet';
     const content = element('div', '', 'neconyan-crash-report sbdbg-report');
     content.append(element('h3', 'Saved crash reports'), element('p', 'Reports stay on this device or your server. Error messages and system traces may contain private text. Review before sharing.'));

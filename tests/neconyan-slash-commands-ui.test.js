@@ -54,9 +54,6 @@ function findUnbalancedCalcExpressions(source) {
 
 describe('Neconyan Slash Commands UI contracts', () => {
     const indexHtml = readProjectFile('public/index.html');
-    const swJs = readProjectFile('public/sw.js');
-    const tabsJs = readProjectFile('public/scripts/neconyan-tabs.js');
-    const mewmoryUiJs = readProjectFile('public/scripts/mewmory/ui.js');
     const themeCss = readProjectFile('public/css/neconyan-theme.css');
     const slashCss = readProjectFile('public/css/neconyan-slash-commands.css');
     const kittylessCss = readProjectFile('public/css/neconyan-kittyless.css');
@@ -69,20 +66,8 @@ describe('Neconyan Slash Commands UI contracts', () => {
     const scriptJs = readProjectFile('public/script.js');
     const enLocale = JSON.parse(readProjectFile('public/locales/neconyan/en.json'));
 
-    test('loads neconyan-slash-commands.css deferred and aligns every cache version', () => {
-        const versionMatch = swJs.match(/NN_SW_CACHE_VERSION\s*=\s*'neconyan-cache-v([^']+)'/);
-        expect(versionMatch).not.toBeNull();
-        const cacheVersion = versionMatch[1];
-
-        expect(indexHtml).toContain(
-            `<link href="css/neconyan-slash-commands.css?v=${cacheVersion}" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">`,
-        );
-        expect(tabsJs).toContain(`NN_SHELL_STYLE_STYLESHEET_VERSION = '${cacheVersion}'`);
-        expect(tabsJs).toContain(`css/world-info.css?v=${cacheVersion}`);
-        expect(mewmoryUiJs).toContain(`css/mewmory.css?v=${cacheVersion}`);
-        expect(indexHtml).toContain(`css/shell-styles/' + shellStyle + '.css?v=${cacheVersion}`);
-        expect(indexHtml).toContain(`css/neconyan-kittyless.css?v=${cacheVersion}`);
-        expect(indexHtml).not.toContain('20261126-ai-folder-sort');
+    test('loads neconyan-slash-commands.css deferred', () => {
+        expect(indexHtml).toContain('<link href="css/neconyan-slash-commands.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">');
     });
 
     test('scopes Neconyan slash command styling away from Termeownal and strips Calico paws in Kittyless', () => {

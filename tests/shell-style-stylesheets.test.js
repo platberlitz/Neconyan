@@ -14,18 +14,12 @@ const shellStylesDir = path.join(repoRoot, 'public', 'css', 'shell-styles');
 // Shell styles other than Calico ship as runtime stylesheets in public/css/shell-styles.
 // They load after the core sheets, so they stay outside the blocking CSS budget, and they
 // layer over the Calico palette instead of replacing it. This suite pins the contract that
-// keeps that wiring honest: one sheet per style, the same version string in the early head
+// keeps that wiring honest: one sheet per style, the same address in the early head
 // script and the shell script, and rules that only apply while their style is selected.
 function readThemeIds() {
     const match = tabsSource.match(/const NN_THEMES = Object\.freeze\(\[([\s\S]*?)\]\);/);
     expect(match).not.toBeNull();
     return [...match[1].matchAll(/id:\s*'([^']+)'/g)].map(m => m[1]);
-}
-
-function readShellScriptVersion() {
-    const match = tabsSource.match(/const NN_SHELL_STYLE_STYLESHEET_VERSION = '([^']+)';/);
-    expect(match).not.toBeNull();
-    return match[1];
 }
 
 function readHeadScript() {
@@ -226,15 +220,14 @@ describe('shell style runtime stylesheets', () => {
         expect(themeIds).toContain('calico');
     });
 
-    test('the early head script knows the same style ids and version as the shell script', () => {
+    test('the early head script knows the same style ids as the shell script', () => {
         const headScript = readHeadScript();
         const listMatch = headScript.match(/\[([^\]]+)\]\.indexOf\(shellStyle\)/);
         expect(listMatch).not.toBeNull();
         const headIds = [...listMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort();
         expect(headIds).toEqual([...runtimeIds].sort());
 
-        const version = readShellScriptVersion();
-        expect(headScript).toContain(`'css/shell-styles/' + shellStyle + '.css?v=${version}'`);
+        expect(headScript).toContain('styleUrl(\'css/shell-styles/\' + shellStyle + \'.css\')');
         expect(headScript).toContain('link.setAttribute(\'data-sb-shell-style\', shellStyle)');
         expect(headScript).toContain('document.documentElement.setAttribute(\'data-sb-theme\', shellStyle)');
     });
@@ -242,7 +235,7 @@ describe('shell style runtime stylesheets', () => {
     test('the shell script injects and removes the runtime link when the style changes', () => {
         expect(tabsSource).toMatch(/function syncShellStyleStylesheet\(themeId\)/);
         expect(tabsSource).toMatch(/function setShellTheme\([\s\S]*?syncShellStyleStylesheet\(nextTheme\)/);
-        expect(tabsSource).toContain('return `css/shell-styles/${themeId}.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`');
+        expect(tabsSource).toContain('return styleUrl(`css/shell-styles/${themeId}.css`)');
     });
 
     for (const id of runtimeIds) {
@@ -440,14 +433,13 @@ describe('Hide cats works with every shell style', () => {
     });
 
     test('the head script and the shell script load it for the Kittyless style or the switch', () => {
-        const version = readShellScriptVersion();
         const headScript = readHeadScript();
         expect(headScript).toContain('if (shellStyle === \'kittyless\' || localStorage.getItem(\'sb-kittyless\') === \'true\')');
-        expect(headScript).toContain(`'css/neconyan-kittyless.css?v=${version}'`);
+        expect(headScript).toContain('styleUrl(\'css/neconyan-kittyless.css\')');
         expect(headScript).toContain('document.documentElement.setAttribute(\'data-sb-kittyless\', \'true\')');
 
         expect(tabsSource).toContain('kittyless: \'sb-kittyless\',');
-        expect(tabsSource).toContain('const NN_KITTYLESS_STYLESHEET_HREF = `css/neconyan-kittyless.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`;');
+        expect(tabsSource).toContain('const NN_KITTYLESS_STYLESHEET_HREF = styleUrl(\'css/neconyan-kittyless.css\');');
         expect(tabsSource).toMatch(/function setShellTheme\([\s\S]*?syncShellStyleStylesheet\(nextTheme\);\s*syncStarlightConservatoryStage\(nextTheme\);\s*syncSunkenReefStage\(nextTheme\);\s*syncKittylessStylesheet\(\);/);
         expect(tabsSource).toMatch(/function isKittylessChosen\(\) \{\s*return nnState\.theme === 'kittyless' \|\| nnState\.kittyless;/);
         expect(tabsSource).toMatch(/function isKittylessActive\(\) \{\s*return typeof nnState\.kittylessOverride === 'boolean' \? nnState\.kittylessOverride : isKittylessChosen\(\);/);
