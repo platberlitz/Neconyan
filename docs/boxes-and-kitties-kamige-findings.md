@@ -392,7 +392,13 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 **The bond simulation** plays 100 games per cell to the route lock, at each length's route ceiling, with one, two and four meters. Reaching the lock stage, out of 100: devoted 100 in all twelve cells; careless 98 at standard with two and with four meters, 100 elsewhere; even-handed 75 at standard with one meter, 100 elsewhere, and not gated. Nobody reached the top stage before half. An epic story with one meter first did, so the pack now holds the top stage back until scene 6, 8, 11 or 14 by length, and plan section 3.5 says so.
 
-**Choices of mine to review**
+**Rulings on the V5 findings**
+
+- Likes and dislikes count only on pressed answers and lines. The owner's ruling that typed text moves nothing wins, so this replaces the wording of plan answer 11. The plan file itself is unchanged.
+- Accepted as built: 'Heart +1' beside the story, the reason on a line of its own, and 'Show exact numbers' at the foot of the Bonds page.
+- With the reviewer and the owner, and left as built until they answer: the one Trust a partial success costs, and Toby disliking flattery at 'The Tasting'.
+
+**Choices of mine, as they were built**
 
 - 'Heart +1' is shown beside the story, as the approved picture has it. Everywhere else figures stay hidden unless 'Show exact numbers' is on.
 - The reason ('Liked: honest. Heart +1.') has a line of its own under the story page, not a place in the ruling card. The chip and the line are hidden while answers are open, where they covered other text.
