@@ -1,1 +1,0 @@
-Turning things on or off in **Presets** no longer throws the list somewhere else, so you can flick through a few prompts and options in a row without hunting for your place again. **Compact Mode** and the regex scripts list stay put too.
