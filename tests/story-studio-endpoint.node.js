@@ -58,6 +58,7 @@ test('get returns the default state without writing a file', async t => {
                 contradictions: [], suggestions: [], timelineEvents: [], activityLog: [],
             },
             characterChats: { version: 1, activeId: null, threads: [] },
+            ideas: { version: 1, items: [] },
             revisions: result.body.state.revisions,
         },
     });
@@ -106,12 +107,12 @@ test('archive capacity is atomic, with no discarded entries', async t => {
     }
 });
 
-test('save refuses a state larger than 2 MiB and leaves the saved file alone', async t => {
+test('save refuses a state larger than 2.5 MiB and leaves the saved file alone', async t => {
     const directories = userRoot(t);
     const post = await server(t, directories);
     await post.save({ ...solo, patch: { librarian: { rollingSummary: 'Kept' } } });
     const before = fs.readFileSync(sidecarFile(directories, solo), 'utf8');
-    const result = await post.save({ ...solo, patch: { archive: [{ id: 'large', text: 'x'.repeat(2 * 1024 * 1024) }] } });
+    const result = await post.save({ ...solo, patch: { archive: [{ id: 'large', text: 'x'.repeat(2.5 * 1024 * 1024) }] } });
     assert.equal(result.status, 413);
     assert.equal(result.body.code, 'STORY_STUDIO_STATE_TOO_LARGE');
     assert.equal(fs.readFileSync(sidecarFile(directories, solo), 'utf8'), before);

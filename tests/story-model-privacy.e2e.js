@@ -56,6 +56,48 @@ const ACTIONS = {
         const person = readCast().people.find((item) => item.name === 'Mara');
         return (await import(`${src}/cast-help.js`)).draftFields(person, { id: person.id });
     },
+    'Ideas: questions': async (src) => {
+        const { askForIdeas, describeIdeasRequest } = await import(`${src}/ideas-help.js`);
+        const { loadIdeas } = await import(`${src}/ideas.js`);
+        const ideas = await loadIdeas();
+        const options = { ideas, idea: ideas.items[0] ?? { id: 'i_0', title: 'The keeper', text: 'He never left.' }, premise: 'the sea came up', topic: 'premise', includeOpen: true, includeDiscarded: true };
+        return askForIdeas('questions', describeIdeasRequest('questions', options), {});
+    },
+    'Ideas: alternatives': async (src) => {
+        const { askForIdeas, describeIdeasRequest } = await import(`${src}/ideas-help.js`);
+        const { loadIdeas } = await import(`${src}/ideas.js`);
+        const ideas = await loadIdeas();
+        const options = { ideas, idea: ideas.items[0] ?? { id: 'i_0', title: 'The keeper', text: 'He never left.' }, premise: 'the sea came up', topic: 'premise', includeOpen: true, includeDiscarded: true };
+        return askForIdeas('alternatives', describeIdeasRequest('alternatives', options), {});
+    },
+    'Ideas: whatif': async (src) => {
+        const { askForIdeas, describeIdeasRequest } = await import(`${src}/ideas-help.js`);
+        const { loadIdeas } = await import(`${src}/ideas.js`);
+        const ideas = await loadIdeas();
+        const options = { ideas, idea: ideas.items[0] ?? { id: 'i_0', title: 'The keeper', text: 'He never left.' }, premise: 'the sea came up', topic: 'premise', includeOpen: true, includeDiscarded: true };
+        return askForIdeas('whatif', describeIdeasRequest('whatif', options), {});
+    },
+    'Ideas: develop': async (src) => {
+        const { askForIdeas, describeIdeasRequest } = await import(`${src}/ideas-help.js`);
+        const { loadIdeas } = await import(`${src}/ideas.js`);
+        const ideas = await loadIdeas();
+        const options = { ideas, idea: ideas.items[0] ?? { id: 'i_0', title: 'The keeper', text: 'He never left.' }, premise: 'the sea came up', topic: 'premise', includeOpen: true, includeDiscarded: true };
+        return askForIdeas('develop', describeIdeasRequest('develop', options), {});
+    },
+    'Ideas: foundation-questions': async (src) => {
+        const { askForIdeas, describeIdeasRequest } = await import(`${src}/ideas-help.js`);
+        const { loadIdeas } = await import(`${src}/ideas.js`);
+        const ideas = await loadIdeas();
+        const options = { ideas, idea: ideas.items[0] ?? { id: 'i_0', title: 'The keeper', text: 'He never left.' }, premise: 'the sea came up', topic: 'premise', includeOpen: true, includeDiscarded: true };
+        return askForIdeas('foundation-questions', describeIdeasRequest('foundation-questions', options), {});
+    },
+    'Ideas: foundation-options': async (src) => {
+        const { askForIdeas, describeIdeasRequest } = await import(`${src}/ideas-help.js`);
+        const { loadIdeas } = await import(`${src}/ideas.js`);
+        const ideas = await loadIdeas();
+        const options = { ideas, idea: ideas.items[0] ?? { id: 'i_0', title: 'The keeper', text: 'He never left.' }, premise: 'the sea came up', topic: 'premise', includeOpen: true, includeDiscarded: true };
+        return askForIdeas('foundation-options', describeIdeasRequest('foundation-options', options), {});
+    },
     'Suggest someone new': async (src) => (await import(`${src}/cast-help.js`)).suggestPeople(),
     'Rewrite': async (src) => (await import(`${src}/api.js`)).runTransform({
         kind: 'rewrite', instruction: 'Shorter.', value: 'The lamp had been out for three nights.', start: 0, end: 12,

@@ -339,3 +339,44 @@ test('a regex rule on AI output does not stop an active connection reply', async
         assert.equal(saved.extension_settings.neconyan_conversation.characters['Nova.png'].branches.main.messages.at(-1).mes, 'Hello, Sam there, bye.');
     }
 });
+
+
+const WEEK = JSON.stringify({ talkativeness: 40, inactivityThresholdMinutes: 90, days: { 0: [{ time: '08:00-12:00', activity: 'working', status: 'dnd' }] } });
+const outputRule = (findRegex, replaceString) => ({ findRegex, replaceString, placement: [2] });
+const characterStore = f => JSON.parse(fs.readFileSync(path.join(f.directories.root, 'settings.json'), 'utf8'))
+    .extension_settings.neconyan_conversation.characters['Nova.png'];
+
+async function schedule(t, options, answer = WEEK) {
+    const f = seed(t, options);
+    const provider = wire(() => answer);
+    registerConversationMaintenanceJobs({ generate: provider.generate });
+    const { job } = await acceptConversationSchedule(f.request, { submissionKey: 'schedule', target, acknowledgement: f.acknowledgement });
+    await finish(f, job);
+    assert.equal(provider.bodies.length, 1);
+    assert.equal(characterStore(f).schedule.days['0'][0].activity, 'working');
+}
+
+for (const activeText of [false, true]) test(`AI-output rules leave a weekly schedule alone on the active ${activeText ? 'Text' : 'Chat'} Completion connection`,
+    t => schedule(t, { profile: '', activeText, regex: [outputRule('/"/g', '\u201d'), outputRule('/\\[[^\\]]*\\]/g', ''), outputRule('/working/g', 'resting')] }));
+
+test('an AI-output rule that cannot be prepared does not refuse a weekly schedule', t => schedule(t, { profile: '', regex: [{ findRegex: '/x/', placement: [2] }] }));
+
+// Some models write their thinking into the reply, braces and all.
+const THOUGHT_FIRST = '<think>Format: {"days":{"0":[...]}}</think>\n' + WEEK;
+
+test('inline thinking with braces does not break a weekly schedule while an AI-output rule removes it',
+    t => schedule(t, { profile: '', regex: [outputRule('/<think>[\\s\\S]*?<\\/think>/gi', '')] }, THOUGHT_FIRST));
+
+test('inline thinking with braces does not break a weekly schedule with no AI-output rule', t => schedule(t, { profile: '' }, THOUGHT_FIRST));
+
+for (const activeText of [false, true]) test(`summaries and replies still get AI-output rules on the active ${activeText ? 'Text' : 'Chat'} Completion connection`, async t => {
+    const options = { profile: '', activeText, regex: [outputRule('/Hello/g', 'Howdy')] };
+    const f = seed(t, options);
+    const provider = wire(() => 'Hello there.');
+    registerConversationMaintenanceJobs({ generate: provider.generate });
+    await finish(f, (await acceptConversationSummary(f.request, { submissionKey: 'summary', force: true, target, acknowledgement: f.acknowledgement })).job);
+    assert.equal(characterStore(f).branches.main.memorySummary, 'Howdy there.');
+    const g = seed(t, options);
+    await reply(t, options, { f: g, answer: () => 'Hello there.' });
+    assert.equal(characterStore(g).branches.main.messages.at(-1).mes, 'Howdy there.');
+});

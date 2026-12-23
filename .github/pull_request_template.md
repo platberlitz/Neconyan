@@ -29,7 +29,7 @@ Thanks for your pull request. Before you open it:
 - [ ] You added or updated a test that pins the behaviour you changed
 - [ ] UI changes: you checked a phone (393x852, touch) and desktop (1280x900) in the browser
 - [ ] Buttons: they follow the accent (no hex colours) and stay readable with a pale and a dark accent profile
-- [ ] CSS changes: you bumped `NN_SW_CACHE_VERSION` in `public/sw.js` and the `?v=` on the five core stylesheets in `public/index.html`
+- [ ] CSS changes: no hand-written `?v=` labels, the server adds them
 
 ## Screenshots
 

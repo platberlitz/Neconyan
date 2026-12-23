@@ -112,7 +112,7 @@ export function createWorkshopDeps(host) {
                 prose: api.manuscript().text,
                 outline: meta.outline,
                 beats: (meta.beats ?? []).filter(beat => beat?.status === 'pending'),
-                rules: text(api.getCardConfig()?.instruction) || text(settings().rules),
+                rules: [text(api.getCardConfig()?.instruction) || text(settings().rules), text(api.getStoryRules?.())].filter(Boolean).join('\n\n'),
                 direction: ui.getDirectionText(),
                 authorsNote: composedAuthorsNote(api.ctx()),
             };

@@ -13,12 +13,15 @@ async function openDistiller(account) {
     await page.evaluate(async () => {
         const ctx = window.SillyTavern.getContext();
         await ctx.getCharacters();
-        void (await import('/scripts/extensions/third-party/Neconyan-Lorebook-Distiller/src/ui.js')).openDistiller(window.SillyTavern.getContext());
+        // Two presses in a row open one window.
+        document.getElementById('sbld-menu-item').click();
+        document.getElementById('sbld-menu-item').click();
     });
     await expect(page.getByRole('heading', { name: 'Lorebook Distiller', exact: true })).toBeVisible();
     const geometry = await page.locator('.sbld-root').evaluate(element => ({ width: element.getBoundingClientRect().width, display: getComputedStyle(element).display }));
     expect(geometry.width).toBeGreaterThan(250);
     expect(geometry.display).not.toBe('none');
+    await expect(page.locator('.sbld-root')).toHaveCount(1);
     return page;
 }
 

@@ -12,7 +12,7 @@ import { describeSaved, describeUse, roleLabel } from './consent.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse, manuscriptWordCount } from './core.js';
-import { STUDIO_MOUNTS, applyStudio, configureStudio, unmountStudio } from './studio.js';
+import { STUDIO_MOUNTS, applyStudio, configureStudio, openInspectorTab, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
 import { addWasRefused, forgetText, useStatusNode } from './unsaved.js';
@@ -276,12 +276,19 @@ function refreshEmptyPage() {
     const shown = document.getElementById('sbstory-empty-page');
     const empty = Boolean(api.isBlankStory() && !bar?.hidden && !api.ctx().chat?.length);
     if (!empty) {
-        shown?.remove();
+        removeEmptyPage();
     } else if (chat && !shown) {
         const line = el('button', { className: 'sbstory-empty-page', attrs: { id: 'sbstory-empty-page', type: 'button' }, text: t`Your first line goes here.` });
         line.addEventListener('click', () => document.getElementById('send_textarea')?.focus());
-        chat.append(line);
+        const ideas = button('Brainstorm first', { variant: 'quiet', className: 'sbstory-empty-ideas', title: 'Plan the story in Ideas before you write', onClick: () => openInspectorTab('ideas') });
+        ideas.id = 'sbstory-empty-ideas';
+        chat.append(line, ideas);
     }
+}
+
+function removeEmptyPage() {
+    document.getElementById('sbstory-empty-page')?.remove();
+    document.getElementById('sbstory-empty-ideas')?.remove();
 }
 
 let dockWatch = null;
@@ -304,7 +311,7 @@ function watchDock() {
 function unwatchDock() {
     dockWatch?.abort();
     dockWatch = null;
-    document.getElementById('sbstory-empty-page')?.remove();
+    removeEmptyPage();
 }
 
 async function onContinue() {
@@ -1192,6 +1199,23 @@ function field(labelText, control, hint = '') {
     return wrap;
 }
 
+/** The open story's own rules. A save meant for a story that has since closed is dropped. */
+function storyRulesField() {
+    const chatKey = api.chatKey();
+    const box = el('textarea', { className: 'text_pole sbstory-textarea', attrs: { id: 'sbstory-opt-story-rules', rows: '3', maxlength: String(api.MAX_STORY_RULES), placeholder: 'Nothing extra for this story.' } });
+    box.value = api.getStoryRules();
+    box.addEventListener('change', async () => {
+        if (api.chatKey() !== chatKey) return;
+        try {
+            await api.setStoryRules(box.value);
+        } catch (error) {
+            console.warn('[Story Mode] The story rules were not saved', error);
+            api.toast('error', 'These rules were not saved. Try again.');
+        }
+    });
+    return field('Rules for this story only', box, 'Sent with every passage of this story, after the rules above. Your other stories never see them.');
+}
+
 function agentLabel(agent) {
     // Every branch is the agent's name or a caption built with t; the row's label is marked as data where it is made.
     return !agent.enabled ? t`${agent.name} (switched off in Agents)`
@@ -1365,6 +1389,7 @@ export function renderDrawer() {
     });
     rulesField.append(reset);
     content.append(rulesField);
+    if (api.isStoryChat()) content.append(storyRulesField());
 
     const length = el('input', { className: 'text_pole', attrs: { id: 'sbstory-opt-length', type: 'text' } });
     length.value = settings.lengthHint;
@@ -1516,7 +1541,7 @@ export function applyState(enabled) {
         stampBlocks();
         renderManuscript();
     } else {
-        document.getElementById('sbstory-empty-page')?.remove();
+        removeEmptyPage();
         unmountVariations();
         cancelEditorReveal?.();
         detachPassageEditor();

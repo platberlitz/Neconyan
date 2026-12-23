@@ -5,7 +5,7 @@
  */
 import * as api from './api.js';
 import { readCast } from './cast.js';
-import { castForModel, clipBytes, describePerson, FILL_FIELDS, normalisePerson, parseCandidates, parseFill, PRESENCE_OFF } from './cast-model.js';
+import { castForModel, clipBytes, describePerson, FILL_FIELDS, normalisePerson, parseCandidates, parseFill, PRESENCE_OFF, utf8Bytes } from './cast-model.js';
 import { activeConnection } from './consent.js';
 import { PREWRITER_REQUEST, storyForPlanning } from './prewriter.js';
 import { renderTemplate, requestState, systemPromptFor } from './prompt-blocks.js';
@@ -21,12 +21,22 @@ export function helpReady() {
     return Boolean(activeConnection(api.ctx()) || api.roleRoute('prewriter')?.connectionProfileId);
 }
 
-function peopleText(skip = '') {
+/** The people a model may hear about, as text, with how many of them fitted. */
+export function peopleForRequest(skip = '') {
     const people = castForModel(readCast()).filter((person) => person.id !== skip).map((person) => clipBytes(describePerson(person), PERSON_BYTES));
     const card = api.currentCharacter()?.name;
     if (card) people.unshift(`Name: ${card}`);
-    return people.length ? `People already in the story:\n${clipBytes(people.join('\n\n'), CAST_BYTES)}` : '';
+    const kept = [];
+    let room = CAST_BYTES;
+    for (const person of people) {
+        room -= utf8Bytes(person) + 2;
+        if (room < 0) break;
+        kept.push(person);
+    }
+    return { count: kept.length, text: kept.length ? `People already in the story:\n${kept.join('\n\n')}` : '' };
 }
+
+const peopleText = (skip) => peopleForRequest(skip).text;
 
 async function ask(template, vars, { responseLength, signal }) {
     const source = captureSource(api.ctx());

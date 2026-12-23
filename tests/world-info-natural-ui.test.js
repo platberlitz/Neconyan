@@ -229,7 +229,7 @@ describe('wiring contracts', () => {
     });
 
     test('the stylesheet is deferred and makes the picker a full-screen sheet on phones', () => {
-        expect(html).toMatch(/<link href="css\/neconyan-natural-lore\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+        expect(html).toMatch(/<link href="css\/neconyan-natural-lore\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
         const css = read('css/neconyan-natural-lore.css').replace(/\/\*[\s\S]*?\*\//g, '');
         expect(css).toMatch(/@media \(max-width: 768px\) \{[\s\S]*dialog\.popup\.nn-card-exclusions-dialog \{[^}]*--sb-popup-fills-screen: 1;/);
         expect(css).toMatch(/\.nn-card-exclusion-row \{[^}]*min-height: 44px;/);

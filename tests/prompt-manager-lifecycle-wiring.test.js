@@ -37,17 +37,20 @@ function getMethodSource(name) {
 describe('prompt manager lifecycle wiring', () => {
     test('imports prompt manager lifecycle decisions into PromptManager', () => {
         expect(promptManagerSource).toContain('resolvePromptManagerRenderState');
-        expect(promptManagerSource).toContain('resolvePromptManagerScrollRestore');
     });
 
-    test('routes scroll restoration through the lifecycle seam', () => {
-        const source = getMethodSource('#setScrollPosition');
+    test('holds the list in place from just before the redraw until its rows are in', () => {
+        const swap = getMethodSource('renderPromptManager');
+        const draw = promptManagerSource.slice(promptManagerSource.indexOf('async #drawPromptManager('), promptManagerSource.indexOf('\n    render(afterTryGenerate'));
+        const hold = swap.indexOf('this.#holdPlace();');
 
-        expect(source).toContain('resolvePromptManagerScrollRestore({ scrollPosition })');
-        expect(source).toContain('restoreState.shouldRestore');
-        expect(source).toContain('container.scrollTo(0, restoreState.scrollPosition)');
-        expect(source).toContain('restoreState.shouldRestoreAfterAnimationFrame');
-        expect(source).not.toContain('scrollPosition === undefined || scrollPosition === null');
+        expect(hold).toBeGreaterThan(swap.lastIndexOf('await '));
+        expect(hold).toBeLessThan(swap.indexOf('promptManagerDiv.innerHTML = \'\';'));
+        expect(draw.indexOf('neconyan:prompt-list-drawn')).toBeGreaterThan(draw.indexOf('this.renderPromptManagerListItems('));
+        expect(draw.indexOf('this.#restorePlace();')).toBeGreaterThan(draw.indexOf('neconyan:prompt-list-drawn'));
+        // A place kept from the press would throw back anyone who scrolled during the dry run.
+        expect(getMethodSource('setPromptOption')).not.toContain('#holdPlace');
+        expect(getMethodSource('setPromptEnabled')).not.toContain('#holdPlace');
     });
 
     test('preserves desktop prompt list scroll before shell fallback', () => {
@@ -64,10 +67,8 @@ describe('prompt manager lifecycle wiring', () => {
         const saveEnd = promptManagerSource.indexOf('// Reset prompt should it be a system prompt', saveStart);
         const saveSource = promptManagerSource.slice(saveStart, saveEnd);
 
-        expect(saveSource).toContain('this.#queuePromptManagerScrollRestore();');
-        expect(saveSource.indexOf('this.#queuePromptManagerScrollRestore();')).toBeLessThan(saveSource.indexOf('this.render(false);'));
-        expect(promptManagerSource).toContain('pendingPromptManagerScrollPosition');
-        expect(promptManagerSource).toContain('resolvePromptManagerScrollRestore({ scrollPosition: this.#readScrollPosition() })');
+        expect(saveSource).toContain('this.#holdPlace(false);');
+        expect(saveSource.indexOf('this.#holdPlace(false);')).toBeLessThan(saveSource.indexOf('this.render(false);'));
     });
 
     test('routes render gating through the lifecycle seam before waiting', () => {

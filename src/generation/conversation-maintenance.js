@@ -150,13 +150,14 @@ function maintenanceGenerationOptions(snapshot, kind) {
         userName: snapshot.userName || 'User', characterName: summary ? snapshot.characterName : snapshot.character.name,
         groupNames: snapshot.groupNames || [], macroEnvironment: createMacroEnvironment(snapshot.macros || {}, {}, { asTyped: true }), expandMacros: expandsConversationMacros(snapshot),
         rawOptions: snapshot.binding.kind === 'active' ? { systemPrompt } : {},
+        ...(summary ? {} : { replyIsData: true }),
     };
 }
 
 async function validateMaintenanceSnapshot(request, snapshot, kind) {
     const options = maintenanceGenerationOptions(snapshot, kind);
     await validateActiveGenerationContext(resolveGenerationProfile(request.user.directories, snapshot.binding), options.macroEnvironment,
-        options.messages, options.rawOptions, { maxTokens: options.maxTokens, groupNames: options.groupNames });
+        options.messages, options.rawOptions, { maxTokens: options.maxTokens, groupNames: options.groupNames, replyIsData: options.replyIsData });
 }
 
 async function finalizeSummarySubmission(request, job, preparedSnapshot) {
@@ -435,7 +436,10 @@ async function runConversationScheduleJob(context, dependencies) {
         });
         writeArtifact(context.directories, context.job.id, 'reply', { text: response.text });
     }
-    const schedule = parseScheduleResponse(response.text);
+    // Some models write their thinking into the reply, and a brace in it reads as the start of the schedule.
+    const reply = String(response.text ?? '');
+    const schedule = parseScheduleResponse(reply)
+        ?? parseScheduleResponse(reply.replace(/^[\s\S]*<\/think(?:ing)?>(?=[\s\S]*\{)/i, ''));
     if (!schedule || !schedule.days) throw fail('The schedule model returned unusable output.', 502);
     setJobResume(context.directories, context.job.id, 'apply');
     await commitConversationStoreEffect(context, `schedule:${snapshot.avatar}`, store => {

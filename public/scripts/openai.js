@@ -66,7 +66,7 @@ import { deleteSecret, rotateSecret, SECRET_KEYS, secret_state, writeSecret } fr
 import { getEventSourceStream } from './sse-stream.js';
 import { fetchResumable } from './resumable-generation.js';
 import { applyGenerationRequestControls, isGenerationLengthFinish } from './generation-request-controls.js';
-import { createChatGenerationParameters } from './chat-provider-parameters.js';
+import { createChatGenerationParameters, sendsLogitBias } from './chat-provider-parameters.js';
 import { coerceRequestBoolean } from './chat-preset-request.js';
 import { settingsToUpdate } from './chat-preset-mapping.js';
 export { settingsToUpdate } from './chat-preset-mapping.js';
@@ -140,6 +140,7 @@ import { TOOL_CALL_RECURSE_LIMIT_DEFAULT, normalizeToolCallRecurseLimit } from '
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
 import { recordRequestFailure, requestText } from './text-backend-failures.js';
+import { keepInPlace } from './scroll-place.js';
 import { providerFailureText } from './provider-failure-wording.js';
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
 import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from './reasoning-step-down-notice.js';
@@ -3960,7 +3961,9 @@ function updateChatCompletionReasoningAvailability() {
     const mandatoryMessage = t`Reasoning cannot be disabled for this model. Choose another model to turn it off.`;
     const omittedNoneMessage = t`None is unavailable for this model. No reasoning effort override is sent.`;
     const noneSendsNothingMessage = t`None isn't a documented level for this model, so no reasoning setting is sent.`;
-    const familyMessage = support.forbiddenReason === 'gemini-has-no-max' && select.value === 'max' ? t`Maximum is not a level Gemini models accept. Choose another level.` : '';
+    const familyMessage = support.forbiddenReason !== 'gemini-family-limit' || !support.forbidden ? ''
+        : select.value === 'none' ? t`Reasoning cannot be turned off for this Gemini model. Choose another level.`
+            : t`Maximum is not a level Gemini models accept. Choose another level.`;
     const noneMessage = invalidNone && support.noneAlwaysOffered ? noneSendsNothingMessage : omittedNoneMessage;
     const aliasTarget = support.effortAliases?.[select.value];
     const aliasMessage = aliasTarget && unavailable ? t`${label} acts as ${labels[aliasTarget]} on this model. Choose ${choices}.` : '';
@@ -4108,6 +4111,14 @@ function updateChatCompletionSamplerControlVisibility() {
             block.hidden = !visible;
             block.style.display = visible ? '' : 'none';
         }
+    }
+
+    const logitBias = document.querySelector('#openai_logit_bias_preset');
+    const logitBiasVisible = sendsLogitBias(oai_settings, getChatCompletionModel(oai_settings));
+    for (const block of [logitBias?.closest('.range-block'), logitBias?.closest('[data-sb-sampling-control]')]) {
+        if (!(block instanceof HTMLElement)) continue;
+        block.hidden = !logitBiasVisible;
+        block.style.display = logitBiasVisible ? '' : 'none';
     }
 
     const drawer = document.querySelector('#sb-sampling-openai')
@@ -11747,14 +11758,16 @@ export function initOpenAI() {
 
     $('#openai_show_thoughts').on('input', function () {
         oai_settings.show_thoughts = !!$(this).prop('checked');
-        setToolReasoningControls();
-        syncCustomApiFormatView();
+        keepInPlace(this, () => {
+            setToolReasoningControls();
+            syncCustomApiFormatView();
+        });
         saveSettingsDebounced();
     });
 
     $('#openai_auto_append_reasoning_tags').on('input', function () {
         oai_settings.auto_append_reasoning_tags = !!$(this).prop('checked');
-        setToolReasoningControls();
+        keepInPlace(this, setToolReasoningControls);
         setAutoAppendReasoningTagControls();
         saveSettingsDebounced();
     });

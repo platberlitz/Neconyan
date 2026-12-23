@@ -28,6 +28,9 @@ const CAST_BUTTONS = '.sbstory-codex-parts button, .sbstory-cast button';
 const CAST_PAGE_BUTTONS = '.sbstory-cast-page button';
 const CAST_TEXT = '.sbstory-cast .sbstory-codex-heading, .sbstory-cast .sbstory-codex-note, .sbstory-cast .sbstory-codex-field-label, .sbstory-cast-role, .sbstory-cast-label, .sbstory-codex-row-title';
 const CAST_PAGE_TEXT = '.sbstory-cast-title, .sbstory-cast-page label, .sbstory-cast-page legend, .sbstory-cast-page .sbstory-codex-note';
+// The Ideas tab, with a list, the foundations and every form that can stand open in it.
+const IDEAS_BUTTONS = '.sbstory-ideas button';
+const IDEAS_TEXT = '.sbstory-ideas .sbstory-codex-heading, .sbstory-ideas .sbstory-codex-note, .sbstory-ideas .sbstory-codex-field-label, .sbstory-ideas .sbstory-codex-row-title, .sbstory-ideas .sbstory-cast-label, .sbstory-ideas-text, .sbstory-ideas-sends-text';
 
 async function openChat(page) {
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
@@ -145,7 +148,7 @@ function logContrast(name, report) {
     console.log(`${name} ` + JSON.stringify(report.map(({ context, results }) => ({
         context,
         lowest: Math.min(...results.map(result => result.label)).toFixed(2),
-        primary: results.find(result => /start-new|start-blank|continue|cast-add|cast-save/.test(result.id))?.label.toFixed(2),
+        primary: results.find(result => /start-new|start-blank|continue|cast-add|cast-save|jot-save/.test(result.id))?.label.toFixed(2),
     }))));
 }
 
@@ -318,6 +321,59 @@ for (const [size, options] of Object.entries(SIZES)) {
                 await setTheme(page, 'Neconyan Calico');
                 await setAccent(page, 'default');
                 logContrast('CAST_BUTTON_CONTRAST', report);
+            }
+        });
+
+        test('Ideas keep readable labels and text, visible edges and full-size buttons', async ({ page }) => {
+            const phone = size === 'phone';
+            const idea = (values) => ({
+                kind: 'note', topic: '', text: 'He has been living behind the glass.', parentId: '', status: 'open', pinned: false, source: 'me',
+                premise: '', anchor: 0, usedAs: [], createdAt: 1, updatedAt: 1, ...values,
+            });
+            const ideas = { version: 1, items: [
+                idea({ id: 'i_1', title: 'The keeper is in the lamp', pinned: true, source: 'model', kind: 'alternative', likeDiscarded: true }),
+                idea({ id: 'i_2', title: 'A lamplighter afraid of the dark', topic: 'premise' }),
+            ] };
+            await page.route('**/api/story-studio/state/get', async (route) => {
+                const response = await route.fetch();
+                const body = await response.json();
+                if (body.state) Object.assign(body.state, { ideas });
+                await route.fulfill({ response, json: body });
+            });
+            await openChat(page);
+            const report = [];
+            const sweep = async (surface) => {
+                await sweepButtons(page, report, surface, IDEAS_BUTTONS, phone);
+                for (const style of SHELL_STYLES) {
+                    await setShellStyle(page, style);
+                    for (const theme of THEMES) {
+                        await setTheme(page, theme);
+                        const results = await measureText(page, IDEAS_TEXT);
+                        expect(results.length, surface).toBeGreaterThan(2);
+                        for (const result of results) expect.soft(result.label, `${surface} / ${style} / ${theme} ${result.id}`).toBeGreaterThanOrEqual(4.5);
+                    }
+                }
+            };
+            const press = (name) => page.locator(`[data-sbstory-idea-control^="${name}"]`).first().click();
+            try {
+                expect(await page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+                await page.locator('#sbstory-start-convert').click();
+                await finishStoryEntry(page);
+                if (!await page.locator('#sbstory-tab-ideas').isVisible()) await page.locator('#sbstory-inspector-toggle').click();
+                await page.locator('#sbstory-tab-ideas').click();
+                await expect(page.locator('[data-sbstory-idea="i_1"]')).toHaveCount(1);
+                await press('more-list-i_1');
+                await press('use-list-i_1');
+                await press('way-rules-list-i_1');
+                await sweep('Ideas');
+                if (!await page.locator('[data-sbstory-idea-control="topic-premise"]').isVisible()) await press('foundations');
+                await press('topic-premise');
+                await sweep('Story foundations');
+            } finally {
+                await setShellStyle(page, 'calico');
+                await setTheme(page, 'Neconyan Calico');
+                await setAccent(page, 'default');
+                logContrast('IDEAS_BUTTON_CONTRAST', report);
             }
         });
 

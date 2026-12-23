@@ -1,3 +1,5 @@
+import { styleUrl } from './style-url.js';
+
 /** @type {CSSStyleSheet} */
 let dynamicStyleSheet = null;
 /** @type {CSSStyleSheet} */
@@ -60,7 +62,7 @@ function isStylesheetLoaded(link) {
  * Loads a stylesheet without making it part of the parser-blocking path.
  * The stylesheet uses a media swap so it can load without blocking first render.
  *
- * @param {string} href Stylesheet URL
+ * @param {string} href Stylesheet URL; a plain path in css gets the server's label added
  * @param {object} [options] Optional configuration
  * @param {string} [options.id] Link element id
  * @param {string} [options.media='all'] Final media query
@@ -69,6 +71,7 @@ function isStylesheetLoaded(link) {
  * @returns {Promise<HTMLLinkElement>}
  */
 export function loadStylesheetAsync(href, { id = '', media = 'all', priority = 'auto' } = {}) {
+    href = styleUrl(href);
     const absoluteHref = getAbsoluteAssetUrl(href);
     const existing = findStylesheetLink(absoluteHref, id);
 
@@ -109,7 +112,11 @@ export function loadStylesheetAsync(href, { id = '', media = 'all', priority = '
         }
         stylesheet.href = href;
         stylesheet.onload = finish;
-        stylesheet.onerror = reject;
+        stylesheet.onerror = (error) => {
+            // A failed link left in the page counts as this stylesheet, so the next try would report success without it.
+            stylesheet.remove();
+            reject(error);
+        };
 
         document.head.appendChild(stylesheet);
 

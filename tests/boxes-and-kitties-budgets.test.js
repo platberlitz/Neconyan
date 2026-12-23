@@ -365,7 +365,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(index).toMatch(/import\('\.\/job\.js'\)/);
         expect(index).toMatch(/import\('\.\/questions\.js'\)/);
         expect(fs.readFileSync(path.join(builderRoot, 'brief.js'), 'utf8')).toMatch(/import\('\.\/versions\.js'\)/);
-        expect(index).toMatch(/'css\/neconyan-boxes-and-kitties-builder\.css\?v=[^']+'/);
+        expect(index).toMatch(/'css\/neconyan-boxes-and-kitties-builder\.css'/);
     });
 
     test('keeps the lazy sound runtime and its imports under 26 KiB', () => {

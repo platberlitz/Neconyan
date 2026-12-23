@@ -312,8 +312,7 @@ describe('Neconyan Home', () => {
 
     test('loads the What\'s new styles from their own deferred sheet', () => {
         const indexHtml = read('index.html');
-        const cacheVersion = read('sw.js').match(/NN_SW_CACHE_VERSION = 'neconyan-cache-v([^']+)'/)[1];
-        expect(indexHtml).toContain(`<link href="css/neconyan-whats-new.css?v=${cacheVersion}" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">`);
+        expect(indexHtml).toContain('<link href="css/neconyan-whats-new.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">');
         const css = read('css/neconyan-whats-new.css').replace(/\/\*[\s\S]*?\*\//g, '');
         expect(css).toContain('.neconyan-home-layout .neconyan-home-whats-new[data-unseen=\'true\']::after');
         expect(css).toContain('--sb-popup-fills-screen: 1');
@@ -357,7 +356,7 @@ describe('Neconyan Home', () => {
     test('Compact Home tightens every section from a deferred sheet', () => {
         const html = read('index.html');
         const css = read('css/neconyan-home-compact.css');
-        expect(html).toMatch(/<link href="css\/neconyan-home-compact\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+        expect(html).toMatch(/<link href="css\/neconyan-home-compact\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
         expect(css).toContain('.welcomePanel--compact .neconyan-home-cat img { grid-row: span 2; width: 56px; }');
         expect(css).toContain('.welcomePanel--compact .neconyan-cat-toggle { order: 1;');
         expect(css).toContain('grid-template-areas: \'portrait copy variants action\'');
@@ -512,7 +511,7 @@ describe('Neconyan Home', () => {
         });
 
         test('the choice rows are styled from a deferred sheet that fits every look on one screen', () => {
-            expect(read('index.html')).toMatch(/<link href="css\/neconyan-first-run\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+            expect(read('index.html')).toMatch(/<link href="css\/neconyan-first-run\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
             const css = read('css/neconyan-first-run.css');
             expect(css).toContain('grid-template-columns: 40px 3em repeat(3, minmax(0, 1fr));');
             expect(css).toMatch(/#neconyan-tour-coachmark\.neconyan-tour-meeting \{\s*max-height: min\(92dvh, 720px\);/);

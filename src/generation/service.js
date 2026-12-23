@@ -114,7 +114,7 @@ export async function runTextGeneration({ context, backend, payload, signal, ano
 export { buildGenerationRequestBody, extractGeneratedText, normalizeGenerationBackend };
 
 /** Check browser-only requirements before accepting input or uploading its files. */
-export async function validateActiveGenerationContext(material, macroEnvironment, messages = [], rawOptions = {}, { maxTokens = 1, groupNames = [], ephemeralStops = [], preparedText, preparedMessages = false, fillRuleNames } = {}) {
+export async function validateActiveGenerationContext(material, macroEnvironment, messages = [], rawOptions = {}, { maxTokens = 1, groupNames = [], ephemeralStops = [], preparedText, preparedMessages = false, fillRuleNames, replyIsData } = {}) {
     if (material.kind !== 'active') return;
     const isolated = macroEnvironment?.fork ? macroEnvironment.fork() : createMacroEnvironment(macroEnvironment || {});
     isolated.extra.powerUser = { ...material.power, instruct: material.instruct || material.power.instruct || {},
@@ -153,7 +153,7 @@ export async function validateActiveGenerationContext(material, macroEnvironment
         }, { jsonSchema: rawOptions.jsonSchema, cacheScope: rawOptions.cacheScope });
         resolveCustomStoppingStrings(material.power, substitute, ephemeralStops);
     }
-    if (!rawOptions.jsonSchema) prepareActiveRegex(material, macroEnvironment, fillRuleNames);
+    if (!rawOptions.jsonSchema && !replyIsData) prepareActiveRegex(material, macroEnvironment, fillRuleNames);
 }
 
 // A Custom catalogue lives at the connection's own URL, read with its own headers and key.
@@ -299,6 +299,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     ephemeralStops = [], userName = 'User', characterName = 'Character', groupNames = [], fetchReasoningModels,
     signal, fetch: fetchImpl, jobContext, modelOverride = '', overridePayload = {}, rawOptions = {}, beforeDispatch, validatePrompt, stream = false, preparedText, cfgValues, preparedMessages = false, onProviderStep, onStream, functionTools = [], generationType = 'quiet', lastAssistant = null, stepNamespace = '', captureMacroState = false, parseInlineReasoning = false, onPromptReady,
     refuseUnsupportedReasoning = false, expandMacros = false,
+    // The reply is read as data, so the person's output rules are not run on it; kept out of the step key.
+    replyIsData = false,
 } = {}) {
     if (!context?.directories) fail('A generation context is required.', 400);
     if (typeof stepNamespace !== 'string' || stepNamespace.length > 512) fail('The saved generation step identity is invalid.', 400);
@@ -346,7 +348,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         if (macroEnvironment) bindRequestMacros(macroEnvironment, { mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
             model: modelOverride || material.profile.model, contextLimit: material.contextLimit || material.active.openai_max_context,
             maxTokens, userName, characterName, groupNames });
-        if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages, fillRuleNames });
+        if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages, fillRuleNames, replyIsData });
         if (raw) {
             const allowed = ['instructOverride', 'quietToLoud', 'systemPrompt', 'prefill', 'trimNames', 'temperature', 'reasoningEffort', 'jsonSchema', 'cacheScope', 'preserveReasoningBudget'];
             if (Object.keys(rawOptions).some(key => !allowed.includes(key))) fail('This raw generation option cannot run on the server.', 409);
@@ -363,9 +365,9 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         let macroState = prepared?.macroState;
         if (prepared && captureMacroState && !macroState) fail('The saved request has lost its macro state. Recover this Roleplay job before retrying.', 409);
         let cleanupStops = prepared?.cleanupStops;
-        let regexScripts = prepared?.regexScripts;
+        let regexScripts = replyIsData ? [] : prepared?.regexScripts;
         if (!payload) {
-            if (raw) regexScripts = rawOptions.jsonSchema ? [] : prepareActiveRegex(material, macroEnvironment, fillRuleNames);
+            if (raw) regexScripts = rawOptions.jsonSchema || replyIsData ? [] : prepareActiveRegex(material, macroEnvironment, fillRuleNames);
             if (binding.backend === 'text') payload = await buildTextProfileRequest(context, material, messages, maxTokens, {
                 ...options, captureCleanupStops: stops => { cleanupStops = stops; },
             });

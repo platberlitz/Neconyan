@@ -56,7 +56,7 @@ describe('Story Studio per-device layout', () => {
         });
         expect(normalizeLayout({ chatTools: 'yes' }).chatTools).toBeNull();
         expect(normalizeLayout({ chatTools: true }).chatTools).toBe(true);
-        expect(LAYOUT_TABS).toEqual(['codex', 'workshop', 'librarian', 'prompts']);
+        expect(LAYOUT_TABS).toEqual(['codex', 'ideas', 'workshop', 'librarian', 'prompts']);
     });
 
     it('reads and merges the stored layout without touching account settings', () => {

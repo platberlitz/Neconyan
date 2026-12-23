@@ -121,6 +121,12 @@ test.describe('frontend performance smoke', () => {
         for (const helper of ['neconyan-assistant-review', 'neconyan-character-draft', 'neconyan-character-create']) {
             expect(startupResourceNames.some(name => new URL(name).pathname.includes(`/scripts/${helper}`)), `${helper} loads only when its tool is used`).toBe(false);
         }
+        for (const lazy of ['sandbox-controller', 'sandbox-prompt-tools', 'sandbox-state', 'sandbox-plan', 'sandbox-queue', 'sandbox-ui', 'world-info-context']) {
+            expect(startupResourceNames.some(name => new URL(name).pathname.includes(`/quick-image-gen/lib/${lazy}`)), `${lazy} loads only when a picture needs it`).toBe(false);
+        }
+        for (const lazy of ['/neconyan-chats-archive/src/', '/Neconyan-Lorebook-Distiller/src/']) {
+            expect(startupResourceNames.some(name => new URL(name).pathname.includes(lazy)), `${lazy} loads only when its tool is opened`).toBe(false);
+        }
         // Story Mode's entry (mode button, settings drawer shell, /story) is at startup; the writing tools are not.
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/index.js'))).toBe(true);
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/src/shell.js'))).toBe(true);
@@ -128,6 +134,7 @@ test.describe('frontend performance smoke', () => {
             '/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/src/start-panel.js',
             '/Neconyan-Story-Mode/src/standalone.js', '/Neconyan-Story-Mode/src/unsaved.js', '/Neconyan-Story-Mode/src/drafts.js', '/Neconyan-Story-Mode/workshop.css',
             '/Neconyan-Story-Mode/src/cast.js', '/Neconyan-Story-Mode/src/cast-model.js', '/Neconyan-Story-Mode/src/cast-panel.js', '/Neconyan-Story-Mode/src/cast-help.js',
+            '/Neconyan-Story-Mode/src/ideas.js', '/Neconyan-Story-Mode/src/ideas-model.js', '/Neconyan-Story-Mode/src/ideas-panel.js', '/Neconyan-Story-Mode/src/ideas-help.js', '/Neconyan-Story-Mode/src/ideas-use.js',
         ]) {
             expect(startupResourceNames.some(name => name.includes(lazy)), `${lazy} loads only when Story Mode is used`).toBe(false);
         }
