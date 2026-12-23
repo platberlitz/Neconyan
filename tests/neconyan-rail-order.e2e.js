@@ -335,7 +335,7 @@ for (const phone of [false, true]) {
             await dragTo(page, grip, target, phone);
             await expect.poll(() => order(page, 'primary')).toEqual(['home', 'characters', 'model', 'persona', ...groups.primary.slice(3)]);
             expect(await order(page, 'lore')).toEqual(groups.lore.slice(1));
-            await expect(page.locator('#neconyan-workspace-rail > [role="status"]')).toHaveText('Persona moved to position 4 of 12 in Workspace.');
+            await expect(page.locator('#neconyan-workspace-rail > [role="status"]')).toHaveText('Persona moved to position 4 of 13 in Workspace.');
             await expect.poll(() => JSON.parse(state.stored).primary?.[3]).toBe('persona');
             await page.screenshot({ path: info.outputPath('persona-in-workspace.png') });
 
