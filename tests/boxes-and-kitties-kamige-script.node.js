@@ -13,7 +13,7 @@ const STORIES = Object.entries(bundledKamige().entries).map(([id, entry]) => ({ 
 const scriptOf = world => world.sealed.kamige.scripts.scenes;
 
 /** Every line of a script that is always shown, with the scene it belongs to. */
-const linesOf = world => Object.entries(scriptOf(world)).flatMap(([scene, script]) => [script.lines, ...Object.values(script.after)].flat()
+const linesOf = world => Object.entries(scriptOf(world)).flatMap(([scene, script]) => [script.lines, ...Object.values(script.after ?? {})].flat()
     .filter(line => !line.when).map(line => ({ scene, text: line.text })));
 
 /** Runs a batch past a model that only notes it was asked. */
@@ -33,19 +33,31 @@ async function narrate(play, state, events) {
     return { asked, events: out };
 }
 
+const sceneOf = (world, state) => world.sealed.kamige.chart.scenes.find(scene => scene.id === state.kamige.scene.id);
+
 /** Whether the script goes on into this chapter. */
 const isWritten = (world, act) => world.sealed.kamige.chart.scenes.some(scene => scene.act === act && scriptOf(world)[scene.id]);
 
-/** A reader who gives the nth answer, or the ones named in a list and else the last. */
-const reader = nth => cards => (Array.isArray(nth) ? named(cards, nth) ?? cards.at(-1) : cards[Math.min(nth, cards.length - 1)]);
+/**
+ * A reader who gives the nth answer, or the ones named in a list and else the
+ * last. One who follows somebody picks that person until the last chapter, and
+ * the nth answer in it.
+ */
+const reader = how => (cards, state) => {
+    if (Array.isArray(how)) return named(cards, how) ?? cards.at(-1);
+    if (how.follows !== undefined && state.act < 3) return cards.find(card => card.decision.option === how.follows) ?? cards.at(-1);
+    return cards[Math.min(how.nth ?? how, cards.length - 1)];
+};
 
 /** Reads every chapter that is written, to its end. Returns what was shown and what a model was asked. */
 async function readChapters({ lengthId, world }, nth) {
     const play = newKamige({ lengthId, world });
+    if (nth.carried) play.state.kamige.carried = nth.carried;
     const shown = [play.state.opening.text];
     const asked = [];
     for (let presses = 0; ; presses++) {
         assert.ok(presses < 160, `stuck in ${play.state.kamige.scene.id}`);
+        if (sceneOf(world, play.state).kind === 'finale') break;
         if (play.state.phase === 'awaiting-advance') {
             if (!isWritten(world, play.state.act + 1)) break;
             const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: play.state.advance.offers[0].id });
@@ -161,11 +173,24 @@ describe('Bundled hearings', () => {
 });
 
 /** Answers that earn a route, for the lines only its reader sees. */
+const LATER_TELLING = { telling: 2, routes: ['toby'], endings: [], scenes: [], facts: [] };
 const ROUTE_READERS = {
+    'kneading-you': [0, 1, 2].flatMap(nth => [
+        { follows: 'toby', nth },
+        { follows: 'billie', nth },
+        { follows: 'noor', nth, carried: LATER_TELLING },
+        { follows: 'nobody in particular', nth },
+        { follows: 'nobody in particular', nth: 3 },
+    ]),
     'twelve-for-supper': [
         ['bryony-lamp:tell', 'hour-before-dark:bryony', 'bryony-believes:together', 'petals:bryony', 'route:bryony'],
         ['kit-bag:thank', 'hour-before-dark:kit', 'at-the-table:kit', 'petals:kit', 'route:kit'],
-    ],
+        ['route:own'],
+    ].flatMap(names => [
+        names,
+        [...names, 'back-step:dark', 'minding:bobbin', 'at-the-back-door:breathe', 'new-graves:dark', 'boots:bobbin', 'by-the-spade:breathe',
+            'the-van:dark', 'saucer:bobbin', 'on-the-lane:breathe'],
+    ]),
 };
 
 describe('Written-ahead kamige', () => {
