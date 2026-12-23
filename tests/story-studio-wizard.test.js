@@ -32,7 +32,7 @@ jest.unstable_mockModule(apiPath, () => ({
     chatKey: () => 'character:1:chat',
     isBusy: () => false,
     getSettings: () => state.settings,
-    getStudioMeta: () => undefined,
+    getStudioMeta: (key) => state.studio?.[key],
     getStoryMeta: () => ({ outline: [], beats: [], paper: null }),
     runRoleRequest: jest.fn(async (role, request) => {
         state.requests.push({ role, ...request });
@@ -45,6 +45,7 @@ const api = await import(apiPath);
 
 beforeEach(() => {
     state.settings = { roleBindings: {} };
+    state.studio = {};
     state.chat = [];
     state.metadata = {};
     state.replies = [];
@@ -228,6 +229,16 @@ describe('Story Wizard prompts', () => {
             .toEqual({ role: 'continuation', temperature: null });
     });
 
+    it('keeps people switched Off out of the request and in the draft', async () => {
+        state.studio = { cast: { version: 1, people: [{ id: 'p_tom', name: 'Tom Vale', presence: 'off' }] } };
+        state.replies = ['[{"name":"Mira Vale","keys":["Mira"],"description":"A smuggler with a debt."}]'];
+        const people = await wizard.requestField('characters', filled());
+        const sent = JSON.stringify(state.requests[0]);
+        expect(sent).toContain('Mira Vale');
+        expect(sent).not.toContain('Tom Vale');
+        expect(people.map((person) => person.name).sort()).toEqual(['Mira Vale', 'Tom Vale']);
+    });
+
     it('sends one wizard request through runRoleRequest and parses the reply', async () => {
         state.settings = { roleBindings: { workshop: { connectionProfileId: 'muse' } } };
         state.chat = [{ mes: 'The tide went out.', is_user: false }];
@@ -338,10 +349,11 @@ describe('Story Wizard commit plan', () => {
         expect(confirmed.ops.find((op) => op.type === 'rules').confirmed).toBe(true);
     });
 
-    it('creates the chat lorebook only when an entry needs one, and waits for a passage before placing the outline', () => {
+    it('creates the chat lorebook only when somebody needs one, and waits for a passage before placing the outline', () => {
         const plan = wizard.planCommit(filled(), { ...existing, book: '', entries: [], chatLength: 0 });
         expect(plan.ops.filter((op) => op.type === 'book')).toEqual([{ type: 'book', action: 'create' }]);
-        expect(plan.ops.filter((op) => op.type === 'entry').map((op) => op.action)).toEqual(['create', 'create']);
+        expect(plan.ops.filter((op) => op.type === 'person').map((op) => op.action)).toEqual(['create', 'create']);
+        expect(plan.ops.some((op) => op.type === 'entry')).toBe(false);
         expect(plan.ops.filter((op) => op.type === 'heading' || op.type === 'beat').every((op) => op.action === 'skip')).toBe(true);
     });
 
@@ -371,7 +383,7 @@ describe('Story Wizard commit', () => {
         const books = {
             'Chat Book': { entries: { 4: { uid: 4, comment: 'Mira Vale', key: ['Mira Vale'], content: 'Owns a skiff.', constant: true }, 5: { uid: 5, comment: 'Harbour', key: ['harbour'], content: 'Wet.' } } },
         };
-        const calls = { saved: [], meta: [], passages: [], rules: [], titles: [] };
+        const calls = { saved: [], meta: [], passages: [], rules: [], titles: [], people: [] };
         let next = 10;
         return {
             calls,
@@ -379,9 +391,9 @@ describe('Story Wizard commit', () => {
             assertChat: jest.fn(),
             saveTitle: jest.fn(async (title) => calls.titles.push(title)),
             writeRules: jest.fn(async (payload) => calls.rules.push(payload)),
-            ensureBook: jest.fn(async () => {
-                books['New Book'] = { entries: {} };
-                return 'New Book';
+            savePerson: jest.fn(async (op) => {
+                calls.people.push(op);
+                return op.id ? 'updated' : 'created';
             }),
             loadWorldInfo: jest.fn(async (book) => structuredClone(books[book])),
             createWorldInfoEntry: jest.fn((book, data) => {
@@ -417,7 +429,7 @@ describe('Story Wizard commit', () => {
         firstIndex: 0,
     };
 
-    it('writes the title, rules, Codex entries and outline with the expected payloads', async () => {
+    it('writes the title, rules, new people, the matched Codex entry and outline with the expected payloads', async () => {
         const host = deps();
         const result = await wizard.applyCommit(wizard.planCommit(filled(), existing), host);
         expect(result.errors).toEqual([]);
@@ -429,10 +441,10 @@ describe('Story Wizard commit', () => {
         const saved = host.calls.saved[0];
         expect(saved.book).toBe('Chat Book');
         // Nothing removed: both old entries are still there, the matched one extended in place.
-        expect(Object.keys(saved.data.entries).sort()).toEqual(['10', '4', '5']);
+        expect(Object.keys(saved.data.entries).sort()).toEqual(['4', '5']);
         expect(saved.data.entries[4]).toEqual({ uid: 4, comment: 'Mira Vale', key: ['Mira Vale', 'Mira'], content: 'Owns a skiff.\n\nMira Vale: A smuggler who owes the wrong people.', constant: true });
         expect(saved.data.entries[5]).toEqual(host.books['Chat Book'].entries[5]);
-        expect(saved.data.entries[10]).toMatchObject({ comment: 'Tom Vale', key: ['Tom Vale'], content: 'Tom Vale: Her younger brother, a terrible liar.', constant: false, disable: false, position: 0 });
+        expect(host.calls.people).toEqual([{ type: 'person', action: 'create', name: 'Tom Vale', aliases: [], addition: 'Her younger brother, a terrible liar.' }]);
         expect(host.appendPassage).not.toHaveBeenCalled();
         expect(host.calls.meta).toHaveLength(1);
         const { outline, beats } = host.calls.meta[0];
@@ -443,8 +455,8 @@ describe('Story Wizard commit', () => {
         ]);
         expect(outline[2].parent).toBe(outline[1].id);
         expect(beats).toEqual([expect.objectContaining({ text: 'Mira watches the customs boat circle her skiff.', anchor: 1, status: 'pending' })]);
-        expect(result).toMatchObject({ title: true, rules: true, created: 1, updated: 1, passage: false, headings: 2, beats: 1 });
-        expect(wizard.summariseCommit(result)).toBe('Story setup committed: title saved, Story Rules updated, 1 new Codex entry, 1 Codex entry extended, 2 outline headings, 1 pending beat.');
+        expect(result).toMatchObject({ title: true, rules: true, people: 1, created: 0, updated: 1, passage: false, headings: 2, beats: 1 });
+        expect(wizard.summariseCommit(result)).toBe('Story setup committed: title saved, Story Rules updated, 1 person added to the Cast, 1 Codex entry extended, 2 outline headings, 1 pending beat.');
     });
 
     it('adds the opening passage only when chosen, and anchors Chapter 1 to it', async () => {
@@ -458,15 +470,28 @@ describe('Story Wizard commit', () => {
         expect(beats[0]).toMatchObject({ anchor: 2, text: 'She cuts the line.' });
     });
 
-    it('creates the chat lorebook on demand and leaves the general rules alone without confirmation', async () => {
+    it('adds everyone to the cast in a new story and leaves the general rules alone without confirmation', async () => {
         const host = deps();
         const plan = wizard.planCommit(filled(), { ...existing, rules: { target: 'global', text: 'General.' }, book: '', entries: [] });
         const result = await wizard.applyCommit(plan, host);
-        expect(host.ensureBook).toHaveBeenCalledTimes(1);
-        expect(host.calls.saved[0].book).toBe('New Book');
-        expect(result.created).toBe(2);
+        expect(host.calls.people.map((op) => [op.name, op.aliases])).toEqual([['Mira Vale', ['Mira']], ['Tom Vale', []]]);
+        expect(host.saveWorldInfo).not.toHaveBeenCalled();
+        expect(result.people).toBe(2);
         expect(host.writeRules).not.toHaveBeenCalled();
         expect(result.skipped).toContain('rules');
+    });
+
+    it('adds to somebody who is in the cast already, once', async () => {
+        const cast = { version: 1, people: [{ id: 'p_mira', name: 'Mira Vale', aliases: [], role: 'Owns a skiff.', presence: 'mentioned' }] };
+        // Her own Codex entry carries the cast mark, so the plan goes through her and not through the entry.
+        const entries = [{ ...existing.entries[0], sbstoryCast: 'p_mira' }];
+        const host = deps();
+        const result = await wizard.applyCommit(wizard.planCommit(filled(), { ...existing, cast, entries }), host);
+        expect(host.calls.people[0]).toMatchObject({ action: 'update', id: 'p_mira', addition: 'A smuggler who owes the wrong people.' });
+        expect(host.saveWorldInfo).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ people: 1, peopleUpdated: 1 });
+        cast.people[0].role = 'Owns a skiff.\n\nA smuggler who owes the wrong people.';
+        expect(wizard.planCommit(filled(), { ...existing, cast, entries }).ops.find((op) => op.id === 'p_mira').action).toBe('keep');
     });
 
     it('reports a failed step and still runs the others', async () => {
@@ -492,8 +517,8 @@ describe('Story Wizard commit', () => {
         const host = deps();
         delete host.books['Chat Book'].entries[4];
         const result = await wizard.applyCommit(wizard.planCommit(filled(), existing), host);
-        expect(result.created).toBe(2);
-        expect(Object.values(host.calls.saved[0].data.entries).map((entry) => entry.comment).sort()).toEqual(['Harbour', 'Mira Vale', 'Tom Vale']);
+        expect(result.created).toBe(1);
+        expect(Object.values(host.calls.saved[0].data.entries).map((entry) => entry.comment).sort()).toEqual(['Harbour', 'Mira Vale']);
     });
 });
 

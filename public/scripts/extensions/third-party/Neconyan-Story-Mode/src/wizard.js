@@ -9,7 +9,7 @@
  *   - the title goes to `chat_metadata.story_mode.title`;
  *   - premise, genre and tone become a `[Story setup]` section merged into the Story Rules (the
  *     card's own rules when a character is open, the general rules only after a confirmation);
- *   - characters become World Info entries in the chat lorebook (made on demand, as the Codex
+ *   - characters join the Cast, each with a World Info entry in the chat lorebook (made on demand, as the Codex
  *     does), or extend an entry of the same name there; entries are never deleted;
  *   - Chapter 1 and its first scene become outline headings and the first beat a pending beat;
  *   - optionally, an opening passage becomes the next manuscript block.
@@ -22,6 +22,7 @@ import { button, h } from './dom.js';
 import { CHAT_KEY, isManuscriptBlock } from './core.js';
 import { addEntry, newEntryId, normalizeOutline } from './binder.js';
 import { addBeat, normalizeBeats } from './beats.js';
+import { CAST_LIMITS, CAST_MARK, clipBytes, isOffName, normaliseCast, sameName, withoutOffPeople } from './cast-model.js';
 import { newEntryDraft } from './codex-model.js';
 import { storyExcerpt } from './prompt-blocks.js';
 import { ROLE_CONTINUATION, ROLE_PREWRITER, ROLE_WORKSHOP, resolveRoleRoute } from './routing.js';
@@ -32,7 +33,7 @@ export const FIELD_LABELS = Object.freeze({
     title: 'Title',
     premise: 'Premise & Genre',
     tone: 'Tone & Rules',
-    characters: 'Main Characters (Codex)',
+    characters: 'Main Characters (Cast)',
     outline: 'Opening Outline & Beats',
 });
 
@@ -733,9 +734,19 @@ export function wizardRoute(settings, field) {
     return { role: ROLE_PREWRITER, temperature: null };
 }
 
+/** The draft as a model may see it: people switched Off in the Cast are left out of the list and of the writer's answer. */
+export function draftForModel(state, cast) {
+    const value = normaliseWizardState(state);
+    const held = value.checklist.characters.filter((character) => isOffName(cast, character.name));
+    value.checklist.characters = value.checklist.characters.filter((character) => !held.includes(character));
+    if (value.answers.characters) value.answers.characters = withoutOffPeople(cast, value.answers.characters);
+    return { state: value, held };
+}
+
 /** Drafts or refines one field through the routed role. Resolves to the parsed value; throws with a message the writer can act on. */
 export async function requestField(field, state, { note = '', signal } = {}) {
-    const request = buildFieldPrompt(field, state, { note, story: storyExcerpt(3000) });
+    const draft = draftForModel(state, normaliseCast(api.getStudioMeta('cast')));
+    const request = buildFieldPrompt(field, draft.state, { note, story: storyExcerpt(3000) });
     const route = wizardRoute(api.getSettings(), field);
     const reply = await api.runRoleRequest(route.role, {
         kind: 'wizard',
@@ -747,7 +758,7 @@ export async function requestField(field, state, { note = '', signal } = {}) {
     });
     const parsed = parseFieldReply(field, reply);
     if (!parsed.ok) throw new Error(parsed.error);
-    return parsed.value;
+    return field === 'characters' ? normaliseCharacters([...draft.held, ...parsed.value]) : parsed.value;
 }
 
 // ---------------------------------------------------------------- commit plan
@@ -820,7 +831,8 @@ function headingTitle(text) {
 /**
  * Everything a Commit would write, as a list of operations. Pure: `existing` describes the chat as it
  * is now (`title`, `rules: { target, text }`, `book`, `entries`, `outline`, `beats`, `chatLength`,
- * `firstIndex`, `chatKey`). Nothing is ever deleted: existing entries are extended or kept, existing
+ * `firstIndex`, `cast`, `chatKey`). New characters join the Cast; a name an older Codex entry already
+ * covers stays an entry. Nothing is ever deleted: existing entries are extended or kept, existing
  * rules keep every line outside the wizard's own section, and existing headings and beats stay.
  */
 export function planCommit(state, existing = {}) {
@@ -855,9 +867,17 @@ export function planCommit(state, existing = {}) {
     }
 
     const book = cleanLine(source.book, 200);
-    const entries = Array.isArray(source.entries) ? source.entries : [];
+    const entries = (Array.isArray(source.entries) ? source.entries : []).filter((entry) => !entry?.[CAST_MARK]);
+    const people = normaliseCast(source.cast).people;
     const entryOps = [];
     for (const character of list.characters) {
+        const person = people.find((item) => sameName(item, character.name));
+        if (person) {
+            const addition = cleanBlock(character.description, WIZARD_LIMITS.description);
+            const known = !addition || Object.values(person).some((text) => typeof text === 'string' && text.includes(addition));
+            entryOps.push({ type: 'person', action: known ? 'keep' : 'update', id: person.id, name: person.name, addition });
+            continue;
+        }
         const matches = entries.filter((entry) => entryMatches(entry, character));
         const local = book ? matches.find((entry) => String(entry.world ?? '') === book) : null;
         const addition = characterContent(character);
@@ -870,7 +890,13 @@ export function planCommit(state, existing = {}) {
             // Shared books (character or global) are left alone; the Codex already knows the name.
             entryOps.push({ type: 'entry', action: 'keep', name: character.name, world: String(matches[0].world ?? ''), uid: matches[0].uid, reason: 'elsewhere' });
         } else {
-            entryOps.push({ type: 'entry', action: 'create', name: character.name, world: book, keys: character.keys, content: addition, addition });
+            entryOps.push({
+                type: 'person',
+                action: 'create',
+                name: character.name,
+                aliases: character.keys.filter((key) => key.toLowerCase() !== character.name.toLowerCase()),
+                addition: cleanBlock(character.description, WIZARD_LIMITS.description),
+            });
         }
     }
     const needsBook = !book && entryOps.some((op) => op.action === 'create');
@@ -939,6 +965,9 @@ export function describeOp(op) {
                 : (op.action === 'update' ? 'Replace the story setup section in the general rules, used by every story. Every other rule stays.' : 'Add a story setup section to the general rules, used by every story. Every existing rule stays.');
         case 'book':
             return 'Create a lorebook for this chat, as the Codex does.';
+        case 'person':
+            if (op.action === 'create') return `New in the Cast: ${op.name}`;
+            return op.action === 'update' ? `Add to ${op.name} in the Cast` : `Already in the Cast: ${op.name}`;
         case 'entry':
             if (op.action === 'create') return `New Codex entry: ${op.name}`;
             if (op.action === 'update') return `Add to the Codex entry: ${op.name}`;
@@ -969,12 +998,13 @@ export function describeOp(op) {
 // ---------------------------------------------------------------- commit
 
 function emptyResult() {
-    return { title: false, rules: false, book: false, created: 0, updated: 0, kept: 0, passage: false, passageIndex: null, headings: 0, beats: 0, skipped: [], errors: [] };
+    return { title: false, rules: false, people: 0, peopleUpdated: 0, created: 0, updated: 0, kept: 0, passage: false, passageIndex: null, headings: 0, beats: 0, skipped: [], errors: [] };
 }
 
 /**
  * Runs a plan from `planCommit`. Every host call goes through `deps`, so tests inject them:
- * `assertChat()`, `saveTitle(title)`, `writeRules({ target, text })`, `ensureBook()`,
+ * `assertChat()`, `saveTitle(title)`, `writeRules({ target, text })`, `savePerson({ id, name, aliases, addition })`
+ * (resolves to 'created', 'updated' or 'kept'; makes the lorebook when the chat has none),
  * `loadWorldInfo(book)`, `createWorldInfoEntry(book, data)`, `saveWorldInfo(book, data)`,
  * `appendPassage(text)` (resolves to the new block's index), `getStoryMeta()` and `updateStoryMeta(patch)`.
  * A failed step is reported and the rest still run; resolves to the counts of what was written.
@@ -1018,19 +1048,20 @@ export async function applyCommit(plan, deps = {}) {
         }
     }
 
-    const writes = ops.filter((op) => op.type === 'entry' && (op.action === 'create' || op.action === 'update'));
+    for (const op of ops.filter((item) => item.type === 'person' && (item.action === 'create' || item.action === 'update'))) {
+        await step('cast', async () => {
+            const done = await deps.savePerson(op);
+            if (done === 'created') result.people++;
+            else if (done === 'updated') result.peopleUpdated++;
+            else result.kept++;
+        });
+    }
+
+    const writes = ops.filter((op) => op.type === 'entry' && op.action === 'update');
     if (writes.length) {
-        let book = cleanLine(plan?.book, 200);
-        if (!book && writes.some((op) => op.action === 'create')) {
-            await step('book', async () => {
-                book = cleanLine(await deps.ensureBook(), 200);
-                if (!book) throw new Error('The chat lorebook was not created.');
-                result.book = true;
-            });
-        }
         const byBook = new Map();
         for (const op of writes) {
-            const world = op.action === 'create' ? book : op.world;
+            const { world } = op;
             if (!world) continue;
             if (!byBook.has(world)) byBook.set(world, []);
             byBook.get(world).push(op);
@@ -1042,7 +1073,7 @@ export async function applyCommit(plan, deps = {}) {
                 let created = 0;
                 let updated = 0;
                 for (const op of list) {
-                    const current = op.action === 'update' ? data.entries[op.uid] : null;
+                    const current = data.entries[op.uid];
                     if (current) {
                         const content = mergeEntryContent(current.content, op.addition);
                         const keys = mergeKeys(current.key, op.keys);
@@ -1127,6 +1158,8 @@ export function summariseCommit(result) {
     const parts = [];
     if (result.title) parts.push('title saved');
     if (result.rules) parts.push('Story Rules updated');
+    if (result.people) parts.push(result.people === 1 ? '1 person added to the Cast' : `${result.people} people added to the Cast`);
+    if (result.peopleUpdated) parts.push(result.peopleUpdated === 1 ? '1 person in the Cast extended' : `${result.peopleUpdated} people in the Cast extended`);
     if (result.created) parts.push(result.created === 1 ? '1 new Codex entry' : `${result.created} new Codex entries`);
     if (result.updated) parts.push(result.updated === 1 ? '1 Codex entry extended' : `${result.updated} Codex entries extended`);
     if (result.passage) parts.push('opening passage added');
@@ -1227,6 +1260,7 @@ export async function collectExisting() {
             : { target: 'global', text: settings.rules },
         book,
         entries: await loadKnownEntries(book),
+        cast: normaliseCast(api.getStudioMeta('cast')),
         outline: story.outline,
         beats: story.beats,
         chatLength: chat.length,
@@ -1279,14 +1313,22 @@ export function defaultCommitDeps({ chatKey = api.chatKey(), metadata = api.ctx(
             }
             if (api.isEnabled()) api.setRules();
         },
-        async ensureBook() {
-            const context = api.ctx();
-            let book = String(context.chatMetadata?.world_info ?? '').trim();
-            if (!book) {
-                await context.executeSlashCommandsWithOptions('/getchatbook');
-                book = String(api.ctx().chatMetadata?.world_info ?? '').trim();
+        async savePerson({ id = '', name, aliases = [], addition = '' }) {
+            const cast = await import('./cast.js');
+            const existing = (id && cast.findPerson(id)) || cast.readCast().people.find((person) => sameName(person, name));
+            if (existing) {
+                const role = mergeEntryContent(existing.role, addition);
+                if (role === String(existing.role ?? '')) return 'kept';
+                await cast.savePerson({ ...existing, role }, { id: existing.id });
+                return 'updated';
             }
-            return book;
+            await cast.savePerson({
+                name: clipBytes(name, CAST_LIMITS.nameBytes),
+                aliases: aliases.map((alias) => clipBytes(alias, CAST_LIMITS.aliasBytes)),
+                role: addition,
+                source: 'wizard',
+            });
+            return 'created';
         },
         loadWorldInfo: (book) => api.ctx().loadWorldInfo(book),
         createWorldInfoEntry: (book, data) => api.ctx().createWorldInfoEntry(book, data),

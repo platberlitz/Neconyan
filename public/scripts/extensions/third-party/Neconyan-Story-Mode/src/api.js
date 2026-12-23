@@ -203,7 +203,7 @@ export async function updateStoryMeta(patch = {}) {
 }
 
 /** Studio keys a module may keep in this chat's metadata. Each module normalises and caps its own value. */
-const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig', 'connectionConsent']);
+const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig', 'connectionConsent', 'cast']);
 
 /** A raw Studio value from this chat's metadata (prewriter, contextBudget, summaries, promptConfig), or undefined. */
 export function getStudioMeta(key) {

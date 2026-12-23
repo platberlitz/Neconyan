@@ -340,8 +340,8 @@ export function installStudioWiring({ getWorkshop, showStories = null } = {}) {
         onStories: showStories,
     }));
     guard('Send to Workshop', () => {
-        selection.registerSelectionCallbacks({ onSendToWorkshop: payload => void sendSelectionToWorkshop(payload) });
-        return () => selection.registerSelectionCallbacks({ onSendToWorkshop: null });
+        selection.registerSelectionCallbacks({ onSendToWorkshop: payload => void sendSelectionToWorkshop(payload), onAddToCast: codex.addToCast });
+        return () => selection.registerSelectionCallbacks({});
     });
     guard('Passage actions', () => {
         registerPassageCallbacks({

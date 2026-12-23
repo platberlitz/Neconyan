@@ -2338,6 +2338,7 @@ function characterChat() {
         getChapters: pick('getChapters'),
         getSummariesBefore: pick('getSummariesBefore'),
         getCharacters: pick('getStoryCharacters'),
+        checkPerson: pick('checkPerson'),
         getRoleBinding: pick('getRoleBinding'),
         requireConnection: pick('requireConnection'),
         getRoleTemperature: pick('getRoleTemperature'),
