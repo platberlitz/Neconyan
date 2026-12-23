@@ -242,9 +242,11 @@ describe('Boxes & Kitties budgets', () => {
         // components/kamige-more.js that shows when a page scrolls, and a hearing's weak points (views/kamige-testimony.js).
         // Raised 1628.5 -> 1630 KiB (1,668,876 B measured) for a hearing that can be loaded again after a failed download, and for a
         // kamige's Setup that says when a step goes on below (views/kamige-scene.js, views/kamige-setup.js, components/kamige-more.js).
-        // Raised 1630 -> 1645 KiB (1,684,042 B measured) for the Bonds page (V5): the lazy views/kamige-bonds.js and
+        // Raised 1630 -> 1645 KiB (1,684,469 B measured) for the Bonds page (V5): the lazy views/kamige-bonds.js and
         // components/meter-track.js, with the change chip, the stage card and their hooks in the table.
-        expect(total).toBeLessThanOrEqual(1645 * KIB);
+        // Raised 1645 -> 1645.5 KiB (1,684,735 B measured) for 'More below' on the Bonds page (views/kamige-bonds.js) and Resolve in a
+        // kamige's glance strip (views/table-side.js).
+        expect(total).toBeLessThanOrEqual(1645.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
