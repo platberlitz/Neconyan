@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readSource = (...parts) => readFileSync(path.join(repoRoot, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -850,6 +851,7 @@ describe('Neconyan workspace rail behavior', () => {
             document: { querySelectorAll: () => buttons },
             findNeconyanNativeTool: id => tools[id],
             createElement: (_tag, options) => ({ ...options, remove() {} }),
+            formatLocaleSlots, translate: value => value,
             t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
         });
         vm.runInContext(tabsSource.match(/^function mountNeconyanNativeTools\([\s\S]*?^}/m)[0], context);

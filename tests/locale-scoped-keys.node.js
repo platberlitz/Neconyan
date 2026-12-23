@@ -344,9 +344,9 @@ test('all 17 non-English locales isolate Follow, Enter, Change, Contrastive_sear
     assert.equal(assembled['th-th'].help_hotkeys_20, 'ปุ่มลัด Markdown');
     assert.equal(assembled['is-is'].help_hotkeys_7, 'Hægri');
     assert.equal(assembled['is-is'].help_hotkeys_19_1, 'Skruna neðst í spjallið');
-    assert.equal(assembled['is-is'].help_hotkeys_20, 'Markdown flýtileiðir');
+    assert.equal(assembled['is-is'].help_hotkeys_20, 'Markdown-flýtilyklar');
     assert.notEqual(assembled['is-is']['Prompt Itemization'], assembled['is-is']['Show Raw Prompt']);
-    assert.equal(assembled['uk-ua'].help_hotkeys_7, 'Праворуч');
+    assert.equal(assembled['uk-ua'].help_hotkeys_7, 'Вправо');
     assert.equal(assembled['uk-ua'].help_hotkeys_19_1, 'Прокрутити чат донизу');
     assert.equal(assembled['uk-ua'].help_hotkeys_20, 'Гарячі клавіші Markdown');
     assert.notEqual(assembled['uk-ua']['Prompt Itemization'], assembled['uk-ua']['Show Raw Prompt']);

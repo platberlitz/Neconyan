@@ -47,6 +47,7 @@ function saveContext() {
         drainDebouncedChatSave: jest.fn(async () => true),
         hasPendingMetadataSave: () => false, debouncedChatSave: null,
         createOrEditCharacter: jest.fn(async () => true),
+        translate: text => text,
     });
     vm.runInContext(script.slice(script.indexOf('let pendingCharacterSaveTimer ='), script.indexOf('/**\n * Prints the character list')).replace(/^export /gm, ''), context);
     return { context, status, timers };

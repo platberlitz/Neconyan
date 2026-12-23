@@ -1,5 +1,5 @@
-import { getCurrentLocale, t, translate } from './i18n.js';
-import { formatInterfaceCount, formatInterfaceSlots } from './localization-format.js';
+import { getCurrentLocale, localizeMessage, t, translate } from './i18n.js';
+import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
 import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import {
     MISO_GUIDE_ANSWERS_VERSION,
@@ -12,6 +12,7 @@ import {
     recommendSettings,
     sortMisoTargetsForApply,
 } from './miso-settings-recommendations.js';
+import { shownError } from './shown-error.js';
 
 const guideI18n = { translate, getCurrentLocale };
 const GUIDE_ROOT_ID = 'nn-settings-miso-guide';
@@ -459,12 +460,12 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
         if (alreadySet) title.append(element('span', 'nn-miso-guide-badge', t`Already set`));
         const targetLine = element('span', 'nn-miso-guide-target');
         targetLine.textContent = alreadySet
-            ? t`Already set to ${pick.valueLabel}.`
-            : t`Set to ${pick.valueLabel}`;
+            ? t`Already set to ${localizeMessage(pick.valueLabel)}.`
+            : formatLocaleSlots(translate('Set to ${0}', 'scoped.miso.set_to'), localizeMessage(pick.valueLabel));
         const reasons = element('span', 'nn-miso-guide-reasons', pick.reasons.join(' '));
         copy.append(title, targetLine, reasons);
         label.append(input, copy);
-        const locationText = t`Find it in ${pick.location}`;
+        const locationText = formatLocaleSlots(translate('Find it in ${0}', 'scoped.miso.find_it_in'), translate(pick.location));
         let location;
         if (typeof deps.revealSetting === 'function') {
             location = element('button', 'nn-miso-guide-location', locationText);
@@ -611,7 +612,7 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
             if (!values) throw new Error(t`Miso could not read the settings after changing them.`);
             const failed = selected.find(pick => !isSameMisoSettingValue(values[pick.settingId], pick.value));
             if (failed) {
-                throw new Error(t`${failed.title} did not keep the new value. Nothing was applied.`);
+                throw new Error(t`${translate(failed.title)} did not keep the new value. Nothing was applied.`);
             }
             let preferences = null;
             if (selected.some(pick => pick.settingId === 'fastUi' || pick.settingId === 'chatTruncation')) {
@@ -641,7 +642,7 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
                     rolledBack = false;
                 }
             }
-            const message = error?.message || t`Miso could not apply those settings.`;
+            const message = error?.message ? shownError(error) : t`Miso could not apply those settings.`;
             setStatus(
                 rolledBack
                     ? t`${message} The earlier values were put back.`
@@ -677,7 +678,7 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
                 values[pick.settingId],
                 current.snapshot.effective?.[pick.settingId],
             ));
-            if (failed) throw new Error(t`${failed.title} did not return to its earlier value. Check it in Settings.`);
+            if (failed) throw new Error(t`${translate(failed.title)} did not return to its earlier value. Check it in Settings.`);
             undoState = null;
             undoBlockedReason = '';
             const restored = current.settings.length;

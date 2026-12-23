@@ -1074,8 +1074,13 @@ function setCharacterSaveStatus(status, revision = characterSaveRevision) {
     if (element.dataset.saveStatus !== normalizedStatus) {
         element.dataset.saveStatus = normalizedStatus;
     }
-    if (element.textContent !== nextCopy) {
-        element.textContent = nextCopy;
+    // The key moves with the state, or the page localiser would put the first state back.
+    if (element.dataset.i18n !== nextCopy) {
+        element.dataset.i18n = nextCopy;
+    }
+    const shownCopy = translate(nextCopy);
+    if (element.textContent !== shownCopy) {
+        element.textContent = shownCopy;
     }
 }
 
@@ -24885,7 +24890,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-meownuscript-standalone', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-main-tabs-languages', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

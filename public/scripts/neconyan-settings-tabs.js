@@ -3,6 +3,9 @@ import { eventSource, event_types } from './events.js';
 import { getRequestHeaders } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { t } from './i18n.js';
+import { getCurrentLocale, translate } from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
+import { uiText } from './ui-text.js';
 import { createDefaultLowMemoryPreferences, getLowMemoryState } from './low-memory-mode.js';
 import { BUNDLED_MOVING_UI_NAMES, getEffectiveFastUiMode, getEffectiveLowMemoryPolicy, power_user, syncLowMemorySettingsUi } from './power-user.js';
 import { isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_EVENT } from './neconyan-simple-mode.js';
@@ -1057,17 +1060,17 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
         }
         if (settingId === 'compactMode') {
             if (typeof globalThis.NeconyanShell?.setCompactMode !== 'function') {
-                throw new Error('The compact layout control is not ready.');
+                throw new Error(uiText('The compact layout control is not ready.'));
             }
             globalThis.NeconyanShell.setCompactMode(Boolean(value));
             return;
         }
         if (settingId === 'kittyless') {
             const input = document.getElementById('sb-kittyless-enabled-input');
-            if (!(input instanceof HTMLInputElement)) throw new Error('The cat decoration control is not ready.');
+            if (!(input instanceof HTMLInputElement)) throw new Error(uiText('The cat decoration control is not ready.'));
             const next = Boolean(value);
             if (input.disabled && input.checked !== next) {
-                throw new Error('The current shell style sets the cat decorations itself.');
+                throw new Error(uiText('The current shell style sets the cat decorations itself.'));
             }
             if (input.checked !== next) {
                 input.checked = next;
@@ -1080,7 +1083,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
         if (settingId === 'reducedMotion' && control instanceof HTMLInputElement && control.disabled) {
             const next = Boolean(value);
             if (control.checked === next) return;
-            throw new Error('Your device asks for reduced motion, so Miso will not turn it off.');
+            throw new Error(uiText('Your device asks for reduced motion, so Miso will not turn it off.'));
         }
         if (control instanceof HTMLInputElement && control.type === 'checkbox') {
             const next = Boolean(value);
@@ -1104,7 +1107,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             control.dispatchEvent(new Event('change', { bubbles: true }));
             return;
         }
-        throw new Error('That setting control is not ready.');
+        throw new Error(uiText('That setting control is not ready.'));
     }
 
     function cloneLowMemoryPreferences(value) {
@@ -1126,7 +1129,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
     }
 
     function restoreMisoSnapshot(snapshot) {
-        if (!snapshot || typeof snapshot !== 'object') throw new Error('There is no saved state to put back.');
+        if (!snapshot || typeof snapshot !== 'object') throw new Error(uiText('There is no saved state to put back.'));
         const values = snapshot.values ?? {};
         if (Object.hasOwn(values, 'lowMemoryMode')) {
             applyMisoSetting('lowMemoryMode', values.lowMemoryMode);
@@ -1222,7 +1225,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
         } catch (error) {
             console.error('[Neconyan] Miso\'s settings guide could not be opened.', error);
             trigger.setAttribute('aria-expanded', 'false');
-            trigger.title = 'Miso could not open. Reload the page and try again.';
+            trigger.title = t`Miso could not open. Reload the page and try again.`;
         } finally {
             trigger.setAttribute('aria-busy', 'false');
         }
@@ -1384,7 +1387,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
                 matches += Number(isMatch);
             }
 
-            const count = query ? `${matches} setting${matches === 1 ? '' : 's'} found` : '';
+            const count = query ? formatInterfaceCount('settings_found', matches, { translate, getCurrentLocale }) : '';
             if (refs.resultCount.textContent !== count) refs.resultCount.textContent = count;
             const noResultsHidden = !query || matches > 0;
             if (refs.noResults.hidden !== noResultsHidden) refs.noResults.hidden = noResultsHidden;
@@ -2014,7 +2017,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             });
             if (toolButtons.length !== toolsList.children.length || toolButtons.some((button, index) => toolsList.children[index] !== button)) toolsList.replaceChildren(...toolButtons);
             tools.hidden = !toolButtons.length;
-            count.textContent = `${filtered.length} ${state.scope === 'third-party' ? 'third-party' : 'built-in'} extension${filtered.length === 1 ? '' : 's'}`;
+            count.textContent = formatInterfaceCount(state.scope === 'third-party' ? 'extensions_third_party' : 'extensions_built_in', filtered.length, { translate, getCurrentLocale });
             empty.textContent = infos.length && state.query && !selected
                 ? 'No extensions match that search.'
                 : state.scope === 'third-party' && !infos.length

@@ -1,7 +1,7 @@
 <div class="welcomePanel neconyan-home {{#if welcomePanelCompact}}welcomePanel--compact{{/if}}{{#if welcomePanelListOnly}} welcomePanel--listOnly{{/if}}" data-home-panel-mode="{{welcomePanelMode}}">
     <section class="neconyan-home-intro welcomeHero neconyan-cat-panel" aria-labelledby="welcome-home-title">
         <div class="neconyan-home-cat">
-            <img src="img/neconyan-pixel-cat.webp?v=20260913g" alt="A calico cat blinking, flicking its tail, and tumbling" width="208" height="192" data-neconyan-cat>
+            <img src="img/neconyan-pixel-cat.webp?v=20260913g" alt="A calico cat blinking, flicking its tail, and tumbling" data-i18n="[alt]A calico cat blinking, flicking its tail, and tumbling" width="208" height="192" data-neconyan-cat>
             <button type="button" class="neconyan-cat-toggle" data-neconyan-cat-toggle>Pause cat animation</button>
         </div>
         <h1 id="welcome-home-title">Meowlcome to Neconyan~</h1>
@@ -33,13 +33,13 @@
             <div class="neconyan-assistant-list">
                 {{#each assistantPersonalities}}
                 <article class="neconyan-assistant-row" data-assistant-name="{{name}}" data-assistant-personality="{{id}}">
-                    <div class="neconyan-assistant-portrait-wrap"><img src="{{initialPortrait}}" alt="{{name}} assistant portrait" width="112" height="152" loading="lazy" decoding="async" data-assistant-portrait></div>
+                    <div class="neconyan-assistant-portrait-wrap"><img src="{{initialPortrait}}" alt="{{portraitAlt}}" width="112" height="152" loading="lazy" decoding="async" data-assistant-portrait></div>
                     <div class="neconyan-assistant-copy"><h3>{{name}}</h3><p class="neconyan-assistant-role">{{role}}</p><p>{{summary}}</p><p class="neconyan-assistant-selection" data-assistant-selection aria-live="polite">Choose Male, Female or Neutral.</p></div>
                     <fieldset class="neconyan-assistant-variants"><legend>{{genderLegend}}</legend>
-                        {{#each variants}}<label for="neconyan-assistant-{{id}}"><input id="neconyan-assistant-{{id}}" type="radio" name="assistant-{{../id}}" value="{{id}}" data-assistant-variant data-gender="{{gender}}" data-portrait="{{portrait}}"{{#if selected}} checked{{/if}}><span>{{label}}</span></label>{{#if updateAvailable}}<button type="button" class="menu_button neconyan-assistant-update" data-assistant-update data-assistant-id="{{id}}" data-assistant-label="{{../name}} ({{label}})" data-assistant-update-avatar="{{installedAvatar}}" aria-label="Install updated {{../name}} ({{label}}) copy">Install updated copy</button>{{/if}}{{/each}}
+                        {{#each variants}}<label for="neconyan-assistant-{{id}}"><input id="neconyan-assistant-{{id}}" type="radio" name="assistant-{{../id}}" value="{{id}}" data-assistant-variant data-gender="{{gender}}" data-portrait="{{portrait}}"{{#if selected}} checked{{/if}}><span>{{label}}</span></label>{{#if updateAvailable}}<button type="button" class="menu_button neconyan-assistant-update" data-assistant-update data-assistant-id="{{id}}" data-assistant-label="{{../name}} ({{label}})" data-assistant-update-avatar="{{installedAvatar}}" aria-label="{{updateAriaLabel}}">Install updated copy</button>{{/if}}{{/each}}
                     </fieldset>
                     <div class="neconyan-assistant-actions">
-                        <button type="button" class="menu_button neconyan-assistant-scratchpad" data-assistant-scratchpad aria-label="Ask {{name}} in Scratchpad"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Ask in Scratchpad</span></button>
+                        <button type="button" class="menu_button neconyan-assistant-scratchpad" data-assistant-scratchpad aria-label="{{scratchpadAriaLabel}}"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Ask in Scratchpad</span></button>
                         <button type="button" class="menu_button neconyan-assistant-open" data-assistant-open disabled><span data-assistant-action-label>Choose a gender</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
                     </div>
                 </article>

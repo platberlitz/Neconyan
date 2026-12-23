@@ -2126,6 +2126,13 @@ async function openRoutedM104App(page, lang, { stubModules = {}, documents = {},
     return localeData;
 }
 
+// Story Studio's writing box and variations reach the whole app through these three files, which a bare page can't load.
+const storyAppStubModules = {
+    '/scripts/popup.js': 'export class Popup {}',
+    '/scripts/RossAscends-mods.js': 'export const shouldSendOnEnter = () => false;',
+    '/scripts/manual-swipe.js': 'export const appendManualSwipe = () => {}; export const selectManualSwipe = () => {};',
+};
+
 const toolTourStubModules = {
     '/scripts/neconyan-assistant-art.js': 'export const getAssistantIconSrc = a => `/img/${a}.png`;',
     '/scripts/neconyan-page-intro.js': 'export function createPageIntro(key, kicker, description, launch) { const d = document.createElement("div"); d.className = "neconyan-tool-page-intro"; d.dataset.key = key; d.append(kicker, " ", description, launch); return d; }',
@@ -2167,7 +2174,7 @@ test('L10N-48 & L10N-52: tool and lorebook tours translate macro paragraphs and 
         invite: 'Bağlantılar için yeni misiniz?',
     });
     expect(result.connectionsSpeaker).toBe('Nori ile Bağlantılar turu');
-    expect(result.macroBody).toContain('Makro, {{char}} gibi çift süslü parantez içindeki kısa bir yönergedir.');
+    expect(result.macroBody).toContain('Macro, {{char}} gibi çift süslü parantez içindeki kısa bir yönergedir.');
     expect(result.loreTranslated).toContain('**Outlet Adı**, **Outlet** konumu için çıkış adını belirler: bir isteme {{outlet::Name}} yazarsanız girdi orada görünür.');
 });
 
@@ -2249,11 +2256,13 @@ test('L10N-52: Story Mode word count localises via scoped keys while keeping ord
     ]) {
         const { dictionary } = await openRoutedM104App(page, lang, {
             stubModules: {
+                ...storyAppStubModules,
                 '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
                     export const isBusy = () => false;
                     export const isEnabled = () => true;
                     export const canUndo = () => false;
                     export const canRedo = () => false;
+                    export const isBlankStory = () => false;
                     export const storyRetryAvailability = () => ({ available: false, reason: '' });
                     export const ctx = () => ({ chat: [{ name: 'Writer', is_user: false, mes: 'word '.repeat(globalThis.__storyWords ?? 0) }] });
                     export const toast = () => {};
@@ -2290,11 +2299,13 @@ test('L10N-52: Story Mode word count localises via scoped keys while keeping ord
 test('L10N-SCOPED-COUNT-PLURALS: Story Mode selects Arabic one, few and neutral count frames', async ({ page }) => {
     await openRoutedM104App(page, 'ar-sa', {
         stubModules: {
+            ...storyAppStubModules,
             '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
                 export const isBusy = () => false;
                 export const isEnabled = () => true;
                 export const canUndo = () => false;
                 export const canRedo = () => false;
+                export const isBlankStory = () => false;
                 export const storyRetryAvailability = () => ({ available: false, reason: '' });
                 export const ctx = () => ({ chat: [{ name: 'Writer', is_user: false, mes: 'word '.repeat(globalThis.__storyWords ?? 0) }] });
                 export const toast = () => {};
@@ -2348,6 +2359,7 @@ for (const [lang, single, first, continuation, tooltip] of [
                 } : {}),
             },
             stubModules: {
+                ...storyAppStubModules,
                 '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
                     export const getMessageReasonings = message => message;
                     export const toast = () => {};
@@ -2703,7 +2715,7 @@ test('hotkeys, Help, checkpoint and contrastive controls keep their scoped and w
         key7: 'Hægri',
         enter: 'Enter',
         key19_1: 'Skruna neðst í spjallið',
-        key20: 'Markdown flýtileiðir',
+        key20: 'Markdown-flýtilyklar',
     });
 
     await openSlicedRenderer(page, {}, 'fr-fr');
