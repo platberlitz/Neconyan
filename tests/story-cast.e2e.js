@@ -34,6 +34,13 @@ async function confirm(page, answer = 'ok') {
     return text;
 }
 
+/** The copy this browser keeps of a person's page that hasn't been saved, as text. */
+const browserCopy = (page) => page.evaluate(async () => {
+    const base = '/scripts/extensions/third-party/Neconyan-Story-Mode/src';
+    const [{ draftStore }, { scopeOf }] = await Promise.all([import(`${base}/drafts.js`), import(`${base}/unsaved.js`)]);
+    return JSON.stringify(await draftStore().get(scopeOf(window.SillyTavern.getContext()), 'cast'));
+});
+
 for (const phone of [false, true]) {
     test(`${phone ? 'phone' : 'desktop'}: a name and one line make a person with no model, and they can be edited, switched Off and deleted`, async ({ app }) => {
         test.setTimeout(180_000);
@@ -42,6 +49,13 @@ for (const phone of [false, true]) {
         await expect(page.locator('.sbstory-cast')).toContainText('Nobody here yet. A name and one line is enough to start.');
         await expect(page.locator('.sbstory-cast-suggest')).toBeDisabled();
         await expect(page.locator('.sbstory-cast')).toContainText('Connect a model to get suggestions.');
+        const room = await page.locator('.sbstory-cast-line').evaluate((line) => {
+            const style = window.getComputedStyle(line);
+            const pen = document.createElement('canvas').getContext('2d');
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            return line.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(line.placeholder).width;
+        });
+        expect(room, 'the example in the quick line is not cut off').toBeGreaterThanOrEqual(0);
 
         await page.locator('.sbstory-cast-line').fill('Mara - the ferrywoman who never asks why');
         await page.locator('.sbstory-cast-line').press('Enter');
@@ -97,7 +111,7 @@ for (const phone of [false, true]) {
         expect(savedCast(app)).toEqual([]);
     });
 
-    test(`${phone ? 'phone' : 'desktop'}: Fill in for me changes nothing until it is ticked, and only after consent`, async ({ app }) => {
+    test(`${phone ? 'phone' : 'desktop'}: Fill in for me fills no field until its drafts are accepted, stores nothing until Save, and asks first`, async ({ app }) => {
         test.setTimeout(180_000);
         const page = await blankStory(app, withModel(phone));
         await openCast(page);
@@ -120,8 +134,16 @@ for (const phone of [false, true]) {
         await consentQuestion(page).locator('.popup-button-ok').click();
         await expect(page.locator('[data-sbstory-draft="personality"]')).toBeVisible();
         expect(app.provider.calls).toHaveLength(before + 1);
+        // The ticks start on, but a draft stays a draft until it is accepted: not in a field, the story,
+        // the lorebook, or the copy this browser keeps of an unsaved page.
+        await expect(page.locator('[data-sbstory-draft="personality"] input')).toBeChecked();
         await expect(castField(page, 'personality')).toHaveValue('');
+        await expect(castField(page, 'wants')).toHaveValue('');
         await expect(castField(page, 'looks')).toHaveValue('Grey coat, wet boots.');
+        await expect.poll(() => browserCopy(page)).toContain('Grey coat, wet boots.');
+        expect(await browserCopy(page)).not.toContain('Patient until she is lied to.');
+        const stored = () => JSON.stringify([savedCast(app), savedEntries(app)]);
+        expect(JSON.stringify(await castInPage(page)) + stored()).not.toContain('Patient until she is lied to.');
 
         await page.locator('[data-sbstory-draft="wants"] input').uncheck();
         await page.locator('.sbstory-cast-use-drafts').click();
@@ -129,13 +151,58 @@ for (const phone of [false, true]) {
         await expect(castField(page, 'wants')).toHaveValue('');
         await expect(castField(page, 'looks')).toHaveValue('Grey coat, wet boots.');
         expect((await castInPage(page))[0].personality).toBe('');
+        expect(stored()).not.toContain('Patient until she is lied to.');
         await saveCastPage(page);
         await expect.poll(() => savedCast(app)[0]?.personality).toBe('Patient until she is lied to.');
+        expect(savedCast(app)[0].wants).toBe('');
 
         await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
         await setPresenceOnPage(page, 'off');
         await expect(page.locator('.sbstory-cast-fill')).toBeDisabled();
         await expect(page.locator('#sbstory-cast-fill-note')).toHaveText('Turn this person on to get help with them.');
+    });
+
+    test(`${phone ? 'phone' : 'desktop'}: Move to cast turns a lorebook entry into a person and keeps it through a reload`, async ({ app }) => {
+        test.setTimeout(180_000);
+        const page = await blankStory(app, noModel(phone));
+        await openCodexPart(page, 'lore');
+        await page.locator('.sbstory-codex-new-keys').fill('Mara, the ferrywoman');
+        await page.locator('.sbstory-codex-new-content').fill('Poles the night boat and never asks why.');
+        await page.locator('.sbstory-codex-add').click();
+        const entry = page.locator('.sbstory-codex-row', { hasText: 'Mara' });
+        await expect(entry).toHaveCount(1);
+        await expect.poll(() => savedEntries(app)).toHaveLength(1);
+        const [before] = savedEntries(app);
+
+        await entry.locator('.sbstory-codex-to-cast').click();
+        await expect(castField(page, 'name')).toHaveValue('Mara');
+        await expect(castField(page, 'aliases')).toHaveValue('the ferrywoman');
+        await expect(castField(page, 'role')).toHaveValue('Poles the night boat and never asks why.');
+        expect(await castInPage(page)).toEqual([]);
+        expect(savedEntries(app)).toEqual([before]);
+
+        await castField(page, 'privateNotes').fill('She dies in chapter nine.');
+        await saveCastPage(page);
+        await expect(castRow(page, 'Mara').locator('.sbstory-cast-label')).toHaveText('When mentioned');
+        await expect.poll(() => savedCast(app)).toMatchObject([{
+            name: 'Mara', aliases: ['the ferrywoman'], privateNotes: 'She dies in chapter nine.', loreUid: before.uid,
+        }]);
+        await expect.poll(() => savedEntries(app)).toMatchObject([{
+            uid: before.uid, key: ['Mara', 'the ferrywoman'], disable: false, sbstoryCast: savedCast(app)[0].id,
+        }]);
+
+        await reload(page);
+        await expectStoryOpen(page).catch(async () => { await openStart(page); await openStory(page, 'The Lamplighter'); });
+        await openCast(page);
+        await castRow(page, 'Mara').locator('.sbstory-cast-edit').click();
+        await expect(castField(page, 'role')).toHaveValue('Poles the night boat and never asks why.');
+        await expect(castField(page, 'privateNotes')).toHaveValue('She dies in chapter nine.');
+        await page.locator('.sbstory-cast-back').click();
+        await openCodexPart(page, 'lore');
+        await expect(entry).toHaveCount(1);
+        await expect(entry.locator('.sbstory-codex-cast-label')).toHaveText('Cast');
+        await expect(entry.locator('.sbstory-codex-to-cast')).toHaveCount(0);
+        expect(savedEntries(app)).toHaveLength(1);
     });
 }
 
