@@ -12,7 +12,7 @@ const jsonFiles = dir => fs.readdirSync(path.join(root, dir)).filter(name => nam
  * ships no Summarize extension, so these really do reach the model as raw text.
  */
 export const EXPECTED_TRUE_POSITIVES = Object.freeze([
-    'Chat Completion prompts default/content/presets/openai/Pura\'s Director Preset 16.0.json 07e168f8-f793-435b-a8c7-306690e31830: summary',
+    'Chat Completion prompts default/content/presets/openai/Pura\'s Director Preset 17.0.json 07e168f8-f793-435b-a8c7-306690e31830: summary',
     'Chat Completion prompts default/content/presets/openai/The Ethereality Express 1.1.json a1000000-0000-4000-8000-000000000051: summary',
     'Chat Completion prompts default settings 07e168f8-f793-435b-a8c7-306690e31830: summary',
 ]);
