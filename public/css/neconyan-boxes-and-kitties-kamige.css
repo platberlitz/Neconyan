@@ -192,13 +192,13 @@
 /* Both belong beside the words: over the answers the chip would cover one, and the line would take their room. */
 #bk-root .bk-story-pager:has(.bk-page--choices[data-bk-active='true']) :is(.bk-bond-chip, .bk-bond-why) { display: none; }
 @keyframes bk-bond-chip { 0%, 100% { opacity: 0; translate: 0 0.375rem; } 8%, 90% { opacity: 1; translate: 0 0; } }
-/* On a phone it stands over the picture, so the words that earned it stay readable. */
+/* It stands over the picture, under the place's name, so the words that earned it stay readable. */
 #bk-root .bk-stagecard { position: fixed; z-index: 40; inset: calc(7.75rem + env(safe-area-inset-top)) 0.5rem auto; display: grid; gap: 0.875rem; max-width: 520px; margin: 0 auto; padding: 1rem; border: 2px solid var(--bk-point); border-radius: 14px; background: var(--neco-surface); color: var(--neco-ink); box-shadow: 0 -8px 24px rgb(0 0 0 / 0.3); }
 #bk-root .bk-stagecard-body { display: flex; align-items: center; gap: 1rem; }
 #bk-root .bk-stagecard-body :is(p, h2) { margin: 0; }
 #bk-root .bk-stagecard > button { width: 100%; min-height: 48px; margin: 0; }
 @media (min-width: 1001px) {
-  #bk-root .bk-stagecard { inset: 50% auto auto 50%; width: 520px; translate: -50% -50%; }
+  #bk-root .bk-stagecard { inset: 13.25rem auto auto 50%; width: 520px; translate: -50% 0; }
 }
 #bk-root[data-bk-perf='lite'] .bk-bond-chip, body.reduced-motion #bk-root .bk-bond-chip { animation: none; }
 @media (prefers-reduced-motion: reduce) { #bk-root .bk-bond-chip { animation: none; } }

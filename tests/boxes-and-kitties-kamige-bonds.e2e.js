@@ -80,6 +80,8 @@ for (const phone of [true, false]) {
             const [sheet, words] = await Promise.all([card.boundingBox(), page.locator('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').boundingBox()]);
             expect(sheet.y + sheet.height, 'the card leaves the words readable').toBeLessThanOrEqual(words.y);
         }
+        const [low, tag] = await Promise.all([card.boundingBox(), page.locator('#bk-root .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble-head').first().boundingBox()]);
+        expect(low.y + low.height, 'the card leaves the speaker\'s name whole').toBeLessThanOrEqual(tag.y);
         const waiting = await page.evaluate(() => [...window.bkWaiting]);
         expect(waiting).toContain('The next page is on its way');
         expect(waiting.filter(text => /writing|setting the scene|weighing/i.test(text)), 'no model is asked in a written story').toEqual([]);
