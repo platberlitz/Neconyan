@@ -914,6 +914,7 @@ async function postSetupTasks(result) {
     await import('./operations/account-import.js');
     await import('./operations/backup-deletion.js');
     await import('./operations/custom-css.js');
+    await import('./operations/litterbox-restore.js');
     await import('./operations/quiet-generation.js');
     await import('./operations/raw-generation.js');
     await import('./operations/time-machine.js');

@@ -114,7 +114,7 @@ test('only the allowed state moves are possible', async t => {
 
     const restoring = locked(lease => litterbox.beginRestoreLocked(lease, item.id, [{ role: 'record' }, { role: 'chat' }]));
     assert.deepEqual(restoring.manifest.restore.steps.map(step => step.operationKey), [1, 2].map(n => `litterbox:${item.id}:restore:${n}`));
-    assert.throws(() => locked(lease => litterbox.beginPurgeLocked(lease, item.id)), { code: 'LITTERBOX_ITEM_GONE' });
+    assert.throws(() => locked(lease => litterbox.beginPurgeLocked(lease, item.id)), { code: 'LITTERBOX_RESTORING' });
     assert.throws(() => litterbox.discardItem(directories, item.id), { code: 'LITTERBOX_INVALID' });
     locked(lease => litterbox.refuseRestoreLocked(lease, restoring));
     assert.equal(litterbox.readItem(directories, item.id).manifest.state, 'committed');

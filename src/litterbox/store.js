@@ -332,7 +332,10 @@ export function commitItemLocked(lease, item, now = Date.now()) {
 }
 
 /** What a delete answers with. The Undo message needs nothing more. */
-export const itemReceipt = ({ manifest: { id, batch, kind, label } }) => ({ id, batch, kind, label });
+/** Every chat is a store transaction of about 0.1 s. More than this many run as a saved job, with other requests in between. */
+export const LARGE_RESTORE_CHATS = 10;
+const largeRestore = manifest => (manifest.counts.chats ?? 0) > LARGE_RESTORE_CHATS;
+export const itemReceipt = ({ manifest }) => ({ id: manifest.id, batch: manifest.batch, kind: manifest.kind, label: manifest.label, ...(largeRestore(manifest) ? { large: true } : {}) });
 
 /** Merges data that only the browser holds, sent after the delete answered. */
 export function annotateItemLocked(lease, id, linked) {
@@ -414,7 +417,7 @@ export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE
     const rows = [
         ...items.filter(item => listed.has(item.manifest.state) && !restoreDone(item)).map(({ manifest }) => ({
             id: manifest.id, batch: manifest.batch, kind: manifest.kind, label: manifest.label, origin: manifest.origin, deletedAt: manifest.deletedAt,
-            bytes: manifest.bytes, counts: manifest.counts, state: manifest.state,
+            bytes: manifest.bytes, counts: manifest.counts, state: manifest.state, large: largeRestore(manifest),
         })),
         ...unreadable.map(unreadableRow),
     ].sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0) || (a.id < b.id ? -1 : 1));
@@ -501,6 +504,7 @@ const purgingDirectory = (directories, id) => path.join(itemsRoot(directories), 
 export function beginPurgeLocked(lease, id) {
     const item = readItem(leaseDirectories(lease), id);
     if (item.manifest.state !== 'purging') {
+        if (item.manifest.state === 'restoring') throw roleplayError('LITTERBOX_RESTORING', `${item.manifest.label} is being restored, so it cannot be deleted.`, 409);
         if (item.manifest.state !== 'committed') throw gone();
         moveState(item, 'purging');
         saveManifest(item);

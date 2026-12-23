@@ -16,43 +16,82 @@ export function restoreAnswer({ id, manifest }) {
     };
 }
 
-function runRestoreLocked(lease, item, kind, context) {
-    for (const step of item.manifest.restore.steps.filter(entry => !entry.done)) {
-        let result;
-        try { result = kind.runRestoreStepLocked(lease, item, step, context); } catch (error) {
-            if (!item.manifest.restore.steps.some(entry => entry.done)) {
-                try { refuseRestoreLocked(lease, item); } catch (refusal) { console.error('Litterbox: a refused restore could not be taken back.', item.id, refusal); }
-            }
-            throw error;
+function runStepLocked(lease, item, step, kind, context) {
+    let result;
+    try { result = kind.runRestoreStepLocked(lease, item, step, context); } catch (error) {
+        if (!item.manifest.restore.steps.some(entry => entry.done)) {
+            try { refuseRestoreLocked(lease, item); } catch (refusal) { console.error('Litterbox: a refused restore could not be taken back.', item.id, refusal); }
         }
-        markRestoreStepLocked(lease, item, step.n, result ?? undefined);
+        throw error;
     }
+    markRestoreStepLocked(lease, item, step.n, result ?? undefined);
+}
+
+function runRestoreLocked(lease, item, kind, context) {
+    for (const step of item.manifest.restore.steps.filter(entry => !entry.done)) runStepLocked(lease, item, step, kind, context);
     const answer = restoreAnswer(item);
     // Links that only the page can write stay on record until it says they are written.
     if (!pageMustConfirm(item)) finishRestoreLocked(lease, item);
     return answer;
 }
 
-/** Puts one item back. Asking again after a cut connection goes on with the same restore. */
-export function restoreItemLocked(lease, id, options, kinds, context) {
+/** The item, its kind and, for one that waits, the plan to restore it. Every refusal comes from here. */
+function planItemLocked(lease, id, options, kinds, context) {
     const { directories } = roleplayLease(lease).scope;
-    let item = readItem(directories, id);
+    const item = readItem(directories, id);
     if (itemInProgress(id) || !['committed', 'restoring'].includes(item.manifest.state)) throw gone();
     const kind = kinds[item.manifest.kind];
     if (!kind?.planRestoreLocked) throw roleplayError('LITTERBOX_INVALID', 'This item cannot be restored here.', 409);
-    if (item.manifest.state === 'committed') {
-        if (!freeSpaceFor(directories, item.manifest.bytes)) {
-            throw roleplayError('LITTERBOX_NO_ROOM', `There is no room to restore ${item.manifest.label}. It is still in the Litterbox.`, 507);
-        }
-        const { steps, ...plan } = kind.planRestoreLocked(lease, item, options ?? {}, context);
-        item = beginRestoreLocked(lease, id, steps, plan);
+    if (item.manifest.state === 'restoring') return { item, kind, plan: null };
+    if (!freeSpaceFor(directories, item.manifest.bytes)) {
+        throw roleplayError('LITTERBOX_NO_ROOM', `There is no room to restore ${item.manifest.label}. It is still in the Litterbox.`, 507);
     }
+    return { item, kind, plan: kind.planRestoreLocked(lease, item, options ?? {}, context) };
+}
+
+function openRestoreLocked(lease, id, options, kinds, context, { saved = false } = {}) {
+    const { item, kind, plan } = planItemLocked(lease, id, options, kinds, context);
+    if (!plan) return { item, kind };
+    const { steps, ...rest } = plan;
+    return { item: beginRestoreLocked(lease, id, steps, { ...rest, ...(saved ? { saved } : {}) }), kind };
+}
+
+/** Puts one item back. Asking again after a cut connection goes on with the same restore. */
+export function restoreItemLocked(lease, id, options, kinds, context) {
+    const { item, kind } = openRestoreLocked(lease, id, options, kinds, context);
     return runRestoreLocked(lease, item, kind, context);
 }
 
-/** For recovery. False means the files are back and the page has still to confirm its links. */
+/** Refuses a restore that could not start, without starting it. */
+export function checkRestoreLocked(lease, id, options, kinds, context) {
+    return planItemLocked(lease, id, options, kinds, context).item;
+}
+
+/** One step of a restore that runs as a saved job. The answer is there once every step is done; the item stays until then. */
+export function restoreStepLocked(lease, id, options, kinds, context) {
+    const { item, kind } = openRestoreLocked(lease, id, options, kinds, context, { saved: true });
+    const { steps } = item.manifest.restore;
+    const next = steps.find(step => !step.done);
+    if (next) runStepLocked(lease, item, next, kind, context);
+    return {
+        completed: steps.filter(step => step.done).length, total: steps.length, role: next?.role ?? null,
+        answer: restoreDone(item) ? restoreAnswer(item) : null,
+    };
+}
+
+/** The job has saved its answer, so an item without links for the page can go now. */
+export function closeRestoreLocked(lease, id) {
+    let item;
+    try { item = readItem(roleplayLease(lease).scope.directories, id); } catch (error) {
+        if (error.code === 'LITTERBOX_ITEM_GONE') return;
+        throw error;
+    }
+    if (restoreDone(item) && !pageMustConfirm(item)) finishRestoreLocked(lease, item);
+}
+
+/** For recovery. False means its saved job goes on with it, or the page has still to confirm its links. */
 export function resumeRestoreLocked(lease, item, kind, context) {
-    if (restoreDone(item) && pageMustConfirm(item)) return false;
+    if (restoreDone(item) ? pageMustConfirm(item) : item.manifest.restore.saved) return false;
     runRestoreLocked(lease, item, kind, context);
     return !pageMustConfirm(item);
 }
