@@ -118,6 +118,7 @@ import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { formatInterfaceCount } from './localization-format.js';
 import { isImageInputIssue } from './prompt-media-policy.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -3768,13 +3769,16 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
 /**
  * Deletes a group from the server by ID.
  * @param {string} id Group ID to delete
- * @returns {Promise<void>} Promise that resolves when the group is deleted
+ * @param {object|null} [move] What confirmDelete answered, when the user was asked
+ * @returns {Promise<true|undefined>} True once the group is deleted, nothing when the server refused
  */
-async function deleteGroup(id) {
+async function deleteGroup(id, move = null) {
     const group = groups.find((x) => x.id === id);
 
-    const response = await sendRoleplayLifecycle('/api/groups/delete', { id }, uuidv4(),
-        (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
+    const response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/groups/delete', { id, ...extra }, uuidv4(),
+        (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
+
+    if (!response.ok) return;
 
     if (group && Array.isArray(group.chats)) {
         for (const chatId of group.chats) {
@@ -3782,28 +3786,27 @@ async function deleteGroup(id) {
         }
     }
 
-    if (response.ok) {
-        // An open of the deleted group still waiting ends here; opens of anything else go on. Only the deleted
-        // group's own chat is closed.
-        endChatOpensFor(id);
-        const closeChat = selected_group === id;
-        if (closeChat) {
-            await clearChat();
-            selected_group = null;
-        }
-        delete tag_map[id];
-        if (closeChat) {
-            resetChatState();
-            await printMessages();
-        }
-        await getCharacters();
-
-        select_rm_info('group_delete', id);
-
-        if (closeChat) {
-            $('#rm_button_selected_ch').children('h2').text('');
-        }
+    // An open of the deleted group still waiting ends here; opens of anything else go on. Only the deleted
+    // group's own chat is closed.
+    endChatOpensFor(id);
+    const closeChat = selected_group === id;
+    if (closeChat) {
+        await clearChat();
+        selected_group = null;
     }
+    delete tag_map[id];
+    if (closeChat) {
+        resetChatState();
+        await printMessages();
+    }
+    await getCharacters();
+
+    select_rm_info(move?.kept.length ? 'group_delete_no_toast' : 'group_delete', id);
+
+    if (closeChat) {
+        $('#rm_button_selected_ch').children('h2').text('');
+    }
+    return true;
 }
 
 /**
@@ -4665,9 +4668,18 @@ async function onDeleteGroupClick() {
         return;
     }
 
-    const confirm = await Popup.show.confirm(t`Delete the group?`, '<p>' + t`This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.` + '</p>');
-    if (confirm) {
-        deleteGroup(openGroupId);
+    const id = openGroupId;
+    const move = await confirmDelete({
+        today: () => Popup.show.confirm(t`Delete the group?`, '<p>' + t`This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.` + '</p>'),
+        ask: { title: t`Move this group to the Litterbox?`, lines: [t`Its chats go with it.`], count: 2 },
+    });
+    if (move) {
+        const deleted = await deleteGroup(id, move).catch(error => console.error('Group could not be deleted', error));
+        if (!deleted) {
+            toastr.error(t`Could not delete the group. Try again in a moment.`, t`Group not deleted`);
+            return;
+        }
+        await move.offerUndo();
     }
 }
 
@@ -5496,7 +5508,7 @@ export async function renameGroupChat(groupId, oldChatId, newChatId) {
  * @param {string} chatName Name of the chat to delete
  * @returns {Promise<boolean>} Whether the chat was deleted
  */
-export async function deleteGroupChatByName(groupId, chatName) {
+export async function deleteGroupChatByName(groupId, chatName, { move = null } = {}) {
     const group = groups.find(x => x.id === groupId);
     if (!group || !group.chats.includes(chatName)) {
         return false;
@@ -5514,8 +5526,8 @@ export async function deleteGroupChatByName(groupId, chatName) {
 
     let response;
     try {
-        response = await sendRoleplayLifecycle('/api/chats/group/delete', { id: chatName }, uuidv4(),
-            (body, signal) => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
+        response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/chats/group/delete', { id: chatName, group_id: groupId, ...extra }, uuidv4(),
+            (body, signal) => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
     } catch (error) {
         keepChat(error, null);
         throw error;
@@ -5543,35 +5555,51 @@ export async function deleteGroupChatByName(groupId, chatName) {
  * @param {string} chatId The id/name of the chat to delete.
  * @param {object} [options={}] Options for the deletion.
  * @param {boolean} [options.jumpToNewChat=true] Whether to jump to a new chat after deletion (existing one, or create a new one if none exists)
+ * @param {object|null} [options.move=null] What confirmDelete answered, when the user was asked
+ * @returns {Promise<boolean|undefined>} Whether the chat was deleted
  */
-export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } = {}) {
+export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true, move = null } = {}) {
     const group = groups.find(x => x.id === groupId);
 
     if (!group || !group.chats.includes(chatId)) {
         return;
     }
 
-    group.chats.splice(group.chats.indexOf(chatId), 1);
+    // The latest edits go into the kept copy, and no late save reaches a chat that is gone. A save that fails does not stop the delete.
+    if (selected_group === groupId && group.chat_id === chatId) await flushPendingChatSavesForNavigation();
 
+    let response = null;
+    try {
+        response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/chats/group/delete', { id: chatId, group_id: groupId, ...extra }, uuidv4(),
+            (body, signal) => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
+    } catch (error) {
+        toastr.error(deletionSaveFailureMessage(saveFailureKind(error, null)), t`Group chat could not be deleted`);
+        throw error;
+    }
+
+    if (!response.ok) {
+        toastr.error(deletionSaveFailureMessage(saveFailureKind(null, response)), t`Group chat could not be deleted`);
+        return false;
+    }
+
+    // Only a chat the server really removed leaves the list and the screen.
+    const chatIndex = group.chats.indexOf(chatId);
+    if (chatIndex !== -1) group.chats.splice(chatIndex, 1);
     if (group.chat_id === chatId) {
         group.chat_id = '';
         updateChatMetadata({}, true);
     }
 
-    const response = await sendRoleplayLifecycle('/api/chats/group/delete', { id: chatId }, uuidv4(),
-        (body, signal) => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
-
-    if (response.ok) {
-        if (jumpToNewChat) {
-            if (group.chats.length) {
-                await openGroupChat(groupId, group.chats[group.chats.length - 1]);
-            } else {
-                await createNewGroupChat(groupId);
-            }
+    if (jumpToNewChat) {
+        if (group.chats.length) {
+            await openGroupChat(groupId, group.chats[group.chats.length - 1]);
+        } else {
+            await createNewGroupChat(groupId);
         }
-
-        await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
     }
+
+    await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
+    return true;
 }
 
 /**

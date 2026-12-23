@@ -50,6 +50,7 @@ import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import { isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_EVENT, SIMPLE_MODE_HIDDEN_PAGE_TABS } from './neconyan-simple-mode.js';
 import { getSleeperCoat, getSleeperCoatPair, setSleeperCoat, setSleeperCoatPair, SLEEPER_COAT_CHANGE_EVENT, SLEEPER_COAT_GROUPS, SLEEPER_COAT_PAIRS, SLEEPER_COATS, sleeperCoatArt } from './neconyan-sleeper-coats.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
+import { confirmDelete, isLitterboxOn } from './litterbox-policy.js';
 import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { uiText } from './ui-text.js';
 import {
@@ -8289,12 +8290,21 @@ async function handleDeleteChat() {
         return;
     }
 
-    const confirmed = await chatContext.context?.Popup?.show?.confirm?.('Delete chat?', 'This action cannot be undone.');
-    if (!confirmed) {
+    const move = await confirmDelete({
+        today: () => chatContext.context?.Popup?.show?.confirm?.('Delete chat?', 'This action cannot be undone.'),
+        ask: { title: t`Move this chat to the Litterbox?`, lines: [String(chatContext.chatId)] },
+    });
+    if (!move) {
         return;
     }
 
-    await chatContext.context?.executeSlashCommandsWithOptions?.('/delchat');
+    if (isLitterboxOn()) {
+        const { deleteOpenChat } = await getChatScriptModule();
+        if (await deleteOpenChat(move) === false) globalThis.toastr?.error?.(t`Could not delete the chat. Try again.`);
+        await move.offerUndo();
+    } else {
+        await chatContext.context?.executeSlashCommandsWithOptions?.('/delchat');
+    }
     scheduleChatbarRefresh(150);
 }
 
@@ -8544,15 +8554,14 @@ function showBottomChatMassDeleteDialog(files, currentChatId) {
     });
 }
 
-async function deleteChatFileForContext(chatContext, fileName, chatModule) {
+async function deleteChatFileForContext(chatContext, fileName, chatModule, move = null) {
     if (chatContext.group?.id) {
         const { deleteGroupChatByName } = await import('./group-chats.js');
-        return deleteGroupChatByName(chatContext.group.id, fileName);
+        return deleteGroupChatByName(chatContext.group.id, fileName, { move });
     }
 
     if (chatContext.context?.characterId !== undefined && chatContext.context?.characterId !== null) {
-        await chatModule.deleteCharacterChatByName(chatContext.context.characterId, fileName);
-        return true;
+        return chatModule.deleteCharacterChatByName(chatContext.context.characterId, fileName, { move });
     }
 
     return false;
@@ -8588,18 +8597,24 @@ async function handleMassDeleteChats() {
             return;
         }
 
-        const confirmed = await chatContext.context?.Popup?.show?.confirm?.('Delete chats?', `Delete ${names.length} chat(s)? This cannot be undone.`)
-            ?? window.confirm(t`Delete ${names.length} chat(s)? This cannot be undone.`);
-        if (!confirmed) {
+        const move = await confirmDelete({
+            today: async () => await chatContext.context?.Popup?.show?.confirm?.('Delete chats?', `Delete ${names.length} chat(s)? This cannot be undone.`)
+                ?? window.confirm(t`Delete ${names.length} chat(s)? This cannot be undone.`),
+            ask: { title: names.length === 1 ? t`Move 1 chat to the Litterbox?` : t`Move ${names.length} chats to the Litterbox?`, count: names.length },
+        });
+        if (!move) {
             return;
         }
 
         const chatModule = await getChatScriptModule();
+        let deletedCount = 0;
         for (const fileName of names) {
-            await deleteChatFileForContext(chatContext, fileName, chatModule);
+            if (await deleteChatFileForContext(chatContext, fileName, chatModule, move)) deletedCount++;
         }
 
-        globalThis.toastr?.success?.(`Deleted ${names.length} chat(s).`, 'Mass Delete Chats');
+        const undoOffered = await move.offerUndo();
+        if (deletedCount < names.length) globalThis.toastr?.warning?.(t`${deletedCount} of ${names.length} chats deleted. Try the rest again.`, 'Mass Delete Chats');
+        else if (!undoOffered) globalThis.toastr?.success?.(`Deleted ${names.length} chat(s).`, 'Mass Delete Chats');
         scheduleBottomChatBarRefresh(160);
         scheduleChatbarRefresh(160);
         await chatModule.displayPastChats?.();

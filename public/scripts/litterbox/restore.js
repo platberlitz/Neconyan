@@ -23,7 +23,7 @@ async function openCharacter(avatar) {
 
 /** The name is taken by another character: put only the chats back, or give the live one another name first. */
 async function resolveTakenName(row, quiet) {
-    if (row.kind !== 'character') {
+    if (row.kind !== 'character' || !row.origin) {
         await tell(t`${row.label} was not restored`, [t`Something with the same name is already in place. Rename or delete that one first, then restore.`]);
         return null;
     }
@@ -97,7 +97,7 @@ export async function restoreRow(row, { options, quiet = false, findRow = null, 
     const message = restoredMessage(answer);
     if (lines.length) await tell(message, lines);
     else if (!quiet) {
-        litterboxToast(message, answer.kind === 'character' ? { action: { label: t`Open`, run: async () => { await beforeOpen?.(); await openCharacter(answer.origin.avatar); } } } : {});
+        litterboxToast(message, answer.kind === 'character' ? { actions: [{ label: t`Open`, run: async () => { await beforeOpen?.(); await openCharacter(answer.origin.avatar); } }] } : {});
     }
     return answer;
 }

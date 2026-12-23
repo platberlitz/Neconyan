@@ -62,6 +62,7 @@ import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { groups, selected_group } from './group-chats.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { openWorldInfoEditor, world_info, world_names } from './world-info.js';
 import { renderTemplateAsync } from './templates.js';
 import { saveMetadataDebounced } from './extensions.js';
@@ -2147,24 +2148,29 @@ async function deletePersona(avatarId, { silent = false } = {}) {
 
     const name = power_user.personas[avatarId] || '';
 
+    let move = null;
     if (!silent) {
-        const confirm = await Popup.show.confirm(
-            t`Delete Persona` + `: ${escapeHtml(name)}`,
-            t`Are you sure you want to delete this avatar?` + '<br />' + t`All information associated with its linked persona will be lost.`);
+        move = await confirmDelete({
+            today: () => Popup.show.confirm(
+                t`Delete Persona` + `: ${escapeHtml(name)}`,
+                t`Are you sure you want to delete this avatar?` + '<br />' + t`All information associated with its linked persona will be lost.`),
+            ask: { title: t`Move ${name || avatarId} to the Litterbox?`, lines: [t`Its description, lorebook link and character locks come back if you restore it.`] },
+        });
 
-        if (!confirm) {
+        if (!move) {
             console.debug('User cancelled deleting avatar');
             return false;
         }
     }
 
-    const request = await fetch('/api/avatars/delete', {
+    const request = await sendDelete(move, extra => fetch('/api/avatars/delete', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
             'avatar': avatarId,
+            ...extra,
         }),
-    });
+    }));
 
     if (request.ok) {
         console.log(`Deleted avatar ${avatarId}`);
@@ -2198,6 +2204,7 @@ async function deletePersona(avatarId, { silent = false } = {}) {
             await getUserAvatars(true);
             updatePersonaUIStates();
         }
+        await move?.offerUndo();
         return true;
     }
 

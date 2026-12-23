@@ -67,7 +67,8 @@ body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button
 body.neconyan dialog.popup.nn-litterbox-choices .popup-controls { flex-direction: column; align-items: stretch; }
 body.neconyan dialog.popup.nn-litterbox-choices .popup-controls > .menu_button { flex: 0 0 auto; width: 100%; }
 body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-danger { border-color: var(--fullred); background: color-mix(in srgb, var(--fullred) 22%, var(--neco-surface)); color: var(--neco-ink); font-weight: 700; }
-body.neconyan .nn-litterbox-toast-action { width: auto; min-height: 36px; margin: 8px 0 0; padding: 0 12px; }
+body.neconyan .nn-litterbox-toast-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+body.neconyan .nn-litterbox-toast-action { width: auto; min-height: 44px; margin: 0; padding: 0 12px; }
 
 @media (max-width: 768px) {
     html body.neconyan dialog.popup.nn-litterbox-dialog {

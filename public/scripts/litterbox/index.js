@@ -1,12 +1,10 @@
-import { loadStylesheetAsync } from '../dynamic-styles.js';
 import { t } from '../i18n.js';
 import { button, h } from '../notebooks/dom.js';
 import { listLitterbox } from './api.js';
+import { loadLitterboxStyles } from './styles.js';
 import { timerRow } from './timer-row.js';
 import { LitterboxScreen } from './ui.js';
 import { formatSize } from './wording.js';
-
-const loadStyles = () => loadStylesheetAsync('css/neconyan-litterbox.css?v=1', { priority: 'high' }).catch(error => console.error('[Litterbox] Styles could not load', error));
 
 let screen = null;
 
@@ -15,7 +13,7 @@ export async function openLitterbox() {
     if (screen) return screen;
     const opener = document.activeElement;
     screen = (async () => {
-        await loadStyles();
+        await loadLitterboxStyles();
         await new LitterboxScreen().open();
     })();
     try { await screen; } finally {
@@ -27,7 +25,7 @@ export async function openLitterbox() {
 /** The drawer in Settings: the timer, the size and the way in. */
 export async function fillLitterboxDrawer(host) {
     if (!host.firstChild) {
-        await loadStyles();
+        await loadLitterboxStyles();
         const size = h('p', { class: 'nn-litterbox-size', 'data-i18n-ignore': '' });
         host.append(h('div', { class: 'nn-litterbox-drawer' },
             h('p', { text: t`Things you delete wait here. Restore one, or it is deleted for good when its time is up.` }),

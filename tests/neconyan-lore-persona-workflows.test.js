@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { sendDelete } from '../public/scripts/litterbox-policy.js';
 
 function extractFunction(source, name) {
     let start = source.indexOf(`function ${name}(`);
@@ -135,7 +136,7 @@ describe('Persona lorebook links', () => {
             worldInfoCommittedEntryInstances: new Map(), worldInfoEditor: null, selected_world_info: [], saveSettingsDebounced() {},
             updateNeconyanLorebookFolders: async () => {},
             eventSource: { emit: async () => {} }, event_types: { WORLDINFO_DELETED: 'deleted' },
-            saveSettings,
+            saveSettings, sendDelete,
         });
         context.updateWorldInfoList = async () => { context.world_names.length = 0; };
         vm.runInContext(extractFunction(rewriteSource, 'linkPointsAt'), context);

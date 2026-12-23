@@ -6,6 +6,7 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { createThumbnail, flashHighlight, getBase64Async, stringFormat, debounce, setupScrollToTop, saveBase64AsFile, getFileExtension, sortIgnoreCaseAndAccents } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { formatInterfaceSlots } from './localization-format.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { groups, selected_group } from './group-chats.js';
@@ -649,7 +650,7 @@ async function onDeleteBackgroundClick(e) {
         defaultState: true,
     }];
     let deleteFromServer = false;
-    const confirm = await Popup.show.confirm(t`Delete the background?`, null, {
+    const askToday = () => Popup.show.confirm(t`Delete the background?`, null, {
         customInputs: isCustom ? customInputs : [],
         onClose: (popup) => {
             if (isCustom) {
@@ -659,12 +660,16 @@ async function onDeleteBackgroundClick(e) {
     });
     const bg = bgToDelete.attr('bgfile');
 
-    if (!confirm) return;
     if (!isCustom) {
-        const { failed } = await deleteSystemBackgrounds([bg]);
+        const move = await confirmDelete({ today: askToday, ask: { title: t`Move this background to the Litterbox?`, lines: [bg] } });
+        if (!move) return;
+        const { failed } = await deleteSystemBackgrounds([bg], move);
         if (failed.length) toastr.error(t`Could not delete the background. Try again.`);
+        await move.offerUndo();
         return;
     }
+    // A chat's own background is an image of that chat, which the Litterbox does not keep.
+    if (!await askToday()) return;
 
     const list = chat_metadata[LIST_METADATA_KEY] || [];
     const index = list.indexOf(bg);
@@ -681,12 +686,12 @@ async function onDeleteBackgroundClick(e) {
 }
 
 /** Deletes global backgrounds sequentially, preserving failed selections. */
-async function deleteSystemBackgrounds(files) {
+async function deleteSystemBackgrounds(files, move = null) {
     const deleted = [];
     const failed = [];
     for (const file of files) {
         try {
-            await delBackground(file);
+            await delBackground(file, move);
             deleted.push(file);
             cachedSystemBackgrounds = cachedSystemBackgrounds.filter(item => item.filename !== file);
             selectedSystemBackgroundFiles.delete(file);
@@ -720,16 +725,20 @@ async function deleteSystemBackgrounds(files) {
 async function onDeleteSelectedBackgrounds() {
     const files = [...selectedSystemBackgroundFiles];
     if (!files.length) return;
-    const confirmed = await Popup.show.confirm(t`Delete selected backgrounds?`, t`This removes the selected files from your background library.`);
-    if (!confirmed) return;
+    const move = await confirmDelete({
+        today: () => Popup.show.confirm(t`Delete selected backgrounds?`, t`This removes the selected files from your background library.`),
+        ask: { title: files.length === 1 ? t`Move this background to the Litterbox?` : t`Move ${files.length} backgrounds to the Litterbox?`, count: files.length },
+    });
+    if (!move) return;
     const button = $('#bg_group_delete_button').prop('disabled', true);
     try {
-        const { deleted, failed } = await deleteSystemBackgrounds(files);
+        const { deleted, failed } = await deleteSystemBackgrounds(files, move);
+        const undoOffered = await move.offerUndo();
         if (failed.length) {
             toastr.error(t`${deleted.length} deleted; ${failed.length} could not be deleted.`);
         } else {
             const frame = translate('Backgrounds deleted: ${0}.', 'scoped.backgrounds.deleted', { fallbackKey: '${0} backgrounds deleted.' });
-            toastr.success(formatInterfaceSlots(frame, { getCurrentLocale }, deleted.length))?.find?.('.toast-message').attr('data-i18n-ignore', '');
+            if (!undoOffered) toastr.success(formatInterfaceSlots(frame, { getCurrentLocale }, deleted.length))?.find?.('.toast-message').attr('data-i18n-ignore', '');
             setBackgroundSelectionMode(false);
         }
     } finally {
@@ -1658,14 +1667,15 @@ async function setBackground(bg, url) {
     saveSettingsDebounced();
 }
 
-async function delBackground(bg) {
-    const response = await fetch('/api/backgrounds/delete', {
+async function delBackground(bg, move = null) {
+    const response = await sendDelete(move, extra => fetch('/api/backgrounds/delete', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
             bg: bg,
+            ...extra,
         }),
-    });
+    }));
     if (!response.ok) throw new Error(`Delete failed (${response.status})`);
     try {
         await clearBackgroundThumbnail(bg);

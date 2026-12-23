@@ -89,6 +89,8 @@ export function reportLines(answer) {
             case 'memory-newer': return t`The memories of ${name} were not restored because newer ones are in place.`;
             case 'scratchpad-newer': return t`Scratchpad sessions were not restored because ${name || label} already has newer ones.`;
             case 'notebook-links': return count === 1 ? t`1 link from your notes was not re-made.` : t`${count} links from your notes were not re-made.`;
+            case 'lorebook-links-dropped': return t`Its old links were not re-made, because they may belong to the lorebook that has its name now.`;
+            case 'link-taken': return t`The link from ${name} was not put back, because it uses another lorebook now or could not be saved.`;
             case 'conversation-links': return t`Its links to Conversations were not re-made. Choose the persona there again.`;
             case 'conversation-merged': return t`You have a newer Conversation here, so the old one was added to it as extra branches. The newer settings were kept.`;
             case 'reminders-dropped': return count === 1 ? t`1 reminder was dropped because its time had passed.` : t`${count} reminders were dropped because their time had passed.`;

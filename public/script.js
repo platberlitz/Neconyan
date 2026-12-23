@@ -346,6 +346,7 @@ import {
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
 import { initLocales, localizeMessage, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
+import { confirmDelete, isLitterboxOn, sendDelete } from './scripts/litterbox-policy.js';
 import { formatInterfaceSlots } from './scripts/localization-format.js';
 import { describeServedCodeChange, hasServedCodeChanged, isPlaceholderPackageVersion } from './scripts/server-restart-monitor.js';
 import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
@@ -1807,6 +1808,11 @@ async function firstLoadInit() {
         await fixViewport();
         initPromptMediaControls();
         await eventSource.emit(event_types.APP_READY);
+        // Until this has answered, delete dialogs keep their permanent wording. Nothing waits for it.
+        const askLitterbox = () => void import('./scripts/litterbox/api.js').then(module => module.loadLitterboxPolicy())
+            .catch(error => console.warn('[Litterbox] Could not ask whether it is on', error));
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(askLitterbox, { timeout: 5000 });
+        else setTimeout(askLitterbox, 1000);
         void import('./scripts/macro-field-warnings.js')
             .then(module => module.initMacroFieldWarnings({ t }))
             .catch(error => console.warn('Macro field warnings did not start', error));
@@ -2643,9 +2649,11 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
     };
 }
 
-async function delChat(chatfile) {
-    const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: characters[this_chid].avatar },
-        uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
+async function delChat(chatfile, move = null) {
+    // The latest edits go into the kept copy, and no late save reaches a chat that is gone. A save that fails does not stop the delete.
+    if (chatfile.replace('.jsonl', '') === characters[this_chid].chat) await flushPendingChatSavesForNavigation();
+    const response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: characters[this_chid].avatar, ...extra },
+        uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
     if (response.ok === true) {
         // choose another chat if current was deleted
         const name = chatfile.replace('.jsonl', '');
@@ -2659,13 +2667,23 @@ async function delChat(chatfile) {
     return false;
 }
 
+/** Deletes the chat on screen and opens another one, as the chat list does for its own delete button. */
+export async function deleteOpenChat(move = null) {
+    const chatId = getCurrentChatId();
+    if (!chatId) return false;
+    if (selected_group) return deleteGroupChat(selected_group, chatId, { move });
+    return delChat(`${chatId}.jsonl`, move);
+}
+
 /**
  * Deletes a character chat by its name.
  * @param {string} characterId Character ID to delete chat for
  * @param {string} fileName Name of the chat file to delete (without .jsonl extension)
+ * @param {object} [options] Options
+ * @param {object|null} [options.move] What confirmDelete answered, when the user was asked
  * @returns {Promise<boolean>} Whether the chat was deleted.
  */
-export async function deleteCharacterChatByName(characterId, fileName) {
+export async function deleteCharacterChatByName(characterId, fileName, { move = null } = {}) {
     // Make sure all the data is loaded.
     await unshallowCharacter(characterId);
 
@@ -2676,8 +2694,8 @@ export async function deleteCharacterChatByName(characterId, fileName) {
         return false;
     }
 
-    const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: `${fileName}.jsonl`, avatar_url: character.avatar },
-        uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
+    const response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/chats/delete', { chatfile: `${fileName}.jsonl`, avatar_url: character.avatar, ...extra },
+        uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
 
     if (!response.ok) {
         console.error('Failed to delete chat for character.');
@@ -19337,15 +19355,21 @@ async function runChatCleanup() {
         return;
     }
 
-    const confirm = await callGenericPopup(
-        `<h3>${t`Clean old chats?`}</h3>
-        <p>${escapeHtml(String(candidates.length))} ${t`chat(s) will be deleted. This cannot be undone from this screen.`}</p>
-        ${renderChatCleanupList(candidates)}`,
-        POPUP_TYPE.CONFIRM,
-        null,
-        { wider: true, allowVerticalScrolling: true },
-    );
-    if (confirm !== POPUP_RESULT.AFFIRMATIVE) {
+    const move = await confirmDelete({
+        today: async () => await callGenericPopup(
+            `<h3>${t`Clean old chats?`}</h3>
+            <p>${escapeHtml(String(candidates.length))} ${t`chat(s) will be deleted. This cannot be undone from this screen.`}</p>
+            ${renderChatCleanupList(candidates)}`,
+            POPUP_TYPE.CONFIRM,
+            null,
+            { wider: true, allowVerticalScrolling: true },
+        ) === POPUP_RESULT.AFFIRMATIVE,
+        ask: {
+            title: candidates.length === 1 ? t`Move 1 chat to the Litterbox?` : t`Move ${candidates.length} chats to the Litterbox?`,
+            count: candidates.length, extra: $('<div>').html(renderChatCleanupList(candidates))[0],
+        },
+    });
+    if (!move) {
         return;
     }
 
@@ -19358,12 +19382,12 @@ async function runChatCleanup() {
             setChatHistoryStatus(`${t`Deleting`} ${index + 1}/${candidates.length}: ${chatItem.file_name}`);
 
             if (selected_group) {
-                const deleted = await deleteGroupChatByName(selected_group, chatItem.file_name);
+                const deleted = await deleteGroupChatByName(selected_group, chatItem.file_name, { move });
                 if (!deleted) {
                     throw new Error(`Could not delete ${chatItem.file_name}`);
                 }
             } else {
-                const deleted = await delChat(`${chatItem.file_name}.jsonl`);
+                const deleted = await delChat(`${chatItem.file_name}.jsonl`, move);
                 if (!deleted) {
                     throw new Error(`Could not delete ${chatItem.file_name}`);
                 }
@@ -19374,9 +19398,11 @@ async function runChatCleanup() {
 
         await displayPastChats();
         const message = `${t`Deleted`} ${deletedNames.length} ${t`old chat(s).`}`;
-        toastr.success(message, t`Chat Cleanup`);
+        if (!await move.offerUndo()) toastr.success(message, t`Chat Cleanup`);
         endChatHistoryTool(message);
     } catch (error) {
+        // Whatever went before the stop can still be taken back.
+        await move.offerUndo();
         if (isChatHistoryToolAbort(error)) {
             await displayPastChats();
             endChatHistoryTool(t`Chat cleanup cancelled.`);
@@ -22597,7 +22623,7 @@ export async function handleDeleteCharacter(this_chid, delete_chats) {
  * @param {boolean} [options.deleteChats=true] - Whether to delete associated chats or not
  * @return {Promise<boolean>} - A promise that resolves when the character is successfully deleted
  */
-export async function deleteCharacter(characterKey, { deleteChats = true } = {}) {
+export async function deleteCharacter(characterKey, { deleteChats = true, move = null } = {}) {
     if (!Array.isArray(characterKey)) {
         characterKey = [characterKey];
     }
@@ -22632,12 +22658,12 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
 
         const msg = { avatar_url: character.avatar, delete_chats: deleteChats };
 
-        const response = await fetch('/api/characters/delete', {
+        const response = await sendDelete(move, extra => fetch('/api/characters/delete', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify(msg),
+            body: JSON.stringify({ ...msg, ...extra }),
             cache: 'no-cache',
-        });
+        }));
 
         if (!response.ok) {
             toastr.error(t`Could not delete the character ${key}. Try again in a moment.`, t`Character not deleted`);
@@ -22650,7 +22676,8 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         delete tag_map[character.avatar];
         // A chat list drawn before this character was renamed must not reach a new character with its file name.
         forgetRenamedCharacter(character.avatar);
-        select_rm_info('char_delete', character.name);
+        // 'Character Deleted' would contradict the Undo message that follows a move to the Litterbox.
+        select_rm_info(move?.kept.length ? 'char_delete_no_toast' : 'char_delete', character.name);
 
         if (deleteChats) {
             for (const chat of pastChats) {
@@ -23328,7 +23355,7 @@ jQuery(async function () {
      * @param {boolean} [fromSlashCommand=false] - Whether the deletion was triggered from a slash command.
      * @returns {Promise<void>}
      */
-    async function handleDeleteChat(chatFile, group, fromSlashCommand = false) {
+    async function handleDeleteChat(chatFile, group, fromSlashCommand = false, move = null) {
         // Close past chat popup.
         $('#select_chat_cross').trigger('click');
 
@@ -23341,9 +23368,9 @@ jQuery(async function () {
 
         try {
             if (group) {
-                await deleteGroupChat(group, chatFile);
+                await deleteGroupChat(group, chatFile, { move });
             } else {
-                await delChat(`${chatFile}.jsonl`);
+                await delChat(`${chatFile}.jsonl`, move);
             }
         } catch (error) {
             loaderHandle.hide();
@@ -23354,11 +23381,10 @@ jQuery(async function () {
             closeOptionsMenu(true);  // Hide option popup menu.
             await loaderHandle.hide();
         } else {  // Open the history view again after 2 seconds (delay to avoid edge cases for deleting last chat).
-            setTimeout(async function () {
-                $('#option_select_chat').trigger('click');
-                closeOptionsMenu(true);  // Hide option popup menu.
-                await loaderHandle.hide();
-            }, 2000);
+            await delay(2000);
+            $('#option_select_chat').trigger('click');
+            closeOptionsMenu(true);  // Hide option popup menu.
+            await loaderHandle.hide();
         }
     }
 
@@ -23373,9 +23399,13 @@ jQuery(async function () {
             return;
         }
 
-        const result = await callGenericPopup('<h3>' + t`Delete the Chat File?` + '</h3>', POPUP_TYPE.CONFIRM);
-        if (result === POPUP_RESULT.AFFIRMATIVE) {
-            await handleDeleteChat(deleteFileName, selected_group, false);
+        const move = await confirmDelete({
+            today: async () => await callGenericPopup('<h3>' + t`Delete the Chat File?` + '</h3>', POPUP_TYPE.CONFIRM) === POPUP_RESULT.AFFIRMATIVE,
+            ask: { title: t`Move this chat to the Litterbox?`, lines: [deleteFileName] },
+        });
+        if (move) {
+            await handleDeleteChat(deleteFileName, selected_group, false, move);
+            await move.offerUndo();
         }
     });
 
@@ -23444,16 +23474,23 @@ jQuery(async function () {
             return;
         }
 
-        let deleteChats = false;
-
-        const confirm = await Popup.show.confirm(t`Delete the character?`, await renderTemplateAsync('deleteConfirm'), {
-            onClose: () => { deleteChats = !!$('#del_char_checkbox').prop('checked'); },
+        const { avatar, name } = characters[this_chid];
+        const move = await confirmDelete({
+            today: async () => {
+                let deleteChats = false;
+                const confirm = await Popup.show.confirm(t`Delete the character?`, await renderTemplateAsync('deleteConfirm'), {
+                    onClose: () => { deleteChats = !!$('#del_char_checkbox').prop('checked'); },
+                });
+                return confirm && { ticked: deleteChats };
+            },
+            ask: { title: t`Move ${name} to the Litterbox?`, checkbox: t`Also move its chats to the Litterbox` },
         });
-        if (!confirm) {
+        if (!move) {
             return;
         }
 
-        await deleteCharacter(characters[this_chid].avatar, { deleteChats: deleteChats });
+        await deleteCharacter(avatar, { deleteChats: move.ticked, move });
+        await move.offerUndo();
     });
 
     //////// OPTIMIZED ALL CHAR CREATION/EDITING TEXTAREA LISTENERS ///////////////
@@ -23741,6 +23778,9 @@ jQuery(async function () {
             if ((selected_group || this_chid !== undefined) && !is_send_press) {
                 let deleteCurrentChat = false;
                 const result = await Popup.show.confirm(t`Start new chat?`, await renderTemplateAsync('newChatConfirm'), {
+                    onOpen: () => {
+                        if (isLitterboxOn()) $('label[for="del_chat_checkbox"]').removeAttr('title').find('small').text(t`Also move the current chat to the Litterbox`);
+                    },
                     onClose: () => { deleteCurrentChat = !!$('#del_chat_checkbox').prop('checked'); },
                 });
                 if (!result) {

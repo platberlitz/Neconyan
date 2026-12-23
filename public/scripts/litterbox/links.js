@@ -59,6 +59,16 @@ function restorePersona(avatar, { name, description, default: wasDefault }) {
 const writers = {
     character: answer => restoreCharacterLinks(answer.origin.avatar, answer.linked),
     group: answer => restoreTags(answer.origin.groupId, answer.linked.tags),
+    lorebook: async answer => {
+        if (!answer.linked.lorebookLinks) return;
+        // A copy under a new name is another book. Everything linked before may use the one that took the name.
+        if (answer.renamedFrom) {
+            answer.report.push({ code: 'lorebook-links-dropped' });
+            return;
+        }
+        const { restoreLorebookLinks } = await import('../lorebook-link-cleanup.js');
+        for (const name of await restoreLorebookLinks(answer.name, answer.linked.lorebookLinks)) answer.report.push({ code: 'link-taken', name });
+    },
     persona: answer => { if (answer.linked.persona) restorePersona(answer.name, answer.linked.persona); },
 };
 

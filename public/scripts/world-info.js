@@ -32,6 +32,7 @@ import { StructuredCloneMap } from './util/StructuredCloneMap.js';
 import { foldSearchText } from './util/fuzzy-search.js';
 import { renderTemplateAsync } from './templates.js';
 import * as i18n from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
 import { shownError } from './shown-error.js';
 import { uiText } from './ui-text.js';
@@ -3117,13 +3118,17 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
     // Regardless of whether success is displayed or not. Make sure the delete button is available.
     // Do not put this code behind.
     $('#world_popup_delete').off('click').on('click', async () => {
-        const confirmation = await Popup.show.confirm(`<span data-i18n-ignore>${escapeHtml(t`Delete the World/Lorebook: "${name}"?`)}</span>`, 'This action is irreversible!');
-        if (!confirmation) {
+        const move = await confirmDelete({
+            today: () => Popup.show.confirm(`<span data-i18n-ignore>${escapeHtml(t`Delete the World/Lorebook: "${name}"?`)}</span>`, 'This action is irreversible!'),
+            ask: { title: t`Move ${name} to the Litterbox?`, lines: [t`Characters and chats that use it are unlinked now and linked again if you restore it.`] },
+        });
+        if (!move) {
             return;
         }
 
         // Selected world_info and character extra lorebooks are reconciled inside deleteWorldInfo after the server accepts the delete.
-        await deleteWorldInfo(name);
+        await deleteWorldInfo(name, { move });
+        await move.offerUndo();
     });
 
     // Before printing the WI, we check if we should enable/disable search sorting
@@ -5754,8 +5759,9 @@ async function updateWorldInfoLinks(oldName, newName, notebooks = null) {
  * @param {object|null} [notebooks] The server's report on the Notebook links it removed
  * @returns {Promise<void>}
  */
-async function unlinkDeletedWorldInfo(name, notebooks = null) {
-    const { rewriteLorebookLinks } = await import('./lorebook-link-cleanup.js');
+async function unlinkDeletedWorldInfo(name, notebooks = null, { litterboxId = '', global = false } = {}) {
+    const { rememberLorebookLinks, rewriteLorebookLinks } = await import('./lorebook-link-cleanup.js');
+    if (litterboxId) await rememberLorebookLinks(litterboxId, name, { global });
     await rewriteLorebookLinks(name, null, { notebooks });
     syncOpenCardLorebookField(name, null);
 }
@@ -5775,9 +5781,11 @@ function syncOpenCardLorebookField(oldName, newName) {
  * Deletes a world info with the given name
  *
  * @param {string} worldInfoName - The name of the world info to delete
+ * @param {object} [options] Options
+ * @param {object|null} [options.move] What confirmDelete answered, when the user was asked
  * @returns {Promise<boolean>} A promise that resolves to true if the world info was successfully deleted, false otherwise
  */
-export async function deleteWorldInfo(worldInfoName) {
+export async function deleteWorldInfo(worldInfoName, { move = null } = {}) {
     if (!world_names.includes(worldInfoName)) {
         return false;
     }
@@ -5786,11 +5794,11 @@ export async function deleteWorldInfo(worldInfoName) {
     let saveTarget = worldInfoName;
     try {
         await settleWorldInfoSave(worldInfoName);
-        const response = await fetch('/api/worldinfo/delete', {
+        const response = await sendDelete(move, extra => fetch('/api/worldinfo/delete', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ name: worldInfoName }),
-        });
+            body: JSON.stringify({ name: worldInfoName, ...extra }),
+        }));
 
         if (!response.ok) {
             return false;
@@ -5817,7 +5825,7 @@ export async function deleteWorldInfo(worldInfoName) {
         }
         $('#world_editor_select').trigger('change');
 
-        await unlinkDeletedWorldInfo(worldInfoName, deleted?.notebooks ?? null);
+        await unlinkDeletedWorldInfo(worldInfoName, deleted?.notebooks ?? null, { litterboxId: deleted?.litterbox?.id, global: existingWorldIndex !== -1 });
     } finally {
         releaseSaveBlock(saveTarget);
         if (saveTarget === null) await eventSource.emit(event_types.WORLDINFO_DELETED, worldInfoName);
