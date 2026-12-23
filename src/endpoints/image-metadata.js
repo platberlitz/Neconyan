@@ -482,6 +482,28 @@ export function removeMetadata(userDataRoot, relativePath) {
 }
 
 /**
+ * Puts back what an image had in the index before it was deleted, only where nothing newer stands.
+ * @param {string} userDataRoot - Path to the user data directory root
+ * @param {string} relativePath - The relative path of the restored image, with forward slashes
+ * @param {{metadata: object|null, folders: string[]}} saved - Its old entry and the folders it was the cover of
+ */
+export function restoreMetadata(userDataRoot, relativePath, { metadata, folders }) {
+    return withMetadataIndexLock(userDataRoot, async () => {
+        const index = await readMetadataIndex(userDataRoot);
+        const known = Array.isArray(index.folders) ? index.folders : [];
+        const folderIds = (metadata?.folderIds ?? []).filter(id => known.some(folder => folder.id === id));
+        const current = index.images[relativePath];
+        if (!current && metadata) index.images[relativePath] = { ...metadata, folderIds };
+        // The list may have looked at the restored image already and made a fresh entry for it.
+        else if (current && !current.folderIds?.length) current.folderIds = folderIds;
+        for (const folder of known) {
+            if (folders.includes(folder.id) && !folder.thumbnailFile) folder.thumbnailFile = path.posix.basename(relativePath);
+        }
+        await writeMetadataIndex(userDataRoot, index);
+    });
+}
+
+/**
  * Updates metadata for an image (e.g., after rename).
  * @param {string} userDataRoot - Path to the user data directory root
  * @param {string} oldRelativePath - The old relative path

@@ -13,10 +13,13 @@ import { getFileNameValidationFunction } from '../middleware/validateFileName.js
 import { clearChatRecoveryState, createGroupChatTarget, markChatDeleted, runChatRecoveryBestEffort } from '../chat-recovery.js';
 import { ensureEntityDateAdded, reconcileEntityDateAdded, removeEntityDateAdded } from '../entity-date-added.js';
 import { removeChatMemory } from '../mewmory/store.js';
+import { roleplayNativeHost } from './chats.js';
 import { deleteGroupStoryStudioSidecars } from './story-studio.js';
+import { disposalOf, operationKeyOf, receiptOfOperation, sendLitterboxError, withMove } from '../litterbox/disposal.js';
+import { beginGroupDeleteLocked, captureGroup, finishGroupDeleteLocked, groupExists, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
 import { readRoleplayEntityLocked } from '../generation/roleplay-source.js';
 import { commitRoleplayLifecycleLocked, commitSingleGroupUpdateLocked, roleplayTrackedInstance } from '../roleplay-lifecycle.js';
-import { roleplayError, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
+import { roleplayError, roleplayHash, roleplayLease, saveRoleplayAccount, withExistingRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
 import { forgetSharedScratchpadsLocked } from '../scratchpad/shared-sessions.js';
 
 export const router = express.Router();
@@ -241,6 +244,7 @@ function lifecycleBlock(request) {
 }
 
 function sendLifecycleError(response, error) {
+    if (sendLitterboxError(response, error)) return;
     console.error('Protected group lifecycle failed:', error);
     const code = String(error?.code ?? '').startsWith('ROLEPLAY_') ? error.code : 'ROLEPLAY_IO_ERROR';
     const uncertain = error?.roleplayWritePending || code === 'ROLEPLAY_WRITE_UNCERTAIN' || code === 'ROLEPLAY_RECOVERY_REQUIRED';
@@ -342,11 +346,8 @@ router.post('/edit', getFileNameValidationFunction('id'), (request, response) =>
     }
 });
 
-router.post('/delete', getFileNameValidationFunction('id'), async (request, response) => {
-    if (!request.body || !request.body.id) {
-        return response.sendStatus(400);
-    }
-
+/** Deletes a group with its chats, or moves them to the Litterbox. */
+function deleteGroup(request, response, move) {
     const id = String(request.body.id);
     const pathToGroup = path.join(request.user.directories.groups, sanitize(`${id}.json`));
     const dateAddedRoot = getEntityDateAddedRoot(request.user.directories);
@@ -370,10 +371,13 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
             const chats = [...new Set((Array.isArray(listed) ? listed : []).map(chat => path.parse(sanitize(`${chat}.jsonl`)).name).filter(Boolean))];
             const locators = chats.map(chat => ({ group: true, chat }));
             if (!receipt && !groupTracked && !locators.some(locator => roleplayTrackedInstance(lease, 'chat', locator))) return null;
+            // A repeated request deletes nothing, so its copy is not a move.
+            const item = receipt ? null : move.item;
+            if (item) beginGroupDeleteLocked(lease, item);
             const result = commitRoleplayLifecycleLocked(lease, { operationKey, action: 'group-delete', intent: { groupId: id },
                 steps: [{ op: groupTracked ? 'delete' : 'discard', kind: 'group', locator: { groupId: id } }, ...locators.map(locator => ({
                     op: roleplayTrackedInstance(lease, 'chat', locator) ? 'delete' : 'discard', kind: 'chat', locator }))],
-                auxiliary: [...locators.flatMap(locator => [{ task: 'chat-memory-remove', locator }, { task: 'chat-recovery-clear', locator }]),
+                auxiliary: [...locators.flatMap(locator => [{ task: item ? 'studio-remove' : 'chat-memory-remove', locator }, { task: 'chat-recovery-clear', locator }]),
                     { task: 'date-added-remove', entity: 'groups', id: groupFileName }] },
             { backups: isChatBackupEnabled, recoveryTarget: locator => createGroupChatTarget({
                 groupChatsDirectory: request.user.directories.groupChats, backupDirectory: request.user.directories.backups,
@@ -381,9 +385,13 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
             try { forgetSharedScratchpadsLocked(lease, { kind: 'group', id }); } catch (error) {
                 console.warn('Could not remove shared Scratchpad files after group deletion.', error);
             }
+            if (item) move.receipt = finishGroupDeleteLocked(lease, item);
             return result;
         });
-        if (handled) return response.send({ ok: true, roleplay: { operationKey, result: handled } });
+        if (handled) {
+            const litterbox = move.receipt ?? receiptOfOperation(request.user.directories, operationKey);
+            return response.send({ ok: true, roleplay: { operationKey, result: handled }, ...(litterbox ? { litterbox } : {}) });
+        }
     } catch (error) {
         return sendLifecycleError(response, error);
     }
@@ -398,6 +406,8 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
         const chatFiles = group && Array.isArray(group.chats) ? group.chats.map(chat => sanitize(`${chat}.jsonl`)) : [];
         withUntrackedRoleplayFiles(groupBase(request),
             [pathToGroup, ...chatFiles.map(chatFile => path.join(request.user.directories.groupChats, chatFile))], () => {
+                const inLock = operation => withExistingRoleplayAccount(groupBase(request), lease => operation(lease, move.item));
+                if (move.item) inLock(beginGroupDeleteLocked);
                 recoveryTargets = chatFiles.map(chatFile => createGroupChatTarget({
                     groupChatsDirectory: request.user.directories.groupChats,
                     backupDirectory: request.user.directories.backups,
@@ -420,11 +430,12 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
                     if (fs.existsSync(pathToFile)) {
                         fs.unlinkSync(pathToFile);
                     }
-                    removeChatMemory(request.user.directories, { chat: path.parse(chatFile).name, group: true });
+                    if (!move.item) removeChatMemory(request.user.directories, { chat: path.parse(chatFile).name, group: true });
                 }
                 if (fs.existsSync(pathToGroup)) {
                     fs.unlinkSync(pathToGroup);
                 }
+                if (move.item) move.receipt = inLock(finishGroupDeleteLocked);
             });
         // Protected groups remove these through the lifecycle's chat-memory-remove task.
         deleteGroupStoryStudioSidecars(request.user.directories, chatFiles.map(chatFile => path.parse(chatFile).name));
@@ -445,10 +456,27 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
             }
         });
     } catch (error) {
-        if (error?.roleplayWritePending || String(error?.code ?? '').startsWith('ROLEPLAY_')) return sendLifecycleError(response, error);
+        if (error?.roleplayWritePending || /^(ROLEPLAY|LITTERBOX)_/.test(error?.code)) return sendLifecycleError(response, error);
         console.error('Could not delete group chats. Clean them up manually.', error);
         return response.sendStatus(500);
     }
 
-    return response.send({ ok: true });
+    return response.send({ ok: true, ...(move.receipt ? { litterbox: move.receipt } : {}) });
+}
+
+router.post('/delete', getFileNameValidationFunction('id'), async (request, response) => {
+    if (!request.body || !request.body.id) {
+        return response.sendStatus(400);
+    }
+    const base = groupBase(request);
+    const groupId = String(request.body.id);
+    try {
+        return await withMove(base, LITTERBOX_KIND_HOOKS, { host: roleplayNativeHost }, async () => {
+            if (disposalOf(request) !== 'litterbox' || !groupExists(base.directories, groupId)) return null;
+            return captureGroup({ base, groupId, operationKey: operationKeyOf(request), batch: request.body.batch });
+        }, move => deleteGroup(request, response, move));
+    } catch (error) {
+        if (response.headersSent) throw error;
+        return sendLifecycleError(response, error);
+    }
 });

@@ -7,6 +7,9 @@ import sanitize from 'sanitize-filename';
 import { authoringRoute, deleteAuthoringFileLocked, readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
 import { assertNativeMediaTargetIdle } from '../generation/media-jobs.js';
 import { presetUpdateSourcesRoute } from '../preset-update-sources.js';
+import { disposalOf, moveToLitterboxLocked, sendLitterboxError } from '../litterbox/disposal.js';
+import { LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
+import { noteDeletedForGoodLocked } from '../litterbox/purge.js';
 import {
     clearDefaultPresetDeletion,
     findDefaultPreset,
@@ -131,11 +134,26 @@ router.post('/delete', authoringRoute(function (request, response, lease) {
     const defaultPreset = findDefaultPreset(request.user.directories, { folder: settings.folder, name });
 
     if (readAuthoringFileLocked(lease, fullpath)) {
-        if (defaultPreset) {
-            recordDefaultPresetDeletion(request.user.directories, defaultPreset);
+        // Horde shares the Kobold folder, and the Time Machine files both under Kobold.
+        const timeMachine = { kind: 'preset', target: `${request.body.apiId === 'koboldhorde' ? 'kobold' : request.body.apiId}/${name}` };
+        const remove = () => {
+            if (defaultPreset) recordDefaultPresetDeletion(request.user.directories, defaultPreset);
+            deleteAuthoringFileLocked(lease, fullpath);
+        };
+        try {
+            if (disposalOf(request) === 'litterbox') {
+                const litterbox = moveToLitterboxLocked(lease, {
+                    directories: request.user.directories, kind: 'preset', label: name, origin: { apiId: request.body.apiId, name, folder: path.relative(request.user.directories.root, settings.folder).split(path.sep).join('/') }, batch: request.body.batch,
+                    files: [{ filename: fullpath, role: 'record' }], linked: defaultPreset ? { defaultMarker: true } : {}, kinds: LITTERBOX_KIND_HOOKS, timeMachine, remove,
+                });
+                return response.send({ ok: true, litterbox });
+            }
+        } catch (error) {
+            if (sendLitterboxError(response, error)) return response;
+            throw error;
         }
-
-        deleteAuthoringFileLocked(lease, fullpath);
+        remove();
+        if (request.body.disposal !== 'internal') noteDeletedForGoodLocked(lease, timeMachine);
         return response.sendStatus(200);
     }
 

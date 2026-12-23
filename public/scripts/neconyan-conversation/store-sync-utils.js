@@ -348,6 +348,21 @@ export function applyConversationDeleteScope(store, scope) {
     return next;
 }
 
+/**
+ * Makes room for threads the Litterbox put back: a thread the page opened there since the delete, never saved and
+ * never used, is dropped from a copy of the store, so it is not taken for an edit that disagrees with the restore.
+ */
+export function dropUnusedConversationThreads(store, saved, scope) {
+    if (!isPlainConversationObject(store?.characters) || !scope) return store;
+    const next = cloneConversationValue(store);
+    for (const [key, record] of Object.entries(next.characters)) {
+        const restored = scope.keys?.includes(key) || (scope.keyPrefix && key.startsWith(scope.keyPrefix));
+        if (!restored || Object.hasOwn(saved?.characters ?? {}, key)) continue;
+        if (!holdsConversationContent({ ...record, settings: null })) delete next.characters[key];
+    }
+    return next;
+}
+
 function holdsConversationContent(record) {
     if (!isPlainConversationObject(record)) return false;
     if (isPlainConversationObject(record.settings) && Object.keys(record.settings).length) return true;

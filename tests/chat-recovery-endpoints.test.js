@@ -422,7 +422,7 @@ describe('chat recovery endpoint fallbacks', () => {
         });
 
         expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toEqual({ ok: true });
+        await expect(response.json()).resolves.toMatchObject({ ok: true });
         expect(fs.existsSync(chatPath)).toBe(false);
         expect(consoleWarn).toHaveBeenCalledWith(
             'Failed to mark chat recovery state for deletion; continuing with chat deletion.',
@@ -472,7 +472,7 @@ describe('chat recovery endpoint fallbacks', () => {
         const response = await postJson('/api/chats/group/delete', { id: chatId });
 
         expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toEqual({ ok: true });
+        await expect(response.json()).resolves.toMatchObject({ ok: true });
         expect(fs.existsSync(chatPath)).toBe(false);
         expect(consoleWarn).toHaveBeenCalledWith(
             'Failed to mark chat recovery state for deletion; continuing with chat deletion.',

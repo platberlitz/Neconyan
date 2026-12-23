@@ -145,6 +145,7 @@ describe('Neconyan settings theme drawers', () => {
             'nn-device-sync-drawer',
             'SillyTavernImportSection',
             'sb-cache-settings-drawer',
+            'nn-litterbox-drawer',
             'nn-retired-content-drawer',
             'sb-aggressive-dom-unload-drawer',
         ]);

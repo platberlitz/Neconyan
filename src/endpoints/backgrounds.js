@@ -12,6 +12,10 @@ import { getImages } from '../util.js';
 import { MEDIA_EXTENSIONS, MEDIA_REQUEST_TYPE } from '../constants.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { serverDirectory } from '../server-directory.js';
+import { roleplayNativeHost } from './chats.js';
+import { disposalOf, sendLitterboxError, withMove } from '../litterbox/disposal.js';
+import { beginMediaDeleteLocked, captureBackground, finishMediaDeleteLocked, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
+import { withRoleplayAccount } from '../roleplay-store.js';
 
 export const router = express.Router();
 
@@ -200,6 +204,20 @@ router.post('/folders', async function (request, response) {
     }
 });
 
+/** Keeps a copy of the background, then deletes it. Without a copy the image stays. */
+async function moveBackground(request, file, fileName) {
+    const base = { owner: request.user.profile.handle, directories: request.user.directories };
+    const capture = () => captureBackground({ base, file, batch: request.body.batch });
+    return withMove(base, LITTERBOX_KIND_HOOKS, { host: roleplayNativeHost }, capture, move => {
+        withRoleplayAccount(base, null, lease => {
+            if (move.item) beginMediaDeleteLocked(lease, move.item);
+            fs.unlinkSync(fileName);
+            if (move.item) move.receipt = finishMediaDeleteLocked(lease, move.item);
+        });
+        return move.receipt ?? null;
+    });
+}
+
 router.post('/delete', getFileNameValidationFunction('bg'), async function (request, response) {
     try {
         if (!request.body) return response.sendStatus(400);
@@ -216,7 +234,9 @@ router.post('/delete', getFileNameValidationFunction('bg'), async function (requ
             return response.sendStatus(400);
         }
 
-        fs.unlinkSync(fileName);
+        let litterbox = null;
+        if (disposalOf(request) === 'litterbox') litterbox = await moveBackground(request, request.body.bg, fileName);
+        else fs.unlinkSync(fileName);
         try {
             invalidateThumbnail(request.user.directories, 'bg', request.body.bg);
         } catch (error) {
@@ -229,8 +249,9 @@ router.post('/delete', getFileNameValidationFunction('bg'), async function (requ
             console.warn('[Backgrounds] Failed to remove metadata:', err.message);
         });
 
-        return response.send('ok');
+        return litterbox ? response.json({ ok: true, litterbox }) : response.send('ok');
     } catch (err) {
+        if (sendLitterboxError(response, err)) return;
         console.error(err);
         response.sendStatus(500);
     }

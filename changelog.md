@@ -186,6 +186,8 @@
 - On the active connection, regex rules on AI replies no longer break weekly schedule generation in **Conversation**, and are no longer applied to the schedule. On every connection, a reply that includes the model's `<think>` text no longer breaks it either.
 - Turning things on or off in **Presets** no longer throws the list somewhere else, so you can flick through a few prompts and options in a row without hunting for your place again. **Compact Mode** and the regex scripts list stay put too.
 - New **Ideas** tab in Meownuscript for what-ifs and possible futures, with **Story foundations** for planning before you've written a word. Nothing there touches your story until you pick **Use this idea**.
+- The examples in Agents, **Meownuscript**, the Agent theme previews and the lorebook tour now use my own personas' names instead of Mara, Mira and the other names every AI seems to reach for.
+- Deleted characters, chats, groups, lorebooks, presets, personas, backgrounds, Conversation DMs, Agents and starter kits now wait in the **Litterbox**, where you can restore them or choose how long they stay (30 days by default); **Delete for good** skips it.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -402,6 +404,8 @@
 - PR #1331 (2026-12-23) `build(styles): calculate cache labels and help revision from files`
 - PR #1333 (2026-12-23) `fix(presets): stop the list jumping when you turn things on or off`
 - PR #1334 (2026-12-23) `fix(conversation): stop regex rules from breaking weekly schedules`
+- PR #1335 (2026-12-23) `fix(agents): use persona names in bundled examples`
+- PR #1336 (2026-12-23) `feat(litterbox): keep deleted items for a set time before removing them`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

@@ -35,7 +35,7 @@ const groupCommandKeys = {
         'message whose listeners are copied', 'message that gains them', 'same as from', 'same as to',
     ],
     'heard-transfer': [
-        'Moves one member\'s memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Mira keep=true',
+        'Moves one member\'s memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Miruku keep=true',
         changedMessages,
         'member whose memory moves', 'member who gains it', 'same as to', 'the first member also keeps their memory',
         'false keeps the first member\'s memory too', messageRange,
@@ -57,7 +57,7 @@ const groupCommandExamples = {
     'heard-forget': '/heard-forget Kit 4-9',
     'heard-remember': '/heard-remember Kit 4-9',
     'heard-copy': '/heard-copy from=3 to=8',
-    'heard-transfer': '/heard-transfer name=Kit to=Mira keep=true',
+    'heard-transfer': '/heard-transfer name=Kit to=Miruku keep=true',
     'heard-from': '/heard-from 12',
 };
 const argumentLiterals = {

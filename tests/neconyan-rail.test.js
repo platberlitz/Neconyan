@@ -750,6 +750,7 @@ describe('Neconyan workspace rail behavior', () => {
         const groups = Object.fromEntries(appendCalls.map(call => [call.match(/data-neconyan-([a-z]+)-nav|^finerNav/)?.[1] ?? 'finer', routesIn(section(call, '\n    ]);'))]));
         expect(groups.primary).toContain('chat-archive');
         expect(groups.primary[groups.primary.indexOf('chat-archive') - 1]).toBe('gallery');
+        expect(groups.primary[groups.primary.indexOf('chat-archive') + 1]).toBe('litterbox');
         expect(groups.advanced).toEqual(['presets', 'sampling', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe']);
         expect(groups.lore).toEqual(['persona', 'expressions', 'quick-image-gen', 'image-sandbox', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine']);
         expect(groups.appearance).toEqual(['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes']);

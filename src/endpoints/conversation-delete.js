@@ -9,6 +9,9 @@
  * thread it targets no longer exists or was replaced).
  */
 
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { moveConversationThreads } from '../litterbox/kinds.js';
 import { getSettingsVersion } from '../settings-version.js';
 import { getJob, isTerminal, listJobs, requestCancellation } from '../jobs/store.js';
 import { abortJob } from '../jobs/runner.js';
@@ -95,10 +98,10 @@ function cancelJobsForDeletedThreads(request, scope) {
 }
 
 /**
- * Delete a solo DM (`avatar`) or a group DM (`groupId`) for one persona.
- * @returns {Promise<{ changed: boolean, scope: object, store: object, version: number } | { ok: false, status: number, body: object }>}
+ * Delete a solo DM (`avatar`) or a group DM (`groupId`) for one persona. With `litterbox` the removed threads are kept there.
+ * @returns {Promise<{ changed: boolean, scope: object, store: object, version: number, litterbox?: object } | { ok: false, status: number, body: object }>}
  */
-export async function deleteConversationThreads(request, { avatar = '', groupId = '', personaId = '' } = {}) {
+export async function deleteConversationThreads(request, { avatar = '', groupId = '', personaId = '', litterbox = false, batch } = {}) {
     const persona = getConversationPersonaId(personaId);
     const settings = readUserSettingsWithStatus(request);
     if (!settings.ok) return { ok: false, status: 500, body: { error: 'settings_read_failed' } };
@@ -109,6 +112,16 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
     const { store } = context;
     const scope = { removeKeys: [], keyPrefix: '', groupId: '', personaId: persona, reminderIds: [], replaceKeys: {} };
     let changed = false;
+    // Exactly what this delete takes out of the store, for the Litterbox.
+    const removed = { characters: {}, legacyAssignments: {}, group: null, reminders: [] };
+    const keep = key => {
+        const record = store.characters[key];
+        for (const branch of Object.values(isObject(record?.branches) ? record.branches : {})) {
+            if (isObject(branch)) branch.lifetimeSeed ??= randomUUID();
+        }
+        removed.characters[key] = record;
+        if (store.legacyThreadPersonaAssignments[key]) removed.legacyAssignments[key] = store.legacyThreadPersonaAssignments[key];
+    };
 
     if (groupId) {
         const unscopedPrefix = `group:${groupId}:`;
@@ -120,12 +133,15 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
                 && String(store.legacyThreadPersonaAssignments[key] || '').trim() === persona;
             if ((local !== null && local.startsWith(unscopedPrefix)) || legacy) {
                 scope.removeKeys.push(key);
+                keep(key);
                 delete store.characters[key];
                 delete store.legacyThreadPersonaAssignments[key];
                 changed = true;
             }
         }
-        const remaining = store.groups.filter(group => !(String(group?.id) === groupId && getConversationPersonaId(group?.personaId) === persona));
+        const isDeleted = group => String(group?.id) === groupId && getConversationPersonaId(group?.personaId) === persona;
+        removed.group = store.groups.find(isDeleted) ?? null;
+        const remaining = store.groups.filter(group => !isDeleted(group));
         if (remaining.length !== store.groups.length) {
             store.groups = remaining;
             changed = true;
@@ -139,6 +155,7 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
         if (isObject(record?.schedule)) {
             // The Character Schedule is kept (group DMs read it); everything else of this DM goes.
             if (!isScheduleOnlyRecord(record)) {
+                keep(soloKey);
                 store.characters[soloKey] = createKeptScheduleRecord(record.schedule);
                 scope.replaceKeys[soloKey] = store.characters[soloKey];
                 changed = true;
@@ -146,6 +163,7 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
         } else {
             scope.removeKeys.push(soloKey);
             if (record !== undefined) {
+                keep(soloKey);
                 delete store.characters[soloKey];
                 delete store.legacyThreadPersonaAssignments[soloKey];
                 changed = true;
@@ -156,6 +174,7 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
         if (legacyKey && legacyKey !== soloKey && hasOwn(store.characters, legacyKey)
             && String(store.legacyThreadPersonaAssignments[legacyKey] || '').trim() === persona) {
             scope.removeKeys.push(legacyKey);
+            keep(legacyKey);
             delete store.characters[legacyKey];
             delete store.legacyThreadPersonaAssignments[legacyKey];
             changed = true;
@@ -166,6 +185,7 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
     }
     if (scope.reminderIds.length) {
         const ids = new Set(scope.reminderIds);
+        removed.reminders = store.reminders.filter(reminder => ids.has(reminder?.id));
         store.reminders = store.reminders.filter(reminder => !ids.has(reminder?.id));
         changed = true;
     }
@@ -173,9 +193,16 @@ export async function deleteConversationThreads(request, { avatar = '', groupId 
 
     // Trusted: this route edits the server's own copy, cloned above and saved in this tick, with no store from the browser in it.
     // That is what the memory guard (which restores server memory over a browser-sent store) must not do here: it would copy the deleted DM's memory back.
-    const saved = await saveConversationStore(request, store, version, { trustedConversationEffects: true, settingsSnapshot: context.snapshot });
+    const save = () => saveConversationStore(request, store, version, { trustedConversationEffects: true, settingsSnapshot: context.snapshot });
+    const { directories } = request.user;
+    const { saved, litterbox: receipt } = litterbox
+        ? await moveConversationThreads({
+            base: { owner: request.user.profile?.handle ?? path.basename(directories.root), directories },
+            threads: { avatar, groupId, personaId: persona, removed, batch }, save,
+        })
+        : { saved: await save() };
     if (!saved.ok) return { ok: false, status: saved.status || 500, body: saved.body || { error: 'save_failed' } };
     for (const key of Object.keys(scope.replaceKeys)) scope.replaceKeys[key] = saved.store.characters[key];
     cancelJobsForDeletedThreads(request, scope);
-    return { changed: true, scope, store: saved.store, version: saved.version };
+    return { changed: true, scope, store: saved.store, version: saved.version, ...(receipt ? { litterbox: receipt } : {}) };
 }

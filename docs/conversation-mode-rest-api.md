@@ -112,7 +112,7 @@ Send that value with the next mutation:
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "text": "Hello",
   "version": 4
 }
@@ -151,7 +151,7 @@ The character avatar filename:
 
 ```json
 {
-  "avatar": "nova.png"
+  "avatar": "miruku.png"
 }
 ```
 
@@ -163,7 +163,7 @@ Optional persona-specific storage:
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "personaId": "riley.png"
 }
 ```
@@ -176,7 +176,7 @@ Include this for group DMs:
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "groupId": "conversation_1785816000000_abcd1234",
   "personaId": "riley.png"
 }
@@ -291,10 +291,10 @@ Example response:
 ```json
 {
   "personaId": "riley.png",
-  "name": "Nova and Echo",
+  "name": "Miruku and Makiri",
   "members": [
-    "nova.png",
-    "echo.png"
+    "miruku.png",
+    "makiri.png"
   ],
   "version": 4
 }
@@ -308,7 +308,7 @@ At least two unique member avatars are required. The response includes the gener
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "personaId": "riley.png"
 }
 ```
@@ -317,7 +317,7 @@ The response includes:
 
 ```json
 {
-  "threadKey": "persona:riley.png:nova.png",
+  "threadKey": "persona:riley.png:miruku.png",
   "thread": {},
   "branch": {},
   "messages": [],
@@ -331,7 +331,7 @@ Treat `threadKey` as a server-generated identifier.
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "personaId": "riley.png",
   "create": true,
   "version": 4
@@ -342,7 +342,7 @@ Treat `threadKey` as a server-generated identifier.
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "personaId": "riley.png",
   "messages": [
     {
@@ -352,7 +352,7 @@ Treat `threadKey` as a server-generated identifier.
     },
     {
       "role": "character",
-      "name": "Nova",
+      "name": "Miruku",
       "mes": "Imported reply"
     }
   ],
@@ -368,7 +368,7 @@ Treat `threadKey` as a server-generated identifier.
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "personaId": "riley.png",
   "message": {
     "id": "external-message-001",
@@ -384,7 +384,7 @@ A shorter top-level form is also accepted:
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "text": "Hello from curl",
   "userName": "Riley",
   "version": 4
@@ -403,7 +403,7 @@ The caller selects the responding character through `avatar`. In a group DM, the
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "personaId": "riley.png",
   "text": "How has your day been?",
   "userName": "Riley",
@@ -433,7 +433,7 @@ The remaining fields use Neconyan’s existing chat-completion payload format.
 
 ```json
 {
-  "avatar": "nova.png",
+  "avatar": "miruku.png",
   "text": "Use the text backend",
   "version": 4,
   "generation": {
@@ -462,7 +462,7 @@ The server normally loads the character card associated with `avatar`. Character
 {
   "character": {
     "data": {
-      "name": "Nova",
+      "name": "Miruku",
       "description": "A friendly character.",
       "personality": "Warm and concise.",
       "scenario": "Talking through private messages."
@@ -489,7 +489,7 @@ Request-specific Conversation settings can be supplied without permanently modif
 
 ```json
 {
-  "threadKey": "persona:riley.png:nova.png",
+  "threadKey": "persona:riley.png:miruku.png",
   "userMessage": {
     "role": "user",
     "name": "Riley",
@@ -497,7 +497,7 @@ Request-specific Conversation settings can be supplied without permanently modif
   },
   "replyMessage": {
     "role": "character",
-    "name": "Nova",
+    "name": "Miruku",
     "mes": "Pretty quiet, honestly.",
     "extra": {
       "conversation_reply_to": {},

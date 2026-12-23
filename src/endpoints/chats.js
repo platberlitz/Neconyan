@@ -23,9 +23,11 @@ import { renameChatFile } from '../chat-rename.js';
 import { captureBranchMemory, chatMemoryExists, removeChatMemory, renameChatMemory } from '../mewmory/store.js';
 import { assertStoryCastFits } from '../story-studio/cast-limits.js';
 import { checkStoryStudioMove, deleteStoryStudioSidecar, moveStoryStudioSidecar } from './story-studio.js';
+import { disposalOf, operationKeyOf, receiptOfOperation, sendLitterboxError, withMove } from '../litterbox/disposal.js';
+import { beginChatDeleteLocked, captureChat, finishChatDeleteLocked, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
 import { applyOverflowHiding, prepareAutomaticHiding, prepareMessageHidingPolicy } from '../mewmory/hiding.js';
 import { confirmRoleplayAccount, inspectRoleplayFile, inspectRoleplayFileStat, readRoleplayFile, readRoleplayWriteJournal, roleplayAvatarOwner, roleplayError, roleplayFilePhysical, roleplayHash, roleplayLease, roleplayPathKey,
-    sameRoleplayFile, sameRoleplayFileStat, saveRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
+    sameRoleplayFile, sameRoleplayFileStat, saveRoleplayAccount, withExistingRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
 import { registerMemoryReclaimer } from '../memory-pressure.js';
 import { createUtf8Validator, invalidUtf8Error } from '../utf8-validation.js';
 import { normaliseRoleplayLocator, readRoleplayChatLocked, roleplayChatPath, ROLEPLAY_METADATA_KEY } from '../generation/roleplay-source.js';
@@ -2557,7 +2559,7 @@ router.post('/get', validateAvatarUrlMiddleware, (request, response) => sendProt
  * Protected chats are deleted or renamed only through a recorded lifecycle transaction.
  * Returns null when the chat has never been enrolled, so the caller keeps the untracked legacy path.
  */
-function protectedChatLifecycle(request, { group, chat, destination = null, chatIdHash = null }) {
+function protectedChatLifecycle(request, { group, chat, destination = null, chatIdHash = null, move = null }) {
     const base = { owner: request.user.profile.handle, directories: request.user.directories };
     if (request.get('X-Neconyan-Account') && request.get('X-Neconyan-Account') !== base.owner) {
         throw roleplayError('ROLEPLAY_ACCOUNT_CHANGED', 'The selected account changed. Reload before continuing.');
@@ -2604,6 +2606,9 @@ function protectedChatLifecycle(request, { group, chat, destination = null, chat
                 if (oneShot) forgetRoleplayReceiptLocked(lease, 'chat-write', `${operationKey}:identity`);
             }
         }
+        // A repeated request deletes nothing, so its copy is not a move.
+        const item = receipt ? null : move?.item;
+        if (item) beginChatDeleteLocked(lease, item);
         const result = commitRoleplayLifecycleLocked(lease, {
             operationKey,
             action: target ? 'chat-rename' : 'chat-delete',
@@ -2611,10 +2616,12 @@ function protectedChatLifecycle(request, { group, chat, destination = null, chat
             steps: [target ? { op: 'move', kind: 'chat', locator, destination: target } : { op: 'delete', kind: 'chat', locator }],
             auxiliary: target
                 ? [{ task: 'chat-memory-rename', from: locator, to: target }]
-                : [{ task: 'chat-memory-remove', locator }, { task: 'chat-recovery-clear', locator }],
+                : [{ task: item ? 'studio-remove' : 'chat-memory-remove', locator }, { task: 'chat-recovery-clear', locator }],
         }, { ...roleplayNativeHost, recoveryTarget: value => createChatRecoveryTarget(request, value.group, value.chat + '.jsonl') });
         if (oneShot) forgetRoleplayReceiptLocked(lease, 'lifecycle', operationKey);
-        return { ok: true, roleplay: { account: currentAccount, operationKey, result } };
+        if (item) move.receipt = finishChatDeleteLocked(lease, item);
+        const litterbox = move && (move.receipt ?? receiptOfOperation(base.directories, block?.operationKey));
+        return { ok: true, roleplay: { account: currentAccount, operationKey, result }, ...(litterbox ? { litterbox } : {}) };
     });
 }
 
@@ -2730,67 +2737,89 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
     }
 });
 
-router.post('/delete', validateAvatarUrlMiddleware, function (request, response) {
+/** Deletes one chat, or moves it to the Litterbox. `memoryChat` is the name its memory is filed under. */
+function deleteChatFile(request, response, { chatFilePath, locator, memoryChat }, move) {
+    const base = { owner: request.user.profile.handle, directories: request.user.directories };
     try {
-        if (!path.extname(request.body.chatfile)) {
-            request.body.chatfile += '.jsonl';
+        const handled = protectedChatLifecycle(request, { group: locator.group, chat: locator.chat, move });
+        if (handled) {
+            return response.set('Cache-Control', 'no-store').send(handled);
+        }
+    } catch (error) { return sendLitterboxError(response, error) ?? sendRoleplayError(response, error); }
+    return withUntrackedRoleplayFiles(base, [chatFilePath], () => {
+        const inLock = operation => withExistingRoleplayAccount(base, lease => operation(lease, move.item));
+        if (move.item) inLock(beginChatDeleteLocked);
+        const recoveryTarget = createChatRecoveryTarget(request, locator.group, path.basename(chatFilePath));
+        if (isBackupEnabled) {
+            runChatRecoveryBestEffort(
+                () => markChatDeleted(recoveryTarget),
+                'Failed to mark chat recovery state for deletion; continuing with chat deletion.',
+            );
         }
 
-        const dirName = String(request.body.avatar_url).replace('.png', '');
-        const chatFileName = String(request.body.chatfile);
-        const sanitizedChatFileName = sanitize(chatFileName);
-        const chatFilePath = path.join(request.user.directories.chats, dirName, sanitizedChatFileName);
-        if (!isPathUnderParent(request.user.directories.chats, chatFilePath)) {
+        //Return success if the file was deleted.
+        let chatFileDeleted = false;
+        try {
+            chatFileDeleted = tryDeleteFile(chatFilePath);
+        } finally {
+            // Neconyan: a chat that survived the delete must not keep a tombstone blocking its recovery.
+            if (isBackupEnabled && !chatFileDeleted) {
+                runChatRecoveryBestEffort(
+                    () => seedLatestChatSnapshot(recoveryTarget),
+                    'Failed to clear the chat recovery tombstone after a failed deletion.',
+                );
+            }
+        }
+
+        if (!chatFileDeleted) {
+            console.error('The chat file was not deleted.');
             return response.sendStatus(400);
         }
-        try {
-            const handled = protectedChatLifecycle(request, { group: false, chat: path.parse(sanitizedChatFileName).name });
-            if (handled) {
-                return response.set('Cache-Control', 'no-store').send(handled);
-            }
-        } catch (error) { return sendRoleplayError(response, error); }
-        return withUntrackedRoleplayFiles({ owner: request.user.profile.handle, directories: request.user.directories }, [chatFilePath], () => {
-            const recoveryTarget = createChatRecoveryTarget(request, false, sanitizedChatFileName);
-            if (isBackupEnabled) {
-                runChatRecoveryBestEffort(
-                    () => markChatDeleted(recoveryTarget),
-                    'Failed to mark chat recovery state for deletion; continuing with chat deletion.',
-                );
-            }
+        // The Litterbox holds the memory files, and what the chat shared with others stays until the item goes for good.
+        if (!move.item) removeChatMemory(base.directories, { ...locator, chat: memoryChat });
+        deleteStoryStudioSidecar(base.directories, locator);
+        clearDeferredPreWriteBackupSequence(chatFilePath);
+        runChatRecoveryBestEffort(
+            () => clearChatRecoveryState(recoveryTarget),
+            'Failed to clear chat recovery state after deletion.',
+        );
+        if (move.item) move.receipt = inLock(finishChatDeleteLocked);
+        return response.send({ ok: true, ...(move.receipt ? { litterbox: move.receipt } : {}) });
+    });
+}
 
-            //Return success if the file was deleted.
-            let chatFileDeleted = false;
-            try {
-                chatFileDeleted = tryDeleteFile(chatFilePath);
-            } finally {
-            // Neconyan: a chat that survived the delete must not keep a tombstone blocking its recovery.
-                if (isBackupEnabled && !chatFileDeleted) {
-                    runChatRecoveryBestEffort(
-                        () => seedLatestChatSnapshot(recoveryTarget),
-                        'Failed to clear the chat recovery tombstone after a failed deletion.',
-                    );
-                }
-            }
-
-            if (chatFileDeleted) {
-                removeChatMemory(request.user.directories, { avatar: request.body.avatar_url, chat: path.parse(sanitizedChatFileName).name, group: false });
-                deleteStoryStudioSidecar(request.user.directories, { avatar: request.body.avatar_url, chat: path.parse(sanitizedChatFileName).name, group: false });
-                clearDeferredPreWriteBackupSequence(chatFilePath);
-                runChatRecoveryBestEffort(
-                    () => clearChatRecoveryState(recoveryTarget),
-                    'Failed to clear chat recovery state after deletion.',
-                );
-                return response.send({ ok: true });
-            } else {
-                console.error('The chat file was not deleted.');
-                return response.sendStatus(400);
-            }
-        });
+async function deleteOrMoveChat(request, response, target) {
+    const base = { owner: request.user.profile.handle, directories: request.user.directories };
+    try {
+        return await withMove(base, LITTERBOX_KIND_HOOKS, { host: roleplayNativeHost }, async () => {
+            if (disposalOf(request) !== 'litterbox' || !fs.existsSync(target.chatFilePath)) return null;
+            return captureChat({
+                base, locator: target.locator, batch: request.body.batch, operationKey: operationKeyOf(request),
+                groupId: typeof request.body.group_id === 'string' && request.body.group_id ? request.body.group_id : null,
+            });
+        }, move => deleteChatFile(request, response, target, move));
     } catch (error) {
+        if (response.headersSent) throw error;
+        if (sendLitterboxError(response, error)) return;
         if (error.roleplayWritePending || error.code?.startsWith('ROLEPLAY_')) return sendRoleplayError(response, error);
         console.error(error);
         return response.sendStatus(500);
     }
+}
+
+router.post('/delete', validateAvatarUrlMiddleware, async function (request, response) {
+    if (!path.extname(String(request.body.chatfile))) {
+        request.body.chatfile += '.jsonl';
+    }
+
+    const dirName = String(request.body.avatar_url).replace('.png', '');
+    const chatFileName = sanitize(String(request.body.chatfile));
+    const chatFilePath = path.join(request.user.directories.chats, dirName, chatFileName);
+    if (!isPathUnderParent(request.user.directories.chats, chatFilePath)) {
+        return response.sendStatus(400);
+    }
+    const chat = path.parse(chatFileName).name;
+    return deleteOrMoveChat(request, response, { chatFilePath, locator: { group: false, chat, avatar: request.body.avatar_url }, memoryChat: chat });
 });
 
 router.post('/export', validateAvatarUrlMiddleware, async function (request, response) {
@@ -2944,64 +2973,15 @@ router.post('/group/info', async (request, response) => {
     }
 });
 
-router.post('/group/delete', (request, response) => {
-    try {
-        if (!request.body || !request.body.id) {
-            return response.sendStatus(400);
-        }
-
-        const id = request.body.id;
-        const chatFileName = sanitize(`${id}.jsonl`);
-        const chatFilePath = path.join(request.user.directories.groupChats, chatFileName);
-        try {
-            const handled = protectedChatLifecycle(request, { group: true, chat: path.parse(chatFileName).name });
-            if (handled) {
-                return response.set('Cache-Control', 'no-store').send(handled);
-            }
-        } catch (error) { return sendRoleplayError(response, error); }
-        return withUntrackedRoleplayFiles({ owner: request.user.profile.handle, directories: request.user.directories }, [chatFilePath], () => {
-            const recoveryTarget = createChatRecoveryTarget(request, true, chatFileName);
-
-            if (isBackupEnabled) {
-                runChatRecoveryBestEffort(
-                    () => markChatDeleted(recoveryTarget),
-                    'Failed to mark chat recovery state for deletion; continuing with chat deletion.',
-                );
-            }
-
-            //Return success if the file was deleted.
-            let chatFileDeleted = false;
-            try {
-                chatFileDeleted = tryDeleteFile(chatFilePath);
-            } finally {
-            // Neconyan: a chat that survived the delete must not keep a tombstone blocking its recovery.
-                if (isBackupEnabled && !chatFileDeleted) {
-                    runChatRecoveryBestEffort(
-                        () => seedLatestChatSnapshot(recoveryTarget),
-                        'Failed to clear the chat recovery tombstone after a failed deletion.',
-                    );
-                }
-            }
-
-            if (chatFileDeleted) {
-                removeChatMemory(request.user.directories, { chat: String(id), group: true });
-                deleteStoryStudioSidecar(request.user.directories, { chat: path.parse(chatFileName).name, group: true });
-                clearDeferredPreWriteBackupSequence(chatFilePath);
-                runChatRecoveryBestEffort(
-                    () => clearChatRecoveryState(recoveryTarget),
-                    'Failed to clear chat recovery state after deletion.',
-                );
-                return response.send({ ok: true });
-            } else {
-                console.error('The group chat file was not deleted.');
-                return response.sendStatus(400);
-            }
-        });
-    } catch (error) {
-        if (error.roleplayWritePending || error.code?.startsWith('ROLEPLAY_')) return sendRoleplayError(response, error);
-        console.error(error);
-        return response.sendStatus(500);
+router.post('/group/delete', async (request, response) => {
+    if (!request.body || !request.body.id) {
+        return response.sendStatus(400);
     }
+
+    const id = String(request.body.id);
+    const chatFileName = sanitize(`${id}.jsonl`);
+    const chatFilePath = path.join(request.user.directories.groupChats, chatFileName);
+    return deleteOrMoveChat(request, response, { chatFilePath, locator: { group: true, chat: path.parse(chatFileName).name, avatar: null }, memoryChat: id });
 });
 
 router.post('/group/save', (request, response) => sendProtectedChatSave(request, response, true));

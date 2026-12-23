@@ -5,16 +5,18 @@
  * modules do not need `i18n.js` or the store-sync module for it.
  */
 import { t, translate } from '../i18n.js';
+import { runDelete } from '../litterbox-policy.js';
 import {
     deleteConversationWelcomeBranch,
     getConversationGroupById,
     getConversationGroupThreadAnchor,
     getConversationPersonaId,
     getConversationThreadStore,
+    parseConversationThreadKey,
 } from './context.js';
 import { isConversationGroupMemberActive } from './group-member-edits.js';
 import { getCharacterForAvatar } from './media.js';
-import { applyConversationServerEdit, flushConversationStore, waitForConversationEdits } from './store-sync.js';
+import { applyConversationServerEdit, flushConversationStore, hasUnsavedConversationEdits, waitForConversationEdits } from './store-sync.js';
 
 const THREAD_DELETE_ENDPOINT = '/api/neconyan-conversation/thread/delete';
 const GROUP_DELETE_ENDPOINT = '/api/neconyan-conversation/group/delete';
@@ -53,19 +55,36 @@ export function resolveConversationHomeRowAvatar(avatar, groupId, { personaId = 
     return getConversationGroupThreadAnchor(group, { personaId })?.avatar || '';
 }
 
+/** Whether a stored thread belongs to this DM. Keys from before personas had their own threads count too. */
+function isThreadOfDm(key, { avatar, groupId, personaId }) {
+    const thread = parseConversationThreadKey(key);
+    if (thread.personaId && getConversationPersonaId(thread.personaId) !== getConversationPersonaId(personaId)) return false;
+    return groupId ? thread.groupId === String(groupId) : !thread.groupId && thread.avatar === avatar;
+}
+
 /**
  * Ask the server to delete a solo DM (`avatar`) or a group DM (`groupId`) and adopt the answer.
  * A solo DM keeps the pal's Character Schedule; a group DM goes with every member's thread in it.
  * Rejects when the server could not be reached or refused, leaving the page as it was.
  */
-export function deleteConversationDm({ avatar, groupId = '', personaId = getConversationPersonaId() }) {
-    return groupId
-        ? applyConversationServerEdit(GROUP_DELETE_ENDPOINT, { groupId, personaId })
-        : applyConversationServerEdit(THREAD_DELETE_ENDPOINT, { avatar, personaId });
+export async function deleteConversationDm({ avatar, groupId = '', personaId = getConversationPersonaId(), move = null }) {
+    const send = extra => (groupId
+        ? applyConversationServerEdit(GROUP_DELETE_ENDPOINT, { groupId, personaId, ...extra })
+        : applyConversationServerEdit(THREAD_DELETE_ENDPOINT, { avatar, personaId, ...extra }));
+    // The copy the Litterbox keeps is made from what the server holds, so edits of this DM go there first.
+    // A page without any deletes at once: a full save could fail over something else and block the delete.
+    const keepsCopy = move?.request.batch && move.request.disposal !== 'for-good';
+    if (keepsCopy && hasUnsavedConversationEdits(key => isThreadOfDm(key, { avatar, groupId, personaId })) && !await flushConversationStore()) {
+        throw new Error('unsaved_edits');
+    }
+    const reply = await runDelete(move, send);
+    if (reply) move?.note(reply);
+    return reply;
 }
 
 /**
- * The words for deleting a DM, one source for the Pals button and Home: the confirm, the success text and the failure text.
+ * The words for deleting a DM, one source for the Pals button and Home: the permanent confirm, the success text, the failure text
+ * and `ask`, the words for moving it to the Litterbox.
  * Names go in as written (the Pals confirm is native text); a caller that shows HTML escapes the finished string.
  */
 export function getConversationDmDeleteCopy({ avatar, groupId = '' }) {
@@ -76,6 +95,11 @@ export function getConversationDmDeleteCopy({ avatar, groupId = '' }) {
             confirm: t`Delete your DM with ${name}? Its messages, branches, memory summary and settings, including Manual Scheduling, will be removed, and ${name} will stop messaging you here. Group DMs with ${name} are kept. This cannot be undone.`,
             success: t`Deleted your DM with ${name}.`,
             failed,
+            ask: {
+                title: t`Move your DM with ${name} to the Litterbox?`,
+                lines: [t`Its messages, branches, memory summary and settings go with it, and ${name} stops messaging you here. Group DMs with ${name} and the Character Schedule are kept.`],
+                gone: { kind: 'conversation-dm', label: name },
+            },
         };
     }
     const group = getConversationGroupById(groupId);
@@ -86,12 +110,22 @@ export function getConversationDmDeleteCopy({ avatar, groupId = '' }) {
             confirm: t`Delete the Conversation history for '${groupName}'? Its messages and memory summaries will be removed. The Roleplay group itself is kept. This cannot be undone.`,
             success: t`Deleted the Conversation history for '${groupName}'.`,
             failed,
+            ask: {
+                title: t`Move the Conversation history for '${groupName}' to the Litterbox?`,
+                lines: [t`Its messages and memory summaries go with it. The Roleplay group itself is kept.`],
+                gone: { kind: 'conversation-group', title: t`Delete the Conversation history for '${groupName}' for good?`, done: t`Deleted the Conversation history for '${groupName}'.` },
+            },
         };
     }
     return {
         confirm: t`Delete the group DM '${groupName}'? The group, its settings, and every member's messages and memory summaries in it will be removed, and its members will stop chatting in it. Each member's own DM is kept. This cannot be undone.`,
         success: t`Deleted the group DM '${groupName}'.`,
         failed,
+        ask: {
+            title: t`Move the group DM '${groupName}' to the Litterbox?`,
+            lines: [t`The group, its settings and every member's messages go with it.`],
+            gone: { kind: 'conversation-group', label: groupName },
+        },
     };
 }
 

@@ -98,7 +98,7 @@ export function getDefinition() {
             type: 'object',
             required: ['title', 'content'],
             properties: {
-                title: { type: 'string', description: 'Title for the new entry (e.g., "Sable - Personality" or "[Tracker] Mood")' },
+                title: { type: 'string', description: 'Title for the new entry (e.g., "Kuro - Personality" or "[Tracker] Mood")' },
                 content: { type: 'string', description: 'Full content to remember' },
                 book: { type: 'string', description: 'Target lorebook name. Omit to use the default.' },
             },

@@ -106,6 +106,7 @@ import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
 import { migrateGroupChatsMetadataFormat } from './endpoints/groups.js';
 import { roleplayNativeHost } from './endpoints/chats.js';
+import { recoverLitterbox, startLitterbox } from './endpoints/litterbox.js';
 import { bootstrapRoleplayAccount } from './roleplay-lifecycle.js';
 
 // Unrestrict console logs display limit
@@ -914,6 +915,7 @@ async function postSetupTasks(result) {
     await import('./operations/account-import.js');
     await import('./operations/backup-deletion.js');
     await import('./operations/custom-css.js');
+    await import('./operations/litterbox-restore.js');
     await import('./operations/quiet-generation.js');
     await import('./operations/raw-generation.js');
     await import('./operations/time-machine.js');
@@ -948,6 +950,9 @@ async function postSetupTasks(result) {
         owners: () => getAllUserHandles(),
         autonomy: !safeStart,
     });
+    if (!safeStart) {
+        startLitterbox({ directoriesFor: handle => getUserDirectories(handle), owners: () => getAllUserHandles() });
+    }
 }
 
 /**
@@ -1018,11 +1023,18 @@ async function migrateLegacyAccountNames() {
 
 async function initialiseRoleplayStorage() {
     for (const directories of await getUserDirectoriesList()) {
+        const owner = path.basename(directories.root);
         try {
-            bootstrapRoleplayAccount({ owner: path.basename(directories.root), directories }, roleplayNativeHost);
+            if (!bootstrapRoleplayAccount({ owner: path.basename(directories.root), directories }, roleplayNativeHost)) continue;
         } catch (error) {
             // The unfinished record stays on disk, so this account keeps refusing protected writes; other accounts start.
-            console.error(`Roleplay storage for ${path.basename(directories.root)} needs recovery; its protected writes stay refused.`, error);
+            console.error(`Roleplay storage for ${owner} needs recovery; its protected writes stay refused.`, error);
+            continue;
+        }
+        try {
+            recoverLitterbox({ owner, directories });
+        } catch (error) {
+            console.error(`The Litterbox for ${owner} could not be checked. It is tried again when it is opened.`, error);
         }
     }
 }

@@ -266,12 +266,18 @@ route('/migrate', (request, lease) => {
 }, { write: true });
 
 /** Retire before deleting a persona, so a crash cannot resurrect its links on name reuse. */
-export function retireNavigationPersona(request, avatar, remove) {
+export function retireNavigationPersona(request, avatar, remove, check = () => {}) {
     const base = roleplayAccountBase(request.user.directories);
-    if (!base) return remove();
+    if (!base) {
+        check();
+        return remove(false);
+    }
     return withRoleplayAccount(base, null, lease => {
+        // A refused delete must leave the Conversation links alone too.
+        check();
         const document = readNavigationState(lease);
-        if (document.personas[avatar]) {
+        const retired = Boolean(document.personas[avatar]);
+        if (retired) {
             const before = settings(request);
             const prepared = prepareSettingsSave(structuredClone(before), before, { conversationOnly: true, navigationRetirePersona: avatar });
             if (!prepared.ok) throw roleplayError('navigation_conflict', 'Conversation changed during persona deletion.', 409);
@@ -282,6 +288,6 @@ export function retireNavigationPersona(request, avatar, remove) {
             delete document.personas[avatar];
             writeNavigationState(lease, document);
         }
-        return remove();
+        return remove(retired);
     });
 }

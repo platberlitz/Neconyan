@@ -15,6 +15,7 @@ import '../operations/account-backup.js';
 import '../operations/account-import.js';
 import '../operations/backup-deletion.js';
 import '../operations/custom-css.js';
+import '../operations/litterbox-restore.js';
 import '../operations/quiet-generation.js';
 import '../operations/raw-generation.js';
 import '../operations/time-machine.js';

@@ -62,6 +62,19 @@ test('native backup retains exact chat alternatives and can be downloaded after 
     assert.equal(fs.existsSync(p.f.filename), false);
 });
 
+test('a backup includes what is in the Litterbox', async t => {
+    const p = setup(t);
+    const saved = ['litterbox/settings.json', 'litterbox/items/one/manifest.json', 'litterbox/items/one/payload/worlds/Atlas.json'];
+    for (const name of saved) {
+        fs.mkdirSync(path.dirname(path.join(p.base.directories.root, name)), { recursive: true });
+        fs.writeFileSync(path.join(p.base.directories.root, name), JSON.stringify({ name }));
+    }
+    const accepted = await p.accept('backup');
+    await runOperation(p.context(accepted.job));
+    const files = await unzip(readDownload(p.base, 'backup').bytes);
+    for (const name of saved) assert.deepEqual(JSON.parse(files[name]), { name });
+});
+
 test('backup refuses changed or linked sources without replacing the original account files', async t => {
     const p = setup(t); const accepted = await p.accept('changed');
     fs.writeFileSync(p.f.filename, 'A newer source.');

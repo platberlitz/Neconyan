@@ -163,8 +163,9 @@ for (const phone of [false, true]) {
                 await page.locator('#bulkEditButton').click();
                 await row.click({ position: { x: 5, y: 5 } });
                 await expect(page.locator('#bulkSelectedCount')).toHaveText('1');
+                await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
                 await page.locator('#bulkDeleteButton').click();
-                await expect(page.locator('.popup h3')).toHaveText(`Delete 1 ${view}?`);
+                await expect(page.locator('.popup h3')).toHaveText(view === 'groups' ? 'Move this group to the Litterbox?' : 'Move 1 character to the Litterbox?');
                 await page.locator('.popup-button-ok').click();
                 const mascot = page.locator('#load-spinner img');
                 await expect(mascot).toBeVisible();

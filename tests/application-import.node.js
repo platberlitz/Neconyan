@@ -267,6 +267,34 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Stor
     assert.equal(fs.readFileSync(path.join(p.base.directories.root, sidecar), 'utf8'), content);
 });
 
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries the Litterbox, but not when its items were first seen`, async t => {
+    const p = setup(t, `litterbox-${mode}`);
+    const carried = [
+        ['settings.json', '{"name1":"Litterbox"}'],
+        ['litterbox/settings.json', '{"schema":1,"retentionDays":90}'],
+        ['litterbox/items/one/manifest.json', '{"schema":1}'],
+        ['litterbox/items/one/payload/chats/Nova/Old.jsonl', '{}'],
+    ];
+    const left = [['litterbox/state.json', '{"schema":1}'], ['litterbox/items/.purging-two/manifest.json', '{"schema":1}']];
+    for (const [relative, content] of [...carried, ...left]) sourceFile(p, relative, content);
+    const here = path.join(p.base.directories.root, 'litterbox', 'items', 'here', 'manifest.json');
+    fs.mkdirSync(path.dirname(here), { recursive: true });
+    fs.writeFileSync(here, '{"schema":1}');
+    let input = { mode: 'folder', path: p.sourceRoot };
+    if (mode === 'zip') {
+        const filename = path.join(p.sourceRoot, 'litterbox.zip');
+        await zipFile(filename, [...carried, ...left]);
+        const retained = await retainUploadedArchive(p.base, p.f.scope, 'litterbox-upload', filename);
+        input = { mode: 'zip', inputId: retained.id };
+    }
+    const accepted = await accept(p, 'litterbox-import', input);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'litterbox-import').state, 'completed');
+    for (const [relative, content] of carried.slice(1)) assert.equal(fs.readFileSync(path.join(p.base.directories.root, relative), 'utf8'), content);
+    for (const [relative] of left) assert.equal(fs.existsSync(path.join(p.base.directories.root, relative)), false, relative);
+    assert.equal(fs.existsSync(here), true, 'what was in the Litterbox here stays');
+});
+
 for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Boxes & Kitties campaigns and archives`, async t => {
     const p = setup(t, `boxes-and-kitties-${mode}`);
     const entries = [

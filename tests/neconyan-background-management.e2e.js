@@ -113,6 +113,7 @@ for (const width of [393, 1280]) {
                 if (body.bg === files[1]) await route.fulfill({ status: 500, json: { error: 'test failure' } });
                 else await route.continue();
             });
+            await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
             await page.locator('#bg_group_delete_button').click();
             deletingDefaults = true;
             await page.locator('dialog[open] .popup-button-ok').click();
@@ -124,7 +125,7 @@ for (const width of [393, 1280]) {
             await page.unroute('**/api/backgrounds/delete');
             await page.locator('#bg_group_delete_button').click();
             await page.locator('dialog[open] .popup-button-ok').click();
-            await expect(page.locator('#toast-container')).toContainText('Backgrounds deleted: 1.');
+            await expect(page.locator('#toast-container')).toContainText(`${files[1].replace(/\.\w+$/, '')} moved to the Litterbox.`);
             await expect(tile(page, files[1])).toHaveCount(0);
             await expect(page.locator('#bg_selection_mode_button')).toHaveAttribute('aria-pressed', 'false');
 

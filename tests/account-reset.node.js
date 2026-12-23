@@ -41,6 +41,15 @@ test('a reset receipt survives later resets and never deletes newer data on repl
     assert.throws(() => resetRoleplayAccount(f.base, f.account, 'purge', { operationKey: 'first' }), /different work/);
 });
 
+test('a reset also empties the Litterbox', t => {
+    const f = fixture(t);
+    const item = path.join(f.base.directories.root, 'litterbox', 'items', 'one', 'payload');
+    fs.mkdirSync(item, { recursive: true });
+    fs.writeFileSync(path.join(item, 'kept.json'), '{}');
+    resetRoleplayAccount(f.base, f.account, 'reset', { operationKey: 'first' });
+    assert.equal(fs.existsSync(path.join(f.base.directories.root, 'litterbox')), false);
+});
+
 test('startup finishes a keyed interrupted reset and its original request reads the same completion', t => {
     const f = fixture(t);
     fs.writeFileSync(f.filename, 'original');

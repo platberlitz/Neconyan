@@ -15,7 +15,7 @@ for (const phone of [false, true]) {
         const avatars = [];
         for (let i = 0; i < 2; i++) {
             const response = await account.context.request.post('/api/characters/create', { headers: account.headers, data: {
-                ch_name: 'Mira', description: `Duplicate card ${i}`, first_mes: SAMPLES['relationship-bond'].full,
+                ch_name: 'Miruku', description: `Duplicate card ${i}`, first_mes: SAMPLES['relationship-bond'].full,
             } });
             expect(response.ok()).toBe(true);
             avatars.push(await response.text());
@@ -106,12 +106,12 @@ for (const phone of [false, true]) {
         // The tracker names the character by its {{char}} name, and another card is called exactly that,
         // so a lookup by the written name alone would show the wrong portrait.
         const { account, page, avatars } = await trackerAccount(app, phone, {
-            songbird: { ch_name: 'The Songbird', ch_nickname: 'Mira', description: 'A card with a {{char}} name.', first_mes: SAMPLES['relationship-bond'].full },
-            namesake: { ch_name: 'Mira', description: 'A different card named after the written name.', first_mes: 'Hello.' },
+            songbird: { ch_name: 'The Songbird', ch_nickname: 'Miruku', description: 'A card with a {{char}} name.', first_mes: SAMPLES['relationship-bond'].full },
+            namesake: { ch_name: 'Miruku', description: 'A different card named after the written name.', first_mes: 'Hello.' },
         });
         await selectCard(page, avatars.songbird);
         const open = await portraitOf(page, account, app.url, '#chat .mes_text');
-        expect(open.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: avatars.songbird });
+        expect(open.params).toMatchObject({ name: 'Miruku', char: 'The Songbird', nickname: 'Miruku', avatar: avatars.songbird });
         expect(open.file).toBe(avatars.songbird);
     });
 
@@ -119,12 +119,12 @@ for (const phone of [false, true]) {
         test.setTimeout(120000);
         // A friend's tracker names her although the chat is open on him.
         const { account, page, avatars } = await trackerAccount(app, phone, {
-            songbird: { ch_name: 'The Songbird', ch_nickname: 'Mira', description: 'A card with a {{char}} name.', first_mes: 'Hello.' },
+            songbird: { ch_name: 'The Songbird', ch_nickname: 'Miruku', description: 'A card with a {{char}} name.', first_mes: 'Hello.' },
             kris: { ch_name: 'Kris', description: 'A friend who keeps a tracker on her.', first_mes: SAMPLES['relationship-bond'].full },
         });
         await selectCard(page, avatars.kris);
         const library = await portraitOf(page, account, app.url, '#chat .mes_text');
-        expect(library.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: avatars.songbird });
+        expect(library.params).toMatchObject({ name: 'Miruku', char: 'The Songbird', nickname: 'Miruku', avatar: avatars.songbird });
         expect(library.file).toBe(avatars.songbird);
     });
 
@@ -141,7 +141,7 @@ for (const phone of [false, true]) {
         avatars.dual = await createCard(account, {
             ch_name: 'Kaveh & Alhaitham',
             description: 'A card with two characters.',
-            first_mes: written.map(name => SAMPLES['relationship-bond'].full.replace('METER|Mira|', `METER|${name}|`)).join('\n\n'),
+            first_mes: written.map(name => SAMPLES['relationship-bond'].full.replace('METER|Miruku|', `METER|${name}|`)).join('\n\n'),
             extensions: JSON.stringify({ neconyan_cast: { version: 1, members: [
                 { name: 'Kaveh', avatar: avatars.kaveh },
                 { name: 'Alhaitham', avatar: avatars.alhaitham, aliases: ['Haitham'] },

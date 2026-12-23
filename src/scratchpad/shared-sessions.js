@@ -303,6 +303,11 @@ export function moveSharedScratchpadsLocked(lease, { kind, from, to }) {
     }
 }
 
+/** Where a character or group keeps its shared sessions and its chosen session. */
+export function sharedScratchpadFiles(root, { kind, id }) {
+    return { sessions: scratchpadFile(root, sharedSource({ kind, id })), selection: scratchpadFile(root, selectionSource({ kind, id })) };
+}
+
 /** Remove Roleplay-space shared files after a character or group has been deleted. */
 export function forgetSharedScratchpadsLocked(lease, { kind, id }) {
     const scope = { kind, id };

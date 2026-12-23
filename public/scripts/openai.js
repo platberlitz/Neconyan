@@ -101,6 +101,7 @@ import { renderTemplateAsync } from './templates.js';
 import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t, translate, getCurrentLocale } from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { formatLocalizedList } from './localization-format.js';
 import { createSelectPicker } from './select-picker.js';
 import { attachModelListSearch, focusModelListSearch, syncModelListSearchValue } from './model-list-search.js';
@@ -8297,13 +8298,28 @@ function onLogitBiasPresetExportClick() {
 }
 
 async function onDeletePresetClick() {
-    const confirm = await callGenericPopup(t`Delete the preset? This action is irreversible and your current settings will be overwritten.`, POPUP_TYPE.CONFIRM);
+    const nameToDelete = oai_settings.preset_settings_openai;
+    const move = await confirmDelete({
+        today: () => callGenericPopup(t`Delete the preset? This action is irreversible and your current settings will be overwritten.`, POPUP_TYPE.CONFIRM),
+        ask: { title: t`Move ${nameToDelete} to the Litterbox?`, lines: [t`Another preset is selected instead.`], gone: { kind: 'preset', label: nameToDelete } },
+    });
 
-    if (!confirm) {
+    if (!move) {
         return;
     }
 
-    const nameToDelete = oai_settings.preset_settings_openai;
+    // The list only changes once the server agreed, so a refused delete never hides a preset that is still there.
+    const response = await sendDelete(move, extra => fetch('/api/presets/delete', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ apiId: 'openai', name: nameToDelete, ...extra }),
+    }));
+
+    if (!response.ok) {
+        toastr.warning(t`The preset could not be deleted. Try again.`);
+        return;
+    }
+
     const value = openai_setting_names[oai_settings.preset_settings_openai];
     $(`#settings_preset_openai option[value="${value}"]`).remove();
     delete openai_setting_names[oai_settings.preset_settings_openai];
@@ -8316,18 +8332,8 @@ async function onDeletePresetClick() {
         $('#settings_preset_openai').trigger('change');
     }
 
-    const response = await fetch('/api/presets/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ apiId: 'openai', name: nameToDelete }),
-    });
-
-    if (!response.ok) {
-        toastr.warning(t`The preset could not be deleted. Try again.`);
-    } else {
-        toastr.success(t`Preset deleted`);
-        await eventSource.emit(event_types.PRESET_DELETED, { apiId: 'openai', name: nameToDelete });
-    }
+    if (!await move.offerUndo()) toastr.success(t`Preset deleted`);
+    await eventSource.emit(event_types.PRESET_DELETED, { apiId: 'openai', name: nameToDelete });
 
     saveSettingsDebounced();
 }

@@ -71,6 +71,7 @@ import {
 } from './conversation-generation.js';
 import { captureConversationLorebook } from '../generation/conversation-lorebook.js';
 import { deleteConversationThreads } from './conversation-delete.js';
+import { disposalOf, sendLitterboxError } from '../litterbox/disposal.js';
 import { updateConversationGroupMembers } from './conversation-group-members.js';
 import { acceptConversationAside, acceptConversationSubmission, preflightConversationBindings } from '../generation/conversation-jobs.js';
 import { acceptConversationAsideEvent } from '../generation/conversation-aside-events.js';
@@ -547,6 +548,17 @@ router.post('/group/create', asyncRoute(async (request, response) => {
     return respondSaveResult(response, saveResult, { group, groups: getConversationGroups(context.store, personaId, normalizeConversationSettings) });
 }));
 
+async function sendDeletedThreads(request, response, target) {
+    try {
+        const result = await deleteConversationThreads(request, { ...target, litterbox: disposalOf(request) === 'litterbox', batch: request.body?.batch });
+        return result.ok === false ? response.status(result.status).send(result.body) : response.send(result);
+    } catch (error) {
+        const refused = sendLitterboxError(response, error);
+        if (refused) return refused;
+        throw error;
+    }
+}
+
 router.post('/thread/delete', asyncRoute(async (request, response) => {
     const target = getConversationTarget(request, response);
     if (!target) {
@@ -555,8 +567,7 @@ router.post('/thread/delete', asyncRoute(async (request, response) => {
     if (target.groupId) {
         return response.status(400).send({ error: 'group_delete_required' });
     }
-    const result = await deleteConversationThreads(request, { avatar: target.avatar, personaId: target.personaId });
-    return result.ok === false ? response.status(result.status).send(result.body) : response.send(result);
+    return sendDeletedThreads(request, response, { avatar: target.avatar, personaId: target.personaId });
 }));
 
 router.post('/group/delete', asyncRoute(async (request, response) => {
@@ -567,8 +578,7 @@ router.post('/group/delete', asyncRoute(async (request, response) => {
     if (!scopeValidation.groupId) {
         return response.status(400).send({ error: 'group_required' });
     }
-    const result = await deleteConversationThreads(request, { groupId: scopeValidation.groupId, personaId: scopeValidation.personaId });
-    return result.ok === false ? response.status(result.status).send(result.body) : response.send(result);
+    return sendDeletedThreads(request, response, { groupId: scopeValidation.groupId, personaId: scopeValidation.personaId });
 }));
 
 router.post('/group/members', asyncRoute(async (request, response) => {

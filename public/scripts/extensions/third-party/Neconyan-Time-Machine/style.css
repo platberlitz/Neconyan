@@ -420,6 +420,11 @@
     color: var(--neco-on-accent);
 }
 
+.sbctm-badge-litterbox {
+    align-self: flex-start;
+    justify-self: start;
+}
+
 .sbctm-badge-added {
     background: color-mix(in srgb, var(--sbctm-ok) 22%, var(--neco-surface));
 }

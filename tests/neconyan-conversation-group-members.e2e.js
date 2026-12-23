@@ -18,7 +18,6 @@ const HEADER_ADD = '.sb-conversation-header-add-member[data-sb-conversation-acti
 const DRAWER = '#sb_conversation_settings_drawer';
 const TOO_FEW = 'A group DM needs at least two pals. To end this one, use its bin button in Pals.';
 const REGENERATE_NOTICE = name => `This message cannot be regenerated because ${name} is no longer in this group DM. Add them back with Edit members to regenerate it.`;
-const groupConfirm = name => `Delete the group DM '${name}'? The group, its settings, and every member's messages and memory summaries in it will be removed, and its members will stop chatting in it. Each member's own DM is kept. This cannot be undone.`;
 
 // ---------- fixture helpers (the shapes M76's e2e uses) ----------
 async function addCard(account, name) {
@@ -616,11 +615,12 @@ test('E8 a Home row drawn before a member change deletes and renames in the grou
     await staleHomeSync(account, page, row, A, group);
     const soloA = structuredClone((await account.store()).characters[A.threadKey]);
     const ids = messageIds(await account.store(), group.id);
-    // (1) Delete: the popup is the group's confirm, never 'Delete the Chat File?'.
+    // (1) Delete: the popup is the group's question, never 'Delete the Chat File?'.
+    await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
     await row.locator('.deleteChat').evaluate(button => button.click());
     const popup = page.locator('dialog.popup[open]');
     await expect(popup).toBeVisible();
-    await expect(popup.locator('.popup-content'), 'the popup names the group').toHaveText(groupConfirm('Stale Crew'));
+    await expect(popup.locator('.popup-content h3'), 'the popup names the group').toHaveText('Move the group DM \'Stale Crew\' to the Litterbox?');
     await popup.locator('.popup-button-cancel').click();
     // (2) Rename: the group's chat is renamed and A's own chats keep their names.
     await page.locator(`article.recentChat[data-avatar="${A.avatar}"][data-group="${group.id}"] .renameChat`).first().evaluate(button => button.click());

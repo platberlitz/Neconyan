@@ -5,6 +5,7 @@
  * lorebooks and presets, with comparison and deliberate restore controls.
  */
 import { captureCharacter, captureLorebook, capturePresets } from './src/api.js';
+import { tidyAfterLitterbox } from './src/litterbox.js';
 import { reconcile, renameTarget } from './src/store.js';
 import { closeTimeMachine, openTimeMachine, renderDrawer } from './src/ui.js';
 
@@ -119,6 +120,7 @@ function prepareHistory() {
     preparing = true;
     const generation = lifecycle;
     const operation = reconcile()
+        .then(() => tidyAfterLitterbox())
         .then(() => capturePresets())
         .then((result) => {
             if (active && generation === lifecycle) {
@@ -136,6 +138,7 @@ function prepareHistory() {
 
 function unsubscribeAll() {
     clearTimeout(presetCaptureTimer);
+    globalThis.removeEventListener?.('neconyan:litterbox-purged', tidyAfterLitterbox);
     while (subscriptions.length) {
         const { eventSource, eventType, handler } = subscriptions.pop();
         eventSource.removeListener(eventType, handler);
@@ -247,6 +250,7 @@ function init() {
     const events = context.eventTypes;
 
     try {
+        globalThis.addEventListener?.('neconyan:litterbox-purged', tidyAfterLitterbox);
         subscribe(context, events.APP_READY, () => {
             try {
                 setupUi();

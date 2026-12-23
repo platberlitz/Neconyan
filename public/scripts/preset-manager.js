@@ -20,6 +20,7 @@ import {
 } from '../script.js';
 import { groups, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { instruct_presets } from './instruct-mode.js';
 import { kai_settings } from './kai-settings.js';
 import { convertNovelPreset } from './nai-settings.js';
@@ -972,7 +973,7 @@ class PresetManager {
         }
         try {
             await this.savePreset(newName, undefined, { quiet: true });
-            await this.deletePreset(oldName);
+            await this.deletePreset(oldName, { disposal: 'internal' });
         } catch (error) {
             toastr.error(settingsSaveFailureMessage(saveFailureKind(error)), t`Preset could not be renamed`);
             console.error('Preset could not be renamed', error);
@@ -1245,8 +1246,10 @@ class PresetManager {
     /**
      * Deletes a preset by name. If not provided, deletes the currently selected preset.
      * @param {string} [name] Name of the preset to delete.
+     * @param {object} [options]
+     * @param {'for-good'|'internal'} [options.disposal] Leave out to use the Litterbox. 'internal' is for a delete the app makes for its own work.
      */
-    async deletePreset(name) {
+    async deletePreset(name, { disposal, move = null } = {}) {
         const { preset_names, presets } = this.getPresetList();
         const value = name ? (this.isKeyedApi() ? this.findPreset(name) : name) : this.getSelectedPreset();
         const nameToDelete = name || this.getSelectedPresetName();
@@ -1255,6 +1258,14 @@ class PresetManager {
             toastr.info(t`Cannot delete GUI preset`);
             return;
         }
+
+        // The list only changes once the server agreed, so a refused delete never hides a preset that is still there.
+        const response = await sendDelete(move, extra => fetch('/api/presets/delete', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ name: nameToDelete, apiId: this.apiId, disposal, ...extra }),
+        }));
+        if (!response.ok) return false;
 
         if (this.isKeyedApi()) {
             $(this.select).find(`option[value="${value}"]`).remove();
@@ -1277,27 +1288,22 @@ class PresetManager {
             this._triggerPresetSelectChange(newValue);
         }
 
-        const response = await fetch('/api/presets/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ name: nameToDelete, apiId: this.apiId }),
-        });
-
-        return response.ok;
+        return true;
     }
 
     /**
      * Deletes multiple presets by name.
      * @param {string[]} names Names of presets to delete.
+     * @param {object|null} [move] What confirmDelete answered, when the user was asked
      * @returns {Promise<{deleted: string[], failed: string[]}>}
      */
-    async deletePresets(names) {
+    async deletePresets(names, move = null) {
         const deleted = [];
         const failed = [];
 
         for (const name of names) {
             try {
-                const result = await this.deletePreset(name);
+                const result = await this.deletePreset(name, { move });
                 if (result) {
                     deleted.push(name);
                 } else {
@@ -1746,17 +1752,20 @@ export async function initPresetManager() {
         }
 
         const headerText = !presetManager.isAdvancedFormatting() ? t`Delete this preset?` : t`Delete this template?`;
-        const confirm = await Popup.show.confirm(headerText, t`This action is irreversible and your current settings will be overwritten.`);
-        if (!confirm) {
+        const name = presetManager.getSelectedPresetName();
+        const move = await confirmDelete({
+            today: () => Popup.show.confirm(headerText, t`This action is irreversible and your current settings will be overwritten.`),
+            ask: { title: t`Move ${name} to the Litterbox?`, lines: [t`Another preset is selected instead.`], gone: { kind: 'preset', label: name } },
+        });
+        if (!move) {
             return;
         }
 
-        const name = presetManager.getSelectedPresetName();
-        const result = await presetManager.deletePreset();
+        const result = await presetManager.deletePreset(undefined, { move });
 
         if (result) {
             const successToast = !presetManager.isAdvancedFormatting() ? t`Preset deleted` : t`Template deleted`;
-            toastr.success(successToast);
+            if (!await move.offerUndo()) toastr.success(successToast);
             await eventSource.emit(event_types.PRESET_DELETED, { apiId, name });
         } else {
             const warningToast = !presetManager.isAdvancedFormatting() ? t`The preset could not be deleted. Try again.` : t`Template was not deleted from server`;
@@ -1782,19 +1791,22 @@ export async function initPresetManager() {
 
         const noun = presetManager.isAdvancedFormatting() ? t`template` : t`preset`;
         const pluralNoun = presetManager.isAdvancedFormatting() ? t`templates` : t`presets`;
-        const confirm = await Popup.show.confirm(
-            t`Delete selected ${pluralNoun}?`,
-            t`This will permanently delete ${presetNames.length} selected ${pluralNoun} for this section. The built-in GUI preset is kept.`,
-        );
+        const move = await confirmDelete({
+            today: () => Popup.show.confirm(
+                t`Delete selected ${pluralNoun}?`,
+                t`This will permanently delete ${presetNames.length} selected ${pluralNoun} for this section. The built-in GUI preset is kept.`,
+            ),
+            ask: { title: presetNames.length === 1 ? t`Move ${presetNames[0]} to the Litterbox?` : t`Move ${presetNames.length} selected ${pluralNoun} to the Litterbox?`, count: presetNames.length, gone: { kind: 'preset', count: presetNames.length, label: presetNames.length === 1 ? presetNames[0] : '' } },
+        });
 
-        if (!confirm) {
+        if (!move) {
             return;
         }
 
-        const { deleted, failed } = await presetManager.deletePresets(presetNames);
+        const { deleted, failed } = await presetManager.deletePresets(presetNames, move);
 
         if (deleted.length) {
-            toastr.success(t`Deleted ${deleted.length} ${deleted.length === 1 ? noun : pluralNoun}.`);
+            if (!await move.offerUndo()) toastr.success(t`Deleted ${deleted.length} ${deleted.length === 1 ? noun : pluralNoun}.`);
             for (const name of deleted) {
                 await eventSource.emit(event_types.PRESET_DELETED, { apiId, name });
             }
@@ -1843,7 +1855,7 @@ export async function initPresetManager() {
                 return;
             }
 
-            await presetManager.deletePreset();
+            await presetManager.deletePreset(undefined, { disposal: 'internal' });
             await presetManager.savePreset(name, data.preset);
             const option = presetManager.findPreset(name);
             await presetManager.selectPreset(option);
