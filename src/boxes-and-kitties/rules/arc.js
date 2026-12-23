@@ -126,16 +126,23 @@ function trainingOf(sheet, skill) {
     return Number.isInteger(sheet.skills?.[skill]) ? sheet.skills[skill] : 0;
 }
 
+// Melee and Ranged are rolled only in fights, so a kamige without them never offers either.
+function usableSkills(state) {
+    if (!state.kamige || state.kamige.systems?.fights === true) return SKILL_ORDER;
+    return SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill));
+}
+
 function mostUsedSkill(state) {
+    const skills = usableSkills(state);
     const used = state.clocks?.extra?.skillsUsed ?? {};
     let best = null;
-    for (const skill of SKILL_ORDER) {
+    for (const skill of skills) {
         const count = used[skill] ?? 0;
         if (count > 0 && (!best || count > best.count)) best = { skill, count };
     }
     if (best) return best.skill;
-    let top = SKILL_ORDER[0];
-    for (const skill of SKILL_ORDER) {
+    let top = skills[0];
+    for (const skill of skills) {
         if (skillRating(state.sheet, skill) > skillRating(state.sheet, top)) top = skill;
     }
     return top;
@@ -143,8 +150,9 @@ function mostUsedSkill(state) {
 
 function lowestUnusedSkills(state, count) {
     const used = state.clocks?.extra?.skillsUsed ?? {};
-    const unused = SKILL_ORDER.filter(skill => !used[skill]);
-    const pool = unused.length >= count ? unused : SKILL_ORDER;
+    const skills = usableSkills(state);
+    const unused = skills.filter(skill => !used[skill]);
+    const pool = unused.length >= count ? unused : skills;
     return pool
         .map((skill, index) => ({ skill, index, rating: skillRating(state.sheet, skill) }))
         .sort((a, b) => a.rating - b.rating || a.index - b.index)

@@ -35,6 +35,7 @@ export function publicKamige(state, world, { exact = false } = {}) {
     const bondMeters = kamige.meters.filter(isBondMeter);
     return {
         focus: kamige.focus,
+        fights: kamige.systems?.fights === true,
         scene: scene ? {
             title: scene.title,
             kind: scene.kind,

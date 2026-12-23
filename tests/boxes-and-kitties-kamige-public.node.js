@@ -26,6 +26,7 @@ import { AT, newCampaign } from './boxes-and-kitties-store-fixture.js';
 const METER = { id: 1, name: 1, icon: 1, fifths: 1 };
 const ALLOWED = {
     focus: 1,
+    fights: 1,
     scene: { title: 1, kind: 1, place: 1, present: 1 },
     decision: { prompt: 1 },
     meters: [METER],

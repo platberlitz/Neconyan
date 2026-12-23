@@ -6,7 +6,7 @@ import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
 import { actOnItem } from '../src/boxes-and-kitties/rules/items.js';
 import { signatureFor } from '../src/boxes-and-kitties/rules/signature.js';
-import { finaleDue } from '../src/boxes-and-kitties/rules/arc.js';
+import { advanceOffers, finaleDue } from '../src/boxes-and-kitties/rules/arc.js';
 import { softScenePatch, validateSoftDiff } from '../src/boxes-and-kitties/soft-state.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { commit } from './boxes-and-kitties-play-harness.js';
@@ -436,5 +436,35 @@ describe('Kamige scenes', () => {
         const { kamige, ...campaign } = state;
         assert.ok(kamige);
         assert.equal(talkCards(campaign, game).find(entry => entry.talk.npc === 'ada')?.text, 'Talk: Adelaide');
+    });
+
+    it('offers no fight skill at a chapter end while fights are off, and every offer opens the next chapter', () => {
+        const trained = offers => offers.flatMap(offer => Object.keys(offer.training ?? {}));
+        const fought = state => ({ ...state, clocks: { ...state.clocks, extra: { ...state.clocks.extra, skillsUsed: { melee: 9, ranged: 8, notice: 1 } } } });
+        const atBreak = () => {
+            const play = newKamige();
+            const straightOn = straight('warm');
+            for (let presses = 0; play.state.phase !== 'awaiting-advance'; presses++) {
+                assert.ok(presses < 200 && play.state.status === 'active', 'chapter one ends');
+                press(play, straightOn(cardsOf(play.state), play.state));
+            }
+            return play;
+        };
+        const { state } = atBreak();
+        for (const offers of [state.advance.offers, advanceOffers(fought(state))]) {
+            assert.deepEqual(offers.map(offer => offer.id), ['train-most', 'train-two', 'hardy']);
+            assert.ok(trained(offers).length > 0);
+            assert.deepEqual(trained(offers).filter(skill => ['melee', 'ranged'].includes(skill)), []);
+        }
+        for (const { id } of state.advance.offers) {
+            const play = atBreak();
+            play.state = play.step(play.state, tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: id, rest: 0 }).events);
+            assert.equal(play.state.act, 2, id);
+            assert.equal(play.state.phase, 'awaiting-choice', id);
+        }
+        const { kamige, ...campaign } = fought(state);
+        assert.equal(trained(advanceOffers(campaign))[0], 'melee', 'a campaign still trains what was used most');
+        const fighting = { ...fought(state), kamige: { ...kamige, systems: { ...kamige.systems, fights: true } } };
+        assert.equal(trained(advanceOffers(fighting))[0], 'melee', 'so does a kamige with fights');
     });
 });
