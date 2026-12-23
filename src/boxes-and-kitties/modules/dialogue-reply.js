@@ -7,10 +7,11 @@ import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../jobs.js';
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
 import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
-import { findInventedContradiction } from '../narration-verify.js';
+import { findInventedBond, findInventedContradiction } from '../narration-verify.js';
 import { groundedProseInlineBlock } from '../prompts/prose-craft.js';
 import { storyLanguageDirective } from '../prompts/banned-names.js';
 import { personaBlocks } from '../prompts/compiler.js';
+import { bondLine } from '../prompts/kamige-bonds.js';
 import { TALK_REPLY_MAX } from '../rules/dialogue.js';
 import { DISPOSITIONS, DISPOSITION_MIN } from '../rules/tables/v1.js';
 
@@ -86,7 +87,8 @@ function userText(ctx) {
     return [
         ctx.persona ? personaBlocks(ctx.persona) : '',
         ctx.characterSheet || '',
-        `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. Mood towards the hero: ${mood(ctx.disposition)}.`,
+        `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. ${ctx.bond ? '' : `Mood towards the hero: ${mood(ctx.disposition)}.`}`.trim(),
+        ctx.bond ? `${bondLine(ctx.bond)} Keep to what that word allows, and never name it, a meter or a figure.` : '',
         ctx.place ? `Where: ${ctx.place}.` : '',
         writeLine
             ? `The hero's intended line or act: ${ctx.line}`
@@ -200,6 +202,7 @@ export function checkReply(value, ctx = {}) {
     const lower = spoken.toLowerCase();
     if ((ctx.secrets ?? []).some(name => typeof name === 'string' && name.length >= 4 && lower.includes(name.toLowerCase()))) errors.push('gives_away');
     if (findInventedContradiction(spoken, ctx)) errors.push('invented-contradiction');
+    if (ctx.bond && findInventedBond(spoken, { bonds: { meters: ctx.bond.meters, people: [ctx.bond] } }, [{ tag: 'say', speaker: ctx.bond.npc, text: spoken }])) errors.push('invented-bond');
     return errors;
 }
 

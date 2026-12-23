@@ -135,6 +135,14 @@ export const J3_QUESTIONS = Object.freeze({
         true: 'The narration hands the player character an item listed under LEAD ITEMS NOT CARRIED, or shows a lead listed under OPEN LEADS finished, unlocked or solved.',
         false: 'Every lead listed under OPEN LEADS stays unsolved in the narration, and no item listed under LEAD ITEMS NOT CARRIED changes hands.',
     },
+    bond_overreach: {
+        hard: true,
+        minThreshold: 0.6,
+        fails: 'yes',
+        instructions: 'Judge only how the people listed under HOW CLOSE THEY ARE treat the player character in the NARRATION. What the player character says, hopes or tries does not count.',
+        true: 'Somebody listed shows clearly more closeness than their entry allows, such as a confession of love, a kiss or a deep secret from an acquaintance.',
+        false: 'Everybody listed stays within what their entry allows, or is colder.',
+    },
     callout_obeyed: {
         hard: true,
         minThreshold: 0.6,
@@ -156,6 +164,7 @@ const J3_HINTS = Object.freeze({
     persona_action: 'Lines for the player character are colour and reaction only: do not choose, attempt, promise or refuse a new action beyond the chosen card.',
     persona_full: 'The player character may talk, move and think, but never makes the next consequential choice, invents a roll or success, or changes the RULING.',
     callout_obeyed: 'A GM call-out is active: call out the impossible attempt directly in-character, do not grant it, and show every listed consequence.',
+    bond_overreach: 'Somebody was closer to the player character than their bond allows. Keep every person within the word the scene gives their bond.',
     no_invented_progress: 'Leads move only by the rules: keep every open lead unsolved and give the player character no lead item the RULING does not list.',
 });
 
@@ -175,6 +184,7 @@ export function narrationQuestions(ctx) {
     if (Array.isArray(ctx?.deadNames) && ctx.deadNames.length) keys.push('dead_acting');
     const leads = openLeadLines(ctx);
     if (leads.open.length || leads.items.length) keys.push('no_invented_progress');
+    if (ctx?.bonds?.people?.length) keys.push('bond_overreach');
     keys.push(ctx?.personaMode === 'full' ? 'persona_full' : ctx?.writeForPlayer ? 'persona_action' : 'agency');
     if (ctx?.history?.summary) keys.push('contradiction');
     return keys.map(key => ({ key, ...J3_QUESTIONS[key] }));
@@ -205,6 +215,7 @@ export function narrationState(ctx, text) {
         dead.length ? `DEAD CHARACTERS: ${dead.join(', ')}` : '',
         leads.open.length ? `OPEN LEADS: ${leads.open.join('; ')}` : '',
         leads.items.length ? `LEAD ITEMS NOT CARRIED: ${leads.items.join('; ')}` : '',
+        ctx?.bonds?.people?.length ? `HOW CLOSE THEY ARE: ${ctx.bonds.people.map(person => `${person.name}: ${person.label} (allows ${person.allows})`).join('; ')}` : '',
         ctx?.personaMode === 'full'
             ? 'PERSONA VOICE: full character. The Game Master may write the player character\'s dialogue, movement and thoughts, but never a new choice, roll, success, cost or move to a new place.'
             : ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',

@@ -136,6 +136,7 @@ import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, pu
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
 import { openingContext, personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
 import { characterSheetText } from './prompts/character-sheet.js';
+import { bondBrief } from './prompts/kamige-bonds.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -2993,11 +2994,18 @@ async function talkAdjudication(root, id, snap, rawText) {
     });
 }
 
+/** How close a bonded person is to the hero, for the model that writes their words. */
+function talkBond(state, world, npc) {
+    const bond = bondBrief(state, world, npc);
+    return bond?.label ? { bond: { ...bond, meters: state.kamige.meters.map(meter => meter.name) } } : {};
+}
+
 /**
  * The written reply job an exchange earns, or null: Quick replies, a
  * repeated request, Leave and lines with no authored reply never ask a model.
  */
 function talkReplyJob(state, result, accountSettings = null, options = null) {
+    const world = options?.world ?? null;
     const dialogue = result?.dialogue;
     if (result?.duplicate || !dialogue?.replyCtx || dialogue.reply?.source !== 'gist') return null;
     if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
@@ -3023,6 +3031,7 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
         groundedInlineText: effectiveProse.groundedInlineText || '',
         storyLanguage: effectiveProse.storyLanguage ?? null,
         ...(characterSheetText(after) ? { characterSheet: characterSheetText(after) } : {}),
+        ...talkBond(after, world, talk.npc),
     };
     const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
@@ -3045,6 +3054,7 @@ function hearingReplyJob(state, result, world, accountSettings) {
     const known = reaction.ctx.gist.toLowerCase();
     const ctx = {
         ...reaction.ctx,
+        ...talkBond(after, world, reaction.ctx.npc),
         writeForPlayer: false,
         personaMode: personaModeOf(after.table),
         verbatimSpeech: false,
@@ -3177,7 +3187,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const accountSettings = readSettings(root).values ?? {};
     const command = (state, game, input, loaded) => {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
-        job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay) }) : null;
+        job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay), world: game.world }) : null;
         // The person answers the hero the player made: the whole persona and its notes go along.
         if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir), loaded.campaign?.keepsakes);
         if (job) talkReplies.set(key, job);
