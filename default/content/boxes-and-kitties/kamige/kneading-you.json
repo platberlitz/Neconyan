@@ -1,0 +1,2523 @@
+{
+  "schema": "bk.bundled-kamige/1",
+  "scenario": {
+    "schema": "bk.scenario/1",
+    "id": "kneading-you",
+    "source": "bundled",
+    "title": "Kneading You",
+    "genre": "cosy-mystery",
+    "secondaryGenre": null,
+    "pitch": "You have twelve nights to prove the shop is worth keeping before the lease is decided at the Midwinter Market. Three people keep turning up at the counter while the dough proves, and one of them might stay to help you close.",
+    "length": "standard",
+    "recommendedTier": "housecat",
+    "content": {
+      "intensity": "mild"
+    },
+    "premise": {
+      "setting": "Marchpane's, a night bakery at the last tram stop in the harbour town of Pennywick, in the twelve nights before midwinter.",
+      "playerRole": "The new half-owner of Marchpane's, left to you by a great-aunt who has retired somewhere sunny.",
+      "objective": "Prove the shop is worth keeping before the lease is decided at the Midwinter Market.",
+      "threat": "The lease ends this winter, and somebody is keeping notes on whether the shop deserves another."
+    },
+    "notes": "",
+    "locks": {
+      "genre": true,
+      "length": true,
+      "tier": false
+    },
+    "seeds": null,
+    "spoilerSealed": false,
+    "basedOn": null
+  },
+  "card": {
+    "premise": "Your great-aunt has retired somewhere sunny and left you half of Marchpane's, a night bakery at the last tram stop in the harbour town of Pennywick. You have twelve nights to prove the shop is worth keeping before the lease is decided at the Midwinter Market. Three people keep turning up at the counter while the dough proves, and one of them might stay to help you close.",
+    "description": "Your great-aunt has retired somewhere sunny and left you half of Marchpane's, a night bakery at the last tram stop in the harbour town of Pennywick. You have twelve nights to prove the shop is worth keeping before the lease is decided at the Midwinter Market. Three people keep turning up at the counter while the dough proves, and one of them might stay to help you close."
+  },
+  "words": {
+    "core": {
+      "digest": "Marchpane's is a night bakery at the last tram stop in Pennywick. You own half of it, Toby Penhallow expected to, and the lease is decided at the Midwinter Market in twelve nights.",
+      "places": [
+        "Marchpane's Bakery",
+        "Last Tram Stop",
+        "Tram Depot",
+        "Harbour Wall",
+        "Market Hall",
+        "Flat Over the Shop"
+      ],
+      "acts": [
+        {
+          "title": "The First Nights",
+          "goal": "Learn the shop, feed the last tram and find out what the lease letter wants.",
+          "beats": [
+            "Toby hands you an apron and a grudge.",
+            "Billie's tram is stuck, and eleven passengers need feeding with four loaves.",
+            "The lease letter arrives under the door."
+          ]
+        },
+        {
+          "title": "Twelve Dozen",
+          "goal": "Get the big order out and choose the loaf for the Midwinter Market.",
+          "beats": [
+            "The oven fails before a big order.",
+            "Toby and Noor disagree about salt.",
+            "Snow stops the trams, and somebody stays to help you close."
+          ]
+        },
+        {
+          "title": "Midwinter",
+          "goal": "Take the shop to the Midwinter Market and settle whose name is on the door.",
+          "beats": [
+            "An offer arrives that would take somebody away.",
+            "You say what you want, or you do not.",
+            "The steward opens the lease book at the Midwinter Market."
+          ]
+        }
+      ]
+    },
+    "cast": {
+      "people": [
+        {
+          "name": "Tobias 'Toby' Penhallow",
+          "role": "Head baker",
+          "secret": "He expected to be left the shop. He got you, and a very polite letter."
+        },
+        {
+          "name": "Billie Oduya",
+          "role": "Driver of the last tram",
+          "secret": "Knows everyone's stop but has not decided on her own. Her line may be cut in spring."
+        },
+        {
+          "name": "Noor Castellan",
+          "role": "The four o'clock customer",
+          "secret": "She works for the landlord, and her notes decide the lease."
+        },
+        {
+          "name": "Philippa Marchpane",
+          "role": "Your great-aunt, retired",
+          "secret": "Rings from the seaside with advice nobody asked for, most of it right."
+        },
+        {
+          "name": "Edwin Tansy",
+          "role": "Market steward",
+          "secret": "Loves a rule, loves a custard tart, and is often torn between them."
+        },
+        {
+          "name": "Crumpet",
+          "role": "The shop cat",
+          "secret": "Sleeps on the warm shelf. Considers the lease settled."
+        }
+      ]
+    },
+    "places": {
+      "places": [
+        {
+          "actions": [
+            "Take the back off the oven and mend the lower element before the dough gives up",
+            "Talk the night porter into lending you the tram depot's canteen oven",
+            "Work out which tray has gone wrong from the smell alone",
+            "Carry six full trays up the cellar steps in one go",
+            "Win over a customer who says the old loaf was better"
+          ]
+        },
+        {
+          "actions": [
+            "Clear the ice off the points with a kettle and a bread peel",
+            "Cheer up a queue that has been waiting since the last tram",
+            "Spot which passenger has gone without supper",
+            "Lift a pram over the snow at the step",
+            "Read the old timetable for a tram nobody remembers"
+          ]
+        },
+        {
+          "actions": [
+            "Coax the canteen oven into life after years of cold",
+            "Persuade the foreman that borrowing is a kind of maintenance",
+            "Find the right key on a ring of forty",
+            "Push the old carriage clear of the doors",
+            "Hear which motor is about to give up"
+          ]
+        },
+        {
+          "actions": [
+            "Catch a runaway hat before the harbour has it",
+            "Get the ferry crew to tell you what the town really thinks",
+            "Notice whose light is still on across the water",
+            "Haul the flour delivery up the slipway by hand",
+            "Name every boat in the harbour without looking twice"
+          ]
+        },
+        {
+          "actions": [
+            "Find the clause about the lease in the steward's rule book",
+            "Talk Edwin Tansy into a better pitch for the stall",
+            "Notice who has been asking about the shop",
+            "Set up the trestles before the doors open",
+            "Keep your nerve while the steward tastes the loaf in silence"
+          ]
+        },
+        {
+          "actions": [
+            "Mend the kettle with a spoon and some patience",
+            "Balance the books on a table that will not balance",
+            "Find where Philippa hid the spare key",
+            "Shift the wardrobe that blocks the good window",
+            "Tempt Crumpet down from the top shelf"
+          ]
+        }
+      ]
+    },
+    "loot": {
+      "items": [
+        "Flour-dusted recipe card",
+        "Brass shop bell",
+        "Thick oven gloves",
+        "Pocket tram timetable",
+        "Tin of ginger biscuits",
+        "Good wool scarf",
+        "Flask of strong tea",
+        "Jar of old starter",
+        "Steward's spare pencil",
+        "Little paring knife",
+        "Harbour lantern",
+        "Box of string and labels",
+        "Paper bag of warm rolls",
+        "Philippa's spare spectacles"
+      ]
+    },
+    "finale": {
+      "actions": [
+        "Let the steward taste the loaf and say nothing at all until he has finished",
+        "Lay out the shop accounts and show him where the bread went that was never paid for",
+        "Ask the people in the queue to say what the shop has been to them",
+        "Carry the last hot trays through the crowd before they lose their heat",
+        "Stand up and tell the whole Market what you mean the shop to be"
+      ]
+    }
+  },
+  "kamige": {
+    "focus": "romance",
+    "script": "ahead",
+    "meters": [
+      {
+        "id": "heart",
+        "name": "Heart",
+        "icon": "heart",
+        "role": "closeness"
+      },
+      {
+        "id": "trust",
+        "name": "Trust",
+        "icon": "shield",
+        "role": "safety"
+      }
+    ],
+    "bonded": [
+      "tobias-toby-penhallow",
+      "billie-oduya",
+      "noor-castellan"
+    ],
+    "people": {
+      "tobias-toby-penhallow": {
+        "age": 31,
+        "pronouns": "he/him",
+        "arc": "Rivals to Lovers",
+        "hook": "He expected to be left the shop. He got you, and a very polite letter.",
+        "likes": [
+          "honest",
+          "practical",
+          "teasing"
+        ],
+        "dislikes": [
+          "flattering",
+          "reckless"
+        ],
+        "gift": "A proper bread knife"
+      },
+      "billie-oduya": {
+        "age": 29,
+        "pronouns": "she/her",
+        "arc": "Friends to Lovers",
+        "hook": "Knows everyone's stop but has not decided on her own. Her line may be cut in spring.",
+        "likes": [
+          "playful",
+          "bold",
+          "loyal"
+        ],
+        "dislikes": [
+          "formal",
+          "secretive"
+        ],
+        "gift": "Hand warmers"
+      },
+      "noor-castellan": {
+        "age": 34,
+        "pronouns": "she/her",
+        "arc": "Slow Burn",
+        "hook": "Buys one plain roll every night and writes something down.",
+        "likes": [
+          "patient",
+          "curious",
+          "honest"
+        ],
+        "dislikes": [
+          "pushy",
+          "flattering"
+        ],
+        "gift": "A pencil that is not from the office"
+      },
+      "philippa-marchpane": {
+        "age": 74,
+        "pronouns": "she/her",
+        "hook": "Rings from the seaside with advice nobody asked for, most of it right."
+      },
+      "edwin-tansy": {
+        "age": 60,
+        "pronouns": "he/him",
+        "hook": "Loves a rule, loves a custard tart, and is often torn between them."
+      },
+      "crumpet": {
+        "hook": "Sleeps on the warm shelf. Considers the lease settled."
+      }
+    },
+    "systems": {
+      "fights": false,
+      "trading": false,
+      "calamities": false,
+      "levels": false
+    },
+    "facts": [
+      {
+        "id": "toby-expected-the-shop",
+        "text": "Toby expected to be left the shop, and got a polite letter instead."
+      },
+      {
+        "id": "noor-writes-things-down",
+        "text": "Noor buys one plain roll every night and writes something down."
+      },
+      {
+        "id": "line-may-be-cut",
+        "text": "Billie's tram line may be cut in spring."
+      },
+      {
+        "id": "lease-at-the-market",
+        "text": "The lease on Marchpane's will be decided at the Midwinter Market, on the word of someone who has been keeping notes."
+      },
+      {
+        "id": "order-for-the-steward",
+        "text": "The order for twelve dozen is for the Market office."
+      },
+      {
+        "id": "the-loaf-was-his-mothers",
+        "text": "The shop's best loaf was Toby's mother's recipe first."
+      },
+      {
+        "id": "toby-has-an-offer",
+        "text": "A rival bakery has offered Toby a shop of his own."
+      },
+      {
+        "id": "billie-has-an-offer",
+        "text": "Billie has been offered a job in another town."
+      },
+      {
+        "id": "noor-works-for-the-landlord",
+        "text": "Noor works for the landlord, and her notes decide the lease."
+      }
+    ],
+    "flags": [],
+    "chart": {
+      "schema": "bk.scenes/1",
+      "scenes": [
+        {
+          "id": "before-the-bread",
+          "act": 1,
+          "title": "Before the Bread",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow",
+            "noor-castellan"
+          ],
+          "kind": "story",
+          "goal": "First night. Toby hands you an apron and a grudge. Noor buys one plain roll. Get through to morning with both of them still speaking to you.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "apron",
+              "prompt": "Toby holds out an apron that was plainly meant for him. What do you say?",
+              "options": [
+                {
+                  "id": "honest",
+                  "label": "Tell him you know it should have been his",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "work",
+                  "label": "Tie it on and ask which job he hates most",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Leave it on its hook and serve Noor before her tram",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "flatter",
+                  "label": "Tell him nobody could wear it as well as he does",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": -1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "first-morning",
+              "prompt": "The first trays come out at last. Who gets your attention?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Own up to the tray you burnt before Toby finds it",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Let Noor finish writing before you ask her anything",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "quiet",
+                  "label": "Sweep the floor and let the morning come in",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "toby-letter"
+          ],
+          "checked": []
+        },
+        {
+          "id": "last-tram-first-loaf",
+          "act": 1,
+          "title": "Last Tram, First Loaf",
+          "place": "last-tram-stop",
+          "present": [
+            "billie-oduya",
+            "tobias-toby-penhallow"
+          ],
+          "kind": "story",
+          "goal": "Billie's tram is stuck, so eleven passengers need feeding with four loaves. Make it go round.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "four-loaves",
+              "prompt": "Eleven passengers, four loaves. How do you make it an evening?",
+              "options": [
+                {
+                  "id": "billie",
+                  "label": "Dare Billie to announce supper over the tram speaker",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "toby",
+                  "label": "Ask Toby to teach you his way of cutting it fair",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "formal",
+                  "label": "Hand out numbered tickets and ask for an orderly queue",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": -1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tram-moves",
+              "prompt": "The points thaw and the tram can go. What do you do with the last slice?",
+              "options": [
+                {
+                  "id": "billie",
+                  "label": "Save it for Billie, who has not eaten since noon",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "toby",
+                  "label": "Split it with Toby and count the till together",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "gull",
+                  "label": "Leave it on the wall for the gull who has been patient",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "billie-line"
+          ],
+          "checked": []
+        },
+        {
+          "id": "an-hour-while-it-proves",
+          "act": 1,
+          "title": "An Hour While It Proves",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "The dough needs an hour and does not need you. Choose who you spend it with.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "proving-hour",
+              "prompt": "One hour, three people, and a kettle. Who do you sit with?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Help Toby sharpen the knives he will not let anyone borrow",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Sit on the tram step with Billie and share a flask",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Take the stool beside Noor and let her be quiet",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "cat",
+                  "label": "Keep Crumpet company on the warm shelf",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "the-letter-under-the-door",
+          "act": 1,
+          "title": "The Letter Under the Door",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "story",
+          "goal": "The lease letter arrives. Billie reads it aloud, badly. Noor goes quiet. Find out what the shop has to prove.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "the-letter",
+              "prompt": "The letter lies on the counter between the three of you. What now?",
+              "options": [
+                {
+                  "id": "billie",
+                  "label": "Ask Billie to read it in her best tram announcer voice",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Ask Noor which of the long words are the ones that matter",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "push",
+                  "label": "Ask Noor outright what she keeps writing about you",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": -1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "after-the-letter",
+              "prompt": "Nobody wants to be the first to leave. Who do you walk out with?",
+              "options": [
+                {
+                  "id": "billie",
+                  "label": "Promise Billie you will tell her before anyone if it closes",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Tell Noor the truth, that the letter frightened you",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "nobody",
+                  "label": "Stay in and read the letter a third time alone",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "billie-reads"
+          ],
+          "checked": []
+        },
+        {
+          "id": "a-slow-afternoon",
+          "act": 1,
+          "title": "A Slow Afternoon",
+          "place": "harbour-wall",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "The first afternoon you have been awake for. Choose who you spend it with.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "slow-afternoon",
+              "prompt": "The harbour is bright and nothing needs baking. Where do you go?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Go with Toby to argue about flour with the miller",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Ride the whole line and back with Billie, for no reason",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Walk the harbour wall with Noor and name the boats",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "sleep",
+                  "label": "Go home and sleep like a person with a normal job",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "twelve-dozen-by-morning",
+          "act": 2,
+          "title": "Twelve Dozen by Morning",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya"
+          ],
+          "kind": "story",
+          "goal": "The oven fails before a big order. Fix it, or borrow the tram depot's, and have twelve dozen ready by morning.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "twelve-dozen",
+              "prompt": "It is two in the morning and there are nine dozen to go. Who do you turn to?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Tell Toby you are out of your depth and ask him to lead",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Race Billie to see who can box a dozen faster",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "reckless",
+                  "label": "Turn everything up as high as it goes and hope",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": -1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "order-done",
+              "prompt": "The last box is tied as the sky goes grey. What do you say?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Put Toby's name on the delivery note above yours",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Tell Billie the shop would have sunk without her tonight",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "floor",
+                  "label": "Say nothing and lie down on the flour sacks",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "toby-oven"
+          ],
+          "checked": [
+            "marchpane-s-notice",
+            "marchpane-s-athletics"
+          ]
+        },
+        {
+          "id": "the-day-off",
+          "act": 2,
+          "title": "The Day Off",
+          "place": "flat-over-the-shop",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "The shop is shut. Everyone is slightly lost without it. Choose who you spend the day with.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "day-off",
+              "prompt": "Three people have found a reason to knock. Whose do you say yes to?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Let Toby cook you a dinner with no bread in it at all",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Go with Billie to see where the old line used to end",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Join Noor at the library, where she is almost talkative",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "phone",
+                  "label": "Stay in and ring Philippa for advice you did not want",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "the-tasting",
+          "act": 2,
+          "title": "The Tasting",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow",
+            "noor-castellan"
+          ],
+          "kind": "story",
+          "goal": "You choose the loaf for the Market. Toby and Noor disagree about salt. Pick one, and keep the peace if you can.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "the-loaf",
+              "prompt": "Two loaves, two stubborn people, one market stall. How do you choose?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Back Toby's loaf, and tell him it needs a longer bake",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Ask Noor to explain what she tastes, and really listen",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "flatter",
+                  "label": "Tell Noor her palate is far too good for this town",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": -1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "after-tasting",
+              "prompt": "There is half a loaf left and nobody will take it. What do you do?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Ask Toby if the stall sign may say whose loaf it is",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Wrap it for Noor and do not ask who it is for",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "birds",
+                  "label": "Give it to the harbour birds, who have no notes",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "toby-salt"
+          ],
+          "checked": []
+        },
+        {
+          "id": "snow-on-the-line",
+          "act": 2,
+          "title": "Snow on the Line",
+          "place": "last-tram-stop",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "Snow stops the trams and the whole town goes soft at the edges. This choice decides whose story you follow.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "snow",
+              "prompt": "Nobody is getting home early tonight. Who do you walk out into the snow with?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Help Toby carry warm rolls up the hill to the stranded",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Dig out the tram with Billie and lose a snowball fight",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Hold the umbrella while Noor listens to the snow",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "door",
+                  "label": "Stand in the shop door by yourself and watch it fall",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": [],
+          "announces": true
+        },
+        {
+          "id": "who-stays-to-help-you-close",
+          "act": 2,
+          "title": "Who Stays to Help You Close",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "route-lock",
+          "goal": "It is closing time, and the lease is decided in a few nights. See who stays.",
+          "route": "common",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "toby-the-good-knife",
+          "act": 3,
+          "title": "The Good Knife",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow"
+          ],
+          "kind": "story",
+          "goal": "Toby lends you his good knife. Then a letter for him slips out of the bread book, and you have read it before you can stop.",
+          "route": "toby",
+          "decisions": [
+            {
+              "id": "good-knife",
+              "prompt": "He puts the knife in your hand, handle first. What do you do with the moment?",
+              "options": [
+                {
+                  "id": "careful",
+                  "label": "Ask him to show you, and let him correct your grip",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "tease",
+                  "label": "Ask if this means you are allowed to touch the oven too",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "hurry",
+                  "label": "Say you will manage, and cut the loaf your own way",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "toby-offer",
+              "prompt": "A rival bakery has offered Toby a shop of his own. Do you tell him you know?",
+              "options": [
+                {
+                  "id": "tell",
+                  "label": "Tell him you read it, and that you are sorry you did",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "hide",
+                  "label": "Put the letter back and say nothing about it",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "toby-rival"
+          ],
+          "checked": []
+        },
+        {
+          "id": "toby-four-in-the-morning",
+          "act": 3,
+          "title": "Four in the Morning",
+          "place": "flat-over-the-shop",
+          "present": [
+            "tobias-toby-penhallow"
+          ],
+          "kind": "free-time",
+          "goal": "Too early for the shop, too late for bed. There is an hour, and Toby has the kettle on.",
+          "route": "toby",
+          "decisions": [
+            {
+              "id": "four-am",
+              "prompt": "The town is asleep and the two of you are not. How do you spend the hour?",
+              "options": [
+                {
+                  "id": "talk",
+                  "label": "Ask him about his mother, and the loaf",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "quiet",
+                  "label": "Sit back to back on the flour sacks and say little",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "books",
+                  "label": "Leave him in peace and go over the accounts",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "toby-his-name-on-the-door",
+          "act": 3,
+          "title": "His Name on the Door",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow"
+          ],
+          "kind": "story",
+          "goal": "The signwriter is here about the shop door, and wants to know how many names it needs.",
+          "route": "toby",
+          "decisions": [
+            {
+              "id": "the-door",
+              "prompt": "The brush is wet and the signwriter charges by the hour. What do you ask for?",
+              "options": [
+                {
+                  "id": "both",
+                  "label": "Ask for both names, and ask Toby which goes first",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "his",
+                  "label": "Ask for his name, and offer to be the small print",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "later",
+                  "label": "Send the signwriter away until the lease is settled",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "the-door-after",
+              "prompt": "He is not a man who says thank you. He is trying to. What do you do?",
+              "options": [
+                {
+                  "id": "wait",
+                  "label": "Wait, and let him get there in his own time",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "rescue",
+                  "label": "Hand him a tray so that neither of you has to say it",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "toby-door"
+          ],
+          "checked": []
+        },
+        {
+          "id": "toby-the-night-before",
+          "act": 3,
+          "title": "The Night Before",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow"
+          ],
+          "kind": "free-time",
+          "goal": "Everything is baked that can be. The Market is tomorrow, and Toby has not gone home.",
+          "route": "toby",
+          "decisions": [
+            {
+              "id": "toby-night-before",
+              "prompt": "He says he is only checking the oven. He has checked it four times.",
+              "options": [
+                {
+                  "id": "stay",
+                  "label": "Tell him you want him to stay, and not for the bread",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "steady",
+                  "label": "Tell him that whatever he chooses, you will not hold it against him",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "sleep",
+                  "label": "Send him home to sleep before the big day",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "toby-midwinter-market",
+          "act": 3,
+          "title": "Midwinter Market",
+          "place": "market-hall",
+          "present": [
+            "tobias-toby-penhallow",
+            "noor-castellan",
+            "edwin-tansy"
+          ],
+          "kind": "finale",
+          "goal": "Win the lease with Toby beside you, and find out whose name goes on the door.",
+          "route": "toby",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "billie-end-of-the-line",
+          "act": 3,
+          "title": "End of the Line",
+          "place": "last-tram-stop",
+          "present": [
+            "billie-oduya"
+          ],
+          "kind": "story",
+          "goal": "The notice is up at the last stop. Billie reads it to her passengers as if it were the weather.",
+          "route": "billie",
+          "decisions": [
+            {
+              "id": "last-stop",
+              "prompt": "The passengers have gone and the lights are still on. What do you do?",
+              "options": [
+                {
+                  "id": "ring",
+                  "label": "Ring the bell and ask the driver for one more trip",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "bread",
+                  "label": "Fetch what is left of the bread and share it on the step",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "plan",
+                  "label": "Start listing the reasons the council is wrong",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "last-stop-after",
+              "prompt": "She turns the sign to Not in Service. What do you tell her?",
+              "options": [
+                {
+                  "id": "loyal",
+                  "label": "Tell her you will be at the hearing, whoever else is",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "light",
+                  "label": "Tell her somebody will surely sort it out",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "billie-notice"
+          ],
+          "checked": []
+        },
+        {
+          "id": "billie-the-empty-carriage",
+          "act": 3,
+          "title": "The Empty Carriage",
+          "place": "tram-depot",
+          "present": [
+            "billie-oduya"
+          ],
+          "kind": "free-time",
+          "goal": "There is an old carriage at the back of the depot, and Billie has the key.",
+          "route": "billie",
+          "decisions": [
+            {
+              "id": "empty-carriage",
+              "prompt": "The seats are still plush and the windows are all fern frost. What do you do?",
+              "options": [
+                {
+                  "id": "play",
+                  "label": "Play passenger, and ask to go somewhere that is not on the map",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "listen",
+                  "label": "Ask her why she never learned to drive anything else",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "tidy",
+                  "label": "Sweep it out, since you are both here",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "billie-notice-of-closure",
+          "act": 3,
+          "title": "Notice of Closure",
+          "place": "tram-depot",
+          "present": [
+            "billie-oduya"
+          ],
+          "kind": "story",
+          "goal": "The line is cut. On the same day, Billie is offered a job in another town.",
+          "route": "billie",
+          "decisions": [
+            {
+              "id": "billie-offer",
+              "prompt": "She holds out the letter as if it might be yours to answer. What do you say?",
+              "options": [
+                {
+                  "id": "ask",
+                  "label": "Ask her what she wants, and wait for the answer",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "stay",
+                  "label": "Ask her to stay in Pennywick with you",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "closure-after",
+              "prompt": "The depot lights go out one row at a time. What do you do?",
+              "options": [
+                {
+                  "id": "dance",
+                  "label": "Ask her to dance before they reach your row",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "hold",
+                  "label": "Take her hand and walk out with her",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "count",
+                  "label": "Count the rows until it is dark",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "billie-job"
+          ],
+          "checked": []
+        },
+        {
+          "id": "billie-last-stop-harbour",
+          "act": 3,
+          "title": "Last Stop, Harbour",
+          "place": "harbour-wall",
+          "present": [
+            "billie-oduya"
+          ],
+          "kind": "free-time",
+          "goal": "The last tram has been, and it was hers. The Market is tomorrow.",
+          "route": "billie",
+          "decisions": [
+            {
+              "id": "last-stop-harbour",
+              "prompt": "Billie sits down on the harbour wall and leaves a space. What do you do with it?",
+              "options": [
+                {
+                  "id": "sit",
+                  "label": "Sit in it, close enough to share the scarf",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "promise",
+                  "label": "Tell her you will still know her when she is not a driver",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "home",
+                  "label": "Tell her it is late, and that tomorrow is early",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "billie-midwinter-market",
+          "act": 3,
+          "title": "Midwinter Market",
+          "place": "market-hall",
+          "present": [
+            "billie-oduya",
+            "noor-castellan",
+            "edwin-tansy"
+          ],
+          "kind": "finale",
+          "goal": "Win the lease, and find out which stop Billie gets off at.",
+          "route": "billie",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "noor-what-she-writes-down",
+          "act": 3,
+          "title": "What She Writes Down",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "noor-castellan"
+          ],
+          "kind": "story",
+          "goal": "This time you know who she is. Noor sits down at four o'clock and opens her notebook, as she always does.",
+          "route": "noor",
+          "decisions": [
+            {
+              "id": "notebook",
+              "prompt": "The notebook is open between you, the right way up for once. What do you do?",
+              "options": [
+                {
+                  "id": "patient",
+                  "label": "Pour the tea and let her tell it in her own order",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "curious",
+                  "label": "Ask her what the first thing she wrote about you was",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "close",
+                  "label": "Close the notebook and give it back to her",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "notebook-after",
+              "prompt": "She asks whether she should still come at four o'clock. What do you say?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Tell her the roll will be there, whatever she writes",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "unsure",
+                  "label": "Tell her you will need to think about it",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "noor-work"
+          ],
+          "checked": []
+        },
+        {
+          "id": "noor-a-roll-buttered",
+          "act": 3,
+          "title": "A Roll, Buttered",
+          "place": "flat-over-the-shop",
+          "present": [
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "Noor has knocked at a door that is not the shop's. She has brought her own plate.",
+          "route": "noor",
+          "decisions": [
+            {
+              "id": "buttered",
+              "prompt": "In all this time she has only ever had it plain. What do you put in front of her?",
+              "options": [
+                {
+                  "id": "butter",
+                  "label": "Butter the roll, and do not make a speech about it",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "ask",
+                  "label": "Ask her what she would like, and mean it",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "plain",
+                  "label": "Give her a plain one, since it is what she has",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "noor-conflict-of-interest",
+          "act": 3,
+          "title": "Conflict of Interest",
+          "place": "market-hall",
+          "present": [
+            "noor-castellan"
+          ],
+          "kind": "story",
+          "goal": "The report is due, and Noor cannot be fair and be fond of you. She asks what you think she ought to do.",
+          "route": "noor",
+          "decisions": [
+            {
+              "id": "noor-report-choice",
+              "prompt": "There are two honest ways out, and she will take the one you help her choose.",
+              "options": [
+                {
+                  "id": "truth",
+                  "label": "Help her write the truth, with her own part in it",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "step-down",
+                  "label": "Help her step down and leave the report to someone else",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "conflict-after",
+              "prompt": "She caps her pen. Her hand is not quite steady. What do you do?",
+              "options": [
+                {
+                  "id": "hand",
+                  "label": "Put your hand over hers until it is",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "joke",
+                  "label": "Ask whether the report has a section for bread",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "leave",
+                  "label": "Give her the room to herself",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "noor-report"
+          ],
+          "checked": []
+        },
+        {
+          "id": "noor-the-long-way-round",
+          "act": 3,
+          "title": "The Long Way Round",
+          "place": "harbour-wall",
+          "present": [
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "There is a short way back from the Market hall. Noor does not take it.",
+          "route": "noor",
+          "decisions": [
+            {
+              "id": "long-way",
+              "prompt": "The harbour lights are on and neither of you mentions the time.",
+              "options": [
+                {
+                  "id": "arm",
+                  "label": "Offer your arm, and take the longer turning again",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "tell",
+                  "label": "Tell her what you would have written about her",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "back",
+                  "label": "Say you should both get some sleep before the Market",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "noor-midwinter-market",
+          "act": 3,
+          "title": "Midwinter Market",
+          "place": "market-hall",
+          "present": [
+            "noor-castellan",
+            "edwin-tansy"
+          ],
+          "kind": "finale",
+          "goal": "Hear the report read out, and learn what Noor has put her name to.",
+          "route": "noor",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "own-one-pair-of-hands",
+          "act": 3,
+          "title": "One Pair of Hands",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "tobias-toby-penhallow"
+          ],
+          "kind": "story",
+          "goal": "Nobody stayed, and nobody has gone far. There is a night's baking to do and one pair of hands to do it.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "one-pair",
+              "prompt": "There is more to do than there is night. What do you let go of?",
+              "options": [
+                {
+                  "id": "range",
+                  "label": "Bake three things well and take the rest off the board",
+                  "effects": []
+                },
+                {
+                  "id": "sleep",
+                  "label": "Bake everything, and sleep when the Market is over",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "toby-steps"
+          ],
+          "checked": []
+        },
+        {
+          "id": "own-tea-with-everyone",
+          "act": 3,
+          "title": "Tea With Everyone",
+          "place": "flat-over-the-shop",
+          "present": [
+            "tobias-toby-penhallow",
+            "billie-oduya",
+            "noor-castellan"
+          ],
+          "kind": "free-time",
+          "goal": "You have one table, four chairs and a cat who thinks one of them is his. You ask everyone at once.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "tea",
+              "prompt": "They have never all sat down together before. How do you begin?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Ask Toby to pour, since he will do it anyway",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Ask Billie to tell the one about the goose on the tram",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Ask Noor to put the notebook under her chair",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "toast",
+                  "label": "Raise a cup to Philippa, who started all this",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "own-philippa-rings-back",
+          "act": 3,
+          "title": "Philippa Rings Back",
+          "place": "marchpane-s-bakery",
+          "present": [
+            "philippa-marchpane"
+          ],
+          "kind": "story",
+          "goal": "The telephone goes at midnight. It is Philippa, ringing from the seaside with advice nobody asked for, most of it right.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "own-purpose",
+              "prompt": "The line crackles. She asks what you think the shop is for.",
+              "options": [
+                {
+                  "id": "open",
+                  "label": "Say it is for the town, and that the door stays open",
+                  "effects": []
+                },
+                {
+                  "id": "yours",
+                  "label": "Say it is for you, and that you have earned it",
+                  "effects": []
+                },
+                {
+                  "id": "unsure",
+                  "label": "Say you will know when the lease is settled",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "philippa-why"
+          ],
+          "checked": []
+        },
+        {
+          "id": "own-the-night-before",
+          "act": 3,
+          "title": "The Night Before",
+          "place": "marchpane-s-bakery",
+          "present": [],
+          "kind": "free-time",
+          "goal": "Everything is baked that can be. Crumpet has the warm shelf. The rest of the night is yours.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "own-night-before",
+              "prompt": "There is nothing left to do, and you are not used to it.",
+              "options": [
+                {
+                  "id": "window",
+                  "label": "Put a lamp in the window for whoever is still out",
+                  "effects": []
+                },
+                {
+                  "id": "list",
+                  "label": "Write down everything you have learned, in order",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "own-midwinter-market",
+          "act": 3,
+          "title": "Midwinter Market",
+          "place": "market-hall",
+          "present": [
+            "edwin-tansy"
+          ],
+          "kind": "finale",
+          "goal": "Stand up at the Market on your own two feet and say what the shop is for.",
+          "route": "own",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        }
+      ]
+    },
+    "talks": {
+      "before-the-bread": [
+        {
+          "id": "toby-letter",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby about the letter Philippa left him",
+          "gist": "He expected to be left the shop. What he got was you, and a very polite letter. He says so once, plainly, and goes back to the dough.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "toby-expected-the-shop"
+            }
+          ]
+        },
+        {
+          "id": "noor-roll",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Ask Noor why it is always a plain roll",
+          "gist": "She says a plain roll has nowhere to hide. Then she writes something in her notebook and does not say what.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "noor-writes-things-down"
+            }
+          ]
+        }
+      ],
+      "last-tram-first-loaf": [
+        {
+          "id": "billie-line",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Ask Billie how long the tram will be stuck",
+          "gist": "She says until the points thaw or she does. She knows all eleven passengers by their stops, and tells you her line may be cut in spring.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "line-may-be-cut"
+            }
+          ]
+        },
+        {
+          "id": "toby-slices",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby how thin a slice can go",
+          "gist": "He says thinner than you would think and thicker than you would like. He is already cutting.",
+          "effects": []
+        }
+      ],
+      "an-hour-while-it-proves": [],
+      "the-letter-under-the-door": [
+        {
+          "id": "billie-reads",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Ask Billie to read the letter out again, properly",
+          "gist": "The lease ends this winter. The steward will decide it at the Midwinter Market, on the word of someone who has been keeping notes.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "lease-at-the-market"
+            }
+          ]
+        },
+        {
+          "id": "noor-quiet",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Ask Noor whether she has seen a letter like it",
+          "gist": "She says all such letters are written by the same tired sort of person. She folds her own notebook shut.",
+          "effects": []
+        }
+      ],
+      "a-slow-afternoon": [],
+      "twelve-dozen-by-morning": [
+        {
+          "id": "toby-oven",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby what the oven has done this time",
+          "gist": "The lower element has gone, and the order is for the Market office. If it is late, the steward will hear why before he hears who.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "order-for-the-steward"
+            }
+          ]
+        },
+        {
+          "id": "billie-depot",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Ask Billie about the oven at the tram depot",
+          "gist": "The depot has a canteen oven nobody has lit in years. She has the key, and very nearly has permission.",
+          "effects": []
+        }
+      ],
+      "the-day-off": [],
+      "the-tasting": [
+        {
+          "id": "toby-salt",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby why the salt matters so much",
+          "gist": "It was his mother's loaf before it was the shop's. He has never told Philippa, and now he has told you.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "the-loaf-was-his-mothers"
+            }
+          ]
+        },
+        {
+          "id": "noor-salt",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Ask Noor what she would change about it",
+          "gist": "Less salt, more nerve. She says it is the first thing in Pennywick she would be sorry not to taste again.",
+          "effects": []
+        }
+      ],
+      "snow-on-the-line": [],
+      "who-stays-to-help-you-close": [],
+      "toby-the-good-knife": [
+        {
+          "id": "toby-rival",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby whether he has ever been asked to leave",
+          "gist": "He says people ask bakers all sorts of things. He does not say that a rival bakery has offered him a shop of his own.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "toby-has-an-offer"
+            }
+          ]
+        }
+      ],
+      "toby-four-in-the-morning": [],
+      "toby-his-name-on-the-door": [
+        {
+          "id": "toby-door",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby what he would put on the door",
+          "gist": "He looks at the glass for a long time. He says a name on a door is a promise, and he has been let down by a polite one before.",
+          "effects": []
+        }
+      ],
+      "toby-the-night-before": [],
+      "toby-midwinter-market": [],
+      "billie-end-of-the-line": [
+        {
+          "id": "billie-notice",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Ask Billie what the notice means for her",
+          "gist": "The line may go in spring, and the last tram with it. She knows everyone's stop, and has not decided on her own.",
+          "effects": []
+        }
+      ],
+      "billie-the-empty-carriage": [],
+      "billie-notice-of-closure": [
+        {
+          "id": "billie-job",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Ask Billie about the envelope in her pocket",
+          "gist": "It is a good job, on a good line, in a town she has never seen. She has until the Market to answer.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "billie-has-an-offer"
+            }
+          ]
+        }
+      ],
+      "billie-last-stop-harbour": [],
+      "billie-midwinter-market": [],
+      "noor-what-she-writes-down": [
+        {
+          "id": "noor-work",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Ask Noor who reads the notebook when it is full",
+          "gist": "She does not lie. She works for the landlord, and her notes decide the lease. She had hoped to be asked sooner, or never.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "noor-works-for-the-landlord"
+            }
+          ]
+        }
+      ],
+      "noor-a-roll-buttered": [],
+      "noor-conflict-of-interest": [
+        {
+          "id": "noor-report",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Ask Noor what the report says at the moment",
+          "gist": "It says the shop loses a little money and that she would be sorry to see it go. Only one of those is allowed in a report.",
+          "effects": []
+        }
+      ],
+      "noor-the-long-way-round": [],
+      "noor-midwinter-market": [],
+      "own-one-pair-of-hands": [
+        {
+          "id": "toby-steps",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Ask Toby for the order he does things in",
+          "gist": "He writes it on a flour bag, in capitals, and stays long enough to see you do the first three.",
+          "effects": []
+        }
+      ],
+      "own-tea-with-everyone": [],
+      "own-philippa-rings-back": [
+        {
+          "id": "philippa-why",
+          "npc": "philippa-marchpane",
+          "kind": "ask",
+          "label": "Ask Philippa why she left it to you",
+          "gist": "She says Toby would have kept it exactly as it was, and that a shop is not a jar. Somebody had to ask what it was for.",
+          "effects": []
+        }
+      ],
+      "own-the-night-before": [],
+      "own-midwinter-market": []
+    },
+    "routes": {
+      "schema": "bk.routes/1",
+      "lock": {
+        "scene": "who-stays-to-help-you-close",
+        "mode": "earned",
+        "stage": "friendly"
+      },
+      "routes": [
+        {
+          "id": "toby",
+          "npc": "tobias-toby-penhallow"
+        },
+        {
+          "id": "billie",
+          "npc": "billie-oduya"
+        },
+        {
+          "id": "noor",
+          "npc": "noor-castellan",
+          "opensAfter": {
+            "routes": [
+              "toby",
+              "billie"
+            ]
+          }
+        },
+        {
+          "id": "own",
+          "npc": "solo"
+        }
+      ]
+    },
+    "endings": [
+      {
+        "id": "both-names-on-the-door",
+        "title": "Both Names on the Door",
+        "class": "triumph",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "toby"
+            },
+            {
+              "stage": true,
+              "npc": "tobias-toby-penhallow",
+              "op": ">=",
+              "value": "close"
+            },
+            {
+              "chose": "toby-offer:tell"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "The lease is renewed, and the signwriter is paid for both names.",
+          "Toby turned the other shop down before you had finished telling him he could take it.",
+          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+        ]
+      },
+      {
+        "id": "a-very-good-reference",
+        "title": "A Very Good Reference",
+        "class": "pyrrhic",
+        "priority": 10,
+        "when": {
+          "route": "toby"
+        },
+        "epilogueFacts": [
+          "The lease is renewed. Toby takes the shop across town, with a reference you meant every word of.",
+          "He still sends his knives to you to be sharpened.",
+          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+        ]
+      },
+      {
+        "id": "request-stop",
+        "title": "Request Stop",
+        "class": "triumph",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "billie"
+            },
+            {
+              "stage": true,
+              "npc": "billie-oduya",
+              "op": ">=",
+              "value": "close"
+            },
+            {
+              "chose": "billie-offer:ask"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "The lease is renewed. What Billie wanted was a stop of her own, and it has an oven in it.",
+          "The old carriage serves tea outside the shop on Sundays.",
+          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+        ]
+      },
+      {
+        "id": "see-you-at-the-terminus",
+        "title": "See You at the Terminus",
+        "class": "pyrrhic",
+        "priority": 10,
+        "when": {
+          "route": "billie"
+        },
+        "epilogueFacts": [
+          "The lease is renewed. Billie takes the job, and waves from the front window until the bend.",
+          "The postcards arrive in the order of the stops.",
+          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+        ]
+      },
+      {
+        "id": "declared-interest",
+        "title": "Declared Interest",
+        "class": "triumph",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "noor"
+            },
+            {
+              "stage": true,
+              "npc": "noor-castellan",
+              "op": ">=",
+              "value": "close"
+            },
+            {
+              "chose": "noor-report-choice:truth"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "Noor reads out the report with her own part in it, and is thanked and dismissed in one sentence.",
+          "The lease is renewed. She comes in at four o'clock and has it buttered."
+        ]
+      },
+      {
+        "id": "satisfactory-with-notes",
+        "title": "Satisfactory, With Notes",
+        "class": "pyrrhic",
+        "priority": 10,
+        "when": {
+          "route": "noor"
+        },
+        "epilogueFacts": [
+          "The report finds the shop satisfactory, with notes. The lease is renewed for a year.",
+          "There is a plain roll put by at four o'clock, and some nights it is collected."
+        ]
+      },
+      {
+        "id": "the-light-in-the-window",
+        "title": "The Light in the Window",
+        "class": "victory",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "own"
+            },
+            {
+              "chose": "own-purpose:open"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "Half of Pennywick turns up to say what the shop is for, and the steward runs out of room to write it down.",
+          "The lease is renewed, and the lamp in the window stays lit."
+        ]
+      },
+      {
+        "id": "lease-expired-cat-retained",
+        "title": "Lease Expired, Cat Retained",
+        "class": "defeat",
+        "priority": 10,
+        "when": {
+          "route": "own"
+        },
+        "epilogueFacts": [
+          "The lease goes to somebody with a plan. You leave with the recipes, the bell and the cat.",
+          "Crumpet considers the matter settled."
+        ]
+      }
+    ]
+  }
+}

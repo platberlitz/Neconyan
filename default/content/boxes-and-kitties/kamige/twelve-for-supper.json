@@ -1,0 +1,1850 @@
+{
+  "schema": "bk.bundled-kamige/1",
+  "scenario": {
+    "schema": "bk.scenario/1",
+    "id": "twelve-for-supper",
+    "source": "bundled",
+    "title": "Twelve for Supper",
+    "genre": "gothic-horror",
+    "secondaryGenre": null,
+    "pitch": "The table is laid for twelve, only eleven people live here, and the cat will only drink rainwater. On the third night there is blood on the tablecloth, and then you step off the same bus again.",
+    "length": "short",
+    "recommendedTier": "alley-cat",
+    "content": {
+      "intensity": "grim"
+    },
+    "premise": {
+      "setting": "Nether Wick, a valley village where eleven people live and the Well Supper is laid for twelve.",
+      "playerRole": "A friend from outside, invited to the Well Supper by Rumia Rudd.",
+      "objective": "Find out what happened to Rumia, whom nobody in the village remembers.",
+      "threat": "A village that forgets, and a supper on the third night with a place laid for you."
+    },
+    "notes": "",
+    "locks": {
+      "genre": true,
+      "length": true,
+      "tier": false
+    },
+    "seeds": null,
+    "spoilerSealed": false,
+    "basedOn": null
+  },
+  "card": {
+    "premise": "Your friend Rumia invites you to the Well Supper in the valley village of Nether Wick, and when you step off the bus everyone kindly tells you there is nobody of that name. The table is laid for twelve, only eleven people live here, and the cat will only drink rainwater. On the third night there is blood on the tablecloth, and then you step off the same bus again.",
+    "description": "Your friend Rumia invites you to the Well Supper in the valley village of Nether Wick, and when you step off the bus everyone kindly tells you there is nobody of that name. The table is laid for twelve, only eleven people live here, and the cat will only drink rainwater. On the third night there is blood on the tablecloth, and then you step off the same bus again. Content level: Grim. Murder, blood and gore, including your own death. Being buried alive. A body, described. Drugging and restraint. Betrayal by people you trust. Memory loss, grief and guilt."
+  },
+  "words": {
+    "core": {
+      "digest": "Nether Wick is a valley village of eleven people who lay their Well Supper for twelve. Rumia Rudd invited you, nobody remembers her, and you have three days before the Supper.",
+      "places": [
+        "Bus Stop Shop",
+        "Well Green",
+        "Supper Hall",
+        "Churchyard",
+        "Long Lane",
+        "Guest Room"
+      ],
+      "acts": [
+        {
+          "title": "The First Day",
+          "goal": "Find anyone in Nether Wick who remembers Rumia",
+          "beats": [
+            "You step off the bus and ask for a friend nobody knows.",
+            "Kind people offer you a warm room and a small glass.",
+            "You count twelve chairs for eleven people."
+          ]
+        },
+        {
+          "title": "The Second Day",
+          "goal": "Find out what the village has forgotten, and why",
+          "beats": [
+            "The cat leads you to a slip of paper.",
+            "You make flowers for a well you no longer trust.",
+            "The woman who lays the table remembers a hand."
+          ]
+        },
+        {
+          "title": "The Third Day",
+          "goal": "Learn what was done to Rumia before the Supper begins",
+          "beats": [
+            "You choose who to trust with the night.",
+            "Somebody remembers, and it does not help them.",
+            "The Well Supper is served."
+          ]
+        }
+      ]
+    },
+    "cast": {
+      "people": [
+        {
+          "name": "Bryony Sallow",
+          "role": "Runs the bus-stop shop",
+          "secret": "She drew the bolt for Dr Peake and held Rumia down, then drank until she forgot it."
+        },
+        {
+          "name": "Kit Arkwright",
+          "role": "The sexton's apprentice",
+          "secret": "He buried Rumia while she was knocking, and he remembers all of it."
+        },
+        {
+          "name": "Mrs Agnes Thistlewood",
+          "role": "Lays the Well Supper",
+          "secret": "She signed for the van and has forgotten the name, but still lays Rumia's place."
+        },
+        {
+          "name": "Dr Orrin Peake",
+          "role": "The village doctor",
+          "secret": "He certified the well as safe, struck Rumia to keep her quiet, and hands out the cordial."
+        },
+        {
+          "name": "Rumia Rudd",
+          "role": "The missing friend, a teacher",
+          "secret": "She tested the well water and meant to read out the results at the Supper."
+        },
+        {
+          "name": "Bobbin",
+          "role": "The village cat",
+          "secret": "Has worked it out. Is not being listened to."
+        }
+      ]
+    },
+    "places": {
+      "places": [
+        {
+          "actions": [
+            "Work out what the iron weight on the scales has been used for",
+            "Get the back door open without making a sound",
+            "Talk your way behind the counter for a minute",
+            "Find the page torn out of the order book",
+            "Keep your voice steady while the lamp gutters"
+          ]
+        },
+        {
+          "actions": [
+            "Read the old safety notice on the well",
+            "Climb down far enough to see the waterline",
+            "Persuade a neighbour to say what the water tastes of",
+            "Notice who will not walk past the well",
+            "Carry a flower panel across the green in the wind"
+          ]
+        },
+        {
+          "actions": [
+            "Count the knives before anybody sits down",
+            "Slip into the kitchen while grace is being said",
+            "Get Mrs Thistlewood talking about older suppers",
+            "Move the heavy table far enough to look beneath it",
+            "Sit through the silence without looking away"
+          ]
+        },
+        {
+          "actions": [
+            "Tell which of the graves was dug last",
+            "Shift the stone that blocks the vestry door",
+            "Ask the sexton a question he has to answer",
+            "Follow bootprints in the clay before the rain has them",
+            "Stand by the yews until the knocking stops"
+          ]
+        },
+        {
+          "actions": [
+            "Follow the tyre marks as far as they go",
+            "Get over the locked gate in the dark",
+            "Flag down the milk lorry and ask what it passed",
+            "Read the signpost that somebody has turned round",
+            "Walk past the last house without running"
+          ]
+        },
+        {
+          "actions": [
+            "Find what has been pushed under the floorboard",
+            "Wedge the door so that it holds until morning",
+            "Work out who slept here before you",
+            "Talk the landlady out of locking you in",
+            "Stay awake through the warm smell of cordial"
+          ]
+        }
+      ]
+    },
+    "loot": {
+      "items": [
+        "Box of dry matches",
+        "Lamp with a trimmed wick",
+        "Flask of rainwater",
+        "Reel of strong thread",
+        "Bus timetable with one bus on it",
+        "Pressed flower in a book",
+        "Small brass bell",
+        "Pair of thick gloves",
+        "Stub of chalk",
+        "Folding rule",
+        "Packet of plain biscuits",
+        "Clean handkerchief",
+        "Old photograph of the Supper",
+        "Tin whistle"
+      ]
+    },
+    "finale": {
+      "actions": [
+        "Stand up before the first course and say her name",
+        "Keep Dr Peake talking until the whole table is listening",
+        "Lay what you have found on the cloth, one thing at a time",
+        "Get between the carving knife and the person beside you",
+        "Knock on the table twelve times and wait"
+      ]
+    }
+  },
+  "kamige": {
+    "focus": "both",
+    "script": "ahead",
+    "meters": [
+      {
+        "id": "trust",
+        "name": "Trust",
+        "icon": "shield",
+        "role": "safety"
+      },
+      {
+        "id": "dread",
+        "name": "Dread",
+        "icon": "eye"
+      }
+    ],
+    "bonded": [
+      "bryony-sallow",
+      "kit-arkwright"
+    ],
+    "people": {
+      "bryony-sallow": {
+        "age": 24,
+        "pronouns": "she/her",
+        "hook": "Leaves her lamp on all night and cannot remember who for."
+      },
+      "kit-arkwright": {
+        "age": 26,
+        "pronouns": "he/him",
+        "hook": "Hums a counting rhyme that stops at twelve. Has dug one grave too many."
+      },
+      "mrs-agnes-thistlewood": {
+        "age": 71,
+        "pronouns": "she/her",
+        "hook": "Calls everyone 'love', and means it."
+      },
+      "dr-orrin-peake": {
+        "age": 58,
+        "pronouns": "he/him",
+        "hook": "Has a cordial for everything, and pours it himself."
+      },
+      "rumia-rudd": {
+        "age": 27,
+        "pronouns": "she/her",
+        "hook": "Left-handed, funny, and in nobody's memory but yours."
+      },
+      "bobbin": {
+        "hook": "Has worked it out. Is not being listened to."
+      }
+    },
+    "systems": {
+      "fights": false,
+      "trading": false,
+      "calamities": false,
+      "levels": false
+    },
+    "facts": [
+      {
+        "id": "kit-knew-the-surname",
+        "text": "Kit said there is no Miss Rudd here before you gave anyone her surname."
+      },
+      {
+        "id": "bryony-has-scratches",
+        "text": "Bryony has scratches on her arms and blames the cat."
+      },
+      {
+        "id": "twelfth-place-left-handed",
+        "text": "The twelfth place is laid left-handed."
+      },
+      {
+        "id": "kit-drinks-from-his-own-flask",
+        "text": "Kit drinks only from his own flask."
+      },
+      {
+        "id": "the-van-slip",
+        "text": "One patient, for hospital. Collected from the shop, back door, 11.40 pm. Signed A. Thistlewood."
+      },
+      {
+        "id": "the-scratches-are-not-bobbins",
+        "text": "The scratches on Bryony's arms are not Bobbin's."
+      },
+      {
+        "id": "she-squeezed-my-hand",
+        "text": "Mrs Thistlewood said: 'She squeezed my hand.'"
+      },
+      {
+        "id": "the-door-bolts-from-inside",
+        "text": "The back door of the shop bolts only from inside, and Bryony lives alone."
+      },
+      {
+        "id": "one-grave-too-many",
+        "text": "The burial book has one name fewer than the churchyard has new graves."
+      },
+      {
+        "id": "kit-was-handed-a-body",
+        "text": "Kit was handed a body on the night of the van and told she was already dead."
+      },
+      {
+        "id": "one-mile-that-night",
+        "text": "The mileage book shows that the van went one mile that night."
+      },
+      {
+        "id": "hospital-is-fourteen-miles",
+        "text": "The signpost in the lane says the hospital is fourteen miles away."
+      },
+      {
+        "id": "bryony-held-rumia-down",
+        "text": "Bryony drew the bolt and held Rumia down, and Dr Peake struck her."
+      },
+      {
+        "id": "rumia-was-buried-alive",
+        "text": "Rumia is buried under the yews in the churchyard, and she was alive when the grave was filled."
+      }
+    ],
+    "flags": [],
+    "chart": {
+      "schema": "bk.scenes/1",
+      "scenes": [
+        {
+          "id": "the-bus-does-not-wait",
+          "act": 1,
+          "title": "The Bus Does Not Wait",
+          "place": "bus-stop-shop",
+          "present": [
+            "bryony-sallow",
+            "kit-arkwright"
+          ],
+          "kind": "story",
+          "goal": "You ask for Rumia by her first name. Her invitation is in your pocket, smudged by her left hand as always. Find out who has seen her.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "bryony-lamp",
+              "prompt": "Bryony offers you the stool by the stove and says you look as if you mean it. What do you do?",
+              "options": [
+                {
+                  "id": "tell",
+                  "label": "Sit down and tell her everything you know about Rumia",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "stand",
+                  "label": "Stay by the door and keep watching the road",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "kit-bag",
+              "prompt": "Kit picks up your bag without being asked. What do you say?",
+              "options": [
+                {
+                  "id": "thank",
+                  "label": "Thank him and ask him to walk slowly with you",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "carry",
+                  "label": "Take the bag back and carry it yourself",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "kit-no-miss-rudd",
+            "bryony-scratches"
+          ],
+          "checked": []
+        },
+        {
+          "id": "nobody-of-that-name",
+          "act": 1,
+          "title": "Nobody of That Name",
+          "place": "supper-hall",
+          "present": [
+            "mrs-agnes-thistlewood",
+            "dr-orrin-peake"
+          ],
+          "kind": "story",
+          "goal": "Kind faces, a warm room, and a cordial you may refuse. Ask about Rumia and listen to how gently they say no.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "cordial",
+              "prompt": "Dr Peake sets a small glass of cordial in front of you. What do you do with it?",
+              "options": [
+                {
+                  "id": "drink",
+                  "label": "Drink it down, because everyone is being so kind",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "refuse",
+                  "label": "Leave it on the table and thank him for the thought",
+                  "effects": []
+                },
+                {
+                  "id": "pour",
+                  "label": "Tip it into the aspidistra when he turns away",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "agnes-nobody"
+          ],
+          "checked": []
+        },
+        {
+          "id": "an-hour-before-dark",
+          "act": 1,
+          "title": "An Hour Before Dark",
+          "place": "well-green",
+          "present": [
+            "bryony-sallow",
+            "kit-arkwright"
+          ],
+          "kind": "free-time",
+          "goal": "There is an hour of light left. Choose who you spend it with.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "hour-before-dark",
+              "prompt": "One hour before dark. Who do you walk with?",
+              "options": [
+                {
+                  "id": "bryony",
+                  "label": "Help Bryony carry the lamp oil in from the yard",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "kit",
+                  "label": "Sit on the churchyard wall with Kit and share your bread",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "alone",
+                  "label": "Walk round the green on your own and count the doors",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "something-hot",
+              "prompt": "Somebody has left a kettle and a rain barrel by the wall. What do you drink?",
+              "options": [
+                {
+                  "id": "rain",
+                  "label": "Make tea with rainwater, the way the cat would like it",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": -1
+                    }
+                  ]
+                },
+                {
+                  "id": "nothing",
+                  "label": "Drink nothing at all and keep your gloves on",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "twelve-chairs",
+          "act": 1,
+          "title": "Twelve Chairs",
+          "place": "supper-hall",
+          "present": [
+            "mrs-agnes-thistlewood",
+            "kit-arkwright"
+          ],
+          "kind": "story",
+          "goal": "The table is laid for the Well Supper. Count the chairs, count the people, and look at the place nobody will explain.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "twelfth-chair",
+              "prompt": "Eleven villagers, twelve chairs, one laid left-handed. Who is the twelfth chair for?",
+              "options": [
+                {
+                  "id": "rumia",
+                  "label": "Rumia Rudd, whose left hand smudged your invitation",
+                  "effects": []
+                },
+                {
+                  "id": "well",
+                  "label": "The well, exactly as the old custom says",
+                  "effects": []
+                },
+                {
+                  "id": "you",
+                  "label": "You, because they knew that you were coming",
+                  "effects": []
+                }
+              ]
+            },
+            {
+              "id": "at-the-table",
+              "prompt": "The hall goes quiet while the candles are lit. What do you do?",
+              "options": [
+                {
+                  "id": "kit",
+                  "label": "Move your chair next to Kit and let him not talk",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "stare",
+                  "label": "Look at the twelfth chair until it seems to look back",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "help",
+                  "label": "Help Mrs Thistlewood to fold the last of the napkins",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "agnes-twelfth-place"
+          ],
+          "checked": []
+        },
+        {
+          "id": "the-cat-will-not-drink",
+          "act": 2,
+          "title": "The Cat Will Not Drink",
+          "place": "bus-stop-shop",
+          "present": [
+            "bryony-sallow",
+            "bobbin"
+          ],
+          "kind": "story",
+          "goal": "Bobbin will only drink rainwater, and he sits on Bryony's lap with his claws in. Find out what he knows.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "forgetting",
+              "prompt": "Everyone here drinks from the well except the cat, who misses nothing. What is making people forget?",
+              "options": [
+                {
+                  "id": "water",
+                  "label": "The bottle of well water on the counter",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "grief",
+                  "label": "Grief, which can do stranger things than this",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "lie",
+                  "label": "Nothing is, and the whole village is lying",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "bryony-believes",
+              "prompt": "Bryony says she believes you about Rumia, even if nobody else does. What do you say?",
+              "options": [
+                {
+                  "id": "together",
+                  "label": "Ask her to help you look, and mean it",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "careful",
+                  "label": "Say thank you and put the slip in your pocket",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "slip-under-saucer",
+            "bobbin-claws"
+          ],
+          "checked": []
+        },
+        {
+          "id": "petals-and-clay",
+          "act": 2,
+          "title": "Petals and Clay",
+          "place": "well-green",
+          "present": [
+            "bryony-sallow",
+            "kit-arkwright"
+          ],
+          "kind": "free-time",
+          "goal": "The flower panels for the well have to be ready by morning. Choose whose panel you help to make.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "petals",
+              "prompt": "Two panels, two pairs of cold hands. Whose do you join?",
+              "options": [
+                {
+                  "id": "bryony",
+                  "label": "Press petals into the clay beside Bryony",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "kit",
+                  "label": "Hold the board steady for Kit while he works",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "alone",
+                  "label": "Make a small panel by yourself, with her name in it",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "the-woman-who-lays-the-table",
+          "act": 2,
+          "title": "The Woman Who Lays the Table",
+          "place": "supper-hall",
+          "present": [
+            "mrs-agnes-thistlewood"
+          ],
+          "kind": "testimony",
+          "goal": "Mrs Thistlewood is not lying to hurt you. Watch her hands, not her words. When you leave this room, your next choice decides whose story you follow.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "her-hands",
+              "prompt": "She says she sets every place the same, and that she was in bed by nine. How do you answer her?",
+              "options": [
+                {
+                  "id": "slip",
+                  "label": "Show her the left-handed place, and then her name on the slip",
+                  "effects": []
+                },
+                {
+                  "id": "invitation",
+                  "label": "Put Rumia's invitation into her hands and wait",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "required": [
+            "agnes-squeezed-my-hand"
+          ],
+          "checked": [],
+          "announces": true
+        },
+        {
+          "id": "where-do-you-sleep-tonight",
+          "act": 2,
+          "title": "Where Do You Sleep Tonight?",
+          "place": "guest-room",
+          "present": [
+            "bryony-sallow",
+            "kit-arkwright"
+          ],
+          "kind": "route-lock",
+          "goal": "The lamps are going out along the lane. Where you sleep tonight decides whose story you follow.",
+          "route": "common",
+          "decisions": [
+            {
+              "id": "last-hour",
+              "prompt": "The house is quiet at last. What do you do with what is left of the night?",
+              "options": [
+                {
+                  "id": "sleep",
+                  "label": "Put the chair against the door and sleep",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": -1
+                    }
+                  ]
+                },
+                {
+                  "id": "listen",
+                  "label": "Lie awake and listen to somebody humming outside",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "two-cups-out",
+          "act": 3,
+          "title": "Two Cups Out",
+          "place": "bus-stop-shop",
+          "present": [
+            "bryony-sallow"
+          ],
+          "kind": "story",
+          "goal": "Bryony sets out a second cup every night and cannot say who it is for. Look at the room she lives in.",
+          "route": "bryony",
+          "decisions": [
+            {
+              "id": "back-step",
+              "prompt": "Something has been dragged across the back step. How do you look at it?",
+              "options": [
+                {
+                  "id": "dark",
+                  "label": "Go out now, in the dark, and feel for the marks",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "lamp",
+                  "label": "Ask her for the lamp and look at it properly",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "bryony-bolt"
+          ],
+          "checked": []
+        },
+        {
+          "id": "minding-the-shop",
+          "act": 3,
+          "title": "Minding the Shop",
+          "place": "bus-stop-shop",
+          "present": [
+            "bryony-sallow",
+            "bobbin"
+          ],
+          "kind": "free-time",
+          "goal": "Bryony asks you to mind the shop for an hour. Nobody comes in.",
+          "route": "bryony",
+          "decisions": [
+            {
+              "id": "minding",
+              "prompt": "An empty shop and an hour to fill. How do you spend it?",
+              "options": [
+                {
+                  "id": "bobbin",
+                  "label": "Let Bobbin settle on your knee, claws and all",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": -1
+                    }
+                  ]
+                },
+                {
+                  "id": "bryony",
+                  "label": "Dry the cups while Bryony washes them",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "the-back-door",
+          "act": 3,
+          "title": "The Back Door",
+          "place": "bus-stop-shop",
+          "present": [
+            "bryony-sallow"
+          ],
+          "kind": "story",
+          "goal": "The slip says the back door, at 11.40 pm. Somebody opened it. Say who, and be ready for what she remembers.",
+          "route": "bryony",
+          "decisions": [
+            {
+              "id": "at-the-back-door",
+              "prompt": "Your heart is going like a hammer. What do you do before you speak?",
+              "options": [
+                {
+                  "id": "breathe",
+                  "label": "Stop, breathe out, and ask her to sit down",
+                  "effects": []
+                },
+                {
+                  "id": "press",
+                  "label": "Press on now, before you lose your nerve",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "who-drew-the-bolt",
+              "prompt": "Who drew the bolt that night?",
+              "options": [
+                {
+                  "id": "bryony",
+                  "label": "Bryony Sallow, who trusted you and lives here alone",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": -2
+                    },
+                    {
+                      "type": "bond.condition",
+                      "npc": "bryony-sallow",
+                      "word": "Grieving"
+                    }
+                  ]
+                },
+                {
+                  "id": "peake",
+                  "label": "Dr Peake, who must have forced the door himself",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": -2
+                    },
+                    {
+                      "type": "bond.condition",
+                      "npc": "bryony-sallow",
+                      "word": "Grieving"
+                    }
+                  ]
+                },
+                {
+                  "id": "agnes",
+                  "label": "Mrs Thistlewood, whose name is on the slip",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "bryony-sallow",
+                      "amount": -2
+                    },
+                    {
+                      "type": "bond.condition",
+                      "npc": "bryony-sallow",
+                      "word": "Grieving"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "required": [
+            "bryony-remembers"
+          ],
+          "checked": []
+        },
+        {
+          "id": "bryony-well-supper",
+          "act": 3,
+          "title": "The Well Supper",
+          "place": "supper-hall",
+          "present": [
+            "bryony-sallow",
+            "dr-orrin-peake",
+            "mrs-agnes-thistlewood"
+          ],
+          "kind": "finale",
+          "goal": "The village sits down to supper with the lamp still burning in the shop. Say what happened, in front of all of them.",
+          "route": "bryony",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "the-thirteenth-verse",
+          "act": 3,
+          "title": "The Thirteenth Verse",
+          "place": "churchyard",
+          "present": [
+            "kit-arkwright"
+          ],
+          "kind": "story",
+          "goal": "Kit's counting rhyme stops at twelve. Read the burial book, and then count the graves.",
+          "route": "kit",
+          "decisions": [
+            {
+              "id": "new-graves",
+              "prompt": "The newest graves are at the far end, under the yews. How do you look?",
+              "options": [
+                {
+                  "id": "dark",
+                  "label": "Walk out between them now, in the dark",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                },
+                {
+                  "id": "morning",
+                  "label": "Stay by the lamp and count them from the wall",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [
+            "kit-burial-book"
+          ],
+          "checked": []
+        },
+        {
+          "id": "clean-boots",
+          "act": 3,
+          "title": "Clean Boots",
+          "place": "churchyard",
+          "present": [
+            "kit-arkwright",
+            "bobbin"
+          ],
+          "kind": "free-time",
+          "goal": "Kit cleans his boots every night until there is no clay left on them. Keep him company.",
+          "route": "kit",
+          "decisions": [
+            {
+              "id": "boots",
+              "prompt": "The brush goes back and forth. How do you spend the hour?",
+              "options": [
+                {
+                  "id": "bobbin",
+                  "label": "Let Bobbin sit on your feet and keep them warm",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": -1
+                    }
+                  ]
+                },
+                {
+                  "id": "kit",
+                  "label": "Clean the other boot and match his time",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "an-honest-spade",
+          "act": 3,
+          "title": "An Honest Spade",
+          "place": "churchyard",
+          "present": [
+            "kit-arkwright"
+          ],
+          "kind": "story",
+          "goal": "Kit was handed a body and told to bury it quietly. Show him what he already knows.",
+          "route": "kit",
+          "decisions": [
+            {
+              "id": "by-the-spade",
+              "prompt": "He is standing very still. What do you do before you speak?",
+              "options": [
+                {
+                  "id": "breathe",
+                  "label": "Stop, breathe out, and take one step back",
+                  "effects": []
+                },
+                {
+                  "id": "press",
+                  "label": "Press on now, while he is still listening",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "what-says-otherwise",
+              "prompt": "Kit was told she was already dead. What says otherwise?",
+              "options": [
+                {
+                  "id": "hand",
+                  "label": "What Mrs Thistlewood said: 'She squeezed my hand'",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": -2
+                    },
+                    {
+                      "type": "bond.condition",
+                      "npc": "kit-arkwright",
+                      "word": "Volatile"
+                    }
+                  ]
+                },
+                {
+                  "id": "book",
+                  "label": "The burial book, which is one name short",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": -2
+                    },
+                    {
+                      "type": "bond.condition",
+                      "npc": "kit-arkwright",
+                      "word": "Volatile"
+                    }
+                  ]
+                },
+                {
+                  "id": "slip",
+                  "label": "The slip, because it was signed by a witness",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "trust",
+                      "npc": "kit-arkwright",
+                      "amount": -2
+                    },
+                    {
+                      "type": "bond.condition",
+                      "npc": "kit-arkwright",
+                      "word": "Volatile"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "required": [
+            "kit-handed-a-body",
+            "kit-opens-the-grave"
+          ],
+          "checked": []
+        },
+        {
+          "id": "kit-well-supper",
+          "act": 3,
+          "title": "The Well Supper",
+          "place": "supper-hall",
+          "present": [
+            "kit-arkwright",
+            "dr-orrin-peake",
+            "mrs-agnes-thistlewood"
+          ],
+          "kind": "finale",
+          "goal": "The village is seated, and the twelfth chair is still empty. Bring them what the churchyard has been keeping.",
+          "route": "kit",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "the-lane-at-night",
+          "act": 3,
+          "title": "The Lane at Night",
+          "place": "long-lane",
+          "present": [],
+          "kind": "story",
+          "goal": "Nobody walks you home. The signpost says fourteen miles to the hospital, and the van is parked behind the hedge.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "the-van",
+              "prompt": "The van is not locked. How do you search it?",
+              "options": [
+                {
+                  "id": "dark",
+                  "label": "Climb in without a light and search by touch",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    },
+                    {
+                      "type": "item.add",
+                      "item": {
+                        "key": "mileage-book",
+                        "name": "The van's mileage book",
+                        "tags": [
+                          "key"
+                        ],
+                        "kind": "key"
+                      }
+                    },
+                    {
+                      "type": "fact.reveal",
+                      "id": "one-mile-that-night"
+                    },
+                    {
+                      "type": "fact.reveal",
+                      "id": "hospital-is-fourteen-miles"
+                    }
+                  ]
+                },
+                {
+                  "id": "wait",
+                  "label": "Wait for the moon, then take the mileage book",
+                  "effects": [
+                    {
+                      "type": "item.add",
+                      "item": {
+                        "key": "mileage-book",
+                        "name": "The van's mileage book",
+                        "tags": [
+                          "key"
+                        ],
+                        "kind": "key"
+                      }
+                    },
+                    {
+                      "type": "fact.reveal",
+                      "id": "one-mile-that-night"
+                    },
+                    {
+                      "type": "fact.reveal",
+                      "id": "hospital-is-fourteen-miles"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "a-saucer-of-rain",
+          "act": 3,
+          "title": "A Saucer of Rain",
+          "place": "long-lane",
+          "present": [
+            "bobbin"
+          ],
+          "kind": "free-time",
+          "goal": "Bobbin is waiting beside an empty saucer. It has started to rain.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "saucer",
+              "prompt": "You have an hour, a cat and some weather. What do you do?",
+              "options": [
+                {
+                  "id": "bobbin",
+                  "label": "Hold the saucer out until it fills, then sit with him",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": -1
+                    }
+                  ]
+                },
+                {
+                  "id": "read",
+                  "label": "Read the mileage book again under the shop awning",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "one-mile",
+          "act": 3,
+          "title": "One Mile",
+          "place": "long-lane",
+          "present": [],
+          "kind": "story",
+          "goal": "The slip says hospital. Prove to yourself that the van never went there.",
+          "route": "own",
+          "decisions": [
+            {
+              "id": "on-the-lane",
+              "prompt": "You have walked the lane twice and your hands are shaking. What now?",
+              "options": [
+                {
+                  "id": "breathe",
+                  "label": "Stop under the signpost and catch your breath",
+                  "effects": []
+                },
+                {
+                  "id": "press",
+                  "label": "Press on to the churchyard gate without stopping",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "dread",
+                      "amount": 2
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "never-reached",
+              "prompt": "What proves the van never reached the hospital?",
+              "options": [
+                {
+                  "id": "book",
+                  "label": "The van's mileage book, which shows one mile that night",
+                  "effects": []
+                },
+                {
+                  "id": "slip",
+                  "label": "The slip, which has no stamp from the hospital",
+                  "effects": []
+                },
+                {
+                  "id": "cat",
+                  "label": "The cat, who would not go near the van",
+                  "effects": []
+                }
+              ]
+            }
+          ],
+          "required": [],
+          "checked": []
+        },
+        {
+          "id": "own-well-supper",
+          "act": 3,
+          "title": "The Well Supper",
+          "place": "supper-hall",
+          "present": [
+            "mrs-agnes-thistlewood",
+            "dr-orrin-peake"
+          ],
+          "kind": "finale",
+          "goal": "There is a chair for you at the table. Decide what you put in front of them before you sit down.",
+          "route": "own",
+          "decisions": [],
+          "required": [],
+          "checked": []
+        }
+      ]
+    },
+    "talks": {
+      "the-bus-does-not-wait": [
+        {
+          "id": "kit-no-miss-rudd",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit whether he has seen Rumia",
+          "gist": "He says there is no Miss Rudd here. He says it at once, and he says it before you have given anyone her surname.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "kit-knew-the-surname"
+            }
+          ]
+        },
+        {
+          "id": "bryony-scratches",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Ask Bryony about the scratches on her arms",
+          "gist": "She pulls her sleeves down and blames the cat. She says it lightly, as if she had been practising.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "bryony-has-scratches"
+            }
+          ]
+        }
+      ],
+      "nobody-of-that-name": [
+        {
+          "id": "agnes-nobody",
+          "npc": "mrs-agnes-thistlewood",
+          "kind": "ask",
+          "label": "Ask Mrs Thistlewood about Rumia Rudd",
+          "gist": "She takes both your hands and tells you there is nobody of that name, love. She is so sorry. She means every word.",
+          "effects": []
+        },
+        {
+          "id": "peake-cordial",
+          "npc": "dr-orrin-peake",
+          "kind": "ask",
+          "label": "Ask Dr Peake what is in the cordial",
+          "gist": "He says herbs, honey and good well water. He pours it himself, and he watches the glass and not you.",
+          "effects": []
+        }
+      ],
+      "an-hour-before-dark": [],
+      "twelve-chairs": [
+        {
+          "id": "agnes-twelfth-place",
+          "npc": "mrs-agnes-thistlewood",
+          "kind": "ask",
+          "label": "Ask Mrs Thistlewood who the twelfth place is for",
+          "gist": "She says it is for the well, an old custom. Her hands have laid that one place the other way round, with the knife on the left.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "twelfth-place-left-handed"
+            }
+          ]
+        },
+        {
+          "id": "kit-flask",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit why he brings his own flask",
+          "gist": "He drinks from it before he answers. He says he does not like the taste of the water here.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "kit-drinks-from-his-own-flask"
+            }
+          ]
+        }
+      ],
+      "the-cat-will-not-drink": [
+        {
+          "id": "slip-under-saucer",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Ask Bryony what is under Bobbin's saucer",
+          "gist": "She lifts it and finds a slip for a van. 'One patient, for hospital. Collected from the shop, back door, 11.40 pm. Signed A. Thistlewood.' She does not remember any van.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "the-van-slip"
+            },
+            {
+              "type": "item.add",
+              "item": {
+                "key": "van-slip",
+                "name": "Slip for the van",
+                "tags": [
+                  "key"
+                ],
+                "kind": "key"
+              }
+            }
+          ]
+        },
+        {
+          "id": "bobbin-claws",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Ask Bryony whether Bobbin always sits like that",
+          "gist": "She says Bobbin has taken to it lately, claws in, as if the cat were holding her down. The marks Bobbin leaves are nothing like the ones on her arms.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "the-scratches-are-not-bobbins"
+            }
+          ]
+        }
+      ],
+      "petals-and-clay": [],
+      "the-woman-who-lays-the-table": [
+        {
+          "id": "agnes-squeezed-my-hand",
+          "npc": "mrs-agnes-thistlewood",
+          "kind": "ask",
+          "label": "Ask Mrs Thistlewood what she remembers now",
+          "gist": "'She was poorly, love. I tucked the blanket in. She squeezed my hand.'",
+          "when": {
+            "any": [
+              {
+                "chose": "her-hands:slip"
+              },
+              {
+                "chose": "her-hands:invitation"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "she-squeezed-my-hand"
+            }
+          ]
+        }
+      ],
+      "where-do-you-sleep-tonight": [],
+      "two-cups-out": [
+        {
+          "id": "bryony-second-cup",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Ask Bryony who the second cup is for",
+          "gist": "She looks at it for a long time. She says it is only a habit, and that she cannot remember starting it.",
+          "effects": []
+        },
+        {
+          "id": "bryony-bolt",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Ask Bryony how the back door is locked at night",
+          "gist": "She shows you. It bolts only from the inside, and she lives alone. There has never been a key.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "the-door-bolts-from-inside"
+            }
+          ]
+        }
+      ],
+      "minding-the-shop": [
+        {
+          "id": "bryony-keep-the-lamp",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Ask Bryony what she wants to say",
+          "gist": "She asks you to keep the lamp on for her, whatever happens. She does not know why she is asking.",
+          "when": {
+            "meter": "trust",
+            "npc": "bryony-sallow",
+            "op": ">=",
+            "value": 5
+          },
+          "effects": []
+        }
+      ],
+      "the-back-door": [
+        {
+          "id": "bryony-remembers",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Let Bryony tell you what she remembers",
+          "gist": "She drew the bolt for the doctor. He struck Rumia with the iron weight, and Bryony held her wrists while he used the needle. She looks down at her thumbs. She does not let go of you.",
+          "when": {
+            "any": [
+              {
+                "chose": "who-drew-the-bolt:bryony"
+              },
+              {
+                "chose": "who-drew-the-bolt:peake"
+              },
+              {
+                "chose": "who-drew-the-bolt:agnes"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "bryony-held-rumia-down"
+            }
+          ]
+        }
+      ],
+      "bryony-well-supper": [],
+      "the-thirteenth-verse": [
+        {
+          "id": "kit-burial-book",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit to show you the burial book",
+          "gist": "He holds it open for you. It has one name fewer than the churchyard has new graves. He does not explain, and he does not pretend.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "one-grave-too-many"
+            }
+          ]
+        },
+        {
+          "id": "kit-rhyme",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit what comes after twelve",
+          "gist": "He says nothing comes after twelve. Then he starts again from one, very quietly.",
+          "effects": []
+        }
+      ],
+      "clean-boots": [
+        {
+          "id": "kit-warning",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit what he is trying to tell you",
+          "gist": "He says, 'If I ever stop humming, walk away.' He says it kindly, and he does not look up.",
+          "when": {
+            "meter": "trust",
+            "npc": "kit-arkwright",
+            "op": ">=",
+            "value": 5
+          },
+          "effects": []
+        }
+      ],
+      "an-honest-spade": [
+        {
+          "id": "kit-handed-a-body",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit what Dr Peake gave him that night",
+          "gist": "He says he was handed a body, late, on the night of the van. He was told she was already dead. He says it to the spade.",
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "kit-was-handed-a-body"
+            }
+          ]
+        },
+        {
+          "id": "kit-opens-the-grave",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Stand with Kit while he opens the grave",
+          "gist": "She is here, under the yews. She knocked on the lid twelve times and he kept shovelling. He stops humming, and now you know what the rhyme was.",
+          "when": {
+            "any": [
+              {
+                "chose": "what-says-otherwise:hand"
+              },
+              {
+                "chose": "what-says-otherwise:book"
+              },
+              {
+                "chose": "what-says-otherwise:slip"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "type": "fact.reveal",
+              "id": "rumia-was-buried-alive"
+            }
+          ]
+        }
+      ],
+      "kit-well-supper": [],
+      "the-lane-at-night": [],
+      "a-saucer-of-rain": [],
+      "one-mile": [],
+      "own-well-supper": []
+    },
+    "routes": {
+      "schema": "bk.routes/1",
+      "lock": {
+        "scene": "where-do-you-sleep-tonight",
+        "mode": "chosen"
+      },
+      "routes": [
+        {
+          "id": "bryony",
+          "npc": "bryony-sallow",
+          "when": {
+            "meter": "trust",
+            "npc": "bryony-sallow",
+            "op": ">=",
+            "value": 3
+          }
+        },
+        {
+          "id": "kit",
+          "npc": "kit-arkwright",
+          "when": {
+            "meter": "trust",
+            "npc": "kit-arkwright",
+            "op": ">=",
+            "value": 3
+          }
+        },
+        {
+          "id": "own",
+          "npc": "solo"
+        }
+      ]
+    },
+    "endings": [
+      {
+        "id": "two-tickets-out",
+        "title": "Two Tickets Out",
+        "class": "victory",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "bryony"
+            },
+            {
+              "meter": "dread",
+              "op": "<=",
+              "value": 6
+            },
+            {
+              "chose": "who-drew-the-bolt:bryony"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "Bryony tells the whole table what she did. You take the first bus with her to the police.",
+          "She buys the tickets: yours is a return, hers is a single.",
+          "Dr Peake denies everything, and nobody knows where Rumia is."
+        ]
+      },
+      {
+        "id": "bryony-who",
+        "title": "Bryony Who?",
+        "class": "defeat",
+        "priority": 10,
+        "when": {
+          "route": "bryony"
+        },
+        "epilogueFacts": [
+          "She remembers too late. She walks into the Supper with the iron weight and breaks Dr Peake's hand with it.",
+          "He opens her throat with the carving knife. She dies across the tablecloth, holding your wrist, asking you to leave the lamp on.",
+          "The village drinks its cordial. In the morning you ask for her, and they are very kind about it."
+        ]
+      },
+      {
+        "id": "an-empty-grave",
+        "title": "An Empty Grave",
+        "class": "victory",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "kit"
+            },
+            {
+              "meter": "dread",
+              "op": "<=",
+              "value": 6
+            },
+            {
+              "chose": "what-says-otherwise:hand"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "Kit carries Rumia to the Supper in his arms and lays her in the twelfth chair. He says, 'I heard her.'",
+          "Dr Peake says the boy did it alone, and nothing here proves otherwise."
+        ]
+      },
+      {
+        "id": "kit-counts-to-twelve",
+        "title": "Kit Counts to Twelve",
+        "class": "death",
+        "priority": 10,
+        "when": {
+          "route": "kit"
+        },
+        "epilogueFacts": [
+          "You work it out in front of him, badly. The spade comes down before he has decided to lift it.",
+          "You wake in the dark, under a lid. You knock.",
+          "Above you, somebody is counting, and crying, and does not stop."
+        ]
+      },
+      {
+        "id": "thirteen-for-supper",
+        "title": "Thirteen for Supper",
+        "class": "triumph",
+        "priority": 30,
+        "when": {
+          "all": [
+            {
+              "route": "own"
+            },
+            {
+              "meter": "dread",
+              "op": "<=",
+              "value": 5
+            },
+            {
+              "carried": "bryony-held-rumia-down"
+            },
+            {
+              "carried": "rumia-was-buried-alive"
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "You lay thirteen places: eleven for the living, one for Rumia and one for you. Then you tell them everything.",
+          "Bryony's part proves who struck her. Kit's part proves where she is and that she was alive.",
+          "Dr Peake goes for you with the carving knife, and Mrs Thistlewood drives the meat fork through his hand into the table.",
+          "He lives to be charged. So do Bryony and Kit, who do not ask you to forgive them. Whether you say goodbye is your choice.",
+          "Rumia is buried under her own name, and the bus leaves on the fourth day."
+        ]
+      },
+      {
+        "id": "a-place-laid-for-you",
+        "title": "A Place Laid for You",
+        "class": "death",
+        "priority": 20,
+        "when": {
+          "all": [
+            {
+              "route": "own"
+            },
+            {
+              "meter": "dread",
+              "op": ">=",
+              "value": 7
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "You sit in the twelfth chair and your legs stop working. Mrs Thistlewood tucks a napkin under your chin.",
+          "Dr Peake uses the carving knife below the edge of the cloth, and the village passes the potatoes while your shoes fill with blood."
+        ]
+      },
+      {
+        "id": "the-first-bus-home",
+        "title": "The First Bus Home",
+        "class": "pyrrhic",
+        "priority": 10,
+        "when": {
+          "all": [
+            {
+              "route": "own"
+            },
+            {
+              "meter": "dread",
+              "op": "<=",
+              "value": 6
+            }
+          ]
+        },
+        "epilogueFacts": [
+          "You leave alive, with the mileage book and no body. Bryony waves you off, sleeves rolled up.",
+          "Next year they will lay the table for twelve."
+        ]
+      }
+    ]
+  }
+}

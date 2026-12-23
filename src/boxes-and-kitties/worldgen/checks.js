@@ -99,6 +99,10 @@ export function settableFlags(sealed) {
     for (const encounter of list(sealed?.encounters)) {
         for (const flag of [encounter.rewards?.flag, encounter.onYield, encounter.captureBranch]) if (flag) flags.add(flag);
     }
+    // A kamige also sets flags by its decisions and its written lines.
+    const decisions = list(sealed?.kamige?.chart?.scenes).flatMap(scene => list(scene.decisions));
+    const said = [...decisions.flatMap(decision => list(decision.options)), ...Object.values(sealed?.kamige?.talks ?? {}).flatMap(list)];
+    for (const effect of said.flatMap(entry => list(entry?.effects))) if (effect?.type === 'flag.set' && effect.id) flags.add(effect.id);
     return flags;
 }
 

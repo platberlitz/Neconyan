@@ -14,11 +14,16 @@ import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from './store/paths.js';
 import { validateStageProp } from './stage-prop-html.js';
 import { authoredWorld } from './worldgen/authored.js';
+import { authoredKamige } from './worldgen/kamige.js';
 import { worldgenInput } from './worldgen/run.js';
 
 export const SCENARIO_SCHEMA = 'bk.scenario/1';
 export const BUNDLED_FILE_SCHEMA = 'bk.bundled-scenario/1';
 export const SCENARIOS_DIR = fileURLToPath(new URL('../../default/content/boxes-and-kitties/scenarios/', import.meta.url));
+export const KAMIGE_FILE_SCHEMA = 'bk.bundled-kamige/1';
+export const KAMIGE_DIR = fileURLToPath(new URL('../../default/content/boxes-and-kitties/kamige/', import.meta.url));
+/** The bundled kamige. They have a list of their own, so no campaign list shows them. */
+export const BUNDLED_KAMIGE_IDS = Object.freeze(['kneading-you', 'twelve-for-supper']);
 export const IMPORT_MAX_BYTES = 512 * 1024;
 export const MAX_USER_SCENARIOS = 100;
 export const SEED_LOCATIONS_MAX = 6;
@@ -302,6 +307,53 @@ export function bundledScenarios() {
 
 export function bundledEntry(id) {
     return bundledScenarios().entries[id] ?? null;
+}
+
+/**
+ * Reads one bundled kamige: a scenario, the words of its card, the words of
+ * its world and its written chart. Its premise and description are longer than
+ * a campaign's pitch may be, so they sit in `card`.
+ * @returns {{ok: boolean, errors: string[], scenario?: object, card?: {premise: string, description: string}, world?: object, routes?: object}}
+ */
+export function loadKamigeFile(file, expectedId) {
+    let raw;
+    try {
+        raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+        return { ok: false, errors: [error?.code === 'ENOENT' ? 'missing' : 'bad_json'] };
+    }
+    if (!isPlainObject(raw) || raw.schema !== KAMIGE_FILE_SCHEMA) return { ok: false, errors: ['schema'] };
+    const checked = sanitiseScenario(raw.scenario, { source: 'bundled' });
+    if (!checked.ok) return { ok: false, errors: checked.errors };
+    if (checked.advisories.length) return { ok: false, errors: checked.advisories };
+    if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
+    const { premise, description } = raw.card ?? {};
+    if (![premise, description].every(words => typeof words === 'string' && words.trim())) return { ok: false, errors: ['card'] };
+    if (!isPlainObject(raw.kamige?.chart)) return { ok: false, errors: ['kamige:chart'] };
+    const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
+    const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length });
+    if (!built.ok) return { ok: false, errors: built.errors };
+    return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes };
+}
+
+/** Loads both bundled kamige. One that fails its checks is not offered. */
+export function loadBundledKamige(dir = KAMIGE_DIR) {
+    const entries = {};
+    const rejected = [];
+    for (const id of BUNDLED_KAMIGE_IDS) {
+        const { ok, errors, ...entry } = loadKamigeFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
+        if (ok) entries[id] = Object.freeze(entry);
+        else rejected.push({ id, errors });
+    }
+    return { entries: Object.freeze(entries), rejected: Object.freeze(rejected) };
+}
+
+let kamige = null;
+
+/** Bundled kamige, built and checked once on first use. */
+export function bundledKamige() {
+    kamige ??= loadBundledKamige();
+    return kamige;
 }
 
 function startingAlliesFor(scenario) {

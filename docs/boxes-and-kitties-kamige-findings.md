@@ -137,9 +137,8 @@ V1 adds rules only. No kamige can be started in the app yet, and campaigns never
 - The chart alone decides the place and who is present. In a kamige the model's `location` and `npcsPresent` are ignored; its scene title, mood and other cosmetic fields still apply. (Test.)
 - A failed checked action or a lead's step never moves the scene either. The 'cornered' condition that comes with a badly failed action still applies. Campaigns still move. (Test.)
 
-**Typed lines never move a meter.** When a typed sentence is matched to a written line, by the model or by its words, the line still gives its words, facts, flags and items. It gives no meter points and does not change a bond's condition. Those change only when the player presses a card or plaque. (Test.) Two consequences:
+**Typed lines never move a meter.** When a typed sentence is matched to a written line, by the model or by its words, the line still gives its words, facts, flags and items. It gives no meter points and does not change a bond's condition. Those change only when the player presses a card or plaque. (Test.) Typed gifts follow the same rule. A lead may not carry a meter or bond effect today, so for gifts it is a guard for V5. (Test, with such an effect placed on an open lead.) Two consequences:
 
-- Bond conditions and typed gifts follow the same rule. A lead may not carry a meter or bond effect today, so for gifts the rule is a guard for V5. (Test, with such an effect placed on an open lead.)
 - A typed line can still reveal what someone likes, and can still change the ordinary attitude campaigns also have.
 - The line is then used up, so its meter points cannot be earned later. Options: (a) keep this; (b) keep the line on offer as a card until it is pressed. Recommended: (a), as it is simpler and the line has been said, provided the screen tells the player that pressing a line is what counts.
 
@@ -151,7 +150,7 @@ The replies to a line that rolls, a decision and a gift are tested through the r
 
 **For later milestones:**
 
-- V2: the chart check must refuse a line id that appears in more than one scene. A repeated line would count as already heard.
+- V2: the chart check must refuse a line id that appears in more than one scene. A repeated line would count as already heard. (Done in V2.)
 - V3: the view still sends a reroll count and a goal clock, which stays at zero in a kamige. The screen should show neither.
 - V5: limits on meter points per scene, stage events and attitude following the stage are not enforced yet. Only the range of each meter is.
 
@@ -169,6 +168,51 @@ The replies to a line that rolls, a decision and a gift are tested through the r
 The players are simulated: two pick at random and one takes the last card, leaving a talk only when nothing else is on offer. The figures say nothing about how hard a game is for a person. They do show that long and epic games often end before the finale. The review read this as tuning, not a rule fault: failed checked actions cost health while levelling and trading are off, and early deaths concentrate on the two hardest difficulties. V5 tunes it.
 
 The full run came before the later edits (the `scene` label, the fixed place and people, and typed lines). A run of 12 games per length after them also passed.
+
+## V2: the chart check and the bundled two
+
+**Where things live.** `worldgen/kamige.js` holds `authoredKamige` (written parts to a sealed world), `checkKamige` (the checks) and `kamigeSkeleton` (the stock story). The bundled files are in `default/content/boxes-and-kitties/kamige/`. `scenarios.js` loads them through a list of their own, so neither appears in the campaign Hall. Nothing in the app offers them yet.
+
+**What the check does.** It follows every path through the chart, using the game's own condition and meter code. It starts with a first telling, then plays a new one after every set of routes, endings, scenes and facts that earlier tellings could leave behind. It refuses:
+
+- a scene, answer, line or ending nobody can reach, or a route without both a good and another ending;
+- a story with routes that does not have exactly one route of the player's own, or whose own route waits for a condition or an earlier telling;
+- an ending that does not belong to exactly one route. The route must be the whole condition or stand directly in its `all`;
+- a condition on a meter, flag, fact, route or ending that does not exist, in any ending, or one condition that asks two things at once;
+- a telling with no ending, whichever routes were finished before it, and also after a game that broke off early;
+- an effect outside the closed list or over the points allowed, and a meter nothing moves;
+- effects, answers, lines or tags that should be a list and are not;
+- a line that rolls dice without known skills, a known difficulty and a known risk;
+- a line id repeated across scenes;
+- a chart that breaks the comfort rule before the lock or before the finale. Only what a path really plays counts, and the poorest path must still have room. At short length four routes are refused and two pass;
+- a top stage reachable before half the game, a lock that is late or not announced, and counts, lengths and tags out of range. (Test.)
+
+**Limits of the check:**
+
+- Errors come in two stages: the shape of the parts, then sums and paths together. A chart with a broken part shows path errors only once that part is fixed.
+- Scenes per chapter are counted as scenes a route can reach, so a player whose answer skips one sees fewer. The limit on free time counts every free-time scene of a chapter, even two that stand in for each other.
+- Where a route is earned, the search assumes the qualifying person is followed. That they can outrank the others is proven by one played example.
+- The plan carries facts from finished tellings only. The check also covers facts from a game that broke off, but only to prove nobody is stranded. Nothing counts as reachable through one.
+- A line that only remembers an earlier telling, and changes nothing a condition asks about, needs no replays of its own. A story may hold any number of them. Whether each can be heard is tried with everything carried and with each thing alone.
+- More than 60,000 merged paths, 2,000 sets of earlier tellings or 400 replays is refused, never passed.
+- Written scripts are checked from V3, and testimony and deductions from V4.
+
+**Written parts that are missing.** With no chart, the stock story supplies the chart, meters, lines, routes and endings together. Other missing parts get stock words. Facts, leads, battles and an ally are never made up. A bundled file without a chart is refused.
+
+**The bundled two.** Both pass, and every route reaches its endings in the check. 'Kneading You' has 30 scenes; Noor's route opens after Toby's or Billie's. 'Twelve for Supper' has 20 scenes; its true ending needs both facts from earlier tellings. (Test.) Points the outlines left open, or that the rules cannot hold yet:
+
+- No genre or content level was named for 'Kneading You'. It is Cosy Mystery and Mild. No romance genre exists, and Cosy Mystery allows only Mild.
+- Titles, casts, premises, ending names and warnings are the approved ones. Goals, decisions, answers and spoken lines are new wording written to fit them, as are the endings of 'Kneading You', the places and the items.
+- Neither outline names a difficulty. 'Kneading You' recommends Housecat, the gentlest: it is a Mild romance about choices, and a bad roll should not end an evening in the bakery. 'Twelve for Supper' recommends Alley Cat, one step up: its danger is part of the story, but the puzzle is meant to be the hard part, not the dice. Both are only recommendations and can be changed at Setup.
+- The finales list who is there. In the mystery that is Dr Peake and Mrs Thistlewood, with Bryony or Kit on their own routes. In 'Kneading You' it is Edwin, with Noor and the person followed; on your own it is Edwin alone. This follows the approved endings and Noor's secret, as the outlines give no list for the finale.
+- The oven scene offers both checked actions, so a player can try each once.
+- The mystery's testimony and deductions are ordinary decisions until V4. The approved statements, contradictions and hints are not in the file.
+- Noor's secret is told in the endings of Toby's and Billie's routes. V8 makes it a carried fact.
+
+**For V6, before either can be finished in play:**
+
+- Nothing sets the route yet, so a game would skip every route scene.
+- The finale's dice choose the kind of ending first, and conditions only choose within that kind. A player who met every condition could still get a bad or generic ending. The check assumes the route's conditions decide: highest priority first, then lowest id. V6 must give the game that rule, for kamige only.
 
 ## Repeating the shell measurement
 
