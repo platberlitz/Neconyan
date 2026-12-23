@@ -24,6 +24,7 @@ import {
     applyConversationDeleteScope,
     cloneConversationValue,
     conversationValuesEqual,
+    dropUnusedConversationThreads,
     listRemovedConversationTargets,
     mergeConversationStore,
 } from './store-sync-utils.js';
@@ -338,6 +339,23 @@ export function applyConversationServerEdit(endpoint, body, account = getCurrent
         return reply;
     };
     const run = syncQueue.then(edit, edit);
+    syncQueue = run.then(swallow, swallow);
+    return run;
+}
+
+/**
+ * Shows what the Litterbox put back. The server has already saved it, so the page only has to read it again. `scope`
+ * names the threads (`keys`, `keyPrefix`), for the ones this page opened and never used in the meantime.
+ */
+export function adoptConversationRestore(scope, account = getCurrentUserHandle()) {
+    const adopt = async () => {
+        checkAccount(account);
+        const localStore = readLocalStore();
+        if (localStore) setLocalStore(dropUnusedConversationThreads(localStore, savedSnapshot, scope));
+        const refreshed = await refreshOnce(account);
+        if (refreshed.conflict) adoptServerCopy(refreshed, account);
+    };
+    const run = syncQueue.then(adopt, adopt);
     syncQueue = run.then(swallow, swallow);
     return run;
 }

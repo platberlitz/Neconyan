@@ -41,6 +41,14 @@ export function kindName(kind) {
     }
 }
 
+/** The item at the start of a sentence. A DM is named as one, so 'Alice moved' is never said of Alice's messages. */
+export function itemName({ kind, label }) {
+    if (!label) return kindName(kind);
+    if (kind === 'conversation-dm') return t`Your DM with ${label}`;
+    if (kind === 'conversation-group') return t`The group DM '${label}'`;
+    return label;
+}
+
 export function formatSize(bytes) {
     const size = Math.max(0, Number(bytes) || 0);
     if (size < 1000) return `${size} B`;
@@ -104,7 +112,8 @@ export function reportLines(answer) {
 
 /** What the toast says after a restore. */
 export function restoredMessage(answer) {
-    const { label, name, renamedFrom, counts = {}, linked = {}, partial } = answer;
+    const { name, renamedFrom, counts = {}, linked = {}, partial } = answer;
+    const label = itemName(answer);
     if (partial) return t`The chats are back under the ${label} you have now.`;
     if (renamedFrom) return t`${label} already exists, so this one came back as ${name}.`;
     const { chats = 0 } = counts;

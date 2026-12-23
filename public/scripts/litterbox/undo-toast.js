@@ -1,12 +1,12 @@
 import { t } from '../i18n.js';
 import { litterboxToast } from './toast.js';
-import { kindName } from './wording.js';
+import { itemName } from './wording.js';
 
 const UNDO_MS = 8000;
 
 /** 'Alice moved to the Litterbox.' with Undo and a way in. The restore code only loads when Undo is pressed. */
 export function showUndoToast(items) {
-    const message = items.length === 1 ? t`${items[0].label || kindName(items[0].kind)} moved to the Litterbox.` : t`${items.length} items moved to the Litterbox.`;
+    const message = items.length === 1 ? t`${itemName(items[0])} moved to the Litterbox.` : t`${items.length} items moved to the Litterbox.`;
     return litterboxToast(message, {
         timeOut: UNDO_MS,
         actions: [

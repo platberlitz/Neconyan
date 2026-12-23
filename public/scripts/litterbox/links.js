@@ -94,6 +94,10 @@ async function showRestored(answer) {
         case 'persona':
             await (await import('../personas.js')).getUserAvatars();
             break;
+        case 'conversation-dm':
+        case 'conversation-group':
+            await (await import('../neconyan-conversation/store-sync.js')).adoptConversationRestore(answer.conversation?.scope);
+            break;
     }
 }
 

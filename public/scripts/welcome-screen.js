@@ -3421,12 +3421,12 @@ async function deleteRecentConversationChat(avatarId, groupId, branchId, recentC
             // The DM's only chat: deleting it deletes the DM, exactly as the Pals bin button does (same words, same server request).
             const copy = edits.getConversationDmDeleteCopy({ avatar: target, groupId });
             // A string given to the popup is set as HTML and the copy holds a name someone else wrote, so it is escaped here, as the finished text.
-            const confirmed = await callGenericPopup(escapeHtml(copy.confirm), POPUP_TYPE.CONFIRM);
-            if (!confirmed) {
+            const move = await confirmDelete({ today: () => callGenericPopup(escapeHtml(copy.confirm), POPUP_TYPE.CONFIRM), ask: copy.ask });
+            if (!move) {
                 return;
             }
             try {
-                await edits.deleteConversationDm({ avatar: target, groupId });
+                if (!await edits.deleteConversationDm({ avatar: target, groupId, move })) return;
             } catch (error) {
                 console.error('Error deleting recent Conversation DM:', error);
                 toastr.error(copy.failed);
@@ -3437,7 +3437,7 @@ async function deleteRecentConversationChat(avatarId, groupId, branchId, recentC
                 PinnedChatsManager.remove(recentChat);
             }
             await refreshWelcomeScreen();
-            toastr.success(copy.success, '', { escapeHtml: true });
+            if (!await move.offerUndo()) toastr.success(copy.success, '', { escapeHtml: true });
             return;
         }
 

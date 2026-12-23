@@ -228,11 +228,10 @@ function restoreThreads(item) {
 
 /** What the page needs to show the restored threads without loading everything again. */
 async function completeRestore(directories, answer) {
-    const { store, version } = readLiveStore(directories);
     const { avatar, groupId, personaId, keys } = answer.origin;
     const keyPrefix = groupId ? scopeConversationStorageKey(`group:${groupId}:`, personaId) : '';
     const soloKey = groupId ? [] : [getConversationThreadKey(avatar, '', personaId)];
-    answer.conversation = { scope: { avatar: avatar ?? '', groupId: groupId ?? '', personaId, keyPrefix, keys: [...new Set([...soloKey, ...keys])] }, store, version };
+    answer.conversation = { scope: { avatar: avatar ?? '', groupId: groupId ?? '', personaId, keyPrefix, keys: [...new Set([...soloKey, ...keys])] } };
 }
 
 export const conversationKind = Object.freeze({

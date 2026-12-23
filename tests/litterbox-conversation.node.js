@@ -86,8 +86,6 @@ test('a deleted DM waits in the Litterbox and comes back with its messages, sett
     assert.equal(after.memorySummary, before.memorySummary);
     assert.deepEqual(after.schedule, before.schedule);
     assert.deepEqual(restored.body.conversation.scope.keys, [A]);
-    assert.equal(restored.body.conversation.version, JSON.parse(fs.readFileSync(p.settingsPath, 'utf8'))._version);
-    assert.ok(restored.body.conversation.store.characters[A]);
     assert.deepEqual(p.folders(), []);
 });
 

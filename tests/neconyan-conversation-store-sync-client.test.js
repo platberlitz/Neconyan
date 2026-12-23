@@ -781,6 +781,43 @@ describe('conversation store synchronisation: unreconcilable saves and server ed
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
     });
 
+    test('a thread back from the Litterbox replaces the empty one this page opened meanwhile', async () => {
+        seed(store({ B: thread([message('b', 'Yo')]) }), 7);
+        extension_settings[KEY].characters.A = { settings: { enabled: true }, ...thread([], '500') };
+        extension_settings[KEY].characters.B.branches.b1.messages[0].mes = 'Edited here';
+        const restored = thread([message('a', 'Hi again')], '100');
+        globalThis.fetch = async () => jsonResponse(200, { store: store({ A: restored, B: thread([message('b', 'Yo')]) }), version: 9 });
+        await storeSync.adoptConversationRestore({ keys: ['A'], keyPrefix: '' });
+        expect(extension_settings[KEY].characters.A).toEqual(restored);
+        expect(extension_settings[KEY].characters.B.branches.b1.messages[0].mes).toBe('Edited here');
+        expect(storeSync.getConversationSavedVersion()).toBe(9);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+        expect(events.map(event => event.type)).toEqual(['neconyan:conversation-store-refreshed']);
+    });
+
+    test('a group back from the Litterbox brings its record, reminders and every member key', async () => {
+        const group = { id: 'G', personaId: '', members: ['A', 'B'] };
+        const reminders = [{ id: 'r1', avatar: 'A', groupId: 'G' }];
+        seed(store({ C: thread([message('c', 'Yo')]) }), 7);
+        extension_settings[KEY].characters['group:G:B'] = thread([], '500');
+        const server = store({ 'group:G:A': thread([message('a', 'Hist')]), C: thread([message('c', 'Yo')]) }, { groups: [group], reminders });
+        globalThis.fetch = async () => jsonResponse(200, { store: server, version: 9 });
+        await storeSync.adoptConversationRestore({ keys: ['group:G:A'], keyPrefix: 'group:G:' });
+        expect(Object.keys(extension_settings[KEY].characters).sort()).toEqual(['C', 'group:G:A']);
+        expect(extension_settings[KEY].groups).toEqual([group]);
+        expect(extension_settings[KEY].reminders).toEqual(reminders);
+    });
+
+    test('an unsaved message in the same thread is reported when it cannot be joined with the restored one', async () => {
+        seed(store({}), 7);
+        extension_settings[KEY].characters.A = thread([message('new', 'Unsaved')], '500');
+        const restored = thread([message('a', 'Hi again')], '100');
+        globalThis.fetch = async () => jsonResponse(200, { store: store({ A: restored }), version: 9 });
+        await storeSync.adoptConversationRestore({ keys: ['A'], keyPrefix: '' });
+        expect(extension_settings[KEY].characters.A).toEqual(restored);
+        expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
+    });
+
     test('the refreshed event names what the server deleted', async () => {
         seed(store({ A: thread([message('a', 'Hi')]), B: thread([message('b', 'Yo')]) }), 7);
         globalThis.fetch = async () => jsonResponse(200, { changed: true, scope: scope({ removeKeys: ['A'] }), store: store({ B: thread([message('b', 'Yo')]) }), version: 9 });

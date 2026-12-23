@@ -42,6 +42,8 @@ describe('Litterbox restore messages', () => {
     test('name what came back', () => {
         expect(restoredMessage({ label: 'Alice', counts: { chats: 14 }, linked: { tags: ['a'] } })).toBe('Alice is back, with 14 chats and its tags.');
         expect(restoredMessage({ label: 'Alice', counts: { chats: 1 }, linked: {} })).toBe('Alice is back, with 1 chat.');
+        expect(restoredMessage({ kind: 'conversation-dm', label: 'Alice', counts: { messages: 3 }, linked: {} })).toBe('Your DM with Alice is back.');
+        expect(restoredMessage({ kind: 'conversation-group', label: 'Cafe', linked: {} })).toBe('The group DM \'Cafe\' is back.');
         expect(restoredMessage({ label: 'Cosy', name: 'Cosy (restored)', renamedFrom: 'Cosy' })).toBe('Cosy already exists, so this one came back as Cosy (restored).');
         expect(restoredMessage({ label: 'Alice', partial: true })).toBe('The chats are back under the Alice you have now.');
     });

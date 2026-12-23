@@ -884,19 +884,23 @@ export function bindConversationChromeControls(sheld) {
                 // The server deletes the DM and the page adopts its answer; the page leaves the thread when the answer arrives.
                 const edits = await import('./dm-edits.js');
                 const copy = edits.getConversationDmDeleteCopy({ avatar, groupId });
-                const confirmed = typeof globalThis.confirm === 'function' ? globalThis.confirm(copy.confirm) : true;
-                if (!confirmed) {
+                const { confirmDelete } = await import('../litterbox-policy.js');
+                const move = await confirmDelete({
+                    today: () => (typeof globalThis.confirm === 'function' ? globalThis.confirm(copy.confirm) : true),
+                    ask: copy.ask,
+                });
+                if (!move) {
                     break;
                 }
                 try {
-                    await edits.deleteConversationDm({ avatar, groupId });
+                    if (!await edits.deleteConversationDm({ avatar, groupId, move })) break;
                 } catch (error) {
                     console.error('Conversation Mode: the DM could not be deleted', error);
                     toastr.error(copy.failed);
                     break;
                 }
                 schedulePalsRailRender();
-                toastr.success(copy.success, '', SAFE_TOAST_OPTIONS);
+                if (!await move.offerUndo()) toastr.success(copy.success, '', SAFE_TOAST_OPTIONS);
                 break;
             }
             case 'new-chat': {
