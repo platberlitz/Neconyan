@@ -3120,7 +3120,7 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
     $('#world_popup_delete').off('click').on('click', async () => {
         const move = await confirmDelete({
             today: () => Popup.show.confirm(`<span data-i18n-ignore>${escapeHtml(t`Delete the World/Lorebook: "${name}"?`)}</span>`, 'This action is irreversible!'),
-            ask: { title: t`Move ${name} to the Litterbox?`, lines: [t`Characters and chats that use it are unlinked now and linked again if you restore it.`] },
+            ask: { title: t`Move ${name} to the Litterbox?`, lines: [t`Characters and chats that use it are unlinked now and linked again if you restore it.`], gone: { kind: 'lorebook', label: name } },
         });
         if (!move) {
             return;

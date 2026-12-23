@@ -2154,7 +2154,7 @@ async function deletePersona(avatarId, { silent = false } = {}) {
             today: () => Popup.show.confirm(
                 t`Delete Persona` + `: ${escapeHtml(name)}`,
                 t`Are you sure you want to delete this avatar?` + '<br />' + t`All information associated with its linked persona will be lost.`),
-            ask: { title: t`Move ${name || avatarId} to the Litterbox?`, lines: [t`Its description, lorebook link and character locks come back if you restore it.`] },
+            ask: { title: t`Move ${name || avatarId} to the Litterbox?`, lines: [t`Its description, lorebook link and character locks come back if you restore it.`], gone: { kind: 'persona', label: name || avatarId } },
         });
 
         if (!move) {

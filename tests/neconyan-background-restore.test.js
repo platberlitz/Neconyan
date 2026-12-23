@@ -19,21 +19,24 @@ let server;
 beforeAll(async () => {
     const app = express();
     app.use(express.json());
-    app.use((request, _response, next) => { request.user = { directories }; next(); });
+    app.use((request, _response, next) => { request.user = { directories, profile: { handle: path.basename(root) } }; next(); });
     app.use('/backgrounds', router);
     await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
     baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
-beforeEach(() => {
+beforeEach(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-background-restore-'));
     directories = {
         root,
         backgrounds: path.join(root, 'backgrounds'),
         thumbnailsBg: path.join(root, 'thumbnails'),
         thumbnailsBgMobile: path.join(root, 'thumbnails-mobile'),
+        ...Object.fromEntries(['characters', 'chats', 'groups', 'groupChats'].map(name => [name, path.join(root, name)])),
     };
     for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+    const { initialiseRoleplayAccount } = await import('../src/roleplay-store.js');
+    initialiseRoleplayAccount({ owner: path.basename(root), directories });
 });
 
 afterEach(() => {

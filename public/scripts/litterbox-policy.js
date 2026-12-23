@@ -24,26 +24,41 @@ export function onLitterboxPolicy(listener) {
 /** What a delete needs to know about where things go. `ticked` is the answer to the dialog's box, if it had one. */
 class LitterboxMove {
     #kept = [];
+    #gone = 0;
+    #forGood;
 
-    constructor({ ticked = false, batch = '', interactive = true } = {}) {
+    constructor({ ticked = false, batch = '', forGood = null, interactive = true } = {}) {
         this.ticked = ticked;
+        this.#forGood = forGood;
         this.interactive = interactive;
         /** Sent with every delete of this action, so the server keeps them together. */
-        this.request = batch ? { batch } : {};
+        this.request = { ...batch && { batch }, ...forGood && { disposal: 'for-good' } };
     }
 
     /** Remembers what the server says it kept. Answers of a server without the Litterbox have nothing to remember. */
     note(answer) {
         if (answer?.litterbox?.id) this.#kept.push(answer.litterbox);
+        else this.#gone++;
     }
 
     get kept() {
         return [...this.#kept];
     }
 
-    /** Offers Undo for everything kept. Resolves to false when there is nothing to undo, so the caller can say 'Deleted' itself. */
+    /** True when the user is told by `offerUndo`, so nothing else should say 'Deleted'. */
+    get reported() {
+        return this.#kept.length > 0 || this.#forGood !== null;
+    }
+
+    /** Offers Undo for everything kept, or says that it is gone for good. Resolves to false when it said nothing, so the caller can say 'Deleted' itself. */
     async offerUndo() {
-        if (!this.#kept.length) return false;
+        if (!this.#kept.length) {
+            // The Time Machine drops the saved versions of what is gone.
+            globalThis.dispatchEvent?.(new Event('neconyan:litterbox-purged'));
+            if (!this.#forGood || this.#gone < this.#forGood.count) return false;
+            try { (await import('./litterbox/toast.js')).litterboxToast(this.#forGood.done); } catch { return false; }
+            return true;
+        }
         try { (await import('./litterbox/undo-toast.js')).showUndoToast(this.kept); } catch (error) {
             console.error('[Litterbox] The Undo message could not be shown', error);
             return false;
@@ -63,7 +78,7 @@ export async function confirmDelete({ today, ask }) {
     }
     const { askToMove } = await import('./litterbox/confirm.js');
     const answer = await askToMove(ask);
-    return answer ? new LitterboxMove({ ticked: answer.ticked, batch: crypto.randomUUID?.() ?? '' }) : null;
+    return answer ? new LitterboxMove({ ticked: answer.ticked, forGood: answer.forGood, batch: crypto.randomUUID?.() ?? '' }) : null;
 }
 
 /**

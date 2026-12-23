@@ -28,7 +28,7 @@ const HISTORY = '{"history":"kept byte for byte"}\n';
 
 async function prepared(t, { enabled = true } = {}) {
     const flag = keyToEnv('litterbox.enabled');
-    if (enabled) process.env[flag] = 'true';
+    process.env[flag] = String(enabled);
     const owner = 'litterbox-authoring';
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-litterbox-authoring-'));
     t.after(() => {
@@ -133,6 +133,8 @@ test('a lorebook whose name is taken comes back beside the live one', async t =>
     assert.equal(read(worldInfoHistoryPath(f.world('Atlas (restored)'))), HISTORY);
 });
 
+const toldTimeMachine = f => litterbox.readLitterboxState(f.directories).purgedTargets.map(line => `${line.kind} ${line.target}`);
+
 test('a delete for good, or one the app makes for itself, leaves nothing behind', async t => {
     const f = await prepared(t);
     for (const disposal of ['for-good', 'internal']) {
@@ -156,7 +158,27 @@ test('with the switch off, deletes answer and behave as before', async t => {
     assert.deepEqual((await f.post('/api/worldinfo/delete', { name: 'Atlas' })).json, { ok: true, notebooks: { links: 0, notebooks: [], skipped: [] } });
     fs.writeFileSync(path.join(f.directories.openAI_Settings, 'Mine.json'), '{}');
     assert.equal((await f.post('/api/presets/delete', { apiId: 'openai', name: 'Mine' })).text, 'OK');
-    assert.equal(fs.existsSync(path.join(f.root, 'litterbox')), false);
+    assert.deepEqual(litterbox.itemFolders(f.directories), []);
+    assert.deepEqual(toldTimeMachine(f), ['lorebook Atlas', 'preset openai/Mine']);
+});
+
+test('the Time Machine is told what was deleted for good, and nothing else', async t => {
+    const f = await prepared(t);
+    const preset = () => fs.writeFileSync(path.join(f.directories.openAI_Settings, 'Mine.json'), '{}');
+    const remove = async disposal => {
+        f.addBook('Atlas');
+        preset();
+        for (const [url, body] of [['/api/worldinfo/delete', { name: 'Atlas' }], ['/api/presets/delete', { apiId: 'openai', name: 'Mine' }]]) {
+            assert.equal((await f.post(url, { ...body, disposal })).status, 200);
+        }
+    };
+    await remove('internal');
+    assert.deepEqual(toldTimeMachine(f), []);
+    await remove(undefined);
+    await remove('for-good');
+    assert.deepEqual(toldTimeMachine(f), [], 'a copy of each still waits in the Litterbox');
+    for (const { id } of (await f.list()).items) assert.equal((await f.post('/api/litterbox/delete', { id })).status, 200);
+    assert.deepEqual(toldTimeMachine(f).sort(), ['lorebook Atlas', 'preset openai/Mine']);
 });
 
 test('a delete that fails keeps the lorebook and leaves no copy', async t => {

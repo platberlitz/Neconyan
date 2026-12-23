@@ -20,7 +20,7 @@ const KIT = { id: 'kit-a', name: 'Mystery', description: 'Clues', agentTemplateI
 
 async function prepared(t, { enabled = true } = {}) {
     const flag = keyToEnv('litterbox.enabled');
-    if (enabled) process.env[flag] = 'true';
+    process.env[flag] = String(enabled);
     const owner = 'litterbox-agents';
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-litterbox-agents-'));
     t.after(() => {

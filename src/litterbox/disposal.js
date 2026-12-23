@@ -28,16 +28,16 @@ export function sendLitterboxError(response, error) {
 
 /**
  * Moves small files to the Litterbox inside one account lock: copy, delete, commit.
- * @param {{directories: any, kind: string, label: string, origin?: object, batch?: string, files: {filename: string, role: string}[], linked?: object, kinds: object, remove: (item: any) => void}} options
+ * @param {{directories: any, kind: string, label: string, origin?: object, batch?: string, files: {filename: string, role: string}[], linked?: object, timeMachine?: {kind: string, target: string}, kinds: object, remove: (item: any) => void}} options
  * `remove` deletes the originals and may add to `item.manifest.linked`.
  */
-export function moveToLitterboxLocked(lease, { directories, kind, label, origin, batch, files, linked, kinds, remove }) {
+export function moveToLitterboxLocked(lease, { directories, kind, label, origin, batch, files, linked, timeMachine, kinds, remove }) {
     if (!freeSpaceFor(directories, files.reduce((total, { filename }) => total + fs.lstatSync(filename).size, 0))) throw noRoom(label);
     let item;
     try {
         item = createItem(directories, { kind, label, origin, batch });
         for (const { filename, role } of files) copyIntoItemSync(item, itemPathOf(directories, filename), role);
-        markStaged(item, { linked });
+        markStaged(item, { linked, timeMachine });
     } catch (error) {
         if (item) discardItem(directories, item.id);
         throw diskFull(error) ? noRoom(label) : error;

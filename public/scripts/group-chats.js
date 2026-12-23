@@ -3801,7 +3801,7 @@ async function deleteGroup(id, move = null) {
     }
     await getCharacters();
 
-    select_rm_info(move?.kept.length ? 'group_delete_no_toast' : 'group_delete', id);
+    select_rm_info(move?.reported ? 'group_delete_no_toast' : 'group_delete', id);
 
     if (closeChat) {
         $('#rm_button_selected_ch').children('h2').text('');
@@ -4671,7 +4671,7 @@ async function onDeleteGroupClick() {
     const id = openGroupId;
     const move = await confirmDelete({
         today: () => Popup.show.confirm(t`Delete the group?`, '<p>' + t`This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.` + '</p>'),
-        ask: { title: t`Move this group to the Litterbox?`, lines: [t`Its chats go with it.`], count: 2 },
+        ask: { title: t`Move this group to the Litterbox?`, lines: [t`Its chats go with it.`], count: 2, gone: { kind: 'group', label: groups.find(group => group.id == id)?.name } },
     });
     if (move) {
         const deleted = await deleteGroup(id, move).catch(error => console.error('Group could not be deleted', error));

@@ -20,7 +20,7 @@ import { readRoleplayAccount, roleplayPathKey, withRoleplayAccount } from '../sr
 import * as scratchpad from '../src/scratchpad/store.js';
 import { sharedScratchpadFiles } from '../src/scratchpad/shared-sessions.js';
 import { captureCharacter } from '../src/litterbox/kinds.js';
-import { litterboxRoot, readAllItems, releaseItem } from '../src/litterbox/store.js';
+import { litterboxRoot, readAllItems, readLitterboxState, releaseItem } from '../src/litterbox/store.js';
 import { keyToEnv } from '../src/util.js';
 
 const AVATAR = 'Nova.png';
@@ -35,7 +35,7 @@ const messages = rows => rows.slice(1).map(row => row.mes);
 async function prepared(t, owner, { enabled = true, tracked = true } = {}) {
     const f = fixture(t, false, `litterbox-characters-${owner}`);
     const env = keyToEnv('litterbox.enabled');
-    if (enabled) process.env[env] = 'true';
+    process.env[env] = String(enabled);
     t.after(() => { delete process.env[env]; });
     const directories = { ...f.scope.directories, worlds: path.join(f.scope.directories.root, 'worlds'), thumbnailsAvatar: path.join(f.scope.directories.root, 'thumbs'), thumbnailsAvatarMobile: path.join(f.scope.directories.root, 'thumbs-mobile') };
     fs.mkdirSync(directories.worlds, { recursive: true });
@@ -185,6 +185,8 @@ test('without its chats only the card and its Scratchpad sessions move', async t
     await assertBack(p);
 });
 
+const toldTimeMachine = directories => readLitterboxState(directories).purgedTargets.map(line => `${line.kind} ${line.target}`);
+
 test('for good, and with the Litterbox switched off, nothing is kept', async t => {
     const p = await prepared(t, 'for-good');
     assert.equal((await p.remove({ disposal: 'sideways' })).status, 400);
@@ -192,13 +194,14 @@ test('for good, and with the Litterbox switched off, nothing is kept', async t =
     const deleted = await p.remove({ disposal: 'for-good' });
     assert.deepEqual([deleted.status, deleted.body], [200, null]);
     assert.deepEqual(p.present(), []);
-    assert.equal(fs.existsSync(litterboxRoot(p.directories)), false);
+    assert.deepEqual(p.items(), []);
+    assert.deepEqual(toldTimeMachine(p.directories), ['character Nova.png']);
 
     const off = await prepared(t, 'off', { enabled: false });
-    delete process.env[keyToEnv('litterbox.enabled')];
     assert.deepEqual((await off.remove()).body, null);
     assert.deepEqual(off.present(), []);
-    assert.equal(fs.existsSync(litterboxRoot(off.directories)), false);
+    assert.deepEqual(off.items(), []);
+    assert.deepEqual(toldTimeMachine(off.directories), ['character Nova.png']);
 });
 
 test('a chat saved while the copy is made stops the delete', async t => {
@@ -445,4 +448,38 @@ test('a hard-linked card moves as a plain copy', async t => {
     assert.equal((await p.post('/litterbox/restore', { id: p.items()[0].id })).status, 200);
     assert.equal(fs.statSync(p.files.card).nlink, 1);
     await assertBack(p);
+});
+
+test('a character whose file name Mewmory refuses, such as one with a pipe, still moves and comes back', async t => {
+    const p = await prepared(t, 'pipe');
+    const avatar = 'Alice | Test.png';
+    const card = path.join(p.directories.characters, avatar);
+    const chat = path.join(p.directories.chats, 'Alice | Test', 'First.jsonl');
+    fs.writeFileSync(card, cardFor('Alice'));
+    fs.mkdirSync(path.dirname(chat), { recursive: true });
+    fs.writeFileSync(chat, [{ chat_metadata: {} }, { name: 'User', is_user: true, mes: 'Hello there' }].map(row => JSON.stringify(row)).join('\n'));
+    // A restored chat carries the account store's own mark in its first line, so the messages are compared.
+    const messages = () => fs.readFileSync(chat, 'utf8').trim().split('\n').slice(1).map(row => JSON.parse(row));
+    const before = { card: fs.readFileSync(card), messages: messages() };
+
+    const single = await p.post('/chats/delete', { avatar_url: avatar, chatfile: 'First.jsonl' });
+    assert.equal(single.status, 200, JSON.stringify(single.body));
+    assert.equal(fs.existsSync(chat), false);
+    const chatBack = await p.post('/litterbox/restore', { id: single.body.litterbox.id });
+    assert.equal(chatBack.status, 200, JSON.stringify(chatBack.body));
+    assert.deepEqual(messages(), before.messages);
+
+    const added = ensureEntityDateAdded(p.directories.root, 'characters', avatar, 1_700_000_000_000);
+    const deleted = await p.post('/characters/delete', { avatar_url: avatar, delete_chats: true });
+    assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+    assert.deepEqual([fs.existsSync(card), fs.existsSync(chat)], [false, false]);
+    const [item] = p.items();
+    assert.deepEqual(item.manifest.files.map(file => file.role).sort(), ['card', 'chat']);
+
+    const restored = await p.post('/litterbox/restore', { id: item.id });
+    assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    assert.deepEqual(restored.body.report, []);
+    assert.deepEqual(fs.readFileSync(card), before.card);
+    assert.equal(ensureEntityDateAdded(p.directories.root, 'characters', avatar, 1), added);
+    assert.deepEqual(messages(), before.messages);
 });

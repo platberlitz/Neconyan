@@ -1755,7 +1755,7 @@ export async function initPresetManager() {
         const name = presetManager.getSelectedPresetName();
         const move = await confirmDelete({
             today: () => Popup.show.confirm(headerText, t`This action is irreversible and your current settings will be overwritten.`),
-            ask: { title: t`Move ${name} to the Litterbox?`, lines: [t`Another preset is selected instead.`] },
+            ask: { title: t`Move ${name} to the Litterbox?`, lines: [t`Another preset is selected instead.`], gone: { kind: 'preset', label: name } },
         });
         if (!move) {
             return;
@@ -1796,7 +1796,7 @@ export async function initPresetManager() {
                 t`Delete selected ${pluralNoun}?`,
                 t`This will permanently delete ${presetNames.length} selected ${pluralNoun} for this section. The built-in GUI preset is kept.`,
             ),
-            ask: { title: t`Move ${presetNames.length} ${presetNames.length === 1 ? noun : pluralNoun} to the Litterbox?`, count: presetNames.length },
+            ask: { title: t`Move ${presetNames.length} ${presetNames.length === 1 ? noun : pluralNoun} to the Litterbox?`, count: presetNames.length, gone: { kind: 'preset', count: presetNames.length, label: presetNames.length === 1 ? presetNames[0] : '' } },
         });
 
         if (!move) {

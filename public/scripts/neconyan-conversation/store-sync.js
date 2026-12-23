@@ -441,6 +441,25 @@ export function persistConversationStoreDebounced(account = getCurrentUserHandle
     void Promise.resolve().then(() => scheduleConversationStoreSave(account)).catch(swallow);
 }
 
+/**
+ * Whether the page's copy of a thread says something the saved one does not. The page also fills in blank memory fields and
+ * leaves out settings that are at their default, and neither is an edit.
+ */
+function hasThreadEdits(local, saved) {
+    if (!local || !saved) return Boolean(local || saved);
+    return !conversationValuesEqual(local.branches, saved.branches)
+        || (local.memorySummary || '') !== (saved.memorySummary || '')
+        || Object.entries(local.settings ?? {}).some(([name, value]) => value !== undefined && !conversationValuesEqual(value, saved.settings?.[name]));
+}
+
+/** Whether this page holds edits, in the threads `ownsKey` picks, that the server has not confirmed yet. */
+export function hasUnsavedConversationEdits(ownsKey) {
+    const local = readLocalStore()?.characters ?? {};
+    const saved = savedSnapshot?.characters ?? {};
+    return [...new Set([...Object.keys(local), ...Object.keys(saved)])]
+        .some(key => ownsKey(key) && hasThreadEdits(local[key], saved[key]));
+}
+
 /** Wait until the store the browser holds is acknowledged by the server. */
 export async function flushConversationStore(account = getCurrentUserHandle()) {
     await Promise.resolve();

@@ -966,8 +966,8 @@ class BulkEditOverlay {
                 return await answer && { ticked: checkbox.prop('checked') ?? false };
             },
             ask: isGroups
-                ? { title: count === 1 ? t`Move this group to the Litterbox?` : t`Move ${count} groups to the Litterbox?`, lines: [t`Their chats go with them.`], count: 2, extra: avatars[0] }
-                : { title: count === 1 ? t`Move 1 character to the Litterbox?` : t`Move ${count} characters to the Litterbox?`, count, extra: avatars[0], checkbox: t`Also move their chats to the Litterbox` },
+                ? { title: count === 1 ? t`Move this group to the Litterbox?` : t`Move ${count} groups to the Litterbox?`, lines: [t`Their chats go with them.`], count: 2, extra: avatars[0], gone: { kind: 'group', count } }
+                : { title: count === 1 ? t`Move 1 character to the Litterbox?` : t`Move ${count} characters to the Litterbox?`, count, extra: avatars[0], checkbox: t`Also move their chats to the Litterbox`, gone: ticked => ({ kind: 'character', count, chats: ticked }) },
         })
             .then((move) => {
                 if (!move) return;

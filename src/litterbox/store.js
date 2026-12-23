@@ -33,7 +33,7 @@ const DAMAGED_MANIFEST = 'manifest.damaged';
 /** Copies being made by this process. Recovery must not mistake one for the remains of a crash. */
 const working = new Set();
 
-export const litterboxEnabled = () => getConfigValue('litterbox.enabled', false, 'boolean') === true;
+export const litterboxEnabled = () => getConfigValue('litterbox.enabled', true, 'boolean') === true;
 export const isLitterboxId = value => typeof value === 'string' && ITEM_ID.test(value);
 export const newLitterboxId = () => crypto.randomUUID();
 

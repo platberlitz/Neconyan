@@ -16,6 +16,18 @@ export function addPurgedTargetLocked(lease, { kind, target }, now = Date.now())
     writeLitterboxStateLocked(lease, state);
 }
 
+const heldInLitterbox = (directories, { kind, target }) => readAllItems(directories).items
+    .some(({ manifest }) => manifest.timeMachine?.kind === kind && manifest.timeMachine.target === target);
+
+/** The same word after a delete that kept no copy. The delete itself is done, so a failure here is only logged. */
+export function noteDeletedForGoodLocked(lease, timeMachine) {
+    try {
+        if (!heldInLitterbox(roleplayLease(lease).scope.directories, timeMachine)) addPurgedTargetLocked(lease, timeMachine);
+    } catch (error) {
+        console.error('Litterbox: could not leave word for the Time Machine.', error);
+    }
+}
+
 const storyIdsOf = item => (item.manifest.mewmory?.stories ?? []).flatMap(story => [story.storyId, story.guardStoryId]).filter(Boolean);
 
 function tellTimeMachineLocked(lease, item) {
@@ -24,7 +36,7 @@ function tellTimeMachineLocked(lease, item) {
     const main = files.find(file => file.role === mainRoleOf(kind));
     // A new one under the same name has the same saved versions, and so does another copy in the Litterbox.
     if (main && fs.existsSync(originalPath(item, main.path))) return;
-    if (readAllItems(item.directories).items.some(({ manifest }) => manifest.timeMachine?.kind === timeMachine.kind && manifest.timeMachine.target === timeMachine.target)) return;
+    if (heldInLitterbox(item.directories, timeMachine)) return;
     addPurgedTargetLocked(lease, timeMachine);
 }
 

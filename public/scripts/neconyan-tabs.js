@@ -8314,7 +8314,7 @@ async function handleDeleteChat() {
 
     const move = await confirmDelete({
         today: () => chatContext.context?.Popup?.show?.confirm?.('Delete chat?', 'This action cannot be undone.'),
-        ask: { title: t`Move this chat to the Litterbox?`, lines: [String(chatContext.chatId)] },
+        ask: { title: t`Move this chat to the Litterbox?`, lines: [String(chatContext.chatId)], gone: { kind: 'chat', label: String(chatContext.chatId) } },
     });
     if (!move) {
         return;
@@ -8622,7 +8622,7 @@ async function handleMassDeleteChats() {
         const move = await confirmDelete({
             today: async () => await chatContext.context?.Popup?.show?.confirm?.('Delete chats?', `Delete ${names.length} chat(s)? This cannot be undone.`)
                 ?? window.confirm(t`Delete ${names.length} chat(s)? This cannot be undone.`),
-            ask: { title: names.length === 1 ? t`Move 1 chat to the Litterbox?` : t`Move ${names.length} chats to the Litterbox?`, count: names.length },
+            ask: { title: names.length === 1 ? t`Move 1 chat to the Litterbox?` : t`Move ${names.length} chats to the Litterbox?`, count: names.length, gone: { kind: 'chat', count: names.length } },
         });
         if (!move) {
             return;

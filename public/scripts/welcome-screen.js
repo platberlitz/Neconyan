@@ -3596,7 +3596,7 @@ async function deleteRecentCharacterChat(avatarId, fileName) {
     try {
         const move = await confirmDelete({
             today: () => callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM),
-            ask: { title: t`Move this chat to the Litterbox?`, lines: [fileName] },
+            ask: { title: t`Move this chat to the Litterbox?`, lines: [fileName], gone: { kind: 'chat', label: fileName } },
         });
         if (!move) {
             console.log('Deletion cancelled by user');
@@ -3629,7 +3629,7 @@ async function deleteRecentGroupChat(groupId, fileName) {
     try {
         const move = await confirmDelete({
             today: () => callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM),
-            ask: { title: t`Move this chat to the Litterbox?`, lines: [fileName] },
+            ask: { title: t`Move this chat to the Litterbox?`, lines: [fileName], gone: { kind: 'chat', label: fileName } },
         });
         if (!move) {
             console.log('Deletion cancelled by user');

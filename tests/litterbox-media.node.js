@@ -23,7 +23,7 @@ const ENTRY = { folderIds: ['night', 'gone'], hash: 'fixture', aspectRatio: 1.5 
 
 async function prepared(t, { enabled = true } = {}) {
     const flag = keyToEnv('litterbox.enabled');
-    if (enabled) process.env[flag] = 'true';
+    process.env[flag] = String(enabled);
     const owner = 'litterbox-media';
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-litterbox-media-'));
     t.after(() => {

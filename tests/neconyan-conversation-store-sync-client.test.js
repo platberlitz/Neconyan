@@ -818,6 +818,31 @@ describe('conversation store synchronisation: unreconcilable saves and server ed
         expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
     });
 
+    test('only edits of the asked threads count as unsaved', () => {
+        seed(store({ A: thread([message('a', 'Hi')]), B: thread([message('b', 'Yo')]) }), 7);
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(false);
+        extension_settings[KEY].characters.B.branches.b1.messages[0].mes = 'Edited here';
+        expect(storeSync.hasUnsavedConversationEdits(key => key === 'A')).toBe(false);
+        expect(storeSync.hasUnsavedConversationEdits(key => key === 'B')).toBe(true);
+        extension_settings[KEY].characters.C = thread([message('c', 'New here')]);
+        expect(storeSync.hasUnsavedConversationEdits(key => key === 'C')).toBe(true);
+    });
+
+    test('blank memory fields and left out default settings are not edits, a changed setting or summary is', () => {
+        const saved = thread([message('a', 'Hi')]);
+        saved.settings = { ...saved.settings, talkativeness: 50, cooldown: 1 };
+        seed(store({ A: saved }), 7);
+        const page = extension_settings[KEY].characters.A;
+        Object.assign(page, { memorySummary: '', memoryMessageCount: 0, memoryUpdatedAt: 0 });
+        delete page.settings.talkativeness;
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(false);
+        page.settings.cooldown = 5;
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(true);
+        page.settings.cooldown = 1;
+        page.memorySummary = 'They met.';
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(true);
+    });
+
     test('the refreshed event names what the server deleted', async () => {
         seed(store({ A: thread([message('a', 'Hi')]), B: thread([message('b', 'Yo')]) }), 7);
         globalThis.fetch = async () => jsonResponse(200, { changed: true, scope: scope({ removeKeys: ['A'] }), store: store({ B: thread([message('b', 'Yo')]) }), version: 9 });

@@ -13,10 +13,10 @@ const CONFIG = '/api/neconyan-conversation';
 const SCHEDULE = { generatedAt: 5, days: Array.from({ length: 7 }, () => [{ time: '00:00-23:59', status: 'busy', activity: 'baking bread' }]) };
 
 // The delete flow's own words (the copy of the change).
-const soloConfirm = name => `Delete your DM with ${name}? Its messages, branches, memory summary and settings, including Manual Scheduling, will be removed, and ${name} will stop messaging you here. Group DMs with ${name} are kept. This cannot be undone.`;
-const groupConfirm = name => `Delete the group DM '${name}'? The group, its settings, and every member's messages and memory summaries in it will be removed, and its members will stop chatting in it. Each member's own DM is kept. This cannot be undone.`;
-const soloSuccess = name => `Deleted your DM with ${name}.`;
-const groupSuccess = name => `Deleted the group DM '${name}'.`;
+const soloConfirm = name => `Move your DM with ${name} to the Litterbox? Its messages, branches, memory summary and settings go with it, and ${name} stops messaging you here. Group DMs with ${name} and the Character Schedule are kept.`;
+const groupConfirm = name => `Move the group DM '${name}' to the Litterbox? The group, its settings and every member's messages go with it.`;
+const soloSuccess = name => `Your DM with ${name} moved to the Litterbox.`;
+const groupSuccess = name => `The group DM '${name}' moved to the Litterbox.`;
 const DELETE_FAILED = 'Could not delete that DM. Check your connection and try again.';
 
 /** The test's own copy of the rule for a kept record: a schedule, no settings, no memory, no messages. */
@@ -160,16 +160,26 @@ async function provokeNativeWrite(account, B) {
         { timeout: 90000, intervals: [500] }).toBeGreaterThan(before);
 }
 
-/** The delete click on the Pals rail; the native confirm text is recorded and accepted. */
+/** The page asks the server about the Litterbox once it is idle; until then a delete shows the permanent box. */
+const litterboxReady = page => expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
+
+/** The heading and the first line of the Litterbox question. */
+const askParts = popup => popup.locator('.nn-litterbox-ask').evaluate(ask => [ask.querySelector('h3'), ask.querySelector('p')].map(part => part.textContent).join(' '));
+
+/** The delete click on the Pals rail; the question's text is recorded and answered. */
 async function uiDeleteRail(page, avatar, groupId = '', { accept = true } = {}) {
     await openRail(page);
     const record = { confirm: null };
     const button = page.locator(`.sb-conversation-pal-delete[data-avatar="${avatar}"][data-group-id="${groupId}"]`);
     expect.soft(await button.count(), `the Pals row for ${avatar} ${groupId} has a delete button`).toBeGreaterThan(0);
     if (await button.count() === 0) return record;
-    page.once('dialog', dialog => { record.confirm = dialog.message(); void (accept ? dialog.accept() : dialog.dismiss()); });
+    await litterboxReady(page);
     await button.click({ force: true });
-    await expect.poll(() => record.confirm, { timeout: 10000 }).not.toBeNull();
+    const popup = page.locator('dialog.popup[open]:has(.nn-litterbox-ask)');
+    await expect(popup).toBeVisible();
+    record.confirm = await askParts(popup);
+    await popup.getByText(accept ? 'Move to Litterbox' : 'Keep', { exact: true }).click();
+    await expect(popup).toHaveCount(0);
     return record;
 }
 
@@ -186,11 +196,12 @@ async function uiDeleteHome(page, selector) {
         await delay(300);
     }
     await expect(item).toBeVisible();
+    await litterboxReady(page);
     await item.locator('.deleteChat').evaluate(button => button.click());
     const popup = page.locator('dialog.popup[open]');
     await expect(popup).toBeVisible();
     const record = {
-        text: await popup.locator('.popup-content').innerText(),
+        text: await popup.locator('.nn-litterbox-ask').count() ? await askParts(popup) : await popup.locator('.popup-content').innerText(),
         markup: await popup.locator('.popup-content').evaluate(content => ({ img: content.querySelectorAll('img').length, b: content.querySelectorAll('b').length })),
     };
     await popup.locator('.popup-button-ok').click();
@@ -462,8 +473,9 @@ test('R2 Home Delete on a DM\'s only chat deletes the DM, also on a stale page',
     expect.soft(markupSolo.text).toBe(soloConfirm(Z.name));
     expect.soft(markupSolo.markup, 'the popup holds no element from the name').toEqual({ img: 0, b: 0 });
     await delay(3500);
-    const soloToast = (await toastsOf(page)).find(toast => toast.text.includes('Deleted your DM with'));
-    expect.soft(soloToast?.text).toBe(soloSuccess(Z.name));
+    const soloToast = (await toastsOf(page)).find(toast => toast.text.includes('Your DM with'));
+    // The message names the item as the server kept it, so with the name on the card, shown as text.
+    expect.soft(soloToast?.text).toContain(soloSuccess(markupPal));
     expect.soft(soloToast?.html.includes('<img'), 'the toast holds no element from the name').toBe(false);
     expect(await page.evaluate(() => window.__nameInjected), 'the pal name ran no code').toBeUndefined();
 
@@ -476,8 +488,8 @@ test('R2 Home Delete on a DM\'s only chat deletes the DM, also on a stale page',
     expect.soft(markupGroup.text).toBe(groupConfirm(markupGroupName));
     expect.soft(markupGroup.markup, 'the popup holds no element from the group name').toEqual({ img: 0, b: 0 });
     await delay(3500);
-    const groupToast = (await toastsOf(page)).find(toast => toast.text.includes('Deleted the group DM'));
-    expect.soft(groupToast?.text).toBe(groupSuccess(markupGroupName));
+    const groupToast = (await toastsOf(page)).find(toast => toast.text.includes('The group DM'));
+    expect.soft(groupToast?.text).toContain(groupSuccess(markupGroupName));
     expect.soft(groupToast?.html.includes('<b>'), 'the group toast holds no element from the name').toBe(false);
     expect(await page.evaluate(() => window.__nameInjected), 'the group name ran no code').toBeUndefined();
     await expectDeletedEverywhere(account, [page], { control: B.threadKey, key: Z.threadKey });

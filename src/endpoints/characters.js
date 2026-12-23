@@ -41,6 +41,7 @@ import { serverDirectory } from '../server-directory.js';
 import { forgetSharedScratchpadsLocked, moveSharedScratchpadsLocked } from '../scratchpad/shared-sessions.js';
 import { disposalOf, sendLitterboxError, settleFailedMove } from '../litterbox/disposal.js';
 import { beginCharacterDeleteLocked, captureCharacter, finishCharacterDeleteLocked, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
+import { noteDeletedForGoodLocked } from '../litterbox/purge.js';
 import { assertScratchpadAvatarWriteLocked } from '../scratchpad/images.js';
 import { scratchpadAccountBase, withScratchpad } from '../scratchpad/store.js';
 import { createFileSummaryCache, createLimiter, fileStatIdentity, sameFileStatIdentity } from '../file-summary-cache.js';
@@ -3023,6 +3024,13 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
         removeEntityLastChat(getEntityDateAddedRoot(request.user.directories), avatar);
     } catch (metadataError) {
         console.error('Could not remove last-chat metadata after character deletion.', metadataError);
+    }
+    if (!litterbox && request.body.disposal !== 'internal') {
+        try {
+            withRoleplayAccount(characterBase(request), null, lease => noteDeletedForGoodLocked(lease, { kind: 'character', target: avatar }));
+        } catch (error) {
+            console.error('Could not leave word for the Time Machine after character deletion.', error);
+        }
     }
     invalidateThumbnail(request.user.directories, 'avatar', avatar);
     invalidateCharacterListCache(request.user.profile.handle);

@@ -138,7 +138,7 @@ describe('Neconyan Conversation REST API', () => {
         baseUrl = `http://127.0.0.1:${appAddress.port}/api/neconyan-conversation`;
     });
 
-    beforeEach(() => {
+    beforeEach(async () => {
         clientNumber++;
         triggerSettingsBackup.mockClear();
         upstreamRequests.length = 0;
@@ -164,6 +164,8 @@ describe('Neconyan Conversation REST API', () => {
             _version: 0,
             extension_settings: {},
         }, null, 4));
+        const { initialiseRoleplayAccount } = await import('../src/roleplay-store.js');
+        initialiseRoleplayAccount({ owner: userHandle, directories: userDirectories });
     });
 
     afterEach(() => {

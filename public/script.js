@@ -19376,6 +19376,7 @@ async function runChatCleanup() {
         ask: {
             title: candidates.length === 1 ? t`Move 1 chat to the Litterbox?` : t`Move ${candidates.length} chats to the Litterbox?`,
             count: candidates.length, extra: $('<div>').html(renderChatCleanupList(candidates))[0],
+            gone: { kind: 'chat', count: candidates.length },
         },
     });
     if (!move) {
@@ -22686,7 +22687,7 @@ export async function deleteCharacter(characterKey, { deleteChats = true, move =
         // A chat list drawn before this character was renamed must not reach a new character with its file name.
         forgetRenamedCharacter(character.avatar);
         // 'Character Deleted' would contradict the Undo message that follows a move to the Litterbox.
-        select_rm_info(move?.kept.length ? 'char_delete_no_toast' : 'char_delete', character.name);
+        select_rm_info(move?.reported ? 'char_delete_no_toast' : 'char_delete', character.name);
 
         if (deleteChats) {
             for (const chat of pastChats) {
@@ -23410,7 +23411,7 @@ jQuery(async function () {
 
         const move = await confirmDelete({
             today: async () => await callGenericPopup('<h3>' + t`Delete the Chat File?` + '</h3>', POPUP_TYPE.CONFIRM) === POPUP_RESULT.AFFIRMATIVE,
-            ask: { title: t`Move this chat to the Litterbox?`, lines: [deleteFileName] },
+            ask: { title: t`Move this chat to the Litterbox?`, lines: [deleteFileName], gone: { kind: 'chat', label: deleteFileName } },
         });
         if (move) {
             await handleDeleteChat(deleteFileName, selected_group, false, move);
@@ -23492,7 +23493,13 @@ jQuery(async function () {
                 });
                 return confirm && { ticked: deleteChats };
             },
-            ask: { title: t`Move ${name} to the Litterbox?`, checkbox: t`Also move its chats to the Litterbox` },
+            ask: {
+                title: t`Move ${name} to the Litterbox?`, checkbox: t`Also move its chats to the Litterbox`,
+                gone: async ticked => {
+                    const chats = ticked && await getPastCharacterChats(characters.findIndex(character => character?.avatar === avatar)).then(list => list.length || true).catch(() => true);
+                    return { kind: 'character', label: name, chats };
+                },
+            },
         });
         if (!move) {
             return;

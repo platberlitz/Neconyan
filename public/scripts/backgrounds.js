@@ -661,7 +661,7 @@ async function onDeleteBackgroundClick(e) {
     const bg = bgToDelete.attr('bgfile');
 
     if (!isCustom) {
-        const move = await confirmDelete({ today: askToday, ask: { title: t`Move this background to the Litterbox?`, lines: [bg] } });
+        const move = await confirmDelete({ today: askToday, ask: { title: t`Move this background to the Litterbox?`, lines: [bg], gone: { kind: 'background', label: bg } } });
         if (!move) return;
         const { failed } = await deleteSystemBackgrounds([bg], move);
         if (failed.length) toastr.error(t`Could not delete the background. Try again.`);
@@ -727,7 +727,7 @@ async function onDeleteSelectedBackgrounds() {
     if (!files.length) return;
     const move = await confirmDelete({
         today: () => Popup.show.confirm(t`Delete selected backgrounds?`, t`This removes the selected files from your background library.`),
-        ask: { title: files.length === 1 ? t`Move this background to the Litterbox?` : t`Move ${files.length} backgrounds to the Litterbox?`, count: files.length },
+        ask: { title: files.length === 1 ? t`Move this background to the Litterbox?` : t`Move ${files.length} backgrounds to the Litterbox?`, count: files.length, gone: { kind: 'background', count: files.length } },
     });
     if (!move) return;
     const button = $('#bg_group_delete_button').prop('disabled', true);

@@ -62,15 +62,23 @@ body.neconyan .nn-litterbox-drawer { justify-items: start; padding: 4px 0; }
 body.neconyan .nn-litterbox-drawer .menu_button { min-height: 44px; }
 
 body.neconyan .nn-litterbox-ask { display: grid; gap: 8px; color: var(--neco-ink); font-size: 15px; line-height: 1.5; text-align: start; }
+
+/* The shared row caps itself at 66% of its parent, which in this grid is the row itself and cuts the faces. */
+body.neconyan .nn-litterbox-ask .avatars_inline { max-height: none; }
 body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls { flex-wrap: nowrap; }
 body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button { flex: 1 1 0; min-width: 0; min-height: 44px; white-space: normal; }
 body.neconyan dialog.popup.nn-litterbox-choices .popup-controls { flex-direction: column; align-items: stretch; }
 body.neconyan dialog.popup.nn-litterbox-choices .popup-controls > .menu_button { flex: 0 0 auto; width: 100%; }
-body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-danger { border-color: var(--fullred); background: color-mix(in srgb, var(--fullred) 22%, var(--neco-surface)); color: var(--neco-ink); font-weight: 700; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-danger { border-color: var(--fullred); background: color-mix(in srgb, var(--fullred) 22%, var(--neco-surface)); color: var(--neco-ink); font-weight: 700; order: 1; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-gone { flex: 0 0 auto; margin-inline-end: auto; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls:has(> .nn-litterbox-gone) > :is(.popup-button-ok, .popup-button-cancel) { flex: 0 1 180px; }
 body.neconyan .nn-litterbox-toast-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 body.neconyan .nn-litterbox-toast-action { width: auto; min-height: 44px; margin: 0; padding: 0 12px; }
 
 @media (max-width: 768px) {
+    body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls:has(> :is(.nn-litterbox-gone, .nn-litterbox-danger)) { flex-direction: column; align-items: stretch; }
+    body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls:has(> :is(.nn-litterbox-gone, .nn-litterbox-danger)) > .menu_button { flex: 0 0 auto; width: 100%; margin-inline: 0; }
+    body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-gone { order: 3; margin-block-start: 12px; }
     html body.neconyan dialog.popup.nn-litterbox-dialog {
         --sb-popup-fills-screen: 1;
         width: 100dvw; max-width: 100dvw; height: 100dvh; min-height: 0; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; box-sizing: border-box;

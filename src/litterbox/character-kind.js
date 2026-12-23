@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { removeEntityDateAdded } from '../entity-date-added.js';
 import { getEntityLastChat, removeEntityLastChat, setEntityLastChat } from '../entity-last-chat.js';
-import { chatPath, listCharacterMemory, removeSourceMemory } from '../mewmory/store.js';
+import { listCharacterMemory, removeSourceMemory } from '../mewmory/store.js';
 import { roleplayAvatarOwner, roleplayError, roleplayLease, withRoleplayAccount } from '../roleplay-store.js';
 import { sharedScratchpadFiles } from '../scratchpad/shared-sessions.js';
-import { assertNothingMissedLocked, chatEntries, filesOf, placeFile, plainFile, planChatSteps, putBackMissing, removeCopiedExtras, restoredChatName, runChatStepLocked, savedStories } from './chat-files.js';
+import { assertNothingMissedLocked, chatEntries, chatFile, filesOf, placeFile, plainFile, planChatSteps, putBackMissing, removeCopiedExtras, restoredChatName, runChatStepLocked, savedStories } from './chat-files.js';
 import { captureItem } from './disposal.js';
 import { accountSettings, characterName, dateAddedOf, fileEntry, ownValue, restoreEntityLocked, restoreScratchpad } from './entity-files.js';
 import { commitItemLocked, fileMatches, originalPath, payloadIntact, readAllItems } from './store.js';
@@ -34,7 +34,8 @@ function characterEntries(directories, state, avatar, deleteChats, strays = []) 
     const files = filesBelow(folder);
     const locators = files.filter(filename => path.dirname(filename) === folder && path.extname(filename) === '.jsonl')
         .map(filename => ({ group: false, chat: path.parse(filename).name, avatar }))
-        .filter(locator => files.includes(chatPath(directories, locator)));
+        // The store and Mewmory would read such a name as the chat without the second ending.
+        .filter(locator => !locator.chat.endsWith('.jsonl'));
     const chats = chatEntries(directories, state, [...locators, ...strays]);
     const listed = new Set(chats.map(({ filename }) => filename));
     return [...entries, ...chats, ...files.filter(filename => !listed.has(filename)).flatMap(filename => fileEntry(filename, 'leftover'))];
@@ -135,7 +136,7 @@ function runRestoreStepLocked(lease, item, step, context) {
     if (step.role === 'leftover') return placeFile(item, step, originalPath(item, step.files[0]));
     if (step.role !== 'last-chat') return runChatStepLocked(lease, item, step, context);
     const chat = restoredChatName(item, { group: false, chat: lastChat, avatar });
-    if (plainFile(chatPath(item.directories, { group: false, chat, avatar })) && !getEntityLastChat(item.directories.root, avatar)) {
+    if (plainFile(chatFile(item.directories, { group: false, chat, avatar })) && !getEntityLastChat(item.directories.root, avatar)) {
         setEntityLastChat(item.directories.root, avatar, chat);
     }
 }

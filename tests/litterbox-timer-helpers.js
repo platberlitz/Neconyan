@@ -22,7 +22,7 @@ export const START = Date.UTC(2026, 0, 10, 12);
 /** One account in a temporary folder, with items put in at any date. */
 export async function litterboxAccount(t, { enabled = true, owner = 'litterbox-timer' } = {}) {
     const flag = keyToEnv('litterbox.enabled');
-    if (enabled) process.env[flag] = 'true';
+    process.env[flag] = String(enabled);
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-litterbox-timer-'));
     t.after(() => {
         delete process.env[flag];

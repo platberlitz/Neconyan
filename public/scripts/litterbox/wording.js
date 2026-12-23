@@ -133,3 +133,52 @@ export function groupRows(rows) {
     }
     return groups;
 }
+
+const MANY = {
+    character: count => [t`Delete ${count} characters for good?`, t`${count} characters deleted for good.`],
+    group: count => [t`Delete ${count} groups for good?`, t`${count} groups deleted for good.`],
+    chat: count => [t`Delete ${count} chats for good?`, t`${count} chats deleted for good.`],
+    preset: count => [t`Delete ${count} presets for good?`, t`${count} presets deleted for good.`],
+    background: count => [t`Delete ${count} backgrounds for good?`, t`${count} backgrounds deleted for good.`],
+    agent: count => [t`Delete ${count} Agents for good?`, t`${count} Agents deleted for good.`],
+};
+
+/** `chats` is how many go too, true when the number is not known, or false when they are kept. */
+function characterLoss(many, chats) {
+    if (many) return chats ? t`It removes the characters, their chats and their Time Machine versions.` : t`It removes the characters and their Time Machine versions. Their chats are kept.`;
+    if (chats === false) return t`It removes the character and its Time Machine versions. Its chats are kept.`;
+    if (chats === true) return t`It removes the character, its chats and its Time Machine versions.`;
+    if (!chats) return t`It removes the character and its Time Machine versions.`;
+    return chats > 1 ? t`It removes the character, ${chats} chats and its Time Machine versions.` : t`It removes the character, 1 chat and its Time Machine versions.`;
+}
+
+function removesText(kind, many, chats) {
+    switch (kind) {
+        case 'character': return characterLoss(many, chats);
+        case 'group': return many ? t`It removes the groups and their chats. The characters in them are kept.` : t`It removes the group and its chats. The characters in it are kept.`;
+        case 'chat': case 'group-chat': return many ? t`It removes every message in them.` : t`It removes every message in it.`;
+        case 'lorebook': return t`It removes the lorebook, its entries and its Time Machine versions.`;
+        case 'preset': return many ? t`It removes the presets and their Time Machine versions.` : t`It removes the preset and its Time Machine versions.`;
+        case 'persona': return t`It removes the persona's image, description and settings.`;
+        case 'background': return many ? t`It removes the images from your library.` : t`It removes the image from your library.`;
+        case 'conversation-dm': return t`It removes the DM's messages, branches, memory summary and settings.`;
+        case 'conversation-group': return t`It removes the messages and memory summaries in it.`;
+        case 'agent': return many ? t`Results they already wrote in your chats stay.` : t`Results it already wrote in your chats stay.`;
+        case 'agent-group': return t`Agents you already installed from it stay.`;
+        default: return '';
+    }
+}
+
+/** The words for deleting something for good: the question, what goes, where copies may remain, and what to say afterwards. */
+export function lossOf({ kind, label = '', count = 1, chats = 0, title = '', done = '' }) {
+    const many = count > 1;
+    const [manyTitle, manyDone] = many ? MANY[kind](count) : [];
+    const name = label ? itemName({ kind, label }) : '';
+    let question = manyTitle ?? (name ? t`Delete ${name} for good?` : t`Delete this for good?`);
+    if (kind === 'conversation-dm' && label) question = t`Delete your DM with ${label} for good?`;
+    if (kind === 'conversation-group' && label) question = t`Delete the group DM '${label}' for good?`;
+    let copies = '';
+    if (['group', 'chat', 'group-chat'].includes(kind) || (kind === 'character' && chats)) copies = 'chats';
+    if (kind.startsWith('conversation-')) copies = 'settings';
+    return { title: title || question, removes: removesText(kind, many, chats), copies, done: done || (manyDone ?? (name ? t`${name} deleted for good.` : t`Deleted for good.`)), count };
+}

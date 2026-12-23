@@ -29,7 +29,7 @@ const savedMessages = filename => messages(parseChatJsonl(fs.readFileSync(filena
 async function prepared(t, owner, { group = false, tracked = true, enabled = true } = {}) {
     const f = fixture(t, group, `litterbox-chats-${owner}`);
     const env = keyToEnv('litterbox.enabled');
-    if (enabled) process.env[env] = 'true';
+    process.env[env] = String(enabled);
     t.after(() => { delete process.env[env]; });
     const { root } = f.scope.directories;
     const directories = { ...f.scope.directories, worlds: path.join(root, 'worlds'), thumbnailsAvatar: path.join(root, 'thumbs'), thumbnailsAvatarMobile: path.join(root, 'thumbs-mobile') };

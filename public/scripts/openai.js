@@ -8300,7 +8300,7 @@ async function onDeletePresetClick() {
     const nameToDelete = oai_settings.preset_settings_openai;
     const move = await confirmDelete({
         today: () => callGenericPopup(t`Delete the preset? This action is irreversible and your current settings will be overwritten.`, POPUP_TYPE.CONFIRM),
-        ask: { title: t`Move ${nameToDelete} to the Litterbox?`, lines: [t`Another preset is selected instead.`] },
+        ask: { title: t`Move ${nameToDelete} to the Litterbox?`, lines: [t`Another preset is selected instead.`], gone: { kind: 'preset', label: nameToDelete } },
     });
 
     if (!move) {

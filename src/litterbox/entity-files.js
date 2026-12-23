@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import sanitize from 'sanitize-filename';
 import { read as readCard } from '../character-card-parser.js';
 import { createEntityDateAdded, ensureEntityDateAdded } from '../entity-date-added.js';
 import { commitRoleplayLifecycleLocked } from '../roleplay-lifecycle.js';
@@ -46,11 +47,14 @@ export function restoreEntityLocked(lease, item, { file, kind, locator, entity, 
     if (fileMatches(live, file)) return;
     const { dateAdded } = item.manifest.origin;
     const bytes = fs.readFileSync(payloadPath(item, file.path));
+    // The account journal refuses date entries for names such as 'Alice | Test.png', which card files may have.
+    const journalled = id === sanitize(id);
+    if (!journalled) createEntityDateAdded(item.directories.root, entity, id, dateAdded);
     try {
         commitRoleplayLifecycleLocked(lease, {
             action: 'litterbox-restore', intent: locator,
             steps: [{ op: 'create', kind, locator, bytes }],
-            auxiliary: [{ task: 'date-added-create', entity, id, time: dateAdded }],
+            auxiliary: journalled ? [{ task: 'date-added-create', entity, id, time: dateAdded }] : [],
         });
     } catch (error) {
         const known = roleplayLease(lease).state.paths[roleplayPathKey(roleplayLease(lease).state, kind, locator)];

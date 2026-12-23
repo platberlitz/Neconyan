@@ -46,13 +46,13 @@ function character(s) {
     return s.staged('character', [[CARD, 'card'], [CHAT, 'chat']]);
 }
 
-test('the switch is off until it is turned on', t => {
+test('the Litterbox is on until it is switched off', t => {
     setup(t);
-    assert.equal(litterbox.litterboxEnabled(), false);
-    const key = keyToEnv('litterbox.enabled');
-    process.env[key] = 'true';
-    t.after(() => { delete process.env[key]; });
     assert.equal(litterbox.litterboxEnabled(), true);
+    const key = keyToEnv('litterbox.enabled');
+    process.env[key] = 'false';
+    t.after(() => { delete process.env[key]; });
+    assert.equal(litterbox.litterboxEnabled(), false);
 });
 
 test('a copy is whole, separate and private before anything is deleted', async t => {

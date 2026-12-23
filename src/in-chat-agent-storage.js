@@ -32,8 +32,12 @@ export function agentCollectionDirectory(directories, kind = 'agent') {
     return directory;
 }
 
-function recordFile(directory, kind, id) {
+function assertRecordId(kind, id) {
     if (!(kind === 'preset' ? isAgentSetupId(id) : isAgentRecordId(id))) throw storageError(400, 'Invalid record identifier.');
+}
+
+function recordFile(directory, kind, id) {
+    assertRecordId(kind, id);
     const filename = path.join(directory, `${id}.json`);
     const file = readRoleplayFile(filename, AGENT_STORAGE_LIMITS[`${kind}Bytes`], { allowMissingParent: true });
     if (!file) return null;
@@ -47,6 +51,7 @@ function recordFile(directory, kind, id) {
 export function readAgentRecordLocked(lease, kind, id) {
     const { scope } = roleplayLease(lease);
     const directory = agentCollectionDirectory(scope.directories, kind);
+    assertRecordId(kind, id);
     assertUntrackedRoleplayFiles(lease, [path.join(directory, `${id}.json`)]);
     return recordFile(directory, kind, id);
 }
@@ -120,7 +125,7 @@ export function writeAgentRecordLocked(lease, kind, record, { remove = false, ex
     const { scope } = roleplayLease(lease);
     const directory = agentCollectionDirectory(scope.directories, kind);
     const id = record?.id;
-    if (!(kind === 'preset' ? isAgentSetupId(id) : isAgentRecordId(id))) throw storageError(400, 'Invalid record identifier.');
+    assertRecordId(kind, id);
     if (kind === 'agent') assertNativeMediaTargetIdle(lease, { kind: 'agent', id });
     const text = remove ? '' : JSON.stringify(record);
     const size = Buffer.byteLength(text);

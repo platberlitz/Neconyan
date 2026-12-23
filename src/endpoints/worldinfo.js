@@ -21,6 +21,7 @@ import { relinkNotebookLorebooksLocked } from '../notebooks/lorebook-links.js';
 import { notifyNotebookChanged } from '../notebooks/events.js';
 import { LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
 import { disposalOf, moveToLitterboxLocked, sendLitterboxError } from '../litterbox/disposal.js';
+import { noteDeletedForGoodLocked } from '../litterbox/purge.js';
 import { isValidNaturalChooserRequest, requestNaturalChoice, resolveNaturalModel, updateNaturalDecisionKey } from '../generation/world-info-natural.js';
 
 const WORLD_INFO_EXTENSION = '.json';
@@ -316,7 +317,7 @@ router.post('/delete', authoringRoute((request, response, lease) => {
         if (disposalOf(request) === 'litterbox') {
             const history = worldInfoHistoryPath(pathToWorldInfo);
             litterbox = moveToLitterboxLocked(lease, {
-                directories, kind: 'lorebook', label: name, origin: { name }, batch: request.body.batch, kinds: LITTERBOX_KIND_HOOKS,
+                directories, kind: 'lorebook', label: name, origin: { name }, batch: request.body.batch, kinds: LITTERBOX_KIND_HOOKS, timeMachine: { kind: 'lorebook', target: name },
                 files: [{ filename: pathToWorldInfo, role: 'record' }, ...fs.existsSync(history) ? [{ filename: history, role: 'history' }] : []],
                 remove: item => {
                     remove();
@@ -330,6 +331,7 @@ router.post('/delete', authoringRoute((request, response, lease) => {
     }
     if (!litterbox) {
         remove();
+        if (request.body.disposal !== 'internal') noteDeletedForGoodLocked(lease, { kind: 'lorebook', target: name });
         removeSourceMemory(directories, { world: name });
     }
     announceNotebookChanges(request, notebooks.report);

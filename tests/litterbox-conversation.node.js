@@ -22,7 +22,7 @@ async function prepared(t, { enabled = true } = {}) {
         ...seed.directories,
         thumbnailsAvatar: path.join(seed.directories.root, 'thumbs'), thumbnailsAvatarMobile: path.join(seed.directories.root, 'thumbs-mobile'),
     };
-    if (enabled) process.env[keyToEnv('litterbox.enabled')] = 'true';
+    process.env[keyToEnv('litterbox.enabled')] = String(enabled);
     const app = express();
     app.use(express.json({ limit: '20mb' }));
     app.use((request, _response, next) => { request.user = { directories, profile: { handle: owner } }; next(); });
@@ -291,7 +291,7 @@ test('for good and a switched-off Litterbox keep nothing', async t => {
     const p = await prepared(t);
     assert.equal((await p.remove(A, { disposal: 'for-good' })).body.litterbox, undefined);
     assert.equal((await p.remove(C, { disposal: 'nonsense' })).status, 400);
-    delete process.env[keyToEnv('litterbox.enabled')];
+    process.env[keyToEnv('litterbox.enabled')] = 'false';
     assert.equal((await p.remove(C)).body.litterbox, undefined);
     assert.deepEqual(p.folders(), []);
 });

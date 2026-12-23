@@ -2,12 +2,12 @@ import { t, translate } from '../i18n.js';
 import { button, clear, h, setButtonPressed } from '../notebooks/dom.js';
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { listLitterbox, litterboxRequest } from './api.js';
-import { confirmLoss } from './dialogs.js';
+import { confirmLoss, lossText } from './dialogs.js';
 import { applyRestoreAnswer } from './links.js';
 import { downloadRow, restoreRow } from './restore.js';
 import { timerRow } from './timer-row.js';
 import { litterboxToast } from './toast.js';
-import { formatSize, groupRows, kindIcon, kindName, LITTERBOX_FILTERS, rowDetails } from './wording.js';
+import { formatSize, groupRows, kindIcon, kindName, LITTERBOX_FILTERS, lossOf, rowDetails } from './wording.js';
 
 const SEARCH_FROM = 8;
 const itemCount = count => count === 1 ? t`1 item` : t`${count} items`;
@@ -204,10 +204,18 @@ export class LitterboxScreen {
         }, trigger, t`Restoring...`);
     }
 
+    #sureToLose(row) {
+        const loss = lossOf({ kind: row.kind, label: row.kind === 'unreadable' ? '' : row.label, chats: row.counts?.chats ?? 0 });
+        return confirmLoss({ title: loss.title, text: lossText(loss), action: t`Delete for good` });
+    }
+
     async #delete(row) {
-        if (this.#busy || !await confirmLoss({ title: t`Delete ${nameOf(row)} for good?`, text: t`This cannot be undone.`, action: t`Delete for good` })) return;
+        if (this.#busy || !await this.#sureToLose(row)) return;
         await this.#work(async () => {
-            try { await litterboxRequest('/delete', { id: row.id }); } catch (error) {
+            try {
+                await litterboxRequest('/delete', { id: row.id });
+                window.dispatchEvent(new Event('neconyan:litterbox-purged'));
+            } catch (error) {
                 if (error.code === 'LITTERBOX_ITEM_GONE') return;
                 console.error('[Litterbox] Delete failed', error);
                 litterboxToast(error.code ? error.message : t`Could not delete ${nameOf(row)}. Try again.`, { type: 'error' });
@@ -227,6 +235,7 @@ export class LitterboxScreen {
         await this.#work(async () => {
             try {
                 const { kept } = await litterboxRequest('/empty', { ids: everything.ids });
+                window.dispatchEvent(new Event('neconyan:litterbox-purged'));
                 if (kept) litterboxToast(t`${itemCount(kept)} could not be deleted. Try again.`, { type: 'warning' });
             } catch (error) {
                 console.error('[Litterbox] Emptying failed', error);

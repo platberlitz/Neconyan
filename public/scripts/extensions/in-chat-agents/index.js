@@ -4238,7 +4238,7 @@ function renderAgentList() {
                 const isCurrent = captureAgentSaveGuard([agent.id]);
                 const move = await confirmDelete({
                     today: () => new Popup(`<span data-i18n-ignore>${escapeHtml(formatLocaleSlots(translate('Delete agent "${0}"?', 'scoped.ica.delete_agent'), agent.name))}</span>`, POPUP_TYPE.CONFIRM).show(),
-                    ask: { title: t`Move ${agent.name} to the Litterbox?`, lines: [t`Results it already wrote in your chats stay.`] },
+                    ask: { title: t`Move ${agent.name} to the Litterbox?`, lines: [t`Results it already wrote in your chats stay.`], gone: { kind: 'agent', label: agent.name } },
                 });
                 if (move) {
                     if (!isCurrent()) throw new Error('The agent changed. Reopen its deletion confirmation.');
@@ -6190,7 +6190,7 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
                 stopEvent(event);
                 const move = await confirmDelete({
                     today: () => new Popup(`Delete starter kit "${escapeHtml(group.name)}"? Agents you already installed from it stay.`, POPUP_TYPE.CONFIRM).show(),
-                    ask: { title: t`Move the starter kit ${group.name} to the Litterbox?`, lines: [t`Agents you already installed from it stay.`] },
+                    ask: { title: t`Move the starter kit ${group.name} to the Litterbox?`, lines: [t`Agents you already installed from it stay.`], gone: { kind: 'agent-group', label: group.name } },
                 });
                 if (!move || !await deleteGroup(group.id, { move })) return;
                 card.remove();
@@ -8366,7 +8366,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             ).show(),
             ask: {
                 title: count === 1 ? t`Move this Agent to the Litterbox?` : t`Move ${count} Agents to the Litterbox?`,
-                lines: [t`Results they already wrote in your chats stay.`], count,
+                lines: [t`Results they already wrote in your chats stay.`], count, gone: { kind: 'agent', count },
             },
         });
         if (move) {

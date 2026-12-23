@@ -6,9 +6,9 @@ import { clearChatRecoveryState, createCharacterChatTarget, createGroupChatTarge
 import { withChatFileLocks } from '../chat-file-lock.js';
 import { normalizeStoryStudioLocator, storyStudioSidecarPath } from '../endpoints/story-studio.js';
 import { normaliseRoleplayLocator, ROLEPLAY_METADATA_KEY } from '../generation/roleplay-source.js';
-import { chatMemoryExists, chatMemoryFiles, chatPath, readSavedMemory, refileChatMemory, removeChatMemoryFiles } from '../mewmory/store.js';
+import { chatMemoryExists, chatMemoryFiles, normalizeLocator, readSavedMemory, refileChatMemory, removeChatMemoryFiles } from '../mewmory/store.js';
 import { commitSingleChatWriteLocked, forgetRoleplayReceiptLocked } from '../roleplay-lifecycle.js';
-import { createRoleplayDirectory, roleplayAvatarOwner, roleplayLease, roleplayPathKey } from '../roleplay-store.js';
+import { createRoleplayDirectory, roleplayAvatarOwner, roleplayError, roleplayLease, roleplayPathKey } from '../roleplay-store.js';
 import { rebindRoleplayScratchpadsLocked } from '../scratchpad/store.js';
 import { tryWriteFileSync } from '../util.js';
 import { freeRestoreName } from './names.js';
@@ -26,6 +26,24 @@ export const plainFile = filename => {
 export const fileOf = (item, relative) => item.manifest.files.find(file => file.path === relative);
 export const filesOf = (item, ...roles) => item.manifest.files.filter(file => roles.includes(file.role));
 const sameLocator = (left, right) => left.group === right.group && left.chat === right.chat && left.avatar === right.avatar;
+
+const isStrictChild = (parent, target) => path.dirname(path.resolve(target)) === path.resolve(parent);
+
+/** The chat routes allow names that Mewmory refuses, such as one with a pipe in it, so Mewmory is not asked for the path. */
+export function chatFile(directories, { group, chat, avatar }) {
+    const folder = group ? path.join(directories.groupChats) : path.join(directories.chats, roleplayAvatarOwner(avatar));
+    const filename = path.join(folder, chat + EXTENSION);
+    if (!isStrictChild(folder, filename) || (!group && !isStrictChild(directories.chats, folder))) {
+        throw roleplayError('LITTERBOX_INVALID', 'That is not the name of a saved chat.', 400);
+    }
+    return filename;
+}
+
+/** Null for a name Mewmory refuses or reads as another chat: nothing is saved there for this one. */
+function memoryOf(directories, locator) {
+    try { return normalizeLocator(locator).chat === locator.chat ? chatMemoryFiles(directories, locator) : null; } catch { return null; }
+}
+const hasMemory = (directories, locator) => Boolean(memoryOf(directories, locator)) && chatMemoryExists(directories, locator);
 
 /** What the store knows about a chat. Its key is made from the store's own spelling, in which a group chat has no avatar. */
 function slotOf(state, locator) {
@@ -48,10 +66,10 @@ export function chatEntries(directories, state, locators) {
     for (const { group = false, chat, avatar = null } of locators) {
         const locator = { group: Boolean(group), chat, avatar: group ? null : avatar };
         const instanceId = slotOf(state, locator)?.instanceId;
-        const memory = chatMemoryFiles(directories, locator);
-        add(chatPath(directories, locator), 'chat', locator, instanceId ? { instanceId } : {});
-        add(memory.archive, 'memory-archive', locator);
-        add(memory.guard, 'memory-guard', locator);
+        const memory = memoryOf(directories, locator);
+        add(chatFile(directories, locator), 'chat', locator, instanceId ? { instanceId } : {});
+        add(memory?.archive, 'memory-archive', locator);
+        add(memory?.guard, 'memory-guard', locator);
         add(sidecarPath(directories, locator), 'story-sidecar', locator);
     }
     return [...entries.values()];
@@ -149,9 +167,9 @@ function sameChat(filename, bytes) {
 }
 
 function freeChatName(directories, state, locator, reserved, accept = () => true) {
-    return freeRestoreName(path.dirname(chatPath(directories, locator)), locator.chat, EXTENSION, chat => {
+    return freeRestoreName(path.dirname(chatFile(directories, locator)), locator.chat, EXTENSION, chat => {
         const candidate = { ...locator, chat };
-        return !reserved.has(chat.toLowerCase()) && !chatMemoryExists(directories, candidate) && !slotOf(state, candidate)?.instanceId && accept(candidate);
+        return !reserved.has(chat.toLowerCase()) && !hasMemory(directories, candidate) && !slotOf(state, candidate)?.instanceId && accept(candidate);
     });
 }
 
@@ -161,7 +179,7 @@ export function planChatSteps(lease, item) {
     const { directories } = item;
     const reserved = new Set();
     const chats = filesOf(item, 'chat').map(file => {
-        const live = chatPath(directories, file.locator);
+        const live = chatFile(directories, file.locator);
         // A restore that was refused half-way may have put this chat back already.
         const adopted = Boolean(plainFile(live) && payloadIntact(item, file) && sameChat(live, fs.readFileSync(payloadPath(item, file.path))));
         const chat = adopted ? file.locator.chat : freeChatName(directories, state, file.locator, reserved);
@@ -194,7 +212,7 @@ function renameStep(lease, item, step, state, accept) {
 
 function createChat(lease, item, step, locator, bytes, context) {
     const { state } = roleplayLease(lease);
-    const target = chatPath(item.directories, locator);
+    const target = chatFile(item.directories, locator);
     const records = readRecords(bytes);
     if (records) {
         try {
@@ -210,7 +228,7 @@ function createChat(lease, item, step, locator, bytes, context) {
     // The store refuses plain files where it knows of a deleted chat, so such a name cannot be used again.
     const untouched = candidate => !slotOf(roleplayLease(lease).state, candidate);
     const place = untouched(locator) ? locator : renameStep(lease, item, step, state, untouched);
-    writeNew(item.directories.root, chatPath(item.directories, place), bytes);
+    writeNew(item.directories.root, chatFile(item.directories, place), bytes);
     return place;
 }
 
@@ -226,12 +244,12 @@ function restoreChat(lease, item, step, context) {
     if (!payloadIntact(item, file)) return { kept: true, report: [{ code: 'file-damaged', role: 'chat', name: file.locator.chat }] };
     const bytes = fs.readFileSync(payloadPath(item, file.path));
     let locator = { ...file.locator, chat: step.chat };
-    if (plainFile(chatPath(directories, locator)) && !sameChat(chatPath(directories, locator), bytes)) {
+    if (plainFile(chatFile(directories, locator)) && !sameChat(chatFile(directories, locator), bytes)) {
         locator = renameStep(lease, item, step, roleplayLease(lease).state);
     }
-    if (!plainFile(chatPath(directories, locator))) locator = createChat(lease, item, step, locator, bytes, context);
+    if (!plainFile(chatFile(directories, locator))) locator = createChat(lease, item, step, locator, bytes, context);
     forgetRoleplayReceiptLocked(lease, 'chat-write', step.operationKey);
-    keepTime(chatPath(directories, locator), file.modified);
+    keepTime(chatFile(directories, locator), file.modified);
     const instanceId = slotOf(roleplayLease(lease).state, locator)?.instanceId;
     if (file.instanceId && instanceId && file.instanceId !== instanceId) {
         try { rebindRoleplayScratchpadsLocked(lease, file.instanceId, instanceId, { group: locator.group }); } catch (error) {
@@ -239,7 +257,7 @@ function restoreChat(lease, item, step, context) {
         }
     }
     return {
-        ...(!step.adopted && chatMemoryExists(directories, locator) ? { fork: memoryHashes(directories, locator) } : {}),
+        ...(!step.adopted && hasMemory(directories, locator) ? { fork: memoryHashes(directories, locator) } : {}),
         ...(locator.chat === file.locator.chat ? {} : { report: [{ code: 'chat-renamed', from: file.locator.chat, to: locator.chat }] }),
     };
 }
