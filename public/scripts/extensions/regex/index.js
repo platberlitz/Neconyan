@@ -13,6 +13,7 @@ import { localizeMessage, t, translate } from '../../i18n.js';
 import { shownError } from '../../shown-error.js';
 import { accountStorage } from '../../util/AccountStorage.js';
 import { getPresetManager } from '../../preset-manager.js';
+import { holdScrollPlace } from '../../scroll-place.js';
 import { countRegexMatches, filterRegexScriptRows, setupRegexEditorHelpers } from './helpers.js';
 import { CURRENT_CONNECTION_ID, listRegexDraftProfiles, requestRegexDraft, resolveRegexDraftProfileId, trimRegexDraftSample } from './ai-draft.js';
 
@@ -630,12 +631,14 @@ async function moveRegexScript(script, toType, fromType = null, saveSettings = t
 }
 
 export async function loadRegexScripts() {
+    const scriptTemplate = $(await renderExtensionTemplateAsync('regex', 'scriptTemplate'));
+
+    // Nothing may wait between emptying the lists and filling them: the page would lose its scroll place.
+    const restorePlace = holdScrollPlace(document.getElementById('saved_regex_scripts'), { rows: false });
     $('#saved_regex_scripts').empty();
     $('#saved_scoped_scripts').empty();
     $('#saved_preset_scripts').empty();
     setToggleAllIcon(false);
-
-    const scriptTemplate = $(await renderExtensionTemplateAsync('regex', 'scriptTemplate'));
 
     /**
      * Renders a script to the UI.
@@ -759,6 +762,7 @@ export async function loadRegexScripts() {
     setMoveButtonsVisibility();
     applyRegexScriptFilter();
     updateRegexBlockCounts();
+    restorePlace();
 }
 
 function updateRegexBlockCounts() {
