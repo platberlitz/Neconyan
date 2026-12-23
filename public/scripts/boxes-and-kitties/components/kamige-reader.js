@@ -48,7 +48,7 @@ export function createReader({ host, root, logButton = null }) {
     const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed].filter(Boolean));
 
     const isSpeaking = () => Boolean(root.querySelector('[data-bk-voice-state="speaking"], [data-bk-voice-state="loading"]'));
-    // The app keeps closed dialogs in the page, so only one that shows holds Auto back.
+    // The app keeps closed dialogs in the page: only one that shows holds Auto.
     const isCovered = () => [...doc.querySelectorAll('dialog[open], [aria-modal="true"]')]
         .some(node => node.getClientRects().length > 0 && view.getComputedStyle(node).visibility !== 'hidden');
     const activePage = () => host.querySelector('[data-bk-active="true"]');
