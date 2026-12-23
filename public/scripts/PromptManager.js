@@ -35,10 +35,8 @@ import {
     stripPromptOptionMarkers,
     togglePromptOption,
 } from './prompt-options.js';
-import {
-    resolvePromptManagerRenderState,
-    resolvePromptManagerScrollRestore,
-} from './prompt-manager-lifecycle/index.js';
+import { resolvePromptManagerRenderState } from './prompt-manager-lifecycle/index.js';
+import { holdScrollPlace } from './scroll-place.js';
 
 function debouncePromise(func, delay) {
     let timeoutId;
@@ -406,9 +404,6 @@ class PromptManager {
         // Prompt row token counts of last dry run/live generation.
         this.promptTokenCounts = {};
 
-        // One-shot scroll restore captured before save-time layout changes.
-        this.pendingPromptManagerScrollPosition = null;
-
         // Prompt row token counts calculated from enabled preset prompt source text.
         this.sourcePromptTokenCounts = {};
         this.sourcePromptTokenUsage = 0;
@@ -614,6 +609,7 @@ class PromptManager {
         const entry = this.getPromptOrderEntry(this.activeCharacter, identifier);
         if (!prompt || !entry || identifier === RUNTIME_AGENTS_IDENTIFIER || (!allowRestricted && !this.isPromptToggleAllowed(prompt)) || Boolean(entry.enabled) === enabled) return false;
         this.tokenHandler.getCounts()[identifier] = null;
+        this.#lastUsedPromptId = identifier;
         entry.enabled = enabled;
         if (!enabled && prompt.content) clearPromptSetVariables(prompt.content);
         for (const row of this.listElement?.querySelectorAll('[data-pm-identifier]') ?? []) {
@@ -647,10 +643,10 @@ class PromptManager {
         prompt[PROMPT_OPTIONS_FIELD] = options;
         if (this.getPromptOrderEntry(this.activeCharacter, identifier)?.enabled) clearStalePromptVariables(before, content);
         this.tokenHandler.getCounts()[identifier] = null;
+        this.#lastUsedPromptId = identifier;
         this.syncPromptOptionChips(identifier);
         this.#syncOptionsDraft(identifier, options);
         this.notifyUpdated('options');
-        this.#queuePromptManagerScrollRestore();
         this.render();
         this.saveServiceSettings();
         return true;
@@ -1139,7 +1135,8 @@ class PromptManager {
                 this.pendingRevealPromptId = promptId;
                 this.loadPromptIntoEditForm(this.getPromptById(promptId));
             } else {
-                this.#queuePromptManagerScrollRestore();
+                // Closing the form can change the layout before the list is redrawn.
+                this.#holdPlace(false);
                 const contentBefore = prompt.content;
                 const hadOptions = hasPromptOptions(prompt);
                 this.updatePromptWithPromptEditForm(prompt);
@@ -1542,24 +1539,6 @@ class PromptManager {
         this.log('Initialized');
     }
 
-    /**
-     * Get the scroll position of the prompt manager
-     * @returns {number} - Scroll position of the prompt manager
-     */
-    #getScrollPosition() {
-        if (this.pendingPromptManagerScrollPosition !== null) {
-            const scrollPosition = this.pendingPromptManagerScrollPosition;
-            this.pendingPromptManagerScrollPosition = null;
-            return scrollPosition;
-        }
-
-        return this.#readScrollPosition();
-    }
-
-    #readScrollPosition() {
-        return this.#getScrollContainer()?.scrollTop;
-    }
-
     #getScrollContainer() {
         const promptManager = document.getElementById(this.configuration.prefix + 'prompt_manager');
         const listElement = this.listElement ?? promptManager?.querySelector(`#${this.configuration.prefix}prompt_manager_list`);
@@ -1573,26 +1552,18 @@ class PromptManager {
         return promptManager?.closest('.sb-shell-panel-scroller, .scrollableInner') ?? null;
     }
 
-    #queuePromptManagerScrollRestore() {
-        const restoreState = resolvePromptManagerScrollRestore({ scrollPosition: this.#readScrollPosition() });
-        this.pendingPromptManagerScrollPosition = restoreState.shouldRestore ? restoreState.scrollPosition : null;
+    /** The list's place on screen, kept from just before a redraw until its new rows are in. */
+    #heldPlace = null;
+    #lastUsedPromptId = '';
+
+    #holdPlace(rows = !this.#rowsReplaced) {
+        this.#heldPlace ??= holdScrollPlace(this.listElement ?? this.containerElement, { rows, used: `prompt:${this.#lastUsedPromptId}` });
     }
 
-    /**
-     * Set the scroll position of the prompt manager
-     * @param {number} scrollPosition - The scroll position to set
-     */
-    #setScrollPosition(scrollPosition) {
-        const restoreState = resolvePromptManagerScrollRestore({ scrollPosition });
-        if (!restoreState.shouldRestore) return;
-        const container = this.#getScrollContainer();
-        if (!container) return;
-        container.scrollTo(0, restoreState.scrollPosition);
-        // Defer a second restore to handle the reflow that occurs when renderPromptManager
-        // clears innerHTML; the browser may reset scrollTop before content is re-added.
-        if (restoreState.shouldRestoreAfterAnimationFrame) {
-            requestAnimationFrame(() => container.scrollTo(0, restoreState.scrollPosition));
-        }
+    #restorePlace() {
+        const restore = this.#heldPlace;
+        this.#heldPlace = null;
+        restore?.(this.listElement);
     }
 
     /**
@@ -1646,6 +1617,7 @@ class PromptManager {
             this.#deferredRender = null;
             return false;
         }
+        this.#heldPlace = null;
         this.#deferredRender = { afterTryGenerate: Boolean(this.#deferredRender?.afterTryGenerate || afterTryGenerate) };
         if (this.#renderVisibilityTarget !== container) {
             this.#renderVisibilityObserver?.disconnect();
@@ -1701,7 +1673,6 @@ class PromptManager {
     async #drawPromptManager(renderRequestId, { counted = true } = {}) {
         this.profileStart('render');
         try {
-            const scrollPosition = this.#getScrollPosition();
             if (counted) await this.populateSourcePromptTokenCounts();
             if (!this.#isRenderCurrent(renderRequestId)) {
                 return;
@@ -1719,7 +1690,9 @@ class PromptManager {
             }
 
             this.makeDraggable();
-            this.#setScrollPosition(scrollPosition);
+            // Preset Tools adds its section rows here, so the place is measured on the finished list.
+            this.listElement?.dispatchEvent?.(new CustomEvent('neconyan:prompt-list-drawn', { bubbles: true }));
+            this.#restorePlace();
             this.#revealPendingPrompt();
         } finally {
             this.profileEnd('render');
@@ -1742,7 +1715,10 @@ class PromptManager {
             isSendPressed: is_send_press,
             isGroupGenerating: is_group_generating,
         });
-        if (!renderState.shouldRender && !renderState.shouldWaitForGeneration) return;
+        if (!renderState.shouldRender && !renderState.shouldWaitForGeneration) {
+            this.#heldPlace = null;
+            return;
+        }
         if (this.#deferRenderWhileHidden(afterTryGenerate)) return;
         this.error = null;
 
@@ -2793,17 +2769,19 @@ class PromptManager {
             this.activePopupArea = '';
         }
 
+        this.#holdPlace();
         const popup = this.getPopupElement();
         const editorWasBesideList = this.isDesktopSplitLayout() && popup?.parentElement === this.getEditorHost();
         const focused = document.activeElement;
         const focusWasInPopup = popup instanceof HTMLElement && focused instanceof HTMLElement && popup.contains(focused);
         this.restorePopupToOrigin();
         const focusedRow = focused?.closest?.('[data-pm-identifier]');
-        if (this.listElement?.contains(focused) && focused.matches('.prompt-manager-pin-action, .prompt-manager-toggle-action') && focused.promptScope && this.isPromptScopeCurrent(focused.promptScope)) {
+        if (this.listElement?.contains(focused) && focused.promptScope && this.isPromptScopeCurrent(focused.promptScope)) {
+            const switchAction = focused.classList.contains('prompt-manager-pin-action') ? '.prompt-manager-pin-action' : '.prompt-manager-toggle-action';
             this.pendingListFocus = {
                 ...focused.promptScope,
                 identifier: focusedRow.dataset.pmIdentifier,
-                action: focused.classList.contains('prompt-manager-pin-action') ? '.prompt-manager-pin-action' : '.prompt-manager-toggle-action',
+                action: this.getPromptOptionFocus(this.listElement) || switchAction,
             };
         } else if (focused !== document.body) {
             this.pendingListFocus = null;
@@ -3012,8 +2990,6 @@ class PromptManager {
             return false;
         }
 
-        const optionFocus = this.getPromptOptionFocus(promptManagerList);
-        const optionFocusRow = optionFocus && document.activeElement.closest('[data-pm-identifier]')?.dataset.pmIdentifier;
         promptManagerList.innerHTML = '';
         promptManagerList.insertAdjacentHTML('beforeend', listItemHtml);
 
@@ -3064,11 +3040,7 @@ class PromptManager {
         this.pendingListFocus = null;
         if (focus && document.activeElement === document.body && this.isPromptScopeCurrent(focus)) {
             const row = [...promptManagerList.querySelectorAll('[data-pm-identifier]')].find(row => row.dataset.pmIdentifier === focus.identifier);
-            row?.querySelector(focus.action)?.focus({ preventScroll: true });
-        }
-        if (optionFocus && document.activeElement === document.body) {
-            const row = [...promptManagerList.querySelectorAll('[data-pm-identifier]')].find(row => row.dataset.pmIdentifier === optionFocusRow);
-            if (row) this.focusPromptOption(row, optionFocus);
+            if (row) this.focusPromptOption(row, focus.action);
         }
         return true;
     }

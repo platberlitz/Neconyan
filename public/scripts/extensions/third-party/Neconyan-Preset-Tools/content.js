@@ -10,6 +10,7 @@ import { background_settings } from '../../../backgrounds.js';
 import { promptManager } from '../../../openai.js';
 import { power_user } from '../../../power-user.js';
 import { foldSearchText } from '../../../util/fuzzy-search.js';
+import { holdScrollPlace } from '../../../scroll-place.js';
 import {
     buildSectionBlocks,
     computeReorderedOrder,
@@ -33,6 +34,8 @@ let promptContainerObserver = null;
 let promptRefreshTimer = null;
 let promptRefreshFrame = null;
 let isRefreshingPromptSections = false;
+let lastPromptSearchQuery = '';
+let lastUsedSectionId = '';
 
 let settingsContainerElement = null;
 let settingsContainerObserver = null;
@@ -241,11 +244,7 @@ function attachPromptEnhancer() {
     schedulePromptRefresh();
 }
 
-function schedulePromptRefresh() {
-    if (!promptListElement) {
-        return;
-    }
-
+function cancelPromptRefresh() {
     if (promptRefreshTimer !== null) {
         clearTimeout(promptRefreshTimer);
         promptRefreshTimer = null;
@@ -253,7 +252,23 @@ function schedulePromptRefresh() {
 
     if (promptRefreshFrame !== null) {
         cancelAnimationFrame(promptRefreshFrame);
+        promptRefreshFrame = null;
     }
+}
+
+/** Prompt Manager has put new rows in the list. Add the sections before the browser paints it. */
+function handlePromptListDrawn() {
+    attachPromptEnhancer();
+    cancelPromptRefresh();
+    refreshPromptSections();
+}
+
+function schedulePromptRefresh() {
+    if (!promptListElement) {
+        return;
+    }
+
+    cancelPromptRefresh();
 
     // Refresh on the next frame so Prompt Manager can finish its DOM rebuild
     // without letting the raw divider prompt flash on screen.
@@ -878,6 +893,7 @@ function createSectionRow(sectionId, title, sectionName, isOpen, isLocked) {
 
         const nextIsOpen = !getPromptSectionOpenState(settings, sectionId, sectionName);
         setPromptSectionOpenState(settings, sectionId, sectionName, nextIsOpen);
+        lastUsedSectionId = sectionId;
         saveSettingsDebounced();
         schedulePromptRefresh();
     };
@@ -945,15 +961,19 @@ function refreshPromptSections() {
         promptListObserver.disconnect();
     }
 
-    // Neconyan: Keep PromptManager's scroller anchored while rebuilding section rows.
-    const scrollContainer = promptListElement.closest('.sb-shell-panel-scroller, .scrollableInner');
-    const savedScrollTop = scrollContainer?.scrollTop ?? 0;
+    // Neconyan: keep the rows where they are on screen while the section rows are rebuilt.
+    // A new search shows other rows, so then only the scroll position is kept.
+    const query = getPromptSearchQuery();
+    const restorePlace = holdScrollPlace(promptListElement, { rows: query === lastPromptSearchQuery, used: `section:${lastUsedSectionId}` });
+    lastPromptSearchQuery = query;
+    const focused = document.activeElement;
+    const focusedSection = focused?.closest?.('.bpt-section-row');
+    const focusedSectionId = promptListElement.contains?.(focused) ? focusedSection?.dataset.sectionId : undefined;
 
     try {
         cleanupPromptSections();
 
         const settings = ensureSettings();
-        const query = getPromptSearchQuery();
         const rows = getPromptRows();
 
         if (!settings.enablePromptSections) {
@@ -1079,9 +1099,14 @@ function refreshPromptSections() {
             });
         }
 
-        if (scrollContainer) {
-            scrollContainer.scrollTop = savedScrollTop;
+        if (focusedSectionId) {
+            const selector = focused.matches('.bpt-section-lock') ? '.bpt-section-lock' : '.bpt-section-trigger';
+            [...promptListElement.querySelectorAll('.bpt-section-row')]
+                .find(row => row.dataset.sectionId === focusedSectionId)
+                ?.querySelector(selector)?.focus({ preventScroll: true });
         }
+
+        restorePlace();
     }
 }
 
@@ -1820,6 +1845,7 @@ for (const eventName of [
 ]) {
     if (eventName) eventSource.on(eventName, bootstrap);
 }
+document.addEventListener('neconyan:prompt-list-drawn', handlePromptListDrawn);
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') bootstrap();
 });

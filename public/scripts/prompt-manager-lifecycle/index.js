@@ -75,30 +75,3 @@ export function resolvePromptManagerRenderState({
         skipReason: PROMPT_MANAGER_RENDER_SKIP_REASON.NONE,
     };
 }
-
-/**
- * Resolves Prompt Manager scroll restoration policy after a render.
- * @param {object} options Options.
- * @param {unknown} [options.scrollPosition=null] Captured scroll position.
- * @returns {{shouldRestore: boolean, scrollPosition: number|null, shouldRestoreAfterAnimationFrame: boolean}}
- */
-export function resolvePromptManagerScrollRestore({
-    scrollPosition = null,
-} = {}) {
-    if (scrollPosition === undefined || scrollPosition === null) {
-        return {
-            shouldRestore: false,
-            scrollPosition: null,
-            shouldRestoreAfterAnimationFrame: false,
-        };
-    }
-
-    const numericScrollPosition = Number(scrollPosition);
-    const shouldRestore = Number.isFinite(numericScrollPosition);
-
-    return {
-        shouldRestore,
-        scrollPosition: shouldRestore ? numericScrollPosition : null,
-        shouldRestoreAfterAnimationFrame: shouldRestore,
-    };
-}

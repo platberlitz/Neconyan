@@ -12,7 +12,7 @@ function giveOptions(manager, identifier = 'a', pick = 'any', template = 'Base')
     return Object.assign(manager.getPromptById(identifier), { content, neconyan_options: options });
 }
 const page = { document: { activeElement: null, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] }, window: { matchMedia: () => ({ matches: false }) }, HTMLElement: class {} };
-const lifecycle = { './prompt-manager-lifecycle/index.js': { resolvePromptManagerScrollRestore: () => ({ shouldRestore: false }) } };
+const lifecycle = { './prompt-manager-lifecycle/index.js': {} };
 const plain = value => JSON.parse(JSON.stringify(value));
 
 describe('switching an option inside a prompt', () => {
