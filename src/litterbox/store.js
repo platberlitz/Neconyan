@@ -428,7 +428,7 @@ export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE
 export const restoreStepKey = (id, n) => `litterbox:${id}:restore:${n}`;
 
 /** Linked data the server puts back or reports by itself. Anything else is written by the page. */
-const SERVER_LINKS = new Set(['notebooks', 'defaultMarker']);
+const SERVER_LINKS = new Set(['notebooks', 'defaultMarker', 'conversationLinks']);
 
 /** A restore of only some of the files carries no links: they stay with the rest of the item. */
 export const pageMustConfirm = item => !item.manifest.restore?.partial && Object.keys(item.manifest.linked).some(name => !SERVER_LINKS.has(name));
