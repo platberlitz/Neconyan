@@ -1,4 +1,4 @@
-/* global document, $ */
+/* global document, window, $ */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { installSyntheticLongChat } from './chat-scroll-regression-helpers.js';
