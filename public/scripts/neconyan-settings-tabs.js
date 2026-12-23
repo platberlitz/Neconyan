@@ -418,6 +418,28 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
         render();
     }
 
+    function createLitterboxDrawer(parent) {
+        if (!(parent instanceof HTMLElement) || document.getElementById('nn-litterbox-drawer')) return;
+        const drawer = document.createElement('div');
+        drawer.id = 'nn-litterbox-drawer';
+        drawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
+        drawer.dataset.settingsTab = 'account-data';
+        drawer.innerHTML = `
+            <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="How long deleted things are kept before they are gone for good." data-i18n="[title]How long deleted things are kept before they are gone for good." data-sb-search-aliases="Trash, Bin, Deleted items, Undo delete, Recover">
+                <b><i class="fa-solid fa-trash-can" aria-hidden="true"></i> <span data-i18n="Litterbox">Litterbox</span></b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none"></div>
+        `;
+        parent.appendChild(drawer);
+        // Its code and its size are only fetched once somebody looks.
+        drawer.querySelector('.inline-drawer-toggle').addEventListener('click', () => {
+            void import('./litterbox/index.js').then(module => module.fillLitterboxDrawer(drawer.querySelector('.inline-drawer-content'))).catch(error => {
+                console.error('[Neconyan] The Litterbox settings could not load', error);
+            });
+        });
+    }
+
     function createRetiredContentDrawer(parent) {
         if (!(parent instanceof HTMLElement) || document.getElementById('nn-retired-content-drawer')) return;
         const drawer = document.createElement('div');
@@ -718,6 +740,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             col2.appendChild(cacheDrawer);
         }
 
+        createLitterboxDrawer(col2 || col1);
         createRetiredContentDrawer(col2 || col1);
     }
 
@@ -761,6 +784,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             'nn-device-sync-drawer',
             'SillyTavernImportSection',
             'sb-cache-settings-drawer',
+            'nn-litterbox-drawer',
             'nn-retired-content-drawer',
             'sb-aggressive-dom-unload-drawer',
         ]),

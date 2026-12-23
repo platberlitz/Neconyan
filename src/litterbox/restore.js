@@ -10,7 +10,7 @@ export function restoreAnswer({ id, manifest }) {
     const { name, renamedFrom = null, recordId, report = [], steps, partial = false } = manifest.restore;
     const results = steps.flatMap(step => step.result?.report ?? []);
     return {
-        ok: true, id, kind: manifest.kind, label: manifest.label, name, renamedFrom, origin: manifest.origin,
+        ok: true, id, kind: manifest.kind, label: manifest.label, name, renamedFrom, origin: manifest.origin, counts: manifest.counts,
         ...(recordId ? { recordId } : {}),
         ...(partial ? { partial, linked: {} } : { linked: manifest.linked }), report: [...report, ...results],
     };

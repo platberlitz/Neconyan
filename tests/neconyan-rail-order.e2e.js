@@ -6,7 +6,7 @@ import { applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js'
 
 const key = 'NeconyanWorkspaceRailOrder.v1';
 const groups = {
-    primary: ['home', 'characters', 'model', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'extensions'],
+    primary: ['home', 'characters', 'model', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'litterbox', 'extensions'],
     advanced: ['presets', 'sampling', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe'],
     lore: ['persona', 'expressions', 'quick-image-gen', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine'],
     appearance: ['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes'],
@@ -199,7 +199,7 @@ for (const phone of [false, true]) {
             // Exercise the real account save/load flow without changing the preview account.
             const state = await storeOrder(page, { enabled: false, primary: ['model', 'model', 'removed', 'home', 'story'] });
             await ready(page);
-            expect(await order(page, 'primary')).toEqual(['model', 'home', 'characters', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'extensions']);
+            expect(await order(page, 'primary')).toEqual(['model', 'home', 'characters', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'litterbox', 'extensions']);
             let checkbox = await settings(page, phone);
             const reset = page.locator(`[data-sb-rail-order-reset="${phone ? 'mobile' : 'desktop'}"]`);
             await expect(checkbox).not.toBeChecked();

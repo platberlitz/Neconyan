@@ -140,7 +140,7 @@ router.post('/delete', authoringRoute(function (request, response, lease) {
         try {
             if (disposalOf(request) === 'litterbox') {
                 const litterbox = moveToLitterboxLocked(lease, {
-                    directories: request.user.directories, kind: 'preset', label: name, origin: { apiId: request.body.apiId, name }, batch: request.body.batch,
+                    directories: request.user.directories, kind: 'preset', label: name, origin: { apiId: request.body.apiId, name, folder: path.relative(request.user.directories.root, settings.folder).split(path.sep).join('/') }, batch: request.body.batch,
                     files: [{ filename: fullpath, role: 'record' }], linked: defaultPreset ? { defaultMarker: true } : {}, kinds: LITTERBOX_KIND_HOOKS, remove,
                 });
                 return response.send({ ok: true, litterbox });

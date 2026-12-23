@@ -182,6 +182,16 @@ function folderFiles(directory) {
     return files;
 }
 
+/** The kept files of an item, for a download. Works without a readable record, so a damaged item can still be saved. */
+export function keptFiles(directories, id) {
+    const directory = itemDirectory(directories, id);
+    if (!exists(directory)?.isDirectory()) throw gone();
+    const payload = path.join(directory, 'payload');
+    const files = folderFiles(payload).filter(filename => fs.lstatSync(filename).isFile());
+    if (!files.length) throw gone();
+    return { label: readManifest(directory, id)?.manifest?.label ?? '', files: files.map(filename => ({ filename, name: path.relative(payload, filename).split(path.sep).join('/') })) };
+}
+
 function saveManifest(item) {
     writeRecordSync(path.join(item.directory, 'manifest.json'), item.manifest);
     return item;
@@ -423,10 +433,12 @@ export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE
     ].sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0) || (a.id < b.id ? -1 : 1));
     const wanted = Array.isArray(kind) ? new Set(kind) : kind ? new Set([kind]) : null;
     const matching = wanted ? rows.filter(row => wanted.has(row.kind)) : rows;
+    const kinds = {};
+    for (const row of rows) kinds[row.kind] = (kinds[row.kind] ?? 0) + 1;
     const start = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
     const size = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, LITTERBOX_PAGE_SIZE) : LITTERBOX_PAGE_SIZE;
     return {
-        items: matching.slice(start, start + size), offset: start, total: matching.length, ids: matching.map(row => row.id),
+        items: matching.slice(start, start + size), offset: start, total: matching.length, ids: matching.map(row => row.id), kinds,
         bytes: rows.reduce((total, row) => total + row.bytes, 0), count: rows.length,
     };
 }

@@ -101,4 +101,14 @@ export const lorebookKind = Object.freeze({
     },
 });
 
-export const presetKind = Object.freeze({ ...shared });
+export const presetKind = Object.freeze({
+    ...shared,
+    /** The page keeps its presets in memory, so it gets the restored one with the answer. */
+    async completeRestore(directories, answer) {
+        const { folder } = answer.origin;
+        if (typeof folder !== 'string') return;
+        try { answer.preset = JSON.parse(await fs.promises.readFile(path.join(directories.root, folder, `${answer.name}${EXTENSION}`), 'utf8')); } catch (error) {
+            console.warn('Litterbox: a restored preset shows after a reload.', error);
+        }
+    },
+});

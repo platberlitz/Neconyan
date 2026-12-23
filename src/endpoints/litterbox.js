@@ -1,4 +1,6 @@
+import archiver from 'archiver';
 import express from 'express';
+import sanitize from 'sanitize-filename';
 import { roleplayAccountBase, roleplayAccountStamp, roleplayError, withRoleplayAccount } from '../roleplay-store.js';
 import { settleRoleplayPendingLocked } from '../roleplay-lifecycle.js';
 import { LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
@@ -6,7 +8,7 @@ import { purgeItemLocked } from '../litterbox/purge.js';
 import { recoverLitterboxLocked } from '../litterbox/recovery.js';
 import { confirmRestoreLocked, restoreAnswer, restoreItemLocked } from '../litterbox/restore.js';
 import {
-    annotateItemLocked, isLitterboxId, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, restoreDone, validRetentionDays, writeLitterboxSettingsLocked,
+    annotateItemLocked, isLitterboxId, keptFiles, listItems, litterboxEnabled, readAllItems, readLitterboxSettings, restoreDone, validRetentionDays, writeLitterboxSettingsLocked,
 } from '../litterbox/store.js';
 import { startLitterboxSweeper } from '../litterbox/sweeper.js';
 import { countDueWith, markLitterboxLocked } from '../litterbox/timer.js';
@@ -60,9 +62,13 @@ const route = (handler, after = null) => async (request, response) => {
         }
         const stamp = roleplayAccountStamp(base);
         const answer = withRoleplayAccount(base, stamp, lease => handler(request, lease));
-        return response.json(after ? await after(answer, base, stamp) : answer);
+        const result = after ? await after(answer, base, stamp, response) : answer;
+        return response.headersSent ? undefined : response.json(result);
     } catch (error) {
-        if (response.headersSent) throw error;
+        if (response.headersSent) {
+            console.error('Litterbox download stopped.', error);
+            return response.destroy(error);
+        }
         if (!error.status || error.status >= 500) console.error('Litterbox request failed.', error);
         return response.status(error.status || 500).json({ error: error.message, code: error.code ?? null, ...(error.owner ? { owner: error.owner } : {}) });
     }
@@ -126,6 +132,18 @@ router.post('/empty', route((request, lease) => {
         await new Promise(resolve => setImmediate(resolve));
     }
     return { ok: true, deleted, kept: ids.length - deleted };
+}));
+
+/** The files as they were, for anything that cannot be restored here. */
+router.post('/download', route((request) => keptFiles(request.user.directories, request.body?.id), async ({ label, files }, _base, _stamp, response) => {
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    archive.on('error', error => response.destroy(error));
+    archive.on('warning', error => response.destroy(error));
+    response.on('close', () => archive.abort());
+    response.attachment(`${sanitize(label) || 'litterbox-item'}.zip`);
+    archive.pipe(response);
+    for (const { filename, name } of files) archive.file(filename, { name });
+    await archive.finalize();
 }));
 
 router.post('/annotate', route((request, lease) => {

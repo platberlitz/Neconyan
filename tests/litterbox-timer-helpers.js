@@ -76,6 +76,9 @@ export async function litterboxAccount(t, { enabled = true, owner = 'litterbox-t
             const response = await fetch(`http://127.0.0.1:${server.address().port}/api/litterbox${url}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
             });
+            if (response.headers.get('content-type')?.includes('zip')) {
+                return { status: response.status, name: response.headers.get('content-disposition'), bytes: Buffer.from(await response.arrayBuffer()) };
+            }
             return { status: response.status, json: await response.json() };
         };
     };
