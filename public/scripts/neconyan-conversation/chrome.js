@@ -1,11 +1,13 @@
 import { animation_duration, characters } from '../../script.js';
 import { debounce_timeout } from '../constants.js';
 import { loadStylesheetAsync } from '../dynamic-styles.js';
+import { t } from '../i18n.js';
 import { isIOSWebKitPlatform } from '../mobile-send-button.js';
 import { getUserAvatar } from '../personas.js';
 import { normalizeScenarioAvatar } from '../persona-appendix-avatar.js';
 import { loadMovingUIState, power_user } from '../power-user.js';
 import { dragElement, shouldSendOnEnter } from '../RossAscends-mods.js';
+import { shownError } from '../shown-error.js';
 import { debounce } from '../utils.js';
 import { addConversationFilesToInput, clearConversationAttachmentInput, submitAcceptedReply, submitConversationInput, updateConversationAttachmentPreview } from './attachments.js';
 import { CHROME_IDS, DEFAULT_GROUNDED_DIALOGUE_RULES, DEFAULT_CHATROOM_PROMPT, SAFE_TOAST_OPTIONS } from './constants.js';
@@ -825,7 +827,8 @@ export function bindConversationChromeControls(sheld) {
                     break;
                 }
                 const fallbackName = `Chat ${getConversationBranches(avatar, { groupId }).length + 1}`;
-                const name = globalThis.prompt?.(`Name this Conversation branch for ${character?.name || 'this character'}`, fallbackName) || fallbackName;
+                const name = globalThis.prompt?.(character?.name
+                    ? t`Name this Conversation branch for ${character.name}` : t`Name this Conversation branch for this character`, fallbackName) || fallbackName;
                 createConversationBranchForAvatar(avatar, name, { groupId });
                 openConversationWorkspaceForAvatar(avatar, {
                     groupId: groupId || null,
@@ -842,7 +845,7 @@ export function bindConversationChromeControls(sheld) {
                 const branchId = target.dataset.branchId;
                 const branch = getConversationBranches(avatar, { groupId }).find(item => item.id === branchId);
                 if (avatar && branchId && branch) {
-                    const name = globalThis.prompt?.('Rename Conversation branch', branch.name || 'Conversation');
+                    const name = globalThis.prompt?.(t`Rename Conversation branch`, branch.name || 'Conversation');
                     if (name?.trim()) {
                         renameConversationBranch(avatar, branchId, name, { groupId });
                         schedulePalsRailRender();
@@ -861,7 +864,7 @@ export function bindConversationChromeControls(sheld) {
                 const branch = getConversationBranches(avatar, { groupId }).find(item => item.id === branchId);
                 if (avatar && branchId && branch) {
                     const confirmed = typeof globalThis.confirm === 'function'
-                        ? globalThis.confirm(`Delete the "${branch.name || 'Conversation'}" branch? This cannot be undone.`)
+                        ? globalThis.confirm(t`Delete the "${branch.name || 'Conversation'}" branch? This cannot be undone.`)
                         : true;
                     if (confirmed) {
                         deleteConversationBranch(avatar, branchId, { groupId });
@@ -943,7 +946,7 @@ export function bindConversationChromeControls(sheld) {
                 break;
             case 'delete-message': {
                 const confirmed = typeof globalThis.confirm === 'function'
-                    ? globalThis.confirm('Delete this Conversation message?')
+                    ? globalThis.confirm(t`Delete this Conversation message?`)
                     : true;
                 if (confirmed) {
                     deleteConversationMessage(target.dataset.messageId);
@@ -1094,7 +1097,7 @@ export function bindConversationChromeControls(sheld) {
                         toastr.info('The schedule is still being written on the server. It appears here when it is saved.');
                     } else {
                         console.error('Schedule generation error:', err);
-                        toastr.error(`Could not make the schedule. ${err?.message || ''}`.trim(), '', SAFE_TOAST_OPTIONS);
+                        toastr.error(t`Could not make the schedule. ${err?.message ? shownError(err) : ''}`.trim(), '', SAFE_TOAST_OPTIONS);
                     }
                 } finally {
                     conversationState.scheduleGenerationBusy = false;

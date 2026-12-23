@@ -40,6 +40,7 @@ import { renderTemplateAsync } from './templates.js';
 import { beginRoleplaySave, finishRoleplaySave, sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { t } from './i18n.js';
 import { eventSource, event_types } from './events.js';
+import { uiText } from './ui-text.js';
 
 import {
     getUniqueName,
@@ -78,10 +79,10 @@ async function getExistingChatNames(expectedOwner) {
         body: JSON.stringify({ avatar_url: character.avatar, simple: true }),
     });
 
-    if (expectedOwner && !response.ok) throw new Error('The chat list could not be verified. Refresh before branching.');
+    if (expectedOwner && !response.ok) throw new Error(uiText('The chat list could not be verified. Refresh before branching.'));
     if (response.ok) {
         const data = await response.json();
-        if (expectedOwner && (!Array.isArray(data) || data.some(file => typeof file?.file_name !== 'string'))) throw new Error('The chat list could not be verified. Refresh before branching.');
+        if (expectedOwner && (!Array.isArray(data) || data.some(file => typeof file?.file_name !== 'string'))) throw new Error(uiText('The chat list could not be verified. Refresh before branching.'));
         const chats = Object.values(data).map(x => x.file_name.replace('.jsonl', ''));
         return [...chats];
     }
@@ -230,7 +231,7 @@ export async function createBranch(mesId, { swipeId = null, assertSource, withMe
         return `${cleanName} - Branch #${i}`;
     }
     assertSource?.();
-    if (assertSource && !expectedOwner) throw new Error('Sign in before branching this story.');
+    if (assertSource && !expectedOwner) throw new Error(uiText('Sign in before branching this story.'));
     const existingChats = await getExistingChatNames(expectedOwner);
     if (assertSource) {
         let naming;

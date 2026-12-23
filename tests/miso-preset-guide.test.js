@@ -4,6 +4,7 @@ import {
     PRESET_GUIDE_QUESTIONS,
     createDefaultPresetAnswers,
     describePresetStart,
+    presetGuideLabel,
     recommendPresetStart,
 } from '../public/scripts/miso-preset-guide.js';
 
@@ -41,6 +42,15 @@ describe('Miso preset guide', () => {
         expect(describePresetStart()).toEqual({ purpose: 'Roleplay', maxTokens: '500', temperature: '1.0' });
         expect(describePresetStart({ purpose: 'story', length: 'long', tone: 'playful' }))
             .toEqual({ purpose: 'Story writing', maxTokens: '900', temperature: '1.15' });
+    });
+
+    test('its short answers are found under keys of their own and read the same in English', () => {
+        const labels = translate => PRESET_GUIDE_QUESTIONS.slice(1).map(question => question.choices.map(choice => presetGuideLabel(choice.label, translate)));
+        expect(labels(text => text)).toEqual([['Short', 'Medium', 'Long'], ['Steady', 'Balanced', 'Playful']]);
+        expect(labels((text, key) => key ?? text)).toEqual([
+            ['scoped.miso_preset.short', 'Medium', 'scoped.miso_preset.long'],
+            ['scoped.miso_preset.steady', 'Balanced', 'scoped.miso_preset.playful'],
+        ]);
     });
 
     test('asks three questions with three choices and loads nothing else', () => {

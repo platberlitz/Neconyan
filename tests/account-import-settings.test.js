@@ -11,6 +11,7 @@ function fixture() {
         getCurrentUserHandle: () => 'alice', settingsSaveQueue: Promise.resolve(), settingsLoadRevision: 0, pendingSettingsAcknowledgements: 0,
         accountImportSettingsPause: null, acknowledgedGenerationSettings: { saved: true },
         saveSettingsInner: jest.fn(async () => true), saveSettingsDebounced: jest.fn(), cancelDebounce: jest.fn(),
+        uiText: text => text,
     };
     runInNewContext(functions, context);
     return context;

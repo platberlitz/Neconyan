@@ -4,6 +4,7 @@ import { normalizeContentText } from '../../public/scripts/generation-format.js'
 import { createStreamTools } from './stream-tools.js';
 import { readMessageReplay } from './tool-call-replay.js';
 import { MAX_GENERATION_STREAM_BYTES, MAX_GENERATION_TEXT_BYTES } from './stream-limits.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Assemble a complete provider stream; never turn an EOF without a final event into a reply. */
 export function assembleGenerationStream(raw, options) {
@@ -46,14 +47,14 @@ export function createGenerationStream(onUpdate, { allowTools = false, createCol
             return;
         }
         let chunk;
-        try { chunk = JSON.parse(data); } catch { throw new Error('The AI service sent a reply that could not be read.'); }
+        try { chunk = JSON.parse(data); } catch { throw new Error(uiText('The AI service sent a reply that could not be read.')); }
         outcome ??= classifyGenerationOutcome(chunk);
         if (outcome) complete = true;
         if (generationErrorEnvelope(chunk, eventType)) {
             if (outcome) return;
-            throw new Error('The AI service rejected the reply while it was streaming.');
+            throw new Error(uiText('The AI service rejected the reply while it was streaming.'));
         }
-        if (terminated) throw new Error('The AI service sent extra text after the reply had finished.');
+        if (terminated) throw new Error(uiText('The AI service sent extra text after the reply had finished.'));
         const choice = chunk.choices?.find((value, index) => (value.index ?? index) === 0);
         const delta = choice?.delta ?? choice?.message;
         structuredPrefill = choice?.structured_prefill ?? structuredPrefill;
@@ -98,7 +99,7 @@ export function createGenerationStream(onUpdate, { allowTools = false, createCol
         textBytes += Buffer.byteLength(nextText);
         reasoningBytes += Buffer.byteLength(nextReasoning);
         if (textBytes > MAX_GENERATION_TEXT_BYTES || reasoningBytes > MAX_GENERATION_TEXT_BYTES) {
-            throw new Error('The reply or its thinking text is over the 2 MB limit.');
+            throw new Error(uiText('The reply or its thinking text is over the 2 MB limit.'));
         }
         text += nextText;
         reasoning += nextReasoning;
@@ -120,7 +121,7 @@ export function createGenerationStream(onUpdate, { allowTools = false, createCol
         },
         finish() {
             if (pending) { accept(pending.replace(/\r\n/g, '\n')); pending = ''; }
-            if (unsupportedOutput && !outcome) throw new Error('The AI service sent a kind of output that a Roleplay reply cannot save.');
+            if (unsupportedOutput && !outcome) throw new Error(uiText('The AI service sent a kind of output that a Roleplay reply cannot save.'));
             if (collector?.reader) {
                 const rest = collector.reader.push({}, true);
                 text += rest.content;

@@ -71,7 +71,7 @@ const workflowDecision = sourceFunction('../public/script.js', 'nativeRoleplayWo
 
 function workflowContext(workflows, routing, willRun = () => true) {
     return vm.runInNewContext(`(${workflowDecision})`, {
-        willRunNativeRoleplayWorkflow: willRun, loadNativeRoleplayWorkflows: async () => workflows, __routing: routing, console,
+        willRunNativeRoleplayWorkflow: willRun, loadNativeRoleplayWorkflows: async () => workflows, __routing: routing, console, uiText: text => text,
     });
 }
 

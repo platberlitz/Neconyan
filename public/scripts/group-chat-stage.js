@@ -1,9 +1,12 @@
+import { formatLocaleSlots } from './localization-format.js';
+
 /**
  * The group bar's stage line: who answers next and where the scene is, in a short phone form,
  * a longer desktop form and a full sentence for screen readers. Pure so Node tests can pin it.
  */
 
 const plain = (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
+const plainScoped = (english, _key, ...values) => formatLocaleSlots(english, ...values);
 
 /**
  * @typedef {object} GroupStageInput
@@ -21,19 +24,20 @@ const plain = (strings, ...values) => strings.reduce((text, part, index) => text
  * @property {number} [total] Members in the group
  */
 
-function nextForms(names, t) {
+function nextForms(names, t, translate) {
     const [first, ...rest] = names;
     // The long form keeps the existing 'Next up' wording, which is already translated.
-    if (!rest.length) return { short: t`Next: ${first}`, long: t`Next up: ${first}` };
-    return { short: t`Next: ${first} +${rest.length}`, long: t`Next up: ${first}, then ${rest.join(', ')}` };
+    if (!rest.length) return { short: translate('Next: ${0}', 'scoped.group.next_one', first), long: t`Next up: ${first}` };
+    return { short: translate('Next: ${0} +${1}', 'scoped.group.next_more', first, rest.length), long: t`Next up: ${first}, then ${rest.join(', ')}` };
 }
 
 /**
  * @param {GroupStageInput} input
  * @param {(strings: TemplateStringsArray, ...values: any[]) => string} [t] Translator tag
+ * @param {(english: string, key: string, ...values: any[]) => string} [translate] Fills a caption that has its own scoped key; named so that the catalogue collects its texts
  * @returns {{ short: string, long: string, sceneShort: string, sceneLong: string, sentence: string, tone: string }}
  */
-export function describeGroupStage(input = {}, t = plain) {
+export function describeGroupStage(input = {}, t = plain, translate = plainScoped) {
     const names = list => (Array.isArray(list) ? list.filter(Boolean) : []);
     const whisper = names(input.whisper);
     const queue = names(input.queue);
@@ -45,7 +49,7 @@ export function describeGroupStage(input = {}, t = plain) {
         const name = input.blocked.name;
         tone = 'blocked';
         forms = input.blocked.reason === 'away'
-            ? { short: t`${name} is away`, long: t`${name} is away. Bring them back to let them speak.` }
+            ? { short: translate('${0} is away', 'scoped.group.member_away', name), long: t`${name} is away. Bring them back to let them speak.` }
             : { short: t`${name} is muted`, long: t`${name} is muted. Unmute to let them speak.` };
     } else if (Number.isFinite(input.talking) && input.talking !== null) {
         const left = Math.max(0, Number(input.talking));
@@ -57,12 +61,14 @@ export function describeGroupStage(input = {}, t = plain) {
     } else if (whisper.length) {
         tone = 'whisper';
         forms = {
-            short: whisper.length > 1 ? t`Whisper: ${whisper[0]} +${whisper.length - 1}` : t`Whisper: ${whisper[0]}`,
+            short: whisper.length > 1
+                ? translate('Whisper: ${0} +${1}', 'scoped.group.whisper_more', whisper[0], whisper.length - 1)
+                : translate('Whisper: ${0}', 'scoped.group.whisper_one', whisper[0]),
             long: t`Whisper to ${whisper.join(', ')}`,
         };
     } else if (queue.length) {
         tone = 'queued';
-        forms = nextForms(queue, t);
+        forms = nextForms(queue, t, translate);
     } else if (input.strategy === 'director') {
         if (predicted.length) {
             const text = t`Director picked: ${predicted.join(', ')}`;
@@ -76,11 +82,11 @@ export function describeGroupStage(input = {}, t = plain) {
     } else if (input.strategy === 'manual') {
         forms = { short: t`You pick`, long: t`You pick who answers` };
     } else if (input.strategy === 'list') {
-        forms = predicted.length ? nextForms(predicted, t) : { short: t`Roster order`, long: t`Members answer in roster order` };
+        forms = predicted.length ? nextForms(predicted, t, translate) : { short: t`Roster order`, long: t`Members answer in roster order` };
     } else if (input.strategy === 'pooled' && predicted.length > 1) {
         forms = { short: t`One of ${predicted.length} answers`, long: t`Next from: ${predicted.join(', ')}` };
     } else if (input.strategy === 'pooled' && predicted.length === 1) {
-        forms = nextForms(predicted, t);
+        forms = nextForms(predicted, t, translate);
     } else {
         forms = { short: t`Whoever fits`, long: t`Whoever fits answers` };
     }

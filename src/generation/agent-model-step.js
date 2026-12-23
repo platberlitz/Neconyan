@@ -13,6 +13,7 @@ import { runChatProfile } from './service.js';
 import { beginDiagnosticAgent, endDiagnosticAgent } from '../diagnostic-activity.js';
 import { isRoleplayAgentStop, withRoleplayAgentStop } from './roleplay-agent-stop.js';
 import { isRoleplayCompanionStop } from './roleplay-companion-stop.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_RECOVERY', message, 503);
 const limited = result => ['length', 'max_tokens', 'MAX_TOKENS', 'max_output_tokens'].includes(result.finishReason
@@ -61,7 +62,7 @@ async function runAgentModelWithFallbacks(context, options) {
         const failed = lock(() => readArtifact(context.directories, context.job.id, failedKey));
         if (failed !== undefined && !last) {
             if (failed?.identity !== attemptIdentity) throw fail('The saved Agent fallback record is damaged.');
-            lastError = Object.assign(new Error(String(failed.reason || 'The Agent connection failed.')), {
+            lastError = Object.assign(new Error(String(failed.reason || uiText('The Agent connection failed.'))), {
                 status: failed.status, code: failed.code, generationOutcome: failed.generationOutcome,
             });
             continue;
@@ -83,7 +84,7 @@ async function runAgentModelWithFallbacks(context, options) {
             console.warn(`[Agents] ${options.name} failed on connection ${attempt.binding?.profileId || 'main model'}; trying fallback ${index + 1}.`, error?.message ?? error);
         }
     }
-    return settle(lastError ?? (emptyResult ? null : fail('Every Agent connection failed.')));
+    return settle(lastError ?? (emptyResult ? null : fail(uiText('Every Agent connection failed.'))));
 }
 
 /**
@@ -150,7 +151,7 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
             const counter = await getCounter(tokenizer);
             const tokens = messages.reduce((sum, message) => sum + counter.count(JSON.stringify(message)) + 4, 16);
             const outputTokens = Math.min(maxTokens, limit - tokens - 64);
-            if (!Number.isSafeInteger(outputTokens) || outputTokens < 1) throw roleplayError('ROLEPLAY_AGENT_BUDGET', 'The complete Agent input does not fit its saved model context.', 409);
+            if (!Number.isSafeInteger(outputTokens) || outputTokens < 1) throw roleplayError('ROLEPLAY_AGENT_BUDGET', uiText('The complete Agent input does not fit its saved model context.'), 409);
             const data = { identity: inputIdentity, messages, maxTokens: outputTokens, macroState: environment.captureState(),
                 ...(prefill.active ? { prefillReply: prefill.reply } : {}) };
             input = { ...data, hash: roleplayHash(data) };
@@ -206,7 +207,7 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
         }
         const blocked = classifyGenerationOutcome(response?.response);
         if (blocked) throw providerBlockedError(blocked);
-        if (typeof response?.text !== 'string' || Buffer.byteLength(response.text) > 256 * 1024) throw fail('The Agent returned no valid bounded text result.');
+        if (typeof response?.text !== 'string' || Buffer.byteLength(response.text) > 256 * 1024) throw fail(uiText('The Agent returned no valid bounded text result.'));
         // Neconyan: a prefill the server left out was never continued, so its text is neither completed nor removed from the reply.
         const prefillSkipped = assistantPrefillWasSkipped(response?.response);
         const prefillText = prefillSkipped ? response.text : stripPrefilledReasoning(response.text, input.messages);

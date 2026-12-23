@@ -1,6 +1,6 @@
 import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
 import { getContext } from '../host.js';
-import { element, emptyState, errorMessage, field, replace, statusRegion, button } from '../dom.js';
+import { element, emptyState, errorMessage, field, replace, statusRegion, button, translate } from '../dom.js';
 import { isLogRecordingEnabled, setLogRecordingEnabled } from '../log.js';
 import { getSettings, isSettingsReadOnly, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
@@ -205,7 +205,7 @@ export function createLogTab({ tokenLog }) {
         });
 
         const clear = button('Delete everything recorded', async () => {
-            const confirmed = globalThis.confirm?.('Delete every recorded prompt? The recording switch is not changed.');
+            const confirmed = globalThis.confirm?.(translate('Delete every recorded prompt? The recording switch is not changed.'));
             if (!confirmed) {
                 return;
             }

@@ -21,6 +21,7 @@ import { getDiagnosticJobActivity } from '../diagnostic-activity.js';
 import { assertScratchpadImageRetry } from '../scratchpad/images.js';
 import { retryDistillJob } from '../labs/store.js';
 import { retryApplicationJob } from '../operations/jobs.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -97,7 +98,7 @@ router.get('/:id', (request, response) => {
     try {
         const { owner, directories } = directoriesFor(request);
         const job = getJob(directories, request.params.id);
-        if (job && job.owner !== owner) return response.status(404).json({ error: 'That job could not be found.' });
+        if (job && job.owner !== owner) return response.status(404).json({ error: uiText('That job could not be found.') });
         if (!job) return response.status(404).json({ error: 'That job could not be found.' });
         response.set('X-Neconyan-Job', job.id);
         return response.json({ job, diagnostics: getDiagnosticJobActivity(owner, job.id) });
@@ -112,7 +113,7 @@ router.get('/:id/result', (request, response) => {
         const job = getJob(directories, request.params.id);
         if (!job || job.owner !== owner) return response.status(404).json({ error: 'That job could not be found.' });
         const result = readArtifact(directories, job.id, 'result');
-        if (result === undefined) return response.status(409).json({ error: 'This job has not finished, so there is no result yet.' });
+        if (result === undefined) return response.status(409).json({ error: uiText('This job has not finished, so there is no result yet.') });
         return response.json(result);
     } catch (error) {
         return fail(response, error);
@@ -438,7 +439,7 @@ router.post('/:id/retry', async (request, response) => {
             await generations.retryGeneration({ root: directories.root, directories, owner, id: job.id });
             return response.json({ job: getJob(directories, job.id) });
         }
-        if (!['failed', 'interrupted'].includes(job.state)) return response.status(409).json({ error: 'Only jobs that failed or were interrupted can be tried again.' });
+        if (!['failed', 'interrupted'].includes(job.state)) return response.status(409).json({ error: uiText('Only jobs that failed or were interrupted can be tried again.') });
         if (job.type === 'labs.distill') return response.json({ job: retryDistillJob({ owner, directories }, job) });
         if (job.type.startsWith('operations.') && job.intent?.operations) {
             return response.json({ job: retryApplicationJob({ owner, directories }, job) });
@@ -448,13 +449,13 @@ router.post('/:id/retry', async (request, response) => {
             return withRoleplayAccount({ directories, owner }, job.intent.media, () => {
                 if (readRoleplayKeptReply({ directories, jobId: job.id })?.state === 'done'
                     || roleplayKeptReplyPending({ directories, jobId: job.id })) {
-                    return response.status(409).json({ error: 'This reply has already been saved or is still being saved.' });
+                    return response.status(409).json({ error: uiText('This reply has already been saved or is still being saved.') });
                 }
                 return response.json({ job: retryRoleplayFamily(directories, job.id, owner).job });
             });
         }
         if (job.type === 'roleplay.candidate' && job.parentId) {
-            return response.status(409).json({ error: 'Retry the Roleplay reply rather than an individual step.' });
+            return response.status(409).json({ error: uiText('Retry the Roleplay reply rather than an individual step.') });
         }
         if (job.type === 'conversation.reply' && (job.children ?? []).length) {
             return response.json({ job: retryConversationFamily(directories, job.id).job });

@@ -2,7 +2,7 @@ import { listComparableProfiles } from '../ab.js';
 import { hasUnsavedPresetEdits } from '../apply-state.js';
 import { mountSavedPromptingResults } from '../native.js';
 import { CAVEAT_TEXT } from '../constants.js';
-import { button, element, errorMessage, field, formatTokens, hostT, promptField, replace, statusRegion, translate, written } from '../dom.js';
+import { button, element, errorMessage, field, formatTokens, hostT, promptField, replace, shownError, statusRegion, translate, written } from '../dom.js';
 import { getContext, loadHost } from '../host.js';
 import { createCharacterPicker, createPersonaPicker } from './character-picker.js';
 import { greetingOption, profileOption } from './options.js';
@@ -746,13 +746,13 @@ export function createScenesTab() {
                 attributes: { 'data-i18n-ignore': '' },
             }));
             if (column.error) {
-                panel.append(element('pre', { className: 'sbpl-ab-body sbpl-ab-error', text: column.error }));
+                panel.append(element('pre', { className: 'sbpl-ab-body sbpl-ab-error', text: shownError(column.error) }));
             }
             for (const turn of column.turns) {
                 const label = element('p', { className: 'sbpl-scene-turn-label', text: turnLabel(turn) });
                 const body = element('pre', {
                     className: turn.error ? 'sbpl-ab-body sbpl-ab-error' : 'sbpl-ab-body',
-                    text: turn.error ?? turn.text,
+                    text: turn.error ? shownError(turn.error) : turn.text,
                 });
                 panel.append(label);
                 panel.append(element('p', {

@@ -6,7 +6,7 @@ import { reconcilePromptOptions, hasPromptOptions } from '../public/scripts/prom
 import {
     FAMILY, IDS_17, MY_PROMPT_ID, NAME_16, NAME_17, NAME_18,
     editedCopy16, editedCopy17, ethereality, idOf, manifestWith17, orderOf, pristine16,
-    promptById, recreatedCopy16, rowOf, simulated17, simulated18, stamped,
+    optionConflicts, promptById, recreatedCopy16, rowOf, simulated17, simulated18, stamped,
 } from './preset-update-fixtures.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -335,4 +335,17 @@ test('a copy that skipped a version follows each row through every step', () => 
     expect(unknown.renamedPrompts).toEqual({ tone: 'tone3', tone2: 'tone3', length: 'size' });
     expect(Object.keys(unknown.movedToOptions).sort()).toEqual(['mood', 'oldMood', 'short']);
     expect(composeUpdateMaps(undefined, null, '18.0')).toEqual({ renamedPrompts: {}, movedToOptions: {} });
+});
+
+test('option conflicts keep their English label and hand over the plain names for a translated title', () => {
+    const [base, mine, incoming] = optionConflicts();
+    const { items } = mergePreset({ base, mine, incoming, maps: {} });
+    expect(Object.fromEntries(items.filter(entry => entry.title).map(entry => [entry.label, entry.title]))).toEqual({
+        'Director: set name': { form: 'set-name', prompt: 'Director' },
+        'Director: set \'Mood\' mode': { form: 'set-mode', prompt: 'Director', name: 'Mood' },
+        'Director: set \'Extras\'': { form: 'set', prompt: 'Director', name: 'Extras' },
+        'Director: option \'My fast\' name': { form: 'option-name', prompt: 'Director', name: 'My fast' },
+        'Director: option \'My fast\' text': { form: 'option-text', prompt: 'Director', name: 'My fast' },
+        'Director: option \'Slow\'': { form: 'option', prompt: 'Director', name: 'Slow' },
+    });
 });

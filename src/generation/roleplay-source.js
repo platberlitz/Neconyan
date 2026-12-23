@@ -14,6 +14,8 @@ import { roleplayChatFollowHash } from './roleplay-chat-follow.js';
 import { inspectRoleplayFileStat, readRoleplayFile, roleplayAvatarOwner, validRoleplayAvatar, roleplayError, roleplayHash, roleplayLease, roleplayPathKey, saveRoleplayAccount, withRoleplayAccountLock } from '../roleplay-store.js';
 
 export { roleplayPathKey } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const ROLEPLAY_METADATA_KEY = 'neconyan_roleplay';
 
@@ -293,7 +295,7 @@ function inspectEntity(lease, kind, id, { storage = false } = {}) {
     const locator = kind === 'character' ? { avatar: id } : { groupId: id };
     const filename = path.join(kind === 'character' ? scope.directories.characters : scope.directories.groups, kind === 'character' ? id : id + '.json');
     const file = readRoleplayFile(filename, 64 * 1024 * 1024);
-    if (!file) throw roleplayError('ROLEPLAY_SOURCE_MISSING', 'A required Roleplay character or group no longer exists.', 404);
+    if (!file) throw roleplayError('ROLEPLAY_SOURCE_MISSING', uiText('A required Roleplay character or group no longer exists.'), 404);
     const { data, contentHash } = kind === 'character' ? decodedCharacter(filename, file, id)
         : roleplayEntityContent(kind, id, file.bytes, { storage });
     const existing = state.paths[roleplayPathKey(state, kind, locator)];
@@ -342,8 +344,6 @@ function checkGroupOwnership(lease, locator, groupId, read) {
     return group;
 }
 
-const SOURCE_CHANGE_OUTCOME = 'so it was stopped instead of saving over that change. Try again.';
-
 /** Recheck the exact pending source without enrolling resources or bypassing normal-read barriers. */
 export function assertPendingRoleplayDependencies(lease) {
     const { state } = roleplayLease(lease);
@@ -356,13 +356,13 @@ export function assertPendingRoleplayDependencies(lease) {
         if (!resource || resource.status !== 'live' || resource.accountId !== state.accountId || resource.dataEpoch !== state.dataEpoch
             || resource.kind !== dependency.kind || resource.revision !== dependency.revision || current.contentHash !== dependency.contentHash
             || !isDeepStrictEqual(resource.locator, dependency.locator) || resource.head.rawHash !== current.file.rawHash
-            || !isDeepStrictEqual(resource.head.physical, current.file.physical)) throw roleplayError('ROLEPLAY_SOURCE_CHANGED', `A character card or group this chat uses was saved after this was requested, ${SOURCE_CHANGE_OUTCOME}`);
+            || !isDeepStrictEqual(resource.head.physical, current.file.physical)) throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('A character card or group this chat uses was saved after this was requested, so it was stopped instead of saving over that change. Try again.'));
     }
     if (source.locator.group) {
         const group = checkGroupOwnership(lease, source.locator, source.groupId, (kind, id) => inspectEntity(lease, kind, id));
         const characters = source.dependencies.filter(item => item.kind === 'character').map(item => item.locator.avatar);
         if (!isDeepStrictEqual([...new Set(group.data.members)].sort(), characters.sort())) {
-            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', `The group's members were changed after this was requested, ${SOURCE_CHANGE_OUTCOME}`);
+            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('The group\'s members were changed after this was requested, so it was stopped instead of saving over that change. Try again.'));
         }
     }
 }
@@ -401,7 +401,7 @@ export function readRoleplayChatLocked(lease, input, { enrolMissing = true, keep
     // directories or a lock file. This runs the same recursive ancestor checks
     // as readRoleplayFile without reading the chat bytes.
     if (!inspectRoleplayFileStat(filename, CHAT_READ_LIMIT)) {
-        throw roleplayError('ROLEPLAY_SOURCE_MISSING', 'The saved Roleplay chat does not exist.', 404);
+        throw roleplayError('ROLEPLAY_SOURCE_MISSING', uiText('The saved Roleplay chat does not exist.'), 404);
     }
     const release = acquireChatFileLock(filename);
     try {
@@ -574,11 +574,11 @@ function dependencyName(dependency) {
 /** Name the first difference a person can recognise, most fundamental first. */
 export function describeRoleplaySourceChange(expected, current) {
     const changed = key => !isDeepStrictEqual(expected?.[key], current?.[key]);
-    const result = (reason, what) => ({ reason, message: `${what} after this was requested, ${SOURCE_CHANGE_OUTCOME}` });
-    if (changed('accountId') || changed('dataEpoch')) return result('account', 'Your saved data was restored or imported');
-    if (changed('instanceId')) return result('chat-replaced', 'The chat was deleted and replaced');
-    if (changed('locator')) return result('chat-moved', 'The chat was renamed or moved');
-    if (changed('groupId')) return result('group', 'The chat was moved to a different group');
+    const result = (reason, message) => ({ reason, message });
+    if (changed('accountId') || changed('dataEpoch')) return result('account', uiText('Your saved data was restored or imported after this was requested, so it was stopped instead of saving over that change. Try again.'));
+    if (changed('instanceId')) return result('chat-replaced', uiText('The chat was deleted and replaced after this was requested, so it was stopped instead of saving over that change. Try again.'));
+    if (changed('locator')) return result('chat-moved', uiText('The chat was renamed or moved after this was requested, so it was stopped instead of saving over that change. Try again.'));
+    if (changed('groupId')) return result('group', uiText('The chat was moved to a different group after this was requested, so it was stopped instead of saving over that change. Try again.'));
     const before = expected?.dependencies ?? [];
     const after = current?.dependencies ?? [];
     const key = item => `${item.kind}:${item.kind === 'character' ? item.locator?.avatar : item.locator?.groupId}`;
@@ -586,13 +586,13 @@ export function describeRoleplaySourceChange(expected, current) {
     const beforeKeys = new Set(before.map(key));
     if (before.some(item => item.kind === 'group' && !isDeepStrictEqual(item, afterByKey.get(key(item))))
         || after.some(item => !beforeKeys.has(key(item))) || before.some(item => !afterByKey.has(key(item)))) {
-        return result('group', 'The group\'s settings or members were changed');
+        return result('group', uiText('The group\'s settings or members were changed after this was requested, so it was stopped instead of saving over that change. Try again.'));
     }
     const character = before.find(item => !isDeepStrictEqual(item, afterByKey.get(key(item))));
-    if (character) return result('character', `The character card '${dependencyName(character)}' was saved`);
-    if (changed('message')) return result('message', 'The message this was for was edited, swiped or deleted');
-    if (changed('range')) return result('range', 'The messages this was for were edited or deleted');
-    return result('chat-saved', 'The chat was saved by another change (an edit, a new message, or an extension rewriting messages)');
+    if (character) return result('character', formatLocaleSlots(uiText('The character card \'${0}\' was saved after this was requested, so it was stopped instead of saving over that change. Try again.'), dependencyName(character)));
+    if (changed('message')) return result('message', uiText('The message this was for was edited, swiped or deleted after this was requested, so it was stopped instead of saving over that change. Try again.'));
+    if (changed('range')) return result('range', uiText('The messages this was for were edited or deleted after this was requested, so it was stopped instead of saving over that change. Try again.'));
+    return result('chat-saved', uiText('The chat was saved by another change (an edit, a new message, or an extension rewriting messages) after this was requested, so it was stopped instead of saving over that change. Try again.'));
 }
 
 export function assertRoleplaySourceLocked(lease, source, { effect, keepFile = false } = {}) {
@@ -614,7 +614,7 @@ export function assertRoleplaySourceLocked(lease, source, { effect, keepFile = f
         const saved = readRoleplayChatLocked(lease, locator, { keepFile });
         const count = saved.records.length - 1;
         if (source.message?.index >= count || source.range?.start + source.range?.count > count) {
-            const error = roleplayError('ROLEPLAY_SOURCE_CHANGED', `The message this was for was deleted, ${SOURCE_CHANGE_OUTCOME}`);
+            const error = roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('The message this was for was deleted, so it was stopped instead of saving over that change. Try again.'));
             error.reason = source.message ? 'message' : 'range';
             throw error;
         }

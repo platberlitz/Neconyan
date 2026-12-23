@@ -11,7 +11,8 @@ import { debounce_timeout } from './constants.js';
 import { renderTemplateAsync } from './templates.js';
 import { Popup } from './popup.js';
 import { isUiClosing, setUiVisibility } from './ui-motion.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getPromptDisplayTokenCounts, getPromptSourceTokenCounts, isCommentOnlyPromptContent, mergePromptTokenCounts } from './prompt-token-counts.js';
 import { getRenderedMarkerPrompt } from './prompt-manager-marker-preview.js';
@@ -657,7 +658,12 @@ class PromptManager {
         return renderPromptOptionsHtml(prompt, {
             openSets,
             escape: escapeHtml,
-            labels: { options: t`Options`, fewer: t`Show fewer`, more: count => t`${count} more`, count: count => t`${count} options` },
+            labels: {
+                options: translate('Options', 'scoped.prompt_options.options'),
+                fewer: t`Show fewer`,
+                more: count => formatLocaleSlots(translate('${0} more', 'scoped.prompt_options.more'), count),
+                count: count => formatLocaleSlots(translate('${0} options', 'scoped.prompt_options.count'), count),
+            },
         });
     }
 
@@ -803,6 +809,7 @@ class PromptManager {
             if (this.editOptionsDraft !== draft) return null;
             this.optionsEditor = mountPromptOptionsEditor(host, draft, {
                 t,
+                translate,
                 onChange: () => {
                     this.#syncOptionsJump();
                     this.#showOptionsError('');

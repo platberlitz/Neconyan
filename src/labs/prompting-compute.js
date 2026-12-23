@@ -17,6 +17,7 @@ import { createRoleplayLoreMacros } from '../generation/roleplay-lore-macros.js'
 import { supportsChatImages, supportsChatSignatures, supportsChatTools, supportsInterleavedToolReasoning } from '../../public/scripts/chat-input-capabilities.js';
 import { cleanMewmoryCountView, finaliseMewmoryContext } from '../../public/scripts/mewmory/prompt-proof.js';
 import { getMaterialApiFormat, getMaterialProtocolSource } from '../generation/material-protocol.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const emptyLore = () => ({ worldInfoBefore: '', worldInfoAfter: '', EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], WIDepthEntries: [], outletEntries: {} });
 function testRegex(pattern, text) {
@@ -65,7 +66,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
             WIDepthEntries: storyRewrite ? [] : placement.atDepth, outletEntries: storyRewrite ? {} : placement.outlets };
     }
     const memory = plan.memory ? await prepareMemory({ records, preparedContent: prepared.content }) : null;
-    if (memory?.waiting) throw new Error('This frozen prompt needs memory to catch up before it can be analysed. Update memories in the chat, then capture it again.');
+    if (memory?.waiting) throw new Error(uiText('This frozen prompt needs memory to catch up before it can be analysed. Update memories in the chat, then capture it again.'));
     const excluded = new Set(memory?.excludedIndices ?? []);
     const retained = records.slice(1).map((_record, index) => index).filter(index => !excluded.has(index));
     const remap = entries => entries.flatMap(entry => {
@@ -77,12 +78,12 @@ export async function compilePromptingCapture({ context: plan, material, scene =
     const controls = material.labCapabilities?.settings ?? {}, models = material.labCapabilities?.models ?? [];
     const toolHistory = promptRecords.some(record => record.extra?.tool_invocations !== undefined);
     if (toolHistory && (textBackend || !supportsChatTools(controls, material.profile?.model, { model_list: models }))) {
-        throw new Error('Saved tool history needs a tool-capable Chat Completion connection.');
+        throw new Error(uiText('Saved tool history needs a tool-capable Chat Completion connection.'));
     }
     let images = remap(snapshot.images);
     if (snapshot.mediaPolicy && !snapshot.mediaPolicy.inlineImages) images = images.filter(image => image.file);
     if (images.length && (textBackend || !supportsChatImages(controls, { model_list: models }))) {
-        if (images.some(image => !image.captioned)) throw new Error('This prompt needs a vision connection or saved image captions.');
+        if (images.some(image => !image.captioned)) throw new Error(uiText('This prompt needs a vision connection or saved image captions.'));
         images = images.map(image => ({ ...image, captionOnly: true }));
     }
     const history = buildRoleplaySavedHistory(promptRecords, { mediaPolicy: snapshot.mediaPolicy, ...(snapshot.captionTexts ? { captionTexts: remap(snapshot.captionTexts) } : {}), preparedContent: retained.map(index => prepared.content[index]), attachments: remap(snapshot.attachments),
@@ -159,7 +160,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
                         ? { ...part, text: rewriteSectionText(part.text) } : part) : rewriteSectionText(message.content) })) : section.content }));
     }
     const total = await tokenCount(messages ?? combinedPrompt);
-    if (total > plan.maxContext) throw new Error('The pinned prompt does not fit its saved context limit.');
+    if (total > plan.maxContext) throw new Error(uiText('The pinned prompt does not fit its saved context limit.'));
     const sections = await Promise.all(rawSections.map(async ({ id, content }) => {
         const text = Array.isArray(content) ? messagesToText(content) : String(content ?? '');
         return { id, label: SECTION_LABEL[id] || id, content: text, tokens: text ? await tokenCount(text) : 0 };

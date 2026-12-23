@@ -8,6 +8,7 @@ import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-reques
 import { capturePresetPrompts } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { promptSetsVariables } from '../../public/scripts/prompt-variable-names.js';
 import { getMaterialProtocolSource } from './material-protocol.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const roles = ['system', 'user', 'assistant'];
 const fail = message => { throw roleplayError('ROLEPLAY_INVALID', message, 409); };
@@ -107,7 +108,7 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
     const extensions = buildRoleplayPromptExtensions(snapshot, worldInfo, render, contributions);
     for (const prompt of extensions) prompt.content = transformPrompt(prompt.key, prompt.content);
     if (memory?.enabled && !prompts.some(prompt => prompt.identifier === 'chatHistory')) {
-        fail('Mewmory needs the saved Chat History prompt marker enabled.');
+        fail(uiText('Mewmory needs the saved Chat History prompt marker enabled.'));
     }
     const absolute = prompts.filter(prompt => prompt.injection_position === 1);
     const main = prompts.find(prompt => prompt.identifier === 'main');

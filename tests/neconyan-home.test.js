@@ -262,7 +262,7 @@ describe('Neconyan Home', () => {
                 ToastMode: { NONE: 'none' },
                 show: () => { throw new Error('popup setup failed'); },
             },
-            toastr: { error: message => errors.push(message) }, console: { error() {} }, t: parts => parts.join(''),
+            toastr: { error: message => errors.push(message) }, console: { error() {} }, t: parts => parts.join(''), settleLocale() {},
             cleanupActionLoaderArtifacts: options => { cleanups.push(options); if (options.removePreloader) early.isConnected = false; },
             requestAnimationFrame: callback => callback(),
             window: { setTimeout: callback => callback(), NeconyanBootGuard: { showStartupFailure: jest.fn() } },

@@ -112,7 +112,7 @@ async function prepareReplyHiding(directories, base, account, source, request, j
 function replyOutput(result, effect, name, material) {
     const text = result?.text;
     if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > MAX_REPLY_BYTES) {
-        throw roleplayError('ROLEPLAY_INVALID', 'The generated Roleplay reply is empty or too large.', 502);
+        throw roleplayError('ROLEPLAY_INVALID', uiText('The generated Roleplay reply is empty or too large.'), 502);
     }
     const response = result.response;
     const controls = { mainApi: material?.backend === 'text' ? 'textgenerationwebui' : 'openai',
@@ -122,7 +122,7 @@ function replyOutput(result, effect, name, material) {
         ?? response?.choices?.[0]?.message?.reasoning ?? response?.thinking
         ?? response?.content?.filter?.(part => part.type === 'thinking').map(part => part.thinking).join('\n\n'));
     if (typeof reasoning === 'string' && Buffer.byteLength(reasoning) > MAX_REPLY_BYTES) {
-        throw roleplayError('ROLEPLAY_INVALID', 'The generated Roleplay reasoning is too large.', 502);
+        throw roleplayError('ROLEPLAY_INVALID', uiText('The generated Roleplay reasoning is too large.'), 502);
     }
     const signature = material && extractProviderReasoningSignature(response, controls);
     if (typeof signature === 'string' && Buffer.byteLength(signature) > MAX_REPLY_BYTES) {
@@ -693,7 +693,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         }
         if (result === undefined && getJob(directories, job.id)?.resume === providerReference.step
             && readArtifact(directories, job.id, providerReference.step) === undefined) {
-            throw roleplayError('ROLEPLAY_RECOVERY_REQUIRED', 'The previous provider outcome is unknown. It cannot be repeated automatically.', 503);
+            throw roleplayError('ROLEPLAY_RECOVERY_REQUIRED', uiText('The previous provider outcome is unknown. It cannot be repeated automatically.'), 503);
         }
     }
     if (!request.binding || !Array.isArray(request.messages) || !Number.isSafeInteger(request.maxTokens)
@@ -752,7 +752,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (!Number.isSafeInteger(limit) || limit <= request.maxTokens
             || !Number.isSafeInteger(request.worldInfo.maxContext)
             || request.worldInfo.maxContext < 1 || request.worldInfo.maxContext > limit - request.maxTokens) {
-            throw roleplayError('ROLEPLAY_INVALID', 'World Info exceeds the bound connection prompt budget.', 409);
+            throw roleplayError('ROLEPLAY_INVALID', uiText('World Info exceeds the bound connection prompt budget.'), 409);
         }
         if (request.worldInfo.account?.accountId !== account.accountId
             || request.worldInfo.account?.dataEpoch !== account.dataEpoch
@@ -1074,7 +1074,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             memory = await prepare(wait?.snapshot);
             if (memory.waiting) {
                 publishRoleplayPreview(context, { stage: 'waiting-memory' });
-                if (!memory.extractorEnabled) throw roleplayError('MEWMORY_WAIT_FAILED', 'Enable and configure Facts and events, or reply now with extra original messages.', 409);
+                if (!memory.extractorEnabled) throw roleplayError('MEWMORY_WAIT_FAILED', uiText('Enable and configure Facts and events, or reply now with extra original messages.'), 409);
                 if (!wait) {
                     wait = { intentHash: roleplayHash(job.intent), snapshot: memory.waitSnapshot,
                         deadline: Date.now() + MEWMORY_CATCH_UP_TIMEOUT_MS, initiated: false };
@@ -1136,7 +1136,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         const current = memoryAccess(() => loadCurrentStateSync(directories, promptSource.locator));
         if (current.enabled !== memory.enabled || memory.enabled
             && generationFingerprint(current, readConfig(directories)) !== memory.validationFingerprint) {
-            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'Mewmory changed after this prompt was prepared.', 409);
+            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('Mewmory changed after this prompt was prepared.'), 409);
         }
     };
     assertMemory();
@@ -1333,7 +1333,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             size = await tokens(messages);
         }
         if (size > budget) {
-            throw roleplayError('ROLEPLAY_INVALID', 'The saved Roleplay prompt exceeds the bound context budget.', 409);
+            throw roleplayError('ROLEPLAY_INVALID', uiText('The saved Roleplay prompt exceeds the bound context budget.'), 409);
         }
         if (optionalExamples && !preparedPrompt) {
             for (let limit = 1; limit <= exampleCount; limit++) {
@@ -1363,7 +1363,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         const { count } = await getCounter(request.worldInfo.tokenizer);
         const size = countText ? Math.max(await countText(cleanMewmoryCountView(preparedText, memoryFinal?.suppression?.marker)), cfgValues?.negativePrompt ? await countText(cfgValues.negativePrompt) : 0)
             : await (countChat ? countChat([...cleanMewmoryCountView(messages, memoryFinal?.suppression?.marker), ...toolBudget]) : count(JSON.stringify([...cleanMewmoryCountView(messages, memoryFinal?.suppression?.marker), ...toolBudget])));
-        if (size > budget) throw roleplayError('ROLEPLAY_INVALID', 'The memories and recent chat do not fit the model context. Reduce the memory allowance or recent chat, or raise the context size.', 409);
+        if (size > budget) throw roleplayError('ROLEPLAY_INVALID', uiText('The memories and recent chat do not fit the model context. Reduce the memory allowance or recent chat, or raise the context size.'), 409);
     };
     if (request.serverPrompt && !preparedPrompt) await finaliseMemory(request.worldInfo?.agents ? 'working' : 'terminal');
     if (request.serverPrompt && !preparedPrompt) {
@@ -1398,7 +1398,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         const budget = contextLimit(directories, request.binding) - request.maxTokens - (countText ? Number(promptMaterial.power?.token_padding ?? 0) : 0);
         const size = countText ? Math.max(await countText(preparedText), cfgValues?.negativePrompt ? await countText(cfgValues.negativePrompt) : 0)
             : await (countChat ? countChat([...messages, ...toolBudget]) : count(JSON.stringify([...messages, ...toolBudget])));
-        if (size > budget) throw roleplayError('ROLEPLAY_INVALID', 'The Agent-modified prompt exceeds the bound context budget.', 409);
+        if (size > budget) throw roleplayError('ROLEPLAY_INVALID', uiText('The Agent-modified prompt exceeds the bound context budget.'), 409);
         const basePrompt = readArtifact(directories, job.id, 'roleplay-base-prompt');
         const final = { messages, macroState: basePrompt.macroState, ...(preparedText !== undefined ? { preparedText } : {}),
             ...(basePrompt.presetPrompts ? { presetPrompts: basePrompt.presetPrompts } : {}),
@@ -1455,7 +1455,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 if (typeof text !== 'string') throw roleplayError('ROLEPLAY_INVALID', 'The formatted Roleplay prompt is invalid.', 409);
                 size = Math.max(await (countText ?? count)(text), payload.negative_prompt ? await (countText ?? count)(payload.negative_prompt) : 0);
             }
-            if (size > budget) throw roleplayError('ROLEPLAY_INVALID', 'The formatted Roleplay request exceeds its bound context budget.', 409);
+            if (size > budget) throw roleplayError('ROLEPLAY_INVALID', uiText('The formatted Roleplay request exceeds its bound context budget.'), 409);
         } : undefined,
         beforeDispatch,
         modelOverride: request.modelOverride || '', overridePayload, stream: request.stream === true })).finally(preview.stop);

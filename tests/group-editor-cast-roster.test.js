@@ -61,8 +61,9 @@ describe('cast roster rows', () => {
         expect(indexHtml).toContain('<p id="rm_group_members_hint" class="sb-cast-hint" data-i18n="Drag a handle to set the speaking order. Tap a row for chattiness, role and model.">');
         expect(indexHtml.indexOf('id="rm_group_members_hint"')).toBeLessThan(indexHtml.indexOf('id="rm_group_members"'));
         expect(groupsSource).toContain('template.find(\'.sb-cast-grip\').attr(\'aria-label\', t`Drag ${name} to reorder`);');
-        expect(groupsSource).toContain('template.find(\'.sb-cast-chevron\').attr({ \'aria-label\': t`Details for ${name}`, \'title\': t`Details for ${name}` });');
-        expect(groupsSource).toContain('.find(\'span\').text(muted ? t`Muted` : t`Mute`);');
+        expect(groupsSource).toContain('const detailsLabel = formatLocaleSlots(translate(\'Details for ${0}\', \'scoped.group.details_for\'), name);');
+        expect(groupsSource).toContain('template.find(\'.sb-cast-chevron\').attr({ \'aria-label\': detailsLabel, \'title\': detailsLabel });');
+        expect(groupsSource).toContain('.find(\'span\').text(muted ? translate(\'Muted\', \'scoped.group.member_muted\') : translate(\'Mute\', \'scoped.group.mute_member\'));');
     });
 
     test('the meta line names the role, the chattiness source and the connection', () => {

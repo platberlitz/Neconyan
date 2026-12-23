@@ -55,7 +55,7 @@ function publicErrorMessage(error) {
     // Node file-system errors carry absolute server paths in their message.
     if (error?.syscall || typeof error?.path === 'string') {
         console.error('Roleplay request failed.', error);
-        return 'The server could not complete this file operation.';
+        return uiText('The server could not complete this file operation.');
     }
     return error?.message;
 }

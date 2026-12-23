@@ -1,12 +1,16 @@
 import { getRequestHeaders, refreshCsrfToken } from '../script.js';
 import { getCurrentUserHandle } from './user.js';
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, localizeMessage, t, translate } from './i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
+import { shownError } from './shown-error.js';
 import { ROLEPLAY_REVIEW_EVENT, takePendingRoleplayReview } from './roleplay-recovery-route.js';
 
 const PAGE_SIZE = 50;
 const TOOLS_FROM = 7;
 const CONFIRM_NAMES = 5;
+
+const counted = (sense, count) => formatInterfaceCount(sense, count, { getCurrentLocale, translate });
 
 const KIND_LABELS = {
     character: () => t`Character card`,
@@ -22,9 +26,9 @@ const CHANGE_LABELS = {
 };
 
 const PROBLEMS = {
-    busy: [() => t`In use`, () => t`Wait for the reply or save to finish, then check again.`],
+    busy: [() => translate('In use', 'scoped.chat_recovery.in_use'), () => t`Wait for the reply or save to finish, then check again.`],
     'unfinished-save': [() => t`Unfinished save`, () => t`Reload Neconyan so it can finish or undo the save, then check again.`],
-    missing: [() => t`Missing`, () => t`Put the file back in its folder, or delete the chat or card in Neconyan. Repair cannot recreate it.`],
+    missing: [() => translate('Missing', 'scoped.chat_recovery.missing'), () => t`Put the file back in its folder, or delete the chat or card in Neconyan. Repair cannot recreate it.`],
     'too-large': [() => t`Too large`, () => t`Restore a smaller copy from a backup, then check again.`],
     unsafe: [() => t`Link or shortcut`, () => t`Replace it with a normal copy of the file, then check again.`],
     changing: [() => t`Still changing`, () => t`Wait for the copy or sync to finish, then check again.`],
@@ -34,8 +38,8 @@ const PROBLEMS = {
 };
 
 const FILTERS = [
-    ['all', () => t`All`],
-    ['character', () => t`Cards`],
+    ['all', () => translate('All', 'scoped.chat_recovery.filter_all')],
+    ['character', () => translate('Cards', 'scoped.chat_recovery.cards')],
     ['group', () => t`Groups`],
     ['chat', () => t`Chats`],
 ];
@@ -64,6 +68,14 @@ function element(tag, className = '', text = '') {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text) node.textContent = text;
+    return node;
+}
+
+/** A name or path the person chose: a chat called 'Missing' stays 'Missing' in every language. */
+function ownText(className, text) {
+    const node = element('span', className);
+    node.setAttribute('data-i18n-ignore', '');
+    node.textContent = text;
     return node;
 }
 
@@ -99,7 +111,7 @@ export function mountRoleplayRecovery(container) {
     };
 
     const assertOwner = () => {
-        if (getCurrentUserHandle() !== owner) throw new Error('The account changed. Reload before repairing.');
+        if (getCurrentUserHandle() !== owner) throw new Error(t`The account changed. Reload before repairing.`);
     };
     const request = async (route, body = {}) => {
         const response = await fetchWithCsrfRetry(`/api/roleplay/recovery/${route}`, () => {
@@ -112,7 +124,7 @@ export function mountRoleplayRecovery(container) {
         }, { refreshCsrfToken });
         const result = await response.json().catch(() => null);
         if (!response.ok) {
-            throw Object.assign(new Error(result?.error || 'The check could not be completed.'), {
+            throw Object.assign(new Error(result?.error || t`The check could not be completed.`), {
                 code: result?.code,
                 stale: Array.isArray(result?.stale) ? result.stale : [],
                 needed: Number.isFinite(result?.needed) ? result.needed : null,
@@ -239,7 +251,7 @@ export function mountRoleplayRecovery(container) {
     // Whole-library fallback, unchanged apart from living in its own disclosure.
     const fallback = element('details', 'sb-recovery-fallback');
     const fallbackSummary = element('summary', 'sb-recovery-fallback-summary', 'Repair the whole library instead');
-    const description = element('p', 'sb-admin-card-copy', 'Use this when many files were copied in at once, or when the review above cannot repair what is wrong. It backs up every chat, character card, group and tracking record, then accepts all the files currently on disk. Old tabs and unfinished replies cannot save over them. Reload afterwards.');
+    const description = element('p', 'sb-admin-card-copy', t`Use this when many files were copied in at once, or when the review above cannot repair what is wrong. It backs up every chat, character card, group and tracking record, then accepts all the files currently on disk. Old tabs and unfinished replies cannot save over them. Reload afterwards.`);
     const prevention = element('p', 'sb-admin-card-copy', 'For future transfers, use Import Folder or Import Backup ZIP instead of copying files into a running installation.');
     const fallbackActions = element('div', 'sb-import-action-row');
     const check = button('Check transferred data');
@@ -306,13 +318,13 @@ export function mountRoleplayRecovery(container) {
         const detail = element('span', 'sb-recovery-detail');
         const size = formatSize(row.size ?? NaN);
         if (size) detail.append(element('span', 'sb-recovery-size', size));
-        if (row.path) detail.append(element('span', 'sb-recovery-file', row.path));
+        if (row.path) detail.append(ownText('sb-recovery-file', row.path));
         return detail;
     };
 
     const rowTop = (row, ...chips) => {
         const top = element('span', 'sb-recovery-row-top');
-        top.append(element('span', 'sb-recovery-name', row.name || row.path || ''), element('span', 'sb-recovery-chip', KIND_LABELS[rowKind(row)]?.() ?? ''), ...chips);
+        top.append(ownText('sb-recovery-name', row.name || row.path || ''), element('span', 'sb-recovery-chip', KIND_LABELS[rowKind(row)]?.() ?? ''), ...chips);
         return top;
     };
 
@@ -330,7 +342,7 @@ export function mountRoleplayRecovery(container) {
         input.disabled = blocked();
         const body = element('span', 'sb-recovery-row-body');
         body.append(rowTop(row));
-        if (row.context) body.append(element('span', 'sb-recovery-context', row.context));
+        if (row.context) body.append(ownText('sb-recovery-context', row.context));
         body.append(element('span', 'sb-recovery-reason', stale ? t`Changed again after the review` : CHANGE_LABELS[row.change]?.() ?? ''));
         body.append(detailLine(row));
         label.append(input, body);
@@ -355,7 +367,7 @@ export function mountRoleplayRecovery(container) {
             item.dataset.kind = rowKind(row);
             item.dataset.problem = row.problem;
             item.append(rowTop(row, element('span', 'sb-recovery-chip sb-recovery-chip-problem', label())));
-            if (row.context) item.append(element('span', 'sb-recovery-context', row.context));
+            if (row.context) item.append(ownText('sb-recovery-context', row.context));
             if (row.reason) item.append(element('span', 'sb-recovery-reason', row.reason));
             item.append(element('span', 'sb-recovery-step', step()), detailLine(row));
             return item;
@@ -382,11 +394,11 @@ export function mountRoleplayRecovery(container) {
         visible(filterBar, kinds.size > 1);
         const counts = report.counts ?? {};
         heading.textContent = report.focus ? 'Review of this chat' : 'Review of the whole library';
-        const parts = [t`${counts.tracked ?? 0} protected files checked.`];
-        if (counts.candidates) parts.push(t`${counts.candidates} changed outside Neconyan.`);
-        if (counts.attention) parts.push(t`${counts.attention} need attention.`);
-        if (counts.healthy) parts.push(t`${counts.healthy} unchanged.`);
-        if (counts.untracked) parts.push(t`${counts.untracked} not tracked yet, so they open normally.`);
+        const parts = [counted('recovery_files_checked', counts.tracked ?? 0)];
+        if (counts.candidates) parts.push(counted('recovery_changed', counts.candidates));
+        if (counts.attention) parts.push(counted('recovery_need_attention', counts.attention));
+        if (counts.healthy) parts.push(counted('recovery_unchanged', counts.healthy));
+        if (counts.untracked) parts.push(counted('recovery_untracked', counts.untracked));
         if (!report.focus && counts.candidates && report.trackedBytes) parts.push(t`A whole-library repair would back up about ${formatSize(report.trackedBytes)}.`);
         summary.textContent = parts.join(' ');
         pendingNote.textContent = report.pending
@@ -404,7 +416,7 @@ export function mountRoleplayRecovery(container) {
         visible(widen, Boolean(report.focus));
         start.textContent = 'Check again';
         if (report.candidates.length) {
-            setStatus(report.candidates.length === 1 ? 'Review finished. 1 file can be repaired.' : t`Review finished. ${report.candidates.length} files can be repaired.`);
+            setStatus(counted('recovery_can_repair', report.candidates.length));
         } else if (report.attention?.length) {
             setStatus('Review finished. Nothing here can be repaired by accepting it.');
         } else if (report.focus) {
@@ -460,7 +472,7 @@ export function mountRoleplayRecovery(container) {
                 report = await request('review/status', { review: report.review });
             }
             if (mine !== run || !card.isConnected) return;
-            if (report.status === 'failed') throw new Error(report.error || 'The review could not finish. Check again.');
+            if (report.status === 'failed') throw new Error(report.error || t`The review could not finish. Check again.`);
             visible(progressBox, false);
             setWorking(false);
             renderReview(report, { preselect });
@@ -469,19 +481,19 @@ export function mountRoleplayRecovery(container) {
             if (mine !== run) return;
             visible(progressBox, false);
             setWorking(false);
-            setStatus(error.message || 'The review could not finish. Check again.', 'error');
+            setStatus(shownError(error) || t`The review could not finish. Check again.`, 'error');
         }
     };
 
     const openConfirm = () => {
         const rows = selectedRows();
         if (!rows.length || blocked()) return;
-        confirmTitle.textContent = rows.length === 1 ? 'Repair 1 file?' : t`Repair ${rows.length} files?`;
+        confirmTitle.textContent = counted('recovery_question', rows.length);
         confirmCopy.textContent = t`Neconyan will back up these files and their tracking records, about ${formatSize(selectedBytes())}, then accept their current contents. Old tabs and unfinished replies that saw the earlier versions cannot save over them. Everything you did not choose stays exactly as it is.`;
         const names = rows.slice(0, CONFIRM_NAMES).map(row => element('li', '', [row.name, KIND_LABELS[rowKind(row)]?.()].filter(Boolean).join(', ')));
         if (rows.length > CONFIRM_NAMES) names.push(element('li', 'sb-recovery-hint', t`and ${rows.length - CONFIRM_NAMES} more`));
         confirmNames.replaceChildren(...names);
-        accept.textContent = rows.length === 1 ? 'Repair 1 file' : t`Repair ${rows.length} files`;
+        accept.textContent = counted('recovery_button', rows.length);
         visible(confirm, true);
         confirmTitle.focus();
     };
@@ -490,7 +502,7 @@ export function mountRoleplayRecovery(container) {
         if (!current || !selected.size) return;
         const select = [...selected];
         setWorking(true);
-        setStatus(select.length === 1 ? 'Backing up 1 file and repairing it...' : t`Backing up ${select.length} files and repairing them...`);
+        setStatus(counted('recovery_backing_up', select.length));
         try {
             const receipt = await request('accept', { review: current.review, select });
             current.accepted = receipt;
@@ -498,7 +510,7 @@ export function mountRoleplayRecovery(container) {
             visible(results, false);
             // The finished panel carries its own Check again button.
             visible(actions, false);
-            doneTitle.textContent = receipt.accepted === 1 ? 'Repaired 1 file' : t`Repaired ${receipt.accepted} files`;
+            doneTitle.textContent = counted('recovery_repaired', receipt.accepted);
             doneCopy.textContent = 'Their current contents are now trusted. Reload Neconyan before opening them, so no tab keeps an old copy. Files you did not choose are still protected.';
             doneBackup.textContent = t`Backup of ${formatSize(receipt.bytes)} saved in ${receipt.backup}`;
             visible(done, true);
@@ -510,11 +522,11 @@ export function mountRoleplayRecovery(container) {
             if (error.code === 'ROLEPLAY_RECOVERY_CHANGED') {
                 staleIds = new Set(error.stale);
                 renderList();
-                setStatus([error.message, staleIds.size ? 'Files marked as changed again were edited after the review.' : ''].filter(Boolean).join(' '), 'error');
+                setStatus([shownError(error), staleIds.size ? t`Files marked as changed again were edited after the review.` : ''].filter(Boolean).join(' '), 'error');
             } else if (error.code === 'ROLEPLAY_RECOVERY_SPACE') {
-                setStatus([error.message, error.needed ? t`Free about ${formatSize(error.needed)} on this device, then try again.` : ''].filter(Boolean).join(' '), 'error');
+                setStatus([shownError(error), error.needed ? t`Free about ${formatSize(error.needed)} on this device, then try again.` : ''].filter(Boolean).join(' '), 'error');
             } else {
-                setStatus(error.message || 'The repair could not be completed. Check again to see what changed.', 'error');
+                setStatus(shownError(error) || t`The repair could not be completed. Check again to see what changed.`, 'error');
             }
             start.focus({ preventScroll: true });
         }
@@ -600,23 +612,26 @@ export function mountRoleplayRecovery(container) {
         try {
             report = await request('check');
             const counts = report.counts;
-            const lines = [`${counts.chats} chats, ${counts.characters} character cards and ${counts.groups} groups checked.`];
-            if (report.pending) lines.push('An unfinished operation will be archived. Repair keeps the files currently on disk.');
+            const lines = [t`Chats checked: ${counts.chats}. Character cards: ${counts.characters}. Groups: ${counts.groups}.`];
+            if (report.pending) lines.push(t`An unfinished operation will be archived. Repair keeps the files currently on disk.`);
             if (report.issues.length) {
-                lines.push(...report.issues.map(item => `${item.file}: ${item.reason}`));
-                lines.push('Resolve the files listed above, then check again. Nothing has been changed.');
+                lines.push(...report.issues.map(item => `${item.file}: ${localizeMessage(item.reason)}`));
+                lines.push(t`Resolve the files listed above, then check again. Nothing has been changed.`);
             }
             if (report.skipped.length) {
-                lines.push(`Repair will leave out ${report.skipped.length === 1 ? 'this file and keep it' : `these ${report.skipped.length} files and keep them`} unchanged on disk:`);
-                lines.push(...report.skipped.map(item => `${item.file}: ${item.reason}`));
+                lines.push(counted('recovery_leave_out', report.skipped.length));
+                lines.push(...report.skipped.map(item => `${item.file}: ${localizeMessage(item.reason)}`));
             }
-            if (report.warnings.length) lines.push(...report.warnings.map(item => `${item.file}: ${item.reason}`));
-            if (report.lastRepair) lines.push(`Last repair: ${report.lastRepair.repairedAt}\nBackup: ${report.lastRepair.backup}`);
+            if (report.warnings.length) lines.push(...report.warnings.map(item => `${item.file}: ${localizeMessage(item.reason)}`));
+            if (report.lastRepair) {
+                lines.push(formatLocaleSlots(translate('Last repair: ${0}', 'scoped.chat_recovery.last_repair'), report.lastRepair.repairedAt),
+                    formatLocaleSlots(translate('Backup: ${0}', 'scoped.chat_recovery.backup_file'), report.lastRepair.backup));
+            }
             fallbackStatus.textContent = lines.join('\n');
             visible(repair, report.canRepair);
             visible(reload, !!report.lastRepair);
         } catch (error) {
-            fallbackStatus.textContent = error.message;
+            fallbackStatus.textContent = shownError(error);
         } finally {
             busy(false);
         }
@@ -625,17 +640,17 @@ export function mountRoleplayRecovery(container) {
     repair.addEventListener('click', async () => {
         if (!report?.token) return;
         busy(true);
-        fallbackStatus.textContent = 'Backing up files and repairing tracking records. This continues if you close the page.';
+        fallbackStatus.textContent = t`Backing up files and repairing tracking records. This continues if you close the page.`;
         try {
             const result = await request('repair', { token: report.token });
-            const lines = ['Repair complete. Reload before opening or saving chats.'];
-            if (result.skipped) lines.push(`${result.skipped === 1 ? '1 file was' : `${result.skipped} files were`} left out. Fix ${result.skipped === 1 ? 'it' : 'them'}, then check and repair again to include ${result.skipped === 1 ? 'it' : 'them'}.`);
-            lines.push(`Backup: ${result.backup}`);
+            const lines = [t`Repair complete. Reload before opening or saving chats.`];
+            if (result.skipped) lines.push(counted('recovery_left_out', result.skipped));
+            lines.push(formatLocaleSlots(translate('Backup: ${0}', 'scoped.chat_recovery.backup_file'), result.backup));
             fallbackStatus.textContent = lines.join('\n');
             visible(repair, false);
             visible(reload, true);
         } catch (error) {
-            fallbackStatus.textContent = `${error.message}\nCheck transferred data again to see whether the repair completed.`;
+            fallbackStatus.textContent = [shownError(error), t`Check transferred data again to see whether the repair completed.`].join('\n');
         } finally {
             busy(false);
         }

@@ -1345,6 +1345,11 @@
     border-top: 1px solid var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.35));
 }
 
+.sbpl-embed-section .sbpl-button {
+    max-width: 100%;
+    white-space: normal;
+}
+
 .sbpl-settings-tab {
     display: flex;
     flex-direction: column;

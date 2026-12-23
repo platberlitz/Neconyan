@@ -14,6 +14,7 @@ import { getJob, holdJobPruning, listJobs } from '../jobs/store.js';
 import { readArtifact } from '../jobs/artifacts.js';
 import { conversationChimeOccurrenceKey, conversationReminderIdentityKey, getConversationSummarySubmissionKey } from './conversation-auto-policy.js';
 import { getConversationMessagesHash, getSettingsVersion } from '../settings-version.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const conflict = message => { throw Object.assign(new Error(message), { status: 409, recoverable: true }); };
@@ -448,7 +449,7 @@ export function getConversationMemoryFingerprint(branch) {
 /** Save a native memory summary on the branch, receipt-protected like any other effect. */
 export function commitConversationMemorySummary(context, target, { summary, throughId = '', count = 0, memoryFingerprint } = {}) {
     const text = String(summary || '').trim();
-    if (!text) throw conflict('The new memory summary was empty.');
+    if (!text) throw conflict(uiText('The new memory summary was empty.'));
     return commitConversationEffect(context, target, 'memory-summary', (branch, store) => {
         if (memoryFingerprint === undefined || getConversationMemoryFingerprint(branch) !== memoryFingerprint) {
             conflict('The Conversation memory changed before this summary could be saved.');

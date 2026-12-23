@@ -2662,6 +2662,10 @@ async function play(accountRoot, id, command, body) {
         }
         const world = readWorld(loaded.dir);
         const game = gameFor(loaded, world, now(), root);
+        if (loaded.state.adventure && (body?.choiceId || body?.verb || loaded.state.mode === 'dialogue')) {
+            game.cast = readCampaignCast(loaded.dir);
+            game.gm = loaded.campaign.frozen.gm;
+        }
         let result;
         try {
             result = command(loaded.state, game, body, loaded, root);
@@ -3859,7 +3863,7 @@ const chatroom = createChatroom({
     campaignJobKey,
     openLive,
     readCampaign: loadCampaign,
-    publicView: (root, loaded) => publicCampaign(loaded.campaign, readWorld(loaded.dir), loaded.state, readPersona(loaded.dir)),
+    publicView: (root, loaded) => publicCampaign(loaded.campaign, readWorld(loaded.dir), loaded.state, readPersona(loaded.dir), null, readCampaignCast(loaded.dir)),
     readCast: readCampaignCast,
     readCard: readSafeCastCard,
     cardText: guestSheet,

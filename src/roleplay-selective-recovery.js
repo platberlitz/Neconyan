@@ -11,6 +11,7 @@ import { normaliseRoleplayLocator, normaliseRoleplayGroupId, roleplayChatPath, r
 import { confirmRoleplayAccount, createRoleplayDirectory, inspectRoleplayFileStat, readRoleplayFile, readRoleplayWriteJournal,
     ROLEPLAY_RECOVERY_RESERVE_BYTES, roleplayAvatarOwner, roleplayError, roleplayFileLocator, roleplayFilePhysical, roleplayLease,
     roleplayPathKey, sameRoleplayFile, sameRoleplayFileStat, saveRoleplayAccount, validRoleplayAvatar, withRoleplayAccount } from './roleplay-store.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 /*
  * Selective repair for tracked Roleplay files that were edited or replaced outside Neconyan.
@@ -85,7 +86,7 @@ function parseContent(kind, locator, bytes) {
 
 function refusalProblem(error) {
     const reason = error?.protectedRead?.reason;
-    if (reason === 'file-too-large') return { problem: 'too-large', reason: `The file is larger than ${Math.floor(FILE_LIMIT / 1024 / 1024)} MB.` };
+    if (reason === 'file-too-large') return { problem: 'too-large', reason: formatLocaleSlots(uiText('The file is larger than ${0} MB.'), Math.floor(FILE_LIMIT / 1024 / 1024)) };
     if (reason === 'unsafe-file' || reason === 'unsafe-directory') {
         return { problem: 'unsafe', reason: uiText('The file is a link or shortcut, or has more than one hard link.') };
     }
@@ -235,8 +236,8 @@ async function inspectEntry(entry, collisions, groupNames) {
     const { id, resource, filename } = entry;
     const { name, context } = describe(resource.kind, resource.locator, groupNames);
     const row = { id, kind: resource.kind, group: resource.kind === 'chat' && resource.locator.group === true, name, context, path: null, size: null };
-    if (resource.busySubmission !== null) return { ...row, status: 'attention', problem: 'busy', reason: 'A reply or save is still using this file.' };
-    if (journalOpen(filename)) return { ...row, status: 'attention', problem: 'unfinished-save', reason: 'A save to this file did not finish.' };
+    if (resource.busySubmission !== null) return { ...row, status: 'attention', problem: 'busy', reason: uiText('A reply or save is still using this file.') };
+    if (journalOpen(filename)) return { ...row, status: 'attention', problem: 'unfinished-save', reason: uiText('A save to this file did not finish.') };
     let file;
     try { file = await readObserved(filename); } catch (error) {
         return { ...row, status: 'attention', ...refusalProblem(error) };

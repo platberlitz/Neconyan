@@ -32,6 +32,8 @@ import { releaseStoppedRoleplayWorkflow } from './roleplay-workflow-cancellation
 import { roleplayAgentsFailed, roleplayAgentsStopped } from './roleplay-agent-stop.js';
 import { preserveRoleplayWorkflowReply, recordWorkflowReplyText } from './roleplay-kept-reply.js';
 import { applyOverflowHiding, prepareAutomaticHiding } from '../mewmory/hiding.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const error = (message, code = 'ROLEPLAY_WORKFLOW_RECOVERY') => roleplayError(code, message, 409);
 const CHILD = 'roleplay-workflow-child';
@@ -73,11 +75,11 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
     const chatKind = { chat: 'Chat Completion', text: 'Text Completion' }[binding.backend || 'chat'];
     for (const speaker of group?.speakers.filter(item => item.connection) ?? []) {
         if (!chatKind) {
-            throw error(`${speaker.name} has their own connection profile, which needs the chat on Chat Completion or Text Completion. Switch the chat's API or pick the chat's connection for this member.`, 'ROLEPLAY_WORKFLOW_INVALID');
+            throw error(formatLocaleSlots(uiText('${0} has their own connection profile, which needs the chat on Chat Completion or Text Completion. Switch the chat\'s API or pick the chat\'s connection for this member.'), speaker.name), 'ROLEPLAY_WORKFLOW_INVALID');
         }
         const ownKind = speaker.connection.backend === 'text' ? 'Text Completion' : 'Chat Completion';
         if (ownKind !== chatKind) {
-            throw error(`${speaker.name}'s connection profile uses ${ownKind}, but the chat uses ${chatKind}. Pick a ${chatKind} profile for this member or switch the chat's API.`, 'ROLEPLAY_WORKFLOW_INVALID');
+            throw error(formatLocaleSlots(uiText('${0}\'s connection profile uses ${1}, but the chat uses ${2}. Pick a ${3} profile for this member or switch the chat\'s API.'), speaker.name, ownKind, chatKind, chatKind), 'ROLEPLAY_WORKFLOW_INVALID');
         }
     }
     const selectedAvatar = group?.speakers[0]?.avatar ?? avatar;
@@ -158,7 +160,7 @@ export function admitRoleplayWorkflowJob(base, account, { operationKey, source, 
             target: { kind: 'chat', id: source.instanceId }, releaseStoppedTarget: releaseStoppedRoleplayWorkflow(base) });
     } catch (cause) {
         if (cause?.code !== 'MEDIA_TARGET_BUSY') throw cause;
-        throw roleplayError('MEDIA_TARGET_BUSY', 'Another reply for this chat is still being written. Wait for it to finish, then send again.', 409);
+        throw roleplayError('MEDIA_TARGET_BUSY', uiText('Another reply for this chat is still being written. Wait for it to finish, then send again.'), 409);
     }
 }
 
@@ -1037,7 +1039,7 @@ async function executeRoleplayWorkflowJob(context, { beforePublication, beforeCo
         toolImages.push(...handled.images);
         chosen = null;
     }
-    if (!chosen) throw error('The model did not finish within the saved tool turn limit.', 'ROLEPLAY_WORKFLOW_CAPACITY');
+    if (!chosen) throw error(uiText('The model did not finish within the saved tool turn limit.'), 'ROLEPLAY_WORKFLOW_CAPACITY');
     const alternatives = blockedCandidate(chosen) ? [] : collectWorkflowAlternatives(context, job, { start: 0, end: turn,
         effect: job.intent.request.effect, combine: combinedCandidateOutput, candidateAt: previousTurn =>
             selectedCandidate(context, job, savedChild(context, job, previousTurn).child) });

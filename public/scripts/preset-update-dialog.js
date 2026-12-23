@@ -1,4 +1,5 @@
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount, formatLocaleNumber, formatLocaleSlots } from './localization-format.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from './popup.js';
 import { mergePreset } from './preset-update.js';
 
@@ -60,7 +61,7 @@ function fieldLabel(field) {
         role: t`Role`,
         injection_position: t`Position`,
         injection_depth: t`Depth`,
-        injection_order: t`Order`,
+        injection_order: translate('Order', 'scoped.preset_update.order'),
         injection_trigger: t`Triggers`,
     };
     return labels[field] ?? settingLabel(field);
@@ -68,15 +69,19 @@ function fieldLabel(field) {
 
 /** A value short enough to read inside a sentence, or null. */
 function shortValue(value) {
-    if (value === true) return t`switched on`;
+    if (value === true) return translate('switched on', 'scoped.preset_update.value_on');
     if (value === false) return t`switched off`;
-    if (value === undefined || value === null || value === '') return t`empty`;
+    if (value === undefined || value === null || value === '') return translate('empty', 'scoped.preset_update.empty');
     if (typeof value === 'number') return String(value);
     return typeof value === 'string' && value.length <= SHORT_VALUE && !value.includes('\n') ? value : null;
 }
 
-const plural = (count, one, many) => count === 1 ? one : many;
-const sentence = parts => parts.length ? `${parts.join(', ')}.` : '';
+/** Counted captions: ${0} is the number, names go in as further values. */
+const counted = (sense, count, ...values) => formatInterfaceCount(sense, count, { getCurrentLocale, translate }, ...values);
+/** Joins from the left and closes the line, so each language brings its own comma and full stop. */
+const sentence = parts => parts.length
+    ? formatLocaleSlots(translate('${0}.', 'scoped.preset_update.end'), parts.reduce((line, part) => formatLocaleSlots(translate('${0}, ${1}', 'scoped.preset_update.join'), line, part)))
+    : '';
 const unique = values => [...new Set(values)];
 const linesOf = value => String(value ?? '').split('\n');
 
@@ -91,8 +96,11 @@ function changedLines(text, reference) {
     });
 }
 
+/** English writes small numbers as words; other languages get digits. */
 function numberWord(count) {
-    return [null, null, t`two`, t`three`, t`four`, t`five`, t`six`, t`seven`, t`eight`, t`nine`, t`ten`][count] ?? String(count);
+    const locale = getCurrentLocale();
+    if (!/^en\b/i.test(locale)) return formatLocaleNumber(count, locale);
+    return [null, null, 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][count] ?? String(count);
 }
 
 /** One entry per question: the lists for different characters ask about order and switches only once. */
@@ -108,19 +116,30 @@ function groupQuestions(items) {
     return [...groups.values()];
 }
 
+/** The titles of option sets and options, from the plain parts the comparison hands over. */
+const OPTION_TITLES = {
+    'set': () => translate('${0}: set \'${1}\'', 'scoped.preset_update.title_set'),
+    'set-name': () => translate('${0}: set name', 'scoped.preset_update.title_set_name'),
+    'set-mode': () => translate('${0}: set \'${1}\' mode', 'scoped.preset_update.title_set_mode'),
+    'option': () => translate('${0}: option \'${1}\'', 'scoped.preset_update.title_option'),
+    'option-name': () => translate('${0}: option \'${1}\' name', 'scoped.preset_update.title_option_name'),
+    'option-text': () => translate('${0}: option \'${1}\' text', 'scoped.preset_update.title_option_text'),
+};
+
 function itemTitle(item, nameOf) {
+    if (item.title) return formatLocaleSlots(OPTION_TITLES[item.title.form](), item.title.prompt, item.title.name);
     if (SETTING_KINDS.has(item.kind)) return settingLabel(item.label);
     if (item.kind === 'tag-rule') return t`Prompt tag: ${nameOf(item.key.slice('tags:rule:'.length))}`;
     if (item.kind === 'tag-setting') return t`Prompt tags: ${settingLabel(item.key.slice('tags:'.length))}`;
     if (item.kind === 'order') return t`Prompt order`;
-    if (item.kind === 'switches') return t`Switches`;
+    if (item.kind === 'switches') return translate('Switches', 'scoped.preset_update.switches');
     if (item.kind === 'prompt-field') return `${item.label}: ${fieldLabel(item.field)}`;
     return item.label;
 }
 
 /** What a question says, which texts it can show, and what its buttons are called. */
 function describeQuestion(item, to, from, nameOf) {
-    const buttons = [['mine', t`Keep mine`], ['incoming', t`Use ${to}'s`]];
+    const buttons = [['mine', t`Keep mine`], ['incoming', formatLocaleSlots(translate('Use ${0}\'s', 'scoped.preset_update.use_version'), to)]];
     if (item.choices.includes('combine')) buttons.push(['combine', t`Combine both`]);
     const { base, mine, incoming } = item.detail ?? {};
     const texts = [];
@@ -128,8 +147,8 @@ function describeQuestion(item, to, from, nameOf) {
         const [yours, theirs] = [changedLines(mine, base), changedLines(incoming, base)];
         const replaced = new Set([...changedLines(base, mine), ...changedLines(base, incoming)]);
         const original = unique(linesOf(base).filter(line => replaced.has(line)));
-        texts.push([t`Yours`, yours], [to, theirs]);
-        if (original.length) texts.push([t`Original ${from}`, original]);
+        texts.push([translate('Yours', 'scoped.preset_update.yours'), yours], [to, theirs]);
+        if (original.length) texts.push([formatLocaleSlots(translate('Original ${0}', 'scoped.preset_update.original'), from), original]);
         return { yours, theirs };
     };
 
@@ -153,7 +172,7 @@ function describeQuestion(item, to, from, nameOf) {
     if (item.kind === 'text') {
         const { yours, theirs } = showTexts();
         const becomesOptions = item.hasOptions && !/\{\{options\b/.test(base) && /\{\{options\b/.test(incoming);
-        let text = plural(Math.max(yours.length, theirs.length), t`You and ${to} changed the same line.`, t`You and ${to} changed the same lines.`);
+        let text = counted('preset_same_lines', Math.max(yours.length, theirs.length), to);
         if (becomesOptions) text = t`${to} turns this into switchable options. You rewrote the text.`;
         else if (item.choices.includes('combine')) text = t`You and ${to} both edited this text, in different places.`;
         return { text, texts, buttons };
@@ -262,9 +281,13 @@ function collectFindings(merge, sources, mine) {
     const having = (state, test) => items.filter(item => item.state === state && test(item));
     const promptNames = state => unique(items.filter(item => PROMPT_KINDS.has(item.kind) && [state, 'both'].includes(item.state)).map(item => item.key.split(':')[1])).map(nameOf);
     const switches = unique(having('mine', item => item.kind === 'switches').flatMap(item => item.ids))
-        .map(id => enabled.get(id) ? t`${nameOf(id)} on` : t`${nameOf(id)} off`);
+        .map(id => enabled.get(id)
+            ? formatLocaleSlots(translate('${0} on', 'scoped.preset_update.switch_on'), nameOf(id))
+            : formatLocaleSlots(translate('${0} off', 'scoped.preset_update.switch_off'), nameOf(id)));
     const carried = items.filter(item => item.kind === 'switch-carried')
-        .map(item => item.options.length ? t`${item.label} on ${item.options.join(', ')}` : t`${item.label} with nothing on`);
+        .map(item => item.options.length
+            ? formatLocaleSlots(translate('${0} on ${1}', 'scoped.preset_update.choice_on'), item.label, item.options.join(', '))
+            : formatLocaleSlots(translate('${0} with nothing on', 'scoped.preset_update.nothing_on'), item.label));
     return { items, nameOf, having, promptNames, switches: [...switches, ...carried] };
 }
 
@@ -291,41 +314,40 @@ function threeWaySections(merge, sources, mine, to, addQuestions) {
     const myOrder = having('mine', item => item.kind === 'order').length > 0;
 
     const prompts = [];
-    if (updated.length) prompts.push(plural(updated.length, t`1 prompt updated`, t`${updated.length} prompts updated`));
-    if (fromNew.added) prompts.push(prompts.length ? t`${fromNew.added} added` : plural(fromNew.added, t`1 prompt added`, t`${fromNew.added} prompts added`));
-    if (fromNew.removed) prompts.push(prompts.length ? t`${fromNew.removed} removed` : plural(fromNew.removed, t`1 prompt removed`, t`${fromNew.removed} prompts removed`));
+    if (updated.length) prompts.push(counted('preset_prompts_updated', updated.length));
+    if (fromNew.added) prompts.push(counted(prompts.length ? 'preset_added' : 'preset_prompts_added', fromNew.added));
+    if (fromNew.removed) prompts.push(counted(prompts.length ? 'preset_removed' : 'preset_prompts_removed', fromNew.removed));
     const news = [sentence(prompts)];
     for (const group of fromNew.moved) {
-        const rows = `${numberWord(group.rows)} ${nameOf(group.prompt)}`;
-        news.push(plural(group.rows, t`One row moves into the ${nameOf(group.prompt)} prompt.`, t`The ${rows} rows become one ${nameOf(group.prompt)} prompt.`));
+        news.push(counted('preset_rows_move', group.rows, numberWord(group.rows), nameOf(group.prompt)));
     }
-    if (incomingSettings.length) news.push(plural(incomingSettings.length, t`1 setting changed.`, t`${incomingSettings.length} settings changed.`));
+    if (incomingSettings.length) news.push(counted('preset_settings_changed', incomingSettings.length));
     if (fromNew.reordered) news.push(t`New prompt order.`);
 
     const yours = [];
-    if (edited.length) yours.push(plural(edited.length, t`1 edited prompt`, t`${edited.length} edited prompts`));
-    if (added.length) yours.push(plural(added.length, t`1 prompt you added`, t`${added.length} prompts you added`));
-    if (removed.length) yours.push(yours.length ? t`${removed.length} you removed` : plural(removed.length, t`1 prompt you removed`, t`${removed.length} prompts you removed`));
-    if (switches.length) yours.push(plural(switches.length, t`1 switch`, t`${switches.length} switches`));
+    if (edited.length) yours.push(counted('preset_edited_prompts', edited.length));
+    if (added.length) yours.push(counted('preset_prompts_you_added', added.length));
+    if (removed.length) yours.push(counted(yours.length ? 'preset_you_removed' : 'preset_prompts_you_removed', removed.length));
+    if (switches.length) yours.push(counted('preset_switches', switches.length));
     if (myOrder) yours.push(t`your order`);
-    if (mySettings.length) yours.push(plural(mySettings.length, t`1 setting`, t`${mySettings.length} settings`));
-    if (myTags.length) yours.push(plural(myTags.length, t`1 prompt tag`, t`${myTags.length} prompt tags`));
-    if (pinned.length) yours.push(plural(pinned.length, t`1 pinned prompt`, t`${pinned.length} pinned prompts`));
+    if (mySettings.length) yours.push(counted('preset_settings', mySettings.length));
+    if (myTags.length) yours.push(counted('preset_prompt_tags', myTags.length));
+    if (pinned.length) yours.push(counted('preset_pinned_prompts', pinned.length));
 
     const rows = [
         [t`New in ${to}`, news.filter(Boolean).join(' ')],
         [t`Yours, kept`, sentence(yours) || t`You changed nothing in this preset, so the copy is ${to} as it ships.`],
     ];
     const openParts = [];
-    if (toChoose.length) openParts.push(t`${toChoose.length} to choose`);
-    if (toLook.length) openParts.push(t`${toLook.length} to look at`);
+    if (toChoose.length) openParts.push(formatLocaleSlots(translate('${0} to choose', 'scoped.preset_update.to_choose'), toChoose.length));
+    if (toLook.length) openParts.push(formatLocaleSlots(translate('${0} to look at', 'scoped.preset_update.to_look_at'), toLook.length));
     const openText = openParts.join(', ');
     if (openText) rows.push([t`Changed by both`, t`${openText}. Yours are kept unless you pick ${to}'s.`, true]);
 
-    const brings = drawer(t`What ${to} brings`);
-    if (updated.length) brings.body.append(fact(t`Updated`, updated.join(', ')));
+    const brings = drawer(formatLocaleSlots(translate('What ${0} brings', 'scoped.preset_update.what_it_brings'), to));
+    if (updated.length) brings.body.append(fact(translate('Updated', 'scoped.preset_update.updated'), updated.join(', ')));
     const newNames = [...items.filter(item => item.kind === 'new-prompt').map(item => item.label)];
-    if (newNames.length) brings.body.append(fact(t`New`, newNames.join(', ')));
+    if (newNames.length) brings.body.append(fact(translate('New', 'scoped.preset_update.new'), newNames.join(', ')));
     const gone = items.filter(item => item.kind === 'removed-by-incoming' && !item.movedTo).map(item => item.label);
     if (gone.length) brings.body.append(fact(t`Removed`, gone.join(', ')));
     for (const group of fromNew.moved) {
@@ -333,18 +355,18 @@ function threeWaySections(merge, sources, mine, to, addQuestions) {
         if (!names.length) continue;
         const target = nameOf(group.prompt);
         const carried = items.find(item => item.kind === 'switch-carried' && item.key.split(':')[1] === group.prompt)?.options ?? [];
-        const text = plural(names.length, t`${names.join(', ')} is now an option inside ${target}.`, t`${names.join(', ')} are now options inside ${target}.`);
-        brings.body.append(fact(t`Moved`, carried.length ? `${text} ${t`Your choice, ${carried.join(', ')}, is carried over.`}` : text));
+        const text = counted('preset_now_options', names.length, names.join(', '), target);
+        brings.body.append(fact(translate('Moved', 'scoped.preset_update.moved'), carried.length ? `${text} ${t`Your choice, ${carried.join(', ')}, is carried over.`}` : text));
     }
     if (incomingSettings.length) {
         const changes = incomingSettings.map(item => {
             const title = itemTitle(item, nameOf);
             const [before, after] = [item.detail.base, item.detail.incoming].map(shortValue);
-            return before === null || after === null ? title : t`${title}, ${before} to ${after}`;
+            return before === null || after === null ? title : formatLocaleSlots(translate('${0}, ${1} to ${2}', 'scoped.preset_update.value_change'), title, before, after);
         });
-        brings.body.append(fact(plural(changes.length, t`Setting`, t`Settings`), changes.join('. ')));
+        brings.body.append(fact(changes.length === 1 ? translate('Setting', 'scoped.preset_update.setting') : t`Settings`, changes.join('. ')));
     }
-    if (fromNew.reordered) brings.body.append(fact(t`Order`, t`Prompts stand in a new order.`));
+    if (fromNew.reordered) brings.body.append(fact(translate('Order', 'scoped.preset_update.order'), t`Prompts stand in a new order.`));
 
     const sections = [summaryList(rows), brings.root];
     if (yours.length) {
@@ -353,7 +375,7 @@ function threeWaySections(merge, sources, mine, to, addQuestions) {
         if (added.length) stays.body.append(fact(t`Added`, added.map(item => item.label).join(', ')));
         if (removed.length) {
             const list = removed.map(item => item.label).join(', ');
-            stays.body.append(fact(t`Removed`, plural(removed.length, t`${list} stays removed.`, t`${list} stay removed.`)));
+            stays.body.append(fact(t`Removed`, counted('preset_stay_removed', removed.length, list)));
             for (const item of removed.filter(entry => entry.changedInIncoming)) {
                 const box = element('div', 'nn-preset-update-restore');
                 const restore = button(t`Restore with ${to}'s text`, 'nn-preset-update-choice');
@@ -363,12 +385,12 @@ function threeWaySections(merge, sources, mine, to, addQuestions) {
                     restore.setAttribute('aria-pressed', String(isOn));
                     addQuestions.pick({ keys: [item.key] }, isOn ? 'incoming' : 'mine');
                 });
-                box.append(element('p', '', t`${to} changed ${item.label}.`), restore);
+                box.append(element('p', '', formatLocaleSlots(translate('${0} changed ${1}.', 'scoped.preset_update.changed_by'), to, item.label)), restore);
                 stays.body.append(box);
             }
         }
-        if (switches.length) stays.body.append(fact(t`Switches`, switches.join(', ')));
-        if (myOrder) stays.body.append(fact(t`Order`, t`Your order of prompts is kept.`));
+        if (switches.length) stays.body.append(fact(translate('Switches', 'scoped.preset_update.switches'), switches.join(', ')));
+        if (myOrder) stays.body.append(fact(translate('Order', 'scoped.preset_update.order'), t`Your order of prompts is kept.`));
         if (mySettings.length) stays.body.append(fact(t`Settings`, mySettings.map(item => describeSetting(item, item.detail.mine)).join(', ')));
         if (myTags.length) stays.body.append(fact(t`Prompt tags`, myTags.map(item => item.kind === 'tag-rule' ? nameOf(item.key.slice('tags:rule:'.length)) : settingLabel(item.key.slice('tags:'.length))).join(', ')));
         if (pinned.length) stays.body.append(fact(t`Pinned`, pinned.map(nameOf).join(', ')));
@@ -396,21 +418,21 @@ function twoWaySections(merge, sources, mine, to, addQuestions) {
     const [hasOrder, hasSwitches] = ['order', 'switches'].map(kind => count(item => item.kind === kind) > 0);
 
     const differs = [];
-    if (prompts) differs.push(plural(prompts, t`1 prompt`, t`${prompts} prompts`));
-    if (settings) differs.push(plural(settings, t`1 setting`, t`${settings} settings`));
+    if (prompts) differs.push(counted('preset_prompts', prompts));
+    if (settings) differs.push(counted('preset_settings', settings));
     if (hasOrder && hasSwitches) differs.push(t`your order and switches`);
     else if (hasOrder) differs.push(t`your order`);
     else if (hasSwitches) differs.push(t`your switches`);
-    if (tags) differs.push(plural(tags, t`1 prompt tag`, t`${tags} prompt tags`));
+    if (tags) differs.push(counted('preset_prompt_tags', tags));
     const rows = [];
-    if (questions.length) rows.push([t`Differs from ${to}`, `${sentence(differs)} ${t`Yours are kept.`}`, true]);
-    if (onlyNew) rows.push([t`Only in ${to}`, plural(onlyNew, t`1 prompt, added switched off so nothing new is sent until you switch it on.`, t`${onlyNew} prompts, added switched off so nothing new is sent until you switch them on.`)]);
-    if (onlyMine) rows.push([t`Only in yours`, plural(onlyMine, t`1 prompt, kept.`, t`${onlyMine} prompts, kept.`)]);
+    if (questions.length) rows.push([formatLocaleSlots(translate('Differs from ${0}', 'scoped.preset_update.differs_from'), to), `${sentence(differs)} ${t`Yours are kept.`}`, true]);
+    if (onlyNew) rows.push([formatLocaleSlots(translate('Only in ${0}', 'scoped.preset_update.only_in'), to), counted('preset_added_off', onlyNew)]);
+    if (onlyMine) rows.push([t`Only in yours`, counted('preset_kept', onlyMine)]);
     const sections = [summaryList(rows)];
     if (!questions.length) return sections;
 
     const groups = [];
-    const buttons = [['mine', t`Keep mine`], ['incoming', t`Use ${to}'s`]];
+    const buttons = [['mine', t`Keep mine`], ['incoming', formatLocaleSlots(translate('Use ${0}\'s', 'scoped.preset_update.use_version'), to)]];
     const single = drawer(t`Choose one by one (${questions.length})`);
     const all = choiceGroup(t`For everything that differs`, [['mine', t`Keep mine for all`], ['incoming', t`Use ${to}'s for all`]], 'mine', value => {
         for (const question of questions) addQuestions.pick(question, value);
@@ -473,7 +495,7 @@ export async function openPresetUpdateDialog({ sources, mine, origin, from, inco
 
     const root = element('div', 'nn-preset-update');
     root.setAttribute('data-i18n-ignore', '');
-    const title = element('h3', '', t`Update to ${incomingName}`);
+    const title = element('h3', '', formatLocaleSlots(translate('Update to ${0}', 'scoped.preset_update.update_to'), incomingName));
     title.id = 'nn-preset-update-title';
     title.tabIndex = -1;
     title.setAttribute('autofocus', '');

@@ -81,6 +81,7 @@ function publicMember(member, context) {
         role: member.role ?? null,
         gm: member.gm ?? null,
         ...(member.npcId ? { npcId: member.npcId } : {}),
+        ...(member.castId ? { castId: member.castId } : {}),
         ...(portraitUrl ? { portraitUrl } : {}),
         ...memberHealth(member, context),
         injuries: list(member.injuries).map(injury => ({ group: injury.group ?? null })),

@@ -236,7 +236,7 @@ export function editConversationMessage(messageId) {
     const requestClose = () => {
         if (textarea.value !== message.mes
             && typeof globalThis.confirm === 'function'
-            && !globalThis.confirm('Discard unsaved changes to the message being edited?')) {
+            && !globalThis.confirm(t`Discard unsaved changes to the message being edited?`)) {
             return false;
         }
 

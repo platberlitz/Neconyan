@@ -103,6 +103,7 @@ import {
     validateSafePathSegment,
     validateVertexRegion,
 } from '../provider-url-validation.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
 const API_CLAUDE = 'https://api.anthropic.com/v1';
@@ -3227,7 +3228,7 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
                         break;
                     }
                     if (['response.failed', 'response.incomplete', 'error'].includes(event.type) && expressResponse.reportStreamError) {
-                        expressResponse.reportStreamError(new Error('The Responses API stream did not complete successfully.'));
+                        expressResponse.reportStreamError(new Error(uiText('The Responses API stream did not complete successfully.')));
                         closeStream();
                         break;
                     }
@@ -3263,7 +3264,7 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
         if (completed) return finishStream();
         done = true;
         stopStreamTimers();
-        expressResponse.reportStreamError?.(new Error('The Responses API stream ended before completion.'));
+        expressResponse.reportStreamError?.(new Error(uiText('The Responses API stream ended before completion.')));
         if (!expressResponse.writableEnded) expressResponse.end();
     });
 

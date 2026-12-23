@@ -1,5 +1,5 @@
 import { listComparableProfiles } from '../ab.js';
-import { button, element, emptyState, errorMessage, field, hostT, promptField, replace, statusRegion, translate } from '../dom.js';
+import { button, element, emptyState, errorMessage, field, hostT, promptField, replace, shownError, statusRegion, translate } from '../dom.js';
 import { greetingChoices, readCharacterCard, requestAnalysis, runExperiment } from '../experiment.js';
 import { getContext } from '../host.js';
 import { getSelectedVersion } from '../prompt-drafts.js';
@@ -280,7 +280,7 @@ export function createExperimentTab() {
             panel.append(element('h4', { className: 'sbpl-ab-title', text: `Prompt ${reply.key}` }));
             panel.append(element('pre', {
                 className: reply.error ? 'sbpl-ab-body sbpl-ab-error' : 'sbpl-ab-body',
-                text: reply.error ?? reply.text,
+                text: reply.error ? shownError(reply.error) : reply.text,
             }));
             grid.append(panel);
         }
@@ -365,7 +365,7 @@ export function createExperimentTab() {
             }
             replace(analysisOutput, element('pre', {
                 className: result.error ? 'sbpl-ab-body sbpl-ab-error' : 'sbpl-ab-body',
-                text: result.error ?? result.text,
+                text: result.error ? shownError(result.error) : result.text,
             }));
             status.textContent = result.error ? 'The analysis could not be fetched.' : 'Finished.';
         } catch (error) {
@@ -568,7 +568,7 @@ export function createExperimentTab() {
             isBusy: () => Boolean(controller || analysisController),
             onBusy: (value, previous) => { if (value || controller === previous) controller = value; updateControls(); },
             onResult: result => {
-                replace(analysisHost, element('pre', { className: 'sbpl-ab-body', text: result.error ?? result.text }));
+                replace(analysisHost, element('pre', { className: 'sbpl-ab-body', text: result.error ? shownError(result.error) : result.text }));
                 status.textContent = 'Saved analysis loaded.';
             },
             onError: error => { status.textContent = errorMessage(error); },

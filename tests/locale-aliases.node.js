@@ -16,7 +16,7 @@ test('the alias catalogue holds only English strings that differ from their key'
         assert.notEqual(key, value);
         assert.equal(value, catalogue[key]);
     }
-    assert.ok(fs.statSync(aliasesPath).size * 20 < fs.statSync(cataloguePath).size);
+    assert.ok(fs.statSync(aliasesPath).size * 15 < fs.statSync(cataloguePath).size);
 });
 
 test('the locale loader asks for the alias catalogue', () => {

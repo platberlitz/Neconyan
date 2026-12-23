@@ -7,7 +7,11 @@ import { event_types, eventSource } from '../public/scripts/events.js';
 import { MacroRegistry } from '../public/scripts/macros/engine/MacroRegistry.js';
 import { getBrowserStoreKey } from '../public/scripts/extensions/third-party/MacroEnhanced/src/custom/browser-store.js';
 
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings.join('') }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => String(text ?? ''),
+    t: strings => strings.join(''),
+}));
 
 const callGenericPopup = jest.fn(async () => null);
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({

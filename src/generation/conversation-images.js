@@ -12,6 +12,7 @@ import { saveQuickImageToUserImages } from './quick-image-gen.js';
 import { generateQuickImageGenJobImage } from './quick-image-gen-job.js';
 import { prepareConversationScopedImagePrompt } from './quick-image-gen-scoped.js';
 import { withRoleplayAccount, roleplayHash } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const IMAGE_KEYWORDS = /\b(send\s*pic|selfie|photo|image|picture|show\s*me)\b/i;
 const SELFIE_SCENE = 'a casual selfie in the current moment';
@@ -117,7 +118,7 @@ export function createConversationImageGenerator({ fetchImpl } = {}) {
         const assertSourceLocked = lease => {
             const current = assertConversationEffectSource(context, snapshot.target, effectName);
             if (snapshot.target.groupId && !isConversationGroupSpeakerEligible(current.group, speaker.avatar)) {
-                throw Object.assign(new Error('The image speaker is no longer available.'), { status: 409 });
+                throw Object.assign(new Error(uiText('The image speaker is no longer available.')), { status: 409 });
             }
             if (snapshot.automation?.roleplaySource) captureConversationRoleplaySource(request, snapshot.automation.roleplaySource,
                 { characterName: speaker.name, userName: snapshot.userName || 'User', accountLease: lease });
@@ -137,7 +138,7 @@ export function createConversationImageGenerator({ fetchImpl } = {}) {
             if (!tool && !savedInput && !savedResult && cooldownRemainingMs(branch, settings, Date.now()) > 0) return false;
             const character = snapshot.macros?.extra?.character;
             if (!character || snapshot.speaker?.avatar !== speaker.avatar) {
-                throw Object.assign(new Error('The character for this image is no longer available.'), { status: 409 });
+                throw Object.assign(new Error(uiText('The character for this image is no longer available.')), { status: 409 });
             }
             if (tool) {
                 prompt = toolPrompt.trim();
@@ -162,7 +163,7 @@ export function createConversationImageGenerator({ fetchImpl } = {}) {
         assertSource();
         const group = readConversationTarget(request, snapshot.target).group;
         if (snapshot.target.groupId && !isConversationGroupSpeakerEligible(group, speaker.avatar)) {
-            throw Object.assign(new Error('The reply participant is no longer available.'), { status: 409 });
+            throw Object.assign(new Error(uiText('The reply participant is no longer available.')), { status: 409 });
         }
         await appendConversationJobMessage(context, snapshot.target, effectName, {
             role: partner ? 'partner' : 'character',

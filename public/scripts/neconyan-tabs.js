@@ -49,9 +49,10 @@ import { bindClearJobHistoryButton } from './job-history-cleanup.js';
 import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import { isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_EVENT, SIMPLE_MODE_HIDDEN_PAGE_TABS } from './neconyan-simple-mode.js';
 import { getSleeperCoat, getSleeperCoatPair, setSleeperCoat, setSleeperCoatPair, SLEEPER_COAT_CHANGE_EVENT, SLEEPER_COAT_GROUPS, SLEEPER_COAT_PAIRS, SLEEPER_COATS, sleeperCoatArt } from './neconyan-sleeper-coats.js';
-import { getCurrentLocale, t, translate } from './i18n.js';
+import { getCurrentLocale, localeReady, t, translate } from './i18n.js';
 import { confirmDelete, isLitterboxOn } from './litterbox-policy.js';
 import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
+import { shownError } from './shown-error.js';
 import { uiText } from './ui-text.js';
 import {
     BOTTOM_CHAT_BAR_BUTTON_LABELS,
@@ -1701,6 +1702,7 @@ const nnState = {
         navigationEpoch: 0,
         displacedWhilePinned: false,
         displacedCreator: false,
+        openFrame: 0,
         restoreFrame: 0,
     },
     mobileModal: {
@@ -3483,7 +3485,11 @@ function explainNeconyanNativeCharacterContext(tool) {
 }
 
 async function focusNeconyanCharacterAction() {
+    const navEpoch = nnState.characterDrawer.navigationEpoch;
     const action = await waitForNeconyanNativeReady(() => document.querySelector('#rm_button_create, #character_import_button, #rm_button_group_chats, #character_select'));
+    if (!isCharacterDrawerNavigationCurrent(navEpoch) || !isCharacterPanelOpen()) {
+        return;
+    }
     action?.focus?.({ preventScroll: true });
 }
 
@@ -12025,8 +12031,18 @@ function bindCharacterDrawerStateObserver() {
     syncCharacterDrawerStateFromDom({ force: true });
 }
 
+function cancelPendingCharacterPanelOpenFrame() {
+    if (!nnState.characterDrawer.openFrame) {
+        return;
+    }
+
+    window.cancelAnimationFrame?.(nnState.characterDrawer.openFrame);
+    nnState.characterDrawer.openFrame = 0;
+}
+
 function closeCharacterPanel() {
     advanceCharacterDrawerNavigationEpoch();
+    cancelPendingCharacterPanelOpenFrame();
     nnState.characterDrawer.displacedCreator = false;
     const panel = getCharacterPanel();
     const shouldResetViewport = panel instanceof HTMLElement
@@ -12263,9 +12279,12 @@ function toggleCharacterPanel({ restoreView = true } = {}) {
     syncMobileShellDrawerBounds();
     queueMobileShellDrawerBoundsSync();
 
-    window.requestAnimationFrame(() => {
-        if (!isCharacterPanelOpen()) {
-            forceDrawerState('right-nav-panel', true, '#rightNavDrawerIcon');
+    cancelPendingCharacterPanelOpenFrame();
+    const openEpoch = nnState.characterDrawer.navigationEpoch;
+    nnState.characterDrawer.openFrame = window.requestAnimationFrame(() => {
+        nnState.characterDrawer.openFrame = 0;
+        if (!isCharacterDrawerNavigationCurrent(openEpoch) || !isCharacterPanelOpen()) {
+            return;
         }
 
         if (restoreView) restoreLastCharacterPanelView();
@@ -13769,7 +13788,7 @@ function buildMewmoryPanel() {
         id: 'mewmory', panel, button: null, searchRoot: root,
         onActivate: () => {
             void import('./mewmory/ui.js').then(module => module.mountMewmory(root))
-                .catch(error => { root.textContent = t`Mewmory could not open: ${error.message}`; });
+                .catch(error => { root.textContent = t`Mewmory could not open: ${shownError(error)}`; });
         },
     };
 }
@@ -16967,7 +16986,8 @@ function injectSillyTavernImportCard() {
     card.append(header, choicesTitle, hintRow, storiesNote, grid, progressLabel, progress, note, report);
     cardHost.prepend(card);
 
-    void import('./roleplay-recovery-ui.js').then(module => module.mountRoleplayRecovery(cardHost))
+    // This card is built before the language has arrived, and later repairs miss captions with a value in them.
+    void Promise.all([import('./roleplay-recovery-ui.js'), localeReady]).then(([module]) => module.mountRoleplayRecovery(cardHost))
         .catch(error => console.error('Could not load transferred-data repair:', error));
 
     getImporterState().refs = {
@@ -19524,7 +19544,7 @@ function renderUniversalSearchResults(query) {
                 saved.set(result.id, { ...result, isTypedText: true, action: () => openSavedSearchResult(result, {
                     openCharacters: async avatar => {
                         const index = characters.findIndex(character => character.avatar === avatar);
-                        if (index < 0) throw new Error('This character is no longer available. Search again.');
+                        if (index < 0) throw new Error(uiText('This character is no longer available. Search again.'));
                         await selectCharacterById(index);
                         openCharacterPanelTab('editor');
                     },

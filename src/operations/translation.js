@@ -9,11 +9,12 @@ import { operationError, withOperation } from './store.js';
 import { registerOperation } from './jobs.js';
 import { captureSavedTokenizer, savedTokenCounter } from '../generation/saved-token-counter.js';
 import { updateReasoningTokenAccounting } from '../../public/scripts/reasoning-token-accounting.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const MAX_TEXT = 256 * 1024;
 const refuse = message => Object.assign(operationError(message), { operationRefused: true });
 const text = value => {
-    if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_TEXT) throw operationError('The translation text is invalid or too large.', 413);
+    if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_TEXT) throw operationError(uiText('The translation text is invalid or too large.'), 413);
     return value;
 };
 const policyOptions = input => ({ manual: true, direction: input.direction ?? 'output', target: input.target,
@@ -35,14 +36,14 @@ export function captureTranslation(base, account, input) {
     const snapshot = captureSavedChat(base, account, input.locator);
     return withRoleplayAccount(base, account, lease => {
         const captured = captureRoleplayStorageSourceLocked(lease, snapshot.locator);
-        if (captured.saved.rawHash !== snapshot.rawHash) throw refuse('The saved chat changed before translation was accepted.');
+        if (captured.saved.rawHash !== snapshot.rawHash) throw refuse(uiText('The saved chat changed before translation was accepted.'));
         if (captured.changed) saveRoleplayAccount(lease);
         const requested = input.message;
         if (input.mode === 'message' || requested) {
             const row = captured.saved.records[requested?.index + 1];
             if (!Number.isSafeInteger(requested?.index) || requested.index < 0 || !row || input.mode !== 'clear' && row.is_system
                 || requested.original !== row.mes || requested.swipeId !== (row.swipe_id ?? null)
-                || requested.reasoning !== (row.extra?.reasoning ?? null)) throw refuse('The selected message or swipe changed.');
+                || requested.reasoning !== (row.extra?.reasoning ?? null)) throw refuse(uiText('The selected message or swipe changed.'));
         }
         const targets = captured.saved.records.slice(1).flatMap((row, index) => {
             if (row.is_system && input.mode !== 'clear' || requested && index !== requested.index) return [];
@@ -57,7 +58,7 @@ export function captureTranslation(base, account, input) {
             }
             return [{ index, hash: roleplayHash(row), fields }];
         });
-        if (targets.length > 10000) throw operationError('This translation exceeds the saved message limit.', 413);
+        if (targets.length > 10000) throw operationError(uiText('This translation exceeds the saved message limit.'), 413);
         const settings = readSavedSettings(base);
         const tokenizer = input.mode !== 'clear' && input.direction === 'input' && settings.power_user?.message_token_count_enabled
             ? captureSavedTokenizer(base, settings) : null;
@@ -68,10 +69,10 @@ export function captureTranslation(base, account, input) {
 
 function currentSource(lease, plan) {
     const captured = captureRoleplayStorageSourceLocked(lease, plan.source.locator);
-    if (captured.source.instanceId !== plan.source.instanceId) throw refuse('The translated chat was replaced.');
+    if (captured.source.instanceId !== plan.source.instanceId) throw refuse(uiText('The translated chat was replaced.'));
     for (const target of plan.targets) {
         const row = captured.saved.records[target.index + 1];
-        if (!row || roleplayHash(row) !== target.hash) throw refuse('A translated message or selected swipe changed. The existing chat was kept.');
+        if (!row || roleplayHash(row) !== target.hash) throw refuse(uiText('A translated message or selected swipe changed. The existing chat was kept.'));
     }
     if (captured.changed) saveRoleplayAccount(lease);
     return captured;

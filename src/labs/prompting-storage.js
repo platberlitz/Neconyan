@@ -3,6 +3,8 @@ import { createPromptingStorage, currentRecordKey, currentRecords } from '../../
 import { createRoleplayDirectory, readRoleplayFile, roleplayHash, roleplayLease, roleplayStoreDirectory, withRoleplayAccount } from '../roleplay-store.js';
 import { tryWriteFileSync } from '../util.js';
 import { labError, withLabRecord } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const LIMIT = 64 * 1024 * 1024;
 const READS = new Set(['getDraft', 'listDrafts', 'getPromptDraft', 'listPromptDrafts', 'listLog', 'countLog',
@@ -21,7 +23,7 @@ export function readPromptingDatabaseLocked(lease) {
     const filename = path.join(roleplayStoreDirectory(scope), `prompting-${roleplayHash(scope.accountId)}.json`);
     const file = readRoleplayFile(filename, LIMIT, { allowMissingParent: true });
     let value;
-    try { value = file ? JSON.parse(file.bytes.toString('utf8')) : { version: 1, account: stamp(scope), revision: 0, data: {}, applied: {} }; } catch { throw labError('The saved Prompting Lab records are unreadable.'); }
+    try { value = file ? JSON.parse(file.bytes.toString('utf8')) : { version: 1, account: stamp(scope), revision: 0, data: {}, applied: {} }; } catch { throw labError(uiText('The saved Prompting Lab records are unreadable.')); }
     if (value.version !== 1 || roleplayHash(value.account) !== roleplayHash(stamp(scope)) || !Number.isSafeInteger(value.revision)
         || value.revision < 0 || !value.data || typeof value.data !== 'object' || Array.isArray(value.data)
         || !value.applied || typeof value.applied !== 'object' || Array.isArray(value.applied)) {
@@ -52,7 +54,7 @@ const refused = message => Object.assign(labError(message), { labRefused: true }
 function writeDatabase(lease, current, value) {
     const { scope } = roleplayLease(lease);
     const bytes = JSON.stringify(value);
-    if (Buffer.byteLength(bytes) > LIMIT) throw labError('Prompting Lab storage is full. Existing records and completion evidence were retained.', 413);
+    if (Buffer.byteLength(bytes) > LIMIT) throw labError(uiText('Prompting Lab storage is full. Existing records and completion evidence were retained.'), 413);
     createRoleplayDirectory(roleplayStoreDirectory(scope), roleplayStoreDirectory(scope));
     const validate = () => {
         const after = readPromptingDatabaseLocked(lease).file;
@@ -96,7 +98,7 @@ async function migrateLegacy(memory, entries) {
         if (previous == null) await memory.setItem(key, value);
         else if (roleplayHash(previous) !== roleplayHash(value)) {
             if (!key.startsWith('index:') || !Array.isArray(previous) || !Array.isArray(value)) {
-                throw labError(`A different Prompting Lab record already uses ${key}. The browser copy was retained.`);
+                throw labError(formatLocaleSlots(uiText('A different Prompting Lab record already uses ${0}. The browser copy was retained.'), key));
             }
             const ids = new Set(previous.map(item => typeof item === 'string' ? item : item?.id));
             await memory.setItem(key, [...previous, ...value.filter(item => !ids.has(typeof item === 'string' ? item : item?.id))]);
@@ -110,7 +112,7 @@ export async function runPromptingStorage(context, plan, { beforeStoragePublish 
     const current = withLabRecord(context, ({ lease, value }) => {
         const database = readPromptingDatabaseLocked(lease);
         if (completed(database, value)) return { replay: completed(database, value).result };
-        if (database.value.revision !== plan.revision) throw refused('Prompting Lab records changed after this operation was accepted. Review the current records before trying again.');
+        if (database.value.revision !== plan.revision) throw refused(uiText('Prompting Lab records changed after this operation was accepted. Review the current records before trying again.'));
         return database;
     });
     if (Object.hasOwn(current, 'replay')) return current.replay;
@@ -132,7 +134,7 @@ export async function runPromptingStorage(context, plan, { beforeStoragePublish 
     } else if (plan.method === 'adoptCases') {
         const [before, cases] = plan.args;
         const suite = await storage.getSuite(before.id);
-        if (roleplayHash(suite) !== roleplayHash(before)) throw refused('The suite changed before its embedded cases could be added.');
+        if (roleplayHash(suite) !== roleplayHash(before)) throw refused(uiText('The suite changed before its embedded cases could be added.'));
         for (const item of cases) await storage.saveCase(item);
         result = { cases, suite: await storage.saveSuite({ ...suite, caseIds: [...suite.caseIds, ...cases.map(item => item.id)] }) };
     } else result = await storage[currentMethod(plan.method)](...plan.args);
@@ -142,7 +144,7 @@ export async function runPromptingStorage(context, plan, { beforeStoragePublish 
     withLabRecord(context, ({ lease, value }) => {
         const latest = readPromptingDatabaseLocked(lease);
         if (completed(latest, value)) return;
-        if (latest.value.revision !== plan.revision) throw refused('Prompting Lab records changed before publication. Review the current records before trying again.');
+        if (latest.value.revision !== plan.revision) throw refused(uiText('Prompting Lab records changed before publication. Review the current records before trying again.'));
         if (latest.value.revision >= Number.MAX_SAFE_INTEGER) throw labError('Prompting Lab record revisions are exhausted.', 413);
         writeDatabase(lease, latest, { ...latest.value, revision: latest.value.revision + 1, data,
             applied: { ...latest.value.applied, [value.key]: completion(value, result) } });

@@ -70,7 +70,7 @@ export function speakerOf(line, view) {
     const avatar = view?.state?.avatar;
     const member = partyLookup(view, speakerId);
     const asGm = speakerId === 'gm-avatar' || speakerId === 'npc-gm-avatar' || Boolean(member?.gm) || Boolean(avatar?.id && speakerId === avatar.id);
-    if (tag === 'narrate' || tag === 'report' || !speakerId || speakerId === 'gm' || asGm) {
+    if (tag === 'narrate' || tag === 'report' || !speakerId || speakerId === 'gm' || speakerId === 'gm:table' || asGm) {
         const url = spriteFor(gm.sprites, gmExpr);
         return {
             role: 'gm',

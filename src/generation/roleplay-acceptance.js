@@ -30,6 +30,8 @@ import { normalizeBrowserMacroNames } from '../macros/browser-only.js';
 import { getRoleplaySourceMessageRevision } from '../../public/scripts/neconyan-conversation/roleplay-source.js';
 import { groupSceneTurnNeedsPage } from '../../public/scripts/group-chat-visibility.js';
 import { readRoleplayKeptReply, reconcileRoleplayKeptReplyFamily, roleplayKeptReplyPending, ROLEPLAY_REPLY_CAPABILITY } from './roleplay-kept-reply.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const MAX_KEY_LENGTH = 256;
@@ -245,12 +247,12 @@ export function workflowTokenLimit(directories, binding, requested) {
     const { raw, source } = configuredReplyLength(directories, binding);
     const configured = Number(raw);
     if (!Number.isSafeInteger(configured) || configured < 1) {
-        throw invalid('This chat\'s connection has no reply length set. Set a reply length in the connection settings before using Roleplay workflows.',
+        throw invalid(uiText('This chat\'s connection has no reply length set. Set a reply length in the connection settings before using Roleplay workflows.'),
             'roleplay_workflow_budget_unset');
     }
     const contextLimit = getChatProfileContextLimit(directories, binding);
-    if (!Number.isSafeInteger(contextLimit)) throw changed('The saved context size is missing or not a usable number. Save a context size in the connection settings before using Roleplay workflows.', 'roleplay_workflow_context');
-    if (contextLimit <= 128) throw changed(`The saved context size (${contextLimit}) is too small for a Roleplay workflow.`, 'roleplay_workflow_context');
+    if (!Number.isSafeInteger(contextLimit)) throw changed(uiText('The saved context size is missing or not a usable number. Save a context size in the connection settings before using Roleplay workflows.'), 'roleplay_workflow_context');
+    if (contextLimit <= 128) throw changed(formatLocaleSlots(uiText('The saved context size (${0}) is too small for a Roleplay workflow.'), contextLimit), 'roleplay_workflow_context');
     const budget = Math.min(configured, MAX_WORKFLOW_TOKENS);
     console.info('Roleplay workflow reply length', { maxTokens: budget, source });
     return budget;
@@ -299,14 +301,14 @@ function captureWorkflowSource(base, account, submission) {
         if (anchor === 'chosen') {
             index = submission.messageIndex;
         } else if (anchor === 'end') {
-            if (!messages.length) throw changed('The saved Roleplay chat has no message to answer.', 'roleplay_workflow_anchor');
+            if (!messages.length) throw changed(uiText('The saved Roleplay chat has no message to answer.'), 'roleplay_workflow_anchor');
             index = messages.length - 1;
         } else if (anchor === 'block') {
             index = lastBlockIndex(saved.records);
             if (index === null) throw changed('The saved Roleplay chat has no block to continue.', 'roleplay_workflow_anchor');
         } else {
             index = lastModelIndex(saved.records);
-            if (index === null) throw changed('The saved Roleplay chat has no model message to answer.', 'roleplay_workflow_anchor');
+            if (index === null) throw changed(uiText('The saved Roleplay chat has no model message to answer.'), 'roleplay_workflow_anchor');
         }
         // The server's own anchor must be the message the user was looking at, so a
         // chat that moved on cannot absorb a different intent.

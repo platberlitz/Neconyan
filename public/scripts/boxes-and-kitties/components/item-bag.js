@@ -233,7 +233,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
                 verb(key, 'use').enabled ? button('On myself', { className: 'bk-bag-chip', onclick: () => act({ verb: 'use', itemKey: key }) }) : null,
             ];
         }
-        return (targets().npcs || []).map(npc => button(npc.name, { className: 'bk-bag-chip', onclick: () => act({ verb: mode, itemKey: key, npc: npc.id }) }));
+        return (targets().npcs || []).filter(npc => mode === 'show' || !npc.showOnly).map(npc => button(npc.name, { className: 'bk-bag-chip', onclick: () => act({ verb: mode, itemKey: key, npc: npc.id }) }));
     }
 
     function detail(entry) {

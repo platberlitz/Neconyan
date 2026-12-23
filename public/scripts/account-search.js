@@ -1,6 +1,7 @@
 import { getRequestHeaders, refreshCsrfToken } from '../script.js';
 import { getCurrentUserHandle } from './user.js';
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
+import { uiText } from './ui-text.js';
 
 const groups = { character: 'Characters', persona: 'Personas', chat: 'Chat messages', lorebook: 'Lorebooks', lore: 'Lorebook entries', notebook: 'Notebooks', note: 'Notebook notes', manuscript: 'Meownuscript stories' };
 const actions = { character: 'Open character', persona: 'Find persona', chat: 'Open chat', lorebook: 'Open lorebook', lore: 'Open entry', notebook: 'Open notebook', note: 'Open note', manuscript: 'Open story' };
@@ -11,16 +12,16 @@ export async function searchSavedContent(query, { signal, offset = 0 } = {}) {
         method: 'POST', signal, headers: { ...getRequestHeaders(), 'X-Neconyan-Account': owner },
         body: JSON.stringify({ query, offset }),
     }), { refreshCsrfToken });
-    if (!response.ok) throw new Error('Saved content could not be searched. Try again.');
+    if (!response.ok) throw new Error(uiText('Saved content could not be searched. Try again.'));
     const data = await response.json();
-    if (owner !== getCurrentUserHandle()) throw new Error('The account changed. Search again.');
+    if (owner !== getCurrentUserHandle()) throw new Error(uiText('The account changed. Search again.'));
     return { ...data, results: data.results.map(result => ({ ...result, displayText: result.title,
         groupLabel: groups[result.kind], kindLabel: result.target.orphan ? 'Find in Chat Archive' : actions[result.kind],
         dedupeKey: result.id, shellKey: 'saved', owner })) };
 }
 
 export async function openSavedSearchResult(result, { openCharacters, openPersona, openLorebooks, openArchive }) {
-    if (result.owner !== getCurrentUserHandle()) throw new Error('The account changed. Search again.');
+    if (result.owner !== getCurrentUserHandle()) throw new Error(uiText('The account changed. Search again.'));
     const target = result.target;
     switch (result.kind) {
         case 'character': return openCharacters(target.avatar);
@@ -39,7 +40,7 @@ export async function openSavedSearchResult(result, { openCharacters, openPerson
         }
         case 'manuscript': {
             const story = globalThis.NeconyanModeLifecycle?.story;
-            if (typeof story?.openStory !== 'function') throw new Error('Turn on Meownuscript to open this story.');
+            if (typeof story?.openStory !== 'function') throw new Error(uiText('Turn on Meownuscript to open this story.'));
             if (!await story.openStory(target.id)) throw new Error('That story could not be opened. Try again.');
             return;
         }

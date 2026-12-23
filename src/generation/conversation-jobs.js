@@ -25,6 +25,7 @@ import { createConversationNarrator } from './conversation-narration.js';
 import { buildConversationParticipantPlan, buildConversationParticipantSnapshot, captureConversationParticipantBindings, buildAvailabilityAutoResponderText, buildDelayedReplyNoticeText, getConversationAvailabilityDecision, getInitialAvailabilityDelayMs, getReplyDelayMsForStatus, manualActivity, resolveParticipantActivity, resolveConversationPartners } from './conversation-participants.js';
 import { captureConversationRoleplaySource, getConversationAsideOccurrenceKey, getConversationGroupAsideCooldownMs, getConversationGroupAsideLastSent, normalizeConversationAsideSubmission } from './conversation-roleplay-source.js';
 import { isConversationAutomaticDirective, isConversationOccurrenceEnabled, conversationChimeOccurrenceKey, conversationReminderIdentityKey } from './conversation-auto-policy.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const TERMINAL_JOB_STATES = new Set(['completed', 'cancelled', 'failed', 'interrupted', 'conflict']);
@@ -57,9 +58,9 @@ function normalizeInputMessages(raw) {
         const mes = String(item.mes ?? '');
         const extra = item.extra && typeof item.extra === 'object' && !Array.isArray(item.extra) ? item.extra : {};
         const size = Buffer.byteLength(mes) + Buffer.byteLength(JSON.stringify(extra));
-        if (size > MAX_INPUT_MESSAGE_BYTES) fail('A submitted Conversation message is too large.', 413);
+        if (size > MAX_INPUT_MESSAGE_BYTES) fail(uiText('A submitted Conversation message is too large.'), 413);
         total += size;
-        if (total > MAX_INPUT_TOTAL_BYTES) fail('The submitted Conversation messages are too large.', 413);
+        if (total > MAX_INPUT_TOTAL_BYTES) fail(uiText('The submitted Conversation messages are too large.'), 413);
         messages.push({ mes, extra });
     }
     return messages;
@@ -158,7 +159,7 @@ function resolveManualSpeaker(current, target, anchors, speakerAvatar) {
         const eligible = speaker === target.avatar || (target.groupId
             ? current.group.members.includes(speaker) && !current.group.disabled_members?.includes(speaker)
             : current.branch.messages.some(message => message.role === 'partner' && message.extra?.partner_avatar === speaker));
-        if (!eligible || (explicitSpeaker && explicitSpeaker !== speaker)) fail('The selected speaker is not part of this Conversation.', 409);
+        if (!eligible || (explicitSpeaker && explicitSpeaker !== speaker)) fail(uiText('The selected speaker is not part of this Conversation.'), 409);
         explicitSpeaker = speaker;
     }
     return explicitSpeaker;
@@ -201,12 +202,12 @@ function assertBrowserAutomationAllowed(current, options) {
 export function verifyConversationAnchors(current, target, anchors) {
     if (!anchors) return;
     if (anchors.branchCreatedAt && String(target.createdAt) !== String(anchors.branchCreatedAt)) {
-        fail('The Conversation branch was replaced. Try again.', 409);
+        fail(uiText('The Conversation branch was replaced. Try again.'), 409);
     }
     for (const trigger of anchors.triggers || []) {
         const message = findAnchoredMessage(current.branch, trigger.messageId);
         if (!message || !matchesMessageAnchor(message, trigger)) {
-            fail('A message this reply depends on changed. Try again.', 409);
+            fail(uiText('A message this reply depends on changed. Try again.'), 409);
         }
     }
 }
@@ -221,9 +222,9 @@ function resolveExplicitSpeaker(current, target, replyTarget) {
     if (!replyTarget) return '';
     const message = findAnchoredMessage(current.branch, replyTarget.messageId);
     if (!message || !matchesMessageAnchor(message, replyTarget)) {
-        fail('The message you replied to changed. Try again.', 409);
+        fail(uiText('The message you replied to changed. Try again.'), 409);
     }
-    if (['user', 'system'].includes(String(message.role || ''))) fail('That message cannot be replied to.', 409);
+    if (['user', 'system'].includes(String(message.role || ''))) fail(uiText('That message cannot be replied to.'), 409);
     const speaker = message.role === 'partner'
         ? String(message.extra?.partner_avatar || '').trim()
         : String(target.avatar || '').trim();
@@ -235,7 +236,7 @@ function resolveExplicitSpeaker(current, target, replyTarget) {
         const spoke = (current.branch.messages || []).some(message => message?.role === 'partner'
             && String(message.extra?.partner_avatar || '').trim() === speaker);
         if (spoke) return speaker;
-        fail('That reply target is not available in this thread.', 409);
+        fail(uiText('That reply target is not available in this thread.'), 409);
     }
     const members = new Set((current.group?.members || []).map(member => String(member || '').trim()));
     if (!members.has(speaker) || (current.group?.disabled_members || []).includes(speaker)) {
@@ -793,7 +794,7 @@ function claimChimeOccurrence(context, snapshot) {
 async function runConversationRootJob(context, deps) {
     const directories = context.directories;
     const snapshot = readArtifact(directories, context.job.id, 'request');
-    if (!snapshot) fail('The accepted Conversation snapshot is unavailable. Resubmit the request.');
+    if (!snapshot) fail(uiText('The accepted Conversation snapshot is unavailable. Resubmit the request.'));
     const savedResult = readArtifact(directories, context.job.id, 'result');
     if (savedResult) return { artifact: true, ...(savedResult.generationOutcome ? { generationOutcome: savedResult.generationOutcome } : {}) };
     if (!Array.isArray(snapshot.participants)) {

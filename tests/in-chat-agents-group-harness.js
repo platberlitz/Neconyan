@@ -112,6 +112,7 @@ export async function loadGroupAgentRunner(jest) {
     jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {} }));
     jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
         getCurrentLocale: () => 'en',
+        localizeMessage: text => String(text ?? ''),
         translate: text => text,
         t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
     }));

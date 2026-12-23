@@ -17,7 +17,11 @@ import { PassThrough } from 'node:stream';
 import { resumableGenerationMiddleware, testExports } from '../src/resumable-generations.js';
 import { createFinishReasonScan, forwardFetchResponse } from '../src/util.js';
 
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings.join('') }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => String(text ?? ''),
+    t: strings => strings.join(''),
+}));
 
 const callGenericPopup = jest.fn(async () => null);
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({

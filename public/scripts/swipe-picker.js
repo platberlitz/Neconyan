@@ -9,7 +9,7 @@ import { getTokenCountAsync } from './tokenizers.js';
 import { addLongPressEvent, clamp, copyText, timestampToMoment } from './utils.js';
 import { chat, deleteSwipe, ensureSwipes, getChatExportOwnerKey, getChatGeneration, getCurrentChatId, isMessageSwipeable, isSwipingAllowed, swipe, syncMesToSwipe } from '/script.js';
 
-const { t } = i18n;
+const { t, translate } = i18n;
 
 /**
  * Returns whether a swipe picker can be opened for the message.
@@ -104,7 +104,7 @@ async function openSwipePicker(messageId) {
     const heading = document.createElement('h3');
     heading.classList.add('swipe_picker_title');
     const headingText = document.createElement('span');
-    headingText.textContent = t`Swipes`;
+    headingText.textContent = translate('Swipes', 'scoped.swipes.heading');
     const swipeCount = document.createElement('span');
     swipeCount.classList.add('swipe_picker_count');
     swipeCount.setAttribute('data-i18n-ignore', '');
@@ -122,7 +122,7 @@ async function openSwipePicker(messageId) {
     const listContainer = document.createElement('div');
     listContainer.classList.add('swipe_picker_div');
     listContainer.setAttribute('role', 'list');
-    listContainer.setAttribute('aria-label', t`Swipes`);
+    listContainer.setAttribute('aria-label', translate('Swipes', 'scoped.swipes.heading'));
     wrapper.appendChild(listContainer);
 
     /** @type {Popup} */
@@ -272,7 +272,7 @@ async function openSwipePicker(messageId) {
         if (isShown) {
             const badge = document.createElement('span');
             badge.classList.add('swipe_picker_badge');
-            badge.textContent = t`Showing`;
+            badge.textContent = translate('Showing', 'scoped.swipes.showing');
             badge.title = t`This is the version shown in the chat.`;
             cardHead.appendChild(badge);
         }
@@ -293,13 +293,13 @@ async function openSwipePicker(messageId) {
         const actions = document.createElement('div');
         actions.classList.add('swipe_picker_actions');
 
-        const expandButton = createSwipeAction('swipe_picker_expand', 'fa-solid fa-chevron-down', t`Read all`);
+        const expandButton = createSwipeAction('swipe_picker_expand', 'fa-solid fa-chevron-down', translate('Read all', 'scoped.swipes.read_all'));
         expandButton.setAttribute('aria-expanded', 'false');
         expandButton.hidden = true;
         expandButton.addEventListener('click', () => {
             const isExpanded = card.classList.toggle('expanded');
             expandButton.setAttribute('aria-expanded', String(isExpanded));
-            expandButton.title = isExpanded ? t`Show less` : t`Read all`;
+            expandButton.title = isExpanded ? t`Show less` : translate('Read all', 'scoped.swipes.read_all');
             expandButton.querySelector('.swipe_picker_action_label').textContent = expandButton.title;
             if (!isExpanded) {
                 card.scrollIntoView({ block: 'nearest' });
