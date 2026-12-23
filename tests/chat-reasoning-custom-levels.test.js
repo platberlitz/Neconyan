@@ -137,7 +137,9 @@ describe('Custom table properties', () => {
         for (const row of allRows) {
             const identity = { source: 'custom', model: row.id, route: customRoute() };
             expect(checkChatReasoningEffort({ ...identity, effort: 'auto' }).supported).toBe(true);
-            expect(resolveKnownInvalidNoneEffort({ ...identity, effort: 'none' })).toBe(row.efforts.includes('none') ? 'none' : undefined);
+            // A Gemini that always reasons keeps None, so the send is refused instead of quietly changed.
+            const keepsNone = row.efforts.includes('none') || getChatReasoningCapabilities(identity).forbiddenEfforts.includes('none');
+            expect(resolveKnownInvalidNoneEffort({ ...identity, effort: 'none' })).toBe(keepsNone ? 'none' : undefined);
         }
     });
 });
@@ -197,6 +199,31 @@ describe('Custom route gating', () => {
         expect(resolveChatReasoningEffort({ ...none, custom_reasoning_offer_all_levels: true }, 'deepseek-v4-pro-0813')).toBeUndefined();
         expect(resolveChatReasoningEffort(none, 'smol-kimi/kimi-k3')).toBeUndefined();
         expect(resolveChatReasoningEffort({ ...customSettings, reasoning_effort: 'min' }, 'gpt-5')).toBe('min');
+    });
+});
+
+describe('None on Gemini behind Custom', () => {
+    const check = (model, effort, overrides) => checkChatReasoningEffort({ source: 'custom', model, effort, route: customRoute(overrides) });
+
+    test.each(['gemini-helium', 'google/gemini-helium', '[proxy]gemini-helium', 'models/gemini-4-helium', 'gemini-3.8-flash', 'gemini-4-neon',
+        'gemini-3-something-new', 'proxy/gemini-5-pro', 'gemini-flash-latest', 'gemini-pro-latest'])('%s never offers None', model => {
+        const capabilities = check(model, 'none');
+        expect(capabilities).toMatchObject({ supported: false, forbidden: true });
+        expect(capabilities.noneAlwaysOffered).not.toBe(true);
+        expect(check(model, 'low').supported).toBe(true);
+        expect(resolveChatReasoningEffort({ ...customSettings, reasoning_effort: 'none' }, model)).toBe('none');
+        expect(check(model, 'none', { custom_reasoning_offer_all_levels: true }).supported).toBe(true);
+    });
+
+    test.each(['gemini-2.5-flash', 'proxy/gemini-2.5-flash', 'gemini-2.5-pro'])('%s keeps None', model => {
+        expect(check(model, 'none')).toMatchObject({ supported: true, forbidden: false });
+        expect(check(model, 'max').supported).toBe(false);
+    });
+
+    test('a list the endpoint reports cannot bring None back', () => {
+        const metadata = { source: 'custom', model: 'gemini-helium', reported_reasoning: { efforts: ['none', 'low', 'high'], mandatory: false, source: 'models-list' } };
+        expect(getChatReasoningCapabilities({ source: 'custom', model: 'gemini-helium', route: customRoute(), metadata }))
+            .toMatchObject({ supportedEfforts: ['low', 'high'], noneAlwaysOffered: false });
     });
 });
 

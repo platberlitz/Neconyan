@@ -1,6 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 
-import { createChatGenerationParameters, xaiSupportsReasoningEffort } from '../public/scripts/chat-provider-parameters.js';
+import { createChatGenerationParameters, sendsLogitBias, xaiSupportsReasoningEffort } from '../public/scripts/chat-provider-parameters.js';
 import { resolveChatReasoningEffort } from '../public/scripts/chat-request-controls.js';
 
 const baseSettings = {
@@ -57,6 +57,20 @@ describe('word bias lookup', () => {
         const getLogitBias = jest.fn();
         await createChatGenerationParameters({ ...settings, ...override }, 'fixture', 'quiet', [], { ...context, getLogitBias });
         expect(getLogitBias).not.toHaveBeenCalled();
+    });
+});
+
+describe('whether word bias is sent', () => {
+    const entries = [{ text: 'test', value: 3 }];
+    test.each([
+        ['openai', 'gpt-4o', true], ['openai', 'gpt-6.3-astra', false], ['openai', 'gpt-5.4', false], ['openai', 'o3', false],
+        ['custom', 'ordinary-model', true], ['custom', 'gpt-4o', true], ['custom', 'gpt-6.3-astra', false], ['custom', 'openai/gpt-6.3-astra', false],
+        ['openrouter', 'openai/gpt-4o', true], ['openrouter', 'openai/o3', false], ['openai_responses', 'gpt-4o', false], ['claude', 'claude-opus-4-8', false],
+    ])('on %s, %s: %s, for the box and the request alike', async (chat_completion_source, model, expected) => {
+        const settings = { ...baseSettings, chat_completion_source, bias_preset_selected: 'selected', bias_presets: { selected: entries } };
+        const { generate_data } = await createChatGenerationParameters(settings, model, 'normal', [], { ...context, getLogitBias: async () => ({ 101: 3 }) });
+        expect(sendsLogitBias(settings, model)).toBe(expected);
+        expect(Boolean(generate_data.logit_bias)).toBe(expected);
     });
 });
 

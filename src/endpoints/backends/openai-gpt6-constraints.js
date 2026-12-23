@@ -1,24 +1,7 @@
-import { stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';
+import { getOpenAiGpt6ConstraintPlan } from '../../../public/scripts/openai-gpt6-rules.js';
 import { CHAT_COMPLETION_SOURCES } from '../../constants.js';
 
-const DATE_SUFFIX = '(?:-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8}))?';
-
-// Always-reasoning GPT-6 models where OpenAI rejects reasoning_effort: 'none' (HTTP 400)
-// and forbids sampling knobs, legacy max_tokens, and Chat Completions tool calling.
-const ALWAYS_REASONING_GPT6_PATTERN = new RegExp(
-    `(?:^|[/:])(?:gpt-6-astra|gpt-6\\.1-sol|gpt-6\\.2-(?:astra|sol)|gpt-6\\.3-astra)${DATE_SUFFIX}$`,
-);
-
-// Hybrid GPT-6 models (support reasoning_effort: 'none', default 'medium') and any
-// future gpt-6.2-* variants: samplers are forbidden whenever reasoning_effort !== 'none'.
-const REASONING_GATED_GPT6_PATTERN = new RegExp(
-    `(?:^|[/:])(?:(?:gpt-6-(?:sol|luna)|gpt-6\\.1-terra)${DATE_SUFFIX}|gpt-6\\.2(?:-[a-z0-9][a-z0-9.-]*)?)$`,
-);
-
-// GPT-6.1 Terra requires the Responses API for tool calling even at reasoning_effort: 'none'.
-const RESPONSES_ONLY_TOOLS_GPT6_PATTERN = new RegExp(
-    `(?:^|[/:])gpt-6\\.1-terra${DATE_SUFFIX}$`,
-);
+export { getOpenAiGpt6ConstraintPlan };
 
 const GPT6_UNSUPPORTED_SAMPLER_KEYS = Object.freeze([
     'temperature',
@@ -31,33 +14,8 @@ const GPT6_UNSUPPORTED_SAMPLER_KEYS = Object.freeze([
     'top_logprobs',
 ]);
 
-/**
- * Classifies an OpenAI GPT-6 model's server-side request constraints.
- * @param {unknown} model Model identifier
- * @param {unknown} [reasoningEffort] Normalized or raw reasoning_effort value
- * @returns {{ convertMaxTokens: boolean, stripSamplers: boolean, stripChatTools: boolean }}
- */
-export function getOpenAiGpt6ConstraintPlan(model, reasoningEffort) {
-    const normalized = stripModelBracketTags(model).trim().toLowerCase();
-    if (!normalized) {
-        return { convertMaxTokens: false, stripSamplers: false, stripChatTools: false };
-    }
-
-    if (ALWAYS_REASONING_GPT6_PATTERN.test(normalized)) {
-        return { convertMaxTokens: true, stripSamplers: true, stripChatTools: !/gpt-6\.3-/.test(normalized) };
-    }
-
-    if (REASONING_GATED_GPT6_PATTERN.test(normalized)) {
-        const isReasoningNone = String(reasoningEffort ?? '').trim().toLowerCase() === 'none';
-        return {
-            convertMaxTokens: true,
-            stripSamplers: !isReasoningNone,
-            stripChatTools: !isReasoningNone || RESPONSES_ONLY_TOOLS_GPT6_PATTERN.test(normalized),
-        };
-    }
-
-    return { convertMaxTokens: false, stripSamplers: false, stripChatTools: false };
-}
+// Custom leaves the token limit and tools alone: a proxy may know only the older names.
+const GPT6_CUSTOM_UNSUPPORTED_KEYS = Object.freeze(['logit_bias', 'stop', 'logprobs', 'top_logprobs']);
 
 /**
  * Applies OpenAI GPT-6 family request constraints in place before dispatch so profile
@@ -71,6 +29,16 @@ export function applyOpenAiGpt6RequestConstraints(requestBody) {
     }
 
     const source = requestBody.chat_completion_source;
+    if (source === CHAT_COMPLETION_SOURCES.CUSTOM) {
+        // With a blank parameter name no effort is sent, so the model reasons by default.
+        const name = requestBody.custom_reasoning_param_name;
+        const effort = typeof name === 'string' && !name.trim() ? undefined : requestBody.reasoning_effort;
+        if (getOpenAiGpt6ConstraintPlan(requestBody.model, effort).stripSamplers) {
+            for (const key of GPT6_CUSTOM_UNSUPPORTED_KEYS) delete requestBody[key];
+        }
+        return requestBody;
+    }
+
     if (![CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES].includes(source)) {
         return requestBody;
     }

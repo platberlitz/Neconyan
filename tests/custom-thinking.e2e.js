@@ -251,7 +251,7 @@ for (const mobile of [false, true]) {
             await shot(page, testInfo, size, 'parameters-claude');
         });
 
-        test(`Helium offers no Maximum and a saved one is explained (${size})`, async ({ page, baseURL }, testInfo) => {
+        test(`Helium offers neither Maximum nor None and a saved Maximum is explained (${size})`, async ({ page, baseURL }, testInfo) => {
             await prepare(page, baseURL, { model: 'gemini-helium', effort: 'max', levels: true });
             for (const model of ['gemini-helium', 'google/gemini-helium', '[proxy]gemini-helium', 'models/gemini-4-helium']) {
                 await openConnections(page);
@@ -269,6 +269,7 @@ for (const mobile of [false, true]) {
             const picker = page.locator('#sb-reasoning-effort-picker');
             await expect(picker).toBeVisible();
             if (phase === 'after') await expect(picker.getByRole('option', { name: 'Maximum', exact: true })).toHaveCount(0);
+            if (phase === 'after') await expect(picker.getByRole('option', { name: 'None', exact: true })).toHaveCount(0);
             await shot(page, testInfo, size, 'helium-picker');
         });
 
@@ -276,6 +277,9 @@ for (const mobile of [false, true]) {
             await prepare(page, baseURL, { model: 'gemini-helium', levels: true });
             const cases = [
                 { name: 'gpt-6.3-astra', source: 'openai_responses', setting: 'openai_model', model: 'gpt-6.3-astra', temperature: false, topP: false },
+                { name: 'custom-gpt-6.3-astra', source: 'custom', setting: 'custom_model', model: 'gpt-6.3-astra', temperature: false, topP: false, bias: false },
+                { name: 'custom-plain-model', source: 'custom', setting: 'custom_model', model: 'plain-model', temperature: true, topP: true, bias: true },
+                { name: 'openai-gpt-6.3-astra', source: 'openai', setting: 'openai_model', model: 'gpt-6.3-astra', temperature: false, topP: false, bias: false },
                 { name: 'gemini-helium', source: 'makersuite', setting: 'google_model', model: 'gemini-helium', temperature: false, topP: false },
                 { name: 'claude-opus-4-8', source: 'claude', setting: 'claude_model', model: 'claude-opus-4-8', temperature: false, topP: false },
                 { name: 'claude-sonnet-4-6', source: 'claude', setting: 'claude_model', model: 'claude-sonnet-4-6', temperature: true, topP: true },
@@ -295,7 +299,8 @@ for (const mobile of [false, true]) {
                     await expect(page.locator('#temp_openai')).toBeVisible({ visible: item.temperature });
                     await expect(page.locator('#top_p_openai')).toBeVisible({ visible: item.topP });
                 }
-                if (item.topP) {
+                if (phase === 'after' && 'bias' in item) await expect(page.locator('#openai_logit_bias_preset')).toBeVisible({ visible: item.bias });
+                if (item.name === 'claude-sonnet-4-6') {
                     const note = page.locator('#sb-sampling-openai').getByText('Temperature is sent.');
                     if (phase === 'after') await note.evaluate(element => element.scrollIntoView({ block: 'end' }));
                 }

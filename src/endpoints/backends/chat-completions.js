@@ -359,8 +359,9 @@ export function unsupportedReasoningMessage(support, effort) {
     if (support.state === 'no-selector') {
         return 'This model does not expose an effort setting. Remove the effort override or choose another model.';
     }
-    if (support.forbiddenReason === 'gemini-has-no-max' && canonical === 'max' && !choices) {
-        return 'Maximum is not a level Gemini models accept. Choose another level.';
+    if (support.forbiddenReason === 'gemini-family-limit' && support.forbidden && !choices) {
+        return canonical === 'none' ? 'Reasoning cannot be turned off for this Gemini model. Choose another level.'
+            : 'Maximum is not a level Gemini models accept. Choose another level.';
     }
     if (support.state === 'unknown' && support.forbidden) {
         return 'Reasoning cannot be disabled for this model. Choose another model to turn it off.';
@@ -3658,7 +3659,7 @@ async function handleChatCompletionsGenerateOnce(request, response) {
 
         // Neconyan: apply GPT-6 reasoning-model request constraints before dispatch so
         // profile overrides and Conversation REST requests follow the same native OpenAI path.
-        if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES].includes(request.body.chat_completion_source)) {
+        if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES, CHAT_COMPLETION_SOURCES.CUSTOM].includes(request.body.chat_completion_source)) {
             applyOpenAiGpt6RequestConstraints(request.body);
         }
 

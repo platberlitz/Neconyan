@@ -1,0 +1,1 @@
+On **Custom (OpenAI-compatible)** connections, **Reasoning Effort** no longer offers None for Gemini 3 and later, and GPT-6 models no longer receive settings they refuse; the **Logit Bias** box is hidden whenever it would not be sent.
