@@ -1,13 +1,15 @@
 import { fail, hash } from '../mewmory/core.js';
 import { applyRegexScriptList, AGENT_REGEX_PLACEMENT } from '../../public/scripts/extensions/in-chat-agents/regex-scripts.js';
 
+const NAME_MACROS = /{{\s*(user|char)\s*}}|<(USER|BOT|CHAR)>/gi;
+
 export function activeCharacterRegexHash(material, avatar, character) {
     const policy = material.regexPolicy;
     return hash(!policy || policy.disabled || !policy.characterAllowed.includes(avatar) ? [] : character.extensions?.regex_scripts || []);
 }
 
 /** Select raw-output transformations before dispatch; never infer missing scope. */
-export function prepareActiveRegex(material, macroEnvironment) {
+export function prepareActiveRegex(material, macroEnvironment, fillRuleNames = Boolean(macroEnvironment?.asTyped)) {
     const policy = material.regexPolicy;
     if (!policy || policy.disabled) return [];
     const lists = [policy.global];
@@ -33,12 +35,14 @@ export function prepareActiveRegex(material, macroEnvironment) {
                 || (script.trimStrings !== undefined && (!Array.isArray(script.trimStrings) || script.trimStrings.some(value => typeof value !== 'string')))) {
                 fail('A saved output transformation is invalid.', 409);
             }
-            // Output-dependent macro mutations cannot be reconstructed before dispatch.
-            const macroFields = [script.replaceString.replace(/{{match}}/gi, ''), ...(script.trimStrings || [])];
-            if (Number(script.substituteRegex)) macroFields.push(script.findRegex);
-            if (macroFields.some(value => value.includes('{{') || /<(?:USER|BOT|CHAR|GROUP|CHARIFNOTGROUP)>/i.test(value))
-                || /{{match}}|\$\d+|\$<[^>]+>/i.test(script.replaceString)) {
-                fail('Server-side text rules for AI replies must use plain find-and-replace. Macros (placeholders such as {{user}}) and capture groups only work in the browser, so remove them or use a rule that only changes the prompt.', 409);
+            // `$<name>` is a capture reference and `{{match}}` the whole match; neither is a macro.
+            let fields = [script.replaceString.replace(/{{match}}|\$<[^>]+>/gi, ''), ...(script.trimStrings || []),
+                ...(Number(script.substituteRegex) ? [script.findRegex] : [])];
+            if (fillRuleNames) fields = fields.map(value => value.replace(NAME_MACROS, ''));
+            if (fields.some(value => value.includes('{{') || /<(?:USER|BOT|CHAR|GROUP|CHARIFNOTGROUP)>/i.test(value))) {
+                // Conversation keeps the reply and leaves this rule out.
+                if (macroEnvironment?.asTyped) continue;
+                fail('Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.', 409);
             }
             scripts.push({ ...script, markdownOnly: false, promptOnly: false });
         }
@@ -46,6 +50,10 @@ export function prepareActiveRegex(material, macroEnvironment) {
     return structuredClone(scripts);
 }
 
-export function applyActiveRegex(text, scripts) {
-    return applyRegexScriptList(text, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT);
+export function applyActiveRegex(text, scripts, names) {
+    // The runner calls these on each pattern, trim string and finished replacement, as the page's substitution does.
+    const fill = (value, _params, sanitize = x => x) => value.replace(NAME_MACROS,
+        (_, macro, marker) => sanitize(String(names[(macro ?? marker).toLowerCase() === 'user' ? 'user' : 'char'])));
+    return applyRegexScriptList(text, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT,
+        names ? { substituteParamsFn: fill, substituteParamsExtendedFn: fill } : {});
 }

@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { withStoryProviders } from './story-studio-providers.js';
 import { openStoryManuscript } from './story-mode-e2e-helpers.js';
+import { consentQuestion } from './story-standalone-helpers.js';
 
 const modules = '/scripts/extensions/third-party/Neconyan-Story-Mode/src/';
 test.use({ serviceWorkers: 'block' });
@@ -249,14 +250,41 @@ for (const width of [393, 1280]) test.describe(`Selection at ${width}px`, () => 
                 await expect(page.locator('.sbstory-refine-run')).toBeDisabled();
                 const missing = await page.evaluate(async modules => {
                     const api = await import(modules + 'api.js');
+                    const core = await import('/script.js');
                     const manager = api.ctx().extensionSettings.connectionManager;
                     const profiles = manager.profiles;
+                    const status = api.ctx().onlineStatus;
                     try {
                         manager.profiles = [];
-                        return api.storyRewriteAvailability();
-                    } finally { manager.profiles = profiles; }
+                        const connected = api.storyRewriteAvailability();
+                        core.setOnlineStatus('no_connection');
+                        return { connected, disconnected: api.storyRewriteAvailability() };
+                    } finally {
+                        manager.profiles = profiles;
+                        core.setOnlineStatus(status);
+                    }
                 }, modules);
-                expect(missing).toEqual({ available: false, reason: 'The saved connection no longer exists. Pick another in Role Routing.' });
+                // The connection in use can stand in, once the writer agrees. With none there is nothing to ask about.
+                expect(missing.connected).toEqual({ available: true, reason: '' });
+                expect(missing.disconnected).toEqual({ available: false, reason: 'The saved connection no longer exists. Pick another in Role Routing.' });
+                const sentBefore = active.calls.length + bound.calls.length;
+                await page.evaluate(async modules => {
+                    const api = await import(modules + 'api.js');
+                    const manager = api.ctx().extensionSettings.connectionManager;
+                    const profiles = manager.profiles;
+                    manager.profiles = [];
+                    api.ctx().setExtensionPrompt('writer_scan', '', 1, 0);
+                    const value = api.ctx().chat[3].mes;
+                    const target = api.captureRewriteTarget({ index: 3, value, start: 0, end: value.length, surface: 'chat' });
+                    window.missingConnectionRewrite = api.transformSelection({ kind: 'expand', value, start: 0, end: value.length, target })
+                        .then(() => 'Unexpected reply', error => error.message)
+                        .finally(() => { manager.profiles = profiles; });
+                }, modules);
+                const question = consentQuestion(page);
+                await expect(question).toContainText('a saved connection that no longer exists');
+                await question.locator('.popup-button-cancel').click();
+                expect(await page.evaluate(() => window.missingConnectionRewrite)).toContain('Nothing was sent.');
+                expect(active.calls.length + bound.calls.length).toBe(sentBefore);
                 const pending = await page.evaluate(async modules => {
                     const api = await import(modules + 'api.js');
                     const core = await import('/script.js');

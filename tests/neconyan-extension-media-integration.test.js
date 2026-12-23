@@ -472,6 +472,8 @@ describe('Conversation extension media integration', () => {
             activeExternalGenerationRun: null,
             externalGenerationTail: Promise.resolve(),
             nextExternalGenerationRunId: 1,
+            activeGenerationRun: null,
+            hideStatus: jest.fn(),
             log: jest.fn(),
         });
         const cancelledPrompts = [];
@@ -525,6 +527,103 @@ describe('Conversation extension media integration', () => {
         expect(context.activeExternalGenerationRun).toEqual({ id: 99 });
     });
 
+    test('an edit chosen in the PixAI dialog never reaches another feature\'s run', async () => {
+        const generator = jest.fn(async () => ({ url: '/user/images/test.png' }));
+        const edit = { mode: 'inpaint' };
+        const context = createQigContext({
+            ...generation,
+            activeGenerationRun: null,
+            activeExternalGenerationRun: null,
+            externalGenerationTail: Promise.resolve(),
+            nextExternalGenerationRunId: 1,
+            pendingPixaiEdit: edit,
+            providerGenerators: { pixai: generator },
+            PROVIDERS: { pixai: { name: 'PixAI' } },
+            HOSTED_PROVIDER_IDS: new Set(),
+            normalizeProviderResult,
+            getProviderNegativePrompt,
+            materializeAndValidateProviderOutput,
+            normalizeProviderImageSource: source => source,
+            verifyRenderableImage: jest.fn(async () => {}),
+            releaseTransientBlobUrl: jest.fn(),
+            getProviderModelId: () => 'test-model',
+            hideStatus: jest.fn(),
+        });
+        for (const name of ['getAbortError', 'abortExternalGenerationRun', 'assertExternalGenerationRun', 'accountInlineGenerationOutput', 'releaseTransientProviderResult']) {
+            evaluateInContext(name, context);
+        }
+        const enqueue = evaluateInContext('enqueueExternalGeneration', context);
+        const generate = evaluateInContext('generateForProvider', context);
+
+        await enqueue(run => generate('a lighthouse', '', { provider: 'pixai' }, run.signal, { externalRun: run }));
+        expect(generator.mock.calls[0][4]).not.toHaveProperty('pixaiEdit');
+
+        const interactive = new GenerationRunManager().start({}, { outputBudget: { count: 0, bytes: 0, error: null } });
+        context.activeGenerationRun = interactive;
+        await generate('a lighthouse', '', { provider: 'pixai' }, interactive.signal, {});
+        expect(generator.mock.calls[1][4]).toHaveProperty('pixaiEdit', edit);
+    });
+
+    test('cancelling an external A1111 run interrupts only a server that is working on it', async () => {
+        const interrupts = [];
+        const context = createQigContext({
+            activeGenerationRun: null,
+            activeExternalGenerationRun: null,
+            externalGenerationTail: Promise.resolve(),
+            nextExternalGenerationRunId: 1,
+            localCancellationBarriers: new Map(),
+            corsFetch: jest.fn(async (url, options) => { interrupts.push([url, options.method]); return { ok: true }; }),
+            log: jest.fn(),
+            hideStatus: jest.fn(),
+        });
+        for (const name of ['getAbortError', 'interruptA1111Server', 'abortExternalGenerationRun']) evaluateInContext(name, context);
+        const enqueue = evaluateInContext('enqueueExternalGeneration', context);
+
+        const submitted = new AbortController();
+        await expect(enqueue(async run => {
+            expect(run.a1111InterruptUrl).toBe('');
+            run.a1111InterruptUrl = 'http://127.0.0.1:7860';
+            submitted.abort();
+            expect(context.localCancellationBarriers.has('http://127.0.0.1:7860')).toBe(true);
+            throw context.getAbortError(run.signal);
+        }, submitted.signal)).rejects.toMatchObject({ name: 'AbortError' });
+        expect(interrupts).toEqual([['http://127.0.0.1:7860/sdapi/v1/interrupt', 'POST']]);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(context.localCancellationBarriers.size).toBe(0);
+
+        // Nothing submitted yet, or the interrupt option is off: the shared server is left alone.
+        const waiting = new AbortController();
+        await expect(enqueue(async run => {
+            waiting.abort();
+            throw context.getAbortError(run.signal);
+        }, waiting.signal)).rejects.toMatchObject({ name: 'AbortError' });
+        expect(interrupts).toHaveLength(1);
+
+        const local = getFunctionSource('genLocal');
+        const mark = local.indexOf('if (options.externalRun && s.a1111InterruptServer === true) options.externalRun.a1111InterruptUrl = baseUrl;');
+        expect(mark).toBeGreaterThan(-1);
+        expect(mark).toBeLessThan(local.indexOf('let res = await postA1111(requestPayload);'));
+        expect(local.slice(local.lastIndexOf('finally {'))).toContain('options.externalRun.a1111InterruptUrl = ""');
+    });
+
+    test('a finished external run takes its progress bubble with it, unless Quick Image Gen is busy', async () => {
+        const context = createQigContext({
+            activeGenerationRun: null,
+            activeExternalGenerationRun: null,
+            externalGenerationTail: Promise.resolve(),
+            nextExternalGenerationRunId: 1,
+            hideStatus: jest.fn(),
+        });
+        evaluateInContext('getAbortError', context);
+        evaluateInContext('abortExternalGenerationRun', context);
+        const enqueue = evaluateInContext('enqueueExternalGeneration', context);
+        await enqueue(async () => 'done');
+        expect(context.hideStatus).toHaveBeenCalledTimes(1);
+        context.activeGenerationRun = { id: 1 };
+        await enqueue(async () => 'done');
+        expect(context.hideStatus).toHaveBeenCalledTimes(1);
+    });
+
     test('tracked Comfy prompt cancellation is deduplicated per prompt', async () => {
         const cancelTrackedComfyPrompt = jest.fn(async () => ({ cancelled: true }));
         const cancelOnce = evaluateFunction('cancelTrackedComfyPromptOnce', { cancelTrackedComfyPrompt });
@@ -564,6 +663,7 @@ describe('Conversation extension media integration', () => {
             verifyRenderableImage: jest.fn(async () => {}),
             releaseTransientBlobUrl: jest.fn(),
             getProviderModelId: () => 'test-model',
+            hideStatus: jest.fn(),
         });
         for (const name of ['getAbortError', 'abortExternalGenerationRun', 'assertExternalGenerationRun', 'accountInlineGenerationOutput', 'releaseTransientProviderResult']) {
             evaluateInContext(name, context);

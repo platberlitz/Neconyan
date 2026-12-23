@@ -19375,7 +19375,7 @@
   "The account reset request is missing. Start again.": "Die Konto-Reset-Anfrage fehlt. Beginne von vorn.",
   "This request belongs to a different task. Start again.": "Diese Anfrage gehört zu einer anderen Aufgabe. Beginne von vorn.",
   "That code is not correct.": "Der Code ist falsch.",
-  "Server-side text rules for AI replies must use plain find-and-replace. Macros (placeholders such as {{user}}) and capture groups only work in the browser, so remove them or use a rule that only changes the prompt.": "Serverseitige Textregeln für KI-Antworten müssen einfaches Suchen und Ersetzen verwenden. Makros (Platzhalter wie {{user}}) und Erfassungsgruppen funktionieren nur im Browser. Entferne sie daher oder verwende eine Regel, die nur den Prompt ändert.",
+  "Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.": "Serverseitige Textregeln für KI-Antworten können manche Makros nicht ausführen, etwa {{random}} oder, außerhalb von Konversation und Rollenspiel, {{user}}. Entferne sie oder verwende eine Regel, die nur den Prompt ändert.",
   "The character edit changed before it was reviewed.": "Die Charakterbearbeitung hat sich geändert, bevor sie geprüft wurde.",
   "The approved character change has no finished save record.": "Für die freigegebene Charakteränderung gibt es keinen abgeschlossenen Speichereintrag.",
   "The caption key is missing.": "Der Schlüssel für die Bildbeschreibung fehlt.",

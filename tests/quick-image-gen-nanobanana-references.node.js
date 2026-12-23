@@ -32,7 +32,7 @@ test('every browser Nanobanana cap reads the shared limit', () => {
     for (const cap of [
         'readValidatedReferenceFiles(e.target.files, s.nanobananaRefImages, NANOBANANA_MAX_REFERENCE_IMAGES)',
         's.nanobananaRefImages.length >= NANOBANANA_MAX_REFERENCE_IMAGES',
-        'getNanoGptReferenceLimit(s) : NANOBANANA_MAX_REFERENCE_IMAGES;',
+        'getNanoGptReferenceLimit(settings) : NANOBANANA_MAX_REFERENCE_IMAGES;',
         's.nanobananaRefImages?.length > NANOBANANA_MAX_REFERENCE_IMAGES)',
     ]) {
         assert.ok(source.includes(cap), `missing cap: ${cap}`);

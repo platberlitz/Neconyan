@@ -21,6 +21,7 @@ import { createChatSearchMatcher, foldSearchText } from '../chat-search-matcher.
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import { renameChatFile } from '../chat-rename.js';
 import { captureBranchMemory, chatMemoryExists, removeChatMemory, renameChatMemory } from '../mewmory/store.js';
+import { assertStoryCastFits } from '../story-studio/cast-limits.js';
 import { checkStoryStudioMove, deleteStoryStudioSidecar, moveStoryStudioSidecar } from './story-studio.js';
 import { applyOverflowHiding, prepareAutomaticHiding, prepareMessageHidingPolicy } from '../mewmory/hiding.js';
 import { confirmRoleplayAccount, inspectRoleplayFile, inspectRoleplayFileStat, readRoleplayFile, readRoleplayWriteJournal, roleplayAvatarOwner, roleplayError, roleplayFilePhysical, roleplayHash, roleplayLease, roleplayPathKey,
@@ -1768,6 +1769,7 @@ function roleplayErrorReply(error) {
     }
     if (code === PATCH_BASE_ERROR) return [409, { error: 'patch_base_mismatch', reason: error.reason }];
     if (code === 'STORY_STUDIO_TARGET_EXISTS') return [409, { error: 'target_exists', code }];
+    if (code === 'STORY_CAST_TOO_LARGE') return [413, { error: 'story_cast_too_large', code, message: error.message }];
     if (code === 'STORY_STUDIO_DAMAGED') return [422, { error: 'studio_damaged', code }];
     if (code === 'ROLEPLAY_ACCOUNT_CHANGED') return [409, { error: 'account_changed', code }];
     if (code === 'ROLEPLAY_SOURCE_MISSING') return [404, { error: 'missing', code }];
@@ -2037,6 +2039,8 @@ function planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp, describe
         return { prepared: { changed: false, inputRecords: detachChatHeader(before.records), records: before.records,
             serialized: beforeBytes.toString('utf8'), integrity: before.records[0].chat_metadata.integrity ?? '' } };
     }
+    // Only a page's own save is held to it: an import or a restored backup keeps what it had.
+    if (displayEquivalentIsNoOp) assertStoryCastFits(records[0], () => before?.records[0]);
     const inputRecords = detachChatHeader(records);
     // Incoming metadata never grants native authority, including on imported copies.
     delete inputRecords[0].chat_metadata.neconyan_roleplay;
@@ -2124,6 +2128,7 @@ export function prepareBrowserChatPatch(patch, { beforeBytes = null, beforeRawHa
     const { prefix, suffix, count } = patch;
     const beforeHeader = parseChatHeaderBytes(beforeBytes, base.ends[0]);
     if (!beforeHeader) throw chatPatchMismatch('header');
+    assertStoryCastFits(patch.header, () => beforeHeader);
     // The saved messages these ones replace; the kept ones are the same text on both sides.
     const replaced = count === base.count ? parseBaseMessages(beforeBytes, base, prefix, base.count - suffix) : null;
     const noOp = () => ({ changed: false, bytes: beforeBytes, contentHash: beforeContentHash, integrity: beforeHeader.chat_metadata.integrity ?? '',

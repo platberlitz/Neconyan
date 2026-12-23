@@ -4,6 +4,7 @@ import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { generateTimestamp } from '../util.js';
+import { assertStoryCastFits } from './cast-limits.js';
 import { StoryStudioError } from './errors.js';
 
 /** The UTF-8 size of one saved story file. The browser measures the same text the same way before it sends it. */
@@ -142,7 +143,7 @@ export function listManuscripts(directories) {
         .sort((left, right) => right.updated - left.updated || left.id.localeCompare(right.id));
 }
 
-function writeNewStory(directories, title, source = null) {
+function writeNewStory(directories, title, source = null, prepare = null) {
     const root = manuscriptsDirectory(directories);
     fs.mkdirSync(root, { recursive: true });
     const id = `ms_${crypto.randomBytes(8).toString('hex')}`;
@@ -155,6 +156,7 @@ function writeNewStory(directories, title, source = null) {
         create_date: now,
         manuscript: { id, title, revision: crypto.randomUUID() },
     };
+    prepare?.(header.chat_metadata, id);
     const chat = [header, ...(source?.slice(1) ?? [])];
     const { text, bytes } = serialiseStory(chat);
     const details = { title, created: now, updated: now, words: countWords(chat), passages: chat.length - 1 };
@@ -207,6 +209,7 @@ export function saveManuscript(directories, { id, chat, revision, allowShrink = 
     if (chat.length < current.length && allowShrink !== true) {
         fail(409, 'STORY_WOULD_SHRINK', 'This save would remove passages, so it was refused.', { revision: saved });
     }
+    assertStoryCastFits(chat[0], () => current[0]);
     const details = readDetails(folder, current);
     writeFileAtomicSync(path.join(folder, PREVIOUS_FILE), currentText);
     writeFileAtomicSync(filename, next.text);
@@ -232,12 +235,12 @@ export function renameManuscript(directories, id, title) {
 }
 
 /** A damaged story duplicates from its previous copy, which is how a writer carries on after losing the latest one. */
-export function duplicateManuscript(directories, id) {
+export function duplicateManuscript(directories, id, prepare = null) {
     const folder = existingDirectory(directories, id);
     const source = parseStory(readText(path.join(folder, STORY_FILE)), id) ?? parseStory(readText(path.join(folder, PREVIOUS_FILE)), id);
     if (!source) fail(422, 'STORY_DAMAGED', 'This story file is damaged and has no earlier copy to read.');
     const title = Array.from(readDetails(folder, source).title).slice(0, MANUSCRIPT_TITLE_LENGTH - 5).join('');
-    const copy = { ...writeNewStory(directories, `${title} copy`, source) };
+    const copy = { ...writeNewStory(directories, `${title} copy`, source, prepare) };
     delete copy.chat;
     return copy;
 }

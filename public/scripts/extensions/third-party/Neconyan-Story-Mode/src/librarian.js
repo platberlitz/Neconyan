@@ -15,6 +15,7 @@ import { createScopedSlice } from './scoped-slice.js';
 import { captureRoleRoute } from './routing.js';
 import { textRevision } from './core.js';
 import { styleUrl } from './dom.js';
+import { CAST_MARK } from './cast-model.js';
 
 export { STATE_GET_URL, STATE_SAVE_URL, fetchStudioState, saveStudioState, stateLocator as stateIdentity } from './state-contract.js';
 export const ROLE_LIBRARIAN = 'librarian';
@@ -220,7 +221,8 @@ export const LIBRARIAN_SYSTEM = [
 /** The Librarian request: system rules plus the passages, lore and open items to read. */
 export function buildLibrarianPrompt({ passages = [], lore = [], memory = '', summaries = '', state = null } = {}) {
     const parts = [];
-    const loreRows = (Array.isArray(lore) ? lore : []).slice(0, LIBRARIAN_LIMITS.loreEntries)
+    // An entry that is switched off stays out of every request, the Librarian's too.
+    const loreRows = (Array.isArray(lore) ? lore : []).filter((entry) => entry?.disable !== true).slice(0, LIBRARIAN_LIMITS.loreEntries)
         .map((entry) => {
             const keys = Array.isArray(entry?.key) ? entry.key.join(', ') : '';
             const title = clean(entry?.comment || entry?.displayName || entry?.key?.[0] || 'Entry', 120);
@@ -499,6 +501,7 @@ export async function applyLoreSuggestion(suggestion, { worldInfo, book = '', lo
     const { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } = worldInfo;
     guard();
     const match = matchLoreEntry(suggestion, lore);
+    if (match?.[CAST_MARK]) throw new Error(`${suggestion.name} is in the Cast. Open them there and add this yourself.`);
     if (suggestion.uid != null || suggestion.previousContent != null) {
         if (!match || !suggestion.world || match.world !== suggestion.world || String(match.uid) !== String(suggestion.uid)
             || suggestion.previousContent !== String(match.content ?? '')) {
@@ -762,6 +765,8 @@ export function createLibrarian(deps = {}) {
             for (const id of sourceMesIds) self.state.passageRevisions[id] = revisions[id];
             if (settings().librarianAutoApplyLore) {
                 for (const item of self.state.suggestions.filter((entry) => entry.status === 'pending' && entry.target === 'world-info' && entry.createdAt >= started)) {
+                    // The person's own page decides what a model hears about them, so this one waits for the writer.
+                    if (matchLoreEntry(item, lore)?.[CAST_MARK]) continue;
                     guard();
                     await applySuggestion(item.id, { quiet: true, guard });
                     guard();

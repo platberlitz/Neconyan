@@ -15,16 +15,36 @@ import { buildPixaiEditRequest, createPixaiEditTask, pixaiEditFromSettings, pixa
     withPlaceholderPixaiMediaIds } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
 import { QUEUED_IMAGE_PROVIDERS } from './quick-image-gen-config.js';
 import { resolveQueuedPixaiMediaIds } from './quick-image-gen-pixai-edit.js';
+import { buildKieImageRequestFromSettings, createKieTask, getKieReferenceLimit, KIE_CREATE_URL, pollKieTask,
+    uploadKieReference } from '../../public/scripts/extensions/quick-image-gen/lib/kie.js';
+import { prepareQuickImageReference } from './quick-image-gen-reference.js';
 
 const fail = (message, code = 'QIG_PROVIDER_ERROR') => Object.assign(new Error(message), { status: 409, code });
 const endpoint = Object.freeze({
     replicate: 'https://api.replicate.com/v1/predictions',
     civitai: 'https://orchestration.civitai.com/v2/consumer/workflows',
     pixai: PIXAI_CREATE_URL,
+    kie: KIE_CREATE_URL,
 });
-const KEY_FIELDS = Object.freeze({ replicate: 'replicateKey', civitai: 'civitaiKey', pixai: 'pixaiKey' });
+const KEY_FIELDS = Object.freeze({ replicate: 'replicateKey', civitai: 'civitaiKey', pixai: 'pixaiKey', kie: 'kieKey' });
 
 export { QUEUED_IMAGE_PROVIDERS };
+
+const kieSources = settings => getKieReferenceLimit(settings.kieModel) && Array.isArray(settings.kieRefImages) ? settings.kieRefImages : [];
+
+/** The uploads are free, so they run before the paid submission; the accepted body keeps their addresses. */
+async function buildQueuedKieBody(context, { effectId, settings, input, fingerprint, withAccount, readSettingsLocked, fetchImpl, signal }) {
+    const apiKey = providerKey('kie', settings);
+    const urls = [];
+    for (const [index, source] of kieSources(settings).entries()) {
+        const { bytes, format } = await prepareQuickImageReference(context, { name: `input:quick-image:${effectId}:kie-reference:${index}`,
+            source, fingerprint, withAccount, readSettingsLocked, fetchImpl });
+        urls.push(await uploadKieReference({ dataUrl: `data:${format.mime};base64,${Buffer.from(bytes).toString('base64')}`,
+            fileName: `qig-${effectId.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 80)}-${index + 1}.${format.ext}`,
+            apiKey, fetchImpl, signal, createError: fail }));
+    }
+    return buildKieImageRequestFromSettings(settings, input.prompt, input.negative, settings.seed, urls).body;
+}
 
 /** A PixAI request with its edit: the body to persist and the address it is posted to. */
 function buildQueuedPixaiRequest(settings, prompt, negative) {
@@ -63,6 +83,14 @@ export function buildQueuedImageRequest(provider, settings, prompt, negative) {
     if (provider === 'pixai') {
         try {
             return buildQueuedPixaiRequest(settings, prompt, negative).body;
+        } catch (error) {
+            throw fail(error.message, 'QIG_INVALID_INPUT');
+        }
+    }
+    if (provider === 'kie') {
+        // Upload addresses do not exist yet; the saved sources stand in for them while the request is checked.
+        try {
+            return buildKieImageRequestFromSettings(settings, prompt, negative, seed, kieSources(settings)).body;
         } catch (error) {
             throw fail(error.message, 'QIG_INVALID_INPUT');
         }
@@ -111,7 +139,7 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
         }
         request = buildQueuedPixaiRequest(edit ? { ...scoped, pixaiEdit: edit } : scoped, input.prompt, input.negative);
     }
-    const body = request ? request.body : buildQueuedImageRequest(provider, scoped, input.prompt, input.negative);
+    let body = request ? request.body : buildQueuedImageRequest(provider, scoped, input.prompt, input.negative);
     const sourceHash = roleplayHash({ fingerprint, provider, prompt: input.prompt, negative: input.negative, body });
     const inputName = `input:${name}:queued`;
     const savedInput = readArtifact(context.directories, context.job.id, inputName);
@@ -121,6 +149,10 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
             throw fail('The queued image input does not match the accepted request.', 'QIG_RESULT_RECOVERY');
         }
     } else {
+        if (provider === 'kie' && kieSources(scoped).length) {
+            body = await buildQueuedKieBody(referenceContext, { effectId, settings: scoped, input, fingerprint, withAccount,
+                readSettingsLocked, fetchImpl, signal: context.signal });
+        }
         const data = { sourceHash, provider, body };
         writeArtifact(context.directories, context.job.id, inputName, { ...data, hash: roleplayHash(data) });
     }
@@ -138,6 +170,11 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
             if (provider === 'pixai') {
                 const id = await createPixaiEditTask({ url: request?.url ?? PIXAI_CREATE_URL, body: savedInput?.body ?? body,
                     apiKey: providerKey(provider, settings), fetchImpl, signal: deadline.signal, createError: fail });
+                return { id, sourceHash };
+            }
+            if (provider === 'kie') {
+                const id = await createKieTask({ body: savedInput?.body ?? body, apiKey: providerKey(provider, settings),
+                    fetchImpl, signal: deadline.signal, createError: fail });
                 return { id, sourceHash };
             }
             const url = `${endpoint[provider]}${provider === 'civitai' ? '?wait=0' : ''}`;
@@ -160,6 +197,11 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
             const source = await pollPixaiTask({ taskId: submission.id, apiKey: key, fetchImpl,
                 signal: deadline.signal, wait, createError: fail });
             // Await the image body before finally removes timeout and cancellation protection.
+            return await materializeSource(source, fetchImpl, deadline.signal, provider, key);
+        }
+        if (provider === 'kie') {
+            const [source] = await pollKieTask({ taskId: submission.id, apiKey: key, fetchImpl,
+                signal: deadline.signal, wait, createError: fail });
             return await materializeSource(source, fetchImpl, deadline.signal, provider, key);
         }
         while (true) {

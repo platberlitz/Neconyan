@@ -27,7 +27,7 @@ The warning updates a moment after you stop typing, straight away when you switc
 
 ## Which names count as known
 
-The list comes from the live macro list, so macros registered later count too: Macro Enhanced macros and your own custom macros while Macro Enhanced is on, `{{dialoguecolors}}` from Dialogue Colors and `{{availableExpressions}}` from Character Expressions. Turn an extension off and its macros become unknown again, which is honest: they really will be sent as plain text.
+The list comes from the live macro list, so macros registered later count too: Macro Enhanced macros and your own custom macros while Macro Enhanced is on, `{{dialoguecolors}}` from Dialogue Colors and `{{availableExpressions}}` from Character Expressions. Turn an extension off and its macros become unknown again, which is honest: they really will be sent as plain text. `{{dialoguecolors}}` is the exception: bundled presets contain it, so it stays known and sends nothing while Dialogue Colors is off.
 
 Comments (`{{// note}}`, `{{//}}...{{///}}`), variable shortcuts like `{{.local}}` and `{{$global}}`, and old forms like `{{time_UTC+2}}` are never flagged.
 

@@ -38,6 +38,7 @@ import { buildCustomBackendRequest, downloadCustomBackendImage, executeCustomBac
 import { getGeminiCandidateFailure } from '../../public/scripts/extensions/quick-image-gen/lib/generated-image.js';
 import { MAX_PROVIDER_RESPONSE_BYTES } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { buildQueuedImageRequest } from './quick-image-gen-queued.js';
+import { KIE_CREATE_URL } from '../../public/scripts/extensions/quick-image-gen/lib/kie.js';
 import { PIXAI_CREATE_URL } from '../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
 import { nanobananaEndpoint } from './quick-image-gen-nanobanana.js';
 import { buildNovelAIRequest, decodeNovelAIOutput, resolveNovelAIProxyImage } from './quick-image-gen-novelai.js';
@@ -208,6 +209,7 @@ export function materializeQueuedImage(source, fetchImpl, signal, provider, apiK
         // PixAI serves finished images from its public image host, which never receives the key.
         return materializeImage(source, fetchImpl, signal, provider, PIXAI_CREATE_URL, {});
     }
+    if (provider === 'kie') return materializeImage(source, fetchImpl, signal, provider, KIE_CREATE_URL, {});
     return materializeImage(source, fetchImpl, signal, provider,
         'https://api.replicate.com/v1/predictions', { Authorization: `Bearer ${apiKey}` });
 }

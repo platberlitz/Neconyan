@@ -68,11 +68,12 @@ function acceptedSubmission(response) {
  * One owned account whose active Chat Completion preset carries a marker prompt
  * around the placeholder, with the Dialogue Colors extension shipped enabled.
  */
-async function prepare(app, { phone = false, prompt = MARKED_PROMPT, onlyMarkedMacro = false } = {}) {
+async function prepare(app, { phone = false, prompt = MARKED_PROMPT, onlyMarkedMacro = false, offAtLoad = '' } = {}) {
     app.provider.mode.streamReply = { ...STREAM };
     const account = await app.account({ phone, activeConnection: true, configureSettings(settings) {
         settings.power_user.collapse_newlines = false;
         settings.oai_settings.stream_openai = true;
+        if (offAtLoad === 'list') settings.extension_settings.disabledExtensions.push('third-party/sillytavern-character-colors');
         settings.extension_settings.inChatAgents = { globalSettings: { enabled: true, separateRecentChats: false } };
         // The default Formatting prompt already has this macro; isolate the exact-once cases.
         if (onlyMarkedMacro) {
@@ -94,9 +95,11 @@ async function prepare(app, { phone = false, prompt = MARKED_PROMPT, onlyMarkedM
         id: 'dc-macro-agent', name: 'Dialogue colours agent', enabled: true, phase: 'post',
         postProcess: { enabled: true, type: 'append', appendText: `\n\n${AGENT_MARKER}` },
     }));
+    // The extension keeps its own switch in this browser, so a page can start with it off.
+    if (offAtLoad === 'switch') await account.context.addInitScript(() => window.localStorage.setItem('dc_enabled_local_v1', 'false'));
     const page = await account.open({ workspace: false, readyTimeout: 120000 });
     await openChat(page, locator);
-    await page.waitForFunction(() => window.__dialogueColorsRuntime_v1?.initialized === true);
+    if (offAtLoad !== 'list') await page.waitForFunction(() => window.__dialogueColorsRuntime_v1?.initialized === true);
     return { account, locator, page };
 }
 
@@ -232,6 +235,25 @@ for (const [label, change] of EMPTY_CASES) {
         await finishReply(app);
         await account.settled(accepted.jobId);
         await expect(page.locator('#chat .mes').last()).toContainText('The coloured reply.');
+        expect(app.provider.calls).toHaveLength(1);
+    });
+}
+
+for (const [label, offAtLoad] of [['switched off', 'switch'], ['disabled in the Extensions list', 'list']]) {
+    test(`a page that loads with Dialogue Colors ${label} submits empty text for a server-run reply`, async ({ app }) => {
+        const { account, page } = await prepare(app, { offAtLoad });
+        const submitted = page.waitForResponse(acceptedSubmission);
+        await page.locator('#send_textarea').fill('Colour nothing from the start.');
+        await startNativeReply(page);
+        const response = await submitted;
+        const accepted = await response.json();
+        expect(response.request().postDataJSON().bundledMacros).toEqual({ dialoguecolors: '' });
+        await expect.poll(() => app.provider.calls.length).toBe(1);
+        const call = app.provider.calls[0];
+        expect(markedMessage(call)?.content).toBe(`${MARKER}-BEFORE  ${MARKER}-AFTER`);
+        expect(JSON.stringify(call.messages)).not.toContain('{{dialoguecolors}}');
+        await finishReply(app);
+        await account.settled(accepted.jobId);
         expect(app.provider.calls).toHaveLength(1);
     });
 }
