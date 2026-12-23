@@ -1,4 +1,4 @@
-import { h, sectionTitle } from '../ui.js';
+import { button, h, sectionTitle } from '../ui.js';
 import { mountMore } from '../components/kamige-more.js';
 import { createReader } from '../components/kamige-reader.js';
 
@@ -13,15 +13,27 @@ export function createHearing(options) {
     const parts = () => options.view().state.kamige || {};
 
     function load() {
-        loading ??= import('./kamige-testimony.js').then(module => {
-            hearing = module.createHearing(options);
-            const node = waiting && hearing.draw(waiting.page);
-            if (node) waiting.host.replaceWith(node);
-            else waiting?.host.remove();
-        }).catch(() => {
-            loading = null;
-            waiting?.host.replaceChildren(h('p', { class: 'bk-hearing-notice', text: 'The hearing could not load. Open the story again to try once more.' }));
-        });
+        // Safari never asks again for a file that failed inside another one, so each is asked for by itself.
+        loading ??= Promise.all([import('../api-play.js'), import('../components/present-picker.js'), import('../shared/lead-labels.js')])
+            .then(() => import('./kamige-testimony.js')).then(module => {
+                hearing = module.createHearing(options);
+                const node = waiting && hearing.draw(waiting.page);
+                if (node) waiting.host.replaceWith(node);
+                else waiting?.host.remove();
+            }).catch(() => {
+                loading = null;
+                waiting?.host.setAttribute('aria-busy', 'false');
+                waiting?.host.replaceChildren(
+                    h('p', { class: 'bk-hearing-notice', role: 'status', text: 'The hearing could not load. Check your connection and try again.' }),
+                    button('Try again', { iconName: 'fa-rotate-right', className: 'bk-hearing-again', onclick: again }),
+                );
+            });
+    }
+
+    function again() {
+        waiting.host.setAttribute('aria-busy', 'true');
+        waiting.host.replaceChildren();
+        load();
     }
 
     return {

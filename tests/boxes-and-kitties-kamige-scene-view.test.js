@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
 
@@ -117,14 +120,28 @@ describe('Kamige hearing on the scene page', () => {
         expect(hearingOf({ testimony: null, deduction: null, verdict: null }).draw({ primary: [], nodes: [] })).toBe(null);
     });
 
+    it('is asked for late by every file that needs it', () => {
+        const root = fileURLToPath(new URL('../public/scripts/boxes-and-kitties/', import.meta.url));
+        const early = fs.readdirSync(root, { recursive: true }).map(String).filter(file => file.endsWith('.js')).flatMap(file => {
+            const source = fs.readFileSync(path.join(root, file), 'utf8');
+            return [...source.matchAll(/^\s*(?:import|export)\b[^;(]*?['"]([^'"]+)['"]/gm)]
+                .map(match => path.basename(match[1]))
+                .filter(name => name === 'kamige-testimony.js' || (name === 'present-picker.js' && path.basename(file) !== 'kamige-testimony.js'))
+                .map(name => `${file} imports ${name}`);
+        });
+        expect(early).toEqual([]);
+    });
+
     it('holds the place until the hearing has loaded, then shows it', async () => {
+        // Jest cannot link one file from two imports at a time, so what the parts share is loaded first.
+        await import('../public/scripts/boxes-and-kitties/api-play.js');
+        await import('../public/scripts/boxes-and-kitties/shared/lead-labels.js');
         const page = h('div', {});
         const host = hearingOf({ testimony: open }).draw({ primary: [], nodes: [] });
         page.append(host);
         expect(host.getAttribute('aria-busy')).toBe('true');
         expect(textOf(page)).not.toMatch(/Always for twelve/);
-        await import('../public/scripts/boxes-and-kitties/views/kamige-testimony.js');
-        await new Promise(resolve => setTimeout(resolve, 0));
+        for (let n = 0; n < 50 && !/Always for twelve/.test(textOf(page)); n++) await new Promise(resolve => setTimeout(resolve, 5));
         expect(textOf(page)).toMatch(/Always for twelve/);
     });
 });

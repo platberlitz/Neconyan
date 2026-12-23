@@ -1,6 +1,6 @@
 /* global document, window, requestAnimationFrame */
 import { expect } from '@playwright/test';
-import { ROOT, goToChoicesPage, press } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoicesPage, goToSetupStep, press } from './boxes-and-kitties-e2e-helpers.js';
 
 // Steps the Kamige Maker browser tests share.
 
@@ -98,9 +98,63 @@ export const scrollCue = page => page.evaluate(() => {
     return below && !open.dataset.bkMore ? 'the edge is sliced' : '';
 });
 
+/** Waits until something has stopped scrolling, which a smooth scroll does not tell in any other way. */
+export async function atRest(page, selector) {
+    const where = () => page.locator(selector).evaluate(node => node.scrollTop);
+    let last = -1;
+    await expect.poll(async () => {
+        const now = await where();
+        const still = now === last;
+        last = now;
+        return still;
+    }, { intervals: [150] }).toBe(true);
+}
+
+/** Setup scrolls as a whole: its bar stays on screen and says when a step goes on. Resolves to '' when all is well. */
+export const setupCue = page => page.evaluate(() => {
+    const root = document.querySelector('#bk-root');
+    if (root.getAnimations({ subtree: true }).some(item => item.playState === 'running' && Number.isFinite(item.effect?.getComputedTiming().endTime))) return 'still moving';
+    const bar = root.querySelector('.bk-setup-pager .bk-pager-bar').getBoundingClientRect();
+    if (bar.bottom > window.innerHeight + 1) return 'the bar is off the screen';
+    const middles = [...root.querySelectorAll('.bk-setup-pager .bk-pager-bar button')].map(node => node.getBoundingClientRect())
+        .filter(box => box.width).map(box => box.top + box.height / 2);
+    if (Math.max(...middles) - Math.min(...middles) > 4) return 'the bar takes two rows';
+    const next = root.querySelector('.bk-setup-pager .bk-pager-next').getBoundingClientRect();
+    if (next.width && bar.right - next.right > 24) return 'Next has left its place at the end of the bar';
+    const more = root.querySelector('.bk-setup-pager .bk-more-below');
+    const below = root.scrollHeight - root.clientHeight - root.scrollTop > 4;
+    const box = more?.getBoundingClientRect();
+    if (below !== Boolean(box?.width)) return below ? 'more below, and no sign of it' : 'a sign with nothing below';
+    if (below && (box.height < 44 || box.left < bar.left || box.right > bar.right + 1 || box.bottom > window.innerHeight)) return 'the sign itself is cut';
+    for (const step of root.querySelectorAll('.bk-wizard-step')) {
+        const edge = step.getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(step.querySelector('.bk-wizard-label'));
+        for (const line of words.getClientRects()) {
+            if (line.left - edge.left < 2 || edge.right - line.right < 2 || edge.bottom - line.bottom < 2) return `${step.textContent} touches its button`;
+        }
+        const style = window.getComputedStyle(step);
+        if (edge.width < 60 && parseFloat(style.borderTopLeftRadius) > 16) return `${step.textContent} is cut by the round`;
+    }
+    return '';
+});
+
 /** Whether something stands wholly inside the open page's own window. */
 export const wholeInPage = (page, selector) => page.evaluate(wanted => {
     const open = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').getBoundingClientRect();
     const box = [...document.querySelectorAll(wanted)].find(node => node.getClientRects().length)?.getBoundingClientRect();
     return Boolean(box) && box.top >= open.top - 1 && box.bottom <= open.bottom + 1;
 }, selector);
+
+/** Begins a bundled story from the open kamige Hall and waits for its first page. */
+export async function beginStory(page, title, phone) {
+    await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+    await press(page, page.locator(`${ROOT} .bk-scn-gallery button`).filter({ hasText: title }).first(), phone);
+    await goToSetupStep(page, 'character', phone);
+    await page.locator('#bk-setup-name').fill('Wren Ashdown');
+    await goToSetupStep(page, 'terms', phone);
+    await press(page, page.locator('#bk-setup-accept'), phone);
+    await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await settled(page);
+}

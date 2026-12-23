@@ -44,6 +44,10 @@
             "seconds": 77,
             "tests": 4
         },
+        "boxes-and-kitties-kamige-hearing-retry.e2e.js": {
+            "seconds": 150,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-mode.e2e.js": {
             "seconds": 240,
             "tests": 6
