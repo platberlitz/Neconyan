@@ -6,9 +6,11 @@
 // conditions and meter effects, telling by telling, and paths that can no
 // longer differ are merged, so the search stays small at every length.
 
+import { approachEffects, stageStep } from '../rules/bonds.js';
 import { deepFreeze } from '../rules/canonical.js';
 import { evaluateCondition } from '../rules/endings.js';
-import { applyKamigeEffect, isKamigeEffect } from '../rules/kamige-conditions.js';
+import { applyKamigeEffect, bondStage, isKamigeEffect } from '../rules/kamige-conditions.js';
+import { meterRange } from '../rules/meters.js';
 import { scriptProblems } from '../rules/script.js';
 import { badEnding, namesPerson } from '../rules/testimony.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
@@ -28,6 +30,10 @@ const GOOD = new Set(['triumph', 'victory']);
 const GIST_MAX = 300;
 const TEXT_MAX = 200;
 const REVEAL_MAX = 280;
+const PERSON_TEXT_MAX = 160;
+const ROUTE_TYPE_MAX = 40;
+const APPROACHES_MAX = 2;
+const PERSON_WORDS = ['want', 'guard', 'tell', 'unsaid'];
 // More paths than this at once cannot be proven in good time, so the chart is refused rather than waved through.
 const PATHS_MAX = 60000;
 // The same for what earlier tellings can leave behind, and for the replays those call for.
@@ -394,8 +400,54 @@ function peopleProblems(kamige, known) {
             for (const tag of tags) if (!KAMIGE_TABLES.tags.includes(tag)) errors.push(`people.${npc}:tag-unknown:${tag}`);
         }
         for (const tag of list(person?.likes)) if (list(person?.dislikes).includes(tag)) errors.push(`people.${npc}:tag-both:${tag}`);
+        for (const [id, value] of Object.entries(person?.start ?? {})) {
+            const meter = known.meters.get(id);
+            const [min, max] = meterRange(meter);
+            if (!meter?.role || !Number.isInteger(value) || value < min || value > max) errors.push(`people.${npc}:start:${id}`);
+        }
+        for (const [stage, clue] of Object.entries(person?.clues ?? {})) {
+            if (!RANK.has(stage) || !isText(clue, PERSON_TEXT_MAX)) errors.push(`people.${npc}:clue:${stage}`);
+        }
+        for (const [word, text] of Object.entries(person?.words ?? {})) {
+            if (!PERSON_WORDS.includes(word) || !isText(text, PERSON_TEXT_MAX)) errors.push(`people.${npc}:words:${word}`);
+        }
+        if (person?.routeType !== undefined && !isText(person.routeType, ROUTE_TYPE_MAX)) errors.push(`people.${npc}:route-type`);
     }
     return errors;
+}
+
+/** Every answer and line with an approach, where it stands and who sees it. */
+function approaches(kamige, visit) {
+    const scenes = list(kamige.chart?.scenes).map(scene => (Array.isArray(scene?.decisions) ? {
+        ...scene,
+        decisions: scene.decisions.map(decision => (Array.isArray(decision?.options) ? {
+            ...decision,
+            options: decision.options.map(option => visit(option, list(scene.present), `scene.${scene.id}:decision.${decision.id}.${option?.id}`)),
+        } : decision)),
+    } : scene));
+    const talks = Object.fromEntries(Object.entries(kamige.talks ?? {}).map(([scene, lines]) => [scene, Array.isArray(lines)
+        ? lines.map(line => visit(line, [line?.npc], `scene.${scene}:line.${line?.id}`)) : lines]));
+    return { ...kamige, chart: { ...kamige.chart, scenes }, ...(kamige.talks ? { talks } : {}) };
+}
+
+function approachProblems(kamige) {
+    const errors = [];
+    approaches(kamige, (entry, seenBy, where) => {
+        if (entry?.tags === undefined) return entry;
+        if (!Array.isArray(entry.tags) || entry.tags.length > APPROACHES_MAX || duplicates(entry.tags).length) errors.push(`${where}:tags`);
+        for (const tag of list(entry.tags)) if (!KAMIGE_TABLES.tags.includes(tag)) errors.push(`${where}:tag-unknown:${tag}`);
+        return entry;
+    });
+    return errors;
+}
+
+/** The world with each approach written out as the points it gives, so that every sum and every path counts them. */
+function withApproaches(sealed) {
+    const world = { sealed };
+    const kamige = approaches(sealed.kamige, (entry, seenBy) => (list(entry?.tags).length && (entry.effects === undefined || Array.isArray(entry.effects))
+        ? { ...entry, effects: [...effectsOf(entry), ...approachEffects({ kamige: sealed.kamige }, world, entry.tags, seenBy)] }
+        : entry));
+    return { ...sealed, kamige };
 }
 
 /** The scenes a player on one route can be shown, in order. */
@@ -552,9 +604,10 @@ function earlyTopStage(kamige, lengthId) {
     const roles = Object.fromEntries(list(kamige.meters).filter(meter => meter.role).map(meter => [meter.role, meter.id]));
     const both = roles.closeness && roles.safety;
     return list(kamige.bonded).filter(npc => {
-        const gained = role => early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).meters.get(`${npc}:${roles[role]}`)?.up ?? 0), 0);
+        const start = role => kamige.people?.[npc]?.start?.[roles[role]] ?? 0;
+        const gained = role => early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).meters.get(`${npc}:${roles[role]}`)?.up ?? 0), start(role));
         const [closeness, safety] = ['closeness', 'safety'].map(role => Math.min(KAMIGE_TABLES.meters.range[1], roles[role] ? gained(role) : 0));
-        const total = early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).people.get(npc) ?? 0), 0);
+        const total = early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).people.get(npc) ?? 0), start('closeness') + start('safety'));
         return both ? closeness >= top.closeness && safety >= top.safety && total >= top.from : (closeness + safety) * 2 >= top.from;
     }).map(npc => `bonded.${npc}:top-stage-too-early`);
 }
@@ -563,13 +616,16 @@ function earlyTopStage(kamige, lengthId) {
 // Playing the chart
 // ---------------------------------------------------------------------------
 
+/** All a stage is read from: the figures, and the word that follows them a rung a scene. */
+const bondNames = (roles, npc) => [...roles.map(meter => `meter:${meter}:${npc}`), `word:${npc}`];
+
 /** What a condition looks at, as names the search can keep or forget. */
 function lookedAt(condition, roles) {
     return leaves(condition).flatMap(leaf => {
         if (typeof leaf.flag === 'string') return [`flag:${leaf.flag}`];
         if (typeof leaf.chose === 'string') return [`chose:${leaf.chose.split(':')[0]}`];
         if (typeof leaf.meter === 'string') return [`meter:${leaf.meter}:${leaf.npc ?? ''}`];
-        if (leaf.stage === true) return roles.map(meter => `meter:${meter}:${leaf.npc}`);
+        if (leaf.stage === true) return bondNames(roles, leaf.npc);
         if (typeof leaf.scene === 'string') return [`scene:${leaf.scene}`];
         if (typeof leaf.item === 'string') return [`item:${leaf.item}`];
         if (typeof leaf.fact === 'string') return [`fact:${leaf.fact}`];
@@ -612,13 +668,27 @@ function copyState(state) {
             chose: { ...kamige.chose },
             solved: { ...kamige.solved },
             past: [...kamige.past],
-            bonds: Object.fromEntries(Object.entries(kamige.bonds).map(([npc, bond]) => [npc, { values: { ...bond.values }, condition: null, known: { likes: [], dislikes: [] } }])),
+            bonds: Object.fromEntries(Object.entries(kamige.bonds).map(([npc, bond]) => [npc, { values: { ...bond.values }, stage: bond.stage, condition: null, known: { likes: [], dislikes: [] } }])),
         },
     };
 }
 
+const emptyBond = () => ({ values: {}, condition: null, known: { likes: [], dislikes: [] } });
+
 function freshState(kamige, carried) {
-    return { shown: 0, before: NO_GAINS, after: NO_GAINS, flags: {}, revealedFacts: [], sheet: { inventory: [] }, kamige: { meters: kamige.meters, story: {}, bonds: {}, chose: {}, solved: {}, past: [], route: null, carried } };
+    const bonds = Object.fromEntries(list(kamige.bonded).map(npc => {
+        const values = { ...kamige.people?.[npc]?.start };
+        return [npc, { ...emptyBond(), values, stage: bondStage(values, kamige.meters) }];
+    }));
+    return { shown: 0, before: NO_GAINS, after: NO_GAINS, flags: {}, revealedFacts: [], sheet: { inventory: [] }, kamige: { meters: kamige.meters, story: {}, bonds, chose: {}, solved: {}, past: [], route: null, carried } };
+}
+
+/** Closes a scene as the game does: each bond's word moves one rung at most. */
+function closeScene(state, scene) {
+    state.kamige.past.push(scene.id);
+    state.kamige.moved = {};
+    if (scene.kind === 'finale') return;
+    for (const [npc, bond] of Object.entries(state.kamige.bonds)) bond.stage = stageStep(state.kamige, npc)?.to ?? bond.stage;
 }
 
 function applyEffects(state, effects, facts) {
@@ -652,8 +722,11 @@ function keepOnly(state, live) {
             if (value !== undefined) out.kamige.chose[id] = value;
         } else if (kind === 'meter') {
             value = (npc ? state.kamige.bonds[npc]?.values : state.kamige.story)?.[id] ?? 0;
-            if (npc) (out.kamige.bonds[npc] ??= { values: {}, condition: null, known: { likes: [], dislikes: [] } }).values[id] = value;
+            if (npc) (out.kamige.bonds[npc] ??= emptyBond()).values[id] = value;
             else out.kamige.story[id] = value;
+        } else if (kind === 'word') {
+            value = state.kamige.bonds[id]?.stage;
+            if (value) (out.kamige.bonds[id] ??= emptyBond()).stage = value;
         } else if (kind === 'scene') {
             value = state.kamige.past.includes(id);
             if (value) out.kamige.past.push(id);
@@ -864,7 +937,7 @@ function leadsTo(kamige, sealed, route, carried) {
                 applyEffects(state, effectsOf(best));
                 state.kamige.chose[decisions[pass].id] = best.id;
             }
-            state.kamige.past.push(scene.id);
+            closeScene(state, scene);
         }
         return earnedRoute(kamige, state)?.id === route.id;
     });
@@ -952,7 +1025,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
         const add = condition => lookedAt(condition, roles).forEach(name => names.add(name));
         if (index === lockAt) {
             add(route.when);
-            if (earned && led) roles.forEach(meter => names.add(`meter:${meter}:${route.npc}`));
+            if (earned && led) bondNames(roles, route.npc).forEach(name => names.add(name));
         }
         add(scene.when);
         evidenceNames(kamige, scene, sealed).forEach(name => names.add(name));
@@ -985,7 +1058,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
         let after = playScene(kamige, sealed, scene, shown, within, seen, state => leave(reached.stopped, learned(state)));
         after.forEach(state => {
             state.shown += 1;
-            state.kamige.past.push(scene.id);
+            closeScene(state, scene);
             reached.counts[scene.act] = Math.max(reached.counts[scene.act] ?? 0, state.shown);
             leave(reached.stopped, learned(state));
         });
@@ -993,7 +1066,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
         if (index === lockAt) {
             const stage = lock.stage ?? KAMIGE_TABLES.routeLock.stage;
             // The player's own route is for when nobody qualifies, as far as this path still knows their meters.
-            const rivals = earned && !led ? kamige.routes.routes.filter(entry => entry.npc !== SOLO && roles.every(meter => within.includes(`meter:${meter}:${entry.npc}`))) : [];
+            const rivals = earned && !led ? kamige.routes.routes.filter(entry => entry.npc !== SOLO && bondNames(roles, entry.npc).every(name => within.includes(name))) : [];
             after = after.filter(state => routeOpen(route, state) && (!earned || !led || reaches(route.npc, stage, state))
                 && !rivals.some(entry => routeOpen(entry, state) && reaches(entry.npc, stage, state)));
             reached.open = after.length > 0 && (!earned || leadsTo(kamige, sealed, route, carried));
@@ -1206,10 +1279,12 @@ function pathProblems(kamige, sealed, lengthId) {
  *   `routes` says in which telling each route first opens and which endings it reaches
  */
 export function checkKamige(world, { lengthId } = {}) {
-    const sealed = world?.sealed ?? {};
-    const kamige = sealed.kamige;
+    const written = world?.sealed ?? {};
     const refuse = errors => ({ ok: false, errors: [...new Set(errors)], routes: {} });
-    if (kamige?.schema !== KAMIGE_SCHEMA || kamige.chart?.schema !== SCENES_SCHEMA || (kamige.routes && kamige.routes.schema !== ROUTES_SCHEMA)) return refuse(['kamige:schema']);
+    const story = written.kamige;
+    if (story?.schema !== KAMIGE_SCHEMA || story.chart?.schema !== SCENES_SCHEMA || (story.routes && story.routes.schema !== ROUTES_SCHEMA)) return refuse(['kamige:schema']);
+    const sealed = withApproaches(written);
+    const { kamige } = sealed;
     if (!Object.hasOwn(KAMIGE_TABLES.scenes, lengthId)) return refuse(['kamige:length']);
     const scenes = list(kamige.chart.scenes);
     const every = scenes.flatMap(scene => list(scene.decisions).flatMap(decision => list(decision.options).map(option => ({ decision, option }))));
@@ -1237,6 +1312,7 @@ export function checkKamige(world, { lengthId } = {}) {
         ...settled.filter(entry => scenes.filter(scene => scene.testimony === entry?.id || scene.deduction === entry?.id).length !== 1).map(entry => `testimony.${entry?.id}:needs-one-scene`),
         ...meterProblems(kamige),
         ...peopleProblems(kamige, known),
+        ...approachProblems(story),
         ...chartProblems(kamige, lengthId, known),
         ...scenes.flatMap(scene => sceneProblems(kamige, sealed, scene, known)),
         ...routeProblems(kamige, sealed, lengthId, known),

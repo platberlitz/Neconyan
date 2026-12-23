@@ -549,4 +549,43 @@ describe('Kamige checks', () => {
             scene.decisions[1].first = true;
         }, /decision-first-order$/);
     });
+
+    it('counts an approach somebody likes as a point, and knows only the listed ones', () => {
+        const liked = (tags, likes = ['honest'], effects) => sealed => {
+            const scene = firstStory(sealed);
+            const [option] = optionsOf(scene);
+            option.tags = tags;
+            if (effects) option.effects = effects(scene.present[0]);
+            sealed.kamige.people = { [scene.present[0]]: { likes, dislikes: [] } };
+        };
+        const two = npc => [{ type: 'meter.add', meter: 'heart', npc, amount: 2 }];
+        assert.deepEqual(errorsAfter(liked(['honest'], ['blunt'], two)), []);
+        refuses(liked(['honest'], ['honest'], two), /points:.*heart$/);
+        refuses(liked(['friendly']), /tag-unknown:friendly$/);
+        refuses(liked(['honest', 'blunt', 'bold']), /:tags$/);
+        refuses(liked('honest'), /:tags$/);
+    });
+
+    it('lets the stage word climb one rung a scene, as the game does', () => {
+        const asks = nth => sealed => {
+            const [first, ...later] = scenesOf(sealed).filter(scene => scene.act < 3 && scene.decisions.length);
+            const [npc] = first.present;
+            const [option] = optionsOf(first);
+            option.effects = [{ type: 'meter.add', meter: 'heart', npc, amount: 2 }, { type: 'meter.add', meter: 'trust', npc, amount: 1 }];
+            optionsOf(later[nth])[0].when = { stage: true, npc, op: '>=', value: 'acquaintance' };
+        };
+        refuses(asks(0), /decision\..*:unreachable$/);
+        assert.deepEqual(errorsAfter(asks(1)).filter(error => error.endsWith(':unreachable')), []);
+    });
+
+    it('checks what is written about a person', () => {
+        const person = entry => sealed => { sealed.kamige.people = { [sealed.kamige.bonded[0]]: entry }; };
+        assert.deepEqual(errorsAfter(person({ start: { trust: 1 }, clues: { noticed: 'She keeps the lamp.' }, words: { want: 'To be asked.' }, routeType: 'Slow Burn' })), []);
+        refuses(person({ start: { heart: 11 } }), /:start:heart$/);
+        refuses(person({ start: { luck: 1 } }), /:start:luck$/);
+        refuses(person({ clues: { bestest: 'Soon.' } }), /:clue:bestest$/);
+        refuses(person({ words: { want: 'x'.repeat(161) } }), /:words:want$/);
+        refuses(person({ routeType: '' }), /:route-type$/);
+        refuses(person({ start: { heart: 10, trust: 10 } }), /top-stage/);
+    });
 });

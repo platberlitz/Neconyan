@@ -71,6 +71,8 @@ export const KAMIGE_TABLES = Object.freeze({
     coldStages: COLD_STAGES,
     complicatedApart: 5,
     stageRungsPerScene: 1,
+    // Half the scenes of a path. Gifts and help come on top of what the scenes give, so the top word waits for these.
+    topStageAfterScenes: byLength(6, 8, 11, 14),
     // Standard asks for Close: Confidant needs 9 points after the lock and only 8 are on offer.
     goodEndingStage: byLength('close', 'close', 'intimate', 'devoted'),
     comfort: { spareScenes: 2, points: 1.5 },

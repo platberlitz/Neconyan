@@ -20,11 +20,12 @@ import { eventsPath } from '../src/boxes-and-kitties/store/state.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
-import { cardsOf, kamigeWorld, newKamige, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { cardsOf, kamigeWorld, newKamige, playKamige, press, toNextScene } from './boxes-and-kitties-kamige-fixture.js';
 import { hearingGame } from './boxes-and-kitties-kamige-hearing-fixture.js';
 import { AT, newCampaign } from './boxes-and-kitties-store-fixture.js';
 
 const METER = { id: 1, name: 1, icon: 1, fifths: 1 };
+const STAGE = { id: 1, label: 1 };
 const HINTS = { id: 1, texts: 1, next: { level: 1, costs: [{ type: 1, value: 1 }] } };
 const ALLOWED = {
     focus: 1,
@@ -38,7 +39,11 @@ const ALLOWED = {
     deduction: { question: 1, left: 1, max: 1, people: [{ id: 1, name: 1 }], hints: HINTS },
     verdict: { kind: 1, title: 1, npc: 1, reason: 1, text: 1, expression: 1 },
     meters: [METER],
-    bonds: [{ npc: 1, stage: 1, condition: 1, meters: [METER], likes: 1, dislikes: 1 }],
+    bonds: [{
+        npc: 1, stage: STAGE, routeType: 1, drift: 1, complicated: 1, condition: 1, last: { title: 1, from: STAGE, to: STAGE }, clue: 1,
+        meters: [METER], likes: 1, dislikes: 1,
+    }],
+    changes: { turn: 1, list: [{ npc: 1, meter: 1, amount: 1, like: 1, dislike: 1, from: STAGE, to: STAGE, scene: 1 }] },
     route: 1,
 };
 
@@ -57,6 +62,9 @@ function allow(value, shape, at = 'kamige') {
 }
 
 const viewOf = ({ game, state }) => publicCampaign({ id: game.campaignId, frozen: {} }, game.world, state);
+
+/** A figure may be told in one place only: the list of what has just happened. The rest of the state must hold none. */
+const apartFromChanges = state => JSON.stringify({ ...state, kamige: { ...state.kamige, changes: null } });
 
 /** What only the server may know while `state` is open: every other scene, every goal, condition and answer id. */
 function secrets(play) {
@@ -250,7 +258,7 @@ describe('Kamige turn history', () => {
             const { state, ...rest } = reply.data;
             const sent = JSON.stringify(rest);
             for (const secret of ['"amount"', 'flag.set', 'journal_read']) assert.equal(sent.includes(secret), false, `${secret} left the server with ${where}`);
-            assert.equal(JSON.stringify(state).includes('"amount"'), false, where);
+            assert.equal(apartFromChanges(state).includes('"amount"'), false, where);
             return rest;
         };
         const post = async (play, route, body) => {
@@ -277,19 +285,22 @@ describe('Kamige turn history', () => {
         const said = await post(talking, 'choose', { choiceId: talking.state.choices.offered.find(card => card.line?.topic === 'line-c1s1-may').id });
         hides(said.reply, said.effects, 'a spoken line');
 
-        // A line that rolls answers with a ruling. The dice differ from game to game, so ask until one goes well.
+        // A line that rolls answers with a ruling. The dice differ from game to game, so ask until one goes well: a failure moves Trust.
         const checked = structuredClone(world);
         Object.assign(checked.sealed.kamige.talks.c1s1.find(line => line.id === 'c1s1-may'), {
             check: { skills: ['notice'], band: 'easy', risk: 'low' },
             effects: [{ type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 }, { type: 'flag.set', id: 'journal_read' }],
         });
         let rolled = null;
-        for (let tries = 0; tries < 20 && !rolled?.effects.some(effect => effect.type === 'meter.add'); tries++) {
+        for (let tries = 0; tries < 20 && !rolled?.effects.some(effect => effect.meter === 'heart'); tries++) {
             const asking = listening(checked);
             rolled = await post(asking, 'choose', { choiceId: asking.state.choices.offered.find(card => card.line?.topic === 'line-c1s1-may').id });
         }
         const answered = hides(rolled.reply, rolled.effects, 'a line that rolls');
-        assert.deepEqual(answered.ruling.effects.filter(effect => effect.type === 'meter.add'), [{ type: 'meter.add', meter: 'heart', npc: 'ada', up: true }]);
+        // A partial success may cost some trust as well: told as a direction too, never as a figure.
+        const [warmer, ...costs] = answered.ruling.effects.filter(effect => effect.type === 'meter.add');
+        assert.deepEqual(warmer, { type: 'meter.add', meter: 'heart', npc: 'ada', up: true });
+        for (const cost of costs) assert.deepEqual(cost, { type: 'meter.add', meter: 'trust', npc: 'ada', up: false });
 
         const gift = await post(heard(), 'item', { requestId: 'gift-1', verb: 'give', itemKey: 'pz-1-k1', npc: 'ada' });
         assert.ok(hides(gift.reply, gift.effects, 'a gift').result, 'the reply says what the gift did');
@@ -309,14 +320,17 @@ describe('Kamige browser view', () => {
         const look = () => {
             const view = viewOf(play);
             allow(view.state.kamige, ALLOWED);
-            const sent = JSON.stringify(view);
+            const sent = JSON.stringify({ ...view, state: JSON.parse(apartFromChanges(view.state)) });
+            const told = JSON.stringify(view.state.kamige.changes ?? {});
+            for (const secret of secrets(play).filter(entry => !entry.includes('"amount"'))) assert.equal(told.includes(secret), false, `${secret} is told among the changes`);
             for (const secret of secrets(play)) assert.equal(sent.includes(secret), false, `${secret} left the server in ${play.state.kamige.scene.id}`);
             looked++;
         };
         look();
         playKamige(play, (cards, state, step) => {
             look();
-            return cards[(step * 7) % cards.length];
+            // Steps of seven alone could walk in and out of the same talk for ever.
+            return cards[(step * 7 + Math.floor(step / 5)) % cards.length];
         });
         look();
         assert.ok(looked > 30);
@@ -333,6 +347,28 @@ describe('Kamige browser view', () => {
         assert.equal(answer.effects, undefined);
     });
 
+    it('tells what just moved, by how much and why, and nothing before it has', () => {
+        const world = structuredClone(kamigeWorld('short'));
+        const { kamige } = world.sealed;
+        kamige.people = { ada: { likes: ['honest'], dislikes: ['formal'], routeType: 'Slow Burn', clues: { noticed: 'She keeps the lamp.' } } };
+        kamige.chart.scenes[0].decisions[0].options.forEach(option => { option.effects = []; option.tags = ['honest']; });
+        const play = newKamige({ world });
+        const campaign = { id: play.game.campaignId, frozen: { tier: 'alley-cat' } };
+        const seen = () => publicCampaign(campaign, world, play.state).state.kamige;
+        assert.equal(seen().changes, null);
+        assert.equal(JSON.stringify(seen()).includes('honest'), false, 'what she likes is a mystery until it shows');
+        assert.deepEqual([seen().bonds[0].stage, seen().bonds[0].routeType, seen().bonds[0].clue], [{ id: 'stranger', label: 'Stranger' }, 'Slow Burn', 'She keeps the lamp.']);
+        const title = seen().scene.title;
+        toNextScene(play);
+        const { changes, bonds: [ada] } = seen();
+        assert.deepEqual(changes.list.map(({ npc, meter, amount, like, to, scene }) => [npc, meter, amount, like, to?.label ?? null, scene]), [
+            ['ada', 'heart', 1, null, null, null], ['ada', null, null, 'honest', null, null], ['ada', null, null, null, 'Noticed', title],
+        ]);
+        assert.deepEqual([ada.likes, ada.dislikes, ada.last.title, ada.last.to.label, ada.drift], [['honest'], [], title, 'Noticed', 'warming']);
+        campaign.frozen.tier = 'feral';
+        assert.equal(seen().bonds[1].clue, null, 'the harder difficulties give no clue');
+    });
+
     it('shows meters as fifths, and figures only when asked', () => {
         const play = newKamige();
         play.state.kamige.bonds.ada = { values: { heart: 5, trust: -2 }, condition: null, known: { likes: ['honest'], dislikes: [] } };
@@ -340,7 +376,7 @@ describe('Kamige browser view', () => {
         const plain = publicKamige(play.state, play.game.world);
         assert.deepEqual(plain.meters, [{ id: 'rumour', name: 'Rumour', icon: 'eye', fifths: 1 }]);
         assert.deepEqual(plain.bonds[0].meters.map(meter => meter.fifths), [3, 0]);
-        assert.equal(plain.bonds[0].stage, 'guarded');
+        assert.deepEqual(plain.bonds[0].stage, { id: 'guarded', label: 'Guarded' });
         const exact = publicKamige(play.state, play.game.world, { exact: true });
         assert.deepEqual(exact.bonds[0].meters.map(meter => meter.value), [5, -2]);
     });

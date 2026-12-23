@@ -3,9 +3,11 @@
 // written order and a condition only shows or skips one, so the same choices
 // always give the same record. Pure rules: no model, no dice of its own.
 
+import { approachEffects, stageStep } from './bonds.js';
 import { clone } from './canonical.js';
 import { evaluateCondition, evaluateEnding } from './endings.js';
 import { sceneCheckCards } from './fallback-choices.js';
+import { bondStage } from './kamige-conditions.js';
 import { applyPreview, event } from './preview.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 import { hasSettled, hearingOffer, runningHearing, skippedHearing, unsettledIn } from './testimony.js';
@@ -58,7 +60,7 @@ export function sceneTopics(state, world, npc) {
         keys: list(line.keys),
         gist: line.gist,
         root: true,
-        effects: clone(list(line.effects)),
+        effects: [...clone(list(line.effects)), ...approachEffects(state, world, line.tags, [line.npc])],
         ...(line.failGist ? { failGist: line.failGist } : {}),
         ...(line.when ? { when: line.when } : {}),
         ...(line.check ? { check: clone(line.check) } : {}),
@@ -159,12 +161,12 @@ export function sceneCardEffects(state, game, choice) {
     }
     const decision = list(scene.decisions).find(entry => entry.id === choice.decision?.decision);
     const option = list(decision?.options).find(entry => entry.id === choice.decision?.option);
-    return clone(list(option?.effects));
+    return [...clone(list(option?.effects)), ...approachEffects(state, game.world, option?.tags, list(scene.present))];
 }
 
 // --------------------------------------------------------- ending and opening
 
-/** Closes the open scene once everything it asked is done. */
+/** Closes the open scene once everything it asked is done. Each bond's word may then move one rung. */
 export function settleScene(state, game, { force = false } = {}) {
     const scene = currentScene(state, game.world);
     if (!scene || scene.kind === 'finale') return [];
@@ -173,9 +175,13 @@ export function settleScene(state, game, { force = false } = {}) {
         || hasSettled(state, game.world, scene)
         || list(scene.decisions).some(decision => Object.hasOwn(state.kamige.chose, decision.id));
     if (!asked && !force) return [];
-    return [event('scene.closed', state.turn, {
+    const steps = list(state.kamige.bonded).map(npc => stageStep(state.kamige, npc, game.lengthId)).filter(Boolean)
+        .map(step => event('bond.stage', state.turn, { ...step, scene: scene.id }));
+    // The words move first, so that a scene which asks for one is chosen by the new word.
+    const after = steps.length ? applyPreview(state, steps, game.at) : state;
+    return [...steps, event('scene.closed', state.turn, {
         scene: scene.id,
-        next: nextScene(state, game.world)?.id ?? null,
+        next: nextScene(after, game.world)?.id ?? null,
         ...(state.kamige.scene.cut ? { cut: true } : {}),
     })];
 }
@@ -222,6 +228,10 @@ export function kamigeBeginEvents(state, game) {
         script: kamige.script ?? 'live',
         meters: clone(list(kamige.meters)),
         bonded: [...list(kamige.bonded)],
+        bonds: Object.fromEntries(list(kamige.bonded).map(npc => {
+            const values = { ...kamige.people?.[npc]?.start };
+            return [npc, { values, stage: bondStage(values, list(kamige.meters)) }];
+        })),
         systems: { ...kamige.systems },
     });
     return [enabled, ...openChapter(applyPreview(state, [enabled], game.at), game)];

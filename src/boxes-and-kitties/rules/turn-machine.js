@@ -45,6 +45,7 @@ import {
     startEncounter,
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
+import { neglectEffects } from './bonds.js';
 import { currentScene, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
 import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
 import { personaModeOf } from '../narrative-policy.js';
@@ -325,6 +326,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         tierId: game.tierId,
         noSecondWind: false,
         signature: signatureFor(game.signatureId ?? 'none'),
+        ...(state.kamige && choice.origin === 'free-action' ? { typed: true } : {}),
     };
 
     let roll = null;
@@ -863,7 +865,10 @@ export function advance(state, game, body = {}) {
         noSecondWind: true,
         signature,
     };
-    const boundary = resolveEffects(state, boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed, restExtraSupplies }), effectCtx);
+    const boundary = resolveEffects(state, [
+        ...boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed, restExtraSupplies }),
+        ...neglectEffects(state, game.world, game.tierId),
+    ], effectCtx);
     const nextAct = state.act + 1;
     const events = [];
     if (boundary.effects.length) events.push(event('effects.applied', state.turn, { effects: boundary.effects, stage: 'advance' }));

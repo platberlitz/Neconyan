@@ -123,6 +123,20 @@ export function press(play, card) {
     return play.state;
 }
 
+/** Plays on to the next scene. `answer(cards, state)` picks among a decision's answers. */
+export function toNextScene(play, answer = cards => cards[0]) {
+    const first = play.state.kamige.scene.id;
+    for (let n = 0; play.state.kamige.scene.id === first && play.state.phase === 'awaiting-choice' && play.state.status === 'active'; n++) {
+        if (n > 30) throw new Error(`stuck in ${first}`);
+        const { offered = [], talks = [] } = play.state.choices;
+        const answers = offered.filter(card => card.decision);
+        if (play.state.mode === 'dialogue') press(play, offered.find(card => card.line?.topic === `line-${first}-must`) ?? offered.at(-1));
+        else if (answers.length) press(play, answer(answers, play.state));
+        else press(play, offered.find(card => card.kind === 'scene-on') ?? talks[0] ?? offered.at(-1));
+    }
+    return play.state;
+}
+
 export function nextChapter(play) {
     play.state = play.step(play.state, tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: 'hardy', rest: 2 }).events);
     return play.state;

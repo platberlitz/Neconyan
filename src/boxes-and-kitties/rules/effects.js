@@ -14,7 +14,9 @@ import { clone } from './canonical.js';
 import { pickIndex, rollFor } from './dice.js';
 import { itemBonusValue } from './character.js';
 import { isKeyItem } from './adventure.js';
+import { isBonded, regardEffects } from './bonds.js';
 import { applyKamigeEffect, isKamigeEffect } from './kamige-conditions.js';
+import { allowedMove } from './meters.js';
 import { stowItem } from './trade.js';
 import { sheetStatusTurns } from './persona-sheet.js';
 import {
@@ -372,6 +374,16 @@ export function resolveEffects(state, list, ctx) {
         if (killedBy || !stillMeaningful(draft, effect)) return;
         // In a kamige the scene chart alone decides the place, whatever a failure or a lead would do.
         if (draft.kamige && effect.type === 'scene.move') return;
+        if (draft.kamige && effect.type === 'npc.disposition' && isBonded(draft, effect.npc)) {
+            // Somebody bonded has meters for an attitude. A typed action moves neither.
+            if (!ctx.typed) regardEffects(draft, effect).forEach(commit);
+            return;
+        }
+        if (draft.kamige && effect.type === 'meter.add') {
+            const amount = allowedMove(draft.kamige, effect);
+            if (amount === 0) return;
+            effect = { ...effect, amount };
+        }
         const before = draft.sheet.health.now;
         const wasAlly = allyStanding(draft, effect);
         applyEffect(draft, effect);

@@ -1,0 +1,81 @@
+// The meters of a kamige: one to four of them, their ranges, and how far one scene may move them.
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
+import { allowedMove, movedInScene } from '../src/boxes-and-kitties/rules/meters.js';
+import { signatureFor } from '../src/boxes-and-kitties/rules/signature.js';
+import { kamigeWorld, newKamige, toNextScene } from './boxes-and-kitties-kamige-fixture.js';
+
+const HEART = { id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' };
+const TRUST = { id: 'trust', name: 'Trust', icon: 'shield', role: 'safety' };
+const RUMOUR = { id: 'rumour', name: 'Rumour', icon: 'eye' };
+const DREAD = { id: 'dread', name: 'Dread', icon: 'moon' };
+
+function game(meters) {
+    const world = structuredClone(kamigeWorld('short'));
+    world.sealed.kamige.meters = meters;
+    return newKamige({ world });
+}
+
+/** Resolves effects as the table does, and keeps the state they leave. */
+function move(play, effects, extra = {}) {
+    const ctx = {
+        seed: play.game.seed, campaignId: play.game.campaignId, turn: play.state.turn, world: play.game.world,
+        tierId: play.game.tierId, noSecondWind: true, signature: signatureFor('none'), ...extra,
+    };
+    const resolved = resolveEffects(play.state, effects, ctx);
+    play.state = resolved.state;
+    return resolved.effects;
+}
+
+const add = (meter, amount, npc) => ({ type: 'meter.add', meter, amount, ...(npc ? { npc } : {}) });
+const ada = play => play.state.kamige.bonds.ada.values;
+
+describe('Kamige meters', () => {
+    it('moves a person by two at most in a scene, each way and each meter for itself', () => {
+        const play = game([HEART, TRUST]);
+        assert.deepEqual(move(play, [add('heart', 2, 'ada'), add('heart', 1, 'ada')]), [add('heart', 2, 'ada')]);
+        move(play, [add('trust', 2, 'ada'), add('heart', 2, 'martin')]);
+        assert.deepEqual([ada(play).heart, ada(play).trust, play.state.kamige.bonds.martin.values.heart], [2, 2, 2]);
+        move(play, [add('heart', -1, 'ada'), add('heart', -2, 'ada')]);
+        assert.equal(ada(play).heart, 0, 'two down as well, and no more');
+        assert.deepEqual(movedInScene(play.state.kamige, add('heart', 1, 'ada')), { up: 2, down: 2 });
+    });
+
+    it('cuts a move that would go over, and drops one with no room left', () => {
+        const play = game([HEART]);
+        move(play, [add('heart', 1, 'ada')]);
+        assert.equal(allowedMove(play.state.kamige, add('heart', 2, 'ada')), 1);
+        assert.deepEqual(move(play, [add('heart', 2, 'ada'), add('heart', 1, 'ada')]), [add('heart', 1, 'ada')]);
+    });
+
+    it('gives a story meter its own two points, and the next scene fresh ones', () => {
+        const play = game([HEART, RUMOUR, DREAD]);
+        move(play, [add('rumour', 2), add('rumour', 2), add('dread', 1)]);
+        assert.deepEqual([play.state.kamige.story.rumour, play.state.kamige.story.dread], [2, 1]);
+        play.state.kamige.moved = {};
+        move(play, [add('rumour', 2)]);
+        assert.equal(play.state.kamige.story.rumour, 4);
+    });
+
+    it('keeps every meter inside its range: none below nothing but Safety, down to minus five', () => {
+        const play = game([HEART, TRUST, RUMOUR, DREAD]);
+        for (let scene = 0; scene < 8; scene++) {
+            play.state.kamige.moved = {};
+            move(play, [add('heart', -2, 'ada'), add('trust', -2, 'ada'), add('rumour', 2), add('dread', -2)]);
+        }
+        assert.deepEqual([ada(play).heart ?? 0, ada(play).trust], [0, -5]);
+        assert.deepEqual([play.state.kamige.story.rumour, play.state.kamige.story.dread ?? 0], [10, 0]);
+    });
+
+    it('starts again with every scene the player opens', () => {
+        const play = game([HEART, TRUST, RUMOUR]);
+        move(play, [add('heart', 2, 'ada')]);
+        const first = play.state.kamige.scene.id;
+        toNextScene(play);
+        assert.notEqual(play.state.kamige.scene.id, first);
+        assert.deepEqual(play.state.kamige.moved, {});
+    });
+});

@@ -2,6 +2,8 @@
 // closing, and decisions. A campaign's state has no `kamige` at all.
 
 import { clone } from '../rules/canonical.js';
+import { attitudeOf, DRIFT_SCENES } from '../rules/bonds.js';
+import { noteChange } from '../rules/kamige-conditions.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 
 const list = value => (Array.isArray(value) ? value : []);
@@ -106,7 +108,10 @@ export const KAMIGE_HANDLERS = Object.freeze({
     },
     'kamige.enabled'(state, data) {
         const bonds = {};
-        for (const npc of list(data.bonded)) bonds[npc] = { values: {}, condition: null, known: { likes: [], dislikes: [] } };
+        for (const npc of list(data.bonded)) {
+            const { values = {}, stage = null } = data.bonds?.[npc] ?? {};
+            bonds[npc] = { values: { ...values }, stage, condition: null, known: { likes: [], dislikes: [] }, history: [] };
+        }
         state.kamige = {
             v: 1,
             version: data.version,
@@ -120,7 +125,9 @@ export const KAMIGE_HANDLERS = Object.freeze({
             past: [],
             chose: {},
             testimony: null,
+            bonded: [...list(data.bonded)],
             bonds,
+            moved: {},
             route: null,
             freeTime: 0,
             carried: data.carried ? clone(data.carried) : null,
@@ -129,6 +136,7 @@ export const KAMIGE_HANDLERS = Object.freeze({
     },
     'scene.opened'(state, data) {
         delete state.kamige.verdict;
+        state.kamige.moved = {};
         state.kamige.scene = { id: data.scene, index: data.index, kind: data.kind, done: [] };
         return state;
     },
@@ -137,6 +145,21 @@ export const KAMIGE_HANDLERS = Object.freeze({
         scene.closed = true;
         scene.next = data.next ?? null;
         if (!past.includes(data.scene)) past.push(data.scene);
+        for (const [npc, bond] of Object.entries(state.kamige.bonds)) {
+            const net = Object.entries(state.kamige.moved ?? {})
+                .filter(([key]) => key.startsWith(`${npc}:`)).reduce((sum, [, [up, down]]) => sum + up - down, 0);
+            bond.history = [...list(bond.history), net].slice(-DRIFT_SCENES);
+        }
+        return state;
+    },
+    'bond.stage'(state, data) {
+        const bond = state.kamige.bonds[data.npc];
+        bond.stage = data.to;
+        bond.last = { scene: data.scene, from: data.from, to: data.to };
+        noteChange(state, { npc: data.npc, from: data.from, to: data.to });
+        // Talk and endings read the five-step attitude, which follows the stage.
+        const npc = state.npcs?.[data.npc];
+        if (npc) npc.disposition = attitudeOf(data.to);
         return state;
     },
     'decision.made'(state, data) {

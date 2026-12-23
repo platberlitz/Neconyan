@@ -560,7 +560,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const pendingCheck = publicPendingCheck(state);
     const adventure = publicAdventure(state, world);
     const trade = publicTrade(state, world);
-    const kamige = publicKamige(state, world);
+    const kamige = publicKamige(state, world, { exact: state.table?.exactMeters === true, tierId: campaign.frozen?.tier });
     const lengthId = effectiveLengthId(state, campaign);
     const limits = effectiveLimits(state, campaign);
     const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);

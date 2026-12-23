@@ -219,6 +219,8 @@ export const ADVENTURE_HANDLERS = {
             fromMode: state.mode === 'dialogue' ? 'exploration' : state.mode ?? 'exploration',
         };
         adventure.counters.talk += 1;
+        // A kamige's people mind being left alone for a whole chapter.
+        if (state.kamige && Object.hasOwn(state.kamige.bonds, data.npc)) state.kamige.bonds[data.npc].spoken = state.act;
         state.mode = 'dialogue';
         return state;
     },

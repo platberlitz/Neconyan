@@ -3,12 +3,38 @@
 // the open scene leaves the server: no chart, conditions, thresholds, other
 // routes, or what an answer is worth.
 
-import { bondStage } from '../rules/kamige-conditions.js';
+import { currentStage, driftOf, isComplicated, nextStage } from '../rules/bonds.js';
 import { currentScene } from '../rules/kamige.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { DECISIVE_WARNING, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
 
 const FIFTHS = 5;
+const CLUE_TIERS = Object.freeze(['housecat', 'alley-cat']);
+const STAGES = new Map([...KAMIGE_TABLES.stages, ...KAMIGE_TABLES.coldStages].map(stage => [stage.id, stage.label]));
+
+/** A stage by its id and the word the player reads. */
+const stageLabel = id => (STAGES.has(id) ? { id, label: STAGES.get(id) } : null);
+const sceneTitle = (world, id) => (world?.sealed?.kamige?.chart?.scenes ?? []).find(scene => scene.id === id)?.title ?? '';
+
+/** What just moved: a meter by how much, an approach somebody liked or not, a new stage. Only once it has happened. */
+function publicChanges(state, world) {
+    const { changes } = state.kamige;
+    if (!changes?.list.length) return null;
+    return {
+        turn: changes.turn,
+        list: changes.list.map(({ npc = null, meter = null, amount = null, like = null, dislike = null, from = null, to = null }) => ({
+            npc,
+            meter,
+            amount,
+            like,
+            dislike,
+            from: stageLabel(from),
+            to: stageLabel(to),
+            scene: to ? sceneTitle(world, state.kamige.bonds[npc]?.last?.scene) : null,
+        })),
+    };
+}
+
 const isBondMeter = meter => meter.role === 'closeness' || meter.role === 'safety';
 
 function publicMeter(meter, values, exact) {
@@ -96,14 +122,17 @@ function publicDeduction(state, world, scene) {
 /**
  * @param {object} state
  * @param {object} world the full world, read here and never passed on
- * @param {{exact?: boolean}} [options] `exact` shows the figures themselves
+ * @param {{exact?: boolean, tierId?: string}} [options] `exact` shows the figures themselves
  */
-export function publicKamige(state, world, { exact = false } = {}) {
+export function publicKamige(state, world, { exact = false, tierId = null } = {}) {
     const kamige = state.kamige;
     if (!kamige) return null;
     const scene = currentScene(state, world);
     const asked = state.phase === 'awaiting-choice' ? state.choices?.decision : null;
     const bondMeters = kamige.meters.filter(isBondMeter);
+    const people = world?.sealed?.kamige?.people ?? {};
+    // Only the two gentler difficulties say what might move somebody.
+    const hinting = CLUE_TIERS.includes(tierId);
     return {
         focus: kamige.focus,
         fights: kamige.systems?.fights === true,
@@ -120,12 +149,18 @@ export function publicKamige(state, world, { exact = false } = {}) {
         meters: kamige.meters.filter(meter => !isBondMeter(meter)).map(meter => publicMeter(meter, kamige.story, exact)),
         bonds: Object.entries(kamige.bonds).map(([npc, bond]) => ({
             npc,
-            stage: bondStage(bond.values, kamige.meters),
+            stage: stageLabel(currentStage(kamige, npc)),
+            routeType: people[npc]?.routeType ?? null,
+            drift: driftOf(bond.history),
+            complicated: isComplicated(kamige, npc),
             condition: bond.condition,
+            last: bond.last ? { title: sceneTitle(world, bond.last.scene), from: stageLabel(bond.last.from), to: stageLabel(bond.last.to) } : null,
+            clue: hinting ? people[npc]?.clues?.[nextStage(currentStage(kamige, npc))] ?? null : null,
             meters: bondMeters.map(meter => publicMeter(meter, bond.values, exact)),
             likes: [...bond.known.likes],
             dislikes: [...bond.known.dislikes],
         })),
+        changes: publicChanges(state, world),
         route: kamige.route,
     };
 }

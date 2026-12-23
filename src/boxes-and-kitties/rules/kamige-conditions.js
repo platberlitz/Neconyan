@@ -3,6 +3,7 @@
 // reads the conditions here.
 
 import { ACT_COUNT } from './constants.js';
+import { meterRange, noteMove } from './meters.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
 const EFFECTS = new Set(KAMIGE_TABLES.effects);
@@ -21,6 +22,12 @@ const own = (record, key) => (record && Object.hasOwn(record, key) ? record[key]
  * @param {{id: string, role?: string}[]} meters
  * @returns {string|null} a stage id, or null when no meter measures a bond
  */
+/** The word a bond goes by: the stage last reached, or what its figures say when none is kept. */
+export function storedStage(kamige, npc) {
+    const bond = own(kamige.bonds, npc);
+    return bond?.stage ?? bondStage(bond?.values, kamige.meters);
+}
+
 export function bondStage(values, meters) {
     const figure = role => {
         const meter = (meters ?? []).find(entry => entry.role === role);
@@ -59,7 +66,7 @@ export function kamigeLeaf(condition, state, compare) {
         return known && compare(own(values, condition.meter) ?? 0, condition.op, condition.value);
     }
     if (condition.stage === true) {
-        const stage = typeof condition.npc === 'string' ? bondStage(own(kamige.bonds, condition.npc)?.values, kamige.meters) : null;
+        const stage = typeof condition.npc === 'string' ? storedStage(kamige, condition.npc) : null;
         return stage !== null && STAGE_RANK.has(condition.value)
             && compare(STAGE_RANK.get(stage), condition.op, STAGE_RANK.get(condition.value));
     }
@@ -92,6 +99,13 @@ function bondOf(kamige, npc) {
 }
 
 /** Applies one of the pack's effects to a state with `kamige`. No dice. */
+/** Keeps what moved in this turn, for the player to see beside the words. A later turn starts a new list. */
+export function noteChange(state, change) {
+    const { kamige, turn } = state;
+    const list = kamige.changes && kamige.changes.turn === turn ? kamige.changes.list : [];
+    kamige.changes = { turn, list: [...list, change] };
+}
+
 export function applyKamigeEffect(state, effect) {
     const kamige = state.kamige;
     if (effect.type === 'meter.add') {
@@ -99,8 +113,12 @@ export function applyKamigeEffect(state, effect) {
         const amount = Number(effect.amount);
         if (!meter || !Number.isInteger(amount)) return;
         const values = typeof effect.npc === 'string' ? bondOf(kamige, effect.npc).values : kamige.story;
-        const [min, max] = meter.role === 'safety' ? KAMIGE_TABLES.meters.safetyRange : KAMIGE_TABLES.meters.range;
-        values[meter.id] = Math.min(max, Math.max(min, (own(values, meter.id) ?? 0) + amount));
+        const [min, max] = meterRange(meter);
+        const before = own(values, meter.id) ?? 0;
+        values[meter.id] = Math.min(max, Math.max(min, before + amount));
+        if (values[meter.id] !== before) noteChange(state, { ...(typeof effect.npc === 'string' ? { npc: effect.npc } : {}), meter: meter.id, amount: values[meter.id] - before });
+        noteMove(kamige, effect, amount);
+        if (typeof effect.npc === 'string') bondOf(kamige, effect.npc).spoken = state.act;
         return;
     }
     if (typeof effect.npc !== 'string') return;
@@ -110,7 +128,9 @@ export function applyKamigeEffect(state, effect) {
         return;
     }
     for (const [key, list] of [['like', bond.known.likes], ['dislike', bond.known.dislikes]]) {
-        if (typeof effect[key] === 'string' && !list.includes(effect[key])) list.push(effect[key]);
+        if (typeof effect[key] !== 'string') continue;
+        if (!list.includes(effect[key])) list.push(effect[key]);
+        noteChange(state, { npc: effect.npc, [key]: effect[key] });
     }
 }
 
