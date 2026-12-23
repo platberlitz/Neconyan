@@ -1,4 +1,4 @@
-/* global document, window, getComputedStyle */
+/* global document, window, getComputedStyle, requestAnimationFrame */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { APP_URL, dismissOnboardingIfPresent, isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
@@ -591,6 +591,38 @@ test.describe('an account from the September 2026 starting file', () => {
         await expectSeptemberStart(page, wording);
         await expectNewAsksAndKeepEdits(page);
         await expectSeptemberStart(page, wording);
+    });
+});
+
+test.describe('opening a prompt for editing', () => {
+    test.use({ viewport: { width: 1280, height: 900 } });
+
+    test('the cursor starts at the end, but stays put once the text is in use', async ({ page }) => {
+        await openPresets(page);
+        await page.getByRole('tab', { name: 'Prompts', exact: true }).click();
+        await expect(page.locator('#completion_prompt_manager_list [data-pm-identifier="main"] .prompt-manager-edit-action')).toBeVisible();
+        const openPrompt = selectAtOnce => page.evaluate(async selectAtOnce => {
+            document.querySelector('#completion_prompt_manager_list [data-pm-identifier="main"] .prompt-manager-edit-action').click();
+            const field = document.getElementById('completion_prompt_manager_popup_entry_form_prompt');
+            if (selectAtOnce) {
+                field.focus();
+                field.select();
+            }
+            for (let frame = 0; frame < 3; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
+            const length = field.value.length;
+            return {
+                focused: document.activeElement === field,
+                hasText: length > 0,
+                start: field.selectionStart,
+                end: field.selectionEnd - length,
+                length,
+            };
+        }, selectAtOnce);
+
+        const untouched = await openPrompt(false);
+        expect(untouched).toMatchObject({ focused: true, hasText: true, start: untouched.length, end: 0 });
+        await page.locator('#completion_prompt_manager_popup_entry_form_close').click();
+        expect(await openPrompt(true)).toMatchObject({ focused: true, hasText: true, start: 0, end: 0 });
     });
 });
 
