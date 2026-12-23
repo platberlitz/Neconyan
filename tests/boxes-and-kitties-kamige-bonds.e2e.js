@@ -34,6 +34,13 @@ for (const phone of [true, false]) {
         const { page } = await openAccount(app, { phone });
         await openKamige(page);
         await beginStory(page, 'Kneading You', phone);
+        // Everything a waiting card or a progress line says once the story is open.
+        await page.evaluate(() => {
+            window.bkWaiting = new Set();
+            new window.MutationObserver(() => document.querySelectorAll('#bk-root :is(.bk-working-label, .bk-working:not(:has(*)))')
+                .forEach(node => window.bkWaiting.add(node.textContent.trim())))
+                .observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
         const open = id => press(page, page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab="${id}"]` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens="${id}"]`), phone);
         const opener = page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab="bonds"]` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens="bonds"]`);
 
@@ -61,6 +68,9 @@ for (const phone of [true, false]) {
         }
         await expect(card).toContainText('Stranger, now Noticed');
         await screenshot(page, info, `bonds-stage-card-${size}`);
+        const waiting = await page.evaluate(() => [...window.bkWaiting]);
+        expect(waiting).toContain('The next page is on its way');
+        expect(waiting.filter(text => /writing|setting the scene|weighing/i.test(text)), 'no model is asked in a written story').toEqual([]);
         await closeStageCard(page, phone);
 
         await expect(opener).toHaveAttribute('data-bk-unread', 'true');

@@ -15,6 +15,10 @@ import {
     tierDisplayLabel,
 } from '../shared/labels.js';
 
+const NEXT_PAGE = 'The next page is on its way';
+// The server says 'writing' before it knows the page needs it.
+const honestProgress = (progress, view) => (progress?.phase === 'starting' && view.state.kamige?.script === 'ahead'
+    ? { ...progress, label: NEXT_PAGE } : progress || null);
 const TABS = Object.freeze([
     { id: 'story', label: 'Story', icon: 'fa-book-open' },
     { id: 'sheet', label: 'Sheet', icon: 'fa-user' },
@@ -63,7 +67,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let sheetChoice = 'battle';
     let tab = 'story';
     let follower = null;
-    let liveProgress = firstView?.storyteller?.progress || null;
+    let liveProgress = honestProgress(firstView?.storyteller?.progress, firstView);
     let submittingFreeAction = false;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     const bkRoot = document.getElementById('bk-root');
@@ -788,14 +792,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const wait = opening || st.phase === 'narrating' || st.phase === 'rerolling' || st.status === 'ending' || st.phase === 'ending';
         if (!wait) return null;
         ensureSide();
-        const node = h('div', { class: 'bk-working', text: liveProgress?.label || (st.kamige?.script === 'ahead' ? 'The next page is on its way' : `${gmName(gm)} is writing what happens next`) });
+        const node = h('div', { class: 'bk-working', text: liveProgress?.label || (st.kamige?.script === 'ahead' ? NEXT_PAGE : `${gmName(gm)} is writing what happens next`) });
         if (opening) node.dataset.bkOpeningPending = 'true';
         return node;
     }
 
     function setProgress(progress) {
         if (destroyed) return;
-        liveProgress = progress && typeof progress === 'object' ? progress : null;
+        liveProgress = honestProgress(progress, view);
         sideController?.setProgress(liveProgress);
     }
 

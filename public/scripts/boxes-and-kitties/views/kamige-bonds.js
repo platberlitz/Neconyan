@@ -166,7 +166,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
         switches.forEach(node => {
             const chosen = (node.dataset.bkOpens === 'bonds') === open;
             node.setAttribute('aria-pressed', String(chosen));
-            // Shell Styles paint every button but a primary one, and would hide the chosen label.
+            // Shell Styles repaint all but primary buttons.
             node.classList.toggle('menu_button_primary', chosen);
         });
         if (open) draw();
