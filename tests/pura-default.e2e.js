@@ -15,6 +15,8 @@ const screenshots = path.join(root, 'screenshots');
 const PRESET_17 = 'Pura\'s Director Preset 17.0';
 const PRESET_16 = 'Pura\'s Director Preset 16.0';
 const OTHER_PRESET = 'The Ethereality Express 1.1';
+// The fixture's own readiness limit for the first open; a reload waits for the same signal.
+const APP_READY_TIMEOUT = 60000;
 const GENRE = 'b9ad318c-2c1a-4eab-8295-9d9501ad2812';
 const VOICE = '6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4';
 const CUSTOM = 'enhanceDefinitions';
@@ -257,7 +259,7 @@ for (const phone of [true, false]) {
             await listSettled(page);
             expect(errors).toEqual([]);
             await page.reload({ waitUntil: 'domcontentloaded' });
-            await page.waitForFunction(() => window.durableFixtureAppReady === true);
+            await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: APP_READY_TIMEOUT });
             await selectCharacter(page, account.avatar);
             expectPresetValues(await activeSettings(page));
             expect(withoutRolledLetters(await preparedMessages(page))).toEqual(withoutRolledLetters(firstMessages));
@@ -363,7 +365,7 @@ for (const phone of [true, false]) {
             return rowFields(promptOf(saved.oai_settings, CUSTOM));
         }).toEqual(original);
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => window.durableFixtureAppReady === true);
+        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: APP_READY_TIMEOUT });
         expect(rowFields(await livePrompt(page, CUSTOM))).toEqual(original);
 
         await openPrompts(page);
