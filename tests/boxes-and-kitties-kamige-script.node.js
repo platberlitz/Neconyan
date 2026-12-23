@@ -6,7 +6,7 @@ import { scriptedReply, scriptProblems } from '../src/boxes-and-kitties/rules/sc
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
-import { newKamige } from './boxes-and-kitties-kamige-fixture.js';
+import { newKamige, nextChapter, press } from './boxes-and-kitties-kamige-fixture.js';
 
 const STORIES = Object.entries(bundledKamige().entries).map(([id, entry]) => ({ id, lengthId: entry.scenario.length, world: entry.world }));
 const scriptOf = world => world.sealed.kamige.scripts.scenes;
@@ -103,6 +103,74 @@ async function readChapters({ lengthId, world }, nth) {
     }
     return { play, shown, asked };
 }
+
+/** Plays a bundled story until one of its hearings has been opened. */
+function atHearing({ lengthId, world }, id, seedText) {
+    const play = newKamige({ lengthId, world, seedText });
+    for (let presses = 0; play.state.kamige.testimony?.id !== id; presses++) {
+        assert.ok(presses < 160, `stuck in ${play.state.kamige.scene.id}`);
+        const needed = evidenceFor(play.state, world);
+        if (play.state.phase === 'awaiting-advance') nextChapter(play);
+        else if (needed) play.state = play.step(play.state, tm.present(play.state, play.game, { requestId: `show-${presses}`, ...needed }).events);
+        else press(play, nextCard(play.state, world, 0));
+    }
+    return play;
+}
+
+const HEARINGS = STORIES.flatMap(story => (story.world.sealed.kamige.testimonies ?? []).map(hearing => ({ story, hearing })));
+const byRoute = (play, route) => play.state.choices.offered.find(card => card.hearing?.route === route);
+
+describe('Bundled hearings', () => {
+    it('has a hearing to solve', () => assert.ok(HEARINGS.length > 0));
+
+    for (const { story, hearing } of HEARINGS) {
+        /** However it is won, the hearing is over, its last facts are known and the scene goes on. */
+        const over = (play, how) => {
+            assert.equal(play.state.kamige.testimony, null);
+            assert.equal(play.state.kamige.solved[hearing.id], how);
+            const facts = hearing.rewards.filter(effect => effect.type === 'fact.reveal');
+            assert.ok(facts.length > 0);
+            for (const { id } of facts) assert.ok(play.state.revealedFacts.includes(id), id);
+            assert.equal(play.state.status, 'active');
+        };
+
+        it(`solves '${hearing.title}' with the right evidence`, () => {
+            const play = atHearing(story, hearing.id, 'evidence');
+            const { patience } = play.state.kamige.testimony;
+            const { turn } = play.state;
+            for (const [index, entry] of hearing.contradictions.entries()) {
+                assert.equal(play.state.kamige.testimony.patience, patience);
+                play.state = play.step(play.state, tm.present(play.state, play.game, {
+                    requestId: `right-${index}`, statement: entry.statement, evidence: held(play.state, entry.evidence),
+                }).events);
+            }
+            assert.equal(play.state.turn, turn);
+            over(play, 'solved');
+        });
+
+        it(`solves '${hearing.title}' by skill`, () => {
+            for (let n = 0; n < 12; n++) {
+                const play = atHearing(story, hearing.id, `skill-${n}`);
+                for (let tries = 0; tries < 6 && play.state.kamige.testimony; tries++) press(play, byRoute(play, 'skill'));
+                if (!play.state.kamige.solved[hearing.id]) continue;
+                over(play, 'solved');
+                return;
+            }
+            assert.fail('no game won the hearing by skill');
+        });
+
+        it(`gets through '${hearing.title}' by the costly way, with no roll`, () => {
+            const play = atHearing(story, hearing.id, 'costly');
+            const from = play.log.length;
+            const cost = hearing.routes.costly.effects.find(effect => effect.type === 'meter.add');
+            const before = play.state.kamige.story[cost.meter] ?? 0;
+            press(play, byRoute(play, 'costly'));
+            assert.ok(!play.log.slice(from).some(event => event.type === 'roll.resolved'));
+            assert.equal(play.state.kamige.story[cost.meter], before + cost.amount);
+            over(play, 'forced');
+        });
+    }
+});
 
 describe('Written-ahead kamige', () => {
     for (const story of STORIES) {
