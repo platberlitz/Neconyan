@@ -117,13 +117,26 @@ export async function atRest(page, selector) {
     }, { intervals: [150] }).toBe(true);
 }
 
-/** Does something that scrolls, and waits until it has both begun and stopped: a smooth scroll starts a moment late. */
-export async function scrollsOn(page, selector, act) {
-    const where = () => page.locator(selector).evaluate(node => node.scrollTop);
-    const before = await where();
-    await act();
-    await expect.poll(where).toBeGreaterThan(before);
-    await atRest(page, selector);
+/**
+ * Presses a button that scrolls, where it stands on the screen, and waits until the scroll has begun and ended.
+ * tap() and click() first bring a sticky button 'into view', which scrolls the page themselves and can take the button away.
+ */
+export async function scrollsOn(page, selector, target, phone) {
+    const scroller = page.locator(selector);
+    const before = await scroller.evaluate(node => {
+        window.bkScrollEnded = false;
+        node.addEventListener('scrollend', () => { window.bkScrollEnded = true; }, { once: true });
+        return node.scrollTop;
+    });
+    const spot = await target.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        return { ...at, free: node.contains(document.elementFromPoint(at.x, at.y)) };
+    });
+    expect(spot.free, 'nothing lies over the button').toBe(true);
+    await (phone ? page.touchscreen.tap(spot.x, spot.y) : page.mouse.click(spot.x, spot.y));
+    await expect.poll(() => page.evaluate(() => window.bkScrollEnded)).toBe(true);
+    expect(await scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(before);
 }
 
 /** Setup scrolls as a whole: its bar stays on screen and says when a step goes on. Resolves to '' when all is well. */

@@ -100,7 +100,7 @@ for (const phone of [true, false]) {
             await screenshot(page, info, `kamige-rules-${story.id}-${size}`);
             const setupMore = page.locator(`${ROOT} .bk-setup-pager .bk-more-below`);
             for (let n = 0; n < 12 && await setupMore.isVisible(); n++) {
-                await scrollsOn(page, ROOT, () => press(page, setupMore, phone));
+                await scrollsOn(page, ROOT, setupMore, phone);
                 await expect.poll(() => setupCue(page)).toBe('');
             }
             await expect(setupMore).toBeHidden();
