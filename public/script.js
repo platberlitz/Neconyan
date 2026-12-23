@@ -190,7 +190,9 @@ import {
     initOpenAI,
     reconnectOpenAi,
     readChatCompletionStream,
+    createReasoningReplayCollector,
 } from './scripts/openai.js';
+import { getChatProtocolSource } from './scripts/custom-api-format.js';
 import {
     extractOocBlocksForDisplay,
     hasPromptPayload,
@@ -2644,7 +2646,8 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
 }
 
 async function delChat(chatfile) {
-    const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: characters[this_chid].avatar },
+    const { avatar } = characters[this_chid];
+    const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: avatar },
         uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
     if (response.ok === true) {
         // choose another chat if current was deleted
@@ -2653,7 +2656,7 @@ async function delChat(chatfile) {
             chat_metadata = {};
             await replaceCurrentChat();
         }
-        await eventSource.emit(event_types.CHAT_DELETED, name);
+        await eventSource.emit(event_types.CHAT_DELETED, name, avatar);
         return true;
     }
     return false;
@@ -2696,7 +2699,7 @@ export async function deleteCharacterChatByName(characterId, fileName) {
         await updateRemoteChatName(characterId, newChatName);
     }
 
-    await eventSource.emit(event_types.CHAT_DELETED, fileName);
+    await eventSource.emit(event_types.CHAT_DELETED, fileName, character.avatar);
     // Neconyan: Home only clears pinned state after a confirmed deletion.
     return true;
 }
@@ -9167,6 +9170,7 @@ class StreamingProcessor {
         this.images = [];
         /** @type {string?} */
         this.reasoningSignature = null;
+        this.reasoningReplay = null;
         /** @type {number} */
         this.reasoningTokens = 0;
         /** @type {string?} Latest reasoning received from the stream, applied on UI ticks */
@@ -9770,6 +9774,7 @@ class StreamingProcessor {
                 }
                 this.images = state?.images ?? [];
                 this.reasoningSignature = state?.signature ?? null;
+                this.reasoningReplay = state?.replayCollector ?? null;
                 this.reasoningTokens = state?.reasoning_tokens ?? 0;
                 this.structuredPrefill = state?.structuredPrefill ?? this.structuredPrefill;
                 this.assistantPrefillSkipped = state?.assistantPrefillSkipped ?? this.assistantPrefillSkipped;
@@ -9856,6 +9861,7 @@ class StreamingProcessor {
                 const reachedLimit = this.#applyProseLimit(state);
                 this.images = state?.images ?? [];
                 this.reasoningSignature = state?.signature ?? null;
+                this.reasoningReplay = state?.replayCollector ?? null;
                 this.reasoningTokens = state?.reasoning_tokens ?? 0;
                 this.structuredPrefill = state?.structuredPrefill ?? this.structuredPrefill;
                 this.assistantPrefillSkipped = state?.assistantPrefillSkipped ?? this.assistantPrefillSkipped;
@@ -12208,6 +12214,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                         }
                         const invocationResult = await ToolManager.invokeFunctionTools(activeStreamingProcessor.toolCalls, {
                             reasoningText: activeStreamingProcessor.reasoningHandler.reasoning,
+                            reasoningReplay: activeStreamingProcessor.reasoningReplay,
                             isCurrent,
                             signal,
                         });
@@ -12392,6 +12399,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             let reasoning = extractReasoningFromData(data);
             let imageUrls = extractImagesFromData(data);
             const reasoningSignature = extractReasoningSignatureFromData(data);
+            const reasoningReplay = main_api === 'openai' ? createReasoningReplayCollector(getChatProtocolSource(oai_settings)).push(data) : null;
             kobold_horde_model = title;
             if (generationOutcome) {
                 notifyBlocked(Boolean(getMessage.trim()), generationOutcome);
@@ -12514,7 +12522,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 const hasToolCalls = ToolManager.hasToolCalls(data);
                 const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(getMessage) && !reasoning;
                 hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-                const invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning, isCurrent, signal });
+                const invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning, reasoningReplay, isCurrent, signal });
                 if (!isCurrent()) return;
                 const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
                 if (hasToolCalls) {
@@ -13347,7 +13355,8 @@ function buildRecoveryContext(type, { streaming, skip, snapshot = chat, replaceT
         anchor: captureRecoveryAnchor(last),
         name2,
         api: main_api,
-        source: oai_settings.chat_completion_source,
+        source: getChatProtocolSource(oai_settings),
+        model: main_api === 'openai' ? getChatCompletionModel(oai_settings) : undefined,
         textGenType: textgen_settings.type,
         streaming,
         startedAt: generation_started?.getTime?.() ?? Date.now(),
@@ -13513,7 +13522,7 @@ async function applyHeldGeneration(job, headers, isCurrent) {
     if (ctx.streaming) {
         let last = null;
         const read = {
-            openai: () => readChatCompletionStream(response, { chatCompletionSource: ctx.source, canMultiSwipe: true, quiet: Boolean(job.failureShown) }),
+            openai: () => readChatCompletionStream(response, { chatCompletionSource: ctx.source, chatCompletionModel: ctx.model, canMultiSwipe: true, quiet: Boolean(job.failureShown) }),
             textgenerationwebui: () => readTextGenerationStream(response, { quiet: Boolean(job.failureShown) }),
             kobold: () => readKoboldStream(response),
             novel: () => readNovelStream(response),
@@ -13635,7 +13644,7 @@ function extractTitleFromData(data) {
 function extractImagesFromData(data, { mainApi = null, chatCompletionSource = null } = {}) {
     switch (mainApi ?? main_api) {
         case 'openai': {
-            switch (chatCompletionSource ?? oai_settings.chat_completion_source) {
+            switch (chatCompletionSource ?? getChatProtocolSource(oai_settings)) {
                 case chat_completion_sources.VERTEXAI:
                 case chat_completion_sources.MAKERSUITE: {
                     const inlineData = data?.responseContent?.parts?.filter(x => x.inlineData && !x.thought)?.map(x => x.inlineData);
@@ -13750,7 +13759,7 @@ export function extractMessageFromData(data, activeApi = null, { excludeReasonin
  */
 export function extractJsonFromData(data, { mainApi = null, chatCompletionSource = null, returnInvalidJson = false } = {}) {
     return extractJsonFromDataPure(data, { mainApi: mainApi ?? main_api,
-        chatCompletionSource: chatCompletionSource ?? oai_settings.chat_completion_source,
+        chatCompletionSource: chatCompletionSource ?? getChatProtocolSource(oai_settings),
         returnInvalidJson, removeReasoning: removeReasoningFromString });
 }
 
@@ -22655,7 +22664,7 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         if (deleteChats) {
             for (const chat of pastChats) {
                 const name = chat.file_name.replace('.jsonl', '');
-                await eventSource.emit(event_types.CHAT_DELETED, name);
+                await eventSource.emit(event_types.CHAT_DELETED, name, character.avatar);
             }
         }
 
@@ -24890,7 +24899,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261222-main-tabs-languages', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261223-plot-compass-objectives', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

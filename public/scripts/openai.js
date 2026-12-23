@@ -12,6 +12,8 @@ import { capturePresetPrompts, setPreparedPresetPrompts } from './extensions/in-
 */
 import { Fuse, DOMPurify } from '../lib.js';
 import { REVERSE_PROXY_SUPPORTED_SOURCES, resolveChatReasoningEffort } from './chat-request-controls.js';
+import { CUSTOM_API_FORMATS, getChatProtocolSource, normalizeCustomApiFormat } from './custom-api-format.js';
+import { CUSTOM_THOUGHT_REQUESTS, normalizeCustomThoughtRequest, readReasoningReplayRecord, ReasoningReplayCollector, suggestCustomThoughtFormat } from './custom-reasoning-protocol.js';
 import { checkChatReasoningEffort, customReasoningLevelsApplicable, getNativeReasoningRoute, resolveKnownInvalidNoneEffort } from './chat-reasoning-capabilities.js';
 import { isImageInputIssue } from './prompt-media-policy.js';
 
@@ -436,6 +438,7 @@ const sensitiveFields = [
     'reverse_proxy',
     'proxy_password',
     'custom_url',
+    'custom_api_format',
     'custom_include_body',
     'custom_exclude_body',
     'custom_include_headers',
@@ -572,7 +575,9 @@ const default_settings = {
     custom_reasoning_param_format: custom_reasoning_param_formats.OPENAI,
     custom_reasoning_enabled_value: 'enabled',
     custom_reasoning_disabled_value: 'disabled',
-    custom_reasoning_documented_levels: false,
+    custom_reasoning_offer_all_levels: false,
+    custom_api_format: CUSTOM_API_FORMATS.CHAT,
+    custom_thought_request: CUSTOM_THOUGHT_REQUESTS.AUTO,
     enable_web_search: false,
     request_images: false,
     request_image_aspect_ratio: '',
@@ -824,10 +829,11 @@ function setOpenAIMessages(chat) {
         // Remove reasoning metadata from invocations if the API/model don't match
         if (Array.isArray(invocations) && invocations.length > 0) {
             invocations.forEach((invocation, index) => {
-                if (!isSameModel && (invocation.signature || invocation.reasoning)) {
+                if (!isSameModel && (invocation.signature || invocation.reasoning || invocation.reasoning_replay)) {
                     const cloneInvocation = structuredClone(invocation);
                     delete cloneInvocation.signature;
                     delete cloneInvocation.reasoning;
+                    delete cloneInvocation.reasoning_replay;
                     invocations[index] = cloneInvocation;
                 }
             });
@@ -1157,7 +1163,7 @@ async function populateChatHistory(messages, prompts, chatCompletion, type, cycl
     const audioInlining = isAudioInliningSupported();
     const canUseTools = ToolManager.isToolCallingSupported();
     const includeSignature = isReasoningSignatureSupported();
-    const isToolReasoningProvider = supportsInterleavedToolReasoning(oai_settings.chat_completion_source);
+    const isToolReasoningProvider = supportsInterleavedToolReasoning(getChatProtocolSource(oai_settings));
     const toolReasoningMode = isToolReasoningProvider
         ? getEffectiveToolReasoningMode()
         : tool_reasoning_modes.DISABLED;
@@ -1275,6 +1281,8 @@ async function populateChatHistory(messages, prompts, chatCompletion, type, cycl
             /** @type {import('./tool-calling.js').ToolInvocation[]} */
             const invocations = chatPrompt.invocations.map(invocation => {
                 const clone = structuredClone(invocation);
+                // Providers only check the thoughts of the tool turn in progress.
+                if (promptIdx <= lastUserIdx) delete clone.reasoning_replay;
                 if (!reasoningIsEligible) {
                     delete clone.reasoning;
                 } else if (previousAssistantReasoning && !clone.reasoning) {
@@ -1614,7 +1622,7 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     if (type === 'continue' && oai_settings.continue_prefill && messages.length) {
         const chatMessage = messages.shift();
         const isAssistantRole = chatMessage.role === 'assistant';
-        const supportsAssistantPrefill = oai_settings.chat_completion_source === chat_completion_sources.CLAUDE;
+        const supportsAssistantPrefill = getChatProtocolSource(oai_settings) === chat_completion_sources.CLAUDE;
         const namesInCompletion = oai_settings.names_behavior === character_names_behavior.COMPLETION;
         const assistantPrefill = isAssistantRole && supportsAssistantPrefill ? evaluateMacros(() => substituteParams(oai_settings.assistant_prefill)) : '';
         const messageContent = [assistantPrefill, chatMessage.content].filter(x => x).join('\n\n');
@@ -3894,10 +3902,10 @@ const CHAT_COMPLETION_SAMPLER_CONTROLS = Object.freeze({
     seed: { selector: '#seed_openai', setting: 'seed' },
 });
 
-/** Show the 'Hide unsupported reasoning levels' switch only where it can do something. */
+/** Show the 'Offer every reasoning level' switch only where it can do something. */
 function syncCustomReasoningLevelsSwitch() {
-    $('#custom_reasoning_documented_levels_block').toggle(customReasoningLevelsApplicable({ ...oai_settings, chat_completion_source: 'custom' }));
-    $('#custom_reasoning_documented_levels').prop('checked', oai_settings.custom_reasoning_documented_levels === true);
+    $('#custom_reasoning_offer_all_levels_block').toggle(customReasoningLevelsApplicable({ ...oai_settings, chat_completion_source: 'custom' }));
+    $('#custom_reasoning_offer_all_levels').prop('checked', oai_settings.custom_reasoning_offer_all_levels === true);
 }
 
 function updateChatCompletionReasoningAvailability() {
@@ -3913,7 +3921,7 @@ function updateChatCompletionReasoningAvailability() {
     if (newlyExposed) $('#chat_reasoning_effort_row').toggle(controlAvailable);
     $('[data-reasoning-legacy-hint]').each(function () {
         const sources = String($(this).attr('data-source') || '').split(',');
-        $(this).toggle(sources.includes(source) && support.state !== 'effort-list' && !support.nativeFallback);
+        $(this).toggle(sources.includes(getChatProtocolSource(oai_settings)) && support.state !== 'effort-list' && !support.nativeFallback);
     });
     const labels = {
         auto: translate('Auto'),
@@ -3952,11 +3960,12 @@ function updateChatCompletionReasoningAvailability() {
     const mandatoryMessage = t`Reasoning cannot be disabled for this model. Choose another model to turn it off.`;
     const omittedNoneMessage = t`None is unavailable for this model. No reasoning effort override is sent.`;
     const noneSendsNothingMessage = t`None isn't a documented level for this model, so no reasoning setting is sent.`;
+    const familyMessage = support.forbiddenReason === 'gemini-has-no-max' && select.value === 'max' ? t`Maximum is not a level Gemini models accept. Choose another level.` : '';
     const noneMessage = invalidNone && support.noneAlwaysOffered ? noneSendsNothingMessage : omittedNoneMessage;
     const aliasTarget = support.effortAliases?.[select.value];
     const aliasMessage = aliasTarget && unavailable ? t`${label} acts as ${labels[aliasTarget]} on this model. Choose ${choices}.` : '';
     select.dataset.reasoningTitle = invalidNone ? noneMessage : support.state === 'no-selector' ? noSelectorMessage
-        : unavailable && support.state === 'unknown' && support.forbidden ? mandatoryMessage
+        : unavailable && support.state === 'unknown' && support.forbidden ? familyMessage || mandatoryMessage
             : aliasMessage ? aliasMessage
                 : unavailable && !names.length ? t`No listed reasoning effort is available for this model.`
                     : unavailable ? t`Reasoning Effort: ${label}, unavailable for this model. Choose ${choices}.`
@@ -3966,21 +3975,53 @@ function updateChatCompletionReasoningAvailability() {
     if (hint) {
         hint.setAttribute('data-i18n-ignore', '');
         hint.textContent = invalidNone ? noneMessage : support.state === 'no-selector' ? noSelectorMessage
-            : support.state === 'unknown' && support.forbiddenEfforts.length ? mandatoryMessage
-                : aliasMessage ? aliasMessage
-                    : support.state === 'effort-list' && !names.length ? t`No listed reasoning effort is available for this model.`
-                        : support.state === 'effort-list'
-                            ? (unavailable ? t`This model supports ${supportedList}. Choose one before sending.` : t`This model supports ${supportedList}.`)
-                            : source === 'nanogpt' ? t`Reasoning efforts are sent exactly, aside from minimum which is sent as 'minimal'.`
-                                : t`Available reasoning levels are not known for this model.`;
+            : support.state === 'unknown' && familyMessage ? familyMessage
+                : support.state === 'unknown' && support.forbiddenEfforts.includes('none') ? mandatoryMessage
+                    : aliasMessage ? aliasMessage
+                        : support.state === 'effort-list' && !names.length ? t`No listed reasoning effort is available for this model.`
+                            : support.state === 'effort-list'
+                                ? (unavailable ? t`This model supports ${supportedList}. Choose one before sending.` : t`This model supports ${supportedList}.`)
+                                : source === 'nanogpt' ? t`Reasoning efforts are sent exactly, aside from minimum which is sent as 'minimal'.`
+                                    : t`Available reasoning levels are not known for this model.`;
     }
-    $('#native_reasoning_effort_hint').toggle(support.nativeFallback || (support.state === 'effort-list' && !['nanogpt', 'openrouter'].includes(source)));
+    $('#native_reasoning_effort_hint').toggle(Boolean(familyMessage) || support.nativeFallback || (support.state === 'effort-list' && !['nanogpt', 'openrouter'].includes(source)));
     const signature = JSON.stringify([source, model, support.nativeFallback, support.state, support.supportedEfforts, support.forbiddenEfforts, select.value, unavailable, controlAvailable]);
     if (select.dataset.reasoningAvailability !== signature) {
         select.dataset.reasoningAvailability = signature;
         // Catalogue arrival changes availability, not the user's settings.
         select.dispatchEvent(new Event('neconyan-reasoning-availability-changed'));
     }
+}
+
+const CUSTOM_API_FORMAT_PATHS = Object.freeze({
+    [CUSTOM_API_FORMATS.CHAT]: '/chat/completions',
+    [CUSTOM_API_FORMATS.RESPONSES]: '/responses',
+    [CUSTOM_API_FORMATS.CLAUDE]: '/messages',
+    [CUSTOM_API_FORMATS.GEMINI]: '/models/…:generateContent',
+});
+
+/** Keep the API Format control, its address note and the thoughts hint in step with the settings. */
+/** Each format has its own model list address, so a changed format connects again. */
+function onCustomApiFormatChange() {
+    toggleChatCompletionForms();
+    refreshCustomEndpointPresetEditedState();
+    if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM && isValidUrl(oai_settings.custom_url)) {
+        reconnectOpenAi();
+    }
+}
+
+function syncCustomApiFormatView() {
+    const format = normalizeCustomApiFormat(oai_settings.custom_api_format);
+    $('#custom_api_format').val(format);
+    $('#custom_api_format_path').text(CUSTOM_API_FORMAT_PATHS[format]);
+    const hint = document.getElementById('custom_thought_format_hint');
+    if (!(hint instanceof HTMLElement)) return;
+    const suggestion = oai_settings.chat_completion_source === chat_completion_sources.CUSTOM
+        ? suggestCustomThoughtFormat({ format, model: oai_settings.custom_model, includeReasoning: shouldRequestReasoning() }) : null;
+    hint.hidden = !suggestion;
+    hint.textContent = suggestion === CUSTOM_API_FORMATS.RESPONSES
+        ? t`Chat Completions does not return thoughts from OpenAI itself. To see them, choose OpenAI Responses if this address offers it.`
+        : suggestion ? t`Chat Completions does not return thoughts from Anthropic itself. To see them, choose Claude Messages if this address offers it.` : '';
 }
 
 function updateCustomCapabilitySourceHint() {
@@ -3997,16 +4038,21 @@ function updateCustomCapabilitySourceHint() {
     const sources = describeCapabilitySource(capabilityRecordFromEntry(entry));
     const reasoning = sources.reasoning !== 'not-reported' && getChatReasoningRoute(oai_settings)?.customReportedLevels === true;
     const samplers = sources.samplers === 'reported';
-    hint.textContent = reasoning && samplers ? t`Reasoning levels and samplers for this model come from the endpoint.`
-        : samplers ? t`This endpoint reports samplers for this model, not reasoning levels. Every level stays available.`
-            : reasoning ? t`This endpoint reports reasoning levels for this model, not samplers. The standard samplers are shown.`
-                : t`This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.`;
+    const documented = !reasoning && checkChatReasoningEffort({ source: chat_completion_sources.CUSTOM, model, metadata: getChatCompletionSamplerMetadata(oai_settings, model),
+        route: getChatReasoningRoute(oai_settings), effort: oai_settings.reasoning_effort }).reason?.startsWith('documented');
+    if (reasoning && samplers) hint.textContent = t`Reasoning levels and samplers for this model come from the endpoint.`;
+    else if (reasoning) hint.textContent = t`This endpoint reports reasoning levels for this model, not samplers. The standard samplers are shown.`;
+    else if (samplers && documented) hint.textContent = t`This endpoint reports samplers for this model, not reasoning levels. The levels its maker documents are shown.`;
+    else if (samplers) hint.textContent = t`This endpoint reports samplers for this model, not reasoning levels. Every level stays available.`;
+    else if (documented) hint.textContent = t`This endpoint does not report what this model accepts. The standard samplers and the reasoning levels its maker documents are shown.`;
+    else hint.textContent = t`This endpoint does not report what this model accepts. The standard samplers and every reasoning level are shown.`;
     hint.hidden = false;
 }
 
 function updateChatCompletionSamplerControlVisibility() {
     updateChatCompletionReasoningAvailability();
     updateCustomCapabilitySourceHint();
+    syncCustomApiFormatView();
     const capabilities = getChatCompletionSamplerCapabilitiesForSettings(oai_settings);
     const supported = capabilities.supportedParameters;
     const nanoGpt = oai_settings.chat_completion_source === chat_completion_sources.NANOGPT;
@@ -4076,6 +4122,8 @@ function updateChatCompletionSamplerControlVisibility() {
         } else if (nanoGpt) {
             if (capabilities.uncertain) messages.push(t`NanoGPT may adjust or skip these settings depending on the provider.`);
             if (capabilities.conditional.length) messages.push(t`Some settings depend on reasoning mode or other choices.`);
+        } else if (capabilities.temperatureOrTopP && supported.has('temperature') && supported.has('top_p')) {
+            messages.push(t`This model takes temperature or top P, not both. Temperature is sent.`);
         }
         if (messages.length) {
             if (!(hint instanceof HTMLElement)) {
@@ -5790,13 +5838,14 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
  * @param {boolean} [options.quiet] Leave provider errors to the caller instead of showing a toast
  * @returns {() => AsyncGenerator<{text: string, swipes: string[], logprobs: any, toolCalls: any[], state: object}>}
  */
-export function readChatCompletionStream(response, { canMultiSwipe = false, expectedPrefill = false, chatCompletionSource = null, overrideShowThoughts = null, failure = null, quiet = false } = {}) {
+export function readChatCompletionStream(response, { canMultiSwipe = false, expectedPrefill = false, chatCompletionSource = null, overrideShowThoughts = null, failure = null, quiet = false, chatCompletionModel = null } = {}) {
     const eventStream = getEventSourceStream();
     response.body.pipeThrough(eventStream);
     const reader = eventStream.readable.getReader();
     return async function* streamData() {
         let text = '';
         const swipes = [];
+        const secondaryStates = {};
         const toolCalls = [];
         const state = { reasoning: '', reasoning_tokens: 0, images: [], signature: '', toolSignatures: {} };
         let completed = false;
@@ -5867,13 +5916,13 @@ export function readChatCompletionStream(response, { canMultiSwipe = false, expe
                 }
                 if (index > 0) {
                     if (canMultiSwipe) {
-                        const secondaryState = { reasoning: '', images: [], toolSignatures: {} };
-                        swipes[index - 1] = (swipes[index - 1] || '') + getStreamingReply(frame, secondaryState, { chatCompletionSource, overrideShowThoughts: false });
+                        const secondaryState = secondaryStates[index] ??= { reasoning: '', images: [], toolSignatures: {} };
+                        swipes[index - 1] = (swipes[index - 1] || '') + getStreamingReply(frame, secondaryState, { chatCompletionSource, chatCompletionModel, overrideShowThoughts: false });
                     }
                     continue;
                 }
                 if (isGenerationLengthFinish(frame)) state.finishReason = 'length';
-                text += getStreamingReply(frame, state, { chatCompletionSource, overrideShowThoughts });
+                text += getStreamingReply(frame, state, { chatCompletionSource, chatCompletionModel, overrideShowThoughts });
                 if (!state.outcome) ToolManager.parseToolCalls(toolCalls, frame, state.toolSignatures);
             }
             if (parsed.usage?.completion_tokens_details?.reasoning_tokens) state.reasoning_tokens = parsed.usage.completion_tokens_details.reasoning_tokens;
@@ -5883,16 +5932,28 @@ export function readChatCompletionStream(response, { canMultiSwipe = false, expe
 }
 
 /**
+ * Collects what the provider wants back with a tool result, tied to the connection that wrote it.
+ * @param {string} protocol Protocol the reply arrives in
+ * @param {{model?: string?}} [options] Model override
+ * @returns {ReasoningReplayCollector}
+ */
+export function createReasoningReplayCollector(protocol, { model = null } = {}) {
+    return new ReasoningReplayCollector(protocol, { source: oai_settings.chat_completion_source,
+        model: model ?? getChatCompletionModel(oai_settings), format: oai_settings.custom_api_format, style: oai_settings.custom_thought_request });
+}
+
+/**
  * Extracts the reply from the response data from a chat completions-like source
  * @param {object} data Response data from the chat completions-like source
  * @param {object} state Additional state to keep track of
  * @param {object} [options] Additional options
  * @param {string?} [options.chatCompletionSource] Chat completion source
+ * @param {string?} [options.chatCompletionModel] Model that writes the reply (defaults to the current one)
  * @param {boolean?} [options.overrideShowThoughts] Override show thoughts
  * @returns {string} The reply extracted from the response data
  */
-export function getStreamingReply(data, state, { chatCompletionSource = null, overrideShowThoughts = null } = {}) {
-    const chat_completion_source = chatCompletionSource ?? oai_settings.chat_completion_source;
+export function getStreamingReply(data, state, { chatCompletionSource = null, chatCompletionModel = null, overrideShowThoughts = null } = {}) {
+    const chat_completion_source = chatCompletionSource ?? getChatProtocolSource(oai_settings);
     const show_thoughts = overrideShowThoughts ?? shouldRequestReasoning(oai_settings);
 
     if (data?.structured_prefill_wire || data?.choices?.some(choice => choice.structured_prefill)) {
@@ -5902,6 +5963,18 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             if (detail.type === 'reasoning.encrypted' && detail.data) state.signature = detail.data;
         }
         return delta.content ?? '';
+    }
+
+    if ([chat_completion_sources.CUSTOM, chat_completion_sources.CLAUDE, chat_completion_sources.OPENAI_RESPONSES].includes(chat_completion_source)) {
+        state.replayCollector ??= createReasoningReplayCollector(chat_completion_source, { model: chatCompletionModel });
+        if (chat_completion_source !== chat_completion_sources.CUSTOM) {
+            state.replayCollector.push(data);
+        } else {
+            const choice = data?.choices?.[0];
+            const { content, reasoning } = state.replayCollector.reader.push(choice?.delta ?? choice?.message ?? { content: choice?.text }, Boolean(choice?.finish_reason));
+            if (show_thoughts) state.reasoning += reasoning;
+            return content;
+        }
     }
 
     if (chat_completion_source === chat_completion_sources.LINKAPI) {
@@ -5914,7 +5987,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
                 state.images.push(...inlineData.map(x => `data:${x.mimeType};base64,${x.data}`).filter(isDataURL));
             }
             if (show_thoughts) {
-                state.reasoning += (data?.candidates?.[0]?.content?.parts?.filter(x => x.thought)?.map(x => x.text)?.[0] || '');
+                state.reasoning += (data?.candidates?.[0]?.content?.parts?.filter(x => x.thought)?.map(x => x.text)?.join('') || '');
             }
             const parts = data?.candidates?.[0]?.content?.parts || [];
             parts.forEach((part) => {
@@ -5922,7 +5995,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
                     state.signature = part.thoughtSignature;
                 }
             });
-            return data?.candidates?.[0]?.content?.parts?.filter(x => !x.thought)?.map(x => x.text)?.[0] || '';
+            return data?.candidates?.[0]?.content?.parts?.filter(x => !x.thought)?.map(x => x.text)?.join('') || '';
         }
         if (Array.isArray(data?.choices)) {
             // OpenAI-compatible leg
@@ -5950,7 +6023,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             state.images.push(...inlineData.map(x => `data:${x.mimeType};base64,${x.data}`).filter(isDataURL));
         }
         if (show_thoughts) {
-            state.reasoning += (data?.candidates?.[0]?.content?.parts?.filter(x => x.thought)?.map(x => x.text)?.[0] || '');
+            state.reasoning += (data?.candidates?.[0]?.content?.parts?.filter(x => x.thought)?.map(x => x.text)?.join('') || '');
         }
         // Extract thought signatures from streaming chunks (typically in final chunk)
         const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -5959,7 +6032,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
                 state.signature = part.thoughtSignature;
             }
         });
-        return data?.candidates?.[0]?.content?.parts?.filter(x => !x.thought)?.map(x => x.text)?.[0] || '';
+        return data?.candidates?.[0]?.content?.parts?.filter(x => !x.thought)?.map(x => x.text)?.join('') || '';
     } else if (chat_completion_source === chat_completion_sources.COHERE) {
         return data?.delta?.message?.content?.text || data?.delta?.message?.tool_plan || '';
     } else if (chat_completion_source === chat_completion_sources.DEEPSEEK) {
@@ -6002,7 +6075,7 @@ export function getStreamingReply(data, state, { chatCompletionSource = null, ov
             }
         });
         return data.choices?.[0]?.delta?.content ?? data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
-    } else if ([chat_completion_sources.CUSTOM, chat_completion_sources.POLLINATIONS, chat_completion_sources.AIMLAPI, chat_completion_sources.MOONSHOT, chat_completion_sources.COMETAPI, chat_completion_sources.ELECTRONHUB, chat_completion_sources.NANOGPT, chat_completion_sources.ZAI, chat_completion_sources.SILICONFLOW, chat_completion_sources.CHUTES, chat_completion_sources.MINIMAX, chat_completion_sources.WORKERS_AI].includes(chat_completion_source)) {
+    } else if ([chat_completion_sources.OPENAI_RESPONSES, chat_completion_sources.POLLINATIONS, chat_completion_sources.AIMLAPI, chat_completion_sources.MOONSHOT, chat_completion_sources.COMETAPI, chat_completion_sources.ELECTRONHUB, chat_completion_sources.NANOGPT, chat_completion_sources.ZAI, chat_completion_sources.SILICONFLOW, chat_completion_sources.CHUTES, chat_completion_sources.MINIMAX, chat_completion_sources.WORKERS_AI].includes(chat_completion_source)) {
         if (show_thoughts) {
             state.reasoning +=
                 (data.choices?.filter(x => x?.delta?.reasoning_content)?.[0]?.delta?.reasoning_content ??
@@ -6268,6 +6341,8 @@ class Message {
     tool_call = null;
     /** @type {string?} */
     signature = null;
+    /** @type {object|null} Signed thoughts a provider wants back with a tool result */
+    reasoningReplay = null;
     /** @type {string?} */
     reasoning = null;
     /** @type {object[]|null} */
@@ -6327,7 +6402,13 @@ class Message {
             },
         }));
         // A signature is sent with the call but is not text the model reads, so it stays out of the count below.
-        this.tool_calls = calls.map((call, index) => (includeSignature && invocations[index].signature ? { ...call, signature: invocations[index].signature } : call));
+        const target = { source: oai_settings.chat_completion_source, model: getChatCompletionModel(), format: oai_settings.custom_api_format };
+        const replays = invocations.map(invocation => readReasoningReplayRecord(invocation.reasoning_replay, target));
+        this.tool_calls = calls.map((call, index) => ({ ...call,
+            ...(includeSignature && invocations[index].signature ? { signature: invocations[index].signature } : {}),
+            ...(replays[index]?.extra_content ? { extra_content: replays[index].extra_content } : {}) }));
+        const batch = replays.find(replay => replay && Object.keys(replay).some(key => key !== 'extra_content'));
+        this.reasoningReplay = batch ? Object.fromEntries(Object.entries(batch).filter(([key]) => key !== 'extra_content')) : null;
         const fallbackReasoning = invocations.find(i => typeof i.reasoning === 'string' && i.reasoning.length > 0)?.reasoning || null;
         this.reasoning = includeReasoning ? fallbackReasoning : null;
         this.tokens = await tokenHandler.countAsync({
@@ -6563,6 +6644,7 @@ class MessageCollection {
                     ...(message.role === 'tool' && { tool_call_id: message.identifier }),
                     ...(message.signature && { signature: message.signature }),
                     ...(message.reasoning && { reasoning: message.reasoning }),
+                    ...message.reasoningReplay,
                 });
             }
             return acc;
@@ -6887,6 +6969,7 @@ export class ChatCompletion {
                 ...(item.role === 'tool' ? { tool_call_id: item.identifier } : {}),
                 ...(item.signature ? { signature: item.signature } : {}),
                 ...(item.reasoning ? { reasoning: item.reasoning } : {}),
+                ...item.reasoningReplay,
                 // Neconyan: a marked message is a prefill the model may be unable to accept, never saved history.
                 ...(isPrefillPrompt(item, index > lastHistory, index > lastNonAssistant) ? { prefill: true } : {}),
             });
@@ -7027,8 +7110,12 @@ export class ChatCompletion {
  */
 function migrateChatCompletionSettings(settings) {
     migrateNanoGptProviderSettings(settings);
-    if (settings.custom_reasoning_documented_levels !== undefined) {
-        settings.custom_reasoning_documented_levels = coerceRequestBoolean(settings.custom_reasoning_documented_levels);
+    // The old switch was off by default, so its saved value never recorded a choice to see undocumented levels.
+    delete settings.custom_reasoning_documented_levels;
+    if (settings.custom_api_format !== undefined) settings.custom_api_format = normalizeCustomApiFormat(settings.custom_api_format);
+    if (settings.custom_thought_request !== undefined) settings.custom_thought_request = normalizeCustomThoughtRequest(settings.custom_thought_request);
+    if (settings.custom_reasoning_offer_all_levels !== undefined) {
+        settings.custom_reasoning_offer_all_levels = coerceRequestBoolean(settings.custom_reasoning_offer_all_levels);
     }
     const migrateMap = [
         { oldKey: 'group_nudge_prompt', oldValue: legacy_group_nudge_prompt, newKey: 'group_nudge_prompt', newValue: default_group_nudge_prompt },
@@ -7520,7 +7607,7 @@ function getCustomCatalogueEndpoint() {
     const secretId = selected_custom_endpoint_preset?.secretId
         || secret_state[SECRET_KEYS.CUSTOM]?.find?.(secret => secret?.active)?.id || '';
     const withheld = customCredentialsWithheld(oai_settings);
-    const signature = String(getStringHash(JSON.stringify([url, secretId, String(oai_settings.custom_include_headers ?? ''), withheld])));
+    const signature = String(getStringHash(JSON.stringify([url, secretId, String(oai_settings.custom_include_headers ?? ''), withheld, normalizeCustomApiFormat(oai_settings.custom_api_format)])));
     return { url, secretId, signature, withheld };
 }
 
@@ -7546,6 +7633,7 @@ async function refreshCustomModelCatalogue({ force = false } = {}) {
         proxy_password: oai_settings.proxy_password,
         chat_completion_source: chat_completion_sources.CUSTOM,
         custom_url: endpoint.url,
+        custom_api_format: oai_settings.custom_api_format,
         ...(endpoint.withheld ? { custom_anonymous: true } : { custom_include_headers: oai_settings.custom_include_headers }),
     };
     if (!endpoint.withheld && endpoint.secretId && selected_custom_endpoint_preset?.secretId) {
@@ -7650,6 +7738,7 @@ async function getStatusOpen({ refreshCapabilities = false } = {}) {
     if (oai_settings.chat_completion_source === chat_completion_sources.CUSTOM) {
         // Neconyan: the model list is replaced only when a new one arrives; a failed probe keeps the old options.
         data.custom_url = oai_settings.custom_url;
+        data.custom_api_format = normalizeCustomApiFormat(oai_settings.custom_api_format);
         data.custom_include_headers = oai_settings.custom_include_headers;
         if (selected_custom_endpoint_preset?.secretId) {
             data.secret_id = selected_custom_endpoint_preset.secretId;
@@ -8298,6 +8387,8 @@ function onSettingsPresetChange() {
                 $('.model_custom_select').empty();
             }
 
+            // A preset that brings its own Custom address without a format was saved for Chat Completions.
+            if (preset.custom_url && preset.custom_api_format === undefined) preset.custom_api_format = CUSTOM_API_FORMATS.CHAT;
             for (const [key, [selector, setting, isCheckbox, isConnection, isSampling]] of Object.entries(settingsToUpdate)) {
                 if (isBlankProfileProxyActive() && ['reverse_proxy', 'proxy_password'].includes(key)) continue;
                 if (isConnection && !oai_settings.bind_preset_to_connection) {
@@ -9557,6 +9648,46 @@ async function onCreatePresetClick() {
     toastr.success(t`Preset created`);
 }
 
+let presetUpdates = null;
+
+/** Loads the update notice once. It is optional, so a failed load must not disturb the presets. */
+function loadPresetUpdates() {
+    presetUpdates ??= import('./preset-update-ui.js').then(module => {
+        module.initPresetUpdates({
+            getPresets: () => Object.entries(openai_setting_names).map(([name, index]) => ({ name, body: openai_settings[index] })).filter(preset => preset.body),
+            getSelectedName: () => oai_settings.preset_settings_openai,
+            getHeaders: getRequestHeaders,
+            hasUnsavedChanges: hasUnsavedChatPresetChanges,
+            saveCopy: saveNewChatCompletionPreset,
+            selectPreset: async name => {
+                const { getPresetManager } = await import('./preset-manager.js');
+                await getPresetManager('openai').selectPreset(String(openai_setting_names[name]));
+            },
+        });
+        return module;
+    }).catch(error => {
+        presetUpdates = null;
+        throw error;
+    });
+    return presetUpdates;
+}
+
+function syncPresetUpdateNotice() {
+    loadPresetUpdates()
+        .then(module => module.syncPresetUpdates())
+        .catch(error => console.warn('Preset update notice did not load', error));
+}
+
+async function onCheckPresetUpdateClick() {
+    try {
+        const { checkSelectedPreset } = await loadPresetUpdates();
+        await checkSelectedPreset();
+    } catch (error) {
+        console.error('Could not load the preset update check', error);
+        toastr.error(t`Could not check this preset for updates.`);
+    }
+}
+
 function onReverseProxyInput() {
     oai_settings.reverse_proxy = String($(this).val());
     invalidateMakerReasoningRoute();
@@ -9725,14 +9856,20 @@ function toggleChatCompletionForms() {
         $('#model_linkapi_select').val(oai_settings.linkapi_model).trigger('change');
     }
 
+    const protocol = getChatProtocolSource(oai_settings);
     $('[data-source]').each(function () {
         const mode = $(this).data('source-mode');
         const validSources = $(this).data('source').split(',');
         const effectiveSource = oai_settings.chat_completion_source === chat_completion_sources.OPENAI_RESPONSES ? chat_completion_sources.OPENAI : oai_settings.chat_completion_source;
-        const matchesSource = validSources.includes(oai_settings.chat_completion_source) || validSources.includes(effectiveSource);
+        // Custom follows the rules of the API it speaks, but keeps its own connection form.
+        const followsProtocol = protocol !== oai_settings.chat_completion_source && !this.closest('#rm_api_block') && !validSources.every(source => source === chat_completion_sources.CUSTOM);
+        const matchesSource = followsProtocol
+            ? validSources.includes(protocol) || (protocol === chat_completion_sources.OPENAI_RESPONSES && validSources.includes(chat_completion_sources.OPENAI))
+            : validSources.includes(oai_settings.chat_completion_source) || validSources.includes(effectiveSource);
         $(this).toggle(mode !== 'except' ? matchesSource : !matchesSource);
     });
 
+    syncCustomApiFormatView();
     setToolReasoningControls();
     updateAdvancedFormattingVisibility();
     updateKimiK3PrefillVisibility();
@@ -9799,6 +9936,14 @@ async function onCustomizeParametersClick() {
 
     template.find('#custom_include_headers').val(oai_settings.custom_include_headers).on('input', function () {
         oai_settings.custom_include_headers = String($(this).val());
+        saveSettingsDebounced();
+    });
+
+    const chatOnly = normalizeCustomApiFormat(oai_settings.custom_api_format) === CUSTOM_API_FORMATS.CHAT;
+    template.find('.sb-custom-params-format-note').prop('hidden', chatOnly);
+    template.find('.sb-custom-params-chat-only').find('input, select').prop('disabled', !chatOnly);
+    template.find('#custom_thought_request').val(normalizeCustomThoughtRequest(oai_settings.custom_thought_request)).on('input', function () {
+        oai_settings.custom_thought_request = normalizeCustomThoughtRequest($(this).val());
         saveSettingsDebounced();
     });
 
@@ -10163,7 +10308,7 @@ export async function loadCustomEndpointPresets(settings) {
             selected_custom_endpoint_preset.url,
             selected_custom_endpoint_preset.key,
             selected_custom_endpoint_preset.model,
-            { secretId: selected_custom_endpoint_preset.secretId, writeKey: false, reconnect: false, applyFields: false },
+            { secretId: selected_custom_endpoint_preset.secretId, apiFormat: selected_custom_endpoint_preset.apiFormat, writeKey: false, reconnect: false, applyFields: false },
         );
     } else {
         $('#custom_endpoint_preset_name').val('');
@@ -10211,7 +10356,8 @@ export function refreshCustomEndpointPresetEditedState({ url = oai_settings.cust
     const normalizedPreset = normalizeCustomEndpointPreset(preset);
     const liveUrl = normalizeCustomEndpointPreset({ name: preset.name, url }).url;
     const liveModel = String(oai_settings.custom_model ?? '');
-    const edited = liveUrl !== normalizedPreset.url || liveModel !== normalizedPreset.model;
+    const edited = liveUrl !== normalizedPreset.url || liveModel !== normalizedPreset.model
+        || normalizeCustomApiFormat(oai_settings.custom_api_format) !== normalizeCustomApiFormat(normalizedPreset.apiFormat);
     getCustomEndpointPresetOption(preset.name).text(edited ? `${preset.name} (edited)` : preset.name);
 }
 
@@ -10309,14 +10455,16 @@ export function syncCustomEndpointPresetSelectionBySecretId(secretId) {
     return false;
 }
 
-async function setCustomEndpointPreset(name, url, key, model, { secretId = '', writeKey = true, reconnect = true, applyFields = true } = {}) {
-    const normalizedPreset = normalizeCustomEndpointPreset({ name, url, key, model, secretId });
+async function setCustomEndpointPreset(name, url, key, model, { secretId = '', apiFormat, writeKey = true, reconnect = true, applyFields = true } = {}) {
+    const normalizedPreset = normalizeCustomEndpointPreset({ name, url, key, model, secretId, apiFormat });
     const preset = custom_endpoint_presets.find(p => p.name === normalizedPreset.name);
     if (preset) {
         preset.url = normalizedPreset.url;
         preset.key = normalizedPreset.key;
         preset.model = normalizedPreset.model;
         preset.secretId = normalizedPreset.secretId || preset.secretId || '';
+        if (normalizedPreset.apiFormat) preset.apiFormat = normalizedPreset.apiFormat;
+        else delete preset.apiFormat;
         selected_custom_endpoint_preset = preset;
     } else {
         const newPreset = normalizedPreset;
@@ -10328,6 +10476,8 @@ async function setCustomEndpointPreset(name, url, key, model, { secretId = '', w
     $('#custom_endpoint_preset_name').val(normalizedPreset.name === 'None' ? '' : normalizedPreset.name);
     // Neconyan: applyFields false (load) keeps what the user last typed; only empty fields take the profile values.
     if (applyFields || !oai_settings.custom_url) {
+        oai_settings.custom_api_format = normalizeCustomApiFormat(normalizedPreset.apiFormat);
+        toggleChatCompletionForms();
         commitCustomEndpointUrl(normalizedPreset.url, { paired: true });
     }
     $('#custom_api_url_text').val(oai_settings.custom_url);
@@ -10359,7 +10509,7 @@ async function onCustomEndpointPresetChange() {
     const selectedPreset = custom_endpoint_presets.find(preset => preset.name === value);
 
     if (selectedPreset) {
-        await setCustomEndpointPreset(selectedPreset.name, selectedPreset.url, selectedPreset.key, selectedPreset.model, { secretId: selectedPreset.secretId });
+        await setCustomEndpointPreset(selectedPreset.name, selectedPreset.url, selectedPreset.key, selectedPreset.model, { secretId: selectedPreset.secretId, apiFormat: selectedPreset.apiFormat });
     } else {
         console.error(t`Custom endpoint profile '${value}' not found in custom endpoint profiles array.`);
     }
@@ -10400,9 +10550,9 @@ $('#save_custom_endpoint').on('click', async function () {
     const selected = selected_custom_endpoint_preset;
     let renamed = false;
     if (!existingPreset && !keyInputValue && selected && selected.name !== 'None' && selected.name !== presetName) {
-        const typed = normalizeCustomEndpointPreset({ name: presetName, url: $('#custom_api_url_text').val(), model: $('#custom_model_id').val() });
+        const typed = normalizeCustomEndpointPreset({ name: presetName, url: $('#custom_api_url_text').val(), model: $('#custom_model_id').val(), apiFormat: oai_settings.custom_api_format });
         const current = normalizeCustomEndpointPreset(selected);
-        if (typed.url === current.url && typed.model === current.model) {
+        if (typed.url === current.url && typed.model === current.model && typed.apiFormat === current.apiFormat) {
             renameCustomEndpointPreset(selected.name, presetName);
             existingPreset = selected;
             renamed = true;
@@ -10415,6 +10565,7 @@ $('#save_custom_endpoint').on('click', async function () {
         key: keyInputValue,
         model: $('#custom_model_id').val(),
         secretId: keyInputValue ? '' : existingPreset?.secretId,
+        apiFormat: oai_settings.custom_api_format,
     });
 
     // Neconyan: with the key box empty, the active CUSTOM secret is bound only when no other profile owns it.
@@ -10436,7 +10587,7 @@ $('#save_custom_endpoint').on('click', async function () {
         }
     }
 
-    await setCustomEndpointPreset(preset.name, preset.url, preset.key, preset.model, { secretId: preset.secretId, writeKey: false });
+    await setCustomEndpointPreset(preset.name, preset.url, preset.key, preset.model, { secretId: preset.secretId, apiFormat: preset.apiFormat, writeKey: false });
     // Neconyan: update selection before yielding to persistence so a later user selection wins.
     updateCustomEndpointPresetOption(preset);
     $('#custom_endpoint_preset').val(preset.name);
@@ -10506,7 +10657,7 @@ async function runCustomEndpointPresetCallback(_, value) {
     }
 
     $('#custom_endpoint_preset').val(preset.name);
-    await setCustomEndpointPreset(preset.name, preset.url, preset.key, preset.model, { secretId: preset.secretId });
+    await setCustomEndpointPreset(preset.name, preset.url, preset.key, preset.model, { secretId: preset.secretId, apiFormat: preset.apiFormat });
     saveSettingsDebounced();
     return preset.name;
 }
@@ -10717,7 +10868,7 @@ function registerChatCompletionProfileSlashCommands() {
     });
     registerChatCompletionProfileSlashCommand({
         name: 'reasoning-effort',
-        callback: runEnumChatCompletionSettingCallback('reasoning-effort', 'reasoning_effort', '#openai_reasoning_effort', Object.values(reasoning_effort_types), () => updateChatCompletionReasoningAvailability()),
+        callback: runEnumChatCompletionSettingCallback('reasoning-effort', 'reasoning_effort', '#openai_reasoning_effort', Object.values(reasoning_effort_types), () => updateChatCompletionSamplerControlVisibility()),
         description: 'reasoning effort',
         enumList: Object.values(reasoning_effort_types),
         forceEnum: true,
@@ -10763,6 +10914,20 @@ function registerChatCompletionProfileSlashCommands() {
         forceEnum: true,
     });
     registerChatCompletionProfileSlashCommand({
+        name: 'custom-api-format',
+        callback: runEnumChatCompletionSettingCallback('custom-api-format', 'custom_api_format', '#custom_api_format', Object.values(CUSTOM_API_FORMATS), onCustomApiFormatChange),
+        description: 'custom endpoint API format',
+        enumList: Object.values(CUSTOM_API_FORMATS),
+        forceEnum: true,
+    });
+    registerChatCompletionProfileSlashCommand({
+        name: 'custom-thought-request',
+        callback: runEnumChatCompletionSettingCallback('custom-thought-request', 'custom_thought_request', '#custom_thought_request', Object.values(CUSTOM_THOUGHT_REQUESTS)),
+        description: 'custom endpoint thought request style',
+        enumList: Object.values(CUSTOM_THOUGHT_REQUESTS),
+        forceEnum: true,
+    });
+    registerChatCompletionProfileSlashCommand({
         name: 'custom-reasoning-param-name',
         callback: runStringChatCompletionSettingCallback('custom-reasoning-param-name', 'custom_reasoning_param_name', '#custom_reasoning_param_name', () => { syncCustomReasoningLevelsSwitch(); updateChatCompletionReasoningAvailability(); }),
         description: 'custom reasoning parameter name',
@@ -10778,9 +10943,9 @@ function registerChatCompletionProfileSlashCommands() {
         description: 'custom reasoning disabled value',
     });
     registerChatCompletionProfileSlashCommand({
-        name: 'custom-reasoning-documented-levels',
-        callback: runBooleanChatCompletionSettingCallback('custom-reasoning-documented-levels', 'custom_reasoning_documented_levels', '#custom_reasoning_documented_levels', () => updateChatCompletionReasoningAvailability()),
-        description: 'custom hide unsupported reasoning levels',
+        name: 'custom-reasoning-offer-all-levels',
+        callback: runBooleanChatCompletionSettingCallback('custom-reasoning-offer-all-levels', 'custom_reasoning_offer_all_levels', '#custom_reasoning_offer_all_levels', () => updateChatCompletionReasoningAvailability()),
+        description: 'custom offer every reasoning level',
         typeList: [ARGUMENT_TYPE.BOOLEAN],
     });
     registerChatCompletionProfileSlashCommand({
@@ -11482,8 +11647,13 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
-    $('#custom_reasoning_documented_levels').on('input', function () {
-        oai_settings.custom_reasoning_documented_levels = !!$(this).prop('checked');
+    $('#custom_api_format').on('input', function () {
+        oai_settings.custom_api_format = normalizeCustomApiFormat($(this).val());
+        onCustomApiFormatChange();
+        saveSettingsDebounced();
+    });
+    $('#custom_reasoning_offer_all_levels').on('input', function () {
+        oai_settings.custom_reasoning_offer_all_levels = !!$(this).prop('checked');
         updateChatCompletionReasoningAvailability();
         saveSettingsDebounced();
     });
@@ -11578,6 +11748,7 @@ export function initOpenAI() {
     $('#openai_show_thoughts').on('input', function () {
         oai_settings.show_thoughts = !!$(this).prop('checked');
         setToolReasoningControls();
+        syncCustomApiFormatView();
         saveSettingsDebounced();
     });
 
@@ -11601,7 +11772,7 @@ export function initOpenAI() {
         // jQuery returns null for a selected disabled option; native value
         // preserves the saved choice until a supported option is selected.
         oai_settings.reasoning_effort = this.value;
-        updateChatCompletionReasoningAvailability();
+        updateChatCompletionSamplerControlVisibility();
         saveSettingsDebounced();
     });
 
@@ -11798,6 +11969,16 @@ export function initOpenAI() {
     $('#settings_preset_openai').on('change', onSettingsPresetChange);
     $('#new_oai_preset').on('click', onNewPresetClick);
     $('#create_oai_preset').on('click', onCreatePresetClick);
+    $('#check_oai_preset_update').on('click', onCheckPresetUpdateClick);
+    eventSource.once(event_types.APP_READY, () => {
+        if ('requestIdleCallback' in window) window.requestIdleCallback(syncPresetUpdateNotice, { timeout: 4000 });
+        else setTimeout(syncPresetUpdateNotice, 0);
+    });
+    document.addEventListener('sb:shell-tab-activated', event => {
+        if (event instanceof CustomEvent && event.detail?.shellKey === 'left' && event.detail?.tabId === 'presets') {
+            syncPresetUpdateNotice();
+        }
+    });
     $('#delete_oai_preset').on('click', onDeletePresetClick);
     $('#openai_logit_bias_preset').on('change', onLogitBiasPresetChange);
     $('#openai_logit_bias_new_preset').on('click', createNewLogitBiasPreset);

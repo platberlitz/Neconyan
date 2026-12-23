@@ -31,13 +31,13 @@ export const PRESET_API_IDS = Object.freeze([
 // writes. Using its command callbacks keeps snapshots aligned with live UI state.
 const CONNECTION_COMMANDS = Object.freeze({
     cc: Object.freeze([
-        'api', 'preset', 'api', 'secret-id', 'api-url', 'model', 'proxy',
+        'api', 'preset', 'api', 'secret-id', 'custom-api-format', 'api-url', 'model', 'proxy',
         'stop-strings', 'start-reply-with', 'reasoning-template',
         'request-reasoning', 'reasoning-effort', 'verbosity', 'enable-web-search',
         'request-images', 'request-image-resolution', 'request-image-aspect-ratio',
         'custom-reasoning-param-format',
         'custom-reasoning-param-name', 'custom-reasoning-enabled-value',
-        'custom-reasoning-disabled-value', 'custom-reasoning-documented-levels', 'prompt-post-processing', 'regex-preset',
+        'custom-reasoning-disabled-value', 'custom-reasoning-offer-all-levels', 'custom-thought-request', 'prompt-post-processing', 'regex-preset',
     ]),
     tc: Object.freeze([
         'api', 'preset', 'api-url', 'model', 'sysprompt', 'sysprompt-state',

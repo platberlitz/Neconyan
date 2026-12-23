@@ -271,7 +271,7 @@ describe('OpenAI proxy preset wiring', () => {
     test('applies the saved profile on load without rotating or writing secrets', () => {
         const loadCustomEndpointSource = getFunctionSource('loadCustomEndpointPresets');
         const applyPresetIndex = loadCustomEndpointSource.indexOf('await setCustomEndpointPreset(');
-        const optionsIndex = loadCustomEndpointSource.indexOf('{ secretId: selected_custom_endpoint_preset.secretId, writeKey: false, reconnect: false, applyFields: false }', applyPresetIndex);
+        const optionsIndex = loadCustomEndpointSource.indexOf('{ secretId: selected_custom_endpoint_preset.secretId, apiFormat: selected_custom_endpoint_preset.apiFormat, writeKey: false, reconnect: false, applyFields: false }', applyPresetIndex);
 
         expect(applyPresetIndex).toBeGreaterThanOrEqual(0);
         expect(optionsIndex).toBeGreaterThan(applyPresetIndex);
@@ -315,7 +315,7 @@ describe('OpenAI proxy preset wiring', () => {
         expect(callbackSource).toContain('custom_endpoint_presets.find(p => p.name === name)');
         expect(callbackSource).not.toContain('new Fuse(');
         expect(callbackSource).toContain('$(\'#custom_endpoint_preset\').val(preset.name);');
-        expect(callbackSource).toContain('await setCustomEndpointPreset(preset.name, preset.url, preset.key, preset.model, { secretId: preset.secretId });');
+        expect(callbackSource).toContain('await setCustomEndpointPreset(preset.name, preset.url, preset.key, preset.model, { secretId: preset.secretId, apiFormat: preset.apiFormat });');
     });
 
     test('stores Custom endpoint additional parameters verbatim through their slash commands', () => {

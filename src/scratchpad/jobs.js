@@ -525,7 +525,7 @@ function clipBytes(text, max) {
 function reasoningFrom({ response, generation } = {}, streamed) {
     const message = response?.choices?.[0]?.message;
     const provider = extractProviderReasoning(response, { mainApi: generation?.backend === 'text' ? 'textgenerationwebui' : 'openai',
-        textGenType: generation?.source, chatCompletionSource: generation?.source });
+        textGenType: generation?.source, chatCompletionSource: generation?.protocol ?? generation?.source });
     const value = provider || message?.reasoning_content || message?.reasoning || response?.thinking || streamed || '';
     return typeof value === 'string' ? clipBytes(value, MAX_REASONING_BYTES) : '';
 }

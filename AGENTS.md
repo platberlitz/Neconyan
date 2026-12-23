@@ -112,7 +112,8 @@ UI work, in short:
 - Take screenshots of every visible change whenever possible: phone (393x852) and desktop (1280x900), before and after. Save them in `/screenshots/` at the repo root (git ignores it) and never commit them. Include them in the change report and attach them to the pull request. Open and inspect every screenshot before attaching it, phone first; overflow measurements miss content clipped inside a button. Motion changes get matching before/after GIFs for phone and desktop (Playwright `recordVideo` plus `ffmpeg`), because still screenshots do not show animation. For 'before' builds, extract the old files with `git archive <ref> <paths> | tar -x -C <dir>` and serve them through `context.route`.
 - README and handbook screenshots use the default Calico accent unless a change needs another, with test accent profiles reset, and the desktop and phone sets are refreshed together.
 - Treat user-visible waiting (startup, navigation, saves, streaming, a reply hidden until Agents finish) as a defect. A real bug found during a task is fixed and verified in the same change; never raise a test timeout to hide it or leave it as a caveat. Ask first only when the fix is destructive or changes what users see.
-- Run the unit suite, lint and budgets before calling anything done. Add or update the test that pins the behaviour you changed.
+- Run only the tests covering your change on the local machine, one run at a time. Push to a pull request and let GitHub run the full unit suite, lint and budgets, and wait for those checks to pass before calling anything done. Run a full suite locally only when GitHub cannot run it or when diagnosing a failure that needs it, and state the reason first. Pass this rule on to any session or subagent you hand work to.
+- Add or update the test that pins the behaviour you changed.
 - Never report a guess as a result. Say what was verified, how, and what is inferred.
 
 ## Git and attribution

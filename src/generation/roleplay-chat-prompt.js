@@ -7,6 +7,7 @@ import { buildRoleplayPromptExtensions, insertWorldInfoExamples, roleplayEffectT
 import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
 import { capturePresetPrompts } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { promptSetsVariables } from '../../public/scripts/prompt-variable-names.js';
+import { getMaterialProtocolSource } from './material-protocol.js';
 
 const roles = ['system', 'user', 'assistant'];
 const fail = message => { throw roleplayError('ROLEPLAY_INVALID', message, 409); };
@@ -130,7 +131,7 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
     const continued = effect === 'continue' && continueIndex >= 0 ? retainedHistory.splice(continueIndex, 1)[0] : null;
     if (continued) {
         if (controls.continue_prefill) {
-            const prefill = continued.role === 'assistant' && material.source === 'claude' ? render(controls.assistant_prefill ?? '') : '';
+            const prefill = continued.role === 'assistant' && getMaterialProtocolSource(material) === 'claude' ? render(controls.assistant_prefill ?? '') : '';
             control.push(prefill ? { ...continued, content: Array.isArray(continued.content)
                 ? [{ type: 'text', text: prefill }, ...continued.content] : `${prefill}\n\n${continued.content}` } : continued);
         } else {

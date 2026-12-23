@@ -55,6 +55,7 @@ export const settingsToUpdate = {
     custom_model: ['#custom_model_id', 'custom_model', false, true],
     custom_model_icon_detection: ['#custom_model_icon_detection', 'custom_model_icon_detection', true, true],
     custom_url: ['#custom_api_url_text', 'custom_url', false, true],
+    custom_api_format: ['#custom_api_format', 'custom_api_format', false, true],
     custom_include_body: ['#custom_include_body', 'custom_include_body', false, true],
     custom_exclude_body: ['#custom_exclude_body', 'custom_exclude_body', false, true],
     custom_include_headers: ['#custom_include_headers', 'custom_include_headers', false, true],

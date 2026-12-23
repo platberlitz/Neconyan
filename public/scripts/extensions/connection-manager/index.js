@@ -35,6 +35,8 @@ const DEFAULT_SETTINGS = {
 };
 
 // Commands that can record an empty value into the profile
+const CUSTOM_FORMAT_DEFAULTS = { 'custom-api-format': 'chat', 'custom-thought-request': 'auto' };
+
 const ALLOW_EMPTY = [
     'stop-strings',
     'start-reply-with',
@@ -63,6 +65,8 @@ const CC_COMMANDS = [
     // Neconyan: re-select the Custom endpoint profile by name after the secret (secret ids are shared between
     // endpoint profiles) and before the URL/model so the recorded values win over the endpoint profile's.
     'custom-endpoint-profile',
+    // The model list is read in this format, so it comes before the address.
+    'custom-api-format',
     'api-url',
     'model',
     'service-tier',
@@ -78,11 +82,12 @@ const CC_COMMANDS = [
     'request-images',
     'request-image-resolution',
     'request-image-aspect-ratio',
+    'custom-thought-request',
     'custom-reasoning-param-format',
     'custom-reasoning-param-name',
     'custom-reasoning-enabled-value',
     'custom-reasoning-disabled-value',
-    'custom-reasoning-documented-levels',
+    'custom-reasoning-offer-all-levels',
     'custom-include-body',
     'custom-exclude-body',
     'custom-include-headers',
@@ -133,11 +138,13 @@ const FANCY_NAMES = {
     'request-images': 'Request Inline Images',
     'request-image-resolution': 'Request Image Resolution',
     'request-image-aspect-ratio': 'Request Image Aspect Ratio',
+    'custom-api-format': 'Custom API Format',
+    'custom-thought-request': 'Custom Thought Request',
     'custom-reasoning-param-format': 'Custom Reasoning Parameter Format',
     'custom-reasoning-param-name': 'Custom Reasoning Parameter Name',
     'custom-reasoning-enabled-value': 'Custom Reasoning Enabled Value',
     'custom-reasoning-disabled-value': 'Custom Reasoning Disabled Value',
-    'custom-reasoning-documented-levels': 'Custom Hide Unsupported Reasoning Levels',
+    'custom-reasoning-offer-all-levels': 'Custom Offer Every Reasoning Level',
     'custom-include-body': 'Custom Include Body Parameters',
     'custom-exclude-body': 'Custom Exclude Body Parameters',
     'custom-include-headers': 'Custom Include Request Headers',
@@ -261,11 +268,13 @@ const profilesProvider = () => [
  * @property {string} [request-images] Request inline images
  * @property {string} [request-image-resolution] Request image resolution
  * @property {string} [request-image-aspect-ratio] Request image aspect ratio
+ * @property {string} [custom-api-format] Custom API format
+ * @property {string} [custom-thought-request] Custom thought request style
  * @property {string} [custom-reasoning-param-format] Custom reasoning parameter format
  * @property {string} [custom-reasoning-param-name] Custom reasoning parameter name
  * @property {string} [custom-reasoning-enabled-value] Custom reasoning enabled value
  * @property {string} [custom-reasoning-disabled-value] Custom reasoning disabled value
- * @property {string} [custom-reasoning-documented-levels] Custom hide unsupported reasoning levels
+ * @property {string} [custom-reasoning-offer-all-levels] Custom offer every reasoning level
  * @property {string} [custom-include-body] Custom endpoint include body parameters (YAML)
  * @property {string} [custom-exclude-body] Custom endpoint exclude body parameters (YAML)
  * @property {string} [custom-include-headers] Custom endpoint include request headers (YAML)
@@ -1035,6 +1044,10 @@ async function applyConnectionProfile(profile) {
             // stays active and leaks into requests made under this profile.
             if (command === 'proxy' && !argument && !profile.exclude?.includes(command)) {
                 argument = 'None';
+            }
+            // A Custom profile saved before these settings existed used Chat Completions.
+            if (profile.api === 'custom' && !argument && Object.hasOwn(CUSTOM_FORMAT_DEFAULTS, command) && !profile.exclude?.includes(command)) {
+                argument = CUSTOM_FORMAT_DEFAULTS[command];
             }
             if (!argument && !(allowEmpty && argument === '')) {
                 continue;

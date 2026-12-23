@@ -286,7 +286,7 @@ function defaultCharacters(context) {
 /**
  * The Character Chat controller. Hooks (all optional): `getContext()`, `document`, `fetch`,
  * `getRequestHeaders()`, `getStateIdentity()`, `getPassages()`, `getChapters()`,
- * `getSummariesBefore(mesId)`, `getCharacters()`, `getRoleBinding(role)`, `getRoleTemperature(role)`,
+ * `getSummariesBefore(mesId)`, `getCharacters()`, `checkPerson(person)` (the person as they are now, null when they are Off), `getRoleBinding(role)`, `getRoleTemperature(role)`,
  * `loadConnectionService()`, `isBusy()`, `toast(kind, text)`.
  */
 export function createCharacterChat(deps = {}) {
@@ -394,6 +394,15 @@ export function createCharacterChat(deps = {}) {
         }
     }
 
+    /** The thread with the people in it as they are now. A thread keeps the traits it started with. */
+    async function currentThread(thread) {
+        if (!deps.checkPerson) return thread;
+        const people = await Promise.all([thread.character, thread.persona.mode === 'stranger' ? null : thread.persona].map(person => person && deps.checkPerson(person)));
+        if (!people[0]) throw new Error(`${thread.character.name} is Off in the Cast. Turn them on to talk with them.`);
+        if (thread.persona.mode !== 'stranger' && !people[1]) throw new Error(`${thread.persona.name} is Off in the Cast. Pick someone else to be.`);
+        return { ...thread, character: normaliseCharacter({ ...thread.character, ...people[0] }), persona: normalisePersona({ ...thread.persona, ...people[1] }) };
+    }
+
     function updateActive(patch) {
         const thread = active();
         self.draft = { ...self.draft, ...patch };
@@ -467,7 +476,9 @@ export function createCharacterChat(deps = {}) {
             if (!valid()) return null;
             const summaries = (await deps.getSummariesBefore?.(thread.cutoffMesId ?? (story.length ? story[story.length - 1].mesId + 1 : 0))) ?? [];
             if (!valid()) return null;
-            const request = buildCharacterChatMessages({ thread, passages: story, summaries, userText: message });
+            const now = await currentThread(thread);
+            if (!valid()) return null;
+            const request = buildCharacterChatMessages({ thread: now, passages: story, summaries, userText: message });
             const through = turnKnowledgeBound(thread, story, summaries);
             thread = appendMessage(thread, 'user', message, Date.now(), through);
             self.chats = upsertThread(self.chats, thread);

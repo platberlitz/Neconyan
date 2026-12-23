@@ -14,6 +14,7 @@ describe('agent shortcuts', () => {
         const runtime = vm.createContext({
             savedDraft: JSON.stringify(initial), savedExclusion: false, savedAgentEdits: false,
             savedAgentIsCurrent: () => true, accountIsCurrent: () => true, editorClosed: false, template: {},
+            editorEl: [{}], applyEditorObjectives: settings => settings, keepPlotCompassControlsEdited: jest.fn(),
             isCompanionAgent: () => true, lockBundledAgentCustomization: jest.fn(), saveAgent: jest.fn(async () => {}),
             captureAgentSaveGuard: () => () => true, syncCompanionChatHistoryConfig: jest.fn(async () => 0),
             refreshSavedAgents: jest.fn(async () => {}), refreshRegexSnapshotsForAgent: jest.fn(), renderAgentList: jest.fn(),

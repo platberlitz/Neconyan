@@ -8,6 +8,8 @@ import express from 'express';
 import { getConfigValue, mergeObjectWithYaml, excludeKeysByYaml, trimV1 } from '../util.js';
 import { setAdditionalHeadersByType } from '../additional-headers.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { getCustomCaptionTarget, prepareCaptionRequest, sendCaptionRequest, yamlControl } from '../generation/caption-transports.js';
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from '../../public/scripts/custom-api-format.js';
 import { generateOpenAiSpeech, generateOpenAiCompatibleSpeech } from './speech-transports.js';
 import { AIMLAPI_HEADERS, OPENROUTER_HEADERS, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from '../constants.js';
 import {
@@ -157,6 +159,13 @@ router.post('/caption-image', async (request, response) => {
         };
 
         const captionSystemPrompt = getConfigValue('openai.captionSystemPrompt');
+        if (request.body.api === 'custom' && normalizeCustomApiFormat(request.body.custom_api_format) !== CUSTOM_API_FORMATS.CHAT) {
+            const config = { source: 'multimodal', model: request.body.model, key: key || '', headers, bodyParams,
+                exclude: yamlControl(request.body.custom_exclude_body, true), systemPrompt: captionSystemPrompt,
+                ...getCustomCaptionTarget(request.body.server_url, request.body.custom_api_format, request.body.model) };
+            const prepared = await prepareCaptionRequest(config, { image: request.body.image, prompt: request.body.prompt });
+            return response.json({ caption: await sendCaptionRequest(config, prepared, {}) });
+        }
         if (captionSystemPrompt) {
             body.messages.unshift({
                 role: 'system',

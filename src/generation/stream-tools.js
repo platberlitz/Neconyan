@@ -19,6 +19,7 @@ export function createStreamTools() {
                 const call = entry(`openai:${index(part.index ?? position)}`);
                 if (part.type && part.type !== 'function') throw new Error('The model returned an unsupported tool call.');
                 if (part.id) call.id = part.id;
+                if (part.extra_content && typeof part.extra_content === 'object') call.extra_content = part.extra_content;
                 // Some OpenAI-compatible proxies repeat the full name in every delta instead of sending it once.
                 if (part.function?.name) {
                     const name = part.function.name;
@@ -43,6 +44,7 @@ export function createStreamTools() {
                 if (!part.functionCall) continue;
                 const call = entry(`gemini:${calls.size}`);
                 call.id = part.functionCall.id;
+                if (part.thoughtSignature) call.signature = part.thoughtSignature;
                 call.function.name = part.functionCall.name;
                 call.function.arguments = JSON.stringify(part.functionCall.args ?? {});
             }
@@ -65,7 +67,8 @@ export function createStreamTools() {
                 let args;
                 try { args = JSON.parse(call.function.arguments || '{}'); } catch { throw new Error('The model tool arguments are not JSON.'); }
                 if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('The model tool arguments must be an object.');
-                return { type: call.type, id: call.id, function: call.function };
+                return { type: call.type, ...(call.id ? { id: call.id } : {}), function: call.function, ...(call.signature ? { signature: call.signature } : {}),
+                    ...(call.extra_content ? { extra_content: call.extra_content } : {}) };
             });
         },
     };

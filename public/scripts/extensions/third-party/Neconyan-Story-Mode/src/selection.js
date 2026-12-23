@@ -73,13 +73,16 @@ const CHARACTER_POV = 'Character perspective';
 const COPY_FEEDBACK_MS = 1600;
 
 let sendToWorkshop = null;
+let addToCast = null;
 
 /**
  * Lets another module take the selection to the Workshop. The toolbar shows Send to Workshop only
- * while a handler is registered; it receives `{ text, mesId, range: { start, end } }`.
+ * while a handler is registered; it receives `{ text, mesId, range: { start, end } }`. `onAddToCast`
+ * takes a selected name; More offers Add to cast while it is set.
  */
-export function registerSelectionCallbacks({ onSendToWorkshop = null } = {}) {
+export function registerSelectionCallbacks({ onSendToWorkshop = null, onAddToCast = null } = {}) {
     sendToWorkshop = typeof onSendToWorkshop === 'function' ? onSendToWorkshop : null;
+    addToCast = typeof onAddToCast === 'function' ? onAddToCast : null;
     if (toolbarWorkshop) toolbarWorkshop.hidden = !sendToWorkshop;
 }
 
@@ -100,6 +103,15 @@ export function workshopPayload(selection) {
     if (!selection?.text) return null;
     return { text: selection.text, mesId: selection.index, range: { start: selection.start, end: selection.end } };
 }
+
+/** A selection as a name for Add to cast: one short line without the punctuation around it, or '' when it isn't one. */
+export function selectedName(text) {
+    const name = String(text ?? '').trim().replace(/^[^\p{L}\p{N}]+/u, '').replace(/(?:['\u2019]s)?[^\p{L}\p{N}\p{M}.]*$/u, '').replace(/[.,]+$/u, '');
+    return name && !/[\r\n]/.test(name) && name.length <= MAX_NAME_LENGTH && name.split(/\s+/u).length <= MAX_NAME_WORDS ? name : '';
+}
+
+const MAX_NAME_LENGTH = 60;
+const MAX_NAME_WORDS = 6;
 const MAX_VERSIONS = 8;
 const NOTICE_MS = 6000;
 const TOUCH_SETTLE_MS = 250;
@@ -491,7 +503,37 @@ function renderMore() {
         section.append(heading, items);
         return section;
     });
+    if (addToCast) groups.push(castGroup());
     more.replaceChildren(...groups);
+}
+
+/** Add to cast works on the name itself and sends nothing, so it stays usable while a rewrite runs. */
+function castGroup() {
+    const name = selectedName(current?.text);
+    const section = document.createElement('section');
+    section.className = 'sbstory-more-group';
+    section.dataset.sbstoryMoreGroup = 'cast';
+    section.setAttribute('aria-labelledby', 'sbstory-more-cast');
+    const heading = document.createElement('div');
+    heading.className = 'sbstory-more-heading';
+    heading.id = 'sbstory-more-cast';
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '3');
+    heading.textContent = 'People';
+    const items = document.createElement('div');
+    items.className = 'sbstory-more-items';
+    items.append(chip('Add to cast', {
+        className: 'sbstory-tool sbstory-more-item sbstory-add-to-cast',
+        title: name ? 'Give this person a page in the Cast' : 'Select just a name to add that person',
+        disabled: !name,
+        onClick: () => {
+            closeMore();
+            hideToolbar();
+            void Promise.resolve(addToCast({ name })).catch((error) => api.toast('error', error?.message || 'The Cast did not open. Try again.'));
+        },
+    }));
+    section.append(heading, items);
+    return section;
 }
 
 function renderPovOptions(running) {

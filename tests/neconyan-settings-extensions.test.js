@@ -442,10 +442,10 @@ describe('Neconyan settings and extension controllers', () => {
         const withSettingsPage = definitions.filter(definition => definition.actions.includes('settings') && definition.unitOnly !== true);
         const others = definitions.filter(definition => !withSettingsPage.includes(definition));
 
-        // Preservation: eighteen tools go through the lookup, and four never do.
-        test('has eighteen tools that go through the lookup and four that do not, and the four declare no drawer', () => {
+        // Preservation: eighteen tools go through the lookup, and five never do.
+        test('has eighteen tools that go through the lookup and five that do not, and the five declare no drawer', () => {
             expect(withSettingsPage).toHaveLength(18);
-            expect(others.map(definition => definition.label)).toEqual(['Chat Archive', 'CSS Snippets', 'Lorebook Distiller', 'Pawthfinder']);
+            expect(others.map(definition => definition.label)).toEqual(['Chat Archive', 'CSS Snippets', 'Lorebook Distiller', 'Pawthfinder', 'Image Sandbox']);
             expect(others.filter(definition => definition.unit !== undefined)).toEqual([]);
         });
 

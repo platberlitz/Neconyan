@@ -14,6 +14,7 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { saveRoleplayPromptContributions, validateRoleplayToolHistory } from './roleplay-contributions.js';
 import { admitBoundModelToolCall, readBoundModelToolResult, releaseBoundModelToolCall } from './roleplay-tool-dispatch.js';
 import { attachQigToolImages, qigToolResultImages } from './quick-image-gen-tool-media.js';
+import { toolCallMessage } from './tool-call-replay.js';
 import { QIG_FUNCTION_TOOL_NAME, qigFunctionToolResultText } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 import { admitNativeMediaJob, finishNativeMediaJob, withNativeMediaReceipt } from './media-jobs.js';
 import { readRoleplayWorkflowRecords, writeRoleplayWorkflowRecords } from './roleplay-workflow-records.js';
@@ -475,9 +476,8 @@ function savedToolHistory(context, job, chosen, turn, priorHistory) {
             results, previousSource: latestLineage?.source ?? chosen.child.intent.source });
         if (advanced) latestLineage = advanced;
     }
-    const messages = [{ role: 'assistant', content: '', tool_calls: calls.calls.map(call => ({
-        id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-    })) }, ...results.map(result => ({ role: 'tool', tool_call_id: result.call.id, content: result.call.name === QIG_FUNCTION_TOOL_NAME
+    const provider = readArtifact(context.directories, chosen.child.id, calls.providerStep);
+    const messages = [toolCallMessage(provider?.response, calls.calls), ...results.map(result => ({ role: 'tool', tool_call_id: result.call.id, content: result.call.name === QIG_FUNCTION_TOOL_NAME
         ? qigFunctionToolResultText(result.result?.result) : JSON.stringify(result.result) }))];
     const images = results.filter(result => result.call.name === QIG_FUNCTION_TOOL_NAME).flatMap(result => qigToolResultImages(result.result));
     const history = [...priorHistory, ...messages];

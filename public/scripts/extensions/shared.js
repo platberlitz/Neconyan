@@ -164,6 +164,7 @@ export async function getMultimodalCaption(base64Img, prompt) {
         }
 
         requestBody.server_url = oai_settings.custom_url;
+        requestBody.custom_api_format = oai_settings.custom_api_format;
         requestBody.custom_include_headers = oai_settings.custom_include_headers;
         requestBody.custom_include_body = oai_settings.custom_include_body;
         requestBody.custom_exclude_body = oai_settings.custom_exclude_body;

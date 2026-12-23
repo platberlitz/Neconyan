@@ -23,7 +23,7 @@ import { prepareActiveRegex, applyActiveRegex } from './active-regex.js';
 import { cleanGeneratedText, cleanScopedTextResponse, createRawPrompt, extractMessageFromData, extractJsonFromData, normalizeContentText, removePartialStops } from '../../public/scripts/generation-format.js';
 import { createChatGenerationParameters, preserveClaudeReasoning } from '../../public/scripts/chat-provider-parameters.js';
 import { REVERSE_PROXY_SUPPORTED_SOURCES, resolveChatReasoningEffort, resolveCustomStoppingStrings } from '../../public/scripts/chat-request-controls.js';
-import { checkChatReasoningEffort, getNativeReasoningRoute } from '../../public/scripts/chat-reasoning-capabilities.js';
+import { checkChatReasoningEffort, getCustomFallbackEfforts, getNativeReasoningRoute } from '../../public/scripts/chat-reasoning-capabilities.js';
 import { normalizeReasoningEffort } from '../reasoning-effort.js';
 import { getConfigValue } from '../util.js';
 import { applyClaudeModelParameterConstraints, buildChatCompletionSamplerMetadata } from '../../public/scripts/openai-model-capabilities.js';
@@ -33,6 +33,9 @@ import { runLegacyProfile } from './legacy-request.js';
 import { notifyPromptReady } from './prompt-ready.js';
 import { validFunctionTools } from '../../public/scripts/chat-input-capabilities.js';
 import { reasoningOnlyResult, separateConfiguredReasoning } from './reasoning-only-result.js';
+
+import { CUSTOM_API_FORMATS, getChatProtocolSource } from '../../public/scripts/custom-api-format.js';
+import { getMaterialApiFormat } from './material-protocol.js';
 
 const REASONING_STEP_DOWN_FIELD = 'neconyan_reasoning_step_down';
 const transportFields = ['proxy_password', 'custom_include_headers', 'custom_include_body', 'reverse_proxy', 'custom_url', 'api_server', 'azure_base_url'];
@@ -111,7 +114,7 @@ export async function runTextGeneration({ context, backend, payload, signal, ano
 export { buildGenerationRequestBody, extractGeneratedText, normalizeGenerationBackend };
 
 /** Check browser-only requirements before accepting input or uploading its files. */
-export async function validateActiveGenerationContext(material, macroEnvironment, messages = [], rawOptions = {}, { maxTokens = 1, groupNames = [], ephemeralStops = [], preparedText, preparedMessages = false } = {}) {
+export async function validateActiveGenerationContext(material, macroEnvironment, messages = [], rawOptions = {}, { maxTokens = 1, groupNames = [], ephemeralStops = [], preparedText, preparedMessages = false, fillRuleNames } = {}) {
     if (material.kind !== 'active') return;
     const isolated = macroEnvironment?.fork ? macroEnvironment.fork() : createMacroEnvironment(macroEnvironment || {});
     isolated.extra.powerUser = { ...material.power, instruct: material.instruct || material.power.instruct || {},
@@ -150,7 +153,7 @@ export async function validateActiveGenerationContext(material, macroEnvironment
         }, { jsonSchema: rawOptions.jsonSchema, cacheScope: rawOptions.cacheScope });
         resolveCustomStoppingStrings(material.power, substitute, ephemeralStops);
     }
-    if (!rawOptions.jsonSchema) prepareActiveRegex(material, macroEnvironment);
+    if (!rawOptions.jsonSchema) prepareActiveRegex(material, macroEnvironment, fillRuleNames);
 }
 
 // A Custom catalogue lives at the connection's own URL, read with its own headers and key.
@@ -159,11 +162,13 @@ function customStatusBody(material) {
     const body = { chat_completion_source: material.source, secret_id: material.profile?.['secret-id'] };
     if (material.source !== 'custom') return body;
     const { custom_url, custom_include_headers, reverse_proxy } = restoreTransport(body, material);
+    const apiFormat = getMaterialApiFormat(material);
+    const format = apiFormat === CUSTOM_API_FORMATS.CHAT ? {} : { custom_api_format: apiFormat };
     // The active connection may hold an address nobody has pressed Connect for; its saved key and headers stay home.
     if (material.kind === 'active' && customCredentialsWithheld({ ...material.active, custom_url })) {
-        return { chat_completion_source: material.source, custom_url, custom_anonymous: true };
+        return { chat_completion_source: material.source, custom_url, custom_anonymous: true, ...format };
     }
-    return { ...body, custom_url, custom_include_headers, reverse_proxy };
+    return { ...body, custom_url, custom_include_headers, reverse_proxy, ...format };
 }
 
 const anonymousCustomStatus = body => body.chat_completion_source === 'custom' && !body.secret_id && !body.reverse_proxy;
@@ -221,7 +226,7 @@ async function readCustomCapabilityRecord({ context, material, model, signal, fe
 
 /**
  * Background work keeps going on a Custom model that rejects the saved Reasoning
- * Effort by sending the nearest level it reports. Returns what changed, or null.
+ * Effort by sending the nearest level it accepts. Returns what changed, or null.
  * A chat reply refuses instead, wherever it is generated.
  */
 function stepDownCustomReasoning(payload, refuse = false) {
@@ -230,14 +235,15 @@ function stepDownCustomReasoning(payload, refuse = false) {
     const requested = normalizeReasoningEffort(payload.reasoning_effort);
     if (!requested || requested === 'auto') return null;
     const decision = checkChatReasoningEffort({ source: 'custom', model, metadata: payload.model_sampler_metadata, route: getNativeReasoningRoute(payload), effort: requested });
-    if (decision.supported || decision.reason !== 'endpoint-reported-efforts') return null;
+    const choices = getCustomFallbackEfforts(decision);
+    if (decision.supported || !choices) return null;
     if (refuse) {
         throw Object.assign(new Error(unsupportedReasoningMessage(decision, requested)), { status: 400, code: 'UNSUPPORTED_REASONING_EFFORT' });
     }
-    const sent = resolveBackgroundReasoningEffort(requested, decision.supportedEfforts);
+    const sent = resolveBackgroundReasoningEffort(requested, choices);
     if (!sent || sent === requested) return null;
     payload.reasoning_effort = sent;
-    console.info(`Custom endpoint: reasoning effort '${requested}' is not reported for ${model}; sent '${sent}'.`);
+    console.info(`Custom endpoint: reasoning effort '${requested}' is not available for ${model}; sent '${sent}'.`);
     return { model: String(model), requested, sent };
 }
 
@@ -313,6 +319,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('The prepared guidance prompt is invalid.', 409);
     }
     const raw = binding?.kind === 'active';
+    // Conversation and server-written Roleplay fill the user and character names in output rules, as the page does.
+    const fillRuleNames = Boolean(macroEnvironment?.asTyped) || String(jobContext?.job?.type ?? '').startsWith('roleplay.');
     if (raw) expandMacros = false; // The active connection already expands its messages below.
     if (expandMacros && !macroEnvironment?.evaluate) fail('This profile requires the captured chat macro context.', 400);
     if (['kobold', 'novel', 'horde'].includes(binding?.backend)) return runLegacyProfile({ context, binding, messages, maxTokens, macroEnvironment,
@@ -338,7 +346,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         if (macroEnvironment) bindRequestMacros(macroEnvironment, { mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
             model: modelOverride || material.profile.model, contextLimit: material.contextLimit || material.active.openai_max_context,
             maxTokens, userName, characterName, groupNames });
-        if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages });
+        if (raw) await validateActiveGenerationContext(material, macroEnvironment, messages, rawOptions, { maxTokens, groupNames, ephemeralStops, preparedText, preparedMessages, fillRuleNames });
         if (raw) {
             const allowed = ['instructOverride', 'quietToLoud', 'systemPrompt', 'prefill', 'trimNames', 'temperature', 'reasoningEffort', 'jsonSchema', 'cacheScope', 'preserveReasoningBudget'];
             if (Object.keys(rawOptions).some(key => !allowed.includes(key))) fail('This raw generation option cannot run on the server.', 409);
@@ -357,7 +365,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         let cleanupStops = prepared?.cleanupStops;
         let regexScripts = prepared?.regexScripts;
         if (!payload) {
-            if (raw) regexScripts = rawOptions.jsonSchema ? [] : prepareActiveRegex(material, macroEnvironment);
+            if (raw) regexScripts = rawOptions.jsonSchema ? [] : prepareActiveRegex(material, macroEnvironment, fillRuleNames);
             if (binding.backend === 'text') payload = await buildTextProfileRequest(context, material, messages, maxTokens, {
                 ...options, captureCleanupStops: stops => { cleanupStops = stops; },
             });
@@ -392,7 +400,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         // its fetch; validating the same body twice only delays the request.
         const dispatchValidation = payload.chat_completion_source === 'custom' && Boolean(validatePrompt);
         if (!dispatchValidation) await validatePrompt?.(payload, material);
-        const generation = { backend: binding.backend || 'chat', source: material.source,
+        const protocol = binding.backend === 'text' ? material.source : getChatProtocolSource(payload);
+        const generation = { backend: binding.backend || 'chat', source: material.source, ...(protocol === material.source ? {} : { protocol }),
             ...modelField(payload.model || modelOverride || material.profile.model),
             ...(payload.reasoning_effort ? { reasoning_effort: String(payload.reasoning_effort) } : {}),
             showThoughts: Boolean(material.active.show_thoughts || material.active.auto_append_reasoning_tags) };
@@ -405,14 +414,14 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             notifyPromptReady(onPromptReady, requestPayload, current, binding);
             const result = separateConfiguredReasoning(await runTextGeneration({ context, backend: binding.backend, payload: refuseUnsupportedReasoning ? withoutStepDown(requestPayload) : requestPayload, signal, fetch: fetchImpl, validatePrompt,
                 beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
-                onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, material.source), generation })),
-                anonymousCustom: binding.backend === 'text' ? !material.secretId : payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true }), reasoningSettings, material.source);
+                onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, protocol), generation })),
+                anonymousCustom: binding.backend === 'text' ? !material.secretId : payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true }), reasoningSettings, protocol);
             if (result.outcome || reasoningOnlyResult({ ...result, generation })) return { ...result, generation: { ...generation, ...result.timing } };
             if (raw && rawOptions.jsonSchema) return { ...result, generation: { ...generation, ...result.timing }, text: extractJsonFromData(result.response, {
-                mainApi: 'openai', chatCompletionSource: material.source, returnInvalidJson: rawOptions.jsonSchema.returnInvalid,
+                mainApi: 'openai', chatCompletionSource: getChatProtocolSource(payload), returnInvalidJson: rawOptions.jsonSchema.returnInvalid,
             }) };
             const rawText = raw && result.reasoning === undefined ? extractMessageFromData(result.response, binding.backend === 'text' ? 'textgenerationwebui' : 'openai') : result.text;
-            const text = raw ? cleanGeneratedText(applyActiveRegex(removePartialStops(rawText, cleanupStops), regexScripts), {
+            const text = raw ? cleanGeneratedText(applyActiveRegex(removePartialStops(rawText, cleanupStops), regexScripts, fillRuleNames ? { user: userName, char: characterName } : undefined), {
                 power: material.power, mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
                 name1: userName, name2: characterName, groupNames, trimNames: rawOptions.trimNames !== false,
                 trimWrongNames: rawOptions.trimNames !== false, displayIncompleteSentences: true,
@@ -448,7 +457,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     takeReasoningStepDown(payload, context.directories, jobContext);
     const dispatchValidation = payload.chat_completion_source === 'custom' && Boolean(validatePrompt);
     if (!dispatchValidation) await validatePrompt?.(payload, material);
-    const generation = { backend: 'chat', source: material.source,
+    const protocol = getChatProtocolSource(payload);
+    const generation = { backend: 'chat', source: material.source, ...(protocol === material.source ? {} : { protocol }),
         ...modelField(payload.model || modelOverride || material.profile.model),
         ...(payload.reasoning_effort ? { reasoning_effort: String(payload.reasoning_effort) } : {}),
         showThoughts: Boolean(material.active.show_thoughts || material.active.auto_append_reasoning_tags) };
@@ -460,9 +470,9 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         notifyPromptReady(onPromptReady, payload, material, binding);
         return runTextGeneration({ context, backend: 'chat', payload: refuseUnsupportedReasoning ? withoutStepDown(payload) : payload, signal, fetch: fetchImpl, validatePrompt,
             beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
-            onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, material.source), generation })),
+            onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, protocol), generation })),
             anonymousCustom: payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true })
-            .then(result => separateConfiguredReasoning(result, reasoningSettings, material.source))
+            .then(result => separateConfiguredReasoning(result, reasoningSettings, protocol))
             .then(result => ({ ...result, text: result.outcome ? result.text : cleanGeneratedText(removePartialStops(result.text,
                 Array.isArray(payload.stop) ? payload.stop : []), { power: material.power,
                 mainApi: 'openai', name1: userName, name2: characterName, groupNames, displayIncompleteSentences: true }),

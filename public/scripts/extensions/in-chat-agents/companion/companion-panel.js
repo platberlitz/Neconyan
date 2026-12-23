@@ -49,8 +49,9 @@ import {
 } from './companion-runner.js';
 import { isLorebookAgent, sendCompanionResultToLorebook } from './lorebook-sender.js';
 import { bindCompanionQuickControls, buildCompanionQuickControlsHtml } from './companion-quick-controls.js';
-import { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
+import { buildPlotCompassControls, markPlotCompassControlsSaved, PLOT_COMPASS_FIELD_SELECTOR, PLOT_COMPASS_TEXT_SELECTOR, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
+import { applyPendingPlotCompassRenames, getPlotCompassStamp, isSamePlotCompassIdentity, resolvePlotCompassStamp } from './plot-compass-stamp.js';
 import { buildTropeGuardControls, getTropeGuardControlFields, markTropeGuardControlsSaved, readTropeGuardControls } from './trope-guard-controls.js';
 import {
     buildLastRunErrorNotice,
@@ -888,26 +889,26 @@ function getLatestValidCompanionIndex() {
     return getLatestValidCompanionMessageIndex();
 }
 
-async function savePlotCompassObjective(agent, objectives, identity) {
-    if (!agent || !isPlotCompassAgent(agent)) {
+async function savePlotCompassObjective(agent, objectives, getIdentity) {
+    if (!agent || !isPlotCompassAgent(agent) || !objectives.length) {
         return;
     }
 
     await saveAgent(agent.id, { update: draft => {
         if (!draft) return null;
-        draft.settings = setPlotCompassObjectives(draft.settings, identity, objectives);
+        draft.settings = setPlotCompassObjectives(applyPendingPlotCompassRenames(draft.settings), getIdentity(), objectives);
         return draft;
     } });
 }
 
-async function saveTropeGuardLists(agent, { lists, autoRewrite }, identity) {
-    if (!agent || !isTropeGuardAgent(agent)) {
+async function saveTropeGuardLists(agent, { lists, autoRewrite }, getIdentity) {
+    if (!agent || !isTropeGuardAgent(agent) || (!lists.length && autoRewrite === undefined)) {
         return;
     }
 
     await saveAgent(agent.id, { update: draft => {
         if (!draft) return null;
-        draft.settings = setTropeGuardLists(draft.settings, identity, lists, { autoRewrite });
+        draft.settings = setTropeGuardLists(applyPendingPlotCompassRenames(draft.settings), getIdentity(), lists, { autoRewrite });
         return draft;
     } });
 }
@@ -3520,7 +3521,10 @@ async function handlePanelAction(event) {
 
         const values = readTropeGuardControls(section[0]);
         const inputField = $(getTropeGuardControlFields(section[0]));
-        const identity = getPlotCompassIdentity();
+        // A redraw can still be waiting after the chat changed, so save for the chat these controls show.
+        const stamp = getPlotCompassStamp(section[0]);
+        const getIdentity = () => resolvePlotCompassStamp(stamp) ?? getPlotCompassIdentity();
+        const chatIsShown = () => isSamePlotCompassIdentity(getIdentity(), getPlotCompassIdentity());
         const runIndex = getLatestValidCompanionIndex();
 
         const runTarget = chat[runIndex];
@@ -3528,10 +3532,10 @@ async function handlePanelAction(event) {
         button.prop('disabled', true);
         inputField.prop('disabled', true);
         try {
-            await saveTropeGuardLists(agent, values, identity);
+            await saveTropeGuardLists(agent, values, getIdentity);
             markTropeGuardControlsSaved(inputField);
             if (!runTarget) {
-                if (JSON.stringify(identity) !== JSON.stringify(getPlotCompassIdentity()) || getLatestValidCompanionIndex() >= 0) {
+                if (!chatIsShown() || getLatestValidCompanionIndex() >= 0) {
                     toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
                     return;
                 }
@@ -3540,7 +3544,7 @@ async function handlePanelAction(event) {
                 else toastr.success('Trope lists saved.');
                 return;
             }
-            if (!isMessageTargetCurrent(runTarget, target, runIndex)) {
+            if (!chatIsShown() || !isMessageTargetCurrent(runTarget, target, runIndex)) {
                 toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
                 return;
             }
@@ -3564,8 +3568,11 @@ async function handlePanelAction(event) {
         }
 
         const objectives = readPlotCompassControls(section[0]);
-        const inputField = section.find('[data-role="plot-compass-objective"]:not(:disabled), [data-role="plot-compass-enabled"]:not(:disabled)');
-        const identity = getPlotCompassIdentity();
+        const inputField = section.find(PLOT_COMPASS_FIELD_SELECTOR);
+        // A redraw can still be waiting after the chat changed, so save for the chat these controls show.
+        const stamp = getPlotCompassStamp(section[0]);
+        const getIdentity = () => resolvePlotCompassStamp(stamp) ?? getPlotCompassIdentity();
+        const chatIsShown = () => isSamePlotCompassIdentity(getIdentity(), getPlotCompassIdentity());
         const runIndex = getLatestValidCompanionIndex();
 
         const runTarget = chat[runIndex];
@@ -3573,10 +3580,10 @@ async function handlePanelAction(event) {
         button.prop('disabled', true);
         inputField.prop('disabled', true);
         try {
-            await savePlotCompassObjective(agent, objectives, identity);
+            await savePlotCompassObjective(agent, objectives, getIdentity);
             markPlotCompassControlsSaved(inputField);
             if (!runTarget) {
-                if (JSON.stringify(identity) !== JSON.stringify(getPlotCompassIdentity()) || getLatestValidCompanionIndex() >= 0) {
+                if (!chatIsShown() || getLatestValidCompanionIndex() >= 0) {
                     toastr.warning('The chat changed while saving, so the objective was saved but not run.');
                     return;
                 }
@@ -3585,7 +3592,7 @@ async function handlePanelAction(event) {
                 else toastr.success('Plot Objectives saved.');
                 return;
             }
-            if (!isMessageTargetCurrent(runTarget, target, runIndex)) {
+            if (!chatIsShown() || !isMessageTargetCurrent(runTarget, target, runIndex)) {
                 toastr.warning('The chat changed while saving, so the objective was saved but not run.');
                 return;
             }
@@ -3771,7 +3778,7 @@ export function initCompanionPanel() {
         panelSearchQuery = event.currentTarget.value;
         applyPanelSearch();
     });
-    $('#ica--tracker-panel').on('keydown', '[data-role="plot-compass-objective"]', submitPlotCompassOnEnter);
+    $('#ica--tracker-panel').on('keydown', PLOT_COMPASS_TEXT_SELECTOR, submitPlotCompassOnEnter);
     $('#ica--tracker-panel').on('pointerdown', '.ica--tpanel-resizer', event => {
         startCompanionPanelResize(event?.originalEvent ?? event, event?.currentTarget ?? event?.target);
     });

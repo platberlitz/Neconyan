@@ -169,6 +169,7 @@ function presetActionRank(action) {
     if (action.matches('[data-preset-manager-rename]')) return 2;
     if (action.matches('[id^="delete_"], [data-preset-manager-delete]')) return 4;
     if (action.matches('[data-preset-manager-delete-all]')) return 5;
+    if (action.matches('#check_oai_preset_update')) return 6;
     return 3;
 }
 

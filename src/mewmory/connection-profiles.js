@@ -1,5 +1,6 @@
 import path from 'node:path';
 import sanitize from 'sanitize-filename';
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from '../../public/scripts/custom-api-format.js';
 import { CHAT_COMPLETION_SOURCES } from '../constants.js';
 import { readSecret, SECRET_KEYS } from '../endpoints/secrets.js';
 import { fail } from './core.js';
@@ -37,6 +38,8 @@ export function resolveModelProfile(directories, id, embedding = false, modelOve
     const payload = { chat_completion_source: api, model, secret_id: secretId, stream: false };
     const urlField = { custom: 'custom_url', vertexai: 'vertexai_region', zai: 'zai_endpoint', siliconflow: 'siliconflow_endpoint', minimax: 'minimax_endpoint', linkapi: 'linkapi_endpoint' }[api];
     if (urlField) payload[urlField] = endpoint || profile['api-url'];
+    const apiFormat = normalizeCustomApiFormat(profile['custom-api-format']);
+    if (api === 'custom' && apiFormat !== CUSTOM_API_FORMATS.CHAT) payload.custom_api_format = apiFormat;
     const presetName = typeof profile.preset === 'string' && sanitize(profile.preset) === profile.preset ? profile.preset : '';
     const saved = presetName && directories.openAI_Settings ? readJsonShared(path.join(directories.openAI_Settings, presetName + '.json'), {}) : {};
     const fields = { azure_openai: ['azure_base_url', 'azure_deployment_name', 'azure_api_version'], workers_ai: ['workers_ai_account_id'],

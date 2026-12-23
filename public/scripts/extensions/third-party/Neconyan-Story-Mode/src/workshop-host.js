@@ -162,6 +162,7 @@ export function createWorkshopDeps(host) {
         },
         getAuthorsNote: () => text(api.ctx()?.chatMetadata?.note_prompt),
         getStoryCharacters: () => (provided.getStoryCharacters ? provided.getStoryCharacters() : []),
+        checkPerson: person => (provided.checkPerson ? provided.checkPerson(person) : person),
         getStoryPassages: () => (provided.getStoryPassages ? provided.getStoryPassages() : storyPassages(api.ctx()?.chat)),
         getChapters: () => (provided.getChapters ? provided.getChapters() : []),
         getSummariesBefore: mesId => (provided.getSummariesBefore ? provided.getSummariesBefore(mesId) : []),

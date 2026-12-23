@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const cancelPendingNewMessageWork = jest.fn();
+const registerMacro = jest.fn();
 let eventHandlers;
 let lifecycleState;
 
@@ -154,7 +155,7 @@ beforeEach(async () => {
             APP_READY: 'app_ready',
             MESSAGE_REASONING_DELETED: 'message_reasoning_deleted',
         },
-        getContext: jest.fn(() => ({ chat: [], chatId: 'chat-1', registerMacro: jest.fn() })),
+        getContext: jest.fn(() => ({ chat: [], chatId: 'chat-1', registerMacro })),
     });
     await mockModule('../public/scripts/extensions/third-party/sillytavern-character-colors/src/state.js', {
         attributionChatGeneration: lifecycleState.attributionChatGeneration,
@@ -284,4 +285,35 @@ describe('Character Colors central lifecycle cancellation', () => {
         expect(sync.seedCastColorsForActiveCard).toHaveBeenCalledWith({ live: true });
     });
 
+    test('the preset macro exists from a disabled start and follows the switch', async () => {
+        const main = await importMain();
+        const prompts = await import('../public/scripts/extensions/third-party/sillytavern-character-colors/src/prompts.js');
+        const state = await import('../public/scripts/extensions/third-party/sillytavern-character-colors/src/state.js');
+        prompts.buildMinimalPromptInstruction.mockReturnValue('Colour the dialogue.');
+        state.isDomEngine.mockReturnValue(false);
+
+        lifecycleState.settings.enabled = false;
+        main.syncAutomaticRuntime();
+        expect(registerMacro).toHaveBeenCalledTimes(1);
+        const [name, resolve] = registerMacro.mock.calls[0];
+        expect(name).toBe('dialoguecolors');
+        expect(resolve()).toBe('');
+
+        globalThis.requestAnimationFrame = jest.fn(() => 1);
+        globalThis.cancelAnimationFrame = jest.fn();
+        jest.useFakeTimers();
+        try {
+            lifecycleState.settings.enabled = true;
+            main.syncAutomaticRuntime();
+            expect(resolve()).toBe('Colour the dialogue.');
+            lifecycleState.settings.enabled = false;
+            main.syncAutomaticRuntime();
+            expect(resolve()).toBe('');
+        } finally {
+            jest.useRealTimers();
+            delete globalThis.requestAnimationFrame;
+            delete globalThis.cancelAnimationFrame;
+        }
+        expect(registerMacro).toHaveBeenCalledTimes(1);
+    });
 });

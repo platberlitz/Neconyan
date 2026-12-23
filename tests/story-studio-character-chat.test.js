@@ -288,6 +288,26 @@ describe('createCharacterChat', () => {
         expect(messages.map(item => item.knownThroughMesId)).toEqual([PASSAGES[0].mesId, PASSAGES[0].mesId, PASSAGES.at(-1).mesId, PASSAGES.at(-1).mesId]);
     });
 
+    test('asks who a saved thread is about before every send', async () => {
+        const thread = { ...createThread({ character: { name: 'Tom', traits: 'STALE-SENTINEL' }, cutoffMesId: 0, now: 5 }), id: 'saved' };
+        const checkPerson = jest.fn(async person => ({ ...person, traits: 'A changed man.' }));
+        const { chat, container, sendRequest } = setup({ stored: { characterChats: { activeId: 'saved', threads: [thread] } }, deps: { checkPerson } });
+        await chat.render(container);
+        const send = async text => {
+            container.find('sbstory-charchat-input').value = text;
+            container.find('sbstory-charchat-form').dispatch('submit');
+            await flush();
+        };
+        await send('Hello there.');
+        expect(sendRequest).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(sendRequest.mock.calls[0])).toContain('A changed man.');
+        expect(JSON.stringify(sendRequest.mock.calls[0])).not.toContain('STALE-SENTINEL');
+        checkPerson.mockResolvedValue(null);
+        await send('Are you there?');
+        expect(sendRequest).toHaveBeenCalledTimes(1);
+        expect(container.find('sbstory-charchat-status').textContent).toContain('Tom is Off in the Cast.');
+    });
+
     test('loads saved threads for this chat and sends through the composer form', async () => {
         const thread = { ...createThread({ character: { name: 'Edda' }, cutoffMesId: 0, now: 5 }), id: 'saved' };
         const { chat, container, fetchImpl, sendRequest } = setup({ stored: { characterChats: { activeId: 'saved', threads: [thread] } } });

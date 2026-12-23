@@ -24,7 +24,7 @@ const target = { avatar: 'Nova.png', groupId: '', personaId: '', branchId: 'main
 const ESCAPED = '\\{\\{user\\}\\}';
 
 function seed(t, { profile = 'chat', engine = true, instruct = true, card = {}, user = 'USERMSG {{upper::abc}} {{user}}', note = 'NOTE {{upper::abc}}',
-    textApi = 'llamacpp', tokenizer, bannedTokens = '', pictureTool = false, stops, activeText = false, imageFilter } = {}) {
+    textApi = 'llamacpp', tokenizer, bannedTokens = '', pictureTool = false, stops, activeText = false, imageFilter, regex } = {}) {
     const f = fixture(t);
     t.after(() => cancelAutoSaves());
     const { directories, owner } = f.scope;
@@ -46,6 +46,7 @@ function seed(t, { profile = 'chat', engine = true, instruct = true, card = {}, 
         power_user: { tokenizer, experimental_macro_engine: engine, custom_stopping_strings: stops ?? '[]', custom_stopping_strings_macro: Boolean(stops), context: {}, instruct: { enabled: instruct, macro: true, wrap: true,
             input_sequence: '<U>', output_sequence: '<A>', system_sequence: '<S>', stop_sequence: '', names_behavior: 'none' } },
         extension_settings: {
+            ...(regex && { regex }),
             connectionManager: { profiles: [{ id: 'chat', mode: 'cc', api: 'custom', model: 'fixture', 'api-url': URL_BASE },
                 { id: 'text', mode: 'tc', api: textApi, model: 'fixture', 'api-url': URL_BASE, 'instruct-state': String(instruct) }] },
             'quick-image-gen': { provider: 'together', togetherKey: 'fixture', togetherModel: 'image-fixture', style: 'none', appendQuality: false, useSTStyle: false, functionTool: pictureTool, ...(imageFilter && { _backupActiveFilterPoolIdsGlobal: ['qig_pool_default_global'],
@@ -83,9 +84,8 @@ async function finish(f, job) {
     assert.equal(last.state, 'completed', JSON.stringify(last.error));
 }
 
-async function reply(t, options) {
-    const f = seed(t, options);
-    const provider = wire(undefined, options.tokenize);
+async function reply(t, options, { f = seed(t, options), answer } = {}) {
+    const provider = wire(answer, options.tokenize);
     registerConversationReplyJob({ generate: provider.generate, sleep: async () => {}, narrate: async () => null });
     const scope = { mode: 'reply', force: true, target, directive: 'DIRECTIVE {{user}}', timeZone: 'UTC' };
     await prepareConversationTarget(f.request, target);
@@ -327,4 +327,15 @@ test('both rounds of a picture-tool reply on a saved Chat Completion profile mat
     const saved = await rounds('chat');
     assert.match(JSON.stringify(saved[1]), /WAIT Sam/);
     assert.deepEqual(saved, await rounds(''));
+});
+
+test('a regex rule on AI output does not stop an active connection reply', async t => {
+    const rule = (findRegex, replaceString) => ({ findRegex, replaceString, placement: [2] });
+    for (const activeText of [false, true]) {
+        const options = { profile: '', activeText, regex: [rule('/(Hello)/', '$1, {{user}}'), rule('/bye/', '{{setvar::x::1}}')] };
+        const f = seed(t, options);
+        await reply(t, options, { f, answer: () => 'Hello there, bye.' });
+        const saved = JSON.parse(fs.readFileSync(path.join(f.directories.root, 'settings.json'), 'utf8'));
+        assert.equal(saved.extension_settings.neconyan_conversation.characters['Nova.png'].branches.main.messages.at(-1).mes, 'Hello, Sam there, bye.');
+    }
 });

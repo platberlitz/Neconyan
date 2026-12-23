@@ -25,6 +25,8 @@ export const TEMPLATE_IDS = Object.freeze([
     'clarifyQuestions',
     'refinePassage',
     'summarizeChapter',
+    'castFill',
+    'castSuggest',
 ]);
 
 export const TEMPLATE_LABELS = Object.freeze({
@@ -37,6 +39,8 @@ export const TEMPLATE_LABELS = Object.freeze({
     clarifyQuestions: 'Clarifying questions',
     refinePassage: 'Refine a passage',
     summarizeChapter: 'Summarise a chapter',
+    castFill: 'Cast: fill in for me',
+    castSuggest: 'Cast: suggest someone new',
 });
 
 export const PROMPT_ROLES = Object.freeze(['continuation', 'prewriter', 'selection', 'librarian', 'workshop']);
@@ -127,6 +131,27 @@ export const DEFAULT_TEMPLATES = Object.freeze({
         'Title: {{title}}',
         '',
         '{{passages}}',
+    ].join('\n'),
+    castFill: [
+        'Help a writer fill in one person in their story. Write only the parts listed here: {{fields}}.',
+        'Reply with a JSON object and nothing else. Use the listed parts as its keys. Each value is one to three plain sentences that fit the story and what is already known.',
+        '',
+        'Already known about this person:',
+        '{{person}}',
+        '',
+        '{{cast}}',
+        '',
+        'Story so far:',
+        '{{story}}',
+    ].join('\n'),
+    castSuggest: [
+        'Suggest {{count}} clearly different new people this story could use next. Each one gives the story something the people already in it don\'t.',
+        'Reply with a JSON array and nothing else. Each item has "name", "role" (one sentence on who they are in this story), "personality" (one sentence) and "wants" (one sentence).',
+        '',
+        '{{cast}}',
+        '',
+        'Story so far:',
+        '{{story}}',
     ].join('\n'),
 });
 
@@ -640,6 +665,9 @@ export const PREVIEW_VARS = Object.freeze({
     title: 'Chapter 4',
     passages: 'The lantern guttered as Mara reached the bottom of the stairs.',
     brief: 'Mara reads the letter and decides to leave before the others wake.',
+    fields: 'looks, wants',
+    person: 'Name: Mara\nRole in the story: The innkeeper\'s daughter',
+    cast: 'People already in the story:\nName: Tobias\nRole in the story: Mara\'s missing brother',
 });
 
 function fieldLabel(caption, control, className = '') {

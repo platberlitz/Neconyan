@@ -1,3 +1,4 @@
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from '../../public/scripts/custom-api-format.js';
 import { createSign } from 'node:crypto';
 import yaml from 'yaml';
 import { SECRET_KEYS, readSecret } from '../endpoints/secrets.js';
@@ -39,7 +40,7 @@ function address(value) {
 
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
-function yamlControl(value, exclude = false) {
+export function yamlControl(value, exclude = false) {
     if (!value) return exclude ? [] : {};
     if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_CAPTION_BYTES) {
         throw captionError('The saved custom caption controls are invalid.');
@@ -60,6 +61,23 @@ function yamlControl(value, exclude = false) {
     return Object.assign({}, ...entries);
 }
 
+/** Where a Custom connection sends a picture, and which provider's request shape it takes there. */
+export function getCustomCaptionTarget(customUrl, format, model) {
+    const base = address(customUrl);
+    switch (normalizeCustomApiFormat(format)) {
+        case CUSTOM_API_FORMATS.RESPONSES: return { api: 'openai_responses', url: `${base}/responses` };
+        case CUSTOM_API_FORMATS.CLAUDE: return { api: 'anthropic', url: `${base}/messages` };
+        case CUSTOM_API_FORMATS.GEMINI: return { api: 'google', url: googleCaptionUrl(base.replace(/\/openai$/i, ''), model) };
+        default: return { api: 'custom', url: `${base}/chat/completions` };
+    }
+}
+
+function googleCaptionUrl(base, model) {
+    const version = getConfigValue('gemini.apiVersion', 'v1beta');
+    if (!/^v\d+(?:alpha|beta)?$/i.test(version)) throw captionError('The saved Google caption API version is invalid.');
+    return `${/\/v\d+(?:alpha|beta)?$/i.test(base) ? base : `${base}/${version}`}/models/${encodeURIComponent(model)}:generateContent`;
+}
+
 /** Resolve private connection material under the account lock. Only its fingerprint is persisted. */
 export function resolveCaptionConfiguration(directories, settings) {
     const caption = settings.extension_settings?.caption ?? {};
@@ -75,6 +93,7 @@ export function resolveCaptionConfiguration(directories, settings) {
     const key = proxy ? String(chat.proxy_password || '') : readSecret(directories, SECRET_KEYS[keyName]) || '';
     let model = caption.multimodal_model || 'gpt-4-turbo';
     let url;
+    let wireApi = api;
     if (LOCAL_APIS.has(api)) {
         const base = address(caption.alt_endpoint_enabled ? caption.alt_endpoint_url : text.server_urls?.[api]);
         url = api === 'ollama' ? `${trimV1(base)}/api/generate` : `${trimV1(base)}/v1/chat/completions`;
@@ -82,15 +101,12 @@ export function resolveCaptionConfiguration(directories, settings) {
         if (model === 'ollama_custom') model = caption.ollama_custom_model;
         if (model === 'vllm_current') model = text.vllm_model;
     } else if (api === 'custom') {
-        url = `${address(chat.custom_url)}/chat/completions`;
         if (model === 'custom_current') model = chat.custom_model || '';
         if (model === 'custom_custom') model = caption.custom_model || '';
+        ({ api: wireApi, url } = getCustomCaptionTarget(chat.custom_url, chat.custom_api_format, model));
     } else if (api === 'anthropic') url = `${proxy || 'https://api.anthropic.com/v1'}/messages`;
     else if (api === 'google') {
-        const version = getConfigValue('gemini.apiVersion', 'v1beta');
-        if (!/^v\d+(?:alpha|beta)?$/i.test(version)) throw captionError('The saved Google caption API version is invalid.');
-        const base = proxy || 'https://generativelanguage.googleapis.com';
-        url = `${/\/v\d+(?:alpha|beta)?$/i.test(base) ? base : `${base}/${version}`}/models/${encodeURIComponent(model)}:generateContent`;
+        url = googleCaptionUrl(proxy || 'https://generativelanguage.googleapis.com', model);
     } else if (api === 'vertexai') {
         const region = chat.vertexai_region || 'us-central1';
         if (!/^[a-z0-9-]+$/.test(region)) throw captionError('The saved Vertex caption region is invalid.');
@@ -120,7 +136,7 @@ export function resolveCaptionConfiguration(directories, settings) {
     if (Object.entries(headers).some(([name, value]) => typeof value !== 'string' || /[\r\n]/.test(name + value))) {
         throw captionError('The saved caption headers are invalid.');
     }
-    return { source, api, model, url, key, headers, authMode: proxy ? 'proxy' : chat.vertexai_auth_mode || 'express',
+    return { source, api: wireApi, model, url, key, headers, authMode: proxy ? 'proxy' : chat.vertexai_auth_mode || 'express',
         systemPrompt: getConfigValue('openai.captionSystemPrompt', ''),
         bodyParams: api === 'custom' ? yamlControl(chat.custom_include_body) : {},
         exclude: api === 'custom' ? yamlControl(chat.custom_exclude_body, true) : [] };
@@ -177,11 +193,16 @@ export async function prepareCaptionRequest(config, { image, prompt, seed, signa
         Object.assign(headers, { 'anthropic-version': '2023-06-01', 'x-api-key': config.key });
         body = { model: config.model, max_tokens: 4096, messages: [{ role: 'user', content: [
             { type: 'image', source: { type: 'base64', media_type: mime, data: bytes } }, { type: 'text', text: prompt },
-        ] }] };
+        ] }], ...config.bodyParams };
     } else if (['google', 'vertexai'].includes(config.api)) {
         Object.assign(headers, await prepareGoogleRequestHeaders(config, { signal, fetchImpl }));
         body = { contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: mime, data: bytes } }] }],
-            safetySettings: [...GEMINI_SAFETY, ...(config.api === 'vertexai' ? VERTEX_SAFETY : [])] };
+            safetySettings: [...GEMINI_SAFETY, ...(config.api === 'vertexai' ? VERTEX_SAFETY : [])], ...config.bodyParams };
+    } else if (config.api === 'openai_responses') {
+        headers.Authorization = `Bearer ${config.key}`;
+        body = { model: config.model, input: [{ role: 'user', content: [
+            { type: 'input_text', text: prompt }, { type: 'input_image', image_url: dataUrl },
+        ] }], ...(config.systemPrompt ? { instructions: config.systemPrompt } : {}), ...config.bodyParams };
     } else if (config.api === 'ollama') body = { model: config.model, prompt, images: [bytes], stream: false };
     else {
         headers.Authorization = `Bearer ${config.key}`;
@@ -190,13 +211,13 @@ export async function prepareCaptionRequest(config, { image, prompt, seed, signa
         ] }], ...(config.api === 'zai' ? { max_tokens: 4096 } : {}), ...(config.api === 'ooba' ? { temperature: 0.1 } : {}),
         ...(config.api === 'pollinations' ? { seed } : {}), ...config.bodyParams };
         if (config.systemPrompt) body.messages.unshift({ role: config.api === 'groq' ? 'user' : 'system', content: config.systemPrompt });
-        for (const key of config.exclude) delete body[key];
         if (config.api === 'ooba') {
             body.messages.pop();
             body.messages.push({ role: 'user', content: prompt }, { role: 'user', content: [], image_url: dataUrl });
         }
-        if (body.stream === true) throw captionError('A caption needs a complete reply, not a partial stream.');
     }
+    for (const key of config.exclude ?? []) delete body[key];
+    if (config.api !== 'ollama' && body.stream === true) throw captionError('A caption needs a complete reply, not a partial stream.');
     Object.assign(headers, config.headers);
     const json = JSON.stringify(body);
     if (Buffer.byteLength(json) > (video ? 35 : 4) * 1024 * 1024) throw captionError('The caption request is too large to send.');
@@ -216,7 +237,9 @@ export async function sendCaptionRequest(config, request, { signal, fetchImpl = 
     const data = await readCaptionResponse(response, signal);
     const text = config.api === 'anthropic' ? data.content?.filter(part => part.type === 'text').map(part => part.text).join('\n')
         : ['google', 'vertexai'].includes(config.api) ? data.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? '').join('\n')
-            : config.api === 'ollama' ? data.response : data.choices?.[0]?.message?.content ?? data.message?.content?.[0]?.text;
+            : config.api === 'openai_responses' ? data.output?.filter(item => item.type === 'message')
+                .flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('\n')
+                : config.api === 'ollama' ? data.response : data.choices?.[0]?.message?.content ?? data.message?.content?.[0]?.text;
     return validateCaption(text);
 }
 

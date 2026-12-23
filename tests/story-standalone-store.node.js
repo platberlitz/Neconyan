@@ -8,7 +8,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import express from 'express';
 import { router as storyStudioRouter } from '../src/endpoints/story-studio.js';
+import { roleplayAccountBase } from '../src/roleplay-store.js';
 import { MANUSCRIPT_MAX_BYTES } from '../src/story-studio/manuscripts.js';
+import { fixture } from './roleplay-transactions-fixture.js';
 
 function userRoot(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-manuscripts-'));
@@ -188,6 +190,133 @@ test('rename and duplicate keep the prose, and a copy carries its own saved work
     assert.deepEqual(read.chat.slice(1).map(item => item.mes), ['Rain.', 'Again.']);
     assert.equal(read.chat[0].manuscript.id, copy.id);
     assert.deepEqual((await post('/state/get', { scope: 'standalone', chatId: copy.id })).body.state.archive, archive);
+});
+
+const bookOf = (directories, name) => path.join(directories.worlds, `${name}.json`);
+const storyFolders = directories => fs.readdirSync(path.join(directories.root, 'story-studio', 'manuscripts'));
+const lorebooks = directories => fs.readdirSync(directories.worlds).filter(name => name.endsWith('.json')).sort();
+
+/** A saved story linked to a lorebook. `bookFor(id)` names it; no `lore` leaves its file out. */
+async function linkedStory(post, directories, { bookFor = id => `Chat Book ${id}`, lore = 'The lamp has been out for years.', cast, prose = 'Rain.' } = {}) {
+    fs.mkdirSync(directories.worlds, { recursive: true });
+    const { story } = (await post('/manuscripts/create', { title: 'Lamp' })).body;
+    const book = bookFor(story.id);
+    if (lore) fs.writeFileSync(bookOf(directories, book), `${JSON.stringify({ entries: { 0: { uid: 0, key: ['lamp'], content: lore } }, extra: 'kept' }, null, 1)}\n`);
+    const request = nextSave(story, [passage(prose)]);
+    request.chat[0].chat_metadata.world_info = book;
+    if (cast) request.chat[0].chat_metadata.story_mode.cast = cast;
+    assert.equal((await post('/manuscripts/save', request)).status, 200);
+    return { id: story.id, book, header: request.chat[0], revision: request.chat[0].manuscript.revision, chat: request.chat };
+}
+
+for (const [account, open] of [
+    ['a new account', t => userRoot(t)],
+    ['an account with saved chats', t => {
+        const { directories } = fixture(t).scope;
+        assert.ok(roleplayAccountBase(directories), 'this account has the file lock');
+        return directories;
+    }],
+]) {
+    for (const cast of [undefined, { version: 1, story: 'first', people: [{ id: 'p_1', name: 'Mara', presence: 'mentioned', privateNotes: 'Knows.' }] }]) {
+        test(`a duplicate gets its own copy of the lorebook in ${account}, ${cast ? 'with' : 'without'} a cast`, async t => {
+            const directories = open(t);
+            directories.worlds ??= path.join(directories.root, 'worlds');
+            const post = await server(t, directories);
+            const { id, book } = await linkedStory(post, directories, { cast });
+            const before = [fs.readFileSync(fileOf(directories, id)), fs.readFileSync(bookOf(directories, book))];
+            const known = lorebooks(directories);
+
+            const { status, body } = await post('/manuscripts/duplicate', { id });
+            assert.equal(status, 200);
+            const metadata = (await post('/manuscripts/get', { id: body.story.id })).body.story.chat[0].chat_metadata;
+            assert.equal(metadata.world_info, `Chat Book ${body.story.id}`);
+            assert.deepEqual(metadata.story_mode.cast, cast);
+            assert.deepEqual(lorebooks(directories), [...known, `${metadata.world_info}.json`].sort());
+            assert.deepEqual(fs.readFileSync(bookOf(directories, metadata.world_info)), before[1]);
+
+            fs.writeFileSync(bookOf(directories, metadata.world_info), '{"entries":{}}');
+            assert.deepEqual(fs.readFileSync(fileOf(directories, id)), before[0]);
+            assert.deepEqual(fs.readFileSync(bookOf(directories, book)), before[1]);
+        });
+    }
+}
+
+test('a duplicate of a story with no lorebook, or with its lorebook file gone, starts with none', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    const { story } = (await post('/manuscripts/create', { title: 'Plain' })).body;
+    const plain = (await post('/manuscripts/duplicate', { id: story.id })).body.story;
+    assert.equal(fs.existsSync(directories.worlds), false);
+    const gone = await linkedStory(post, directories, { lore: '' });
+    const before = fs.readFileSync(fileOf(directories, gone.id));
+    const copy = (await post('/manuscripts/duplicate', { id: gone.id })).body.story;
+    for (const id of [plain.id, copy.id]) {
+        assert.equal(Object.hasOwn((await post('/manuscripts/get', { id })).body.story.chat[0].chat_metadata, 'world_info'), false);
+    }
+    assert.deepEqual(lorebooks(directories), []);
+    assert.deepEqual(fs.readFileSync(fileOf(directories, gone.id)), before);
+});
+
+test('a duplicate never writes over a lorebook that already has its name', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    const { id } = await linkedStory(post, directories);
+    const random = crypto.randomBytes;
+    t.mock.method(crypto, 'randomBytes', (size, ...rest) => (size === 8 ? Buffer.from('abcdef0123456789', 'hex') : random(size, ...rest)));
+    fs.writeFileSync(bookOf(directories, 'Chat Book ms_abcdef0123456789'), 'someone else\'s');
+    const copy = (await post('/manuscripts/duplicate', { id })).body.story;
+    assert.equal(copy.id, 'ms_abcdef0123456789');
+    const { world_info: name } = (await post('/manuscripts/get', { id: copy.id })).body.story.chat[0].chat_metadata;
+    assert.equal(name, 'Chat Book ms_abcdef0123456789 2');
+    assert.equal(fs.existsSync(bookOf(directories, name)), true);
+    assert.equal(fs.readFileSync(bookOf(directories, 'Chat Book ms_abcdef0123456789'), 'utf8'), 'someone else\'s');
+});
+
+test('a lorebook linked by hand, or by an earlier duplicate, stays shared', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    for (const book of ['The Harbour', 'Chat Book ms_0123456789abcdef', 'Chat Book notes']) {
+        const { id } = await linkedStory(post, directories, { bookFor: () => book });
+        const known = lorebooks(directories);
+        const copy = (await post('/manuscripts/duplicate', { id })).body.story;
+        assert.equal((await post('/manuscripts/get', { id: copy.id })).body.story.chat[0].chat_metadata.world_info, book);
+        assert.deepEqual(lorebooks(directories), known);
+    }
+});
+
+test('a duplicate that fails part way leaves no story and no lorebook behind', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    const refused = async (id, status) => {
+        const before = [storyFolders(directories), lorebooks(directories), fs.readFileSync(fileOf(directories, id))];
+        assert.equal((await post('/manuscripts/duplicate', { id })).status, status);
+        assert.deepEqual([storyFolders(directories), lorebooks(directories), fs.readFileSync(fileOf(directories, id))], before);
+    };
+
+    const full = await linkedStory(post, directories);
+    const request = nextSave(full, [passage('')]);
+    request.chat[1].mes = 'a'.repeat(MANUSCRIPT_MAX_BYTES - Buffer.byteLength(textOf(request.chat)));
+    assert.equal((await post('/manuscripts/save', request)).status, 200);
+    await refused(full.id, 413);
+
+    const unreadable = await linkedStory(post, directories, { lore: '' });
+    fs.mkdirSync(bookOf(directories, unreadable.book));
+    await refused(unreadable.id, 500);
+
+    const { id } = await linkedStory(post, directories);
+    const sidecars = path.join(directories.root, 'story-studio', 'standalone');
+    const locator = { scope: 'standalone', chatId: id };
+    const { revisions } = (await post('/state/get', locator)).body.state;
+    assert.equal((await post('/state/save', { ...locator, patch: { archive: [{ id: 'cut', originalIndex: 0, text: 'A cut line' }] }, expectedRevisions: revisions })).status, 200);
+    const [sidecar] = fs.readdirSync(sidecars);
+    fs.rmSync(path.join(sidecars, sidecar), { recursive: true });
+    fs.mkdirSync(path.join(sidecars, sidecar));
+    await refused(id, 500);
+    assert.deepEqual(fs.readdirSync(sidecars), [sidecar]);
 });
 
 test('delete keeps one recovery copy and removes the story with its saved working data', async t => {

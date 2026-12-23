@@ -167,6 +167,7 @@ describe('Story Studio prompt blocks', () => {
         expect(blocks.TEMPLATE_IDS).toEqual([
             'continue', 'sceneSetting', 'suggestDirections', 'prewriterShort', 'prewriterNormal',
             'prewriterExtensive', 'clarifyQuestions', 'refinePassage', 'summarizeChapter',
+            'castFill', 'castSuggest',
         ]);
         for (const id of blocks.TEMPLATE_IDS) expect(blocks.DEFAULT_TEMPLATES[id]).toEqual(expect.any(String));
         for (const file of ['prompt-blocks.js', 'prewriter.js', 'directions.js', 'compaction.js', 'debug.js']) {

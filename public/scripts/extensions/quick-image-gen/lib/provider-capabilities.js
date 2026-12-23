@@ -2,6 +2,7 @@ import { formatLocaleSlots } from "../../../localization-format.js";
 import { uiText } from "../../../ui-text.js";
 import { getPixaiModelFamily, supportsPixaiNegativePrompt } from "./pixai.js";
 import { supportsPixaiContextImages } from "./pixai-editing.js";
+import { getKieModel, getKieReferenceLimit } from "./kie.js";
 
 const ALL_CONTROLS = Object.freeze({
     steps: true,
@@ -39,6 +40,7 @@ export const PROVIDER_GENERATION_CAPABILITIES = Object.freeze({
     zai: NO_DIFFUSION_CONTROLS,
     // Tsubaki and unknown model IDs: PixAI sets sampling itself and rejects the fields.
     pixai: Object.freeze({ ...NO_DIFFUSION_CONTROLS, seed: true, sequentialSeeds: true }),
+    kie: NO_DIFFUSION_CONTROLS,
     local: ALL_CONTROLS,
     comfyui: ALL_CONTROLS,
 });
@@ -300,6 +302,11 @@ export function getProviderGenerationCapabilities(provider, settings = {}, custo
         return Object.freeze({ ...PROVIDER_GENERATION_CAPABILITIES.pixai,
             referenceImages: supportsPixaiContextImages(settings?.pixaiModel) });
     }
+    if (provider === "kie") {
+        const seed = Boolean(getKieModel(settings?.kieModel)?.seed);
+        return Object.freeze({ ...NO_DIFFUSION_CONTROLS, seed, sequentialSeeds: seed,
+            referenceImages: getKieReferenceLimit(settings?.kieModel) > 0 });
+    }
     return PROVIDER_GENERATION_CAPABILITIES[provider] || ALL_CONTROLS;
 }
 
@@ -316,6 +323,10 @@ export function providerSupportsNegativePrompt(provider, settingsOrModel = null)
     if (PROVIDERS_WITHOUT_NEGATIVE_PROMPT.has(name)) return false;
     if (name === "pixai" && settingsOrModel != null) {
         return supportsPixaiNegativePrompt(getSettingsPixaiModel(settingsOrModel));
+    }
+    if (name === "kie" && settingsOrModel != null) {
+        const model = typeof settingsOrModel === "string" ? settingsOrModel : settingsOrModel.kieModel;
+        return Boolean(getKieModel(model)?.negativeLimit);
     }
     return true;
 }

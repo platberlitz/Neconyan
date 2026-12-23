@@ -28,7 +28,7 @@ export function reasoningOnlyResult(result) {
         || response?.output?.some?.(part => part.type === 'function_call')
         || candidate?.content?.parts?.some(part => part.functionCall)) return null;
     const reasoning = normalizeContentText(result.reasoning ?? message?.reasoning_content ?? message?.reasoning ?? message?.thinking
-        ?? extractProviderReasoning(selected, { mainApi: 'openai', chatCompletionSource: result.generation?.source }));
+        ?? extractProviderReasoning(selected, { mainApi: 'openai', chatCompletionSource: result.generation?.protocol ?? result.generation?.source }));
     if (!reasoning.trim()) return null;
     const finishReason = choice?.finish_reason ?? candidate?.finishReason ?? response?.stop_reason;
     const limited = finishReason === 'length' || finishReason === 'max_tokens' || finishReason === 'MAX_TOKENS';

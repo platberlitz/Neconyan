@@ -441,7 +441,7 @@ describe('Neconyan workspace rail behavior', () => {
             'Preset Tools', 'Chat Completion Tabs', 'Dialogue Colors', 'Termeownal UI', 'BotSearcher',
             'Prompt Tags', 'Regex Agent Themes', 'Macro Enhanced', 'World Info Lab', 'Prompting Lab',
             'Debugger', 'Chat Archive', 'CSS Snippets', 'Lorebook Distiller', 'Card & Lorebook Time Machine',
-            'Deep Swipe', 'Meownuscript', 'Meower', 'Pawthfinder', 'Quick Image Gen', 'Character Expressions', 'Regexes',
+            'Deep Swipe', 'Meownuscript', 'Meower', 'Pawthfinder', 'Quick Image Gen', 'Image Sandbox', 'Character Expressions', 'Regexes',
         ]);
         expect(welcomeSource).toContain('[\'extensions\', \'Extensions\', \'fa-cubes\']');
         expect(welcomeSource).toContain('class="neconyan-rail-advanced"');
@@ -748,7 +748,7 @@ describe('Neconyan workspace rail behavior', () => {
         expect(groups.primary).toContain('chat-archive');
         expect(groups.primary[groups.primary.indexOf('chat-archive') - 1]).toBe('gallery');
         expect(groups.advanced).toEqual(['presets', 'sampling', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe']);
-        expect(groups.lore).toEqual(['persona', 'expressions', 'quick-image-gen', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine']);
+        expect(groups.lore).toEqual(['persona', 'expressions', 'quick-image-gen', 'image-sandbox', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine']);
         expect(groups.appearance).toEqual(['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes']);
         expect(groups.finer).toEqual(['server', 'console-logs', 'debugger']);
 
@@ -799,16 +799,19 @@ describe('Neconyan workspace rail behavior', () => {
             'third-party/Neconyan-PromptTags': byId['third-party/Neconyan-PromptTags'],
             'third-party/Neconyan-Preset-Tools': byId['third-party/Neconyan-Preset-Tools'],
             'third-party/ChatCompletionTabs': byId['third-party/ChatCompletionTabs'],
+            'image-sandbox': { ...byId['image-sandbox'], enabled: false },
         };
         const context = vm.createContext({
+            NECONYAN_NATIVE_TOOL_DEFINITIONS: definitions,
             findNeconyanNativeTool: id => tools[id] ?? null,
             openNeconyanNativeManage: label => calls.push(['manage', label]),
             openNeconyanNativeTool: tool => calls.push(['open', tool.label]),
             openNeconyanNativeExtensionSettings: tool => calls.push(['settings', tool.label]),
             toggleNeconyanNativeTool: tool => calls.push(['toggle', tool.label]),
         });
+        vm.runInContext(tabsSource.match(/^function getNeconyanNativeManageLabel\([\s\S]*?^}/m)[0], context);
         vm.runInContext(tabsSource.match(/^function activateNeconyanRailTool\([\s\S]*?^}/m)[0], context);
-        expect(Object.keys(tools).map(id => context.activateNeconyanRailTool(id))).toEqual([true, true, true, true, true]);
+        expect(Object.keys(tools).map(id => context.activateNeconyanRailTool(id))).toEqual([true, true, true, true, true, true]);
         expect(context.activateNeconyanRailTool('missing')).toBe(false);
         expect(calls).toEqual([
             ['open', 'Debugger'],
@@ -816,6 +819,7 @@ describe('Neconyan workspace rail behavior', () => {
             ['settings', 'Prompt Tags'],
             ['settings', 'Preset Tools'],
             ['toggle', 'Chat Completion Tabs'],
+            ['manage', 'Quick Image Gen'],
         ]);
         expect(byId['third-party/ChatCompletionTabs']).toMatchObject({ toggle: '#ChatCompletionTabs-enabled', unit: '#ChatCompletionTabs-drawer' });
         expect(byId['third-party/ChatCompletionTabs'].actions).toEqual(['toggle', 'settings']);

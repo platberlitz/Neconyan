@@ -7,6 +7,7 @@ import { captureAssistantToolRequest, admitAssistantToolJob } from './assistant-
 import { readNativeMediaJobResult } from './media-jobs.js';
 import { ASSISTANT_TOOL_NAMES, nativeToolDefinitions } from './native-tool-definitions.js';
 import { normaliseRoleplayToolCalls } from './roleplay-tool-calls.js';
+import { toolCallMessage } from './tool-call-replay.js';
 
 const invalid = message => roleplayError('CONVERSATION_ASSISTANT_TOOLS', message, 409);
 const stopped = new Set(['failed', 'interrupted', 'conflict', 'cancelled']);
@@ -93,9 +94,7 @@ export async function generateConversationAssistantReply(context, snapshot, opti
             if (result.callId !== call.id || result.tool !== call.name) throw invalid('The saved assistant result belongs to a different tool call.');
             results.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result.result ?? { status: result.status }) });
         }
-        history.push({ role: 'assistant', content: '', tool_calls: calls.map(call => ({
-            id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-        })) }, ...results);
+        history.push(toolCallMessage(response.response, calls), ...results);
         if (Buffer.byteLength(JSON.stringify(history)) > 2 * 1024 * 1024) throw invalid('The Conversation assistant tool history is full.');
     }
     throw invalid('The assistant could not finish its reply.');

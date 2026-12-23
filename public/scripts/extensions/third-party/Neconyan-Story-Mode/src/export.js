@@ -28,6 +28,7 @@ import {
     savePromptConfig,
 } from './prompt-blocks.js';
 import { button, h } from './dom.js';
+import { castForExport, hasPrivateParts, loreForExport, normaliseCast } from './cast-model.js';
 
 export const BUNDLE_FORMAT = 'neconyan-story';
 export const BUNDLE_VERSION = 1;
@@ -485,8 +486,13 @@ export function normalizeBundleLibrarian(raw) {
     return normaliseLibrarianState(state);
 }
 
-/** The whole story as one JSON document. `meta` may carry `title` and `exportedAt`. */
-export function buildStoryBundle({ model, outline = [], beats = [], lore = [], archive = [], librarian = null, promptBlocks = null, meta = {} } = {}) {
+/**
+ * The whole story as one JSON document. `meta` may carry `title` and `exportedAt`. Private notes and
+ * people switched Off stay out, along with their Codex entries, unless `includePrivate` is set.
+ */
+export function buildStoryBundle({ model, outline = [], beats = [], lore = [], archive = [], librarian = null, promptBlocks = null, cast = null, includePrivate = false, meta = {} } = {}) {
+    const people = normaliseCast(cast);
+    const shared = castForExport(people, { includePrivate });
     const manuscript = normalizeManuscript(model);
     const title = cleanTitle(meta?.title) || manuscript.title || 'Story';
     return {
@@ -497,10 +503,12 @@ export function buildStoryBundle({ model, outline = [], beats = [], lore = [], a
         manuscript: { ...manuscript, title: manuscript.title || title },
         outline: normalizeOutline(outline),
         beats: normalizeBeats(beats),
-        lore: normalizeLore(lore),
+        lore: normalizeLore(loreForExport(lore, people, { includePrivate })),
         archive: normalizeBundleArchive(archive),
         librarian: normalizeBundleLibrarian(librarian),
         promptBlocks: normalizePromptConfig(promptBlocks),
+        ...(shared ? { cast: shared } : {}),
+        ...(includePrivate ? { includesPrivate: true } : {}),
     };
 }
 
@@ -554,6 +562,10 @@ export function parseStoryBundle(raw) {
     };
     const legacy = normalizeLegacyErrata(value.legacyErrata ?? value.errata);
     if (legacy.length) bundle.legacyErrata = legacy;
+    const includePrivate = value.includesPrivate === true;
+    const cast = castForExport(normaliseCast(value.cast), { includePrivate });
+    if (cast) bundle.cast = cast;
+    if (includePrivate) bundle.includesPrivate = true;
     return bundle;
 }
 
@@ -795,16 +807,17 @@ export async function importFromBundle(bundle, { promptBlocks = false, archive =
 
 // ---------------------------------------------------------------- gathering the live story
 
-export async function collectStoryBundle(model, context = api.ctx()) {
+export async function collectStoryBundle(model, context = api.ctx(), { includePrivate = false } = {}) {
     const source = captureSource(context);
     const meta = structuredClone(api.getStoryMeta());
-    const snapshot = { model: exportModel(context, meta, { title: model?.title }), meta, promptBlocks: structuredClone(activePromptConfig()) };
+    const snapshot = { model: exportModel(context, meta, { title: model?.title }), meta, promptBlocks: structuredClone(activePromptConfig()), cast: structuredClone(normaliseCast(api.getStudioMeta('cast'))) };
     const codex = await import('./codex.js');
     assertCurrentSource(source, api.ctx());
     const [lore, state] = await Promise.all([codex.getLoreEntries(), readArchiveState(source, true)]);
     assertCurrentSource(source, api.ctx());
     return buildStoryBundle({ model: snapshot.model, outline: snapshot.meta.outline, beats: snapshot.meta.beats,
-        lore, archive: state.archive, librarian: state.librarian, promptBlocks: snapshot.promptBlocks, meta: { title: model?.title } });
+        lore, archive: state.archive, librarian: state.librarian, promptBlocks: snapshot.promptBlocks,
+        cast: snapshot.cast, includePrivate, meta: { title: model?.title } });
 }
 
 /** JSZip ships in public/lib (the host loads it the same way for EPUB files) and sets window.JSZip. */
@@ -1074,6 +1087,7 @@ export async function openExportDialog() {
         paper: 'current',
         typeface: settings.serif ? 'serif' : 'sans',
         title: defaultStoryTitle(context),
+        includePrivate: false,
     };
     let model = exportModel(context, meta, { title: state.title });
 
@@ -1096,7 +1110,7 @@ export async function openExportDialog() {
         { id: 'markdown', name: 'Markdown', hint: 'For editors and notes apps' },
         { id: 'html', name: 'HTML', hint: 'A web page on your paper' },
         { id: 'text', name: 'Plain text', hint: 'Prose and headings only' },
-        { id: 'bundle', name: 'Story Bundle', hint: 'Prose, outline, beats, lore, archive and prompt blocks' },
+        { id: 'bundle', name: 'Story Bundle', hint: 'Prose, outline, beats, cast, lore, archive and prompt blocks' },
     ], state.format, (value) => {
         state.format = value;
         refresh();
@@ -1106,6 +1120,21 @@ export async function openExportDialog() {
         { id: 'zip', name: 'Zip archive', hint: 'The bundle plus Markdown, HTML and plain text copies' },
     ], state.packaging, (value) => {
         state.packaging = value;
+        refresh();
+    });
+
+    // Off every time the window opens: sharing a writer's private notes is a choice for this one file.
+    const holdsPrivate = hasPrivateParts(normaliseCast(api.getStudioMeta('cast')));
+    const privacy = h('div', 'sbstory-export-group sbstory-export-private');
+    const privacyNote = h('p', 'sbstory-export-note', '', { id: 'sbstory-export-private-note', role: 'status' });
+    const privacyRow = h('label', 'sbstory-export-option');
+    const privacyTick = h('input', 'sbstory-export-check', '', { type: 'checkbox', name: 'sbstory-export-private', 'aria-describedby': 'sbstory-export-private-note' });
+    const privacyText = h('span', 'sbstory-export-option-text');
+    privacyText.append(h('span', 'sbstory-export-option-name', 'Include private notes and people switched Off'));
+    privacyRow.append(privacyTick, privacyText);
+    privacy.append(privacyNote, privacyRow);
+    privacyTick.addEventListener('change', () => {
+        state.includePrivate = privacyTick.checked;
         refresh();
     });
 
@@ -1128,7 +1157,7 @@ export async function openExportDialog() {
     fileRow.append(h('span', 'sbstory-export-field-label', 'File name'), fileName);
     const status = h('p', 'sbstory-export-status', '', { role: 'status' });
 
-    body.append(summary, titleField, formats, packaging, pageStyle, fileRow, status, importSection());
+    body.append(summary, titleField, formats, packaging, privacy, pageStyle, fileRow, status, importSection());
 
     const footer = h('div', 'sbstory-export-footer');
     const cancel = button('Cancel', { title: 'Close without exporting', className: 'sbstory-export-cancel' });
@@ -1148,6 +1177,11 @@ export async function openExportDialog() {
     function refresh() {
         const zip = state.format === 'bundle' && state.packaging === 'zip';
         packaging.hidden = state.format !== 'bundle';
+        privacy.hidden = state.format !== 'bundle' || !holdsPrivate;
+        const warning = state.includePrivate
+            ? 'Anyone you give this file to can read them.'
+            : 'Private notes and people switched Off are left out of this file.';
+        if (privacyNote.textContent !== warning) privacyNote.textContent = warning;
         pageStyle.hidden = !(state.format === 'html' || zip);
         fileName.textContent = exportFileName(state.title, zip ? 'zip' : state.format);
         exportButton.disabled = busy || !model.passages;
@@ -1189,7 +1223,7 @@ export async function openExportDialog() {
             if (state.format === 'text') saveText(toPlainText(model), 'text/plain;charset=utf-8');
             if (state.format === 'bundle') {
                 status.textContent = 'Gathering the outline, lore and archive...';
-                const bundle = await collectStoryBundle(model);
+                const bundle = await collectStoryBundle(model, api.ctx(), { includePrivate: holdsPrivate && state.includePrivate });
                 assertCurrentSource(owner, api.ctx());
                 const json = JSON.stringify(bundle, null, 2);
                 assertExportHolds(model, parseStoryBundle(json), 'bundle');

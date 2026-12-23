@@ -19402,7 +19402,7 @@
   "The account reset request is missing. Start again.": "Manca la richiesta di ripristino dell'account. Ricomincia.",
   "This request belongs to a different task. Start again.": "Questa richiesta appartiene a un'altra operazione. Ricomincia.",
   "That code is not correct.": "Il codice non è corretto.",
-  "Server-side text rules for AI replies must use plain find-and-replace. Macros (placeholders such as {{user}}) and capture groups only work in the browser, so remove them or use a rule that only changes the prompt.": "Le regole di testo lato server per le risposte dell'IA devono usare un semplice trova e sostituisci. Le macro (segnaposto come {{user}}) e i gruppi di cattura funzionano solo nel browser, quindi rimuovili o usa una regola che modifica solo il prompt.",
+  "Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.": "Le regole di testo lato server per le risposte dell'IA non possono eseguire alcune macro, come {{random}} o, fuori da Conversazione e Roleplay, {{user}}. Rimuovile o usa una regola che modifica solo il prompt.",
   "The character edit changed before it was reviewed.": "La modifica del personaggio è cambiata prima di essere rivista.",
   "The approved character change has no finished save record.": "La modifica approvata del personaggio non ha un record di salvataggio completato.",
   "The caption key is missing.": "Manca la chiave per le didascalie.",

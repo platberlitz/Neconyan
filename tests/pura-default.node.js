@@ -17,7 +17,7 @@ import {
 } from '../scripts/sync-default-chat-preset.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const APPROVED_17_SHA256 = '95e9884530fc8002f18b90505f1043654c161f601af5121910fc32990e3a0c94';
+const APPROVED_17_SHA256 = '57b4ffb6a7fe22ada7076933bfd0e0a611faea6d92d12f76034f3b6ba88f4da0';
 const ARCHIVED_16_SHA256 = '5e9078e68dcb1baa552b6c3b05e54cf83c0cc638c926e5a6edad66a0ea40b91b';
 const LIVING_WORLD = [
     '# Living World',

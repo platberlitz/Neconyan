@@ -70,6 +70,7 @@ import { groupViewerMissedLines, roleplayGroupViewer } from './roleplay-group-sc
 import { sameGroupViewers } from '../../public/scripts/group-chat-visibility.js';
 import { lastPromptRecorder, roleplayPromptKeys } from '../scratchpad/last-prompts.js';
 import { assistantPrefillWasSkipped } from '../../public/scripts/assistant-prefill.js';
+import { getMaterialApiFormat, getMaterialProtocolSource } from './material-protocol.js';
 
 const MAX_REPLY_BYTES = 256 * 1024;
 const REQUEST_OVERRIDES = new Set(['temperature', 'top_p', 'top_k', 'min_p', 'seed', 'frequency_penalty',
@@ -115,7 +116,7 @@ function replyOutput(result, effect, name, material) {
     }
     const response = result.response;
     const controls = { mainApi: material?.backend === 'text' ? 'textgenerationwebui' : 'openai',
-        textGenType: material?.source, chatCompletionSource: material?.source,
+        textGenType: material?.source, chatCompletionSource: material?.protocol ?? material?.source,
         showThoughts: material?.backend === 'text' || material?.showThoughts };
     const reasoning = result.reasoning ?? (material ? extractProviderReasoning(response, controls) : response?.choices?.[0]?.message?.reasoning_content
         ?? response?.choices?.[0]?.message?.reasoning ?? response?.thinking
@@ -1009,9 +1010,9 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         preparedContent: preparedHistory?.content,
         companionHostIndex: preparedHistory?.companionHostIndex,
         toolHistory: hasToolHistory, toolSource: namingMaterial?.source, toolModel: namingMaterial?.profile?.model,
-        signaturePolicy: request.serverPrompt ? { source: namingMaterial.source,
+        signaturePolicy: request.serverPrompt ? { source: namingMaterial.source, format: getMaterialApiFormat(namingMaterial),
             model: request.modelOverride || namingMaterial.profile?.model, include: chatInput && supportsChatSignatures(toolControls),
-            reasoning: chatInput && supportsInterleavedToolReasoning(namingMaterial.source) && (toolControls.show_thoughts || toolControls.auto_append_reasoning_tags)
+            reasoning: chatInput && supportsInterleavedToolReasoning(getMaterialProtocolSource(namingMaterial)) && (toolControls.show_thoughts || toolControls.auto_append_reasoning_tags)
                 ? toolControls.tool_reasoning_mode : 'disabled' } : undefined,
         characterName: request.characterName, group: source.locator.group, userName,
         namesBehavior: chatInput ? (toolControls.names_behavior ?? 0)

@@ -2616,6 +2616,7 @@ function setNeconyanRailCollapsed(collapsed) {
 // Rail routes that open a bundled extension; the shell hides each button until its extension is installed.
 const NECONYAN_RAIL_TOOL_ROUTES = Object.freeze({
     'gallery': 'quick-image-gen',
+    'image-sandbox': 'image-sandbox',
     'chat-archive': 'neconyan-chats-archive',
     'preset-tools': 'third-party/Neconyan-Preset-Tools',
     'chat-completion-tabs': 'third-party/ChatCompletionTabs',
@@ -3157,6 +3158,7 @@ function ensureNeconyanRail() {
         ['persona', 'Persona', 'fa-face-smile'],
         ['expressions', t`Character Expressions`, 'fa-masks-theater'],
         ['quick-image-gen', 'Quick Image Gen', 'fa-image'],
+        ['image-sandbox', 'Image Sandbox', 'fa-paintbrush'],
         ['botsearcher', 'BotSearcher', 'fa-binoculars'],
         ['pathfinder', 'Pawthfinder', 'fa-diamond-turn-right'],
         ['world-info-lab', 'World Info Lab', 'fa-book-open-reader'],

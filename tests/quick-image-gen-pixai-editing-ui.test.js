@@ -144,7 +144,7 @@ describe('Quick Image Gen wires PixAI editing into the browser', () => {
         expect(index).toMatch(/pixai: \["pixaiKey", "pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras", "pixaiRefImages"\]/);
         expect(index).toMatch(/if \(s\.provider === "pixai"\) return s\.pixaiRefImages \|\| \[\];/);
         expect(index).toMatch(/pixaiRefImages: \[\.\.\.\(s\.pixaiRefImages \|\| \[\]\)\]/);
-        expect(index).toMatch(/"nanogptRefImages", "pixaiRefImages"\]\)/);
+        expect(index).toMatch(/"nanogptRefImages", "pixaiRefImages", "kieRefImages"\]\)/);
         expect(index).toMatch(/settings\.pixaiRefImages = \[\];/);
     });
 
@@ -158,7 +158,7 @@ describe('Quick Image Gen wires PixAI editing into the browser', () => {
     });
 
     test('the edit chosen in the dialog reaches the one PixAI generator and is dropped afterwards', () => {
-        expect(index).toMatch(/settings\.provider === "pixai" && pendingPixaiEdit && !options\.pixaiEdit\s*\?\s*\{ \.\.\.options, pixaiEdit: pendingPixaiEdit \}/);
+        expect(index).toMatch(/settings\.provider === "pixai" && pendingPixaiEdit && !options\.pixaiEdit && !options\.externalRun\s*\?\s*\{ \.\.\.options, pixaiEdit: pendingPixaiEdit \}/);
         expect(index).toMatch(/const edit = pixaiEditFromSettings\(\{ \.\.\.s, pixaiEdit: options\.pixaiEdit \}\);/);
         expect(index).toMatch(/pendingPixaiEdit = null;/);
         const start = index.indexOf('async function generatePixaiEdit(');

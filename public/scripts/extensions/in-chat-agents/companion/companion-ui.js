@@ -26,8 +26,9 @@ import {
 } from '../agent-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from '../regex-scripts.js';
 import { resolveCompanionContentMacros } from './companion-macros.js';
-import { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
+import { buildPlotCompassControls, markPlotCompassControlsSaved, PLOT_COMPASS_FIELD_SELECTOR, PLOT_COMPASS_TEXT_SELECTOR, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
+import { applyPendingPlotCompassRenames, getPlotCompassStamp, isSamePlotCompassIdentity, resolvePlotCompassStamp } from './plot-compass-stamp.js';
 import { buildTropeGuardControls, getTropeGuardControlFields, markTropeGuardControlsSaved, readTropeGuardControls } from './trope-guard-controls.js';
 import { CHATROOM_FEED_PROBE_RE, buildChatroomReplyRunOptions, normalizeChatroomField, foldChatroomGreentextLines, normalizeChatroomGeneratedLine } from './chatroom-feed.js';
 import { foldMessageInboxLines } from './message-inbox-feed.js';
@@ -1163,7 +1164,7 @@ async function sendChatroomUserReply({ agentId, messageIndex, userInput = '', bu
     }
 }
 
-async function savePlotCompassObjective({ agentId, messageIndex, objectives, button = null, inputField = null } = {}) {
+async function savePlotCompassObjective({ agentId, messageIndex, objectives, stamp, button = null, inputField = null } = {}) {
     const agent = getAgentById(agentId);
     if (!agent || !isPlotCompassAgent(agent)) {
         toastr.warning('Plot Compass is not available.');
@@ -1180,14 +1181,14 @@ async function savePlotCompassObjective({ agentId, messageIndex, objectives, but
     button?.prop?.('disabled', true);
     inputField?.prop?.('disabled', true);
     try {
-        const identity = getPlotCompassIdentity();
-        await saveAgent(agent.id, { update: draft => {
+        const getIdentity = () => resolvePlotCompassStamp(stamp) ?? getPlotCompassIdentity();
+        if (objectives.length) await saveAgent(agent.id, { update: draft => {
             if (!draft) return null;
-            draft.settings = setPlotCompassObjectives(draft.settings, identity, objectives);
+            draft.settings = setPlotCompassObjectives(applyPendingPlotCompassRenames(draft.settings), getIdentity(), objectives);
             return draft;
         } });
         markPlotCompassControlsSaved(inputField);
-        if (!isMessageTargetCurrent(targetMessage, target, messageIndex)) {
+        if (!isSamePlotCompassIdentity(getIdentity(), getPlotCompassIdentity()) || !isMessageTargetCurrent(targetMessage, target, messageIndex)) {
             toastr.warning('The chat changed while saving, so the objective was saved but not run.');
             return;
         }
@@ -1200,7 +1201,7 @@ async function savePlotCompassObjective({ agentId, messageIndex, objectives, but
     }
 }
 
-async function saveTropeGuardFromCard({ agentId, messageIndex, controls, button = null, fields = [] } = {}) {
+async function saveTropeGuardFromCard({ agentId, messageIndex, controls, stamp, button = null, fields = [] } = {}) {
     const agent = getAgentById(agentId);
     if (!agent || !isTropeGuardAgent(agent)) {
         toastr.warning('Trope Guard is not available.');
@@ -1218,14 +1219,14 @@ async function saveTropeGuardFromCard({ agentId, messageIndex, controls, button 
     button?.prop?.('disabled', true);
     inputs.prop('disabled', true);
     try {
-        const identity = getPlotCompassIdentity();
-        await saveAgent(agent.id, { update: draft => {
+        const getIdentity = () => resolvePlotCompassStamp(stamp) ?? getPlotCompassIdentity();
+        if (controls.lists.length || controls.autoRewrite !== undefined) await saveAgent(agent.id, { update: draft => {
             if (!draft) return null;
-            draft.settings = setTropeGuardLists(draft.settings, identity, controls.lists, { autoRewrite: controls.autoRewrite });
+            draft.settings = setTropeGuardLists(applyPendingPlotCompassRenames(draft.settings), getIdentity(), controls.lists, { autoRewrite: controls.autoRewrite });
             return draft;
         } });
         markTropeGuardControlsSaved(fields);
-        if (!isMessageTargetCurrent(targetMessage, target, messageIndex)) {
+        if (!isSamePlotCompassIdentity(getIdentity(), getPlotCompassIdentity()) || !isMessageTargetCurrent(targetMessage, target, messageIndex)) {
             toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
             return;
         }
@@ -1404,11 +1405,12 @@ async function handleCompanionAction(event) {
 
     if (action === 'plot-compass-save') {
         const card = $(event.currentTarget).closest('.ica--companion-card');
-        const inputField = card.find('[data-role="plot-compass-objective"]:not(:disabled), [data-role="plot-compass-enabled"]:not(:disabled)');
+        const inputField = card.find(PLOT_COMPASS_FIELD_SELECTOR);
         await savePlotCompassObjective({
             agentId,
             messageIndex,
             objectives: readPlotCompassControls(card[0]),
+            stamp: getPlotCompassStamp(card[0]),
             button: $(event.currentTarget),
             inputField,
         });
@@ -1421,6 +1423,7 @@ async function handleCompanionAction(event) {
             agentId,
             messageIndex,
             controls: readTropeGuardControls(card[0]),
+            stamp: getPlotCompassStamp(card[0]),
             button: $(event.currentTarget),
             fields: getTropeGuardControlFields(card[0]),
         });
@@ -1513,8 +1516,12 @@ export function initCompanionCardUi() {
         await runCompanionsFromMessageButton(messageIndex, this);
     });
     $(document).on('click', '.ica--companion-action, .ica--companion-control-action', event =>
-        runCompanionViewAction(event.currentTarget, () => handleCompanionAction(event)));
-    $(document).on('keydown', '.ica--companion-card [data-role="plot-compass-objective"]', submitPlotCompassOnEnter);
+        runCompanionViewAction(event.currentTarget, () => handleCompanionAction(event)).catch(error => {
+            console.error('[InChatAgents] Companion note action failed:', error);
+            toastr.error(error?.message || 'That action could not finish. Try again.');
+        }));
+    // jQuery cannot match :is() in a delegated selector, so each field is listed.
+    $(document).on('keydown', PLOT_COMPASS_TEXT_SELECTOR.split(', ').map(selector => `.ica--companion-card ${selector}`).join(', '), submitPlotCompassOnEnter);
     // Document-level catch-all: covers cards and any other surface rendering companion
     // bodies. The panel binds its own element-level handler first (to close itself), and
     // its stopPropagation keeps this one from double-inserting.

@@ -148,7 +148,7 @@ for (const phone of [true, false]) {
             expect(storedNote.empty).toBe('');
             expect(storedNote.clothingMeta).toEqual({ enabled: false, execution: 'companion', phase: 'post', format: 'html' });
             expect(storedNote.plotMeta).toEqual({
-                version: 2,
+                version: 3,
                 enabled: false,
                 execution: 'companion',
                 phase: 'post',
