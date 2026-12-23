@@ -1570,7 +1570,7 @@
           "npc": "kit-arkwright",
           "kind": "ask",
           "label": "Ask Kit what Dr Peake gave him that night",
-          "gist": "He says he was handed a body, late, on the night of the van. He was told she was already dead. He says it to the spade.",
+          "gist": "He says he was handed a body, late, on the night of the van. He was told she was already dead. The next morning Dr Peake had him plaster over her front door and nail a new lid on the well. He says it to the spade.",
           "effects": [
             {
               "type": "fact.reveal",
@@ -1828,7 +1828,7 @@
               "tag": "say",
               "speaker": "bryony-sallow",
               "expression": "pleased",
-              "text": "You must be perished. I am Bryony. That is Kit, he is only here for the stove."
+              "text": "You must be perished. I'm Bryony. That's Kit, he's only here for the stove."
             },
             {
               "tag": "narrate",
@@ -1849,7 +1849,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "neutral",
-                "text": "There is no Miss Rudd here."
+                "text": "There's no Miss Rudd here."
               },
               {
                 "tag": "narrate",
@@ -1861,7 +1861,7 @@
                 "tag": "say",
                 "speaker": "bryony-sallow",
                 "expression": "neutral",
-                "text": "What, these? That was the cat. He is a devil when he wants to be."
+                "text": "What, these? That was the cat. He's a devil when he wants to be."
               },
               {
                 "tag": "narrate",
@@ -1895,7 +1895,7 @@
                 "tag": "say",
                 "speaker": "bryony-sallow",
                 "expression": "neutral",
-                "text": "I look out there too, most nights. I leave the lamp on. I could not tell you why."
+                "text": "I look out there too, most nights. I leave the lamp on. I couldn't tell you why."
               }
             ],
             "kit-bag:thank": [
@@ -1907,7 +1907,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "shocked",
-                "text": "I do not mind. Most people tell me to hurry up."
+                "text": "I don't mind. Most people tell me to hurry up."
               },
               {
                 "tag": "narrate",
@@ -1923,7 +1923,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "neutral",
-                "text": "Suit yourself. It is not far. Nothing is, here."
+                "text": "Suit yourself. It's not far. Nothing is, here."
               }
             ]
           }
@@ -1938,7 +1938,7 @@
               "tag": "say",
               "speaker": "mrs-agnes-thistlewood",
               "expression": "pleased",
-              "text": "There you are, love, and frozen through. Sit, sit. I am Mrs Thistlewood. You will stay for the Supper, of course you will."
+              "text": "There you are, love, and frozen through. Sit, sit. I'm Mrs Thistlewood. You'll stay for the Supper, of course you will."
             },
             {
               "tag": "narrate",
@@ -1961,7 +1961,7 @@
                 "tag": "say",
                 "speaker": "mrs-agnes-thistlewood",
                 "expression": "worried",
-                "text": "There is nobody of that name, love. I am so sorry. I know everyone who ever slept a night in this village, and I would tell you."
+                "text": "There's nobody of that name, love. I'm so sorry. I know everyone who ever slept a night in this village, and I'd tell you."
               },
               {
                 "tag": "narrate",
@@ -2044,7 +2044,7 @@
               "tag": "say",
               "speaker": "bryony-sallow",
               "expression": "neutral",
-              "text": "I have the lamp oil to bring in, if you wanted company. You do not have to."
+              "text": "I have the lamp oil to bring in, if you wanted company. You don't have to."
             },
             {
               "tag": "narrate",
@@ -2054,7 +2054,7 @@
               "tag": "say",
               "speaker": "kit-arkwright",
               "expression": "neutral",
-              "text": "That is Bobbin. He will not touch the well. Do not ask me, ask him."
+              "text": "That's Bobbin. He won't touch the well. Don't ask me, ask him."
             }
           ],
           "after": {
@@ -2083,7 +2083,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "neutral",
-                "text": "I dig the graves. People do not generally sit with me while they are eating."
+                "text": "I dig the graves. People don't generally sit with me while they're eating."
               },
               {
                 "tag": "say",
@@ -2152,7 +2152,7 @@
               "tag": "say",
               "speaker": "kit-arkwright",
               "expression": "neutral",
-              "text": "I would not sit there."
+              "text": "I wouldn't sit there."
             }
           ],
           "after": {
@@ -2161,7 +2161,7 @@
                 "tag": "say",
                 "speaker": "mrs-agnes-thistlewood",
                 "expression": "neutral",
-                "text": "That one is for the well, love. It is an old custom, we have always done it."
+                "text": "That one's for the well, love. It's an old custom, we've always done it."
               },
               {
                 "tag": "narrate",
@@ -2173,7 +2173,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "neutral",
-                "text": "I do not like the taste of the water here."
+                "text": "I don't like the taste of the water here."
               },
               {
                 "tag": "narrate",
@@ -2199,11 +2199,11 @@
             "at-the-table:stare": [
               {
                 "tag": "narrate",
-                "text": "The hall goes quiet, and you look at the empty chair. You look for too long. The candle in front of it leans over, though nothing else in the room is moving."
+                "text": "The hall goes quiet, and you look at the empty chair. You look for too long. The candle in front of it seems to lean over, or your eyes are tired."
               },
               {
                 "tag": "narrate",
-                "text": "The chair is pulled out from the table by about the width of a person. You are nearly certain that it was pushed in when you sat down."
+                "text": "The chair stands out from the table by about the width of a person. You are nearly certain it was pushed in."
               }
             ],
             "at-the-table:help": [
@@ -2215,7 +2215,7 @@
                 "tag": "say",
                 "speaker": "mrs-agnes-thistlewood",
                 "expression": "pleased",
-                "text": "You have been nicely brought up. She had lovely manners too."
+                "text": "You've been nicely brought up. She had lovely manners too."
               },
               {
                 "tag": "narrate",
@@ -2570,7 +2570,7 @@
         "statements": [
           {
             "id": "years",
-            "text": "I have laid the Well Supper for thirty-one years, and always for twelve.",
+            "text": "I've laid the Well Supper for thirty-one years, and always for twelve.",
             "press": {
               "gist": "'Thirty-one years, love. I don't have to think about it. My hands know where everything goes.'"
             }
@@ -2584,7 +2584,7 @@
           },
           {
             "id": "chair",
-            "text": "The twelfth chair is for the well. It is an old custom, love.",
+            "text": "The twelfth chair is for the well. It's an old custom, love.",
             "press": {
               "gist": "'You don't ask the well why it wants a chair.' She pats the back of it, as you would pat a shoulder."
             }

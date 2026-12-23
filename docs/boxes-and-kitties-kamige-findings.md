@@ -245,7 +245,7 @@ The full run came before the later edits (the `scene` label, the fixed place and
 
 Said in the lines everybody hears: Noor comes back at four o'clock; the tram turns round at the bakery, and its passengers got on during the way up; Rumia's left hand smudged the invitation; Kit drinks from his own flask. Also corrected: Billie has no stop of her own yet, and the village's pipes run from the well.
 
-These details are not in the approved outlines and wait for a decision: the plastered-over twelfth door, the over-nailed well lid, the chair that moves, Kit counting one grave too many, the burnt tray, and Noor's hint in scene 4.
+These details are not in the approved outlines, and all six stay. Kit explains the plastered-over door and the over-nailed well lid in scene 11 of his route: Dr Peake had him do both. The chair that moves may be the player's own mind. Kit counting one grave too many is confirmed by the burial book in scene 9. The burnt tray stays, and Toby's first heart event is now 'The Lopsided Loaf'. Noor's hint in scene 4 is softer.
 
 ### Approved content still to come
 

@@ -2717,7 +2717,7 @@
               "tag": "say",
               "speaker": "tobias-toby-penhallow",
               "expression": "neutral",
-              "text": "Toby Penhallow. I bake. You own half of it, I am told. We start at eleven, so you are late for your own shop."
+              "text": "Toby Penhallow. I bake. You own half of it, I'm told. We start at eleven, so you're late for your own shop."
             },
             {
               "tag": "narrate",
@@ -2746,7 +2746,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "worried",
-                "text": "I thought she would leave me the shop. Eleven years, I thought it was understood. She left me you, and a very polite letter. There. I have said it once, and the dough will not wait while I say it twice."
+                "text": "I thought she'd leave me the shop. Eleven years, I thought it was understood. She left me you, and a very polite letter. There. I've said it once, and the dough won't wait while I say it twice."
               }
             ],
             "line:noor-roll": [
@@ -2770,13 +2770,13 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "shocked",
-                "text": "Well. I had a whole speech ready for if you did not notice."
+                "text": "Well. I had a whole speech ready for if you didn't notice."
               },
               {
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "pleased",
-                "text": "Put it on. It is too long for you. Tie it twice."
+                "text": "Put it on. It's too long for you. Tie it twice."
               }
             ],
             "apron:work": [
@@ -2788,13 +2788,13 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "shocked",
-                "text": "Scraping the proving baskets. Nobody has ever asked me that."
+                "text": "Scraping the proving baskets. Nobody's ever asked me that."
               },
               {
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "pleased",
-                "text": "They are by the sink. All forty of them."
+                "text": "They're by the sink. All forty of them."
               }
             ],
             "apron:noor": [
@@ -2812,7 +2812,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "neutral",
-                "text": "I will just hold this, then."
+                "text": "I'll just hold this, then."
               }
             ],
             "apron:flatter": [
@@ -2899,7 +2899,7 @@
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "neutral",
-              "text": "You are the new half! Billie Oduya. The points have frozen solid, my heater is a rumour, and that lot have not had their supper."
+              "text": "You're the new half! Billie Oduya. The points have frozen solid, my heater is a rumour, and that lot haven't had their supper."
             },
             {
               "tag": "narrate",
@@ -2909,7 +2909,7 @@
               "tag": "say",
               "speaker": "tobias-toby-penhallow",
               "expression": "neutral",
-              "text": "Four loaves. That is everything until the next batch."
+              "text": "Four loaves. That's everything until the next batch."
             }
           ],
           "after": {
@@ -2918,7 +2918,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "neutral",
-                "text": "Until the points thaw, or I do. That's Mr Abara, Quay Street. The Miss Tolleys get off at the chapel. I know everybody's stop. I may as well enjoy it, because they are talking of cutting my line in spring."
+                "text": "Until the points thaw, or I do. That's Mr Abara, Quay Street. The Miss Tolleys get off at the chapel. I know everybody's stop. I may as well enjoy it, because they're talking of cutting my line in spring."
               }
             ],
             "line:toby-slices": [
@@ -2926,7 +2926,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "pleased",
-                "text": "Thinner than you would think, and thicker than you would like. Mind your fingers. I have already started."
+                "text": "Thinner than you'd think, and thicker than you'd like. Mind your fingers. I've already started."
               }
             ],
             "four-loaves:billie": [
@@ -2938,7 +2938,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "pleased",
-                "text": "Ladies, gentlemen and Mr Abara. Tonight's supper is bread. For afters, there is also bread. Please applaud the kitchen."
+                "text": "Ladies, gentlemen and Mr Abara. Tonight's supper is bread. For afters, there's also bread. Please applaud the kitchen."
               },
               {
                 "tag": "narrate",
@@ -2954,7 +2954,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "neutral",
-                "text": "Do not press. Let it do the work. There. That one is a slice, and the one before it was a doorstop."
+                "text": "Don't press. Let it do the work. There. That one's a slice, and the one before it was a doorstop."
               },
               {
                 "tag": "narrate",
@@ -2970,7 +2970,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "worried",
-                "text": "They have been in a queue since the harbour, love. It had wheels on."
+                "text": "They've been in a queue since the harbour, love. It had wheels on."
               },
               {
                 "tag": "narrate",
@@ -2992,7 +2992,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "pleased",
-                "text": "Right. Nobody get off. I am having my supper, and then I am taking you all home."
+                "text": "Right. Nobody get off. I'm having my supper, and then I'm taking you all home."
               }
             ],
             "tram-moves:toby": [
@@ -3004,7 +3004,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "neutral",
-                "text": "We gave away four loaves, and there is nine pounds forty in the till."
+                "text": "We gave away four loaves, and there's nine pounds forty in the till."
               },
               {
                 "tag": "narrate",
@@ -3062,7 +3062,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "neutral",
-                "text": "My gran did hers on the back doorstep. You could hear it from the street, and you knew there would be dinner."
+                "text": "My gran did hers on the back doorstep. You could hear it from the street, and you knew there'd be dinner."
               },
               {
                 "tag": "narrate",
@@ -3078,7 +3078,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "pleased",
-                "text": "You can hear the sea from here if nobody is being sensible. Listen."
+                "text": "You can hear the sea from here if nobody's being sensible. Listen."
               },
               {
                 "tag": "narrate",
@@ -3116,7 +3116,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "pleased",
-                "text": "Lost property. Nobody has asked for any of it since summer, so it's yours. Give it to people. One present each is plenty, or they get suspicious."
+                "text": "Lost property. Nobody's asked for any of it since summer, so it's yours. Give it to people. One present each is plenty, or they get suspicious."
               },
               {
                 "tag": "narrate",
@@ -3141,7 +3141,7 @@
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "neutral",
-              "text": "'Whereas the aforesaid premises.' That is us, we are the premises. 'Pursuant to the determination of the tenancy.' That's... hang on. That's a sneeze."
+              "text": "'Whereas the aforesaid premises.' That's us, we're the premises. 'Pursuant to the determination of the tenancy.' That's... hang on. That's a sneeze."
             },
             {
               "tag": "narrate",
@@ -3158,7 +3158,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "worried",
-                "text": "All right, properly. The lease on the shop ends this winter. Mr Tansy, the market steward, decides about a new one at the Midwinter Market, once he has heard a report on the shop. It does not say whose report."
+                "text": "All right, properly. The lease on the shop ends this winter. Mr Tansy, the market steward, decides about a new one at the Midwinter Market, once he's heard a report on the shop. It doesn't say whose report."
               }
             ],
             "line:noor-quiet": [
@@ -3238,7 +3238,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "pleased",
-                "text": "So, thank you. Mind the step, it is icy. I mean it, I fell off it on Tuesday."
+                "text": "So, thank you. Mind the step, it's icy. I mean it, I fell off it on Tuesday."
               }
             ],
             "after-the-letter:noor": [
@@ -3256,7 +3256,7 @@
                 "tag": "say",
                 "speaker": "noor-castellan",
                 "expression": "worried",
-                "text": "I am glad you did. I am not sure you will be. Good night."
+                "text": "I am glad you did. I shall have to think about that. Good night."
               }
             ],
             "after-the-letter:nobody": [
@@ -3285,13 +3285,13 @@
               "tag": "say",
               "speaker": "tobias-toby-penhallow",
               "expression": "neutral",
-              "text": "The miller has sent me the wrong flour again. I am going to go and be reasonable at him."
+              "text": "The miller's sent me the wrong flour again. I'm going to go and be reasonable at him."
             },
             {
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "pleased",
-              "text": "I am off shift, and I am going to ride my own tram as a passenger. I may complain about the driver."
+              "text": "I'm off shift, and I'm going to ride my own tram as a passenger. I may complain about the driver."
             },
             {
               "tag": "say",
@@ -3332,7 +3332,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "worried",
-                "text": "I have never sat at this end before. You can see everybody getting off."
+                "text": "I've never sat at this end before. You can see everybody getting off."
               }
             ],
             "slow-afternoon:noor": [
