@@ -47,7 +47,8 @@ async function runDialog(ctx, state, { id, label, withOverview = true, extra = n
         const outcome = await open(dialog, {
             api: state.api,
             activeCampaigns: Array.isArray(overview?.active) ? overview.active : [],
-            maxActive: overview?.limits?.maxActiveCampaigns ?? 12,
+            // Games of the other kind hold places too, and cannot be parked from here.
+            maxActive: (overview?.limits?.maxActiveCampaigns ?? 12) - (overview?.othersActive ?? 0),
         }, more);
         const target = next?.(outcome);
         if (target) {
@@ -146,7 +147,7 @@ export function renderSetupRoute(ctx, state, overview) {
         }
     };
     return ctx.load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks, kamigeSetup] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
@@ -155,13 +156,16 @@ export function renderSetupRoute(ctx, state, overview) {
             state.api.personas().catch(() => null),
             state.api.notes().catch(() => null),
             state.api.lorebooks().catch(() => null),
+            state.root.dataset.bkKind ? import('./views/kamige-setup.js') : null,
         ]);
         if (!isCurrent()) return;
+        const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
         ctx.show(state, 'setup', renderSetup({
             overview,
             rules,
             scenarios,
-            genres: genres?.genres || [],
+            genres: [...(kamige?.genres ?? []), ...(genres?.genres || [])],
+            kamige,
             personas,
             notes,
             lorebooks,

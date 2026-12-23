@@ -1,0 +1,199 @@
+/* global globalThis */
+import { beforeEach, describe, expect, it } from '@jest/globals';
+import { installFakeDom } from './boxes-and-kitties-fake-dom.js';
+
+installFakeDom();
+const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
+const { autoPause, createReader, shownAfter } = await import('../public/scripts/boxes-and-kitties/components/kamige-reader.js');
+
+const LINE = 'The first loaf is always the one you learn from.';
+const PREFS = 'neconyan-bk-kamige-reading';
+
+/** A page with one line, and a clock the test moves by hand. */
+function page({ highlights = true, reducedMotion = false, perf = 'full', prefs = null } = {}) {
+    const store = new Map(prefs ? [[PREFS, JSON.stringify(prefs)]] : []);
+    globalThis.localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) };
+    const doc = installFakeDom();
+    const frames = new Map();
+    const timers = new Map();
+    let id = 0;
+    const view = {
+        NodeFilter: { SHOW_TEXT: 4 },
+        matchMedia: () => ({ matches: reducedMotion }),
+        requestAnimationFrame: fn => { frames.set(++id, fn); return id; },
+        cancelAnimationFrame: handle => frames.delete(handle),
+        setTimeout: (fn, ms) => { timers.set(++id, { fn, ms }); return id; },
+        clearTimeout: handle => timers.delete(handle),
+        getSelection: () => '',
+    };
+    if (highlights) {
+        view.CSS = { highlights: new Map() };
+        view.Highlight = class { constructor(range) { this.range = range; } };
+    }
+    doc.defaultView = view;
+    doc.createTreeWalker = (target) => {
+        const texts = [];
+        const walk = node => { for (const child of node.childNodes) child.nodeType === 3 ? texts.push(child) : walk(child); };
+        walk(target);
+        const walker = { currentNode: null, nextNode() { const node = texts.shift(); walker.currentNode = node ? { length: node.nodeValue.length } : null; return Boolean(node); } };
+        return walker;
+    };
+    doc.createRange = () => ({ selectNodeContents() {}, setStart(node, offset) { this.offset = offset; } });
+    let heard = {};
+    doc.addEventListener = (type, fn) => { heard[type] = fn; };
+
+    const bubble = h('div', { class: 'bk-bubble-text' }, [LINE]);
+    const slide = h('section', { 'data-bk-active': 'true' }, [bubble]);
+    let turned = 0;
+    const next = h('button', { type: 'button', class: 'bk-pager-next', onclick: () => { turned += 1; } });
+    const host = h('div', { class: 'bk-story-pager' }, [slide, next]);
+    host.ownerDocument = doc;
+    const listeners = {};
+    host.addEventListener = (type, fn) => { listeners[type] = fn; };
+    slide.contains = node => node === slide || node === bubble;
+    const root = h('div', { id: 'bk-root', dataset: { bkPerf: perf } }, [host]);
+    doc.body.append(root);
+    const reader = createReader({ host, root });
+    host.append(reader.element);
+    return {
+        bubble, doc, reader, root, slide, view,
+        turned: () => turned,
+        hiddenFrom: () => view.CSS?.highlights.get('bk-unread')?.range.offset ?? null,
+        frame(now) { const due = [...frames.values()]; frames.clear(); for (const fn of due) fn(now); },
+        waits: () => [...timers.values()].map(timer => timer.ms),
+        ring() { const due = [...timers.values()]; timers.clear(); for (const timer of due) timer.fn(); },
+        tap: (target = bubble) => listeners.click({ target }),
+        seen: type => heard[type](),
+        buttons: () => reader.element.querySelectorAll('button'),
+        saved: () => JSON.parse(store.get(PREFS)),
+    };
+}
+
+describe('Kamige reader row', () => {
+    let table;
+    beforeEach(() => { table = page(); });
+
+    it('works out how much is shown and how long Auto waits', () => {
+        expect(shownAfter(50, 1000, 200)).toBe(50);
+        expect(shownAfter(50, 9000, 200)).toBe(200);
+        expect(shownAfter(0, 0, 200)).toBe(200);
+        expect(autoPause(200)).toBeGreaterThan(autoPause(20));
+    });
+
+    it('keeps the whole line in the page while it is revealed', () => {
+        table.reader.sync();
+        expect(table.hiddenFrom()).toBe(0);
+        table.frame(0);
+        table.frame(200);
+        expect(table.hiddenFrom()).toBe(10);
+        expect(table.bubble.textContent).toBe(LINE);
+        table.frame(5000);
+        expect(table.hiddenFrom()).toBeNull();
+    });
+
+    it('keeps its place when the same line is drawn again, and never replays a read one', () => {
+        table.reader.sync();
+        table.frame(0);
+        table.frame(200);
+        table.slide.replaceChildren(h('div', { class: 'bk-bubble-text' }, [LINE]));
+        table.reader.sync();
+        expect(table.hiddenFrom()).toBe(10);
+        table.frame(0);
+        table.frame(5000);
+        table.slide.replaceChildren(h('div', { class: 'bk-bubble-text' }, [LINE]));
+        table.reader.sync();
+        expect(table.hiddenFrom()).toBeNull();
+    });
+
+    it('waits with the first line until the table is on screen', () => {
+        table.root.remove();
+        table.reader.sync();
+        table.frame(0);
+        table.frame(5000);
+        expect(table.hiddenFrom()).toBe(0);
+        table.doc.body.append(table.root);
+        table.frame(6000);
+        table.frame(6200);
+        expect(table.hiddenFrom()).toBe(10);
+    });
+
+    it('shows the rest on the first tap and turns the page on the second', () => {
+        table.reader.sync();
+        table.tap();
+        expect(table.hiddenFrom()).toBeNull();
+        expect(table.turned()).toBe(0);
+        table.tap();
+        expect(table.turned()).toBe(1);
+    });
+
+    it.each([
+        ['Instant', { prefs: { speed: 'instant', auto: false } }],
+        ['Lite', { perf: 'lite' }],
+        ['Reduce Motion', { reducedMotion: true }],
+        ['a browser that cannot hide text', { highlights: false }],
+    ])('shows the whole line at once under %s', (_name, options) => {
+        const still = page(options);
+        still.reader.sync();
+        expect(still.hiddenFrom()).toBeNull();
+        still.tap();
+        expect(still.turned()).toBe(1);
+    });
+
+    it('goes round the speeds and remembers the choice', () => {
+        const speed = table.buttons().at(-1);
+        expect(speed.getAttribute('aria-label')).toBe('Speed: Normal');
+        speed.click();
+        expect(speed.getAttribute('aria-label')).toBe('Speed: Fast');
+        expect(table.saved().speed).toBe('fast');
+        speed.click();
+        expect(speed.getAttribute('aria-label')).toBe('Speed: Instant');
+    });
+
+    it('has Auto off at first, and turns the page only once the line is shown', () => {
+        table.reader.sync();
+        expect(table.waits()).toEqual([]);
+        const auto = table.buttons().at(-2);
+        expect(auto.getAttribute('aria-pressed')).toBe('false');
+        auto.click();
+        expect(auto.getAttribute('aria-pressed')).toBe('true');
+        expect(table.waits()).toEqual([]);
+        table.frame(0);
+        table.frame(5000);
+        expect(table.waits()).toEqual([autoPause(LINE.length)]);
+        table.ring();
+        expect(table.turned()).toBe(1);
+    });
+
+    it('holds Auto while a voice speaks, while the tab is hidden and on the Choices page', () => {
+        const reading = page({ prefs: { speed: 'instant', auto: true } });
+        const voice = h('button', { type: 'button', 'data-bk-voice-state': 'speaking' });
+        reading.root.append(voice);
+        reading.reader.sync();
+        reading.ring();
+        expect(reading.turned()).toBe(0);
+        voice.remove();
+        reading.ring();
+        expect(reading.turned()).toBe(1);
+
+        reading.reader.sync();
+        reading.doc.hidden = true;
+        reading.ring();
+        expect(reading.turned()).toBe(1);
+        reading.doc.hidden = false;
+        reading.seen('visibilitychange');
+        reading.ring();
+        expect(reading.turned()).toBe(2);
+
+        reading.slide.replaceChildren(h('div', { class: 'bk-choices' }));
+        reading.reader.sync();
+        expect(reading.waits()).toEqual([]);
+    });
+
+    it('leaves nothing running after it is taken away', () => {
+        table.reader.sync();
+        table.reader.destroy();
+        table.frame(5000);
+        expect(table.hiddenFrom()).toBeNull();
+        expect(table.waits()).toEqual([]);
+    });
+});

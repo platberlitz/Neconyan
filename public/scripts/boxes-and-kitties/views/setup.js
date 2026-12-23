@@ -89,7 +89,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -189,7 +189,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         },
         onSettings: openStoryteller,
     });
-    const begin = button('Begin', { variant: 'primary', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
+    const begin = button('Begin', { variant: 'primary', iconName: kamige?.icon ?? 'fa-dice-d20', className: 'bk-begin', disabled: true });
     // Surprise Me borrows the lorebook and main character drawers while its tab is open.
     const srpSlot = h('div', { class: 'bk-srp-extras' });
     let surprising = false;
@@ -197,12 +197,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const gallery = createScenarioGallery({
         scenarios: listed,
         genres,
-        api,
+        // Making and copying a kamige comes with its Maker, so its gallery only offers the bundled ones.
+        api: kamige ? null : api,
         useArtPacks: draft.useArtPacks,
-        onPick: (picked, meta) => pickScenario(picked, meta),
+        onPick: (picked, meta) => {
+            kamige?.show(picked);
+            pickScenario(picked, meta);
+        },
         onEdit: scenario => void openEditor(scenario),
-        onBuild: api ? target => openBuilder(target) : null,
-        onPlay: api ? id => playBuild(id) : null,
+        onBuild: api && !kamige ? target => openBuilder(target) : null,
+        onPlay: api && !kamige ? id => playBuild(id) : null,
         srp: {
             slot: srpSlot,
             signal,
@@ -439,7 +443,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 text: `Large main cast (${(draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
             }) : null,
             h('li', { text: 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
-            h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
+            h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
             h('li', { text: 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
         ].filter(Boolean));
     }
@@ -975,12 +979,13 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             nodes: [
                 rulesHost,
                 h('div', { class: 'bk-setup-extras' }, [
+                    kamige ? extraDrawer('Kamige', 'kamige', kamige.element) : null,
                     extraDrawer('Story & prose', 'story', storyField),
                     extraDrawer('Prose, polish & banned names', 'prose', proseField),
                     extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
                     loreDrawer,
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
-                    simple() ? null : extraDrawer('Levelling', 'levels', levelField),
+                    simple() || kamige ? null : extraDrawer('Levelling', 'levels', levelField),
                     simple() ? null : extraDrawer('Chatroom (optional)', 'chatroom', roomField),
                     extraDrawer('What the table shows', 'views', viewsField),
                     extraDrawer('Rules & narrator notes', 'prompt', promptField),
@@ -997,7 +1002,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 terms,
                 h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
                     tick,
-                    h('span', { text: 'I understand this campaign cannot be rewound and its ending is permanent' }),
+                    h('span', { text: kamige?.accept ?? 'I understand this campaign cannot be rewound and its ending is permanent' }),
                 ]),
                 error,
                 progress,
@@ -1151,10 +1156,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     pickScenario(gallery.current());
 
-    const section = h('section', { class: 'bk-setup', 'aria-label': 'New game' }, [
+    const section = h('section', { class: 'bk-setup', 'aria-label': kamige?.title ?? 'New game' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
-            heading('New game', 2, 'bk-heading bk-page-title'),
+            heading(kamige?.title ?? 'New game', 2, 'bk-heading bk-page-title'),
             actions.assetStudio ? button('Prepare cast & sprites', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
         ]),
         setupBody,

@@ -57,7 +57,7 @@ Joining the labels costs about 131 bytes in the entry file and its fixed imports
 
 ## Sizes
 
-Measured after staging was merged into this branch (`dd2492041`), except 'Opening the builder', which is the V0 figure. V0 to V2 add no browser code, so no limit is raised.
+Measured after staging was merged into this branch (`dd2492041`) and before V3, except 'Opening the builder', which is the V0 figure. V0 to V2 add no browser code, so they raise no limit. The figures after V3 are in the V3 section.
 
 | Part | Now (bytes) | Limit (bytes) | Free | Plan's figure |
 | --- | --- | --- | --- | --- |
@@ -247,6 +247,61 @@ Everything in the approved outlines must exist by V8. The milestone for each ite
 | The approved gore passages in scene 11 of Bryony's and Kit's arcs | V6 |
 | The three arc titles | V6 |
 | 'I remember' lines | V8 |
+
+## V3: the mode, the reader row and chapter one
+
+**Where things live.** The name with its ™ sign is one constant, `KAMIGE_MAKER_NAME` in `public/scripts/kamige-name.js`. The mode id is `kamige-maker`. Both modes share the `bk-open` class, so the shell reads `data-bk-kind="kamige"` on `#bk-root` to tell them apart. When a link opens a kamige from the other mode, the root sends a `bk-kind` event and the shell corrects its label.
+
+| Part | Place |
+| --- | --- |
+| Reads and checks a written script | `src/boxes-and-kitties/rules/script.js` |
+| The written lines of both stories | `kamige.scripts` in `default/content/boxes-and-kitties/kamige/kneading-you.json` and `twelve-for-supper.json` |
+| Choices page | `views/kamige-scene.js` |
+| Reader row and its saved settings | `components/kamige-reader.js`, `components/kamige-prefs.js` |
+| Setup's words and 'Kamige' drawer | `views/kamige-setup.js` |
+| Hall words | `shared/kamige-hall-labels.js` |
+
+**Decisions the plan left open:**
+
+- `after` in `bk.script/1` also takes the key `line:<talk line id>`, for the reply to a spoken line. The plan names only answers.
+- A scene with no script keeps the usual words. A scene with one needs an opening, a reply to every line and a follow-up to every answer, and only people in the scene may speak.
+- A scene written ahead offers only its own lines, its leads and Leave. The stock talk lines of campaigns gave answers that did not fit the story.
+- `GET /overview`, `/scenarios` and `/archive` take `?kind=kamige`. Without it they list campaigns only. Games of both kinds share the limit of 12.
+- The game saves 'Classic VN' as its own look when it begins, and keeps the font, text size and line height chosen for the account. A look saved only on one device is not known to the server, so those choices are not carried.
+- The reveal hides the unread rest of a line with a CSS highlight and never changes the text, so a screen reader has the whole line. A browser without highlights shows the line at once. Replies in a talk stand on the Choices page and are shown at once.
+
+**Corrected in V3:**
+
+- The third written person in each story took the stock villain's hostile attitude, so nobody could talk to Noor or Mrs Thistlewood. The chart check in V2 missed it. Written people now start neutral unless the file says otherwise, and the check refuses a line whose speaker starts hostile.
+- The first line stood on the page whole for one or two video frames before its reveal began. The reader is now there before the first paint.
+
+**Interim words.** Setup still says that you can save once, because free saving comes in V7 and the Album later. The plan's sentence 'You can save and load freely. Endings you reach are kept in the Album.' goes in when both are true. Mine, Surprise Me and 'Make a kamige' come in V9, so they are not shown.
+
+**The reveal, measured.** The real reader and stylesheets on a small page, a 2,000 character line, 8 seconds a run, in WebKit on Linux:
+
+| Size | Instant | Normal | Fast |
+| --- | --- | --- | --- |
+| 393x852 | 494 and 495 frames | 496 | 495 |
+| 1280x900 | 495 and 495 frames | 495 | 495 |
+
+No frame took longer than 25 ms at Normal or Fast. This is not an iPhone and not the full app, so iPhone behaviour stays inferred. The runs cover the first 8 seconds of the line, not its end.
+
+**Sizes after V3** (bytes):
+
+| Part | Now | Limit |
+| --- | --- | --- |
+| Entry file and fixed imports | 54,049 | 62,464, unmoved |
+| Table and act break | 178,795 | 179,200, raised from 177,664 |
+| All Boxes & Kitties scripts | 1,643,145 | 1,643,520, raised from 1,624,576 |
+
+The Hall view left the entry file, which is why that figure fell. The table has 405 bytes left under the plan's ceiling of 175 KiB, so later milestones must put their code in the parts that load only for a kamige.
+
+**For later milestones:**
+
+- A chapter's first scene opens when the player chooses an advance, and that step has no narration. Its opening lines have nowhere to show yet. The milestone that writes chapter two must solve this (V4 for the mystery, V6 for 'Kneading You').
+- Nothing sets a route yet, so neither story can be played past its route lock before V6.
+- The difficulty texts in Setup mention rerolls, which a kamige does not have.
+- No pictures are bundled: places without art show the genre's stock picture or a plain colour.
 
 ## Repeating the shell measurement
 

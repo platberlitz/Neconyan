@@ -1974,6 +1974,467 @@
           "Next year they will lay the table for twelve."
         ]
       }
-    ]
+    ],
+    "scripts": {
+      "schema": "bk.script/1",
+      "scenes": {
+        "the-bus-does-not-wait": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The bus sets you down in Nether Wick and pulls away before you have both straps of your bag on. The driver does not look back. The road behind you is already empty."
+            },
+            {
+              "tag": "narrate",
+              "text": "In your pocket is the invitation. 'Come for the Well Supper. Come early. Please.' The ink is smudged from left to right, the way Rumia smudges everything she writes."
+            },
+            {
+              "tag": "narrate",
+              "text": "There is one lit window. It is a shop, and a bell rings over the door."
+            },
+            {
+              "tag": "say",
+              "speaker": "bryony-sallow",
+              "expression": "shocked",
+              "text": "Oh! You came on the bus. Nobody comes on the bus."
+            },
+            {
+              "tag": "say",
+              "speaker": "bryony-sallow",
+              "expression": "pleased",
+              "text": "You must be perished. I am Bryony. That is Kit, he is only here for the stove."
+            },
+            {
+              "tag": "narrate",
+              "text": "A young man with clay on his boots nods at you. He was humming when you came in, some counting rhyme, and he has stopped."
+            },
+            {
+              "tag": "narrate",
+              "text": "You tell them that you are looking for your friend. You tell them that she is called Rumia, and that she asked you to come."
+            },
+            {
+              "tag": "narrate",
+              "text": "Neither of them moves. A coal settles in the stove."
+            }
+          ],
+          "after": {
+            "line:kit-no-miss-rudd": [
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "neutral",
+                "text": "There is no Miss Rudd here."
+              },
+              {
+                "tag": "narrate",
+                "text": "He says it at once. You have not told anybody that her name is Rudd."
+              }
+            ],
+            "line:bryony-scratches": [
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "neutral",
+                "text": "What, these? That was the cat. He is a devil when he wants to be."
+              },
+              {
+                "tag": "narrate",
+                "text": "She has pulled both sleeves down over her wrists. She said it lightly, and a little too fast."
+              }
+            ],
+            "bryony-lamp:tell": [
+              {
+                "tag": "narrate",
+                "text": "You sit down by the stove and tell her all of it. How Rumia laughs before she gets to the end of her own jokes. How she teaches eight-year-olds and swears like a docker."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "pleased",
+                "text": "She sounds lovely."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "worried",
+                "text": "I wish I did know her. I keep wanting to say that I do."
+              }
+            ],
+            "bryony-lamp:stand": [
+              {
+                "tag": "narrate",
+                "text": "You thank her and stay by the door, where you can see the road. No car goes by. No one goes by at all."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "neutral",
+                "text": "I look out there too, most nights. I leave the lamp on. I could not tell you why."
+              }
+            ],
+            "kit-bag:thank": [
+              {
+                "tag": "narrate",
+                "text": "You thank him, and ask if he would mind walking slowly."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "shocked",
+                "text": "I do not mind. Most people tell me to hurry up."
+              },
+              {
+                "tag": "narrate",
+                "text": "He walks on the side nearest the ditch. After a while he starts to hum again. The rhyme goes up to twelve, and there it stops."
+              }
+            ],
+            "kit-bag:carry": [
+              {
+                "tag": "narrate",
+                "text": "You take the bag out of his hand. There is clay on the strap where he held it, yellow and still wet."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "neutral",
+                "text": "Suit yourself. It is not far. Nothing is, here."
+              }
+            ]
+          }
+        },
+        "nobody-of-that-name": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The supper hall is warm and smells of beeswax. An old woman puts down a pile of linen and comes to you with both arms out, as if you were hers."
+            },
+            {
+              "tag": "say",
+              "speaker": "mrs-agnes-thistlewood",
+              "expression": "pleased",
+              "text": "There you are, love, and frozen through. Sit, sit. I am Mrs Thistlewood. You will stay for the Supper, of course you will."
+            },
+            {
+              "tag": "narrate",
+              "text": "A man in a good tweed jacket gets up from beside the fire. He has clean hands and a kind, tired face."
+            },
+            {
+              "tag": "say",
+              "speaker": "dr-orrin-peake",
+              "expression": "pleased",
+              "text": "Orrin Peake. I am the doctor, for my sins, and there are not many of those here. Kit tells me that you have lost somebody."
+            },
+            {
+              "tag": "narrate",
+              "text": "He has a dark bottle and a tray of very small glasses. He is already pouring."
+            }
+          ],
+          "after": {
+            "line:agnes-nobody": [
+              {
+                "tag": "say",
+                "speaker": "mrs-agnes-thistlewood",
+                "expression": "worried",
+                "text": "There is nobody of that name, love. I am so sorry. I know everyone who ever slept a night in this village, and I would tell you."
+              },
+              {
+                "tag": "narrate",
+                "text": "She has taken both your hands. Her eyes are wet. She means every word of it."
+              }
+            ],
+            "line:peake-cordial": [
+              {
+                "tag": "say",
+                "speaker": "dr-orrin-peake",
+                "expression": "neutral",
+                "text": "Herbs, honey, and good well water. My own receipt. It does wonders for the nerves."
+              },
+              {
+                "tag": "narrate",
+                "text": "He watches the glass while he says it. He does not watch you."
+              }
+            ],
+            "cordial:drink": [
+              {
+                "tag": "narrate",
+                "text": "It would be rude not to. It tastes of honey, and then of cold stone, and then of nothing."
+              },
+              {
+                "tag": "say",
+                "speaker": "dr-orrin-peake",
+                "expression": "pleased",
+                "text": "There. That is better, is it not?"
+              },
+              {
+                "tag": "narrate",
+                "text": "It is better. That is what frightens you. For the length of a breath you cannot think of the name of the person you came here to find."
+              }
+            ],
+            "cordial:refuse": [
+              {
+                "tag": "narrate",
+                "text": "You thank him for the thought and leave the glass where it stands."
+              },
+              {
+                "tag": "say",
+                "speaker": "dr-orrin-peake",
+                "expression": "neutral",
+                "text": "As you like. It will be here if you want it."
+              },
+              {
+                "tag": "narrate",
+                "text": "He does not take the glass away. Nor does anyone else, for as long as you are in the room."
+              }
+            ],
+            "cordial:pour": [
+              {
+                "tag": "narrate",
+                "text": "Mrs Thistlewood drops a spoon and the doctor bends down for it. When he sits up again your glass is empty, and the aspidistra has had a drink."
+              },
+              {
+                "tag": "say",
+                "speaker": "dr-orrin-peake",
+                "expression": "pleased",
+                "text": "Good. Good. You will sleep tonight."
+              },
+              {
+                "tag": "narrate",
+                "text": "On your way out you look at the plant. All the leaves on that side are brown. Yours was not the first glass."
+              }
+            ]
+          }
+        },
+        "an-hour-before-dark": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "There is an hour of light left. The village sits round its green like people round a bed, eleven doors and one well."
+            },
+            {
+              "tag": "narrate",
+              "text": "The well has a new lid. The wood is still yellow, and somebody has used far too many nails."
+            },
+            {
+              "tag": "say",
+              "speaker": "bryony-sallow",
+              "expression": "neutral",
+              "text": "I have the lamp oil to bring in, if you wanted company. You do not have to."
+            },
+            {
+              "tag": "narrate",
+              "text": "Kit is sitting on the churchyard wall with his back to the graves. Beside a cold kettle, the cat is drinking out of the rain barrel."
+            },
+            {
+              "tag": "say",
+              "speaker": "kit-arkwright",
+              "expression": "neutral",
+              "text": "That is Bobbin. He will not touch the well. Do not ask me, ask him."
+            }
+          ],
+          "after": {
+            "hour-before-dark:bryony": [
+              {
+                "tag": "narrate",
+                "text": "The oil is heavier than it looks. Bryony takes the can by its other handle, and you go across the yard in step."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "neutral",
+                "text": "I get through more of this than the rest of the village put together. It has to stay lit all night, you see."
+              },
+              {
+                "tag": "narrate",
+                "text": "You ask her who it is for. She opens her mouth to tell you, and stands there with it open, looking for the word."
+              }
+            ],
+            "hour-before-dark:kit": [
+              {
+                "tag": "narrate",
+                "text": "You break your bread and give him half. He turns it over first, as though there might be something written on it."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "neutral",
+                "text": "I dig the graves. People do not generally sit with me while they are eating."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "worried",
+                "text": "I have been counting them. I keep coming out one over. I expect that I have it wrong."
+              }
+            ],
+            "hour-before-dark:alone": [
+              {
+                "tag": "narrate",
+                "text": "You walk round the green by yourself and count. Eleven doors. Eleven brass knockers, all of them polished."
+              },
+              {
+                "tag": "narrate",
+                "text": "Between the ninth and the tenth there is a piece of wall where the ivy has been cut back in the shape of a door. The plaster is dry. It is only a slightly different white."
+              }
+            ],
+            "something-hot:rain": [
+              {
+                "tag": "narrate",
+                "text": "You fill the kettle from the rain barrel. Bobbin moves over to make room, and watches until you have drunk it."
+              },
+              {
+                "tag": "narrate",
+                "text": "It tastes of roof. Your head is clearer than it has been since the bus, and you had not noticed that it was not clear."
+              }
+            ],
+            "something-hot:nothing": [
+              {
+                "tag": "narrate",
+                "text": "You leave the kettle alone. Your tongue is dry, and it stays dry."
+              },
+              {
+                "tag": "narrate",
+                "text": "Behind the windows, one after another, people are filling their glasses at the tap."
+              }
+            ]
+          }
+        },
+        "twelve-chairs": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The Supper is not until the third night, but the table is laid already. A white cloth runs the length of the hall, so well ironed that it hurts to look at."
+            },
+            {
+              "tag": "say",
+              "speaker": "mrs-agnes-thistlewood",
+              "expression": "pleased",
+              "text": "I like to have it done in good time. Mind the corner, love. I was up until one with that cloth."
+            },
+            {
+              "tag": "narrate",
+              "text": "You count the chairs, because by now you are counting everything. Twelve."
+            },
+            {
+              "tag": "narrate",
+              "text": "You count the people Nether Wick has, as Bryony told them off for you on her fingers. Eleven."
+            },
+            {
+              "tag": "narrate",
+              "text": "Eleven places are laid alike. At the twelfth, somebody has moved the knife across to the left."
+            },
+            {
+              "tag": "say",
+              "speaker": "kit-arkwright",
+              "expression": "neutral",
+              "text": "I would not sit there."
+            }
+          ],
+          "after": {
+            "line:agnes-twelfth-place": [
+              {
+                "tag": "say",
+                "speaker": "mrs-agnes-thistlewood",
+                "expression": "neutral",
+                "text": "That one is for the well, love. It is an old custom, we have always done it."
+              },
+              {
+                "tag": "narrate",
+                "text": "She straightens it as she speaks. Knife on the left, fork on the right. Her hands do it without her. She does not seem to have noticed."
+              }
+            ],
+            "line:kit-flask": [
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "neutral",
+                "text": "I do not like the taste of the water here."
+              },
+              {
+                "tag": "narrate",
+                "text": "He drank from the flask before he answered you, and he screws the top on hard when he has done."
+              }
+            ],
+            "twelfth-chair:rumia": [
+              {
+                "tag": "narrate",
+                "text": "You take out the invitation and lay it on the cloth beside the plate. The smudge runs from left to right. The knife lies to the left."
+              },
+              {
+                "tag": "narrate",
+                "text": "Someone here has sat across a table from Rumia, often enough for their hands to remember it."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "shocked",
+                "text": "Put that away. Please. Before she turns round."
+              }
+            ],
+            "twelfth-chair:well": [
+              {
+                "tag": "narrate",
+                "text": "A place for the well. Every village has something of the kind, and it is a pretty thought."
+              },
+              {
+                "tag": "narrate",
+                "text": "You very nearly believe it. But you have never heard of a well that was left-handed."
+              }
+            ],
+            "twelfth-chair:you": [
+              {
+                "tag": "narrate",
+                "text": "They knew that you were coming. They laid a place for you. It makes sense for about as long as it takes to reach for the fork."
+              },
+              {
+                "tag": "narrate",
+                "text": "You are right-handed. Whoever this place is for, it is not you. Not yet."
+              }
+            ],
+            "at-the-table:kit": [
+              {
+                "tag": "narrate",
+                "text": "You carry your chair round and set it down beside Kit's. You do not ask him anything."
+              },
+              {
+                "tag": "narrate",
+                "text": "The candles are lit, one by one. At the twelfth he shuts his eyes."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "worried",
+                "text": "Thank you. Everyone always wants me to say that I am all right."
+              }
+            ],
+            "at-the-table:stare": [
+              {
+                "tag": "narrate",
+                "text": "The hall goes quiet, and you look at the empty chair. You look for too long. The candle in front of it leans over, though nothing else in the room is moving."
+              },
+              {
+                "tag": "narrate",
+                "text": "The chair is pulled out from the table by about the width of a person. You are certain that it was pushed in when you sat down."
+              }
+            ],
+            "at-the-table:help": [
+              {
+                "tag": "narrate",
+                "text": "You take the other end of the linen. Mrs Thistlewood folds towards you, and you fold towards her, and your hands meet in the middle."
+              },
+              {
+                "tag": "say",
+                "speaker": "mrs-agnes-thistlewood",
+                "expression": "pleased",
+                "text": "You have been nicely brought up. She had lovely manners too."
+              },
+              {
+                "tag": "narrate",
+                "text": "You ask her who did. She looks at you with great kindness, and has no idea what you mean."
+              }
+            ]
+          }
+        }
+      }
+    }
   }
 }

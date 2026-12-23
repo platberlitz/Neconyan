@@ -72,6 +72,17 @@ describe('Kamige checks', () => {
         }, /^route\..+:comfort-before-finale:(scenes|points)$/);
     });
 
+    it('refuses a line for someone who starts too hostile to talk', () => {
+        let speaker;
+        const errors = errorsAfter(sealed => {
+            const scene = firstStory(sealed);
+            speaker = scene.present[0];
+            sealed.kamige.talks[scene.id] = [{ id: 'never-heard', npc: speaker, kind: 'ask', label: 'Ask about the shop', gist: 'They would tell you.' }];
+            sealed.cast.find(person => person.id === speaker).disposition = 'hostile';
+        });
+        assert.ok(errors.some(error => error.endsWith(`line.never-heard:speaker-will-not-talk:${speaker}`)), String(errors));
+    });
+
     it('refuses a last stage that can be reached before the story is half told', () => {
         refuses(sealed => {
             const [npc] = sealed.kamige.bonded;

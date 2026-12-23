@@ -17,6 +17,7 @@ import { bkOutcome, formatRuling, outcomeKey, OUTCOMES } from './outcome.js';
 import { PlayError } from './play-error.js';
 import { applyPreview, event } from './preview.js';
 import { currentStep, matchTrigger, progressEvents } from './puzzles.js';
+import { scripted, scriptedReply } from './script.js';
 import { signatureFor } from './signature.js';
 import { partialCost, sealChoice, stakeCost } from './stakes.js';
 import { EDGE_KEEP, PATIENCE, TALK_COSTS, TOPICS_OFFERED_MAX } from './tables/adventure-v1.js';
@@ -103,6 +104,12 @@ export function npcName(world, npc) {
 export function shortName(name) {
     const value = String(name ?? '').trim();
     return value.length <= 18 ? value : value.split(/\s+/)[0];
+}
+
+/** In a kamige someone goes by the nickname their name quotes, such as Tobias 'Toby' Penhallow. */
+function calledBy(state, name) {
+    const nickname = state.kamige ? /\s['"‘“]([^'"’”]+)['"’”]\s/.exec(name)?.[1] : null;
+    return nickname ?? shortName(name);
 }
 
 // ------------------------------------------------------------------ topics
@@ -223,7 +230,9 @@ export function dialogueFor(state, world, npc) {
     const name = npcName(world, npc);
     const leads = leadTopics(state, npc, name);
     const hiddenLeads = leads.filter(topic => topic.lead && !topic.root).map(topic => topic.id);
-    const topics = [...sceneTopics(state, world, npc), ...leads, ...stockTopics(state, world, npc, name, hiddenLeads)].map(topic => ({
+    // A scene written ahead has its own words: the stock small talk would not fit the story.
+    const stock = state.kamige && scripted(state, world) ? [] : stockTopics(state, world, npc, name, hiddenLeads);
+    const topics = [...sceneTopics(state, world, npc), ...leads, ...stock].map(topic => ({
         effects: [],
         opens: [],
         closes: [],
@@ -313,7 +322,7 @@ export function talkCards(state, game, set = 0) {
         if (!topics.length) continue;
         cards.push({
             id: `t${state.turn}s${set}k${cards.length}`,
-            text: `Talk: ${shortName(npcName(game.world, npc))}`,
+            text: `Talk: ${calledBy(state, npcName(game.world, npc))}`,
             kind: 'talk',
             npc,
             skill: null,
@@ -324,7 +333,7 @@ export function talkCards(state, game, set = 0) {
             target: null,
             chance: null,
             modifiers: [],
-            talk: { npc, new: topics.some(topic => topic.kind === 'tell') },
+            talk: { npc, new: topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)) },
         });
     }
     return cards;
@@ -648,8 +657,8 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
     }
     // The authored gist goes on the record with the line; a Written reply follows it (service.js).
     const replyCtx = replyContext(state, game, topic, { outcome: rolled?.outcome ?? null, won });
-    const reply = { text: replyCtx.gist, source: 'gist' };
-    add([event('dialogue.replied', state.turn, { topic: topic.id, text: reply.text, source: reply.source, exchange: talk.exchange + 1 })]);
+    const reply = (won && scriptedReply(state, game.world, topic.id)) || { text: replyCtx.gist, source: 'gist' };
+    add([event('dialogue.replied', state.turn, { topic: topic.id, ...reply, exchange: talk.exchange + 1 })]);
     const closed = closeOrOffer(events, after, game, { solved });
     const ruling = rolled ? {
         turn: state.turn,

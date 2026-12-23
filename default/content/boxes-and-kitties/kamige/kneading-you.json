@@ -2632,6 +2632,665 @@
           "Crumpet considers the matter settled."
         ]
       }
-    ]
+    ],
+    "scripts": {
+      "schema": "bk.script/1",
+      "scenes": {
+        "before-the-bread": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "Marchpane's opens when everything else in Pennywick has shut. The sign is lit, the ovens are ticking, and your key sticks in the lock."
+            },
+            {
+              "tag": "narrate",
+              "text": "A tall man in a floury shirt opens the door from the inside. He looks at you, then at your suitcase, then at the clock."
+            },
+            {
+              "tag": "say",
+              "speaker": "tobias-toby-penhallow",
+              "expression": "neutral",
+              "text": "You are the great-niece or the great-nephew or the great something. Philippa's handwriting gave out halfway down the page."
+            },
+            {
+              "tag": "say",
+              "speaker": "tobias-toby-penhallow",
+              "expression": "neutral",
+              "text": "Toby Penhallow. I bake. You own half of it, I am told. We start at eleven, so you are late for your own shop."
+            },
+            {
+              "tag": "narrate",
+              "text": "Crumpet, asleep on the warm shelf, opens one eye and closes it again. You have been assessed."
+            },
+            {
+              "tag": "narrate",
+              "text": "At the counter a woman in a grey coat puts down the exact money for one plain roll. She has a notebook open beside her cup."
+            },
+            {
+              "tag": "say",
+              "speaker": "noor-castellan",
+              "expression": "neutral",
+              "text": "Do not mind me. I am only here for the roll."
+            },
+            {
+              "tag": "say",
+              "speaker": "tobias-toby-penhallow",
+              "expression": "neutral",
+              "text": "That is Noor. She has bought that same roll every night since October. She is the easy part of the job."
+            }
+          ],
+          "after": {
+            "line:toby-letter": [
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "worried",
+                "text": "I thought she would leave me the shop. Eleven years, I thought it was understood. She left me you, and a very polite letter. There. I have said it once, and the dough will not wait while I say it twice."
+              }
+            ],
+            "line:noor-roll": [
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "neutral",
+                "text": "A plain roll has nowhere to hide. Anybody can be charming with icing on."
+              },
+              {
+                "tag": "narrate",
+                "text": "She writes something in the notebook. She does not say what."
+              }
+            ],
+            "apron:honest": [
+              {
+                "tag": "narrate",
+                "text": "The apron has T.P. stitched inside the collar, very small. You tell him you know it should have been his."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "shocked",
+                "text": "Well. I had a whole speech ready for if you did not notice."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "pleased",
+                "text": "Put it on. It is too long for you. Tie it twice."
+              }
+            ],
+            "apron:work": [
+              {
+                "tag": "narrate",
+                "text": "You tie it on, twice round, and ask him which job he hates the most."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "shocked",
+                "text": "Scraping the proving baskets. Nobody has ever asked me that."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "pleased",
+                "text": "They are by the sink. All forty of them."
+              }
+            ],
+            "apron:noor": [
+              {
+                "tag": "narrate",
+                "text": "You leave him standing there with the apron and wrap Noor's roll yourself, badly, with too much paper."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "pleased",
+                "text": "I have been given smaller parcels at Christmas. Thank you."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "neutral",
+                "text": "I will just hold this, then."
+              }
+            ],
+            "apron:flatter": [
+              {
+                "tag": "narrate",
+                "text": "You tell him that nobody could wear it as well as he does."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "grim",
+                "text": "It is an apron. It keeps the flour off. Put it on or do not."
+              },
+              {
+                "tag": "narrate",
+                "text": "He hangs it on the hook by your head and goes to shout at the yeast."
+              }
+            ],
+            "first-morning:toby": [
+              {
+                "tag": "narrate",
+                "text": "One tray at the back has gone the colour of a church door. That was your timer. You carry it to him before he can find it."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "neutral",
+                "text": "You could have put that under the potato peelings. I would have."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "pleased",
+                "text": "Same time tonight. Bring your own oven gloves."
+              }
+            ],
+            "first-morning:noor": [
+              {
+                "tag": "narrate",
+                "text": "Noor is still writing. You top up her cup and wait until she has put the full stop in."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "shocked",
+                "text": "People usually read over my shoulder."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "pleased",
+                "text": "Good night. Or good morning. I have never known which one to say in here."
+              }
+            ],
+            "first-morning:quiet": [
+              {
+                "tag": "narrate",
+                "text": "You sweep. The flour goes gold where the light comes in under the blind. Behind you Toby has begun to hum, and stops when he remembers you are there."
+              },
+              {
+                "tag": "narrate",
+                "text": "It is not friendship. It is not a slammed door either."
+              }
+            ]
+          }
+        },
+        "last-tram-first-loaf": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The second night is so cold that the harbour has gone quiet. At ten to midnight the last tram sighs into its stop outside the shop, and does not leave."
+            },
+            {
+              "tag": "say",
+              "speaker": "billie-oduya",
+              "expression": "pleased",
+              "text": "Good evening, Pennywick. This is your driver. We have arrived at Marchpane's, and I am sorry to say we are staying."
+            },
+            {
+              "tag": "narrate",
+              "text": "The driver jumps down with a lantern and a scarf as long as she is. Behind her, eleven faces look out through eleven patches of rubbed glass."
+            },
+            {
+              "tag": "say",
+              "speaker": "billie-oduya",
+              "expression": "neutral",
+              "text": "You are the new half! Billie Oduya. The points have frozen solid, my heater is a rumour, and that lot have not had their supper."
+            },
+            {
+              "tag": "narrate",
+              "text": "Toby has come out in his shirtsleeves. He counts the windows, then what is under his arm."
+            },
+            {
+              "tag": "say",
+              "speaker": "tobias-toby-penhallow",
+              "expression": "neutral",
+              "text": "Four loaves. That is everything until the next batch."
+            }
+          ],
+          "after": {
+            "line:billie-line": [
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "neutral",
+                "text": "Until the points thaw, or I do. That is Mr Abara, Quay Street. The twins get off at the school. I know everybody's stop. I may as well enjoy it, because they are talking of cutting my line in spring."
+              }
+            ],
+            "line:toby-slices": [
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "pleased",
+                "text": "Thinner than you would think, and thicker than you would like. Mind your fingers. I have already started."
+              }
+            ],
+            "four-loaves:billie": [
+              {
+                "tag": "narrate",
+                "text": "You bet Billie she will not announce it over the speaker. She is back in the cab before you have finished the sentence."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "Ladies, gentlemen and Mr Abara. Tonight's supper is bread. For afters, there is also bread. Please applaud the kitchen."
+              },
+              {
+                "tag": "narrate",
+                "text": "They do. Somebody stamps. The whole tram rocks on its frozen wheels."
+              }
+            ],
+            "four-loaves:toby": [
+              {
+                "tag": "narrate",
+                "text": "You ask Toby to show you. He puts the knife in your hand and turns your wrist a little with two fingers."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "neutral",
+                "text": "Do not press. Let it do the work. There. That one is a slice, and the one before it was a doorstop."
+              },
+              {
+                "tag": "narrate",
+                "text": "Forty-four slices. He counts them twice, and lets you carry the board."
+              }
+            ],
+            "four-loaves:formal": [
+              {
+                "tag": "narrate",
+                "text": "You tear up a paper bag, write out eleven numbers and ask for an orderly queue."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "worried",
+                "text": "They have been in a queue since Quay Street, love. It had wheels on."
+              },
+              {
+                "tag": "narrate",
+                "text": "Everybody is fed in order. Nobody sings."
+              }
+            ],
+            "tram-moves:billie": [
+              {
+                "tag": "narrate",
+                "text": "The rails give a crack like a plate breaking, and the tram shivers. One slice is left on the board. You hold it up to the cab window."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "shocked",
+                "text": "Is that for me? I have not eaten since noon. I did not think that anybody had noticed."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "Right. Nobody get off. I am having my supper, and then I am taking you all home."
+              }
+            ],
+            "tram-moves:toby": [
+              {
+                "tag": "narrate",
+                "text": "The tram goes off down the hill with its bell ringing. You break the last slice in two and give Toby the bigger half."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "neutral",
+                "text": "We gave away four loaves, and there is nine pounds forty in the till."
+              },
+              {
+                "tag": "narrate",
+                "text": "He counts it again with you, coin by coin, and writes both your initials next to the sum."
+              }
+            ],
+            "tram-moves:gull": [
+              {
+                "tag": "narrate",
+                "text": "The tram goes off down the hill with its bell ringing. A gull has been sitting on the wall all evening with the look of someone who has booked."
+              },
+              {
+                "tag": "narrate",
+                "text": "You leave the last slice beside it. It eats like a duchess and does not say thank you."
+              }
+            ]
+          }
+        },
+        "an-hour-while-it-proves": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "By the third night you know the worst secret of baking: most of it is waiting. The dough sits under its cloths and gets on with things. It needs an hour, and it does not need you."
+            },
+            {
+              "tag": "narrate",
+              "text": "Toby has laid his knives out in a row on a clean towel. Outside, Billie's tram is resting with its door open. Noor is on her usual stool, and the one next to it is free."
+            },
+            {
+              "tag": "say",
+              "speaker": "billie-oduya",
+              "expression": "pleased",
+              "text": "Seven minutes early! I drove like a poem. Who wants to sit on my step and be cold?"
+            },
+            {
+              "tag": "say",
+              "speaker": "tobias-toby-penhallow",
+              "expression": "neutral",
+              "text": "Some of us have work."
+            },
+            {
+              "tag": "say",
+              "speaker": "noor-castellan",
+              "expression": "neutral",
+              "text": "Some of us have a roll."
+            }
+          ],
+          "after": {
+            "proving-hour:toby": [
+              {
+                "tag": "narrate",
+                "text": "Nobody else is allowed to touch the knives. You hold the stone steady while he draws each blade along it, slowly, always the same number of times."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "neutral",
+                "text": "My gran did hers on the back doorstep. You could hear it from the street, and you knew there would be dinner."
+              },
+              {
+                "tag": "narrate",
+                "text": "When he reaches the last one he hands it to you, handle first, and lets you do it wrong."
+              }
+            ],
+            "proving-hour:billie": [
+              {
+                "tag": "narrate",
+                "text": "The step is freezing. Billie's flask holds tea so sweet that it is nearly a pudding."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "You can hear the sea from here if nobody is being sensible. Listen."
+              },
+              {
+                "tag": "narrate",
+                "text": "You listen. It is mostly the fridge. Neither of you says so for a long while, and then you both do, at once."
+              }
+            ],
+            "proving-hour:noor": [
+              {
+                "tag": "narrate",
+                "text": "You take the free stool and say nothing. She turns a page. The clock over the ovens gets through a quarter of an hour by itself."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "neutral",
+                "text": "You are quite good at this."
+              },
+              {
+                "tag": "narrate",
+                "text": "She tears her roll and puts the smaller half on a napkin in front of you. It is a very good roll."
+              }
+            ],
+            "proving-hour:cat": [
+              {
+                "tag": "narrate",
+                "text": "There is room on the warm shelf for one cat and one elbow. Crumpet allows the elbow."
+              },
+              {
+                "tag": "narrate",
+                "text": "For an hour nobody asks you for anything. When you get up, half of you is asleep and all of you smells of bread."
+              }
+            ]
+          }
+        },
+        "the-letter-under-the-door": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "The letter comes under the door at half past two, when no post has any business coming. It is long and cream coloured, and it is addressed to The Proprietors."
+            },
+            {
+              "tag": "say",
+              "speaker": "billie-oduya",
+              "expression": "pleased",
+              "text": "Ooh, plural. Let me, I do voices."
+            },
+            {
+              "tag": "say",
+              "speaker": "billie-oduya",
+              "expression": "neutral",
+              "text": "'Whereas the aforesaid premises.' That is us, we are the premises. 'Pursuant to the determination of the tenancy.' That is, hang on. That is a sneeze."
+            },
+            {
+              "tag": "narrate",
+              "text": "Billie turns it over to see whether the back is any better. At the counter Noor has put her roll down."
+            },
+            {
+              "tag": "narrate",
+              "text": "She has not taken a bite of it."
+            }
+          ],
+          "after": {
+            "line:billie-reads": [
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "worried",
+                "text": "All right, properly. The lease on the shop ends this winter. Mr Tansy, the market steward, decides about a new one at the Midwinter Market, once he has heard a report on the shop. It does not say whose report."
+              }
+            ],
+            "line:noor-quiet": [
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "neutral",
+                "text": "They are all written by the same tired sort of person. I should not take the commas to heart."
+              },
+              {
+                "tag": "narrate",
+                "text": "She folds her notebook shut and keeps her hand on it."
+              }
+            ],
+            "the-letter:billie": [
+              {
+                "tag": "narrate",
+                "text": "You ask Billie to do it as an announcement. She stands on a flour sack and holds her nose."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "The next stop is Eviction. Change here for Panic, Despair, and the replacement bus."
+              },
+              {
+                "tag": "narrate",
+                "text": "It is a terrible joke. You laugh until you have to hold on to the counter, and after that the letter is only paper."
+              }
+            ],
+            "the-letter:noor": [
+              {
+                "tag": "narrate",
+                "text": "You slide the letter along to Noor and ask her which of the long words matter."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "neutral",
+                "text": "This one. 'Viable.' You may ignore the rest. They want to know if the shop can stand up by itself."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "pleased",
+                "text": "You asked the right question. Most people ask who to shout at."
+              }
+            ],
+            "the-letter:push": [
+              {
+                "tag": "narrate",
+                "text": "You ask Noor, straight out, what it is that she keeps writing about you."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "grim",
+                "text": "What I write in my own book is my own affair."
+              },
+              {
+                "tag": "narrate",
+                "text": "Billie looks at the ceiling. The kettle, which had been about to boil, seems to think better of it."
+              }
+            ],
+            "after-the-letter:billie": [
+              {
+                "tag": "narrate",
+                "text": "You walk Billie to her tram. You promise that if the shop closes, she will hear it from you before she hears it from anyone else."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "shocked",
+                "text": "Nobody told me about my line. I read it on a poster. At my own stop."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "So, thank you. Mind the step, it is icy. I mean it, I fell off it on Tuesday."
+              }
+            ],
+            "after-the-letter:noor": [
+              {
+                "tag": "narrate",
+                "text": "You walk with Noor as far as the corner. You tell her that the letter frightened you."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "shocked",
+                "text": "You need not have told me that."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "worried",
+                "text": "I am glad you did. I wish it had been somebody else you told. Good night."
+              }
+            ],
+            "after-the-letter:nobody": [
+              {
+                "tag": "narrate",
+                "text": "They go. You sit on the floor with your back against the warm oven and read it through a third time."
+              },
+              {
+                "tag": "narrate",
+                "text": "It has not improved. But there is a date on it now, and you have always worked better with a date."
+              }
+            ]
+          }
+        },
+        "a-slow-afternoon": {
+          "lines": [
+            {
+              "tag": "narrate",
+              "text": "You wake at two in the afternoon and find that there is an afternoon. The harbour is bright enough to hurt. For the first time since you came, nothing needs baking."
+            },
+            {
+              "tag": "narrate",
+              "text": "All three of them are at the harbour wall, by accident, each pretending to be on the way to somewhere."
+            },
+            {
+              "tag": "say",
+              "speaker": "tobias-toby-penhallow",
+              "expression": "neutral",
+              "text": "The miller has sent me the wrong flour again. I am going to go and be reasonable at him."
+            },
+            {
+              "tag": "say",
+              "speaker": "billie-oduya",
+              "expression": "pleased",
+              "text": "I am off shift, and I am going to ride my own tram as a passenger. I may complain about the driver."
+            },
+            {
+              "tag": "say",
+              "speaker": "noor-castellan",
+              "expression": "neutral",
+              "text": "I was going to walk to the end of the wall. It is not much of a plan."
+            }
+          ],
+          "after": {
+            "slow-afternoon:toby": [
+              {
+                "tag": "narrate",
+                "text": "The miller is a small man with a large dog. Toby puts a pinch of the flour on the counter and says nothing at all until the miller has apologised."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "expression": "pleased",
+                "text": "You stood there and looked like the owner. That did half of it."
+              },
+              {
+                "tag": "narrate",
+                "text": "He carries both sacks back up the hill and pretends that they are not heavy."
+              }
+            ],
+            "slow-afternoon:billie": [
+              {
+                "tag": "narrate",
+                "text": "You ride from the depot to the harbour and back, for no reason. Billie tells you who lives behind every lit window, and what they are having for tea."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "pleased",
+                "text": "That driver took the corner far too fast. I shall write in."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "expression": "worried",
+                "text": "I have never sat at this end before. You can see everybody getting off."
+              }
+            ],
+            "slow-afternoon:noor": [
+              {
+                "tag": "narrate",
+                "text": "Noor reads out the names of the boats as if she were calling a register. The Patient Margaret. Second Helpings. My Brother's Idea."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "expression": "pleased",
+                "text": "That one has never left the harbour. I asked. He only likes to sit in it."
+              },
+              {
+                "tag": "narrate",
+                "text": "At the end of the wall you both stop, since there is no more wall. She has left her notebook in her pocket the whole way."
+              }
+            ],
+            "slow-afternoon:sleep": [
+              {
+                "tag": "narrate",
+                "text": "You wave at all three of them, go home, and sleep like somebody with a normal job."
+              },
+              {
+                "tag": "narrate",
+                "text": "When you wake it is dark, there is a loaf on your doorstep, and nobody will ever admit to leaving it there."
+              }
+            ]
+          }
+        }
+      }
+    }
   }
 }

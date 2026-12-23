@@ -926,7 +926,8 @@ const ART_ASSET_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const QUERIES = Object.freeze({
     none: [],
     turns: ['before', 'limit'],
-    archive: ['cursor', 'limit'],
+    archive: ['cursor', 'limit', 'kind'],
+    kind: ['kind'],
     export: ['format'],
     thumbnail: ['preset'],
     portrait: ['v'],
@@ -947,6 +948,14 @@ function checkQuery(request, allowed) {
     for (const key of Object.keys(request.query ?? {})) {
         if (!allowed.includes(key)) throw new RequestError(400, 'unknown_field', `'${key}' is not a query this route accepts.`);
     }
+}
+
+/** Which Hall is asking: 'kamige', or nothing for campaigns. */
+function storyKind(request) {
+    const { kind } = request.query;
+    if (kind === undefined) return null;
+    if (kind !== 'kamige') throw new RequestError(400, 'bad_kind', 'kind must be kamige when it is given.');
+    return kind;
 }
 
 function intQuery(value, { min, max, fallback, code }) {
@@ -1111,8 +1120,8 @@ router.post('/generations/:id/retry', route(QUERIES.none, async (request, respon
     response.status(status).json({ ...body, generation: ticket });
 }));
 
-router.get('/overview', route(QUERIES.none, async (request, response) => {
-    response.json(await bk.overview(accountRoot(request)));
+router.get('/overview', route(QUERIES.kind, async (request, response) => {
+    response.json(await bk.overview(accountRoot(request), { kind: storyKind(request) }));
 }));
 
 router.get('/rules', route(QUERIES.none, async (request, response) => {
@@ -1636,8 +1645,8 @@ router.post('/begin', route(QUERIES.none, async (request, response) => {
     await sendGeneration(request, response, { kind: 'begin', body }, root => bk.beginCampaign(root, body));
 }));
 
-router.get('/scenarios', route(QUERIES.none, async (request, response) => {
-    response.json(await bk.listScenarios(accountRoot(request)));
+router.get('/scenarios', route(QUERIES.kind, async (request, response) => {
+    response.json(await bk.listScenarios(accountRoot(request), { kind: storyKind(request) }));
 }));
 
 router.post('/scenarios', route(QUERIES.none, async (request, response) => {
@@ -2069,7 +2078,7 @@ router.get('/library/assets/:assetId', route(QUERIES.portrait, async (request, r
 router.get('/archive', route(QUERIES.archive, async (request, response) => {
     const cursor = intQuery(request.query.cursor, { min: 0, max: 999_999, fallback: 0, code: 'bad_cursor' });
     const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 20, code: 'bad_limit' });
-    response.json(await bk.listArchive(accountRoot(request), { cursor, limit }));
+    response.json(await bk.listArchive(accountRoot(request), { cursor, limit, kind: storyKind(request) }));
 }));
 
 router.get('/archive/:id', route(QUERIES.none, async (request, response) => {

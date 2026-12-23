@@ -9,6 +9,7 @@
 import { deepFreeze } from '../rules/canonical.js';
 import { evaluateCondition } from '../rules/endings.js';
 import { applyKamigeEffect, isKamigeEffect } from '../rules/kamige-conditions.js';
+import { scriptProblems } from '../rules/script.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { BANDS, RISKS, SKILLS } from '../rules/tables/v1.js';
 import { authoredWorld } from './authored.js';
@@ -214,6 +215,8 @@ function sceneProblems(kamige, sealed, scene, known) {
         if (!isText(line.label, asks.labelMax)) found.push(`${where}:label`);
         if (!isText(line.gist, GIST_MAX)) found.push(`${where}:gist`);
         if (!present.includes(line.npc)) found.push(`${where}:speaker-absent:${line.npc}`);
+        // Nobody can start a talk with someone hostile, so their lines would never be heard.
+        if (list(sealed.cast).find(person => person.id === line.npc)?.disposition === 'hostile') found.push(`${where}:speaker-will-not-talk:${line.npc}`);
         found.push(...[...notLists(line, ['effects', 'keys']), ...checkProblems(line.check)].map(error => `${where}:${error}`));
         if (line.when) found.push(...conditionProblems(line.when, known).map(error => `${where}:${error}`));
         found.push(...effectsOf(line).flatMap(effect => effectProblems(effect, known)).map(error => `${where}:${error}`));
@@ -1005,6 +1008,7 @@ export function checkKamige(world, { lengthId } = {}) {
         ...scenes.flatMap(scene => sceneProblems(kamige, sealed, scene, known)),
         ...routeProblems(kamige, sealed, lengthId, known),
         ...endingProblems(kamige, sealed, known),
+        ...scriptProblems(sealed, when => conditionProblems(when, known)),
     ];
     // Too many routes is a sum gone wrong, not a broken part, so the comfort rule still has its say.
     const broken = shape.filter(error => error !== 'routes:too-many');
@@ -1207,6 +1211,18 @@ function nameSkills(sealed, words) {
 }
 
 /**
+ * Gives each written or followed person their own starting attitude. The stock
+ * person they replaced may have been the villain, whom nobody can talk to.
+ */
+function nameAttitudes(sealed, words, written) {
+    sealed.cast.forEach((person, index) => {
+        const named = Boolean(words?.cast?.people?.[index]);
+        if (named) delete person.recruitable;
+        if (named || list(written?.bonded).includes(person.id)) person.disposition = written?.people?.[person.id]?.attitude ?? 'neutral';
+    });
+}
+
+/**
  * Lays a written kamige over an authored world and checks the whole. The chart,
  * its routes, meters, lines and endings belong together: with no chart, the
  * stock ones stand in for all of them.
@@ -1229,6 +1245,7 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     const world = structuredClone(built.world);
     const { sealed } = world;
     nameSkills(sealed, words);
+    nameAttitudes(sealed, words, written);
     const given = written ?? {};
     let story = given;
     if (!given.chart) {
@@ -1247,6 +1264,7 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
         chart: story.chart,
         talks: story.talks ?? {},
         ...(story.routes ? { routes: story.routes } : {}),
+        ...(story.scripts ? { scripts: story.scripts } : {}),
     };
     sealed.facts = [...list(sealed.facts), ...list(given.facts)];
     sealed.flags = [...list(sealed.flags), ...list(given.flags)];

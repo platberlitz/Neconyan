@@ -108,7 +108,8 @@ export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
 
 function narratable(state, data) {
     const current = state.current;
-    if (!current || current.battle || !current.choiceId) return false;
+    // Written-ahead words are shown as they were written.
+    if (data.source === 'script' || !current || current.battle || !current.choiceId) return false;
     return current.turn === data.turn;
 }
 
@@ -1280,7 +1281,7 @@ export async function narrateJobEvents(options) {
             next = { ...item, data: await narrateBattle(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'epilogue.narrated') {
             next = { ...item, data: await narrateEpilogue(jobContext, settings, state, clone(item.data)) };
-        } else if (item.type === 'opening.narrated') {
+        } else if (item.type === 'opening.narrated' && item.data.source !== 'script') {
             next = { ...item, data: await narrateOpening(jobContext, settings, state, clone(item.data)) };
             if (ownWorld) register = implicitIntroductions(next.data.lines, state.register);
         }

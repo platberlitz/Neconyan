@@ -121,15 +121,15 @@ export function sceneOffer(state, game, ctx) {
     const id = name => `t${state.turn}s${ctx.set ?? 0}${name}`;
     const goOn = (text, extra) => plainCard(id('go'), 'scene-on', text, extra);
     const scene = currentScene(state, game.world);
-    if (!scene) return { choices: [goOn('Go on')] };
+    if (!scene) return { choices: [goOn('Move on')] };
     const checks = sceneCheckCards(scene, state, game.world, ctx, list(state.kamige.scene.done));
     const unheard = unheardLines(state, game.world, scene);
     if (unheard.length) {
         if (unheard.some(line => ctx.canTalk(line.npc))) return { choices: checks };
-        return { choices: [...checks, goOn('Go on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
+        return { choices: [...checks, goOn('Move on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
     }
     const pending = pendingDecision(state, scene);
-    if (!pending) return { choices: [...checks, goOn('Go on')] };
+    if (!pending) return { choices: [...checks, goOn('Move on')] };
     const { decision, options } = pending;
     return {
         choices: [
@@ -243,7 +243,8 @@ export function sceneNarration(state, choice, name) {
     if (choice.kind === 'decision') return `You decide: ${choice.text}`;
     if (choice.kind === 'scene-on') return 'The moment passes, and the story moves on.';
     const last = choice.kind === 'talk' ? state.adventure?.lastTalk : null;
-    if (last?.reason !== 'patience' || !list(last.summary).length) return null;
+    if (last && last.reason !== 'patience') return `You leave it there with ${name} for now.`;
+    if (!list(last?.summary).length) return null;
     return `They cut it short. Before turning away, ${name} leaves you with this much. ${last.summary.join(' ')}`;
 }
 

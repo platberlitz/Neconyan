@@ -24,6 +24,7 @@ import { evaluateEnding, causeText, pickEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
+import { answerLines, openingLines, plainWords, scripted } from './script.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
@@ -223,6 +224,14 @@ function startingAlliesLine(state, world, pitch) {
     return `${list} travel at your side.`;
 }
 
+// Turns a written-ahead scene tells itself; a checked action is still told by the Game Master.
+const TOLD_BY_SCRIPT = new Set(['talk', 'decision', 'scene-on']);
+
+/** Puts written-ahead lines on a narration, so no model writes over them. */
+function asWritten(narration, lines) {
+    if (lines.length) Object.assign(narration.data, { narration: plainWords(lines), lines, source: 'script' });
+}
+
 export function openingEvents(state, game) {
     const world = game.world;
     const existingText = [world.public?.pitch, world.public?.objective].filter(Boolean).join(' ');
@@ -236,6 +245,7 @@ export function openingEvents(state, game) {
         narration: opening || 'The story begins.',
         source: 'template',
     })];
+    asWritten(events[0], openingLines(state, game.world));
     const previewed = applyPreview(state, events, game.at);
     events.push(offerEvent(previewed, game, 0));
     return events;
@@ -721,15 +731,24 @@ export function turnJob(state, game) {
         nextPhase,
         journal: [],
     })];
+    // What follows the player's answer, then the words the next scene opens with.
+    const chosen = state.kamige ? lockedChoice(state) : null;
+    const said = answerLines(state, game.world, chosen?.decision);
+    const told = TOLD_BY_SCRIPT.has(chosen?.kind) && scripted(state, game.world);
+    let opened = [];
     if (nextPhase === 'awaiting-choice') {
         let previewed = applyPreview(state, events, game.at);
         const scenes = previewed.kamige ? openNextScene(previewed, game) : [sceneEvent(previewed, game.world)].filter(Boolean);
         if (scenes.length) {
             events.push(...scenes);
             previewed = applyPreview(previewed, scenes, game.at);
+            if (previewed.kamige) opened = openingLines(previewed, game.world);
         }
         previewed = withLeadEvents(events, previewed, game);
         events.push(offerEvent(previewed, game, 0));
+    }
+    if (told || opened.length) {
+        asWritten(events[0], [...(said.length ? said : [{ tag: 'narrate', text: events[0].data.narration }]), ...opened]);
     }
     return { events, after: applyPreview(state, events, game.at) };
 }

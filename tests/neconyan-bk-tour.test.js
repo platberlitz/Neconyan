@@ -388,4 +388,30 @@ describe('Beau\'s Boxes & Kitties guided tour', () => {
         expect(tourItem).not.toBeNull();
         expect(tourItem.nextSibling.className).toContain('bk-menu-danger');
     });
+
+    test('leaves a kamige without the campaign tour, even when a link opened it after the tour mounted', () => {
+        document.body.className = 'bk-open';
+        const root = el('div', { id: 'bk-root', className: 'bk-root', 'data-bk-view': 'table' });
+        const menuToggle = el('button', { className: 'bk-menu-button', type: 'button', text: 'Menu' });
+        const menu = el('div', { className: 'bk-menu', hidden: true });
+        menuToggle.addEventListener('click', () => {
+            if (!menu.children.length) {
+                menu.append(
+                    el('button', { className: 'bk-menu-item', type: 'button', text: 'Table Studio' }),
+                    el('button', { className: 'bk-menu-item bk-menu-danger', type: 'button', text: 'Forfeit' }),
+                );
+            }
+            menu.hidden = false;
+        });
+        root.append(el('div', { className: 'bk-table-view' }, menuToggle, menu));
+        document.body.append(root);
+
+        mountBkTour(root);
+        expect(menu.querySelector('.neconyan-bk-tour-button')).toBeNull();
+        root.dataset.bkKind = 'kamige';
+        menuToggle.click();
+        dom.runFrames();
+        expect(menu.querySelector('.bk-menu-danger')).not.toBeNull();
+        expect(menu.querySelector('.neconyan-bk-tour-button')).toBeNull();
+    });
 });

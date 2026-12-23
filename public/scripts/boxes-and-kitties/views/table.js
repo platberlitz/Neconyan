@@ -40,7 +40,7 @@ function inBattle(state) {
     return null;
 }
 
-export function createTable({ api, view: firstView, kittyless = false, perf = 'balanced', flow = 'pages', setBusy, actions }) {
+export function createTable({ api, view: firstView, kittyless = false, perf = 'balanced', flow = 'pages', scene = null, setBusy, actions }) {
     let view = firstView;
     let currentPerf = perf || 'balanced';
     let currentFlow = flow === 'scroll' ? 'scroll' : 'pages';
@@ -83,12 +83,20 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let talkLoading = null;
     let talkBeat = null;
     const talkFocus = beat => { if (talkBeat !== beat) { talkBeat = beat; renderGm(); } };
+    let reader = null;
+    // The card a typed line was pointed to, until the next one is said.
+    let pointed = null;
     const ensureTalk = () => (talkLoading ??= Promise.all([import('./table-talk.js'), actions?.ensurePlayStyles?.()]).then(([{ createTalk }]) => {
         if (destroyed) return;
         talk = createTalk({
             getView: () => view, kittyless, say, cue, focus: talkFocus, refresh: renderChoices,
             composer: () => composer,
-            send: body => intent(() => api.choose(view.id, body)),
+            send: async body => {
+                pointed = null;
+                const result = await intent(() => api.choose(view.id, body));
+                pointed = result?.dialogue?.pointed ?? null;
+                return result;
+            },
             roll: ruling => grand() && roll(ruling, { stop: () => destroyed }),
             apply: state => update({ ...view, state }),
             controls: disabled => [composer?.barControl({ disabled }), ...pillsFor(disabled)],
@@ -354,6 +362,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         element.dataset.bkPageKind = activePageKind;
         renderGm();
         if (inBattle(view.state)) battleView?.setSpeaker(beat);
+        reader?.sync();
     }
     const storyPages = createStoryPages({
         choicesBox,
@@ -361,6 +370,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onBeatChange: showBeat,
         onOpenLog: trigger => openStoryLog(trigger),
     });
+    // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
+    reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'));
     const battleHolder = h('div', { class: 'bk-battle-holder' });
     const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
     const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript]);
@@ -674,9 +685,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const state = view.state;
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
         const round = inBattle(state) ? state.battle : null;
-        topMeta.textContent = round
-            ? `Act ${Number(state.act) || 1} · Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 10}`
-            : `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
+        const act = `${state.kamige ? 'Chapter' : 'Act'} ${Number(state.act) || 1}`;
+        topMeta.textContent = `${act} · ${round ? `Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 10}` : `Turn ${Number(state.turn) || 1}`}`;
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
         const artPending = Number(view.artJobs?.pendingCount) || 0;
@@ -715,8 +725,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const label = rerollLabel(st.choices, { tier: view.frozen?.tier, rerollsPerTurn: st.limits?.rerollsPerTurn ?? view.frozen?.limits?.rerollsPerTurn ?? 1 });
         const disabled = st.phase !== 'awaiting-choice' || submittingFreeAction;
         const pills = pillsFor(disabled);
-        if (label === 'Ironcat: no rerolls') {
-            return h('div', { class: 'bk-reroll-row' }, [freeBar, ...pills, h('span', { class: 'bk-badge bk-reroll-badge', text: label })].filter(Boolean));
+        if (st.kamige || label === 'Ironcat: no rerolls') {
+            return h('div', { class: 'bk-reroll-row' }, [freeBar, ...pills, !st.kamige && h('span', { class: 'bk-badge bk-reroll-badge', text: label })].filter(Boolean));
         }
         const spent = label === 'Reroll spent' || label === 'No rerolls left';
         return h('div', { class: 'bk-reroll-row' }, [
@@ -871,7 +881,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
-        const dealt = offered.length > 0 && state.mode !== 'dialogue';
+        // A kamige scene may offer only people to talk to.
+        const people = state.kamige && state.phase === 'awaiting-choice' ? state.choices?.talks?.length || 0 : 0;
+        const any = offered.length + people > 0;
+        const dealt = any && state.mode !== 'dialogue';
         const setKey = JSON.stringify([state.turn, state.choices?.set, offered]);
         const sameSet = dealt && setKey === lastSetKey;
         // Choices back after a talk or a telling are dealt afresh.
@@ -912,11 +925,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         const battle = inBattle(state);
-        if (state.mode === 'dialogue' || (!offered.length && state.adventure?.lastTalk)) {
+        if (state.mode === 'dialogue' || (!any && state.adventure?.lastTalk)) {
             if (!talk) return void ensureTalk();
-            return void append(choicesBox, talk.render(freeFocused));
+            append(choicesBox, talk.render(freeFocused));
+            if (pointed) scene?.pointTo(choicesBox, pointed);
+            return;
         }
-        if (!offered.length) return;
+        if (!any) return;
         // A find waiting for room in a full bag holds the story until the player decides.
         const full = !battle && Boolean(state.trade?.held?.length);
         const locked = submittingFreeAction || full;
@@ -994,11 +1009,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
-            : [sectionTitle('What do you do?'), bagAlert, rerollControl(freeBar), speechChip, liveStatus, talkRow, shopRow, ...deck, leads, encounter]
+            : state.kamige && scene
+                ? [bagAlert, ...scene.sceneChoices({ state, primary, nodes: plaques, talkRow }), rerollControl(freeBar), speechChip, liveStatus, shopRow, leads, encounter]
+                : [sectionTitle('What do you do?'), bagAlert, rerollControl(freeBar), speechChip, liveStatus, talkRow, shopRow, ...deck, leads, encounter]
         ).filter(Boolean));
         pillWanted = true;
         syncPill();
-        pill.textContent = choiceCountLabel(primary.length);
+        pill.textContent = choiceCountLabel(primary.length + people);
         if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
         else if (was) {
@@ -1515,6 +1532,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             battleView?.destroy?.();
             sideController?.destroyStageMotion();
             moments?.destroy();
+            reader?.destroy();
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();

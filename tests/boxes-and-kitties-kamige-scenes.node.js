@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { talkCards } from '../src/boxes-and-kitties/rules/dialogue.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
 import { actOnItem } from '../src/boxes-and-kitties/rules/items.js';
@@ -151,7 +152,7 @@ describe('Kamige scenes', () => {
         state.scene.npcsPresent = [];
         play.state = commit(state, [tm.offerEvent(state, game, 1)], game);
         const go = play.state.choices.offered.find(card => card.kind === 'scene-on');
-        assert.equal(go.text, 'Go on without them');
+        assert.equal(go.text, 'Move on without them');
         press(play, go);
         assert.equal(play.state.flags.journal_read, true);
         assert.equal(play.state.choices.decision.id, 'c1s1-ask');
@@ -411,5 +412,29 @@ describe('Kamige scenes', () => {
         const { result } = give([{ type: 'npc.disposition', npc: 'ada', value: 1 }], true);
         assert.equal(result.dialogue.pointed, undefined);
         assert.ok(result.events.length > 0);
+    });
+
+    it('marks who still has something to say in the scene', () => {
+        const play = newKamige();
+        const marked = () => play.state.choices.talks.find(card => card.talk.npc === 'ada').talk.new;
+        assert.equal(marked(), true);
+        press(play, play.state.choices.talks[0]);
+        press(play, lineCard(play.state, 'c1s1-must'));
+        press(play, lineCard(play.state, 'c1s1-may'));
+        if (inTalk(play.state)) press(play, play.state.choices.offered.at(-1));
+        assert.equal(play.state.kamige.scene.id, 'c1s1');
+        assert.equal(marked(), false);
+    });
+
+    it('calls people by the nickname the story gives them', () => {
+        const world = structuredClone(kamigeWorld());
+        world.sealed.cast.find(person => person.id === 'ada').name = 'Adelaide \'Addie\' Marsh';
+        const { state, game } = newKamige({ world });
+        const card = state.choices.talks.find(entry => entry.talk.npc === 'ada');
+        assert.equal(card.text, 'Talk: Addie');
+        // A campaign keeps its own short form.
+        const { kamige, ...campaign } = state;
+        assert.ok(kamige);
+        assert.equal(talkCards(campaign, game).find(entry => entry.talk.npc === 'ada')?.text, 'Talk: Adelaide');
     });
 });

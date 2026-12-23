@@ -5,7 +5,7 @@ import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const SIMPLE_KEY = 'NeconyanSimpleMode.v1';
 const PICKER = '#neconyan-home-host .neconyan-home-intro > .neconyan-home-actions > .neconyan-home-modes';
-const LABELS = ['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties'];
+const LABELS = ['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties', 'Kamige™ Maker'];
 
 /** Loads the app with the given account flags; saves are answered here so the shared account is left alone. */
 async function account(page, flags) {
@@ -95,17 +95,17 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
         test.use({ viewport, hasTouch, isMobile: hasTouch });
         test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
-        test('sits after the first Home button, fits the screen and marks Boxes & Kitties as new', async ({ page }) => {
+        test('sits after the first Home button, fits the screen and marks Kamige Maker as new', async ({ page }) => {
             await account(page, { [SIMPLE_KEY]: 'off', 'NeconyanTutorialStatus.v1': 'completed' });
             await ready(page);
             const picker = page.locator(PICKER);
             await expect.poll(() => picker.evaluate(group => group.previousElementSibling?.classList.contains('neconyan-home-primary'))).toBe(true);
             await expect(picker).toHaveAttribute('role', 'group');
             await expect(picker.getByRole('heading', { name: 'Modes' })).toBeVisible();
-            await expect(picker.locator('.neconyan-home-mode')).toHaveCount(5);
+            await expect(picker.locator('.neconyan-home-mode')).toHaveCount(6);
             await expect(picker.locator('.neconyan-home-mode-label')).toHaveText(LABELS);
             await expect(picker.locator('.neconyan-home-mode-badge')).toHaveCount(1);
-            await expect(picker.getByRole('button', { name: 'Boxes & Kitties' })).toHaveAccessibleDescription('New');
+            await expect(picker.getByRole('button', { name: 'Kamige™ Maker' })).toHaveAccessibleDescription('New');
             await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(1);
 
             const measureFit = () => picker.evaluate(group => {
@@ -136,7 +136,7 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
             await expect(shortcuts).toHaveCount(6);
             const heights = buttons => buttons.evaluateAll(nodes => nodes.map(node => node.offsetHeight));
             const modes = actions.locator('.neconyan-home-mode');
-            await expect(modes).toHaveCount(5);
+            await expect(modes).toHaveCount(6);
             const sizes = [...await heights(shortcuts), ...await heights(modes)];
             expect(sizes.every(height => hasTouch ? height >= 44 : height >= 32 && height < 44)).toBe(true);
             const labels = actions.locator(':scope > button > span');

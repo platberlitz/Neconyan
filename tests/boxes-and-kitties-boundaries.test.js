@@ -19,6 +19,7 @@ const ALLOWED_HOST_MODULES = new Set([
     'neconyan-conversation/extension-capabilities.js',
     'extensions/in-chat-agents/companion/companion-shared.js',
     'extensions/expressions/library-copy-ui.js',
+    'kamige-name.js',
     'popup.js',
 ]);
 
@@ -211,7 +212,7 @@ describe('Boxes & Kitties boundaries', () => {
         expect(sheets.map(file => path.basename(file))).toContain('neconyan-boxes-and-kitties-play.css');
         expect(sheets.map(file => path.basename(file))).toContain('neconyan-boxes-and-kitties-builder.css');
         expect(sheets.map(file => path.basename(file))).toContain('neconyan-boxes-and-kitties-chatroom.css');
-        expect(sheets).toHaveLength(10);
+        expect(sheets).toHaveLength(11);
         expect(content.some(file => file.includes(`${path.sep}scenarios${path.sep}`))).toBe(true);
         expect(content.some(file => file.includes(`${path.sep}genres${path.sep}`))).toBe(true);
         const hits = files.filter(file => banned.test(fs.readFileSync(file, 'utf8')) || banned.test(path.basename(file)));

@@ -11,7 +11,7 @@ const mono = (monogram, source = 'monogram') => ({ url: '', focal: { ...F_MONO }
 export const isCatArtUrl = u => typeof u === 'string' && CAT_RE.test(u);
 
 export function monogramOf(name) {
-    const w = String(name || '').trim().split(/\s+/).filter(Boolean);
+    const w = String(name || '').trim().split(/\s+(?:['"‘“]\S+\s+)?/).filter(Boolean);
     return !w.length ? '?' : w.length === 1 ? w[0].slice(0, 2).toUpperCase() : `${w[0][0] || ''}${w[1][0] || ''}`.toUpperCase();
 }
 

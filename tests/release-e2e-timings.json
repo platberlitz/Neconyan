@@ -44,6 +44,10 @@
             "seconds": 77,
             "tests": 4
         },
+        "boxes-and-kitties-kamige-mode.e2e.js": {
+            "seconds": 230,
+            "tests": 6
+        },
         "browser-first-replies.e2e.js": {
             "seconds": 301,
             "tests": 16

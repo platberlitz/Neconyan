@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it } from '@jest/globals';
+import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
+
+installFakeDom();
+const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
+const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
+const { pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
+
+const CHECK = { id: 'c1', kind: 'act', text: 'Mend the oven', skill: 'tinker', band: 'fair', risk: 'low', stakes: ['time'], reward: [], target: 60, chance: 60, modifiers: [] };
+const ANSWER = { id: 'd1', kind: 'decision', text: 'Tell him the truth about the letter', skill: null, band: null, risk: null, stakes: [], reward: [], target: null, chance: null, modifiers: [] };
+const MOVE_ON = { ...ANSWER, id: 'm1', kind: 'scene-on', text: 'Move on' };
+const PROMPT = 'What do you tell him?';
+
+const draw = (primary, { state = 'rest', decision = null, talkRow = null } = {}) => sceneChoices({
+    state: { kamige: { decision } },
+    primary,
+    nodes: primary.map(choice => plaque(choice, { state })),
+    talkRow,
+});
+
+describe('Kamige Choices page', () => {
+    beforeEach(() => { installFakeDom(); });
+
+    it('puts the question first, then answers, people, actions and Move on', () => {
+        const talkRow = h('div', { class: 'bk-talk-row' });
+        const [question, answers, people, actions, on] = draw([CHECK, MOVE_ON, ANSWER], { decision: { prompt: PROMPT }, talkRow });
+        expect(textOf(question)).toBe(PROMPT);
+        expect(answers.getAttribute('aria-label')).toBe('Your answer');
+        expect(people).toBe(talkRow);
+        expect(actions.getAttribute('aria-label')).toBe('Actions');
+        expect(on.getAttribute('aria-label')).toBe('Move on');
+    });
+
+    it('shows odds on a checked action and none on an answer or Move on', () => {
+        const [, answers, actions, on] = draw([ANSWER, CHECK, MOVE_ON], { decision: { prompt: PROMPT } });
+        expect(actions.querySelector('.bk-odds')).not.toBeNull();
+        for (const [group, choice] of [[answers, ANSWER], [on, MOVE_ON]]) {
+            const card = group.querySelector('.bk-plaque');
+            expect(card.querySelector('.bk-odds')).toBeNull();
+            expect(textOf(card)).toBe(choice.text);
+            expect(card.dataset.choiceId).toBe(choice.id);
+        }
+    });
+
+    it('asks the usual question and leaves out empty groups when nothing is to decide', () => {
+        const parts = draw([CHECK]);
+        expect(parts).toHaveLength(2);
+        expect(textOf(parts[0])).toBe('What do you do?');
+    });
+
+    it('says when an answer is locked', () => {
+        const [, answers] = draw([ANSWER], { state: 'locked', decision: { prompt: PROMPT } });
+        expect(textOf(answers)).toContain('Locked');
+    });
+
+    it('marks the card a typed sentence belongs to, with the reason above it', () => {
+        const box = h('div', {}, draw([ANSWER, MOVE_ON], { decision: { prompt: PROMPT } }));
+        pointTo(box, { choiceId: 'd1', text: 'Press that line to say it.' });
+        const card = box.querySelector('[data-bk-pointed]');
+        expect(card.dataset.choiceId).toBe('d1');
+        const note = box.querySelector('.bk-kamige-pointer');
+        expect(textOf(note)).toBe('Press that line to say it.');
+        expect(card.getAttribute('aria-describedby')).toBe(note.getAttribute('id'));
+        expect(note.nextSibling).toBe(card);
+    });
+
+    it('puts the sentence at the top when it points to Items', () => {
+        const box = h('div', {}, draw([CHECK]));
+        pointTo(box, { item: 'knife', verb: 'give', text: 'Use it from Items.' });
+        expect(textOf(box.firstChild)).toBe('Use it from Items.');
+        expect(box.querySelector('[data-bk-pointed]')).toBeNull();
+    });
+});
+
+describe('Initials for a missing portrait', () => {
+    it('leaves out a nickname in quotes and keeps every other name as it was', () => {
+        expect(monogramOf('Tobias \'Toby\' Penhallow')).toBe('TP');
+        expect(monogramOf('Noor Castellan')).toBe('NC');
+        expect(monogramOf('D\'Arcy O\'Neil')).toBe('DO');
+        expect(monogramOf('Beau')).toBe('BE');
+    });
+});

@@ -31,7 +31,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     const restCost = extra > 0 ? h('p', { class: 'bk-quiet bk-rest-cost' }) : null;
     const restLess = button('Less rest', { iconName: 'fa-minus', className: 'bk-rest-less', 'aria-label': 'Spend one less Supply on rest' });
     const restMore = button('More rest', { iconName: 'fa-plus', className: 'bk-rest-more', 'aria-label': 'Spend one more Supply on rest' });
-    const go = button('Begin the next act', { variant: 'primary', iconName: 'fa-book-open', className: 'bk-advance-go', disabled: true });
+    const go = button(`Begin the next ${state.kamige ? 'chapter' : 'act'}`, { variant: 'primary', iconName: 'fa-book-open', className: 'bk-advance-go', disabled: true });
 
     function refresh() {
         restValue.textContent = String(rest);
@@ -75,16 +75,16 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
 
     refresh();
 
-    const act = Number(advance.act ?? state.act) || 1;
+    const act = `${state.kamige ? 'Chapter' : 'Act'} ${Number(advance.act ?? state.act) || 1}`;
     // A level gained at this act end heads the screen (plan 9.6): one screen, not two.
     const level = advance.level;
     const picker = typeof onParty === 'function' && typeof partyPicker === 'function'
         ? partyPicker(state.party, { onParty })
         : null;
-    return h('section', { class: 'bk-act-break', 'aria-label': `End of Act ${act}` }, [
+    return h('section', { class: 'bk-act-break', 'aria-label': `End of ${act}` }, [
         h('div', { class: 'bk-act-banner' }, [
             h('span', { class: 'bk-ornament', 'aria-hidden': 'true' }),
-            heading(`End of Act ${act}`, 2, 'bk-heading bk-act-title'),
+            heading(`End of ${act}`, 2, 'bk-heading bk-act-title'),
             level ? h('p', { class: 'bk-act-level', text: [`Level ${level.level}`, ...(level.perks || []).map(perk => `New perk: ${perk.name}`)].join('. ') }) : null,
             h('p', { class: 'bk-quiet', text: 'Choose one advance before the story goes on.' }),
         ]),

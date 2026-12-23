@@ -179,6 +179,15 @@ describe('Bundled kamige', () => {
         assert.equal(genreSummaries().some(summary => summary.id === 'romance'), false);
     });
 
+    it('starts nobody hostile and leaves no stock ally behind', () => {
+        for (const { scenario, world } of Object.values(bundledKamige().entries)) {
+            for (const person of world.sealed.cast) {
+                assert.equal(person.disposition, 'neutral', `${scenario.id}: ${person.id}`);
+                assert.equal(person.recruitable, undefined, `${scenario.id}: ${person.id}`);
+            }
+        }
+    });
+
     it('stays out of the campaign list', () => {
         assert.deepEqual(BUNDLED_KAMIGE_IDS.filter(id => BUNDLED_SCENARIO_IDS.includes(id)), []);
         const { entries } = bundledScenarios();

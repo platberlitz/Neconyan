@@ -379,6 +379,7 @@ import {
     IMPORT_MAX_BYTES,
     MAX_USER_SCENARIOS,
     bundledEntry,
+    bundledKamige,
     bundledScenarios,
     bundledWorldInput,
     exportScenario as exportedScenario,
@@ -1435,8 +1436,10 @@ function noteSideNotice(root, id, notice, clearStep = null) {
 // Why the storyteller did not tell a step, for the table, or null.
 function storytellerNotice(root, id, state = null, openingPending = false) {
     if (openingPending) return null;
+    // Words written ahead need no Storyteller, so nothing went wrong with them.
+    const asWritten = (state?.turns?.at(-1)?.narrationSource ?? state?.opening?.source) === 'script';
     const notice = storytellerNotices.get(streamKey(root, id));
-    if (notice) return { ...notice };
+    if (notice && !(asWritten && ['opening', 'turn'].includes(notice.step))) return { ...notice };
     const side = sideNotices.get(streamKey(root, id));
     if (side) return { ...side };
     if (isInitialTemplateOpening(state)) {
@@ -1455,7 +1458,7 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
         }
         return { step: 'battle', reason: 'invalid_narration' };
     }
-    if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
+    if (!asWritten && !narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
     return null;
 }
 
@@ -3109,7 +3112,7 @@ function publicExchange(dialogue, writing = false) {
         ...(Number.isInteger(dialogue.cost) ? { cost: dialogue.cost } : {}),
         outcome: dialogue.outcome ?? null,
         // While a Written reply is on its way the browser shows the person thinking.
-        reply: dialogue.reply && !writing ? { text: String(dialogue.reply.text ?? ''), source: dialogue.reply.source === 'model' ? 'model' : 'gist' } : null,
+        reply: dialogue.reply && !writing ? { text: String(dialogue.reply.text ?? ''), source: ['model', 'script'].includes(dialogue.reply.source) ? dialogue.reply.source : 'gist' } : null,
         ...(writing ? { writing: true } : {}),
         ended: dialogue.ended ?? null,
         ...(dialogue.started ? { started: true, patience: dialogue.patience } : {}),
@@ -5038,6 +5041,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
         });
         chatroom.begin(created.dir, body.chatroom, build?.chatroom);
+        if (world.sealed?.kamige) await writeCampaignLook(root, created.id, kamigeLook(root));
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
         return withLock(campaignLockKey(root, created.id), () => {
@@ -5056,6 +5060,18 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
     });
 }
 
+// A kamige opens on the Classic VN look at both sizes (plan 1.2). It is the
+// game's own look from then on, so Table Studio changes or clears it as usual.
+// The player's own text settings come along.
+function kamigeLook(root) {
+    const { overrides, phoneOverrides } = safeUi(readSettings(root).ui);
+    const reading = ({ type = {} }) => {
+        const kept = Object.fromEntries(['font', 'size', 'lineHeight'].filter(key => Object.hasOwn(type, key)).map(key => [key, type[key]]));
+        return Object.keys(kept).length ? { type: kept } : {};
+    };
+    return checkUi({ desktopPreset: 'classic-adv', phonePreset: 'classic-adv', overrides: reading(overrides), phoneOverrides: reading(phoneOverrides) });
+}
+
 // A build's kept opening, word for word, in place of the template one, when
 // it shows every main character the opening must (the written opening's own
 // check): { state }. Otherwise { missing } names who it left out, and the
@@ -5072,10 +5088,36 @@ function keptOpening(root, created, world, text, at) {
 
 const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
 
+/** Rows of one kind: kamige when asked for, otherwise campaigns. */
+function ofKind(rows, kind) {
+    return rows.filter(row => (row.kind === 'kamige') === (kind === 'kamige'));
+}
+
+/** The bundled stories of one kind, as cards. A kamige's genre and warnings travel with its card. */
+function bundledCards(kind, dataRoot) {
+    const cardOf = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
+    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario }) => cardOf(scenario));
+    return Object.values(bundledKamige().entries).map(({ scenario, card, world }) => ({
+        ...cardOf(scenario),
+        kind: 'kamige',
+        focus: world.sealed.kamige.focus,
+        genreLabel: genreFor(scenario.genre).label,
+        levels: genreFor(scenario.genre).content.allowed,
+        premise: card.premise,
+        description: card.description,
+    }));
+}
+
+/** A bundled campaign scenario or a bundled kamige. */
+function storyEntry(id) {
+    const kamige = bundledKamige().entries;
+    return bundledEntry(id) ?? (Object.hasOwn(kamige, id) ? kamige[id] : null);
+}
+
 // A bundled scenario, or one of the player's own. A copy keeps the bundled
 // world it came from for as long as its genre, premise and seeds match.
 function scenarioEntry(root, scenarioId) {
-    const bundled = bundledEntry(scenarioId);
+    const bundled = storyEntry(scenarioId);
     if (bundled) return bundled;
     const own = readUserScenario(root, scenarioId);
     if (!own) return null;
@@ -5088,7 +5130,7 @@ function scenarioEntry(root, scenarioId) {
 function prebuiltInput(root, scenarioId) {
     const entry = scenarioEntry(root, scenarioId);
     if (!entry?.world) return null;
-    const bundled = bundledEntry(scenarioId) ?? bundledEntry(entry.scenario.prebuiltWorld);
+    const bundled = storyEntry(scenarioId) ?? bundledEntry(entry.scenario.prebuiltWorld);
     return bundled ? bundledWorldInput(bundled.scenario) : null;
 }
 
@@ -5747,13 +5789,13 @@ function byNewest(a, b) {
     return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
 }
 
-export async function listScenarios(accountRoot) {
+export async function listScenarios(accountRoot, { kind = null } = {}) {
     const root = await ready(accountRoot);
     const dataRoot = resolveArtDataRoot(root);
     const attachArt = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
     return {
-        bundled: Object.values(bundledScenarios().entries).map(({ scenario }) => attachArt(scenario)),
-        mine: listUserScenarios(root).sort(byNewest).map(attachArt),
+        bundled: bundledCards(kind, dataRoot),
+        mine: kind === 'kamige' ? [] : listUserScenarios(root).sort(byNewest).map(attachArt),
         limits: { maxScenarios: MAX_USER_SCENARIOS, importBytes: IMPORT_MAX_BYTES },
     };
 }
@@ -5780,7 +5822,7 @@ export async function createScenario(accountRoot, body) {
 // or seeds lets go of the bundled world, so a new one is built at setup.
 export async function putScenario(accountRoot, id, body) {
     const root = await ready(accountRoot);
-    if (bundledEntry(id)) throw readOnlyScenario();
+    if (storyEntry(id)) throw readOnlyScenario();
     const checked = sanitiseScenario({ ...body.scenario, schema: 'bk.scenario/1' }, { source: 'user', keepId: false });
     if (!checked.ok) throw badScenario(checked);
     return withLock(scenariosLockKey(root), () => {
@@ -5807,7 +5849,7 @@ export async function putScenario(accountRoot, id, body) {
 
 export async function deleteScenario(accountRoot, id) {
     const root = await ready(accountRoot);
-    if (bundledEntry(id)) throw readOnlyScenario();
+    if (storyEntry(id)) throw readOnlyScenario();
     return withLock(scenariosLockKey(root), () => {
         requireUserScenario(root, id);
         removeUserScenario(root, id);
@@ -5864,12 +5906,12 @@ export function listGenres() {
     return { genres: genreSummaries() };
 }
 
-export async function overview(accountRoot) {
+export async function overview(accountRoot, { kind = null } = {}) {
     const root = await ready(accountRoot);
     const dataRoot = resolveArtDataRoot(root);
     const register = readRegister(root) ?? emptyRegister();
     const rows = Object.entries(register.campaigns).map(([id, row]) => ({ id, ...row }));
-    const visible = rows.filter(row => !row.removedFromDevice);
+    const visible = ofKind(rows, kind).filter(row => !row.removedFromDevice);
     const enrichRow = row => {
         const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
@@ -5882,15 +5924,16 @@ export async function overview(accountRoot) {
         };
     };
     const packs = dataRoot ? listArtPackCatalogue({ dataRoot }) : null;
+    // The limit on games in progress counts both kinds, so each Hall is told how many the other holds.
+    const playing = row => (row.status === 'active' || row.status === 'ending') && !row.parked && !row.removedFromDevice;
+    const othersActive = rows.filter(playing).length - visible.filter(playing).length;
     return {
+        ...(othersActive ? { othersActive } : {}),
         active: visible.filter(row => (row.status === 'active' || row.status === 'ending') && !row.parked).map(enrichRow),
         parked: visible.filter(row => (row.status === 'active' || row.status === 'ending') && row.parked === true).map(enrichRow),
         archivedCount: visible.filter(row => row.status === 'archived').length,
         limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
-        scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => ({
-            ...scenarioCard(scenario),
-            art: scenarioArt(scenario, { dataRoot }),
-        })),
+        scenarios: bundledCards(kind, dataRoot),
         art: hallArt({ dataRoot }),
         webSearch: await getWebSearchStatus(accountDirectories.get(root)),
         artPacks: packs
@@ -6908,9 +6951,9 @@ function archivedRows(root) {
         .sort((a, b) => String(b.endedAt ?? '').localeCompare(String(a.endedAt ?? '')) || a.id.localeCompare(b.id));
 }
 
-export async function listArchive(accountRoot, { cursor = 0, limit = 20 } = {}) {
+export async function listArchive(accountRoot, { cursor = 0, limit = 20, kind = null } = {}) {
     const root = await ready(accountRoot);
-    const rows = archivedRows(root);
+    const rows = ofKind(archivedRows(root), kind);
     const page = rows.slice(cursor, cursor + limit).map(row => {
         const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave

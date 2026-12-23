@@ -1,0 +1,162 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
+import { scriptedReply, scriptProblems } from '../src/boxes-and-kitties/rules/script.js';
+import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
+import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
+import { newKamige } from './boxes-and-kitties-kamige-fixture.js';
+
+const STORIES = Object.entries(bundledKamige().entries).map(([id, entry]) => ({ id, lengthId: entry.scenario.length, world: entry.world }));
+const scriptOf = world => world.sealed.kamige.scripts.scenes;
+
+/** Every line of a script that is always shown, with the scene it belongs to. */
+const linesOf = world => Object.entries(scriptOf(world)).flatMap(([scene, script]) => [script.lines, ...Object.values(script.after)].flat()
+    .filter(line => !line.when).map(line => ({ scene, text: line.text })));
+
+/** Runs a batch past a model that only notes it was asked. */
+async function narrate(play, state, events) {
+    const asked = [];
+    const { events: out } = await narrateJobEvents({
+        loaded: { campaign: { id: play.game.campaignId, frozen: {} }, world: play.game.world, state },
+        events,
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async request => {
+            asked.push(String(request.stepNamespace).split(':').at(-1));
+            return { text: 'The lamps burn low and nobody speaks for a while.', model: 'mock' };
+        },
+        game: play.game,
+        at: play.game.at,
+    });
+    return { asked, events: out };
+}
+
+/** The next press of a reader who hears every line, then gives the nth answer. */
+function nextCard(state, world, nth) {
+    const { offered, talks = [] } = state.choices;
+    if (state.adventure.talk) return offered.find(card => card.line?.topic.startsWith('line-')) ?? offered.at(-1);
+    const unheard = (world.sealed.kamige.talks[state.kamige.scene.id] ?? []).filter(line => !state.adventure.topics?.[line.npc]?.spent?.includes(`line-${line.id}`));
+    const chip = talks.find(card => unheard.some(line => line.npc === card.npc));
+    if (chip) return chip;
+    const answers = offered.filter(card => card.decision);
+    return answers.length ? answers[Math.min(nth, answers.length - 1)] : offered.find(card => card.kind === 'scene-on');
+}
+
+/** Reads chapter one to its end. Returns what was shown and what a model was asked. */
+async function readChapter({ lengthId, world }, nth) {
+    const play = newKamige({ lengthId, world });
+    const shown = [play.state.opening.text];
+    const asked = [];
+    for (let presses = 0; play.state.phase !== 'awaiting-advance'; presses++) {
+        assert.ok(presses < 80, `stuck in ${play.state.kamige.scene.id}`);
+        const card = nextCard(play.state, world, nth);
+        const result = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: card.id });
+        play.state = play.step(play.state, result.events);
+        if (result.dialogue?.reply) {
+            assert.equal(result.dialogue.reply.source, 'script');
+            shown.push(result.dialogue.reply.text);
+        }
+        if (play.state.phase !== 'narrating') continue;
+        const told = await narrate(play, play.state, tm.turnJob(play.state, play.game).events);
+        asked.push(...told.asked);
+        const narration = told.events.find(event => event.type === 'turn.narrated').data;
+        assert.equal(narration.source, 'script');
+        shown.push(narration.narration);
+        play.state = play.step(play.state, told.events);
+    }
+    return { play, shown, asked };
+}
+
+describe('Written-ahead kamige', () => {
+    for (const story of STORIES) {
+        it(`reads chapter one of ${story.id} as written, with no model call`, async () => {
+            const all = [];
+            for (const nth of [0, 1, 2, 3]) {
+                const { shown, asked } = await readChapter(story, nth);
+                assert.deepEqual(asked, []);
+                all.push(...shown);
+            }
+            const lines = linesOf(story.world);
+            assert.ok(lines.length > 50);
+            for (const { scene, text } of lines) assert.ok(all.some(words => words.includes(text)), `${scene}: ${text}`);
+        });
+
+        it(`sends no line of ${story.id} before it is reached`, () => {
+            const play = newKamige(story);
+            const { scene } = play.state.kamige;
+            const campaign = { id: play.game.campaignId, title: story.id, tierId: play.game.tierId, lengthId: story.lengthId, frozen: {} };
+            const sent = JSON.stringify(publicCampaign(campaign, story.world, play.state));
+            const opening = scriptOf(story.world)[scene.id].lines.filter(line => !line.when).map(line => line.text);
+            const has = text => sent.includes(JSON.stringify(text).slice(1, -1));
+            assert.ok(opening.every(has));
+            for (const { text } of linesOf(story.world)) if (!opening.includes(text)) assert.ok(!has(text), text);
+        });
+    }
+
+    it('keeps the opening as written, and asks a model only when there is no script', async () => {
+        const [story] = STORIES;
+        const play = newKamige(story);
+        const opening = play.log.filter(event => event.type === 'opening.narrated');
+        assert.equal(opening[0].data.source, 'script');
+        const kept = await narrate(play, play.state, opening);
+        assert.deepEqual([kept.asked, kept.events], [[], opening]);
+
+        const world = structuredClone(story.world);
+        delete world.sealed.kamige.scripts;
+        const plain = newKamige({ ...story, world });
+        const asks = await narrate(plain, plain.state, plain.log.filter(event => event.type === 'opening.narrated'));
+        assert.ok(asks.asked.length > 0);
+        plain.state = plain.step(plain.state, tm.choose(plain.state, plain.game, { seq: plain.state.seq, choiceId: plain.state.choices.talks[0].id }).events);
+        plain.state = plain.step(plain.state, tm.choose(plain.state, plain.game, { seq: plain.state.seq, choiceId: plain.state.choices.offered.at(-1).id }).events);
+        assert.ok((await narrate(plain, plain.state, tm.turnJob(plain.state, plain.game).events)).asked.includes('narration'));
+    });
+
+    it('quotes speech only where narration stands beside it', () => {
+        const reply = (sceneId, topic) => scriptedReply({ kamige: { scene: { id: sceneId } } }, bundledKamige().entries['kneading-you'].world, topic);
+        assert.match(reply('before-the-bread', 'line-noor-roll').text, /^\u201c[^\u201d]+\u201d\n\nShe writes something/);
+        assert.doesNotMatch(reply('before-the-bread', 'line-toby-letter').text, /[\u201c\u201d]/);
+        assert.equal(reply('before-the-bread', 'ask-here'), null);
+    });
+
+    it('offers only the lines written for the scene', () => {
+        const entry = bundledKamige().entries['kneading-you'];
+        const topics = world => {
+            const play = newKamige({ lengthId: entry.scenario.length, world });
+            const toby = play.state.choices.talks.find(card => card.npc === 'tobias-toby-penhallow');
+            play.state = play.step(play.state, tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: toby.id }).events);
+            return play.state.choices.offered.map(card => card.line.topic);
+        };
+        assert.deepEqual(topics(entry.world), ['line-toby-letter', 'leave']);
+        const unwritten = structuredClone(entry.world);
+        delete unwritten.sealed.kamige.scripts.scenes['before-the-bread'];
+        assert.ok(topics(unwritten).includes('ask-here'), 'a scene with no script keeps the usual small talk');
+    });
+
+    it('refuses a script that is not complete, naming the scene and the line', () => {
+        const base = bundledKamige().entries['kneading-you'].world.sealed;
+        const scene = 'before-the-bread';
+        const broken = edit => {
+            const sealed = structuredClone(base);
+            edit(sealed.kamige.scripts.scenes[scene], sealed.kamige.scripts);
+            return scriptProblems(sealed, () => []);
+        };
+        assert.deepEqual(broken(() => {}), []);
+        const cases = [
+            [script => { script.lines = []; }, 'opening:missing'],
+            [script => { script.lines = Array(41).fill(script.lines[0]); }, 'opening:too-many-lines'],
+            [script => { for (const line of script.lines) line.when = { flag: 'x' }; }, 'opening:may-be-empty'],
+            [script => { delete script.after['apron:honest']; }, 'apron:honest:missing'],
+            [script => { delete script.after['line:toby-letter']; }, 'line:toby-letter:missing'],
+            [script => { script.after['apron:nobody'] = script.lines; }, 'apron:nobody:unknown'],
+            [script => { script.lines[0] = { tag: 'say', speaker: 'billie-oduya', text: 'Hello.' }; }, 'opening.1:not-present'],
+            [script => { script.lines[0] = { tag: 'say', text: 'Hello.' }; }, 'opening.1:not-present'],
+            [script => { script.lines[0] = { tag: 'shout', text: 'Hello.' }; }, 'opening.1:tag'],
+            [script => { script.lines[0].text = 'a'.repeat(601); }, 'opening.1:text'],
+            [script => { script.lines[0].expression = 'happy'; }, 'opening.1:expression'],
+        ];
+        for (const [edit, problem] of cases) assert.deepEqual(broken(edit), [`script.${scene}.${problem}`]);
+        assert.deepEqual(broken((script, scripts) => { scripts.scenes.nowhere = script; }), ['script.nowhere:scene-unknown']);
+        assert.deepEqual(broken((script, scripts) => { scripts.schema = 'bk.script/9'; }), ['script:schema']);
+    });
+});

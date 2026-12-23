@@ -9,6 +9,7 @@ const ART = Object.freeze({
     'gothic-horror': 'bg-gh-manor-gate',
     'high-fantasy': 'bg-hf-royal-road',
     'post-apocalypse': 'bg-pa-overpass-ruin',
+    'romance': 'bg-cm-tea-shop',
     'pirate-seas': 'bg-ps-ship-deck',
     'space-opera': 'bg-so-command-bridge',
     'survival-wilderness': 'bg-sw-lake-shore',
@@ -445,7 +446,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 h('span', { class: 'bk-scn-body' }, [
                     h('strong', { class: 'bk-scn-title', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.title }),
                     h('span', { class: 'bk-scn-meta', text: genreText(entry) }),
-                    entry.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.pitch }) : null,
+                    entry.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.description || entry.pitch }) : null,
                     alliesText ? h('span', { class: 'bk-scn-ally', text: alliesText }) : null,
                     note ? h('span', { class: 'bk-scn-note', text: note }) : null,
                 ]),
@@ -483,7 +484,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     }
 
     const element = h('div', { class: 'bk-scn-gallery' }, [
-        h('div', { class: 'bk-gm-tabs', role: 'tablist', 'aria-label': 'Scenarios' }, tabButtons),
+        h('div', { class: 'bk-gm-tabs', role: 'tablist', 'aria-label': 'Scenarios', hidden: !api }, tabButtons),
         toolbar,
         api ? fileInput : null,
         list,
