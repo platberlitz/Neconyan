@@ -173,7 +173,7 @@ function battlePages(chronicle) {
     return out;
 }
 
-export function renderChronicle({ result, campaignId, api, kittyless = false, actWord = 'Act', signal, actions }) {
+export function renderChronicle({ result, campaignId, api, kittyless = false, chapters = false, signal, actions }) {
     const chronicle = result?.chronicle || {};
     const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
     const names = namesFor(chronicle);
@@ -272,9 +272,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ac
         const actChanged = turn.act !== currentAct;
         if (actChanged) {
             currentAct = turn.act;
-            jumpTargets.push({ index: bookPages.length, label: `${actWord} ${currentAct}` });
+            jumpTargets.push({ index: bookPages.length, label: chapters ? `Chapter ${currentAct}` : `Act ${currentAct}` });
         }
-        const actHeading = actChanged ? `${actWord} ${currentAct}` : null;
+        const actHeading = actChanged ? (chapters ? `Chapter ${currentAct}` : `Act ${currentAct}`) : null;
         bookPages.push({
             key: `turn:${turn.n}`,
             kind: 'turn',

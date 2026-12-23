@@ -5,7 +5,7 @@ import { h } from '../ui.js';
 import { tierDisplayLabel } from '../shared/labels.js';
 
 /** A kamige has chapters where a campaign has acts. */
-const actWord = () => (document.getElementById('bk-root')?.dataset.bkKind ? 'Chapter' : 'Act');
+const inKamige = () => Boolean(document.getElementById('bk-root')?.dataset.bkKind);
 
 const IGNORE = 'true';
 let requestCounter = 0;
@@ -69,7 +69,7 @@ function buildParkChooser(activeCampaigns, selectedId, onSelect) {
             value: row.id,
             title: row.title || 'Untitled adventure',
             ignore: IGNORE,
-            meta: `${actWord()} ${row.act ?? 1} · Turn ${row.turn ?? 0}`,
+            meta: inKamige() ? `Chapter ${row.act ?? 1} · Turn ${row.turn ?? 0}` : `Act ${row.act ?? 1} · Turn ${row.turn ?? 0}`,
         })),
         selected: selectedId,
         onSelect,
@@ -118,7 +118,9 @@ export async function confirmSaveOnce({ api, campaignId, seq, revision = 0, turn
         }),
         h('p', {
             class: 'bk-save-confirm-note',
-            text: `Marks ${actWord()} ${act}, Turn ${turn}. A roll already made stays the same if you load later.`,
+            text: inKamige()
+                ? `Marks Chapter ${act}, Turn ${turn}. A roll already made stays the same if you load later.`
+                : `Marks Act ${act}, Turn ${turn}. A roll already made stays the same if you load later.`,
         }),
     ]);
     if (!await ask(wrap, 'Save once', trigger)) return { saved: false, cancelled: true };
@@ -160,8 +162,12 @@ export async function confirmLoadSave({
                 h('p', {
                     class: 'bk-load-confirm-lead',
                     text: isEnded && !liveId
-                        ? `Starts a new continuation from ${actWord()} ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`
-                        : `Starts a fresh continuation from ${actWord()} ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`,
+                        ? (inKamige()
+                            ? `Starts a new continuation from Chapter ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`
+                            : `Starts a new continuation from Act ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`)
+                        : (inKamige()
+                            ? `Starts a fresh continuation from Chapter ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`
+                            : `Starts a fresh continuation from Act ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`),
                 }),
                 titleRef(title),
                 isIroncat === true || tier === 'ironcat'
@@ -211,7 +217,9 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                         {
                             value: 'save',
                             title: 'Saved checkpoint',
-                            meta: Number.isInteger(restart?.savedTurn) ? `${actWord()} ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}` : 'No checkpoint was saved',
+                            meta: Number.isInteger(restart?.savedTurn)
+                                ? (inKamige() ? `Chapter ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}` : `Act ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}`)
+                                : 'No checkpoint was saved',
                             disabled: restart?.fromSave !== true,
                         },
                     ],

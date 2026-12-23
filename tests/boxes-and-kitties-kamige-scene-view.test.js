@@ -4,7 +4,7 @@ import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
 installFakeDom();
 const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
-const { pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
+const { nameChapter, pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
 const { createKamigeSetup } = await import('../public/scripts/boxes-and-kitties/views/kamige-setup.js');
 const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
 
@@ -89,5 +89,15 @@ describe('Kamige setup words', () => {
         expect(Object.keys(tiers).sort()).toEqual(['feral', 'ironcat']);
         expect(Object.values(tiers).join(' ')).not.toMatch(/reroll/i);
         expect(rolls).toMatch(/no rerolls/);
+    });
+});
+
+describe('Kamige strip', () => {
+    it('counts chapters, with the turn or the round of a fight', () => {
+        const strip = h('span', {});
+        nameChapter(strip, 2, 13, null);
+        expect(textOf(strip)).toBe('Chapter 2 · Turn 13');
+        nameChapter(strip, 2, 13, { round: 3, maxRounds: 8 });
+        expect(textOf(strip)).toBe('Chapter 2 · Round 3 of 8');
     });
 });

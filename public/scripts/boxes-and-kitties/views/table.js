@@ -687,8 +687,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const state = view.state;
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
         const round = inBattle(state) ? state.battle : null;
-        const act = `${state.kamige ? 'Chapter' : 'Act'} ${Number(state.act) || 1}`;
-        topMeta.textContent = `${act} · ${round ? `Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 10}` : `Turn ${Number(state.turn) || 1}`}`;
+        const act = Number(state.act) || 1;
+        topMeta.textContent = round
+            ? `Act ${act} · Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 10}`
+            : `Act ${act} · Turn ${Number(state.turn) || 1}`;
+        scene?.nameChapter(topMeta, act, state.turn, round);
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
         const artPending = Number(view.artJobs?.pendingCount) || 0;

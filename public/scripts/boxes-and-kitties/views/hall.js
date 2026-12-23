@@ -8,8 +8,6 @@ const CAMPAIGN_WORDS = Object.freeze({
     title: 'Boxes & Kitties',
     subtitle: 'Dice-driven stories with real stakes. Every roll is final.',
     newGame: 'New game',
-    one: 'campaign',
-    many: 'campaigns',
 });
 
 function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = []) {
@@ -52,7 +50,9 @@ function campaignCard(row, { kittyless, words, parked = false, onOpen, onActivat
         type: 'button',
         class: parked ? 'bk-card bk-card-parked' : 'bk-card',
         dataset: { campaignId: row.id, bkParked: parked ? 'true' : 'false' },
-        'aria-label': parked ? `Inspect waiting ${words.one} ${row.title}` : `Continue ${row.title}`,
+        'aria-label': parked
+            ? (words.kamige ? `Inspect waiting kamige ${row.title}` : `Inspect waiting campaign ${row.title}`)
+            : `Continue ${row.title}`,
         onclick: () => onOpen(row.id),
     }, [
         h('span', { class: 'bk-card-icon' }, [icon(parked ? 'fa-hourglass-half' : 'fa-box-open')]),
@@ -153,7 +153,9 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
                 button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: () => actions.close() }),
             ]),
         ]),
-        full ? h('p', { class: 'bk-quiet bk-limit', text: `You have ${limit} ${others ? 'games' : words.many} in progress. Finish one to start another.` }) : null,
+        full ? h('p', { class: 'bk-quiet bk-limit', text: others
+            ? `You have ${limit} games in progress. Finish one to start another.`
+            : (words.kamige ? `You have ${limit} kamige in progress. Finish one to start another.` : `You have ${limit} campaigns in progress. Finish one to start another.`) }) : null,
         sectionTitle('Continue'),
         active.length
             ? h('div', { class: 'bk-cards' }, active.map(row => campaignCard(row, {
@@ -163,7 +165,7 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
                 onLoadSave: actions.loadSave,
                 onRemove: actions.removeCampaign,
             })))
-            : h('p', { class: 'bk-quiet bk-empty', text: `No ${words.many} in progress.` }),
+            : h('p', { class: 'bk-quiet bk-empty', text: words.kamige ? 'No kamige in progress.' : 'No campaigns in progress.' }),
         parked.length ? sectionTitle('Waiting') : null,
         parked.length
             ? h('div', { class: 'bk-cards bk-cards-parked' }, parked.map(row => campaignCard(row, {

@@ -1129,7 +1129,9 @@ async function activateNeconyanMode(mode, options = {}) {
                 console.error(`Could not open ${definition.label}.`, error);
             }
             if (!activated) {
-                globalThis.toastr?.warning?.(`${definition.label} could not be opened. Check your connection and try again.`, definition.label);
+                globalThis.toastr?.warning?.(targetMode === 'kamige-maker'
+                    ? 'Kamige™ Maker could not be opened. Check your connection and try again.'
+                    : 'Boxes & Kitties could not be opened. Check your connection and try again.', definition.label);
             }
         }
 

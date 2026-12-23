@@ -60,6 +60,13 @@ export function pointTo(box, pointed) {
     card.focus({ preventScroll: true });
 }
 
+/** The strip of a kamige counts chapters where a campaign counts acts. */
+export function nameChapter(strip, chapter, turn, round) {
+    strip.textContent = round
+        ? `Chapter ${chapter} · Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 10}`
+        : `Chapter ${chapter} · Turn ${Number(turn) || 1}`;
+}
+
 /** Puts the reader row under the story pages and moves their Log button into it. */
 export function mountReader(host, root) {
     const reader = createReader({ host, root, logButton: host.querySelector('.bk-relog-btn') });

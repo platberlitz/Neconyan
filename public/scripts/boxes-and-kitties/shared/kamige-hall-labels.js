@@ -6,6 +6,5 @@ export const KAMIGE_HALL_WORDS = Object.freeze({
     title: KAMIGE_MAKER_NAME,
     subtitle: 'Visual novels you play. What you say decides whose story you follow.',
     newGame: 'New kamige',
-    one: 'kamige',
-    many: 'kamige',
+    kamige: true,
 });

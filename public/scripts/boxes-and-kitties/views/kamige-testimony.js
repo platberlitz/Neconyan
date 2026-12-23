@@ -177,7 +177,9 @@ export function createHearing({ api, view, intent, update, cue, say }) {
             h('div', { class: 'bk-hearing-numbers', role: 'group', 'aria-label': 'Statements' }, statements.map(entry => h('button', {
                 type: 'button',
                 class: 'bk-hearing-number',
-                'aria-label': `Statement ${entry.number}${entry.broken ? ', broken' : entry.pressed ? ', pressed' : ''}`,
+                'aria-label': entry.broken
+                    ? `Statement ${entry.number}, broken`
+                    : (entry.pressed ? `Statement ${entry.number}, pressed` : `Statement ${entry.number}`),
                 'aria-current': entry.id === at ? 'true' : null,
                 dataset: { bkStatement: entry.id, bkBroken: String(Boolean(entry.broken)) },
                 onclick: () => {

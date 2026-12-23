@@ -597,7 +597,7 @@ function openChronicle(state, id, known = null) {
             campaignId: id,
             api: state.api,
             kittyless: isKittyless(),
-            actWord: state.root.dataset.bkKind ? 'Chapter' : 'Act',
+            chapters: Boolean(state.root.dataset.bkKind),
             signal: state.signal,
             actions: {
                 back: () => void showHall(state),
