@@ -98,6 +98,13 @@ for (const phone of [true, false]) {
             await expect(page.locator(`${ROOT} details[data-bk-setup-extra='kamige']`)).toBeVisible();
             await expect.poll(() => setupCue(page), { message: 'rules' }).toBe('');
             await screenshot(page, info, `kamige-rules-${story.id}-${size}`);
+            const toggles = await page.locator(`${ROOT} .bk-setup .bk-accept:visible`).evaluateAll(rows => rows.map(row => {
+                const { width, height } = row.getBoundingClientRect();
+                return { name: row.textContent.trim().slice(0, 40), width: Math.round(width), height: Math.round(height * 10) / 10 };
+            }));
+            info.annotations.push({ type: 'setup toggles', description: JSON.stringify(toggles) });
+            expect(toggles.length).toBeGreaterThan(0);
+            for (const toggle of toggles) expect(toggle.height, toggle.name).toBeGreaterThanOrEqual(44);
             const setupMore = page.locator(`${ROOT} .bk-setup-pager .bk-more-below`);
             for (let n = 0; n < 12 && await setupMore.isVisible(); n++) {
                 await scrollsOn(page, ROOT, setupMore, phone);

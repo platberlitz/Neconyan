@@ -8,7 +8,7 @@
 #bk-root .bk-plaque.bk-plaque-plain { grid-template-areas: 'text odds'; grid-template-columns: minmax(0, 1fr) auto; }
 /* The edge of a card stands out from the card with any accent, and stays quieter than the pointed one. */
 #bk-root .bk-plaque-plain, #bk-root[data-bk-kind='kamige'] .bk-talk-chip { border-color: var(--bk-accent-ink); }
-#bk-root[data-bk-kind='kamige'] .bk-talk-row { flex-direction: column; }
+#bk-root[data-bk-kind='kamige'] .bk-talk-row { flex-flow: column nowrap; max-height: none; overflow: visible; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-chip { width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: var(--bk-radius-plaque); text-align: start; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-verb::after { content: none; }
 /* A dark accent alone would sink into the card, so the mark leans on the ink. */
