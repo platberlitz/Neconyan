@@ -83,6 +83,108 @@ describe('Quick Image Gen rules shared with the Image Sandbox', () => {
     });
 });
 
+describe('the Sandbox modules load on first use', () => {
+    const lib = './lib/sandbox-';
+    function loader(answer) {
+        const asked = [];
+        const load = file => {
+            asked.push(file);
+            return answer(file);
+        };
+        const code = getDeclaration('function loadSandboxModules(').replaceAll('import(', 'load(');
+        const { loadSandboxModules, modules } = new Function('load', `let sandboxModules = null; let sandboxModulesLoad = null;
+            ${code}; return { loadSandboxModules, modules: () => sandboxModules };`)(load);
+        return { asked, loadSandboxModules, modules };
+    }
+
+    test('nothing of the Sandbox, or of World Info for pictures, is a startup import', () => {
+        const startup = [...source.matchAll(/^(?:import\s|\}\s*from\s)[^;]*?"(\.[^"]+)";/gm)].map(match => match[1]);
+        expect(startup).toContain('./lib/security.js');
+        expect(startup.filter(file => /sandbox|world-info-context/.test(file))).toEqual([]);
+    });
+
+    test('two presses share one load, and files other modules import are asked for by name first', async () => {
+        const { asked, loadSandboxModules, modules } = loader(async file => ({ [file.slice(lib.length, -3)]: true }));
+        await Promise.all([loadSandboxModules(), loadSandboxModules()]);
+        await loadSandboxModules();
+        const files = ['state', 'prompt-tools', 'plan', 'queue', 'controller', 'ui'].map(name => `${lib}${name}.js`);
+        expect(asked).toEqual(files);
+        expect(modules()).toEqual({ state: true, 'prompt-tools': true, controller: true, ui: true });
+    });
+
+    test('a failed load says so and the next press starts again', async () => {
+        let offline = true;
+        const { asked, loadSandboxModules, modules } = loader(async file => {
+            if (offline && file.endsWith('queue.js')) throw new Error('offline');
+            return {};
+        });
+        await expect(loadSandboxModules()).rejects.toThrow('offline');
+        expect(modules()).toBeNull();
+        offline = false;
+        await loadSandboxModules();
+        expect(modules()).toEqual({});
+        expect(asked.filter(file => file.endsWith('queue.js'))).toHaveLength(2);
+    });
+
+    test('a picture chosen before the modules arrive waits its turn; later ones go straight in', () => {
+        const { change, pending, open } = new Function(`let sandboxController = null; let pendingSandboxChanges = [];
+            ${getDeclaration('function changeSandboxDraft(')}
+            return { change: changeSandboxDraft, pending: () => pendingSandboxChanges, open: value => { sandboxController = value; } };`)();
+        const seen = [];
+        change(value => seen.push(['first', value]));
+        change(value => seen.push(['second', value]));
+        expect(seen).toEqual([]);
+        for (const waiting of pending().splice(0)) waiting('page');
+        open('page');
+        change(value => seen.push(['third', value]));
+        expect(seen).toEqual([['first', 'page'], ['second', 'page'], ['third', 'page']]);
+    });
+});
+
+describe('World Info for a picture loads on first use', () => {
+    function resolver(load, checkWorldInfo) {
+        const warning = jest.fn();
+        const code = getDeclaration('async function resolveWorldInfoForPromptPipeline(').replaceAll('import(', 'load(');
+        const dependencies = {
+            load, checkWorldInfo, getContext: () => ({}), hostWorldInfoModule: null, hostScriptModule: { max_context: 8000 },
+            resolveSceneMessageSource: message => ({ text: message.mes }), getSceneMessageSpeakerName: message => message.name,
+            runSerializedTextAITask: task => task(), buildWorldInfoGlobalScanData: () => ({}), log: () => {},
+            getAbortError: () => new DOMException('stopped', 'AbortError'), qigToast: { warning },
+        };
+        const resolve = new Function(...Object.keys(dependencies), `${code}; return resolveWorldInfoForPromptPipeline;`)(...Object.values(dependencies));
+        return { resolve, warning };
+    }
+    const settings = { useWorldInfo: true, useLLMPrompt: true };
+    const lore = () => import('../public/scripts/extensions/quick-image-gen/lib/world-info-context.js');
+
+    test('reads the chat the picture was asked for, even if another one opens meanwhile', async () => {
+        const chat = [{ name: 'Mara', mes: 'the lighthouse' }];
+        const checkWorldInfo = jest.fn(async () => ({ worldInfoBefore: 'The lamp is green.' }));
+        const { resolve, warning } = resolver(async () => {
+            chat.length = 0;
+            return lore();
+        }, checkWorldInfo);
+        const { text } = await resolve(settings, { context: { chat }, throughIndex: 0 });
+        expect(JSON.stringify(checkWorldInfo.mock.calls[0][0])).toContain('the lighthouse');
+        expect(text).toContain('The lamp is green.');
+        expect(warning).not.toHaveBeenCalled();
+    });
+
+    test('is not fetched when World Info is off, and a stop or a failed load is told apart', async () => {
+        const load = jest.fn(async () => { throw new Error('offline'); });
+        const { resolve, warning } = resolver(load, jest.fn());
+        await resolve({ ...settings, useWorldInfo: false }, { context: { chat: [] } });
+        expect(load).not.toHaveBeenCalled();
+        await expect(resolve(settings, { context: { chat: [] }, sourceText: 'a cat' })).resolves.toEqual({ records: [], text: '' });
+        expect(warning).toHaveBeenCalledTimes(1);
+
+        const stopped = resolver(lore, jest.fn());
+        await expect(stopped.resolve(settings, { context: { chat: [] }, sourceText: 'a cat', signal: AbortSignal.abort() }))
+            .rejects.toMatchObject({ name: 'AbortError' });
+        expect(stopped.warning).not.toHaveBeenCalled();
+    });
+});
+
 describe('a Sandbox run', () => {
     function createRunner(options = {}) {
         const provider = jest.fn(async prompt => `raw:${prompt}`);
