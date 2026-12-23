@@ -171,6 +171,7 @@
 - In **Conversation**, **Regenerate message** now includes the character's description, personality, scenario and **Character's Note**; with no **Author's Note Override**, replies use that note too, instead of the card's **Creator's Notes**. A macro the server cannot run no longer stops the reply.
 - New accounts now start on **Pura's Director Preset 17.0** with grouped prompt options ready under **Presets** → **Prompts**; existing accounts keep their saved presets as they are, and **Reset** on this preset's own prompts, such as **Optional User Instructions**, brings back the whole original row, options included.
 - **Del + Reswipe** now lines up with **More**, **Edit**, **Delete** and **Copy** under a reply on iPhones and iPads.
+- **Trope Guard** now shows only the trope's name under **Caught and rewritten**, instead of repeating its whole explanation.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -369,6 +370,7 @@
 - PR #1313 (2026-12-23) `fix(conversation): send the character's card when a reply is regenerated`
 - PR #1314 (2026-12-23) `feat(presets): make Pura's Director Preset 17.0 the default`
 - PR #1315 (2026-12-23) `fix(chat): keep Del + Reswipe level with other message actions`
+- PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
