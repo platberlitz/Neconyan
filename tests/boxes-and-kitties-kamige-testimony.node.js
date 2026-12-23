@@ -15,6 +15,8 @@ import { cardOf, hearingGame, live, open, show } from './boxes-and-kitties-kamig
 /** The parts of the state a mistake may never touch. */
 const purse = ({ sheet, clocks, kamige, revealedFacts, flags, npcs, turn }) => structuredClone({ sheet, clocks, story: kamige.story, bonds: kamige.bonds, revealedFacts, flags, npcs, turn });
 
+const hard = play => cardOf(play, entry => entry.hearing?.route === 'skill');
+
 describe('Kamige testimony', () => {
     it('is offered after the needed lines, and starting it takes no turn', () => {
         const play = hearingGame();
@@ -80,7 +82,6 @@ describe('Kamige testimony', () => {
     });
 
     it('shows the weak statement by skill, and leaves the breaking to the right evidence', () => {
-        const hard = play => cardOf(play, entry => entry.hearing?.route === 'skill');
         const marked = play => live(play).marked;
         for (let n = 0; n < 40; n++) {
             const play = open(hearingGame({ seedText: `skill-${n}` }));
@@ -99,6 +100,23 @@ describe('Kamige testimony', () => {
             assert.equal(show(play, 's4', { item: 'slip' }).result, 'contradiction');
             assert.equal(play.state.kamige.solved['the-lamp'], 'solved');
             assert.ok(play.state.revealedFacts.includes('lb-f2'));
+            return;
+        }
+        assert.fail('no seed showed the weak statement');
+    });
+
+    it('remembers through a pause what was pressed and which statement was shown to be weak', () => {
+        for (let n = 0; n < 40; n++) {
+            const play = open(hearingGame({ seedText: `skill-${n}` }));
+            press(play, cardOf(play, entry => entry.press === 's1'));
+            press(play, hard(play));
+            if (!live(play).marked.length) continue;
+            const { pressed, marked } = live(play);
+            assert.deepEqual([pressed, marked], [['s1'], ['s2']]);
+            while (live(play)) show(play, 's1', { item: 'spoon' });
+            open(play);
+            assert.deepEqual([live(play).pressed, live(play).marked], [pressed, marked]);
+            assert.equal(cardOf(play, entry => entry.press === 's1'), undefined, 'what was said is not asked again');
             return;
         }
         assert.fail('no seed showed the weak statement');
