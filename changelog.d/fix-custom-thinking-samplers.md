@@ -1,0 +1,1 @@
+**Custom (OpenAI-compatible)** connections can show the model's thoughts for GPT, Gemini and Claude through the new **API Format** choice, settings a model refuses are left out automatically, and **Reasoning Effort** no longer offers Maximum for Gemini.

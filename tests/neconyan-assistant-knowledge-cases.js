@@ -757,7 +757,7 @@ export const refreshedKnowledgeCases = [
     ['What does Offer every reasoning level do?', 'connections.custom-reasoning-levels', 'endpoints that translate levels themselves'],
     ['Why is Maximum missing for Gemini on my Custom endpoint?', 'connections.custom-reasoning-levels', 'Gemini models never offer Maximum'],
     ['Which API Format shows Claude thoughts on a Custom endpoint?', 'connections.custom-api-format', 'a hint suggests OpenAI Responses or Claude Messages'],
-    ['What is Thought Request in Additional Parameters?', 'connections.custom-api-format', 'Gemini models are asked for thoughts automatically'],
+    ['What does Thought Request do on a Custom endpoint?', 'connections.custom-api-format', 'Gemini models are asked for thoughts automatically'],
     ['Why is top P missing for GPT 6.3 Astra?', 'generation.unsupported-samplers', 'leaves out samplers the selected model does not accept'],
     ['Why does a saved reasoning level show as unavailable on a Custom model?', 'connections.custom-reasoning-levels', 'names the level it acts as'],
     ['Do reasoning levels work behind a model prefix like smol-kimi/kimi-k3?', 'connections.custom-reasoning-levels', 'so a copy hosted elsewhere gets its maker\'s levels'],

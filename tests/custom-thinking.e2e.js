@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { acknowledgeActiveSettings, test as disposableTest } from './neconyan-conversation-durable-fixture.js';
+import { test as disposableTest } from './neconyan-conversation-durable-fixture.js';
 import { ANSWER, PLAN, TOOL_ANSWER, createThinkingProvider } from './custom-thinking-provider.js';
 import { dismissOnboardingIfPresent, dismissOpenDialogIfPresent, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
@@ -54,7 +54,6 @@ async function shot(page, testInfo, size, scene, target = page) {
 // A pooled keep-alive socket can be closed by the server just as Playwright reuses it (ECONNRESET).
 const fetchUnpooled = route => route.fetch({ headers: { ...route.request().headers(), connection: 'close' } });
 
-const generatePath = '/api/backends/chat-completions/generate';
 
 // levels: true keeps the documented levels only, which is what a new connection does.
 async function prepare(page, baseURL, { model = 'smol-kimi/kimi-k3', effort = 'auto', format = 'openai', name = 'reasoning_effort', levels = false, seedProfile = null, live = false } = {}) {
@@ -142,7 +141,7 @@ async function connect(page, provider, model, format = 'chat') {
     await openConnections(page);
     if (phase === 'after') {
         await page.locator('#custom_api_format').selectOption(format);
-        await expect(page.locator('#custom_api_format_path')).toHaveText({ chat: '/chat/completions', responses: '/responses', claude: '/messages', gemini: '/models' }[format]);
+        await expect(page.locator('#custom_api_format_path')).toHaveText({ chat: '/chat/completions', responses: '/responses', claude: '/messages', gemini: '/models/…:generateContent' }[format]);
     }
     await page.locator('#custom_api_url_text').fill(provider.url);
     await page.locator('#custom_api_url_text').dispatchEvent('change');
