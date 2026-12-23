@@ -17,7 +17,7 @@
       "setting": "Marchpane's, a night bakery at the last tram stop in the harbour town of Pennywick, in the twelve nights before midwinter.",
       "playerRole": "The new half-owner of Marchpane's, left to you by a great-aunt who has retired somewhere sunny.",
       "objective": "Prove the shop is worth keeping before the lease is decided at the Midwinter Market.",
-      "threat": "The lease ends this winter, and somebody is keeping notes on whether the shop deserves another."
+      "threat": "The lease ends this winter, and the steward has yet to hear whether the shop deserves another."
     },
     "notes": "",
     "locks": {
@@ -35,7 +35,7 @@
   },
   "words": {
     "core": {
-      "digest": "Marchpane's is a night bakery at the last tram stop in Pennywick. You own half of it, Toby Penhallow expected to, and the lease is decided at the Midwinter Market in twelve nights.",
+      "digest": "Marchpane's is a night bakery at the last tram stop in Pennywick. You own half of it. Toby Penhallow expected to be left it. The lease is decided at the Midwinter Market in twelve nights.",
       "places": [
         "Marchpane's Bakery",
         "Last Tram Stop",
@@ -112,56 +112,152 @@
       "places": [
         {
           "actions": [
-            "Take the back off the oven and mend the lower element before the dough gives up",
-            "Talk the night porter into lending you the tram depot's canteen oven",
-            "Work out which tray has gone wrong from the smell alone",
-            "Carry six full trays up the cellar steps in one go",
-            "Win over a customer who says the old loaf was better"
+            {
+              "skill": "tinker",
+              "text": "Take the back off the oven and mend the lower element before the dough gives up"
+            },
+            {
+              "skill": "persuade",
+              "text": "Talk the foreman into lending you the tram depot's canteen oven"
+            },
+            {
+              "skill": "notice",
+              "text": "Work out which tray has gone wrong from the smell alone"
+            },
+            {
+              "skill": "athletics",
+              "text": "Carry six full trays up the cellar steps in one go"
+            },
+            {
+              "skill": "persuade",
+              "text": "Win over a customer who says the old loaf was better"
+            }
           ]
         },
         {
           "actions": [
-            "Clear the ice off the points with a kettle and a bread peel",
-            "Cheer up a queue that has been waiting since the last tram",
-            "Spot which passenger has gone without supper",
-            "Lift a pram over the snow at the step",
-            "Read the old timetable for a tram nobody remembers"
+            {
+              "skill": "survival",
+              "text": "Clear the ice off the points with a kettle and a bread peel",
+              "stakes": [
+                "time"
+              ]
+            },
+            {
+              "skill": "persuade",
+              "text": "Cheer up a queue that has been waiting since the last tram"
+            },
+            {
+              "skill": "notice",
+              "text": "Spot which passenger has gone without supper"
+            },
+            {
+              "skill": "athletics",
+              "text": "Lift a pram over the snow at the step"
+            },
+            {
+              "skill": "lore",
+              "text": "Read the old timetable for a tram nobody remembers"
+            }
           ]
         },
         {
           "actions": [
-            "Coax the canteen oven into life after years of cold",
-            "Persuade the foreman that borrowing is a kind of maintenance",
-            "Find the right key on a ring of forty",
-            "Push the old carriage clear of the doors",
-            "Hear which motor is about to give up"
+            {
+              "skill": "tinker",
+              "text": "Coax the canteen oven into life after years of cold"
+            },
+            {
+              "skill": "persuade",
+              "text": "Persuade the foreman that borrowing is a kind of maintenance"
+            },
+            {
+              "skill": "notice",
+              "text": "Find the right key on a ring of forty"
+            },
+            {
+              "skill": "athletics",
+              "text": "Push the old carriage clear of the doors"
+            },
+            {
+              "skill": "notice",
+              "text": "Hear which motor is about to give up"
+            }
           ]
         },
         {
           "actions": [
-            "Catch a runaway hat before the harbour has it",
-            "Get the ferry crew to tell you what the town really thinks",
-            "Notice whose light is still on across the water",
-            "Haul the flour delivery up the slipway by hand",
-            "Name every boat in the harbour without looking twice"
+            {
+              "skill": "athletics",
+              "text": "Catch a runaway hat before the harbour has it"
+            },
+            {
+              "skill": "persuade",
+              "text": "Get the ferry crew to tell you what the town really thinks"
+            },
+            {
+              "skill": "notice",
+              "text": "Notice whose light is still on across the water"
+            },
+            {
+              "skill": "athletics",
+              "text": "Haul the flour delivery up the slipway by hand"
+            },
+            {
+              "skill": "lore",
+              "text": "Name every boat in the harbour without looking twice"
+            }
           ]
         },
         {
           "actions": [
-            "Find the clause about the lease in the steward's rule book",
-            "Talk Edwin Tansy into a better pitch for the stall",
-            "Notice who has been asking about the shop",
-            "Set up the trestles before the doors open",
-            "Keep your nerve while the steward tastes the loaf in silence"
+            {
+              "skill": "lore",
+              "text": "Find the clause about the lease in the steward's rule book"
+            },
+            {
+              "skill": "persuade",
+              "text": "Talk Edwin Tansy into a better pitch for the stall"
+            },
+            {
+              "skill": "notice",
+              "text": "Notice who has been asking about the shop"
+            },
+            {
+              "skill": "athletics",
+              "text": "Set up the trestles before the doors open"
+            },
+            {
+              "skill": "defence",
+              "text": "Keep your nerve while the steward tastes the loaf in silence",
+              "stakes": [
+                "nerve"
+              ]
+            }
           ]
         },
         {
           "actions": [
-            "Mend the kettle with a spoon and some patience",
-            "Balance the books on a table that will not balance",
-            "Find where Philippa hid the spare key",
-            "Shift the wardrobe that blocks the good window",
-            "Tempt Crumpet down from the top shelf"
+            {
+              "skill": "tinker",
+              "text": "Mend the kettle with a spoon and some patience"
+            },
+            {
+              "skill": "lore",
+              "text": "Balance the books on a table that will not balance"
+            },
+            {
+              "skill": "notice",
+              "text": "Find where Philippa hid the spare key"
+            },
+            {
+              "skill": "athletics",
+              "text": "Shift the wardrobe that blocks the good window"
+            },
+            {
+              "skill": "persuade",
+              "text": "Tempt Crumpet down from the top shelf"
+            }
           ]
         }
       ]
@@ -186,11 +282,29 @@
     },
     "finale": {
       "actions": [
-        "Let the steward taste the loaf and say nothing at all until he has finished",
-        "Lay out the shop accounts and show him where the bread went that was never paid for",
-        "Ask the people in the queue to say what the shop has been to them",
-        "Carry the last hot trays through the crowd before they lose their heat",
-        "Stand up and tell the whole Market what you mean the shop to be"
+        {
+          "skill": "defence",
+          "text": "Let the steward taste the loaf and say nothing at all until he has finished",
+          "stakes": [
+            "nerve"
+          ]
+        },
+        {
+          "skill": "lore",
+          "text": "Lay out the shop accounts and show him where the bread went that was never paid for"
+        },
+        {
+          "skill": "persuade",
+          "text": "Ask the people in the queue to say what the shop has been to them"
+        },
+        {
+          "skill": "athletics",
+          "text": "Carry the last hot trays through the crowd before they lose their heat"
+        },
+        {
+          "skill": "persuade",
+          "text": "Stand up and tell the whole Market what you mean the shop to be"
+        }
       ]
     }
   },
@@ -300,7 +414,7 @@
       },
       {
         "id": "lease-at-the-market",
-        "text": "The lease on Marchpane's will be decided at the Midwinter Market, on the word of someone who has been keeping notes."
+        "text": "The steward will decide it at the Midwinter Market, once he has heard a report on the shop."
       },
       {
         "id": "order-for-the-steward",
@@ -370,7 +484,7 @@
                 },
                 {
                   "id": "noor",
-                  "label": "Leave it on its hook and serve Noor before her tram",
+                  "label": "Leave him holding it and serve Noor before her tram",
                   "effects": [
                     {
                       "type": "meter.add",
@@ -852,8 +966,8 @@
             "toby-oven"
           ],
           "checked": [
-            "marchpane-s-notice",
-            "marchpane-s-athletics"
+            "marchpane-s-tinker",
+            "marchpane-s-persuade"
           ]
         },
         {
@@ -872,7 +986,7 @@
           "decisions": [
             {
               "id": "day-off",
-              "prompt": "Three people have found a reason to knock. Whose do you say yes to?",
+              "prompt": "Three people have found a reason to knock. Who do you say yes to?",
               "options": [
                 {
                   "id": "toby",
@@ -1028,7 +1142,7 @@
             "noor-castellan"
           ],
           "kind": "free-time",
-          "goal": "Snow stops the trams and the whole town goes soft at the edges. This choice decides whose story you follow.",
+          "goal": "Snow stops the trams and the whole town goes soft at the edges. By closing time tomorrow, whoever is closest to you decides whose story you follow.",
           "route": "common",
           "decisions": [
             {
@@ -1094,7 +1208,7 @@
             "noor-castellan"
           ],
           "kind": "route-lock",
-          "goal": "It is closing time, and the lease is decided in a few nights. See who stays.",
+          "goal": "It is closing time, and the lease is decided in a few nights. This choice decides whose story you follow.",
           "route": "common",
           "decisions": [],
           "required": [],
@@ -1149,7 +1263,7 @@
             },
             {
               "id": "toby-offer",
-              "prompt": "A rival bakery has offered Toby a shop of his own. Do you tell him you know?",
+              "prompt": "You know about the offer, and he does not know you know. Do you tell him?",
               "options": [
                 {
                   "id": "tell",
@@ -1651,7 +1765,7 @@
             "noor-castellan"
           ],
           "kind": "story",
-          "goal": "This time you know who she is. Noor sits down at four o'clock and opens her notebook, as she always does.",
+          "goal": "This time you know who she is. Noor sits down at four in the morning and opens her notebook, as she always does.",
           "route": "noor",
           "decisions": [
             {
@@ -2156,7 +2270,7 @@
           "npc": "billie-oduya",
           "kind": "ask",
           "label": "Ask Billie to read the letter out again, properly",
-          "gist": "The lease ends this winter. The steward will decide it at the Midwinter Market, on the word of someone who has been keeping notes.",
+          "gist": "The lease ends this winter. The steward will decide it at the Midwinter Market, once he has heard a report on the shop.",
           "effects": [
             {
               "type": "fact.reveal",
@@ -2228,7 +2342,7 @@
           "id": "toby-rival",
           "npc": "tobias-toby-penhallow",
           "kind": "ask",
-          "label": "Ask Toby whether he has ever been asked to leave",
+          "label": "Ask Toby whether anyone has tried to hire him away",
           "gist": "He says people ask bakers all sorts of things. He does not say that a rival bakery has offered him a shop of his own.",
           "effects": [
             {
@@ -2285,7 +2399,7 @@
           "npc": "noor-castellan",
           "kind": "ask",
           "label": "Ask Noor who reads the notebook when it is full",
-          "gist": "She does not lie. She works for the landlord, and her notes decide the lease. She had hoped to be asked sooner, or never.",
+          "gist": "She does not lie. She tells you what you already know, and that she had hoped to be asked sooner, or never.",
           "effects": [
             {
               "type": "fact.reveal",
@@ -2388,7 +2502,7 @@
         "epilogueFacts": [
           "The lease is renewed, and the signwriter is paid for both names.",
           "Toby turned the other shop down before you had finished telling him he could take it.",
-          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+          "The report is signed by the landlord's assessor. You know the handwriting: it belongs to Noor Castellan."
         ]
       },
       {
@@ -2402,7 +2516,7 @@
         "epilogueFacts": [
           "The lease is renewed. Toby takes the shop across town, with a reference you meant every word of.",
           "He still sends his knives to you to be sharpened.",
-          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+          "The report is signed by the landlord's assessor. You know the handwriting: it belongs to Noor Castellan."
         ]
       },
       {
@@ -2429,7 +2543,7 @@
         "epilogueFacts": [
           "The lease is renewed. What Billie wanted was a stop of her own, and it has an oven in it.",
           "The old carriage serves tea outside the shop on Sundays.",
-          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+          "The report is signed by the landlord's assessor. You know the handwriting: it belongs to Noor Castellan."
         ]
       },
       {
@@ -2443,7 +2557,7 @@
         "epilogueFacts": [
           "The lease is renewed. Billie takes the job, and waves from the front window until the bend.",
           "The postcards arrive in the order of the stops.",
-          "Noor Castellan works for the landlord, and it was her notes that decided the lease."
+          "The report is signed by the landlord's assessor. You know the handwriting: it belongs to Noor Castellan."
         ]
       },
       {
@@ -2482,7 +2596,7 @@
         },
         "epilogueFacts": [
           "The report finds the shop satisfactory, with notes. The lease is renewed for a year.",
-          "There is a plain roll put by at four o'clock, and some nights it is collected."
+          "There is a plain roll put by at four in the morning, and some nights it is collected."
         ]
       },
       {

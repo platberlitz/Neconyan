@@ -16,6 +16,84 @@ const entry = id => {
     return found;
 };
 
+// Which skill each action rolls. The words and the skill must fit each other, and only a reader can judge that.
+const ACTION_SKILLS = {
+    'kneading-you': [
+        ['tinker', 'Take the back off the oven and mend the lower element before the dough gives up'],
+        ['persuade', 'Talk the foreman into lending you the tram depot\'s canteen oven'],
+        ['notice', 'Work out which tray has gone wrong from the smell alone'],
+        ['athletics', 'Carry six full trays up the cellar steps in one go'],
+        ['persuade', 'Win over a customer who says the old loaf was better'],
+        ['survival', 'Clear the ice off the points with a kettle and a bread peel'],
+        ['persuade', 'Cheer up a queue that has been waiting since the last tram'],
+        ['notice', 'Spot which passenger has gone without supper'],
+        ['athletics', 'Lift a pram over the snow at the step'],
+        ['lore', 'Read the old timetable for a tram nobody remembers'],
+        ['tinker', 'Coax the canteen oven into life after years of cold'],
+        ['persuade', 'Persuade the foreman that borrowing is a kind of maintenance'],
+        ['notice', 'Find the right key on a ring of forty'],
+        ['athletics', 'Push the old carriage clear of the doors'],
+        ['notice', 'Hear which motor is about to give up'],
+        ['athletics', 'Catch a runaway hat before the harbour has it'],
+        ['persuade', 'Get the ferry crew to tell you what the town really thinks'],
+        ['notice', 'Notice whose light is still on across the water'],
+        ['athletics', 'Haul the flour delivery up the slipway by hand'],
+        ['lore', 'Name every boat in the harbour without looking twice'],
+        ['lore', 'Find the clause about the lease in the steward\'s rule book'],
+        ['persuade', 'Talk Edwin Tansy into a better pitch for the stall'],
+        ['notice', 'Notice who has been asking about the shop'],
+        ['athletics', 'Set up the trestles before the doors open'],
+        ['defence', 'Keep your nerve while the steward tastes the loaf in silence'],
+        ['tinker', 'Mend the kettle with a spoon and some patience'],
+        ['lore', 'Balance the books on a table that will not balance'],
+        ['notice', 'Find where Philippa hid the spare key'],
+        ['athletics', 'Shift the wardrobe that blocks the good window'],
+        ['persuade', 'Tempt Crumpet down from the top shelf'],
+        ['defence', 'Let the steward taste the loaf and say nothing at all until he has finished'],
+        ['lore', 'Lay out the shop accounts and show him where the bread went that was never paid for'],
+        ['persuade', 'Ask the people in the queue to say what the shop has been to them'],
+        ['athletics', 'Carry the last hot trays through the crowd before they lose their heat'],
+        ['persuade', 'Stand up and tell the whole Market what you mean the shop to be'],
+    ],
+    'twelve-for-supper': [
+        ['notice', 'Work out what the iron weight on the scales has been used for'],
+        ['stealth', 'Get the back door open without making a sound'],
+        ['deceive', 'Talk your way behind the counter for a minute'],
+        ['notice', 'Find the page torn out of the order book'],
+        ['deceive', 'Keep your voice steady while the lamp gutters'],
+        ['lore', 'Read the old safety notice on the well'],
+        ['athletics', 'Climb down far enough to see the waterline'],
+        ['persuade', 'Persuade a neighbour to say what the water tastes of'],
+        ['notice', 'Notice who will not walk past the well'],
+        ['athletics', 'Carry a flower panel across the green in the wind'],
+        ['notice', 'Count the knives before anybody sits down'],
+        ['stealth', 'Slip into the kitchen while grace is being said'],
+        ['persuade', 'Get Mrs Thistlewood talking about older suppers'],
+        ['athletics', 'Move the heavy table far enough to look beneath it'],
+        ['defence', 'Sit through the silence without looking away'],
+        ['notice', 'Tell which of the graves was dug last'],
+        ['athletics', 'Shift the stone that blocks the vestry door'],
+        ['intimidate', 'Ask Kit a question he has to answer'],
+        ['survival', 'Follow bootprints in the clay before the rain has them'],
+        ['survival', 'Stand by the yews until your nerve comes back'],
+        ['survival', 'Follow the tyre marks as far as they go'],
+        ['athletics', 'Get over the locked gate in the dark'],
+        ['persuade', 'Flag down the milk lorry and ask what it passed'],
+        ['notice', 'Read the signpost by the light of one match'],
+        ['defence', 'Walk past the last house without running'],
+        ['notice', 'Find what has been pushed under the floorboard'],
+        ['tinker', 'Wedge the door so that it holds until morning'],
+        ['notice', 'Work out who slept here before you'],
+        ['persuade', 'Talk Mrs Thistlewood out of locking you in'],
+        ['survival', 'Stay awake through the warm smell of cordial'],
+        ['persuade', 'Stand up before the first course and say her name'],
+        ['persuade', 'Keep Dr Peake talking until the whole table is listening'],
+        ['lore', 'Lay what you have found on the cloth, one thing at a time'],
+        ['defence', 'Get between the carving knife and the person beside you'],
+        ['lore', 'Knock on the table twelve times and wait'],
+    ],
+};
+
 describe('Bundled kamige', () => {
     it('both pass every check and every route reaches its endings', () => {
         assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper']);
@@ -96,5 +174,45 @@ describe('Bundled kamige', () => {
         const refused = loadKamigeFile(file, 'kneading-you');
         assert.equal(refused.ok, false);
         assert.ok(refused.errors.includes('kamige:chart'));
+    });
+
+    it('rolls the skill each action is written for', () => {
+        for (const [id, table] of Object.entries(ACTION_SKILLS)) {
+            const { sealed } = bundledKamige().entries[id].world;
+            const actions = [...sealed.locations.flatMap(location => location.affordances), ...sealed.finale];
+            assert.equal(actions.length, 35);
+            assert.deepEqual(actions.map(action => [action.skill, action.text]), table);
+            for (const action of sealed.finale) assert.deepEqual(action.skills, [action.skill]);
+            for (const action of sealed.locations.flatMap(location => location.affordances)) {
+                assert.ok(action.id.replace(/-\d+$/, '').endsWith(`-${action.skill}`), action.id);
+                for (const key of ['npc', 'flagOnSuccess', 'flagOnFailure']) assert.equal(action[key], undefined, `${action.id} keeps nothing of the stock line`);
+            }
+        }
+        const { sealed } = bundledKamige().entries['kneading-you'].world;
+        const oven = sealed.kamige.chart.scenes.find(scene => scene.checked?.length);
+        const offered = sealed.locations.flatMap(location => location.affordances).filter(action => oven.checked.includes(action.id));
+        assert.deepEqual(offered.map(action => action.skill), ['tinker', 'persuade']);
+    });
+
+    it('says which choice decides the story on the scene that settles it', () => {
+        for (const { world } of Object.values(bundledKamige().entries)) {
+            const { chart, routes } = world.sealed.kamige;
+            const said = chart.scenes.filter(scene => scene.goal.includes('This choice decides whose story you follow.'));
+            assert.deepEqual(said.map(scene => scene.id), [routes.lock.scene]);
+        }
+    });
+
+    it('refuses an action that names no skill, or one the game does not have', t => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-kamige-'));
+        t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+        const file = path.join(dir, 'kneading-you.json');
+        const errorsAfter = edit => {
+            const raw = JSON.parse(fs.readFileSync(path.join(KAMIGE_DIR, 'kneading-you.json'), 'utf8'));
+            edit(raw.words);
+            fs.writeFileSync(file, JSON.stringify(raw));
+            return loadKamigeFile(file, 'kneading-you').errors;
+        };
+        assert.deepEqual(errorsAfter(words => { words.places.places[1].actions[2] = 'Watch the points'; }), ['places.1.2:skill']);
+        assert.deepEqual(errorsAfter(words => { words.finale.actions[3].skill = 'baking'; }), ['finale.3:skill']);
     });
 });

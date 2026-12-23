@@ -35,7 +35,7 @@
   },
   "words": {
     "core": {
-      "digest": "Nether Wick is a valley village of eleven people who lay their Well Supper for twelve. Rumia Rudd invited you, nobody remembers her, and you have three days before the Supper.",
+      "digest": "Nether Wick is a valley village of eleven people who lay their Well Supper for twelve. Rumia Rudd invited you, nobody remembers her, and the Supper is on the third night.",
       "places": [
         "Bus Stop Shop",
         "Well Green",
@@ -112,56 +112,167 @@
       "places": [
         {
           "actions": [
-            "Work out what the iron weight on the scales has been used for",
-            "Get the back door open without making a sound",
-            "Talk your way behind the counter for a minute",
-            "Find the page torn out of the order book",
-            "Keep your voice steady while the lamp gutters"
+            {
+              "skill": "notice",
+              "text": "Work out what the iron weight on the scales has been used for"
+            },
+            {
+              "skill": "stealth",
+              "text": "Get the back door open without making a sound"
+            },
+            {
+              "skill": "deceive",
+              "text": "Talk your way behind the counter for a minute"
+            },
+            {
+              "skill": "notice",
+              "text": "Find the page torn out of the order book"
+            },
+            {
+              "skill": "deceive",
+              "text": "Keep your voice steady while the lamp gutters",
+              "stakes": [
+                "nerve"
+              ]
+            }
           ]
         },
         {
           "actions": [
-            "Read the old safety notice on the well",
-            "Climb down far enough to see the waterline",
-            "Persuade a neighbour to say what the water tastes of",
-            "Notice who will not walk past the well",
-            "Carry a flower panel across the green in the wind"
+            {
+              "skill": "lore",
+              "text": "Read the old safety notice on the well"
+            },
+            {
+              "skill": "athletics",
+              "text": "Climb down far enough to see the waterline"
+            },
+            {
+              "skill": "persuade",
+              "text": "Persuade a neighbour to say what the water tastes of"
+            },
+            {
+              "skill": "notice",
+              "text": "Notice who will not walk past the well"
+            },
+            {
+              "skill": "athletics",
+              "text": "Carry a flower panel across the green in the wind"
+            }
           ]
         },
         {
           "actions": [
-            "Count the knives before anybody sits down",
-            "Slip into the kitchen while grace is being said",
-            "Get Mrs Thistlewood talking about older suppers",
-            "Move the heavy table far enough to look beneath it",
-            "Sit through the silence without looking away"
+            {
+              "skill": "notice",
+              "text": "Count the knives before anybody sits down"
+            },
+            {
+              "skill": "stealth",
+              "text": "Slip into the kitchen while grace is being said"
+            },
+            {
+              "skill": "persuade",
+              "text": "Get Mrs Thistlewood talking about older suppers"
+            },
+            {
+              "skill": "athletics",
+              "text": "Move the heavy table far enough to look beneath it"
+            },
+            {
+              "skill": "defence",
+              "text": "Sit through the silence without looking away",
+              "stakes": [
+                "nerve"
+              ]
+            }
           ]
         },
         {
           "actions": [
-            "Tell which of the graves was dug last",
-            "Shift the stone that blocks the vestry door",
-            "Ask the sexton a question he has to answer",
-            "Follow bootprints in the clay before the rain has them",
-            "Stand by the yews until the knocking stops"
+            {
+              "skill": "notice",
+              "text": "Tell which of the graves was dug last"
+            },
+            {
+              "skill": "athletics",
+              "text": "Shift the stone that blocks the vestry door"
+            },
+            {
+              "skill": "intimidate",
+              "text": "Ask Kit a question he has to answer"
+            },
+            {
+              "skill": "survival",
+              "text": "Follow bootprints in the clay before the rain has them"
+            },
+            {
+              "skill": "survival",
+              "text": "Stand by the yews until your nerve comes back",
+              "stakes": [
+                "nerve"
+              ],
+              "reward": [
+                "recover"
+              ]
+            }
           ]
         },
         {
           "actions": [
-            "Follow the tyre marks as far as they go",
-            "Get over the locked gate in the dark",
-            "Flag down the milk lorry and ask what it passed",
-            "Read the signpost that somebody has turned round",
-            "Walk past the last house without running"
+            {
+              "skill": "survival",
+              "text": "Follow the tyre marks as far as they go"
+            },
+            {
+              "skill": "athletics",
+              "text": "Get over the locked gate in the dark"
+            },
+            {
+              "skill": "persuade",
+              "text": "Flag down the milk lorry and ask what it passed"
+            },
+            {
+              "skill": "notice",
+              "text": "Read the signpost by the light of one match"
+            },
+            {
+              "skill": "defence",
+              "text": "Walk past the last house without running",
+              "stakes": [
+                "nerve"
+              ]
+            }
           ]
         },
         {
           "actions": [
-            "Find what has been pushed under the floorboard",
-            "Wedge the door so that it holds until morning",
-            "Work out who slept here before you",
-            "Talk the landlady out of locking you in",
-            "Stay awake through the warm smell of cordial"
+            {
+              "skill": "notice",
+              "text": "Find what has been pushed under the floorboard"
+            },
+            {
+              "skill": "tinker",
+              "text": "Wedge the door so that it holds until morning"
+            },
+            {
+              "skill": "notice",
+              "text": "Work out who slept here before you"
+            },
+            {
+              "skill": "persuade",
+              "text": "Talk Mrs Thistlewood out of locking you in"
+            },
+            {
+              "skill": "survival",
+              "text": "Stay awake through the warm smell of cordial",
+              "stakes": [
+                "nerve"
+              ],
+              "reward": [
+                "recover"
+              ]
+            }
           ]
         }
       ]
@@ -186,11 +297,29 @@
     },
     "finale": {
       "actions": [
-        "Stand up before the first course and say her name",
-        "Keep Dr Peake talking until the whole table is listening",
-        "Lay what you have found on the cloth, one thing at a time",
-        "Get between the carving knife and the person beside you",
-        "Knock on the table twelve times and wait"
+        {
+          "skill": "persuade",
+          "text": "Stand up before the first course and say her name"
+        },
+        {
+          "skill": "persuade",
+          "text": "Keep Dr Peake talking until the whole table is listening"
+        },
+        {
+          "skill": "lore",
+          "text": "Lay what you have found on the cloth, one thing at a time"
+        },
+        {
+          "skill": "defence",
+          "text": "Get between the carving knife and the person beside you"
+        },
+        {
+          "skill": "lore",
+          "text": "Knock on the table twelve times and wait",
+          "stakes": [
+            "nerve"
+          ]
+        }
       ]
     }
   },
@@ -253,7 +382,7 @@
     "facts": [
       {
         "id": "kit-knew-the-surname",
-        "text": "Kit said there is no Miss Rudd here before you gave anyone her surname."
+        "text": "Kit said there was no Miss Rudd here. You had not told anyone her surname."
       },
       {
         "id": "bryony-has-scratches",
@@ -327,7 +456,7 @@
           "decisions": [
             {
               "id": "bryony-lamp",
-              "prompt": "Bryony offers you the stool by the stove and says you look as if you mean it. What do you do?",
+              "prompt": "Bryony offers you the stool by the stove and says you look frozen through. What do you do?",
               "options": [
                 {
                   "id": "tell",
@@ -474,7 +603,7 @@
             },
             {
               "id": "something-hot",
-              "prompt": "Somebody has left a kettle and a rain barrel by the wall. What do you drink?",
+              "prompt": "There is a kettle by the wall, and the rain barrel is full. What do you drink?",
               "options": [
                 {
                   "id": "rain",
@@ -489,7 +618,7 @@
                 },
                 {
                   "id": "nothing",
-                  "label": "Drink nothing at all and keep your gloves on",
+                  "label": "Drink nothing at all and go in thirsty",
                   "effects": []
                 }
               ]
@@ -587,7 +716,7 @@
           "decisions": [
             {
               "id": "forgetting",
-              "prompt": "Everyone here drinks from the well except the cat, who misses nothing. What is making people forget?",
+              "prompt": "Nearly everyone here drinks from the well. The cat, who misses nothing, will not. What is making people forget?",
               "options": [
                 {
                   "id": "water",
@@ -715,7 +844,7 @@
             "mrs-agnes-thistlewood"
           ],
           "kind": "testimony",
-          "goal": "Mrs Thistlewood is not lying to hurt you. Watch her hands, not her words. When you leave this room, your next choice decides whose story you follow.",
+          "goal": "Mrs Thistlewood is not lying to hurt you. Watch her hands, not her words. Tonight you will choose where to sleep, and that decides whose story you follow.",
           "route": "common",
           "decisions": [
             {
@@ -757,7 +886,7 @@
             "kit-arkwright"
           ],
           "kind": "route-lock",
-          "goal": "The lamps are going out along the lane. Where you sleep tonight decides whose story you follow.",
+          "goal": "The lamps are going out along the lane. This choice decides whose story you follow.",
           "route": "common",
           "decisions": [
             {
@@ -800,7 +929,7 @@
           "decisions": [
             {
               "id": "back-step",
-              "prompt": "Something has been dragged across the back step. How do you look at it?",
+              "prompt": "There are drag marks across the back step. How do you look at them?",
               "options": [
                 {
                   "id": "dark",
@@ -879,7 +1008,7 @@
           "decisions": [
             {
               "id": "at-the-back-door",
-              "prompt": "Your heart is going like a hammer. What do you do before you speak?",
+              "prompt": "You already know the answer. What do you do before you say it?",
               "options": [
                 {
                   "id": "breathe",
@@ -973,7 +1102,7 @@
             "mrs-agnes-thistlewood"
           ],
           "kind": "finale",
-          "goal": "The village sits down to supper with the lamp still burning in the shop. Say what happened, in front of all of them.",
+          "goal": "The village sits down to supper with the lamp still burning in the shop. Somebody has to say what happened, in front of all of them.",
           "route": "bryony",
           "decisions": [],
           "required": [],
@@ -1293,7 +1422,7 @@
           "place": "long-lane",
           "present": [],
           "kind": "story",
-          "goal": "The slip says hospital. Prove to yourself that the van never went there.",
+          "goal": "The slip says hospital. Find out how far the van really went.",
           "route": "own",
           "decisions": [
             {
@@ -1467,7 +1596,7 @@
           "npc": "bryony-sallow",
           "kind": "ask",
           "label": "Ask Bryony whether Bobbin always sits like that",
-          "gist": "She says Bobbin has taken to it lately, claws in, as if the cat were holding her down. The marks Bobbin leaves are nothing like the ones on her arms.",
+          "gist": "She says he has taken to it lately, claws in, as if he did not want her to get up. The marks he leaves are nothing like the ones on her arms.",
           "effects": [
             {
               "type": "fact.reveal",
@@ -1548,7 +1677,7 @@
           "npc": "bryony-sallow",
           "kind": "ask",
           "label": "Let Bryony tell you what she remembers",
-          "gist": "She drew the bolt for the doctor. He struck Rumia with the iron weight, and Bryony held her wrists while he used the needle. She looks down at her thumbs. She does not let go of you.",
+          "gist": "She drew the bolt for the doctor. He struck Rumia with the iron weight, and Bryony held her wrists while he used the needle. She takes your wrists to show you. She looks down at her thumbs. She does not let go.",
           "when": {
             "any": [
               {
@@ -1797,7 +1926,7 @@
           "You lay thirteen places: eleven for the living, one for Rumia and one for you. Then you tell them everything.",
           "Bryony's part proves who struck her. Kit's part proves where she is and that she was alive.",
           "Dr Peake goes for you with the carving knife, and Mrs Thistlewood drives the meat fork through his hand into the table.",
-          "He lives to be charged. So do Bryony and Kit, who do not ask you to forgive them. Whether you say goodbye is your choice.",
+          "He lives to be charged. So do Bryony and Kit, who do not ask you to forgive them. You do not have to say goodbye.",
           "Rumia is buried under her own name, and the bus leaves on the fourth day."
         ]
       },

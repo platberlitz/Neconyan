@@ -218,6 +218,34 @@ The full run came before the later edits (the `scene` label, the fixed place and
 - Nothing sets the route yet, so a game would skip every route scene.
 - The finale's dice choose the kind of ending first, and conditions only choose within that kind. A player who met every condition could still get a bad or generic ending. The check assumes the route's conditions decide: highest priority first, then lowest id. V6 must give the game that rule, for kamige only.
 
+### Corrected after V2: action skills and wording
+
+**The fault.** A written action replaced only the text of a stock action, by its place in the list. The skill, stakes, reward, person and flag stayed those of the stock line. Campaign stories were written to that order; the two kamige were not, so nearly every action rolled the wrong skill, and some set a stock flag such as an ally's trust.
+
+**The fix.** Each action in a bundled kamige file now names its own skill, and nothing of the stock line's person or flags is kept. A bundled file with an action that names no skill, or an unknown one, is refused. Code cannot judge whether a sentence fits its skill, so `tests/boxes-and-kitties-kamige-bundled.node.js` pins all 70 actions in a table to be read by a person. Plain text still takes the stock skill by position, so V9 must have a build name the skill too.
+
+**The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. V6 adds the choice that settles the route, and the sentence moves on to it.
+
+### Approved content still to come
+
+Everything in the approved outlines must exist by V8. The milestone for each item follows the plan where it names one, and is my proposal where it does not.
+
+| Content | Milestone |
+| --- | --- |
+| Spoken script, chapter one of both stories | V3 |
+| Spoken script, chapter two | V4 for the mystery, with its testimony; V6 for 'Kneading You' |
+| Spoken script, chapter three and the finales | V6, with the routes; V8 adds the lines only later tellings hear |
+| Testimony, its five statements, contradictions and hints, and the deductions | V4 |
+| Why Rumia was killed: the mine water, Dr Peake's false certificate and her plan to read out the results | V4 for the evidence, V6 for the scenes that tell it |
+| Giving gifts | V5 |
+| The nine heart events | V6 |
+| The choice in the route-lock scene, and the reason Noor's route is closed | V6; the route itself opens in V8 |
+| The finales' own content, and Bryony's second lamp request in hers | V6 |
+| Noor's secret coming out inside the finale of Toby's or Billie's route | V6; V8 carries it into the next telling |
+| The approved gore passages in scene 11 of Bryony's and Kit's arcs | V6 |
+| The three arc titles | V6 |
+| 'I remember' lines | V8 |
+
 ## Repeating the shell measurement
 
 Run this from the repository root with Node 24. It works in a new temporary folder and changes nothing in the checkout.

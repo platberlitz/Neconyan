@@ -14,7 +14,7 @@ import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from './store/paths.js';
 import { validateStageProp } from './stage-prop-html.js';
 import { authoredWorld } from './worldgen/authored.js';
-import { authoredKamige } from './worldgen/kamige.js';
+import { actionsWithoutSkill, authoredKamige } from './worldgen/kamige.js';
 import { worldgenInput } from './worldgen/run.js';
 
 export const SCENARIO_SCHEMA = 'bk.scenario/1';
@@ -330,6 +330,8 @@ export function loadKamigeFile(file, expectedId) {
     const { premise, description } = raw.card ?? {};
     if (![premise, description].every(words => typeof words === 'string' && words.trim())) return { ok: false, errors: ['card'] };
     if (!isPlainObject(raw.kamige?.chart)) return { ok: false, errors: ['kamige:chart'] };
+    const unnamed = actionsWithoutSkill(raw.words);
+    if (unnamed.length) return { ok: false, errors: unnamed };
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
     const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length });
     if (!built.ok) return { ok: false, errors: built.errors };

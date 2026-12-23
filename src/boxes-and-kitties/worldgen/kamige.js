@@ -1071,6 +1071,78 @@ export function kamigeSkeleton({ lengthId, people, places }) {
     };
 }
 
+// What an action risks and wins when its words name only a skill. No stake here needs a person.
+const ACTION_TERMS = Object.freeze({
+    notice: ['time', 'info'],
+    lore: ['time', 'info'],
+    tinker: ['time', 'progress'],
+    survival: ['resource', 'progress'],
+    persuade: ['nerve', 'progress'],
+    intimidate: ['nerve', 'info'],
+    deceive: ['exposure', 'info'],
+    stealth: ['exposure', 'position'],
+    athletics: ['harm', 'progress'],
+    melee: ['harm', 'progress'],
+    ranged: ['harm', 'progress'],
+    defence: ['harm', 'position'],
+});
+
+const namesSkill = action => action !== null && typeof action === 'object';
+
+/** The places in a story's words whose action does not name the skill it rolls. */
+export function actionsWithoutSkill(words) {
+    const missing = (actions, where) => list(actions).flatMap((action, index) => (
+        namesSkill(action) && Object.hasOwn(ACTION_TERMS, action.skill) ? [] : [`${where}.${index}:skill`]));
+    return [
+        ...list(words?.places?.places).flatMap((place, index) => missing(place?.actions, `places.${index}`)),
+        ...missing(words?.finale?.actions, 'finale'),
+    ];
+}
+
+function plainActions(words) {
+    const plain = part => ({ ...part, actions: list(part?.actions).map(action => (namesSkill(action) ? action.text : action)) });
+    return {
+        ...words,
+        ...(words?.places ? { places: { ...words.places, places: list(words.places.places).map(plain) } } : {}),
+        ...(words?.finale ? { finale: plain(words.finale) } : {}),
+    };
+}
+
+/**
+ * Gives each action the skill its words name. The stock line it replaced had
+ * its own skill, stakes, person and flag, and none of those fit the new words.
+ */
+function nameSkills(sealed, words) {
+    const used = new Set();
+    const terms = action => {
+        const [stake, reward] = ACTION_TERMS[action.skill];
+        return { skill: action.skill, stakes: action.stakes ?? [stake], reward: action.reward ?? [reward] };
+    };
+    const rename = (id, skill) => {
+        const base = `${id.slice(0, 12).replace(/-+$/, '')}-${skill}`;
+        let next = base;
+        for (let copy = 2; used.has(next); copy++) next = `${base}-${copy}`;
+        used.add(next);
+        return next;
+    };
+    sealed.locations.forEach((location, index) => {
+        const given = list(words?.places?.places?.[index]?.actions);
+        location.affordances = location.affordances.map((entry, at) => {
+            if (!namesSkill(given[at])) {
+                used.add(entry.id);
+                return entry;
+            }
+            const own = { ...entry, ...terms(given[at]), id: rename(location.id, given[at].skill) };
+            for (const key of ['npc', 'flagOnSuccess', 'flagOnFailure']) delete own[key];
+            return own;
+        });
+    });
+    sealed.finale = sealed.finale.map((entry, at) => {
+        const action = words?.finale?.actions?.[at];
+        return namesSkill(action) ? { ...entry, ...terms(action), reward: entry.reward, skills: [action.skill] } : entry;
+    });
+}
+
 /**
  * Lays a written kamige over an authored world and checks the whole. The chart,
  * its routes, meters, lines and endings belong together: with no chart, the
@@ -1084,10 +1156,16 @@ export function kamigeSkeleton({ lengthId, people, places }) {
 export function authoredKamige(input, words, written, { lengthId, source = 'bundled', madeBy = { kind: source } } = {}) {
     const refuse = errors => ({ ok: false, errors, world: null, routes: {} });
     if (!Object.hasOwn(KAMIGE_TABLES.scenes, lengthId)) return refuse(['kamige:length']);
-    const built = authoredWorld(input, words ?? {}, { source, madeBy, kamige: true });
+    const unnamed = actionsWithoutSkill(words).filter(where => {
+        const [part, place, at] = where.split(/[.:]/);
+        return namesSkill(part === 'finale' ? words.finale.actions[place] : words.places.places[place].actions[at]);
+    });
+    if (unnamed.length) return refuse(unnamed);
+    const built = authoredWorld(input, plainActions(words), { source, madeBy, kamige: true });
     if (!built.ok) return refuse(built.errors);
     const world = structuredClone(built.world);
     const { sealed } = world;
+    nameSkills(sealed, words);
     const given = written ?? {};
     let story = given;
     if (!given.chart) {
