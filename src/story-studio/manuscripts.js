@@ -174,6 +174,16 @@ export function listManuscriptCasts(directories) {
     });
 }
 
+/** Every blank story with the place it branched from, or null for a story of its own. */
+export function listManuscriptTimelines(directories) {
+    const root = manuscriptsDirectory(directories);
+    return listManuscripts(directories).map(story => {
+        const header = readHeader(path.join(root, story.id, STORY_FILE), story.id) ?? readHeader(path.join(root, story.id, PREVIOUS_FILE), story.id);
+        const timeline = header?.chat_metadata.story_mode?.timeline;
+        return { ...story, timeline: isPlainObject(timeline) ? timeline : null };
+    });
+}
+
 function writeNewStory(directories, title, source = null, prepare = null) {
     const root = manuscriptsDirectory(directories);
     fs.mkdirSync(root, { recursive: true });
@@ -301,6 +311,48 @@ export function importManuscript(directories, { title, metadata, passages } = {}
     const story = { ...writeNewStory(directories, freeTitle(directories, cleanTitle(title)), [header, ...passages], prepare) };
     delete story.chat;
     return story;
+}
+
+/** The writing details a branch shares with its parent: headings and beats up to the passage it leaves from. */
+function branchState(state, mesId, timeline) {
+    const shared = isPlainObject(state) ? structuredClone(state) : {};
+    const upTo = item => Number(item?.anchor) <= mesId;
+    if (Array.isArray(shared.outline)) shared.outline = shared.outline.filter(upTo);
+    if (Array.isArray(shared.beats)) {
+        shared.beats = shared.beats.filter(upTo).map(beat => {
+            if (!(beat.written > mesId)) return beat;
+            delete beat.accepted;
+            return { ...beat, status: 'pending', written: null };
+        });
+    }
+    delete shared.optedOut;
+    delete shared.counts;
+    return { ...shared, enabled: true, timeline };
+}
+
+/**
+ * Makes a new story from the passages up to and including `mesId`. Only the branch
+ * records where it came from, so the story it leaves is never written to.
+ */
+export function branchManuscript(directories, id, { mesId, label = '' } = {}, prepare = null) {
+    const folder = existingDirectory(directories, id);
+    // The copy saved before this one can have other passage numbers, so it is no stand-in here.
+    const source = parseStory(readText(path.join(folder, STORY_FILE)), id);
+    if (!source) fail(422, 'STORY_DAMAGED', 'This story file is damaged, so nothing was branched.');
+    if (!Number.isInteger(mesId) || mesId < 0 || mesId > source.length - 2 || typeof label !== 'string') {
+        fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'That passage is not in this story any more. Nothing was changed.');
+    }
+    const timeline = {
+        id: `timeline_${crypto.randomUUID()}`, title: '', parentChatId: id, forkMesId: mesId,
+        forkLabel: Array.from(label).slice(0, 80).join(''), createdAt: new Date().toISOString(),
+    };
+    const metadata = source[0].chat_metadata;
+    const header = { chat_metadata: { ...metadata, story_mode: branchState(metadata.story_mode, mesId, timeline) } };
+    const suffix = ' - branch';
+    const title = Array.from(readDetails(folder, source).title.replace(/ - branch(?: \d+)?$/, '')).slice(0, MANUSCRIPT_TITLE_LENGTH - suffix.length).join('') + suffix;
+    const branch = { ...writeNewStory(directories, freeTitle(directories, title), [header, ...source.slice(1, mesId + 2)], prepare) };
+    delete branch.chat;
+    return branch;
 }
 
 /** Keeps one recovery copy in the account's backups folder before anything is removed. */

@@ -302,7 +302,7 @@ describe('Story Studio passage menu', () => {
         expect(passageMenuLabels()).toEqual(['Branch timeline from here', 'Archive passage']);
         registerPassageCallbacks({ onIllustrate: () => {}, onSetCutoff: () => {} });
         expect(passageMenuLabels()).toEqual(['Branch timeline from here', 'Illustrate passage', 'Set Character Chat cutoff here', 'Archive passage']);
-        expect(passageMenuLabels({ blank: true })).toEqual(['Illustrate passage', 'Archive passage']);
+        expect(passageMenuLabels({ blank: true })).toEqual(['Branch timeline from here', 'Illustrate passage', 'Archive passage']);
     });
 });
 

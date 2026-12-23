@@ -416,6 +416,7 @@ export const refreshedKnowledgeCases = [
     ['How do I start a blank story without a character?', 'story.blank', 'A blank story needs no character'],
     ['Can I write by hand in Meownuscript with no model connected?', 'story.blank', 'Add (or Enter) puts your words on the page'],
     ['Where are Your stories in Meownuscript?', 'story.blank', 'More → Your stories goes back to the list'],
+    ['How do I branch a blank story?', 'story.blank', 'starts a branch, which is a story of its own'],
     ['What does Not saved mean in my story?', 'story.saving', 'offers Try again and Download a copy'],
     ['Can I recover half-typed story text after a reload?', 'story.saving', 'after a reload it returns to the box'],
     ['Why does my story ask to use my connection?', 'story.consent', 'Cancel sends nothing'],

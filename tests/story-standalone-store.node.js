@@ -424,6 +424,104 @@ test('a story from a file that cannot be written whole leaves nothing behind', a
     assert.deepEqual([storyFolders(directories), lorebooks(directories)], before);
 });
 
+/** A linked story of three passages with headings, beats, a person, an idea and archived text around the second one. */
+async function storyToBranch(post, directories) {
+    const story = await linkedStory(post, directories, { cast: { version: 1, story: 'first', people: [{ id: 'p_1', name: 'Coco', presence: 'mentioned', loreUid: 0, privateNotes: 'Knows.' }] } });
+    const request = nextSave(story, [passage('Rain.'), passage('The lamp went out.'), passage('Morning.')]);
+    Object.assign(request.chat[0].chat_metadata.story_mode, {
+        outline: [{ id: 'o_1', kind: 'chapter', anchor: 0, title: 'One' }, { id: 'o_2', kind: 'chapter', anchor: 2, title: 'Two' }],
+        beats: [
+            { id: 'b_1', anchor: 0, text: 'Dark', status: 'done', written: 1, accepted: true },
+            { id: 'b_2', anchor: 1, text: 'Dawn', status: 'done', written: 2, accepted: true },
+            { id: 'b_3', anchor: 2, text: 'Noon', status: 'pending', written: null },
+        ],
+    });
+    assert.equal((await post('/manuscripts/save', request)).status, 200);
+    const locator = { scope: 'standalone', chatId: story.id };
+    const { revisions } = (await post('/state/get', locator)).body.state;
+    const patch = {
+        archive: [{ id: 'early', originalIndex: 1, text: 'A cut line' }, { id: 'late', originalIndex: 3, text: 'A later cut' }],
+        ideas: { version: 1, items: [idea('i_1', 'A storm'), idea('i_2', 'A calm')] },
+    };
+    assert.equal((await post('/state/save', { ...locator, patch, expectedRevisions: revisions })).status, 200);
+    return story;
+}
+
+/** Every file of an account with its bytes. */
+function everyFile(directories) {
+    return Object.fromEntries(fs.readdirSync(directories.root, { recursive: true, withFileTypes: true })
+        .filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name)).sort()
+        .map(name => [name, fs.readFileSync(name, 'base64')]));
+}
+
+test('a branch keeps the story up to its passage with a lorebook, people and ideas of its own, and the source keeps every byte', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    const { id, book } = await storyToBranch(post, directories);
+    const before = everyFile(directories);
+
+    const { status, body } = await post('/manuscripts/branch', { id, mesId: 1, label: 'The lamp went out.' });
+    assert.equal(status, 200);
+    assert.equal(body.story.title, 'Lamp - branch');
+    assert.equal(Object.hasOwn(body.story, 'chat'), false);
+    const { chat } = (await post('/manuscripts/get', { id: body.story.id })).body.story;
+    assert.deepEqual(chat.slice(1).map(item => item.mes), ['Rain.', 'The lamp went out.']);
+    const metadata = chat[0].chat_metadata;
+    assert.equal(metadata.world_info, `Chat Book ${body.story.id}`);
+    assert.equal(fs.readFileSync(bookOf(directories, metadata.world_info), 'utf8'), fs.readFileSync(bookOf(directories, book), 'utf8'));
+    const { outline, beats, cast, timeline } = metadata.story_mode;
+    assert.deepEqual(outline.map(item => item.id), ['o_1']);
+    assert.deepEqual(beats, [
+        { id: 'b_1', anchor: 0, text: 'Dark', status: 'done', written: 1, accepted: true },
+        { id: 'b_2', anchor: 1, text: 'Dawn', status: 'pending', written: null },
+    ]);
+    assert.equal(cast.people[0].privateNotes, 'Knows.');
+    assert.deepEqual([timeline.parentChatId, timeline.forkMesId, timeline.forkLabel], [id, 1, 'The lamp went out.']);
+    const { state } = (await post('/state/get', { scope: 'standalone', chatId: body.story.id })).body;
+    assert.deepEqual(state.ideas.items.map(item => item.id), ['i_1', 'i_2']);
+    assert.ok(state.archive.some(item => item.id === 'early'));
+    assert.equal(state.archive.some(item => item.id === 'late'), false);
+
+    const second = (await post('/manuscripts/branch', { id: body.story.id, mesId: 0, label: 'Rain.' })).body.story;
+    assert.equal(second.title, 'Lamp - branch 2', 'a branch never takes a title already in use');
+    const listed = (await post('/manuscripts/timelines')).body.stories;
+    assert.deepEqual(Object.fromEntries(listed.map(item => [item.id, item.timeline?.parentChatId ?? null])), { [id]: null, [body.story.id]: id, [second.id]: body.story.id });
+
+    const after = everyFile(directories);
+    for (const [name, bytes] of Object.entries(before)) assert.equal(after[name], bytes, name);
+});
+
+test('a branch that cannot be made whole leaves nothing behind', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    const { id } = await storyToBranch(post, directories);
+    const refused = async (body, status, account) => {
+        const before = everyFile(directories);
+        assert.equal((await post('/manuscripts/branch', body, account)).status, status);
+        assert.deepEqual(everyFile(directories), before);
+    };
+    for (const mesId of [3, -1, 0.5, '1', undefined]) await refused({ id, mesId }, 400);
+    await refused({ id: 'ms_0000000000000000', mesId: 0 }, 404);
+    await refused({ id, mesId: 1 }, 409, 'someone-else');
+
+    const rename = fs.renameSync;
+    const failing = pattern => t.mock.method(fs, 'renameSync', (from, to) => {
+        if (pattern.test(String(to))) throw new Error('disk full');
+        return rename(from, to);
+    });
+    for (const pattern of [/worlds/, /story-studio\.json$/, /manuscript\.jsonl$|manuscripts\/ms_[0-9a-f]+$|meta\.json$/]) {
+        const mocked = failing(pattern);
+        await refused({ id, mesId: 1 }, 500);
+        assert.ok(mocked.mock.calls.some(call => call.error), `${pattern} was reached`);
+        mocked.mock.restore();
+    }
+
+    fs.writeFileSync(fileOf(directories, id), 'damaged');
+    await refused({ id, mesId: 1 }, 422);
+});
+
 test('delete keeps one recovery copy and removes the story with its saved working data', async t => {
     const directories = userRoot(t);
     const post = await server(t, directories);

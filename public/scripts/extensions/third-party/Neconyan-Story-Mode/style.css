@@ -5594,16 +5594,8 @@ body .sbstory-float.sbstory-passage-menu .sbstory-passage-menu-item:focus-visibl
     outline-offset: -2px;
 }
 
-html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views[data-sbstory-no-branches] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view[hidden] {
     display: none;
-}
-
-html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views[data-sbstory-no-branches] .sbstory-binder-view:last-child {
-    grid-column: auto;
 }
 
 @container (min-width: 290px) {

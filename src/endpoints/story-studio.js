@@ -7,8 +7,8 @@ import { isPathUnderParent } from '../util.js';
 import { StoryStudioError } from '../story-studio/errors.js';
 import { assertIdeasFit, emptyIdeas, IDEA_LIMITS, ideasAreValid } from '../story-studio/idea-limits.js';
 import {
-    assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, listManuscriptCasts, listManuscripts,
-    manuscriptExists, readManuscript, renameManuscript, saveManuscript,
+    assertManuscriptId, branchManuscript, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, listManuscriptCasts,
+    listManuscripts, listManuscriptTimelines, manuscriptExists, readManuscript, renameManuscript, saveManuscript,
 } from '../story-studio/manuscripts.js';
 import { copyStoryLorebook, withLorebooks, writeStoryLorebook } from '../story-studio/story-lorebook.js';
 
@@ -468,17 +468,22 @@ function undoAll(steps) {
 
 const IMPORTED_SLICES = ['archive', 'librarian', 'ideas'];
 
-function writeImportedState(directories, id, state) {
-    if (state === undefined || state === null) return null;
-    if (!isPlainObject(state) || !Object.keys(state).every(key => IMPORTED_SLICES.includes(key))) invalid('Invalid saved story data.');
-    if (!Object.keys(state).length) return null;
-    for (const [key, value] of Object.entries(state)) validateSlice(key, value);
+/** Writes the saved state of a story that is just being made. Returns the undo. */
+function writeNewState(directories, id, state) {
     const file = locatorFile(directories, { scope: 'standalone', chatId: id });
     writeStateFile(file, normalizeStoryStudioState({
         ...defaultStoryStudioState(id), ...state, updatedAt: Date.now(),
         revisions: Object.fromEntries(SLICES.map(key => [key, crypto.randomUUID()])),
     }, id));
     return () => fs.rmSync(file, { force: true });
+}
+
+function writeImportedState(directories, id, state) {
+    if (state === undefined || state === null) return null;
+    if (!isPlainObject(state) || !Object.keys(state).every(key => IMPORTED_SLICES.includes(key))) invalid('Invalid saved story data.');
+    if (!Object.keys(state).length) return null;
+    for (const [key, value] of Object.entries(state)) validateSlice(key, value);
+    return writeNewState(directories, id, state);
 }
 
 /**
@@ -493,6 +498,25 @@ function importStory(directories, body) {
                 if (isPlainObject(metadata.story_mode.cast)) metadata.story_mode.cast.story = id;
                 undo.push(writeStoryLorebook(directories, metadata, { to: id, lorebook: body.lorebook, lease }) ?? (() => {}));
                 undo.push(writeImportedState(directories, id, body.state) ?? (() => {}));
+            });
+        } catch (error) {
+            undoAll(undo);
+            throw error;
+        }
+    });
+}
+
+/** Branches a blank story. The branch gets a lorebook and saved state of its own; its folder is written last. */
+function branchStory(directories, { id, mesId, label }) {
+    return withLorebooks(directories, lease => {
+        const undo = [];
+        try {
+            return branchManuscript(directories, id, { mesId, label }, (metadata, branchId) => {
+                undo.push(copyStoryLorebook(directories, metadata, { from: id, to: branchId, lease }) ?? (() => {}));
+                const source = { scope: 'standalone', chatId: id };
+                if (!fs.existsSync(locatorFile(directories, source))) return;
+                const state = trimStoryStudioState(readStoryStudioState(directories, source), mesId);
+                undo.push(writeNewState(directories, branchId, Object.fromEntries(SLICES.map(key => [key, state[key]]))));
             });
         } catch (error) {
             undoAll(undo);
@@ -534,6 +558,8 @@ route('/manuscripts/create', (directories, body) => createManuscript(directories
 route('/manuscripts/get', (directories, body) => readManuscript(directories, body.id), 'story');
 route('/manuscripts/save', (directories, body) => saveManuscript(directories, body), 'story');
 route('/manuscripts/rename', (directories, body) => renameManuscript(directories, body.id, body.title), 'story');
+route('/manuscripts/timelines', directories => listManuscriptTimelines(directories), 'stories');
+route('/manuscripts/branch', (directories, body) => branchStory(directories, body), 'story');
 route('/manuscripts/duplicate', (directories, body) => duplicateStory(directories, body.id), 'story');
 route('/manuscripts/import', (directories, body) => importStory(directories, body), 'story');
 route('/manuscripts/delete', (directories, body) => deleteStory(directories, body.id), 'story');

@@ -198,6 +198,7 @@ export async function listTimelines() {
     const context = api.ctx();
     const id = currentChatId(context);
     if (!id) return [];
+    if (api.isBlankStory()) return (await import('./blank-timelines.js')).listBranches();
     const source = captureSource(context);
     let infos = [];
     try {
@@ -301,6 +302,7 @@ async function saveTimelineMetadata(context, source, state) {
 }
 
 export async function createTimelineBranch(mesId, title = '') {
+    if (api.isBlankStory()) return (await import('./blank-timelines.js')).createBranch(mesId);
     const context = api.ctx();
     const source = captureSource(context);
     const message = source.chat?.[mesId];
@@ -364,6 +366,7 @@ export async function switchTimeline(id) {
     const source = captureSource(context);
     await api.finishOpenEdit?.();
     if (!sourceIsCurrent(source, api.ctx())) return false;
+    if (api.isBlankStory()) return (await import('./blank-timelines.js')).openBranch(target);
     if (context.groupId != null) await context.openGroupChat?.(context.groupId, target);
     else await context.openCharacterChat?.(target);
     return currentChatId() === target;
@@ -474,15 +477,20 @@ function rowNode(item, rerender) {
             rerender();
         },
     });
+    // A blank story's branches are stories with a title, so they use the start page's questions.
+    const blank = api.isBlankStory();
     const fork = item.root ? 'Main story' : (item.forkMesId == null ? 'Branch' : `Branches after passage ${item.forkMesId + 1}`);
     const actions = [];
     if (!item.current) actions.push(act('Open', `Open the timeline ${item.title}`, 'sbstory-timeline-open', () => switchTimeline(item.id)));
     actions.push(act('Rename', `Rename the timeline ${item.title}`, 'sbstory-timeline-rename', async () => {
+        if (blank) return (await import('./blank-stories.js')).renameStory(item);
         const source = captureSource(api.ctx());
         const name = await askName(item.id);
         if (name && sourceIsCurrent(source, api.ctx())) await renameTimeline(item.id, name);
     }));
-    if (!item.current) actions.push(act('Delete', `Delete the timeline ${item.title}`, 'sbstory-timeline-delete', () => deleteTimeline(item.id)));
+    if (!item.current) actions.push(act('Delete', `Delete the timeline ${item.title}`, 'sbstory-timeline-delete', async () => (
+        blank ? (await import('./blank-stories.js')).deleteStory(item) : deleteTimeline(item.id)
+    )));
     return node('div', `sbstory-timeline${item.current ? ' sbstory-timeline-current' : ''}`, '', {
         dataset: { sbstoryTimeline: item.id, sbstoryDepth: String(item.depth) },
         style: `--sbstory-timeline-depth: ${item.depth}`,
