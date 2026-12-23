@@ -65,7 +65,7 @@ const gallerySize = page => page.evaluate(async () => {
     await getExtensionCapability('quick-image-gen').openGallery();
     await new Promise(resolve => setTimeout(resolve, 300));
     const size = document.querySelectorAll('.qig-gallery-card').length;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     return size;
 });
 
