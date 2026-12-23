@@ -9,6 +9,7 @@ import { captureSource, assertCurrentSource, sourceIsCurrent } from './state-con
 import * as api from './api.js';
 import { openInspectorTab, registerInspectorPanel } from './studio.js';
 import { MARK_CLASS, activationView, applyMarks, bookRows, buildOptimizePrompt, cleanOptimizedContent, entriesInBook, entryTitle, entityModel, forcedActivation, manuscriptTail, newEntryDraft, planMarks, splitKeyList, traceContext, unifiedSearch } from './codex-model.js';
+import { castForModel, describePerson, entryOwner, isOffName, normaliseCast, OFF_SWITCHES, personFromEntry, PRESENCE_ALWAYS, PRESENCE_MENTIONED, PRESENCE_OFF, sameName } from './cast-model.js';
 import { entitySignature, lorebookEntities, mergeEntities, mewmoryEntities } from './entities.js';
 import { button, floatRoot, h, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat, unwrap } from './dom.js';
 import { diffWords } from './diff.js';
@@ -51,6 +52,9 @@ let codexNodes = null;
 let memoryNodes = null;
 let hooks = {};
 let optimizing = null;
+/** Which half of the Codex is on screen: 'cast' or 'lore'. Empty until this story's panel is first drawn. */
+let shownPart = '';
+let castPanel = null;
 
 /**
  * Optional hooks from the rest of Story Studio:
@@ -134,6 +138,7 @@ function resetData() {
     bookFilter = '';
     filter = '';
     editing = null;
+    shownPart = '';
     optimizing?.controller.abort();
     optimizing = null;
     clearTimeout(noteTimer);
@@ -406,6 +411,8 @@ async function pinMemory(model) {
 
 /** Opens the Codex tab with the search set to a name. */
 export function openCodexFor(name) {
+    source();
+    shownPart = 'lore';
     filter = String(name ?? '');
     openInspectorTab('codex');
     rerender('codex');
@@ -413,6 +420,13 @@ export function openCodexFor(name) {
 
 /** Opens the Codex tab with one entry's editor already open. */
 export function openCodexEditor(world, uid, name = '') {
+    source();
+    const person = entryOwner(openCast(), entries.find((entry) => sameEntry(entry, world, uid)));
+    if (person) {
+        void openPerson(person.id);
+        return;
+    }
+    shownPart = 'lore';
     filter = String(name ?? '');
     editing = { world, uid };
     openInspectorTab('codex');
@@ -429,8 +443,10 @@ async function pinToScene(model) {
         return;
     }
     const pinned = entry.constant !== true;
+    const person = entryOwner(openCast(), entry);
     await run('Pinning the entry', async () => {
-        await patchEntry(entry, { constant: pinned });
+        if (person) await (await import('./cast.js')).setPresence(person.id, pinned ? PRESENCE_ALWAYS : PRESENCE_MENTIONED);
+        else await patchEntry(entry, { constant: pinned });
         api.toast('info', pinned ? `"${model.name}" joins every reply until you unpin it.` : `"${model.name}" joins only when a key matches.`);
     });
 }
@@ -539,7 +555,7 @@ function otherMatches(result) {
 
 function listCodexRows() {
     const nodes = codexNodes;
-    if (!nodes) return;
+    if (!nodes?.list) return;
     const result = visibleEntries();
     const { found, total } = result;
     const others = otherMatches(result);
@@ -613,6 +629,7 @@ async function requestOptimize(prompt, signal) {
 
 /** Errata Codex Optimize: asks the model for a tighter entry and shows it as a word diff. */
 async function optimizeEntry(entry) {
+    if (entryOwner(openCast(), entry)) return;
     optimizing?.controller?.abort();
     const controller = new AbortController();
     optimizing = { world: entry.world, uid: entry.uid, before: String(entry.content ?? ''), after: '', busy: true, error: '', controller };
@@ -657,6 +674,19 @@ function entryRow(entry) {
     const row = h('div', 'sbstory-codex-row');
     row.dataset.sbstoryUid = String(entry.uid);
     row.dataset.sbstoryWorld = String(entry.world ?? '');
+    const person = entryOwner(openCast(), entry);
+    if (person) {
+        const label = h('div', 'sbstory-codex-row-text');
+        const actions = h('div', 'sbstory-codex-row-actions');
+        label.append(
+            h('strong', 'sbstory-codex-row-title', person.name),
+            h('span', 'sbstory-cast-label sbstory-codex-cast-label', 'Cast'),
+        );
+        actions.append(button('Open in Cast', { className: 'sbstory-codex-open-cast', title: `Open ${person.name} in the Cast`, onClick: () => void openPerson(person.id) }));
+        row.append(label, actions);
+        if (entry.disable === true) row.classList.add('sbstory-codex-row-disabled');
+        return row;
+    }
     if (editing && sameEntry(entry, editing.world, editing.uid)) {
         row.classList.add('sbstory-codex-row-editing');
         row.append(editForm(entry));
@@ -705,6 +735,13 @@ function entryRow(entry) {
             onClick: () => void optimizeEntry(entry),
         }),
     );
+    if (entry.world === String(api.ctx()?.chatMetadata?.world_info ?? '')) {
+        actions.append(button('Move to cast', {
+            className: 'sbstory-codex-to-cast',
+            title: 'Make this a person in the Cast. You see the details before anything is saved.',
+            onClick: () => moveToCast(entry),
+        }));
+    }
     if (entry.disable === true) row.classList.add('sbstory-codex-row-disabled');
     if (optimizing && sameEntry(entry, optimizing.world, optimizing.uid)) row.append(optimizePanel(entry));
     return row;
@@ -750,7 +787,7 @@ async function patchEntry(entry, patch, { close = false } = {}) {
 
 function updateTrace() {
     const nodes = codexNodes;
-    if (!nodes) return;
+    if (!nodes?.list) return;
     const rows = traceContext(entriesInBook(entries, bookFilter), manuscriptTail(api.ctx()?.chat));
     let activated = null;
     try {
@@ -942,6 +979,7 @@ async function storyCharacters() {
     await loadMemory();
     assertCurrentSource(who, api.ctx());
     const merged = mergeEntities(lorebookEntities(entries), mewmoryEntities(memoryView?.entities));
+    const cast = openCast();
     const seen = new Set();
     const out = [];
     for (const entity of merged) {
@@ -949,22 +987,144 @@ async function storyCharacters() {
         const key = name.toLowerCase();
         if (!name || seen.has(key)) continue;
         if (entity.source === 'mewmory' && entity.isCharacter === false) continue;
+        if (isOffName(cast, name)) continue;
         seen.add(key);
         out.push({ name, traits: String(entity.summary ?? '').slice(0, 2000), source: entity.source === 'mewmory' ? 'mewmory' : 'codex' });
     }
     return out.slice(0, 200);
 }
 
+/** A person in Character Chat as they are now, or null while they are Off. A card's own character is never held back. */
+export function currentPerson(person) {
+    if (!person?.name || person.source === 'card') return person ?? null;
+    const cast = openCast();
+    if (isOffName(cast, person.name)) return null;
+    if (person.source === 'custom' || person.mode === 'custom') return person;
+    const now = castForModel(cast).find((item) => sameName(item, person.name));
+    return now ? { name: person.name, traits: describePerson(now).slice(0, 2000) } : person;
+}
+
+// ---------------------------------------------------------------- Cast
+
+function openCast() {
+    return normaliseCast(api.getStudioMeta('cast'));
+}
+
+/** Keeps the people and their entries in step. Not awaited by lorebook listeners: a cast save waits for those. */
+function followCast() {
+    if (!openCast().people.length) return;
+    void import('./cast.js').then((cast) => cast.reconcileCast()).catch((error) => console.warn('[Story Mode] The cast could not be checked', error));
+}
+
+/** A copied story gets its own lorebook before anything is written from it. */
+async function settleCast() {
+    if (!openCast().people.length) return;
+    try {
+        await (await import('./cast.js')).reconcileCast();
+    } catch (error) {
+        console.warn('[Story Mode] The cast could not be checked before writing', error);
+    }
+}
+
+/** The last guard: whatever a book says, someone switched Off is not sent. The lists hold cached entries, so a copy is changed. */
+function holdBackOffPeople(lists) {
+    const cast = openCast();
+    if (!cast.people.some((person) => person.presence === PRESENCE_OFF)) return;
+    for (const list of Object.values(lists ?? {})) {
+        if (!Array.isArray(list)) continue;
+        list.forEach((entry, index) => {
+            if (entry?.disable !== true && entryOwner(cast, entry)?.presence === PRESENCE_OFF) list[index] = { ...entry, ...OFF_SWITCHES };
+        });
+    }
+}
+
+function showPart(part, focusOn = '') {
+    source();
+    shownPart = part;
+    openInspectorTab('codex');
+    rerender('codex');
+    if (focusOn) mountOf('codex')?.querySelector(focusOn)?.focus();
+}
+
+async function castPage(open) {
+    const who = source();
+    showPart('cast');
+    try {
+        castPanel ??= await import('./cast-panel.js');
+        if (sourceIsCurrent(who, api.ctx())) await open(castPanel);
+    } catch (error) {
+        console.warn('[Story Mode] The Cast did not open', error);
+        api.toast('error', 'The Cast didn\'t open. Reload the page and try again.');
+    }
+}
+
+function openPerson(id) {
+    return castPage((panel) => panel.openPerson(id));
+}
+
+/** Opens a new person's page with some of it filled in. Nothing is saved until Save. */
+export function addToCast(values, options = {}) {
+    return castPage((panel) => panel.openNewPerson(values, options));
+}
+
+function moveToCast(entry) {
+    const values = personFromEntry(entry);
+    if (!values) {
+        api.toast('warning', 'This entry is too long for one person. Shorten it first.');
+        return;
+    }
+    void addToCast(values, { adoptUid: entry.uid });
+}
+
+function partSwitch(part) {
+    const group = h('div', 'sbstory-codex-parts', '', { role: 'group', 'aria-label': 'Show in the Codex' });
+    for (const [id, label, title] of [['cast', 'Cast', 'The people in this story'], ['lore', 'Lore', 'Lorebook entries and what the next reply may use']]) {
+        group.append(button(label, { className: `sbstory-codex-part sbstory-codex-part-${id}`, pressed: part === id, title: `${label}: ${title}`, onClick: () => { if (shownPart !== id) showPart(id, `.sbstory-codex-part-${id}`); } }));
+    }
+    return group;
+}
+
+const castActions = {
+    openNotes: () => showPart('lore', '.sbstory-codex-card-instruction'),
+};
+
+function renderCast(container, who) {
+    const host = h('div', 'sbstory-cast');
+    container.replaceChildren(partSwitch('cast'), host);
+    codexNodes = { source: who, cast: host };
+    if (castPanel) {
+        castPanel.renderCast(host, castActions);
+        return;
+    }
+    host.append(h('p', 'sbstory-codex-note', 'Opening the Cast...'));
+    void import('./cast-panel.js').then((panel) => {
+        castPanel = panel;
+        if (codexNodes?.cast === host && sourceIsCurrent(who, api.ctx())) panel.renderCast(host, castActions);
+    }).catch((error) => {
+        console.warn('[Story Mode] The Cast did not open', error);
+        host.replaceChildren(h('p', 'sbstory-codex-note', 'The Cast didn\'t open. Reload the page and try again.'));
+    });
+}
+
 /** The inspector stays mounted even when another tab is selected or Story Mode is off. */
 export function syncCodexPanel() {
     const container = mountOf('codex');
+    if (!sourceIsCurrent(codexNodes?.source, api.ctx())) followCast();
     if (container && !sourceIsCurrent(codexNodes?.source, api.ctx())) renderCodex(container);
 }
 
 function renderCodex(container) {
     const who = source();
     const context = api.ctx();
-    container.replaceChildren();
+    shownPart ||= openCast().people.length || api.isBlankStory() ? 'cast' : 'lore';
+    if (shownPart === 'cast') {
+        // Someone may be typing in a person's page, so an open Cast is brought up to date in place.
+        if (codexNodes?.source === who && codexNodes.cast?.isConnected) castPanel?.renderCast(codexNodes.cast, castActions);
+        else renderCast(container, who);
+        return;
+    }
+    const toolbar = h('div', 'sbstory-codex-toolbar');
+    container.replaceChildren(partSwitch('lore'));
     const books = bookRows(
         listLorebookLinks({ cards: context.characterId != null ? [context.characters?.[context.characterId]].filter(Boolean) : [], charLore: world_info.charLore ?? [], chatLorebook: context.chatMetadata?.world_info ?? '' }),
         selected_world_info,
@@ -1021,7 +1181,7 @@ function renderCodex(container) {
     const traceHeading = h('h4', 'sbstory-codex-heading sbstory-codex-trace-heading', 'Estimated next send');
     const traceNote = h('p', 'sbstory-codex-note sbstory-codex-trace-note', 'Estimated from the end of the manuscript. The full World Info scan runs when you send.');
     container.append(
-        h('div', 'sbstory-codex-toolbar', '', {}),
+        toolbar,
         traceHeading,
         traceNote,
         trace,
@@ -1036,7 +1196,7 @@ function renderCodex(container) {
             : 'Open a character to edit its Meownuscript notes.'),
         character ? cardInstruction : h('span', '', ''),
     );
-    container.firstElementChild.append(search, highlightLabel);
+    toolbar.append(search, highlightLabel);
     container.querySelector('.sbstory-codex-list-head').append(count);
     const nodes = { source: who, list, trace, count, traceHeading, traceNote };
     codexNodes = nodes;
@@ -1310,6 +1470,7 @@ export function mount(options = null) {
         saveToCodex: saveIdeaToCodex,
         sendToAuthorsNote: sendIdeaToAuthorsNote,
         getStoryCharacters: storyCharacters,
+        checkPerson: currentPerson,
         getLoreEntries,
         renderMewmoryControls,
     });
@@ -1334,10 +1495,19 @@ export function mount(options = null) {
         const changed = () => {
             entriesLoaded = false;
             entriesRequest = null;
-            if (document.body.classList.contains('sbstory')) void refreshCodexData({ fresh: true });
+            if (!document.body.classList.contains('sbstory')) return;
+            followCast();
+            void refreshCodexData({ fresh: true });
         };
         for (const type of changes) eventSource?.on(type, changed);
-        removeLoreListeners = () => { for (const type of changes) eventSource?.removeListener?.(type, changed); };
+        const loaded = eventTypes?.WORLDINFO_ENTRIES_LOADED;
+        if (loaded) eventSource?.on(loaded, holdBackOffPeople);
+        const stopPreparing = api.addRequestPreparer?.(settleCast);
+        removeLoreListeners = () => {
+            for (const type of changes) eventSource?.removeListener?.(type, changed);
+            if (loaded) eventSource?.removeListener?.(loaded, holdBackOffPeople);
+            stopPreparing?.();
+        };
         listeners = controller;
     }
 }

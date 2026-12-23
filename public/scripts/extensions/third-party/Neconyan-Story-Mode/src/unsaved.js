@@ -34,7 +34,7 @@ let typedHere = false;
 const composer = () => /** @type {HTMLTextAreaElement | null} */ (document.getElementById('send_textarea'));
 const boxText = () => composer()?.value ?? '';
 
-function scopeOf(context) {
+export function scopeOf(context) {
     const { handle, locator } = captureSource(context);
     if (!handle || !locator.chatId) {
         return null;
