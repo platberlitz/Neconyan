@@ -5,6 +5,7 @@
 
 import { EXPRESSIONS } from '../prompts/narration-format.js';
 import { evaluateCondition } from './endings.js';
+import { decisionsOf } from './routes.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
 export const SCRIPT_SCHEMA = 'bk.script/1';
@@ -101,7 +102,7 @@ export function scriptProblems(sealed, conditionProblems) {
         };
         check(script?.lines, `${where}.opening`, limits.linesPerScene);
         const asked = [
-            ...list(scene.decisions).flatMap(decision => list(decision.options).map(option => `${decision.id}:${option.id}`)),
+            ...decisionsOf(sealed.kamige, scene).flatMap(decision => list(decision.options).map(option => `${decision.id}:${option.id}`)),
             ...list(talks?.[id]).map(line => `line:${line.id}`),
         ];
         const after = script?.after ?? {};

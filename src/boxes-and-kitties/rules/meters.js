@@ -7,6 +7,13 @@ const { meters: LIMITS } = KAMIGE_TABLES;
 
 export const meterRange = meter => (meter?.role === 'safety' ? LIMITS.safetyRange : LIMITS.range);
 
+/** Whether a bond is over for good: Safety went as low as it goes, and nothing moves that bond again. */
+export function isSevered(kamige, npc) {
+    const meter = (kamige?.meters ?? []).find(entry => entry.role === 'safety');
+    const value = kamige?.bonds?.[npc]?.values?.[meter?.id];
+    return Number.isFinite(value) && value <= LIMITS.safetyRange[0];
+}
+
 const keyOf = effect => `${typeof effect.npc === 'string' ? effect.npc : ''}:${effect.meter}`;
 
 /** What one meter has gained and lost since the scene opened. */
@@ -31,6 +38,7 @@ export function allowedMove(kamige, effect) {
     const amount = Number(effect.amount);
     if (!meter || !Number.isInteger(amount) || amount === 0) return 0;
     const personal = typeof effect.npc === 'string';
+    if (personal && isSevered(kamige, effect.npc)) return 0;
     const values = personal ? kamige.bonds?.[effect.npc]?.values : kamige.story;
     const now = Number(values?.[meter.id]) || 0;
     const [min, max] = meterRange(meter);

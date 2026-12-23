@@ -3,6 +3,7 @@
 // figures; the word follows them one rung a scene. No model has a say here.
 
 import { bondStage, storedStage } from './kamige-conditions.js';
+import { isSevered, movedInScene } from './meters.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
 const LADDER = [...[...KAMIGE_TABLES.coldStages].reverse(), ...KAMIGE_TABLES.stages].map(stage => stage.id);
@@ -33,6 +34,15 @@ export function stageStep(kamige, npc, lengthId = null) {
     const to = LADDER[LADDER.indexOf(from) + step];
     if (step > 0 && to === LADDER.at(-1) && lengthId && list(kamige.past).length + 1 < KAMIGE_TABLES.topStageAfterScenes[lengthId]) return null;
     return { npc, from, to };
+}
+
+/** A severed bond is shown until the scene after the break is over, and then no more. */
+export function hasLeft(kamige, npc) {
+    if (!isSevered(kamige, npc) || list(kamige.bonds[npc].history).at(-1)) return false;
+    return !list(kamige.meters).some(meter => {
+        const { up, down } = movedInScene(kamige, { npc, meter: meter.id });
+        return up || down;
+    });
 }
 
 /** Closeness and Safety far apart: close but afraid, or safe but distant. */

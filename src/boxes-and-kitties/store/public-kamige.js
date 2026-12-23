@@ -3,8 +3,9 @@
 // the open scene leaves the server: no chart, conditions, thresholds, other
 // routes, or what an answer is worth.
 
-import { currentStage, driftOf, isComplicated, nextStage } from '../rules/bonds.js';
+import { currentStage, driftOf, hasLeft, isComplicated, nextStage } from '../rules/bonds.js';
 import { currentScene } from '../rules/kamige.js';
+import { isSevered } from '../rules/meters.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { DECISIVE_WARNING, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
 
@@ -175,13 +176,13 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
         deduction: scene && state.phase === 'awaiting-choice' ? publicDeduction(state, world, scene) : null,
         verdict: publicVerdict(state, world),
         meters: kamige.meters.filter(meter => !isBondMeter(meter)).map(meter => publicMeter(meter, kamige.story, exact)),
-        bonds: Object.entries(kamige.bonds).map(([npc, bond]) => ({
+        bonds: Object.entries(kamige.bonds).filter(([npc]) => !hasLeft(kamige, npc)).map(([npc, bond]) => ({
             npc,
             stage: stageLabel(currentStage(kamige, npc)),
             routeType: people[npc]?.routeType ?? people[npc]?.arc ?? null,
             drift: driftOf(bond.history),
             complicated: isComplicated(kamige, npc),
-            condition: bond.condition,
+            condition: isSevered(kamige, npc) ? 'Severed' : bond.condition,
             last: lastMoment(state, world, npc),
             clue: hinting ? people[npc]?.clues?.[nextStage(currentStage(kamige, npc))] ?? null : null,
             meters: bondMeters.map(meter => publicMeter(meter, bond.values, exact)),

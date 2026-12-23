@@ -8,9 +8,10 @@
 
 import { approachEffects, stageStep } from '../rules/bonds.js';
 import { deepFreeze } from '../rules/canonical.js';
-import { evaluateCondition } from '../rules/endings.js';
+import { chartEnding, endingRoute, evaluateCondition } from '../rules/endings.js';
 import { applyKamigeEffect, bondStage, isKamigeEffect } from '../rules/kamige-conditions.js';
 import { meterRange } from '../rules/meters.js';
+import { decisionsOf, earnedRoute, reaches, ROUTE_DECISION, ROUTE_WARNING, routeOpen, SOLO } from '../rules/routes.js';
 import { scriptProblems } from '../rules/script.js';
 import { badEnding, namesPerson } from '../rules/testimony.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
@@ -18,12 +19,13 @@ import { BANDS, RISKS, SKILLS } from '../rules/tables/v1.js';
 import { authoredWorld } from './authored.js';
 import { checkWorld } from './checks.js';
 
+export { chartEnding };
+
 export const KAMIGE_SCHEMA = 'bk.kamige/1';
 export const SCENES_SCHEMA = 'bk.scenes/1';
 export const ROUTES_SCHEMA = 'bk.routes/1';
 
 const COMMON = 'common';
-const SOLO = 'solo';
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const OPS = new Set(['>=', '<=', '==']);
 const GOOD = new Set(['triumph', 'victory']);
@@ -59,12 +61,6 @@ function leaves(condition, out = []) {
     else if (condition.not) leaves(condition.not, out);
     else out.push(condition);
     return out;
-}
-
-/** The route an ending belongs to: a route condition that must hold for it, not buried any deeper. */
-function endingRoute(ending) {
-    const when = ending.when ?? {};
-    return [when, ...list(when.all)].find(part => typeof part?.route === 'string')?.route ?? null;
 }
 
 /** Every condition that must hold, however deep the `all` it stands in. */
@@ -479,6 +475,26 @@ function chartProblems(kamige, lengthId, known) {
     return errors;
 }
 
+/** The question that settles the route must say so, and a chosen lock must ask about every route. */
+function lockQuestionProblems(kamige, scene) {
+    const { lock, routes } = kamige.routes;
+    const { prompt, labelMin, labelMax, perScene } = KAMIGE_TABLES.decisions;
+    const asked = decisionsOf(kamige, scene);
+    // A chosen lock asks for the route itself, so the warning belongs on that question and no other.
+    const settling = lock.mode === 'chosen' ? asked.slice(0, 1) : asked;
+    const errors = settling.some(decision => String(decision.prompt ?? '').includes(ROUTE_WARNING)) ? [] : ['lock-says-nothing'];
+    if (list(scene.decisions).some(decision => decision.id === ROUTE_DECISION)) errors.push('decision-id-taken');
+    if (lock.mode !== 'chosen') return lock.ask === undefined ? errors : [...errors, 'lock-asks-twice'];
+    const options = list(lock.ask?.options);
+    if (asked.length > perScene) errors.push('decisions');
+    if (!isText(lock.ask?.prompt, prompt)) errors.push('lock-question');
+    if (options.some(option => !isText(option?.label, labelMax, labelMin))) errors.push('lock-label');
+    if (options.length !== list(routes).length || list(routes).some(route => options.filter(option => option?.route === route.id).length !== 1)) errors.push('lock-options');
+    // The words move as the scene closes, after the question, so a word would open a route nobody was offered.
+    if (list(routes).some(route => leaves(route.when).some(leaf => leaf.stage === true))) errors.push('lock-asks-a-word');
+    return errors;
+}
+
 function routeProblems(kamige, sealed, lengthId, known) {
     if (!kamige.routes) return [];
     const errors = [];
@@ -493,6 +509,7 @@ function routeProblems(kamige, sealed, lengthId, known) {
         if (scene.act > KAMIGE_TABLES.routeLock.chapter) errors.push(`scene.${scene.id}:lock-late`);
         const before = scenes[at - KAMIGE_TABLES.routeLock.announcedScenesBefore];
         if (before?.announces !== true || before.when) errors.push(`scene.${scene.id}:lock-not-announced`);
+        errors.push(...lockQuestionProblems(kamige, scene).map(error => `scene.${scene.id}:${error}`));
         for (const early of scenes.slice(0, at + 1)) if (!isCommon(early)) errors.push(`scene.${early.id}:route-before-lock`);
     }
     if (!['earned', 'chosen'].includes(lock?.mode)) errors.push('lock:mode');
@@ -889,26 +906,6 @@ function playScene(kamige, sealed, scene, states, live, seen, left) {
     return now;
 }
 
-function routeOpen(route, state) {
-    const { carried } = state.kamige;
-    return applies(route, state) && (!route.opensAfter || list(route.opensAfter.routes).some(id => carried.routes.includes(id)));
-}
-
-const reaches = (npc, stage, state) => evaluateCondition({ stage: true, npc, op: '>=', value: stage }, state);
-
-/** The route an earned lock follows: the closest of those who qualify, else the player's own. */
-function earnedRoute(kamige, state) {
-    const { lock, routes } = kamige.routes;
-    const stage = lock.stage ?? KAMIGE_TABLES.routeLock.stage;
-    const value = (npc, role) => {
-        const meter = kamige.meters.find(entry => entry.role === role);
-        return meter ? state.kamige.bonds[npc]?.values[meter.id] ?? 0 : 0;
-    };
-    const ranked = routes.filter(route => route.npc !== SOLO && routeOpen(route, state) && reaches(route.npc, stage, state))
-        .sort((a, b) => value(b.npc, 'closeness') - value(a.npc, 'closeness') || value(b.npc, 'safety') - value(a.npc, 'safety'));
-    return ranked[0] ?? routes.find(route => route.npc === SOLO && routeOpen(route, state)) ?? null;
-}
-
 /** Plays up to an earned lock for one person's sake, to show the route really is followed. */
 function leadsTo(kamige, sealed, route, carried) {
     const roles = new Set(kamige.meters.filter(meter => meter.role).map(meter => meter.id));
@@ -941,12 +938,6 @@ function leadsTo(kamige, sealed, route, carried) {
         }
         return earnedRoute(kamige, state)?.id === route.id;
     });
-}
-
-/** The ending the chart gives: the first by priority whose conditions hold, whatever its class. */
-export function chartEnding(sealed, state) {
-    const own = list(sealed.endings).filter(ending => endingRoute(ending) === (state.kamige.route ?? null) && applies(ending, state));
-    return own.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.id < b.id ? -1 : 1))[0] ?? null;
 }
 
 /** What a condition asks of earlier tellings, as names. */
@@ -1383,7 +1374,10 @@ export function kamigeSkeleton({ lengthId, people, places }) {
         const id = `c${act}s${position}`;
         const base = { id, act, place: place(scenes.length), route: COMMON };
         if (act === 2 && position === perChapter) {
-            scenes.push({ ...base, title: 'The Parting of the Ways', kind: 'route-lock', goal: 'Find out whose story this becomes.', present: [], decisions: [] });
+            scenes.push({ ...base, title: 'The Parting of the Ways', kind: 'route-lock', goal: 'Find out whose story this becomes.', present: [], decisions: [{
+                ...spend(id, people),
+                prompt: `Whoever is closest to you stays. ${ROUTE_WARNING}. Who do you ask?`,
+            }] });
             continue;
         }
         const announces = act === 2 && position === perChapter - 1 ? { announces: true } : {};

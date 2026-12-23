@@ -1614,7 +1614,24 @@
       "schema": "bk.routes/1",
       "lock": {
         "scene": "where-do-you-sleep-tonight",
-        "mode": "chosen"
+        "mode": "chosen",
+        "ask": {
+          "prompt": "Where do you sleep tonight? This choice decides whose story you follow.",
+          "options": [
+            {
+              "route": "bryony",
+              "label": "Take the camp bed behind Bryony's counter, near the lamp"
+            },
+            {
+              "route": "kit",
+              "label": "Take the bench in the sexton's hut, with Kit awake beside you"
+            },
+            {
+              "route": "own",
+              "label": "Stay in the guest room, and keep the key yourself"
+            }
+          ]
+        }
       },
       "routes": [
         {
@@ -2433,6 +2450,48 @@
             }
           ],
           "after": {
+            "route:bryony": [
+              {
+                "tag": "narrate",
+                "text": "Mrs Thistlewood will not let you go without the glass of water. You carry it across the lane, and you do not drink from it."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "expression": "pleased",
+                "text": "Mind the step. I've put the good blanket on it. Don't argue, I only have the one."
+              },
+              {
+                "tag": "narrate",
+                "text": "She turns the lamp up a little, and sits down where she can see the door."
+              }
+            ],
+            "route:kit": [
+              {
+                "tag": "narrate",
+                "text": "Mrs Thistlewood will not let you go without the glass of water. You carry it down to the churchyard, and you do not drink from it."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "expression": "neutral",
+                "text": "It's a hard bench. I'd have said so before, but I thought you wouldn't come."
+              },
+              {
+                "tag": "narrate",
+                "text": "He gives you his coat to put under your head. It smells of clay and soap."
+              }
+            ],
+            "route:own": [
+              {
+                "tag": "narrate",
+                "text": "You thank them both, and you shut the door. The key turns twice. You keep it in your hand."
+              },
+              {
+                "tag": "narrate",
+                "text": "Below the window two people walk away in different directions. One of them looks back."
+              }
+            ],
             "last-hour:sleep": [
               {
                 "tag": "narrate",

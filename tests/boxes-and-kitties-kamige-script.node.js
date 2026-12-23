@@ -7,7 +7,7 @@ import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
-import { newKamige, nextChapter, press } from './boxes-and-kitties-kamige-fixture.js';
+import { evidenceFor, held, named, newKamige, nextCard, nextChapter, press } from './boxes-and-kitties-kamige-fixture.js';
 
 const STORIES = Object.entries(bundledKamige().entries).map(([id, entry]) => ({ id, lengthId: entry.scenario.length, world: entry.world }));
 const scriptOf = world => world.sealed.kamige.scripts.scenes;
@@ -33,38 +33,11 @@ async function narrate(play, state, events) {
     return { asked, events: out };
 }
 
-/** The next press of a reader who hears every line, then gives the nth answer. */
-function nextCard(state, world, nth) {
-    const { offered, talks = [] } = state.choices;
-    if (state.adventure.talk) return offered.find(card => card.line?.topic.startsWith('line-')) ?? offered.at(-1);
-    const unheard = (world.sealed.kamige.talks[state.kamige.scene.id] ?? []).filter(line => !state.adventure.topics?.[line.npc]?.spent?.includes(`line-${line.id}`));
-    const chip = talks.find(card => unheard.some(line => line.npc === card.npc));
-    if (chip) return chip;
-    const heard = offered.find(card => card.kind === 'hearing' || card.kind === 'press');
-    if (heard) return heard;
-    const answers = offered.filter(card => card.decision);
-    return answers.length ? answers[Math.min(nth, answers.length - 1)] : offered.find(card => card.kind === 'scene-on');
-}
-
-/** The one form of the right evidence the reader holds. */
-function held(state, { npc, fact, item }) {
-    if (npc) return { npc };
-    return fact && state.revealedFacts.includes(fact) ? { fact } : { item };
-}
-
 /** Whether the script goes on into this chapter. */
 const isWritten = (world, act) => world.sealed.kamige.chart.scenes.some(scene => scene.act === act && scriptOf(world)[scene.id]);
 
-/** What the open hearing or question needs next, or null. */
-function evidenceFor(state, world) {
-    const { deduction } = state.choices;
-    const { deductions = [], testimonies = [] } = world.sealed.kamige;
-    if (deduction) return { evidence: held(state, deductions.find(entry => entry.id === deduction.id).answer) };
-    const live = state.kamige.testimony;
-    if (!live || state.choices.offered.some(card => card.kind === 'press')) return null;
-    const open = testimonies.find(entry => entry.id === live.id).contradictions.find((entry, index) => !live.broken.includes(index));
-    return { statement: open.statement, evidence: held(state, open.evidence) };
-}
+/** A reader who gives the nth answer, or the ones named in a list and else the last. */
+const reader = nth => cards => (Array.isArray(nth) ? named(cards, nth) ?? cards.at(-1) : cards[Math.min(nth, cards.length - 1)]);
 
 /** Reads every chapter that is written, to its end. Returns what was shown and what a model was asked. */
 async function readChapters({ lengthId, world }, nth) {
@@ -87,7 +60,7 @@ async function readChapters({ lengthId, world }, nth) {
             play.state = play.step(play.state, tm.present(play.state, play.game, { requestId: `show-${presses}`, ...needed }).events);
             continue;
         }
-        const card = nextCard(play.state, world, nth);
+        const card = nextCard(play.state, world, reader(nth));
         const result = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: card.id });
         play.state = play.step(play.state, result.events);
         if (result.dialogue?.reply) {
@@ -113,7 +86,7 @@ function atHearing({ lengthId, world }, id, seedText) {
         const needed = evidenceFor(play.state, world);
         if (play.state.phase === 'awaiting-advance') nextChapter(play);
         else if (needed) play.state = play.step(play.state, tm.present(play.state, play.game, { requestId: `show-${presses}`, ...needed }).events);
-        else press(play, nextCard(play.state, world, 0));
+        else press(play, nextCard(play.state, world, reader(0)));
     }
     return play;
 }
@@ -187,11 +160,19 @@ describe('Bundled hearings', () => {
     }
 });
 
+/** Answers that earn a route, for the lines only its reader sees. */
+const ROUTE_READERS = {
+    'twelve-for-supper': [
+        ['bryony-lamp:tell', 'hour-before-dark:bryony', 'bryony-believes:together', 'petals:bryony', 'route:bryony'],
+        ['kit-bag:thank', 'hour-before-dark:kit', 'at-the-table:kit', 'petals:kit', 'route:kit'],
+    ],
+};
+
 describe('Written-ahead kamige', () => {
     for (const story of STORIES) {
         it(`reads the written chapters of ${story.id} as written, with no model call`, async () => {
             const all = [];
-            for (const nth of [0, 1, 2, 3]) {
+            for (const nth of [0, 1, 2, 3, ...ROUTE_READERS[story.id] ?? []]) {
                 const { shown, asked } = await readChapters(story, nth);
                 assert.deepEqual(asked, []);
                 all.push(...shown);

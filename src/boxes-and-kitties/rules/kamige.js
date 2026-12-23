@@ -9,6 +9,7 @@ import { evaluateCondition, evaluateEnding } from './endings.js';
 import { sceneCheckCards } from './fallback-choices.js';
 import { bondStage } from './kamige-conditions.js';
 import { applyPreview, event } from './preview.js';
+import { decisionsOf, routeOpen, settledRoute } from './routes.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 import { hasSettled, hearingOffer, runningHearing, skippedHearing, unsettledIn } from './testimony.js';
 import { kamigeTerms } from './version.js';
@@ -79,10 +80,10 @@ function requiredLines(state, world, scene) {
 
 const unheardLines = (state, world, scene) => requiredLines(state, world, scene).filter(line => !isHeard(state, line));
 
-function pendingDecision(state, scene) {
-    for (const decision of list(scene.decisions)) {
+function pendingDecision(state, world, scene) {
+    for (const decision of decisionsOf(kamigeOf(world), scene)) {
         if (Object.hasOwn(state.kamige.chose, decision.id)) continue;
-        const options = list(decision.options).filter(option => applies(option, state));
+        const options = list(decision.options).filter(option => applies(option, state) && (!option.route || routeOpen(option.route, state)));
         if (options.length) return { decision, options };
     }
     return null;
@@ -131,7 +132,7 @@ export function sceneOffer(state, game, ctx) {
         if (unheard.some(line => ctx.canTalk(line.npc))) return { choices: checks };
         return { choices: [...checks, goOn('Move on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
     }
-    const pending = pendingDecision(state, scene);
+    const pending = pendingDecision(state, game.world, scene);
     // A decision marked first is taken before anybody is heard or anything is asked.
     const hearing = pending?.decision.first ? null : hearingOffer(state, game, scene, ctx, id);
     if (hearing) return { ...hearing, choices: [...hearing.choices, ...(runningHearing(state, game.world) ? [] : checks)] };
@@ -159,7 +160,7 @@ export function sceneCardEffects(state, game, choice) {
             ...skippedHearing(game.world, scene, cut),
         ];
     }
-    const decision = list(scene.decisions).find(entry => entry.id === choice.decision?.decision);
+    const decision = decisionsOf(kamigeOf(game.world), scene).find(entry => entry.id === choice.decision?.decision);
     const option = list(decision?.options).find(entry => entry.id === choice.decision?.option);
     return [...clone(list(option?.effects)), ...approachEffects(state, game.world, option?.tags, list(scene.present))];
 }
@@ -170,15 +171,21 @@ export function sceneCardEffects(state, game, choice) {
 export function settleScene(state, game, { force = false } = {}) {
     const scene = currentScene(state, game.world);
     if (!scene || scene.kind === 'finale') return [];
-    if (unheardLines(state, game.world, scene).length || unsettledIn(state, game.world, scene) || pendingDecision(state, scene)) return [];
+    if (unheardLines(state, game.world, scene).length || unsettledIn(state, game.world, scene) || pendingDecision(state, game.world, scene)) return [];
     const asked = requiredLines(state, game.world, scene).length > 0
         || hasSettled(state, game.world, scene)
-        || list(scene.decisions).some(decision => Object.hasOwn(state.kamige.chose, decision.id));
+        || decisionsOf(kamigeOf(game.world), scene).some(decision => Object.hasOwn(state.kamige.chose, decision.id));
     if (!asked && !force) return [];
     const steps = list(state.kamige.bonded).map(npc => stageStep(state.kamige, npc, game.lengthId)).filter(Boolean)
         .map(step => event('bond.stage', state.turn, { ...step, scene: scene.id }));
     // The words move first, so that a scene which asks for one is chosen by the new word.
-    const after = steps.length ? applyPreview(state, steps, game.at) : state;
+    let after = steps.length ? applyPreview(state, steps, game.at) : state;
+    const kamige = kamigeOf(game.world);
+    if (kamige.routes?.lock?.scene === scene.id) {
+        const route = settledRoute(kamige, after);
+        steps.push(event('route.locked', state.turn, { route: route?.id ?? null, mode: kamige.routes.lock.mode }));
+        after = applyPreview(after, steps.slice(-1), game.at);
+    }
     return [...steps, event('scene.closed', state.turn, {
         scene: scene.id,
         next: nextScene(after, game.world)?.id ?? null,

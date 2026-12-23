@@ -163,6 +163,10 @@ export const KAMIGE_HANDLERS = Object.freeze({
         if (npc) npc.disposition = attitudeOf(data.to);
         return state;
     },
+    'route.locked'(state, data) {
+        state.kamige.route = data.route ?? null;
+        return state;
+    },
     'decision.made'(state, data) {
         state.kamige.chose[data.decision] = data.option;
         return state;

@@ -10,6 +10,7 @@ import { KAMIGE_TABLES } from '../src/boxes-and-kitties/rules/tables/kamige-v1.j
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
 import { CAMPAIGN_ID, commit, seedFrom } from './boxes-and-kitties-play-harness.js';
+import { evaluateCondition } from '../src/boxes-and-kitties/rules/endings.js';
 
 export const SCENES_PER_CHAPTER = Object.freeze({ short: 4, standard: 5, long: 7, epic: 9 });
 
@@ -142,12 +143,58 @@ export function nextChapter(play) {
     return play.state;
 }
 
-/** Plays to an ending. `pick(cards, state, n)` returns the card to press. */
-export function playKamige(play, pick, { maxSteps = 600 } = {}) {
+/**
+ * The next press of a reader who hears every line before answering.
+ * `answer(cards, state)` picks among a decision's answers.
+ */
+export function nextCard(state, world, answer) {
+    const { offered, talks = [] } = state.choices;
+    if (state.adventure.talk) return offered.find(card => card.line?.topic.startsWith('line-')) ?? offered.at(-1);
+    const unheard = (world.sealed.kamige.talks[state.kamige.scene.id] ?? [])
+        .filter(line => !line.when || evaluateCondition(line.when, state))
+        .filter(line => !state.adventure.topics?.[line.npc]?.spent?.includes(`line-${line.id}`));
+    const chip = talks.find(card => unheard.some(line => line.npc === card.npc));
+    if (chip) return chip;
+    const heard = offered.find(card => card.kind === 'hearing' || card.kind === 'press');
+    if (heard) return heard;
+    const answers = offered.filter(card => card.decision);
+    return answers.length ? answer(answers, state) : offered.find(card => card.kind === 'scene-on') ?? offered.at(-1);
+}
+
+/** The answer named in `names` as '<decision>:<option>', if it is offered. */
+export function named(cards, names) {
+    return cards.find(card => names.includes(`${card.decision.decision}:${card.decision.option}`));
+}
+
+/** The one form of the right evidence the reader holds. */
+export function held(state, { npc, fact, item }) {
+    if (npc) return { npc };
+    return fact && state.revealedFacts.includes(fact) ? { fact } : { item };
+}
+
+/** What the open hearing or question needs next, or null. */
+export function evidenceFor(state, world) {
+    const { deduction } = state.choices;
+    const { deductions = [], testimonies = [] } = world.sealed.kamige;
+    if (deduction) return { evidence: held(state, deductions.find(entry => entry.id === deduction.id).answer) };
+    const live = state.kamige.testimony;
+    if (!live || state.choices.offered.some(card => card.kind === 'press')) return null;
+    const open = testimonies.find(entry => entry.id === live.id).contradictions.find((entry, index) => !live.broken.includes(index));
+    return { statement: open.statement, evidence: held(state, open.evidence) };
+}
+
+/**
+ * Plays to an ending. `pick(cards, state, n)` returns the card to press.
+ * `solve` shows the right evidence whenever it is asked for, and `until(state)`
+ * stops the play early.
+ */
+export function playKamige(play, pick, { maxSteps = 600, solve = false, until = () => false } = {}) {
     let steps = 0;
-    while (play.state.status === 'active') {
+    while (play.state.status === 'active' && !until(play.state)) {
         if (++steps > maxSteps) throw new Error(`no ending after ${maxSteps} steps, in ${play.state.kamige?.scene?.id} (${play.state.phase})`);
-        if (play.state.phase === 'awaiting-advance') nextChapter(play);
+        const needed = solve && play.state.phase === 'awaiting-choice' ? evidenceFor(play.state, play.game.world) : null;
+        if (needed) play.state = play.step(play.state, tm.present(play.state, play.game, { requestId: `show-${steps}`, ...needed }).events);
+        else if (play.state.phase === 'awaiting-advance') nextChapter(play);
         else if (play.state.phase === 'awaiting-choice') press(play, pick(cardsOf(play.state), play.state, steps));
         else throw new Error(`unexpected phase ${play.state.phase}`);
     }

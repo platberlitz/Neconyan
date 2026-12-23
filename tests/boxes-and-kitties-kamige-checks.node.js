@@ -418,6 +418,25 @@ describe('Kamige checks', () => {
         refuses(sealed => { for (const route of sealed.kamige.routes.routes) route.when = { flag: 'never-set' }; }, /never-set|never-opens|none-in-first-telling/);
     });
 
+    it('refuses a route lock whose question does not say what it decides', () => {
+        const lockOf = sealed => scenesOf(sealed).find(scene => scene.id === sealed.kamige.routes.lock.scene);
+        const chosen = edit => sealed => {
+            const { lock, routes } = sealed.kamige.routes;
+            const options = routes.map(route => ({ route: route.id, label: `Spend the evening on ${route.id}` }));
+            Object.assign(lock, { mode: 'chosen', ask: { prompt: 'Where to? This choice decides whose story you follow.', options } });
+            delete lock.stage;
+            edit(lock, sealed);
+        };
+        assert.deepEqual(errorsAfter(chosen(() => {})), []);
+        refuses(sealed => { lockOf(sealed).decisions[0].prompt = 'Who do you ask?'; }, /:lock-says-nothing$/);
+        refuses(sealed => { sealed.kamige.routes.lock.ask = {}; }, /:lock-asks-twice$/);
+        refuses(chosen(lock => { lock.ask.prompt = 'Where do you go tonight?'; }), /:lock-says-nothing$/);
+        refuses(chosen(lock => { lock.ask.options.pop(); }), /:lock-options$/);
+        refuses(chosen(lock => { lock.ask.options[0].label = 'Go'; }), /:lock-label$/);
+        refuses(chosen((lock, sealed) => { lockOf(sealed).decisions[0].id = 'route'; }), /:decision-id-taken$/);
+        refuses(chosen((lock, sealed) => { const [route] = ledRoutes(sealed); route.when = { stage: true, npc: route.npc, op: '>=', value: 'noticed' }; }), /:lock-asks-a-word$/);
+    });
+
     it('refuses counts, lengths, people and tags out of range', () => {
         const cases = [
             sealed => { firstStory(sealed).title = 'A'.repeat(61); },

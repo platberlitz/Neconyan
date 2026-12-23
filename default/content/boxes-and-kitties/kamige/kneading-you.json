@@ -1228,7 +1228,55 @@
           "kind": "route-lock",
           "goal": "It is closing time, and the lease is decided in a few nights. This choice decides whose story you follow.",
           "route": "common",
-          "decisions": [],
+          "decisions": [
+            {
+              "id": "stay-and-close",
+              "prompt": "One lamp, one broom and a long night of sums. Whoever is closest to you will stay. This choice decides whose story you follow. Who do you ask?",
+              "options": [
+                {
+                  "id": "toby",
+                  "label": "Ask Toby to stay, and hand him the good broom",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "tobias-toby-penhallow",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "billie",
+                  "label": "Ask Billie to stay, and save her the last cinnamon bun",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "billie-oduya",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "noor",
+                  "label": "Ask Noor to stay, though her coat is already on",
+                  "effects": [
+                    {
+                      "type": "meter.add",
+                      "meter": "heart",
+                      "npc": "noor-castellan",
+                      "amount": 1
+                    }
+                  ]
+                },
+                {
+                  "id": "alone",
+                  "label": "Ask nobody, and start stacking the chairs yourself",
+                  "effects": []
+                }
+              ]
+            }
+          ],
           "required": [],
           "checked": []
         },

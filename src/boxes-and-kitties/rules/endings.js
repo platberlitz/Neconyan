@@ -142,6 +142,19 @@ export function pickEnding(world, endingClass, state) {
     return { class: endingClass, id: endingClass, title: GENERIC_ENDINGS[endingClass] };
 }
 
+/** The route an ending belongs to: a route condition that must hold for it, not buried any deeper. */
+export function endingRoute(ending) {
+    const when = ending.when ?? {};
+    return [when, ...(Array.isArray(when.all) ? when.all : [])].find(part => typeof part?.route === 'string')?.route ?? null;
+}
+
+/** The ending a kamige's chart gives: the first of the route by priority whose conditions hold, whatever its class. */
+export function chartEnding(sealed, state) {
+    return (sealed?.endings ?? [])
+        .filter(ending => endingRoute(ending) === (state.kamige.route ?? null) && (!ending.when || evaluateCondition(ending.when, state)))
+        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.id < b.id ? -1 : 1))[0] ?? null;
+}
+
 function keyAllyDead(state, world) {
     return (world?.sealed?.cast ?? []).some(member => member?.key && state.npcs?.[member.id]?.alive === false)
         || (state.party?.fallen?.length ?? 0) > 0;
@@ -221,6 +234,11 @@ export function evaluateEnding(state, world, { signatureId = 'none', killedBy = 
     } else if (forfeit) {
         endingClass = 'forfeit';
     } else if (finale) {
+        // In a kamige the route's own conditions decide; the dice of the finale never overrule them.
+        const own = state.kamige ? chartEnding(world?.sealed, state) : null;
+        if (own) {
+            return { class: own.class, id: own.id, title: own.title, cause: causeText('victory', { state, world }), turn: state.turn };
+        }
         endingClass = finaleClass(finale.outcome, state, world);
     }
     if (!endingClass) {
