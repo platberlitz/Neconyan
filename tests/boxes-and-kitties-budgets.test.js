@@ -246,7 +246,9 @@ describe('Boxes & Kitties budgets', () => {
         // components/meter-track.js, with the change chip, the stage card and their hooks in the table.
         // Raised 1645 -> 1645.5 KiB (1,684,735 B measured) for 'More below' on the Bonds page (views/kamige-bonds.js) and Resolve in a
         // kamige's glance strip (views/table-side.js).
-        expect(total).toBeLessThanOrEqual(1645.5 * KIB);
+        // Raised 1645.5 -> 1647.5 KiB (1,686,594 B measured) for kamige routes (V6): whose story is followed, why a story is closed and
+        // the heart event's name (views/kamige-bonds.js, views/kamige-scene.js), and whose story it was at the end (views/ending.js).
+        expect(total).toBeLessThanOrEqual(1647.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
