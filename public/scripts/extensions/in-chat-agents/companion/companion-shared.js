@@ -462,6 +462,48 @@ export function parseTropeGuardVerdict(content = '') {
     return { verdict, caught };
 }
 
+const TROPE_GUARD_NAME_MAX_CHARS = 80;
+const TROPE_GUARD_DETAIL_RE = /\s*[\u2014\uff1a\uff08]|\s+[\u2013-]\s|\s*:\s|\s+\(|\s*,\s*["\u201c]/;
+
+function tropeGuardNameKey(value = '') {
+    return tropeGuardTagKey(value).replaceAll(/[*_`"\u201c\u201d]/g, '').replaceAll('\u2019', '\'').replace(/[.\s]+$/, '').trim();
+}
+
+/**
+ * The trope names alone, without the quote or explanation a note adds after each one.
+ * Names from the active list win. A semicolon inside an explanation leaves loose fragments,
+ * so once an explanation starts, only entries written the same way as the first one count.
+ * @param {string[]} caught Entries from parseTropeGuardVerdict.
+ * @param {string[]} banList Every active trope.
+ * @returns {string[]}
+ */
+export function getTropeGuardCaughtNames(caught = [], banList = []) {
+    const known = banList.map(tag => ({ tag, key: tropeGuardNameKey(tag) }))
+        .filter(item => item.key)
+        .sort((a, b) => b.key.length - a.key.length);
+    const listed = [];
+    const written = [];
+    let separator = '';
+    for (const entry of caught) {
+        let rest = tropeGuardNameKey(entry);
+        let match;
+        while ((match = known.find(({ key }) => rest.startsWith(key) && !/^[\p{L}\p{N}]/u.test(rest.slice(key.length))))) {
+            listed.push(match.tag);
+            rest = rest.slice(match.key.length).replace(/^\s*(?:,|&|\band\b)\s*(?:and\s+)?/, '');
+        }
+
+        const text = normalizeTropeGuardTag(entry);
+        const detail = TROPE_GUARD_DETAIL_RE.exec(text);
+        const cut = detail ? detail.index : -1;
+        const mark = detail ? detail[0].trim() : '';
+        const name = (cut < 0 ? text : text.slice(0, cut)).replace(/^["\u201c]([^"\u201c\u201d]+)["\u201d]$/, '$1').trim();
+        const fragment = separator && (mark !== separator || /^\p{Ll}|["\u201c\u201d]/u.test(name));
+        separator ||= mark;
+        if (name && !fragment && name.length <= TROPE_GUARD_NAME_MAX_CHARS) written.push(name);
+    }
+    return parseTropeGuardTags((listed.length ? listed : written).join('\n'));
+}
+
 /**
  * Whether a finished Trope Guard result asks for the one automatic rewrite this reply allows.
  * @param {object} result The Trope Guard companion result on the reply.

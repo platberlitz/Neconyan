@@ -76,6 +76,7 @@ import {
     buildTropeGuardRewriteMessages,
     getTropeGuardBanList,
     getTropeGuardBanPrompt,
+    getTropeGuardCaughtNames,
     getTropeGuardPrompt,
     normalizeTropeGuardRewriteOutput,
     parseTropeGuardVerdict,
@@ -3012,12 +3013,13 @@ export async function runTropeGuardRewrite({ message, messageIndex, activeAgents
     const { caught } = parseTropeGuardVerdict(result.content);
     const resolve = value => normalizeText(resolveCompanionContentMacros(value, message));
     const banList = getTropeGuardBanList(agent.settings, getPlotCompassIdentity(), resolve);
+    const names = getTropeGuardCaughtNames(caught, banList);
     const stillCurrent = () => isCurrent() && message.mes === original;
     const mark = (status, error = '') => {
         settled = true;
         if (!getCompanionResults(message)[agent.id]) return;
         updateCompanionResult(message, agent.id, {
-            tropeGuardRewrite: { status, tropes: caught, swipeId, ...(error ? { error } : {}), at: new Date().toISOString() },
+            tropeGuardRewrite: { status, tropes: caught, names, swipeId, ...(error ? { error } : {}), at: new Date().toISOString() },
         });
         saveChatDebounced({ deferBackup: false });
         emitCompanionResultsUpdated(messageIndex, agent.id);
