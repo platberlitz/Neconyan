@@ -28,6 +28,7 @@ const preset17 = await readPreset(`presets/openai/${PRESET_17}.json`);
 const promptOf = (preset, id) => preset.prompts.find(prompt => prompt.identifier === id);
 const genreSets = promptOf(preset17, GENRE).neconyan_options.sets;
 const genres = genreSets.find(set => set.id === 'genre').options;
+const livingWorld = promptOf(preset17, 'main').content.match(/# Living World\n[\s\S]*?(?=\n\n# Tone and Options\n)/)[0];
 const paces = genreSets.find(set => set.id === 'pacing').options;
 
 const row = (page, id) => page.locator(`#completion_prompt_manager_list [data-pm-identifier="${id}"]`);
@@ -112,6 +113,9 @@ async function send(app, page, text) {
     await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press), { timeout: 60000 }).toBe(false);
     return own()[0].messages;
 }
+
+/** The Living World section as a request carries it, with the persona's name filled in. */
+const sentLivingWorld = async page => livingWorld.replaceAll('{{user}}', await page.evaluate(() => window.SillyTavern.getContext().name1));
 
 const setMacroMode = (page, modern) => page.evaluate(async modern => {
     (await import('/scripts/power-user.js')).power_user.experimental_macro_engine = modern;
@@ -230,6 +234,7 @@ for (const phone of [true, false]) {
                 expect(joined(firstMessages)).toContain(`<${tag}>`);
                 expect(joined(firstMessages)).toContain(`</${tag}>`);
             }
+            expect(joined(firstMessages)).toContain(await sentLivingWorld(page));
             await openPrompts(page);
             await capture(page, `pura-default-${viewport}-after-prompts`);
 
@@ -288,7 +293,9 @@ for (const phone of [true, false]) {
         };
 
         await openPrompts(page);
+        const world = await sentLivingWorld(page);
         await sendBoth('Untouched', text => {
+            expect(text).toContain(world);
             expect(text).toContain(`## Genre\n${genres[0].text}`);
             expect(text).not.toContain('Pacing:');
             expect(text).not.toContain('your muffin');

@@ -17,8 +17,16 @@ import {
 } from '../scripts/sync-default-chat-preset.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const APPROVED_17_SHA256 = 'b443815d02eebee580a613bd34b9e5764db47369203ab3e346c421e5465b732e';
+const APPROVED_17_SHA256 = '95e9884530fc8002f18b90505f1043654c161f601af5121910fc32990e3a0c94';
 const ARCHIVED_16_SHA256 = '5e9078e68dcb1baa552b6c3b05e54cf83c0cc638c926e5a6edad66a0ea40b91b';
+const LIVING_WORLD = [
+    '# Living World',
+    '- Fill the world with people in the middle of their own day. They run errands, gossip, haggle, complain about the weather, laugh at their own jokes, and carry on with their lives around {{user}}.',
+    '- NPCs approach {{user}} for ordinary reasons: small talk, a favour, directions, a compliment, a shared grumble, plain curiosity.',
+    '- A mundane encounter is complete in itself. Play it for its warmth, humour, awkwardness, or texture, and keep the plot exactly where it stood.',
+    '- Give familiar faces continuity. They remember {{user}}, pick up earlier small talk, and arrive with news of their own day.',
+    '- Match these encounters to the place and moment: busy, relaxed settings bring them often, while urgent, private, or isolated scenes keep their focus.',
+].join('\n');
 const GENRE_ID = 'b9ad318c-2c1a-4eab-8295-9d9501ad2812';
 const VOICE_ID = '6ae1f674-9137-45d7-a7c0-4c9f17e8ebe4';
 const WRITEFOR_ID = '009f404c-8b9b-41b7-a3c2-e3c6ce64a433';
@@ -40,7 +48,7 @@ function findPrompt(preset, identifier) {
 
 function evaluatePuraFlow(preset, { legacy, genreOn, paceOn, voiceOn, customOn }) {
     const env = createMacroEnvironment({
-        env: { char: 'Alex', user: 'Jordan' },
+        names: { char: 'Alex', user: 'Jordan' },
         variables: { local: new Map(), global: new Map() },
         chat: [],
         chatMetadata: {},
@@ -125,6 +133,12 @@ test('content index and preset family record point cleanly at 17.0 and archive 1
 test('approved Pura 17.0 wording, options structure, and round-trip stay exact', () => {
     const preset = readJson('default/content/presets/openai/Pura\'s Director Preset 17.0.json');
 
+    const main = findPrompt(preset, 'main').content;
+    const [before, after, ...rest] = main.split(`\n\n${LIVING_WORLD}\n\n`);
+    assert.deepEqual(rest, []);
+    assert.equal(before.slice(before.lastIndexOf('\n# ') + 1).split('\n')[0], '# Narration and Environment');
+    assert.ok(after.startsWith('# Tone and Options\n'));
+
     const genre = findPrompt(preset, GENRE_ID);
     const genreSet = genre.neconyan_options.sets.find(s => s.id === 'genre');
     const paceSet = genre.neconyan_options.sets.find(s => s.id === 'pacing');
@@ -173,6 +187,7 @@ test('unmodified Pura 17.0 prompts match in modern and legacy macro modes with z
 
         for (const [mode, output] of [['modern', modern], ['legacy', legacy]]) {
             assert.doesNotMatch(output, /\{\{#if|\{\{\/if\}\}|\{\{setvar::|\{\{getvar::|\{\{random::/, `${scenario.name} (${mode}) leaked macro syntax`);
+            assert.ok(output.includes(LIVING_WORLD.replaceAll('{{user}}', 'Jordan')), `${scenario.name} (${mode}) changed the Living World section`);
             if (scenario.name === 'none') {
                 assert.equal(output.includes('## Genre'), false, `${scenario.name} (${mode}) emitted bare Genre heading`);
             } else if (scenario.name === 'pace-only-fast') {
