@@ -288,7 +288,7 @@ async function readStudioManuscript() {
         const meta = studio.getStoryMeta?.() ?? {};
         const card = studio.getCardConfig?.() ?? {};
         const prose = studio.manuscript?.().text;
-        return { prose, outline: meta.outline, beats: meta.beats, rules: card?.instruction || studio.getSettings?.().rules };
+        return { prose, outline: meta.outline, beats: meta.beats, rules: [card?.instruction || studio.getSettings?.().rules, studio.getStoryRules?.()].filter(Boolean).join('\n\n') };
     } catch (error) {
         console.warn('[Story Mode] Workshop could not read the manuscript', error);
         return null;
@@ -1847,6 +1847,31 @@ export async function sendSelectionToWorkshop(payload) {
     return true;
 }
 
+/**
+ * Send to Workshop from the Ideas tab: the idea itself goes into the message box, quoted, so the
+ * writer sees every word before pressing Send. A message already begun there is kept above it.
+ */
+export function sendIdeaToWorkshop(payload) {
+    const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
+    if (!text || !state.ui || state.busy || state.deps.isBlankStory?.()) return false;
+    if (state.view !== 'editorial') {
+        state.view = 'editorial';
+        bump('switcher');
+    }
+    const quoted = text.split('\n').map(line => `> ${line}`.trimEnd()).join('\n');
+    const typed = state.ui.input.value.trim();
+    state.ui.input.value = `${[typed, quoted].filter(Boolean).join('\n\n')}\n\n`;
+    delete state.ui.input.dataset.chip;
+    state.ui.input.dispatchEvent(new Event('input', { bubbles: true }));
+    state.draftChip = '';
+    state.error = '';
+    state.notice = 'Your idea is in the box. Add a question, then press Send.';
+    bump('chips', 'status');
+    paint();
+    state.ui.input.focus?.();
+    return true;
+}
+
 async function readCurrentProse() {
     const context = await callGetter('getManuscriptContext');
     if (context !== undefined && context !== null && context !== '') return normaliseManuscriptParts(context).prose;
@@ -2570,6 +2595,9 @@ export function installWorkshop(deps = {}) {
         },
         sendSelection(payload) {
             return sendSelectionToWorkshop(payload);
+        },
+        sendIdea(payload) {
+            return sendIdeaToWorkshop(payload);
         },
     };
 }

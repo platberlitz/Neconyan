@@ -33,6 +33,7 @@ export const STUDIO_MOUNTS = Object.freeze({
     presetSlot: 'sbstory-preset-slot',
     words: 'sbstory-words-slot',
     codex: 'sbstory-inspector-codex',
+    ideas: 'sbstory-inspector-ideas',
     workshop: 'sbstory-inspector-workshop',
     librarian: 'sbstory-inspector-librarian',
     prompts: 'sbstory-inspector-prompts',
@@ -41,6 +42,7 @@ export const STUDIO_MOUNTS = Object.freeze({
 
 export const INSPECTOR_TABS = Object.freeze([
     { id: 'codex', label: 'Codex' },
+    { id: 'ideas', label: 'Ideas' },
     { id: 'workshop', label: 'Workshop' },
     { id: 'librarian', label: 'Librarian' },
     { id: 'prompts', label: 'Prompts & Debug' },
@@ -49,6 +51,7 @@ export const INSPECTOR_TABS = Object.freeze([
 /** What an inspector panel says until a later phase fills it through registerInspectorPanel(). */
 const PANEL_PLACEHOLDERS = Object.freeze({
     codex: 'Nothing is in the Codex yet.',
+    ideas: 'Your ideas are on their way.',
     workshop: 'The Workshop has nothing to show yet.',
     librarian: 'The Librarian has nothing to show yet.',
     prompts: 'No prompt blocks or debug traces yet.',
@@ -599,6 +602,15 @@ export function openInspectorTab(id) {
         const panel = document.getElementById(STUDIO_MOUNTS[tab.id]);
         if (panel) panel.hidden = !selected;
     }
+    for (const listener of tabListeners) listener(id);
+}
+
+const tabListeners = new Set();
+
+/** Runs `listener(id)` whenever a tab is opened. Returns a function that stops it. */
+export function onInspectorTab(listener) {
+    tabListeners.add(listener);
+    return () => tabListeners.delete(listener);
 }
 
 export function currentTab() {

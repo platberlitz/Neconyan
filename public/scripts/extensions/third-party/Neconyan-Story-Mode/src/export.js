@@ -29,6 +29,7 @@ import {
 } from './prompt-blocks.js';
 import { button, h } from './dom.js';
 import { castForExport, hasPrivateParts, loreForExport, normaliseCast } from './cast-model.js';
+import { hasUnchosenIdeas, ideasForExport } from './ideas-model.js';
 
 export const BUNDLE_FORMAT = 'neconyan-story';
 export const BUNDLE_VERSION = 1;
@@ -488,9 +489,11 @@ export function normalizeBundleLibrarian(raw) {
 
 /**
  * The whole story as one JSON document. `meta` may carry `title` and `exportedAt`. Private notes and
- * people switched Off stay out, along with their Codex entries, unless `includePrivate` is set.
+ * people switched Off stay out, along with their Codex entries, unless `includePrivate` is set. Of the
+ * ideas only the chosen ones go in, unless `includeIdeas` is set too.
  */
-export function buildStoryBundle({ model, outline = [], beats = [], lore = [], archive = [], librarian = null, promptBlocks = null, cast = null, includePrivate = false, meta = {} } = {}) {
+export function buildStoryBundle({ model, outline = [], beats = [], lore = [], archive = [], librarian = null, promptBlocks = null, cast = null, ideas = null, includePrivate = false, includeIdeas = includePrivate, meta = {} } = {}) {
+    const sharedIdeas = ideasForExport(ideas, { includePrivate: includeIdeas });
     const people = normaliseCast(cast);
     const shared = castForExport(people, { includePrivate });
     const manuscript = normalizeManuscript(model);
@@ -508,7 +511,8 @@ export function buildStoryBundle({ model, outline = [], beats = [], lore = [], a
         librarian: normalizeBundleLibrarian(librarian),
         promptBlocks: normalizePromptConfig(promptBlocks),
         ...(shared ? { cast: shared } : {}),
-        ...(includePrivate ? { includesPrivate: true } : {}),
+        ...(sharedIdeas ? { ideas: sharedIdeas } : {}),
+        ...(includePrivate || includeIdeas ? { includesPrivate: true } : {}),
     };
 }
 
@@ -565,6 +569,8 @@ export function parseStoryBundle(raw) {
     const includePrivate = value.includesPrivate === true;
     const cast = castForExport(normaliseCast(value.cast), { includePrivate });
     if (cast) bundle.cast = cast;
+    const ideas = ideasForExport(value.ideas, { includePrivate });
+    if (ideas) bundle.ideas = ideas;
     if (includePrivate) bundle.includesPrivate = true;
     return bundle;
 }
@@ -807,7 +813,7 @@ export async function importFromBundle(bundle, { promptBlocks = false, archive =
 
 // ---------------------------------------------------------------- gathering the live story
 
-export async function collectStoryBundle(model, context = api.ctx(), { includePrivate = false } = {}) {
+export async function collectStoryBundle(model, context = api.ctx(), { includePrivate = false, includeIdeas = includePrivate } = {}) {
     const source = captureSource(context);
     const meta = structuredClone(api.getStoryMeta());
     const snapshot = { model: exportModel(context, meta, { title: model?.title }), meta, promptBlocks: structuredClone(activePromptConfig()), cast: structuredClone(normaliseCast(api.getStudioMeta('cast'))) };
@@ -817,7 +823,7 @@ export async function collectStoryBundle(model, context = api.ctx(), { includePr
     assertCurrentSource(source, api.ctx());
     return buildStoryBundle({ model: snapshot.model, outline: snapshot.meta.outline, beats: snapshot.meta.beats,
         lore, archive: state.archive, librarian: state.librarian, promptBlocks: snapshot.promptBlocks,
-        cast: snapshot.cast, includePrivate, meta: { title: model?.title } });
+        cast: snapshot.cast, ideas: state.ideas, includePrivate, includeIdeas, meta: { title: model?.title } });
 }
 
 /** JSZip ships in public/lib (the host loads it the same way for EPUB files) and sets window.JSZip. */
@@ -1110,7 +1116,7 @@ export async function openExportDialog() {
         { id: 'markdown', name: 'Markdown', hint: 'For editors and notes apps' },
         { id: 'html', name: 'HTML', hint: 'A web page on your paper' },
         { id: 'text', name: 'Plain text', hint: 'Prose and headings only' },
-        { id: 'bundle', name: 'Story Bundle', hint: 'Prose, outline, beats, cast, lore, archive and prompt blocks' },
+        { id: 'bundle', name: 'Story Bundle', hint: 'Prose, outline, beats, cast, chosen ideas, lore, archive and prompt blocks' },
     ], state.format, (value) => {
         state.format = value;
         refresh();
@@ -1130,7 +1136,9 @@ export async function openExportDialog() {
     const privacyRow = h('label', 'sbstory-export-option');
     const privacyTick = h('input', 'sbstory-export-check', '', { type: 'checkbox', name: 'sbstory-export-private', 'aria-describedby': 'sbstory-export-private-note' });
     const privacyText = h('span', 'sbstory-export-option-text');
-    privacyText.append(h('span', 'sbstory-export-option-name', 'Include private notes and people switched Off'));
+    const privacyName = h('span', 'sbstory-export-option-name');
+    privacyText.append(privacyName);
+    let holdsIdeas = false;
     privacyRow.append(privacyTick, privacyText);
     privacy.append(privacyNote, privacyRow);
     privacyTick.addEventListener('change', () => {
@@ -1177,10 +1185,14 @@ export async function openExportDialog() {
     function refresh() {
         const zip = state.format === 'bundle' && state.packaging === 'zip';
         packaging.hidden = state.format !== 'bundle';
-        privacy.hidden = state.format !== 'bundle' || !holdsPrivate;
-        const warning = state.includePrivate
-            ? 'Anyone you give this file to can read them.'
-            : 'Private notes and people switched Off are left out of this file.';
+        privacy.hidden = state.format !== 'bundle' || !(holdsPrivate || holdsIdeas);
+        const [name, left] = !holdsIdeas
+            ? ['Include private notes and people switched Off', 'Private notes and people switched Off are left out of this file.']
+            : holdsPrivate
+                ? ['Include private notes, people switched Off and ideas you haven\'t chosen', 'Private notes, people switched Off and ideas you haven\'t chosen are left out of this file.']
+                : ['Include ideas you haven\'t chosen', 'Ideas you haven\'t chosen are left out of this file.'];
+        if (privacyName.textContent !== name) privacyName.textContent = name;
+        const warning = state.includePrivate ? 'Anyone you give this file to can read them.' : left;
         if (privacyNote.textContent !== warning) privacyNote.textContent = warning;
         pageStyle.hidden = !(state.format === 'html' || zip);
         fileName.textContent = exportFileName(state.title, zip ? 'zip' : state.format);
@@ -1223,7 +1235,7 @@ export async function openExportDialog() {
             if (state.format === 'text') saveText(toPlainText(model), 'text/plain;charset=utf-8');
             if (state.format === 'bundle') {
                 status.textContent = 'Gathering the outline, lore and archive...';
-                const bundle = await collectStoryBundle(model, api.ctx(), { includePrivate: holdsPrivate && state.includePrivate });
+                const bundle = await collectStoryBundle(model, api.ctx(), { includePrivate: holdsPrivate && state.includePrivate, includeIdeas: holdsIdeas && state.includePrivate });
                 assertCurrentSource(owner, api.ctx());
                 const json = JSON.stringify(bundle, null, 2);
                 assertExportHolds(model, parseStoryBundle(json), 'bundle');
@@ -1267,6 +1279,13 @@ export async function openExportDialog() {
     });
 
     refresh();
+    void import('./ideas.js').then(({ loadIdeas }) => loadIdeas()).then((ideas) => {
+        if (openPopup !== popup || !hasUnchosenIdeas(ideas)) return;
+        // The tick now covers more than it did, so an earlier press no longer counts.
+        holdsIdeas = true;
+        state.includePrivate = privacyTick.checked = false;
+        refresh();
+    }).catch((error) => console.warn('[Story Studio] The ideas could not be read for the export', error));
     const shown = popup.show();
     (model.passages ? exportButton : titleInput).focus({ preventScroll: true });
     try {

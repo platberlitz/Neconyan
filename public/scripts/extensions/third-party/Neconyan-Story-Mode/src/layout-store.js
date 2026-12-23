@@ -10,7 +10,7 @@ export const WIDTH_BOUNDS = Object.freeze({
     inspector: Object.freeze({ min: 232, max: 600 }),
 });
 
-export const LAYOUT_TABS = Object.freeze(['codex', 'workshop', 'librarian', 'prompts']);
+export const LAYOUT_TABS = Object.freeze(['codex', 'ideas', 'workshop', 'librarian', 'prompts']);
 
 const PANE_STATES = new Set(['open', 'closed']);
 

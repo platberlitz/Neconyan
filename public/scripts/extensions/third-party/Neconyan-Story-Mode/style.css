@@ -266,6 +266,14 @@
     outline-offset: -2px;
 }
 
+#chat .menu_button.sbstory-chip.sbstory-empty-ideas {
+    display: flex;
+    width: fit-content;
+    min-height: 44px;
+    margin: 0 auto;
+    padding: 4px 18px;
+}
+
 /* The bar is a sibling of #nonQRFormItems, so it cannot inherit that row's phone sizing. */
 @media (pointer: coarse) {
     #sbstory-bar {
@@ -1295,12 +1303,12 @@ html body.sbstory.sbstory-studio {
 }
 
 /* From 1280 up the panes grow just enough for their tabs to sit on one line:
-   Outline | Timelines | Archive (N) in the Binder, and all four Inspector sections at
-   the Binder's label size. The manuscript keeps about 500px with the sidebar open. */
+   Outline | Timelines | Archive (N) in the Binder, and all five Inspector sections at
+   the Binder's label size. The manuscript keeps about 485px with the sidebar open. */
 @media (min-width: 1280px) {
     html body.sbstory.sbstory-studio {
         --sbst-binder-width: clamp(224px, 17.5vw, 300px);
-        --sbst-inspector-width: clamp(312px, 24.375vw, 400px);
+        --sbst-inspector-width: clamp(326px, 24.375vw, 400px);
     }
 
     html body.sbstory .sbstory-inspector-tabs {
@@ -1315,11 +1323,21 @@ html body.sbstory.sbstory-studio {
     }
 }
 
-/* Just above 1280 the header chips take a little less room, so a full character name stays whole. */
+/* Just above 1280 the header chips take a little less room, so a full character name stays whole,
+   and so do the Inspector tabs, so all five share a line. */
 @media (min-width: 1280px) and (max-width: 1439px) {
     .sbstory-header .sbstory-chip {
         padding-left: 9px;
         padding-right: 9px;
+    }
+
+    html body.sbstory .sbstory-inspector-tabs {
+        padding-inline: 4px;
+    }
+
+    html body.sbstory .sbstory-inspector-tabs .sbstory-chip {
+        padding-left: 3px;
+        padding-right: 3px;
     }
 }
 
@@ -2121,7 +2139,7 @@ html body.sbstory.sbstory-studio #sbstory-inspector {
     padding-right: 9px;
 }
 
-/* Four tabs do not fit a phone row, so they stay on one line and pan as a swipe rail. */
+/* The tabs do not fit a phone row, so they stay on one line and pan as a swipe rail. */
 @media (max-width: 768px) {
     html body.sbstory .sbstory-inspector-tabs {
         flex-wrap: nowrap;
@@ -5040,7 +5058,7 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
     overflow-wrap: anywhere;
 }
 
-#sbstory-prewrite-tray .menu_button.sbstory-chip.sbstory-direction-write {
+#sbstory-prewrite-tray .menu_button.sbstory-chip:is(.sbstory-direction-write, .sbstory-direction-keep) {
     align-self: flex-end;
     min-height: 30px;
     margin: 0 8px 8px;
@@ -5419,7 +5437,7 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
 
 @media (max-width: 768px), (pointer: coarse) {
     :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) .menu_button.sbstory-chip,
-    #sbstory-prewrite-tray .menu_button.sbstory-chip:is(.sbstory-prewrite-toggle, .sbstory-prewriter-suggestion, .sbstory-direction-write),
+    #sbstory-prewrite-tray .menu_button.sbstory-chip:is(.sbstory-prewrite-toggle, .sbstory-prewriter-suggestion, .sbstory-direction-write, .sbstory-direction-keep),
     #sbstory-inspector-prompts :is(.sbstory-prompt-block-head, .sbstory-prompt-block-roles) .menu_button.sbstory-chip,
     :is(#sbstory-prewrite-tray .sbstory-prewriter-levels, #sbstory-inspector-prompts .sbstory-prompts-debug-tabs) .menu_button.sbstory-chip {
         min-height: 44px;
@@ -6562,15 +6580,15 @@ body.reduced-motion #chat .sbstory-passage-bar {
     margin: 0;
 }
 
-html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]),
-html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstory-chip[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
+html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas-tabs) .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas-tabs) .menu_button.sbstory-chip[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
     border-color: transparent;
     background: var(--neco-ginger);
     color: var(--neco-on-accent);
     font-weight: 600;
 }
 
-html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstory-chip[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
+html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas-tabs) .menu_button.sbstory-chip[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
 }
 
@@ -6924,4 +6942,260 @@ html body.sbstory.sbstory-studio #sheld .sbstory-codex-parts .menu_button.sbstor
     z-index: 1;
     padding: 8px 0;
     background: var(--neco-surface);
+}
+
+/* ---------------------------------------------------------------- Ideas */
+
+.sbstory-ideas,
+.sbstory-ideas-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.sbstory-ideas-body {
+    gap: 20px;
+}
+
+.sbstory-ideas .menu_button {
+    margin: 0;
+}
+
+.sbstory-ideas .sbstory-codex-note:empty {
+    display: none;
+}
+
+.sbstory-ideas :is(input[type="text"], textarea).text_pole {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.95em;
+}
+
+.sbstory-ideas textarea.text_pole {
+    min-height: 58px;
+    max-height: 40dvh;
+    field-sizing: content;
+    resize: vertical;
+}
+
+:is(.sbstory-ideas-foundations, .sbstory-ideas-asks, .sbstory-ideas-lists, .sbstory-ideas-jot, .sbstory-ideas-form, .sbstory-ideas-answers, .sbstory-ideas-ask, .sbstory-ideas-topic-body, .sbstory-ideas-uses, .sbstory-ideas-problem) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+
+:is(.sbstory-ideas-foundations, .sbstory-ideas-asks, .sbstory-ideas-lists, .sbstory-ideas-jot, .sbstory-ideas-form, .sbstory-ideas-answers, .sbstory-ideas-ask, .sbstory-ideas-topic-body, .sbstory-ideas-uses) > * {
+    max-width: 100%;
+}
+
+:is(.sbstory-ideas-field, .sbstory-ideas-topic, .sbstory-ideas-topic-body, .sbstory-ideas-ask, .sbstory-ideas-form, .sbstory-ideas-answers, .sbstory-ideas-jot, .sbstory-ideas-uses, .sbstory-ideas-exact, .sbstory-ideas-lists > .sbstory-ideas-row, .sbstory-ideas-topic-body > .sbstory-ideas-row) {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.sbstory-ideas-jot > .menu_button {
+    align-self: flex-end;
+}
+
+.sbstory-ideas-foundations {
+    gap: 4px;
+}
+
+.sbstory-ideas .sbstory-codex-heading {
+    margin: 0;
+}
+
+.sbstory-ideas .menu_button.sbstory-chip.sbstory-ideas-toggle {
+    padding-inline: 4px;
+    text-align: left;
+}
+
+.sbstory-ideas-topic-top {
+    display: grid;
+    grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr);
+    align-items: center;
+    gap: 0 10px;
+}
+
+.sbstory-ideas .sbstory-ideas-topic-top > .menu_button.sbstory-chip.sbstory-ideas-toggle {
+    justify-content: flex-start;
+    width: 100%;
+}
+
+.sbstory-ideas-topic-hint {
+    color: var(--sbst-muted);
+    font-size: 0.86em;
+    line-height: 1.35;
+}
+
+.sbstory-ideas-topic-body {
+    gap: 12px;
+    padding: 4px 0 16px 12px;
+}
+
+.sbstory-ideas-wizard {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+.sbstory-ideas .sbstory-ideas-wizard .menu_button.sbstory-chip,
+.sbstory-ideas .sbstory-ideas-suggestion.menu_button.sbstory-chip {
+    height: auto;
+    white-space: normal;
+    text-align: left;
+}
+
+.sbstory-ideas-wizard .sbstory-chip-label,
+.sbstory-ideas-suggestion .sbstory-chip-label {
+    white-space: normal;
+}
+
+.sbstory-ideas-tools,
+.sbstory-ideas-tabs,
+.sbstory-ideas-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sbstory-ideas-count {
+    min-width: 1.2em;
+    margin-inline-start: 4px;
+    font-size: 0.86em;
+    font-variant-numeric: tabular-nums;
+}
+
+.sbstory-ideas-form {
+    padding: 4px 0;
+}
+
+.sbstory-ideas-tick-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.sbstory-ideas-tick-row .sbstory-ideas-tick {
+    flex: none;
+    margin: 0;
+    accent-color: var(--neco-ginger);
+}
+
+.sbstory-ideas-sends {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    color: var(--sbst-muted);
+    font-size: 0.9em;
+    line-height: 1.4;
+}
+
+.sbstory-ideas-exact {
+    max-height: 40dvh;
+    margin: 0;
+    padding: 8px 10px;
+    overflow: auto;
+    border: 0;
+    border-radius: var(--sb-radius-button, 10px);
+    background: color-mix(in srgb, var(--sbst-ink) 6%, transparent);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.88em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-ideas-exact[hidden] {
+    display: none;
+}
+
+.sbstory-ideas-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 8px 0;
+}
+
+.sbstory-ideas-row > :is(.sbstory-ideas-facts, .sbstory-ideas-tools, .sbstory-ideas-uses, .sbstory-ideas-ask, .sbstory-ideas-form, .sbstory-ideas-nested) {
+    flex: 1 0 100%;
+    min-width: 0;
+}
+
+.sbstory-ideas-nested {
+    box-sizing: border-box;
+    padding-inline-start: 14px;
+}
+
+.sbstory-ideas-row .sbstory-codex-row-text {
+    flex: 1 1 190px;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+}
+
+.sbstory-ideas-row .sbstory-codex-row-title {
+    overflow-wrap: anywhere;
+}
+
+.sbstory-ideas-row .sbstory-codex-row-actions {
+    flex: none;
+    margin-top: 0;
+}
+
+.sbstory-ideas-text {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    font-size: 0.92em;
+    line-height: 1.45;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+.sbstory-ideas-open > .sbstory-codex-row-text > .sbstory-ideas-text {
+    display: block;
+    white-space: pre-wrap;
+}
+
+.sbstory-ideas-uses {
+    gap: 10px;
+    padding: 4px 0;
+}
+
+.sbstory-ideas-way {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+}
+
+@media (pointer: coarse) {
+    .sbstory-ideas .menu_button.sbstory-chip,
+    .sbstory-ideas :is(input[type="text"], textarea).text_pole,
+    .sbstory-ideas-tick-row {
+        min-height: 44px;
+    }
 }

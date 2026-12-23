@@ -725,7 +725,7 @@ for (const width of [393, 1280]) {
                 const manuscriptWidth = await page.evaluate(() => Math.round(document.querySelector('#chat').getBoundingClientRect().width));
                 expect(manuscriptWidth, 'the manuscript keeps its room').toBeGreaterThanOrEqual(480);
                 expect(rowsOnOneLine.views.map(view => view.label)).toEqual(['Outline', 'Timelines', expect.stringContaining('Archive')]);
-                expect(rowsOnOneLine.tabs.map(tab => tab.label)).toEqual(['Codex', 'Workshop', 'Librarian', 'Prompts & Debug']);
+                expect(rowsOnOneLine.tabs.map(tab => tab.label)).toEqual(['Codex', 'Ideas', 'Workshop', 'Librarian', 'Prompts & Debug']);
                 for (const group of Object.values(rowsOnOneLine)) {
                     expect(new Set(group.map(item => item.top)).size, 'every item shares one row').toBe(1);
                     for (const item of group) {
