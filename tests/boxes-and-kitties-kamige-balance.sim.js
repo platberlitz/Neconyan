@@ -51,6 +51,8 @@ describe('Kamige simulation', () => {
                 }
             }
             assert.ok(finished > 0);
+            // A long story must not wear the hero out before its end, even with nobody thinking. Too few games say nothing.
+            if (GAMES >= 100) assert.ok(finished >= GAMES * 0.8, `only ${finished} of ${GAMES} reached the finale`);
             console.log(JSON.stringify({ lengthId, games: GAMES, reachedFinale: finished, mostPresses: most, endings }));
         });
     }

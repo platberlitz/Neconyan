@@ -169,7 +169,20 @@ The replies to a line that rolls, a decision and a gift are tested through the r
 | Long | 698 | 8 | 149 | 145 | 374 | 324 | 0 | 185 |
 | Epic | 570 | 15 | 144 | 98 | 292 | 447 | 4 | 255 |
 
-The players are simulated: two pick at random and one takes the last card, leaving a talk only when nothing else is on offer. The figures say nothing about how hard a game is for a person. They do show that long and epic games often end before the finale. The review read this as tuning, not a rule fault: failed checked actions cost health while levelling and trading are off, and early deaths concentrate on the two hardest difficulties. V5 tunes it.
+The table is the run before V5.
+
+The players are simulated: two pick at random and one takes the last card, leaving a talk only when nothing else is on offer. The figures say nothing about how hard a game is for a person. They do show that long and epic games often end before the finale. The review read this as tuning, not a rule fault: failed checked actions cost health while levelling and trading are off, and early deaths concentrate on the two hardest difficulties.
+
+V5 tuned it. Health comes back only at the two chapter breaks, while a long chapter has seven scenes and an epic one nine. In a kamige the harm of a failed check is now shared out by the scenes in a chapter: unchanged at short and standard, five sevenths at long, five ninths at epic, rounded up (`harmSharedByScenes` in the pack). Campaigns are unchanged. The same 200 games per length, before and after:
+
+| Length | Reached the finale, before | After | Deaths, before | After |
+| --- | --- | --- | --- | --- |
+| Short | 188 | 188 | 1 | 1 |
+| Standard | 192 | 192 | 3 | 3 |
+| Long | 135 | 177 | 67 | 20 |
+| Epic | 102 | 186 | 104 | 14 |
+
+The simulation now fails when fewer than 8 in 10 reach the finale.
 
 The full run came before the later edits (the `scene` label, the fixed place and people, and typed lines). A run of 12 games per length after them also passed.
 

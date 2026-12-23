@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
 import { allowedMove, movedInScene } from '../src/boxes-and-kitties/rules/meters.js';
 import { signatureFor } from '../src/boxes-and-kitties/rules/signature.js';
+import { stakeCost } from '../src/boxes-and-kitties/rules/stakes.js';
 import { kamigeWorld, newKamige, toNextScene } from './boxes-and-kitties-kamige-fixture.js';
 
 const HEART = { id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' };
@@ -77,5 +78,14 @@ describe('Kamige meters', () => {
         toNextScene(play);
         assert.notEqual(play.state.kamige.scene.id, first);
         assert.deepEqual(play.state.kamige.moved, {});
+    });
+
+    it('spreads the harm of failed checks over the scenes of a longer chapter, and leaves campaigns alone', () => {
+        const { state, game: { world } } = game([HEART]);
+        const harm = (lengthId, tierId, own = state) => -stakeCost('harm', { risk: 'high', stakes: ['harm'], reward: [] }, false, { state: own, world, tierId, lengthId })[0].value;
+        assert.deepEqual(['short', 'standard', 'long', 'epic'].map(length => harm(length, 'alley-cat')), [9, 9, 7, 5]);
+        assert.equal(harm('epic', 'alley-cat', { ...state, kamige: undefined }), 9);
+        const tiers = ['housecat', 'alley-cat', 'feral', 'ironcat'].map(tier => harm('epic', tier));
+        assert.deepEqual(tiers, [...tiers].sort((a, b) => a - b), 'a harder difficulty never hurts less');
     });
 });

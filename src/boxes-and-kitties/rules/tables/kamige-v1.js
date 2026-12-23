@@ -75,6 +75,8 @@ export const KAMIGE_TABLES = Object.freeze({
     topStageAfterScenes: byLength(6, 8, 11, 14),
     // Standard asks for Close: Confidant needs 9 points after the lock and only 8 are on offer.
     goodEndingStage: byLength('close', 'close', 'intimate', 'devoted'),
+    // Harm of a failed check is that of a standard chapter's scenes, spread over this many.
+    harmSharedByScenes: byLength(5, 5, 7, 9),
     comfort: { spareScenes: 2, points: 1.5 },
     bonded: { min: 2, max: 5, soloRoute: 1 },
     routesWithPerson: byLength(2, 4, 5, 5),
