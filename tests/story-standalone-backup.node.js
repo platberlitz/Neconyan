@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { unzipSync } from 'fflate';
+import { castForModel, newPerson, renderCastEntry } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/cast-model.js';
 import { fixture } from './roleplay-transactions-fixture.js';
 
 const { retainUploadedArchive } = await import('../src/operations/input-files.js');
@@ -41,16 +43,19 @@ async function restore(p, key, input) {
     assert.equal(readOperation(p.base, key).state, 'completed');
 }
 
+async function backUp(p, key) {
+    const plan = captureAccountBackup(p.base, p.f.scope, { handle: p.base.owner }, { includeSecrets: false });
+    const backup = admitOperation(p.base, p.f.scope, { key, kind: 'account-backup', input: {}, plan, label: 'Backup' });
+    await runOperation({ ...p.base, job: backup.job, signal: new AbortController().signal, progress: async () => {} });
+    const output = openSavedBinary(p.base, key);
+    try { return fs.readFileSync(output.fd); } finally { fs.closeSync(output.fd); }
+}
+
 test('an account backup carries a blank story, and a complete restore into an empty account brings it back', async t => {
     const source = setup(t, 'story-source');
     fs.writeFileSync(path.join(source.base.directories.root, 'settings.json'), '{}');
     const { id, chat, locator } = writtenStory(source.base.directories);
-    const plan = captureAccountBackup(source.base, source.f.scope, { handle: source.base.owner }, { includeSecrets: false });
-    const backup = admitOperation(source.base, source.f.scope, { key: 'story-backup', kind: 'account-backup', input: {}, plan, label: 'Backup' });
-    await runOperation({ ...source.base, job: backup.job, signal: new AbortController().signal, progress: async () => {} });
-    const output = openSavedBinary(source.base, 'story-backup');
-    let bytes;
-    try { bytes = fs.readFileSync(output.fd); } finally { fs.closeSync(output.fd); }
+    const bytes = await backUp(source, 'story-backup');
 
     const target = setup(t, 'story-target');
     assert.deepEqual(listManuscripts(target.base.directories), []);
@@ -62,6 +67,59 @@ test('an account backup carries a blank story, and a complete restore into an em
     assert.equal(listed.title, 'The Lamplighter');
     assert.deepEqual(readManuscript(target.base.directories, id).chat, chat);
     assert.equal(readStoryStudioState(target.base.directories, locator).archive[0].text, 'A cut line');
+});
+
+test('an account backup keeps the Cast, Private notes and people switched Off, and a complete restore brings them back', async t => {
+    const source = setup(t, 'cast-source');
+    const { root } = source.base.directories;
+    fs.writeFileSync(path.join(root, 'settings.json'), '{}');
+    const { id } = writtenStory(source.base.directories);
+    const people = [
+        newPerson({ name: 'Mara', role: 'Keeps the lamps', privateNotes: 'She lit the fire herself 🐈', loreUid: 0 }),
+        newPerson({ name: 'Quill', role: 'The ferryman', privateNotes: 'Comes back in chapter nine', presence: 'off', loreUid: 1 }),
+    ];
+    const metadata = { story_mode: { enabled: true, cast: { version: 1, people } }, world_info: 'Lamplighter Book' };
+    assert.deepEqual(castForModel(metadata.story_mode.cast).map(person => person.name), ['Mara']);
+
+    const story = readManuscript(source.base.directories, id);
+    const chat = structuredClone(story.chat);
+    chat[0].manuscript.revision = crypto.randomUUID();
+    Object.assign(chat[0].chat_metadata, structuredClone(metadata));
+    saveManuscript(source.base.directories, { id, revision: story.revision, chat });
+    const [header, ...passages] = source.f.records;
+    fs.writeFileSync(source.f.filename, [{ ...header, chat_metadata: metadata }, ...passages].map(row => JSON.stringify(row)).join('\n'));
+    fs.mkdirSync(path.join(root, 'worlds'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'worlds', 'Lamplighter Book.json'), JSON.stringify({
+        entries: Object.fromEntries(people.map((person, uid) => [uid, { uid, ...renderCastEntry(person) }])),
+    }));
+
+    const files = [`story-studio/manuscripts/${id}/manuscript.jsonl`, 'chats/Nova/Source.jsonl', 'worlds/Lamplighter Book.json'];
+    const castIn = text => JSON.parse(text.split('\n')[0]).chat_metadata.story_mode.cast.people;
+    const check = read => {
+        assert.deepEqual(castIn(read(files[0])), people);
+        assert.deepEqual(castIn(read(files[1])), people);
+        const { entries } = JSON.parse(read(files[2]));
+        assert.equal(entries[0].disable, false);
+        assert.equal(entries[1].comment, 'Quill');
+        assert.equal(entries[1].disable, true);
+        assert.equal(entries[1].agentBlacklisted, true);
+    };
+
+    const bytes = await backUp(source, 'cast-backup');
+    const zip = unzipSync(bytes);
+    check(name => {
+        const entry = Object.keys(zip).find(key => key === name || key.endsWith(`/${name}`));
+        assert.ok(entry, `${name} is in the backup`);
+        return Buffer.from(zip[entry]).toString('utf8');
+    });
+
+    const target = setup(t, 'cast-target');
+    fs.rmSync(target.f.filename);
+    const upload = path.join(path.dirname(target.base.directories.root), 'cast-backup.zip');
+    fs.writeFileSync(upload, bytes);
+    const retained = await retainUploadedArchive(target.base, target.f.scope, 'cast-upload', upload);
+    await restore(target, 'cast-restore', { mode: 'zip', inputId: retained.id, content: 'all' });
+    check(name => fs.readFileSync(path.join(target.base.directories.root, name), 'utf8'));
 });
 
 test('an account reset removes blank stories', t => {
