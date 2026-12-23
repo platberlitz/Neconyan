@@ -525,6 +525,43 @@ describe('Conversation extension media integration', () => {
         expect(context.activeExternalGenerationRun).toEqual({ id: 99 });
     });
 
+    test('an edit chosen in the PixAI dialog never reaches another feature\'s run', async () => {
+        const generator = jest.fn(async () => ({ url: '/user/images/test.png' }));
+        const edit = { mode: 'inpaint' };
+        const context = createQigContext({
+            ...generation,
+            activeGenerationRun: null,
+            activeExternalGenerationRun: null,
+            externalGenerationTail: Promise.resolve(),
+            nextExternalGenerationRunId: 1,
+            pendingPixaiEdit: edit,
+            providerGenerators: { pixai: generator },
+            PROVIDERS: { pixai: { name: 'PixAI' } },
+            HOSTED_PROVIDER_IDS: new Set(),
+            normalizeProviderResult,
+            getProviderNegativePrompt,
+            materializeAndValidateProviderOutput,
+            normalizeProviderImageSource: source => source,
+            verifyRenderableImage: jest.fn(async () => {}),
+            releaseTransientBlobUrl: jest.fn(),
+            getProviderModelId: () => 'test-model',
+            hideStatus: jest.fn(),
+        });
+        for (const name of ['getAbortError', 'abortExternalGenerationRun', 'assertExternalGenerationRun', 'accountInlineGenerationOutput', 'releaseTransientProviderResult']) {
+            evaluateInContext(name, context);
+        }
+        const enqueue = evaluateInContext('enqueueExternalGeneration', context);
+        const generate = evaluateInContext('generateForProvider', context);
+
+        await enqueue(run => generate('a lighthouse', '', { provider: 'pixai' }, run.signal, { externalRun: run }));
+        expect(generator.mock.calls[0][4]).not.toHaveProperty('pixaiEdit');
+
+        const interactive = new GenerationRunManager().start({}, { outputBudget: { count: 0, bytes: 0, error: null } });
+        context.activeGenerationRun = interactive;
+        await generate('a lighthouse', '', { provider: 'pixai' }, interactive.signal, {});
+        expect(generator.mock.calls[1][4]).toHaveProperty('pixaiEdit', edit);
+    });
+
     test('tracked Comfy prompt cancellation is deduplicated per prompt', async () => {
         const cancelTrackedComfyPrompt = jest.fn(async () => ({ cancelled: true }));
         const cancelOnce = evaluateFunction('cancelTrackedComfyPromptOnce', { cancelTrackedComfyPrompt });

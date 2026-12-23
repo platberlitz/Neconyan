@@ -14371,7 +14371,7 @@ async function generateForProvider(prompt, negative, settings, signal, options =
     let result;
     try {
         // A PixAI edit chosen in the editing dialog applies to this run only.
-        const runOptions = settings.provider === "pixai" && pendingPixaiEdit && !options.pixaiEdit
+        const runOptions = settings.provider === "pixai" && pendingPixaiEdit && !options.pixaiEdit && !options.externalRun
             ? { ...options, pixaiEdit: pendingPixaiEdit }
             : options;
         result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative, settings), settings, runSignal, { ...runOptions, reserveOutput });
