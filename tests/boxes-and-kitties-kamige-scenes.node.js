@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
+import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
+import { actOnItem } from '../src/boxes-and-kitties/rules/items.js';
+import { signatureFor } from '../src/boxes-and-kitties/rules/signature.js';
 import { finaleDue } from '../src/boxes-and-kitties/rules/arc.js';
 import { softScenePatch, validateSoftDiff } from '../src/boxes-and-kitties/soft-state.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
@@ -276,5 +279,89 @@ describe('Kamige scenes', () => {
         assert.deepEqual(say('press'), [1, 1]);
         assert.deepEqual(say('Tell them a small thing in c1s1'), [0, 0], 'matched by its words');
         assert.deepEqual(say('I lean in and share something of my own', { topic: 'line-c1s1-may' }), [0, 0], 'matched by the model');
+    });
+
+    /** The first scene on the quay, where the first lead hands over a log to give back to Ada. */
+    function quayWorld() {
+        const world = worldWith('c1s1', scene => {
+            scene.place = 'saltmere-quay';
+            scene.checked = ['q-crowd'];
+        });
+        world.sealed.locations.find(place => place.id === 'saltmere-quay').affordances.find(action => action.id === 'q-crowd').stakes = ['position'];
+        const lead = world.sealed.puzzles.find(puzzle => puzzle.id === 'pz-1');
+        lead.steps[1] = { ...lead.steps[1], trigger: { ...lead.steps[1].trigger, type: 'give' } };
+        return world;
+    }
+
+    /** Plays until the log is in hand, still in the first scene and in a talk with Ada. */
+    function holdingLog(effects) {
+        const play = newKamige({ world: quayWorld() });
+        hearScene(play);
+        assert.equal(play.state.kamige.scene.id, 'c1s1');
+        assert.ok([...play.state.sheet.inventory, ...play.state.adventure.pockets].some(item => item.key === 'pz-1-k1'), 'the log is in hand');
+        press(play, play.state.choices.talks[0]);
+        assert.ok(inTalk(play.state));
+        // No authored lead may move a meter yet, so the effects go on the lead in play.
+        play.state = structuredClone(play.state);
+        play.state.adventure.puzzles['pz-1'].def.steps[1].effects = effects;
+        return play;
+    }
+
+    it('stays where the scene is after a checked action goes badly wrong', () => {
+        const world = quayWorld();
+        let fell = null;
+        for (let n = 0; n < 400 && !fell; n++) {
+            const play = newKamige({ world, seedText: `fall-${n}` });
+            const card = play.state.choices.offered.find(choice => choice.stakes.includes('position'));
+            assert.ok(card, 'the risky action is on offer');
+            const { events } = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: card.id });
+            if (events.find(event => event.type === 'roll.resolved')?.data.outcome === 'CRITICAL FAILURE') fell = play.step(play.state, events);
+        }
+        assert.ok(fell, 'one of the games fails critically');
+        assert.ok(fell.sheet.statuses.some(status => status.id === 'cornered'), 'the failure still costs something');
+        assert.equal(fell.scene.location, 'saltmere-quay');
+    });
+
+    it('ignores a move from any rule, which a campaign still makes', () => {
+        const { state, game } = newKamige({ world: quayWorld() });
+        const ctx = { ...game, turn: state.turn, noSecondWind: true, signature: signatureFor('none') };
+        const move = [{ type: 'scene.move', location: 'tide-caves' }];
+        assert.equal(resolveEffects(state, move, ctx).state.scene.location, 'saltmere-quay');
+        const campaign = structuredClone(state);
+        delete campaign.kamige;
+        assert.equal(resolveEffects(campaign, move, ctx).state.scene.location, 'tide-caves');
+    });
+
+    it('changes how a bond stands for a line the player presses, never for one they type', () => {
+        const world = worldWith('c1s1', (scene, sealed) => {
+            sealed.talks.c1s1.find(line => line.id === 'c1s1-may').effects = [{ type: 'bond.condition', npc: 'ada', word: 'smitten' }];
+        });
+        const say = (body, adjudication = null) => {
+            const play = newKamige({ world });
+            press(play, play.state.choices.talks[0]);
+            const chosen = body ?? { choiceId: lineCard(play.state, 'c1s1-may').id };
+            const state = play.step(play.state, tm.choose(play.state, { ...play.game, freeActionAdjudication: adjudication }, { seq: play.state.seq, ...chosen }).events);
+            assert.ok(state.adventure.topics.ada.spent.includes('line-c1s1-may'), 'the line was said');
+            return state.kamige.bonds.ada?.condition ?? null;
+        };
+        assert.equal(say(null), 'smitten');
+        assert.equal(say({ say: 'Tell them a small thing in c1s1' }), null);
+        assert.equal(say({ say: 'I lean in and share something of my own' }, { topic: 'line-c1s1-may' }), null);
+    });
+
+    it('lets a typed gift do its work without moving a meter or a bond', () => {
+        const effects = [{ type: 'flag.set', id: 'journal_read' }, { type: 'meter.add', meter: 'heart', npc: 'ada', amount: 2 }, { type: 'bond.condition', npc: 'ada', word: 'smitten' }];
+        const give = typed => {
+            const play = holdingLog(effects);
+            const before = play.state.kamige.bonds.ada?.values?.heart ?? 0;
+            const { events } = typed
+                ? tm.choose(play.state, play.game, { seq: play.state.seq, freeAction: 'I give her the tide log' })
+                : actOnItem(play.state, play.game, { requestId: 'gift-1', verb: 'give', itemKey: 'pz-1-k1', npc: 'ada' });
+            const state = play.step(play.state, events);
+            assert.ok(state.adventure.puzzles['pz-1'].steps.s2, 'the gift answers the lead');
+            return { moved: (state.kamige.bonds.ada?.values?.heart ?? 0) - before, condition: state.kamige.bonds.ada?.condition ?? null };
+        };
+        assert.deepEqual(give(false), { moved: 2, condition: 'smitten' });
+        assert.deepEqual(give(true), { moved: 0, condition: null });
     });
 });

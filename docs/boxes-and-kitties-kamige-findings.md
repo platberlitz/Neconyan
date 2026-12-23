@@ -135,13 +135,17 @@ V1 adds rules only. No kamige can be started in the app yet, and campaigns never
 - `scene.closed` also records the next scene, so a replay cannot pick a different one.
 - A scene's cards are marked `scene`, and the model step that rewrites ordinary cards skips them.
 - The chart alone decides the place and who is present. In a kamige the model's `location` and `npcsPresent` are ignored; its scene title, mood and other cosmetic fields still apply. (Test.)
+- A failed checked action or a lead's step never moves the scene either. The 'cornered' condition that comes with a badly failed action still applies. Campaigns still move. (Test.)
 
 **Typed lines never move a meter.** When a typed sentence is matched to a written line, by the model or by its words, the line still gives its words, facts, flags and items. It gives no meter points and does not change a bond's condition. Those change only when the player presses a card or plaque. (Test.) Two consequences:
 
+- Bond conditions and typed gifts follow the same rule. A lead may not carry a meter or bond effect today, so for gifts the rule is a guard for V5. (Test, with such an effect placed on an open lead.)
 - A typed line can still reveal what someone likes, and can still change the ordinary attitude campaigns also have.
 - The line is then used up, so its meter points cannot be earned later. Options: (a) keep this; (b) keep the line on offer as a card until it is pressed. Recommended: (a), as it is simpler and the line has been said, provided the screen tells the player that pressing a line is what counts.
 
 **What the browser is told about past turns.** Turn effects show only which way a meter went, never the amount, and flags are left out. This covers the current view, the turns route, saved copies, loaded runs with their earlier turns, finished runs, and the replies to choices and items. (Test.)
+
+The replies to a line that rolls, a decision and a gift are tested through the real server. Hint and trade replies hold no meter or flag today. The game allows one save per family of runs, so saving after a load is tested with a run built to carry earlier turns as a loaded one does.
 
 **A player who keeps walking away.** Leaving a talk before the required line is said costs a turn and nothing else. The line stays on offer and the scene waits, without a limit. The first simulation run showed this: a simulated player that always took the last card always chose 'leave' and never finished. That player now leaves only when nothing else is on offer, and a separate test pins the waiting. Options: (a) keep it, since nothing is lost and the line is always there; (b) treat repeated leaving as 'They cut it short'. Recommended: (a).
 

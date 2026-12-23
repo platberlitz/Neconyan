@@ -66,8 +66,7 @@ function secrets(play) {
 }
 
 /** A kamige kept in a real account folder, so its record can be read back the ways the app reads it. */
-function storedKamige(root, shadowDir) {
-    const world = kamigeWorld('short');
+function storedKamige(root, shadowDir, world = kamigeWorld('short')) {
     const created = newCampaign(root, { world, lengthId: 'short', shadowDir });
     const game = { campaignId: created.id, seed: campaignSeed(campaignDir(root, created.id)), tierId: 'alley-cat', lengthId: 'short', signatureId: 'none', genreId: 'cosmic-horror', world, at: AT };
     const play = { id: created.id, game, step: (state, events) => commitEvents(root, created.id, state, events, { at: AT, shadowDir }) };
@@ -142,6 +141,12 @@ describe('Kamige turn history', () => {
         assert.equal(kept.status, 200);
         assert.equal(kept.data.turns.length, play.state.turns.length);
         onlyDirections(kept.data.turns, next, 'the turns route with raw earlier turns');
+        // The same run, saved in its turn: a save made after a load carries those earlier turns on.
+        const again = loadCampaign(root, dated.id);
+        await createOneTimeSave(root, { campaign: again.campaign, world, state: again.state, campaignDir: campaignDir(root, dated.id), requestId: 'save-2', expectedSeq: again.state.seq, at: AT });
+        const second = JSON.parse(fs.readFileSync(path.join(familySlotDir(root, dated.id), 'turns.json'), 'utf8'));
+        assert.equal((second.data ?? second).turns.length, play.state.turns.length);
+        onlyDirections((second.data ?? second).turns, next, 'a save made after a load');
 
         next.state = playKamige(next, warmly).state;
         sealCampaign(root, loaded.id, { at: AT });
@@ -157,6 +162,71 @@ describe('Kamige turn history', () => {
             assert.equal(clean(null, { kamige: {} }), null);
         }
         assert.deepEqual(publicKamigeEffects(shown), shown, 'cleaning twice changes nothing');
+    });
+
+    it('cleans what the server answers to a spoken line, a decision and a gift', async t => {
+        const server = await startServer(t);
+        // The first scene on the quay, where the first lead hands over a log that Ada wants back.
+        const world = structuredClone(kamigeWorld('short'));
+        world.sealed.kamige.chart.scenes.find(scene => scene.id === 'c1s1').place = 'saltmere-quay';
+        const lead = world.sealed.puzzles.find(puzzle => puzzle.id === 'pz-1');
+        lead.steps[1] = { ...lead.steps[1], trigger: { ...lead.steps[1].trigger, type: 'give' }, effects: [{ type: 'flag.set', id: 'journal_read' }] };
+        const hides = (reply, stored, where) => {
+            // 202: the game has decided and the words are still being written.
+            assert.ok([200, 202].includes(reply.status), `${where}: ${reply.status} ${JSON.stringify(reply.data).slice(0, 300)}`);
+            assert.ok(stored.some(effect => effect.type === 'flag.set' || effect.amount), `${where}: the record holds something to hide`);
+            const { state, ...rest } = reply.data;
+            const sent = JSON.stringify(rest);
+            for (const secret of ['"amount"', 'flag.set', 'journal_read']) assert.equal(sent.includes(secret), false, `${secret} left the server with ${where}`);
+            assert.equal(JSON.stringify(state).includes('"amount"'), false, where);
+            return rest;
+        };
+        const post = async (play, route, body) => {
+            const before = play.state.seq;
+            const reply = await call(server, 'POST', `/campaigns/${play.id}/${route}`, { seq: before, ...body });
+            const effects = readLog(eventsPath(campaignDir(server.root, play.id)), play.id).events
+                .filter(event => event.seq > before && event.type === 'effects.applied').flatMap(event => event.data.effects);
+            return { reply, effects };
+        };
+        // A game of its own for each reply, so one still being written never holds up the next.
+        const listening = (chart = world) => {
+            const play = storedKamige(server.root, undefined, chart);
+            press(play, play.state.choices.talks[0]);
+            return play;
+        };
+        const heard = () => {
+            const play = listening();
+            press(play, play.state.choices.offered.find(card => card.line?.topic === 'line-c1s1-must'));
+            if (play.state.adventure.talk) press(play, play.state.choices.offered.at(-1));
+            return play;
+        };
+
+        const talking = listening();
+        const said = await post(talking, 'choose', { choiceId: talking.state.choices.offered.find(card => card.line?.topic === 'line-c1s1-may').id });
+        hides(said.reply, said.effects, 'a spoken line');
+
+        // A line that rolls answers with a ruling. The dice differ from game to game, so ask until one goes well.
+        const checked = structuredClone(world);
+        Object.assign(checked.sealed.kamige.talks.c1s1.find(line => line.id === 'c1s1-may'), {
+            check: { skills: ['notice'], band: 'easy', risk: 'low' },
+            effects: [{ type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 }, { type: 'flag.set', id: 'journal_read' }],
+        });
+        let rolled = null;
+        for (let tries = 0; tries < 20 && !rolled?.effects.some(effect => effect.type === 'meter.add'); tries++) {
+            const asking = listening(checked);
+            rolled = await post(asking, 'choose', { choiceId: asking.state.choices.offered.find(card => card.line?.topic === 'line-c1s1-may').id });
+        }
+        const answered = hides(rolled.reply, rolled.effects, 'a line that rolls');
+        assert.deepEqual(answered.ruling.effects.filter(effect => effect.type === 'meter.add'), [{ type: 'meter.add', meter: 'heart', npc: 'ada', up: true }]);
+
+        const gift = await post(heard(), 'item', { requestId: 'gift-1', verb: 'give', itemKey: 'pz-1-k1', npc: 'ada' });
+        assert.ok(hides(gift.reply, gift.effects, 'a gift').result, 'the reply says what the gift did');
+
+        const deciding = heard();
+        const warm = deciding.state.choices.offered.find(card => card.decision?.option === 'warm');
+        const decided = await post(deciding, 'choose', { choiceId: warm.id });
+        const { ruling } = hides(decided.reply, decided.effects, 'a decision');
+        assert.deepEqual(ruling.effects.filter(effect => effect.type === 'meter.add'), [{ type: 'meter.add', meter: 'heart', npc: 'ada', up: true }]);
     });
 });
 
