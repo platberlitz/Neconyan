@@ -372,8 +372,6 @@ export function resolveEffects(state, list, ctx) {
         if (killedBy || !stillMeaningful(draft, effect)) return;
         // In a kamige the scene chart alone decides the place, whatever a failure or a lead would do.
         if (draft.kamige && effect.type === 'scene.move') return;
-        // In a kamige only a pressed card moves a meter or a bond, never a typed line a model matched.
-        if (ctx.typed && draft.kamige && (effect.type === 'meter.add' || effect.type === 'bond.condition')) return;
         const before = draft.sheet.health.now;
         const wasAlly = allyStanding(draft, effect);
         applyEffect(draft, effect);

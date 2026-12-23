@@ -53,18 +53,18 @@ The Hall is filled by `GET /api/boxes-and-kitties/overview` and `GET /api/boxes-
 
 In Chromium, sample kamige labels joined to that wait and held back for 1.5 seconds never let the campaign title paint first, at 393x852 and at 1280x900. A control that changed the title 300 ms after painting was caught at both sizes, so the check can see a flash.
 
-Joining the labels costs about 131 bytes in the entry file and its fixed imports, but only 60 are free. Recommended for V3: load `views/hall.js` and `shared/hall-labels.js` (about 10 KiB) in the same wait. That also showed no wrong title, and the 61 KiB cap stays.
+Joining the labels costs about 131 bytes in the entry file and its fixed imports, but only 60 were free when V0 measured it (133 after the staging merge). Recommended for V3: load `views/hall.js` and `shared/hall-labels.js` (about 10 KiB) in the same wait. That also showed no wrong title, and the 61 KiB cap stays.
 
 ## Sizes
 
-Measured on this branch. V0 adds no browser code, so no limit is raised.
+Measured after staging was merged into this branch (`dd2492041`), except 'Opening the builder', which is the V0 figure. V0 to V2 add no browser code, so no limit is raised.
 
 | Part | Now (bytes) | Limit (bytes) | Free | Plan's figure |
 | --- | --- | --- | --- | --- |
-| Entry file and fixed imports | 62,404 | 62,464 | 60 | 62,413 |
+| Entry file and fixed imports | 62,331 | 62,464 | 133 | 62,413 |
 | Table and act break | 177,639 | 177,664 | 25 | limit 173.5 KiB, unchanged |
-| All Boxes & Kitties scripts | 1,624,576 | 1,624,576 | 0 | limit 1,583.5 KiB, now 1,586.5 |
-| `builder/` | 125,247 | 125,440 | 193 | limit 122.5 KiB, unchanged |
+| All Boxes & Kitties scripts | 1,624,484 | 1,624,576 | 92 | limit 1,583.5 KiB, now 1,586.5 |
+| `builder/` | 125,226 | 125,440 | 214 | limit 122.5 KiB, unchanged |
 | Opening the builder | 30,154 | 30,720 | 566 | limit 30 KiB, unchanged |
 | `views/table-talk.js` | 12,244 | 12,288 | 44 | 12,246 |
 | `views/table-chatroom.js` | 11,194 | not listed | - | 11,175 |
@@ -137,10 +137,14 @@ V1 adds rules only. No kamige can be started in the app yet, and campaigns never
 - The chart alone decides the place and who is present. In a kamige the model's `location` and `npcsPresent` are ignored; its scene title, mood and other cosmetic fields still apply. (Test.)
 - A failed checked action or a lead's step never moves the scene either. The 'cornered' condition that comes with a badly failed action still applies. Campaigns still move. (Test.)
 
-**Typed lines never move a meter.** When a typed sentence is matched to a written line, by the model or by its words, the line still gives its words, facts, flags and items. It gives no meter points and does not change a bond's condition. Those change only when the player presses a card or plaque. (Test.) Typed gifts follow the same rule. A lead may not carry a meter or bond effect today, so for gifts it is a guard for V5. (Test, with such an effect placed on an open lead.) Two consequences:
+**Typed lines point to the card.** This is the owner's answer. In a kamige, a typed sentence may match a written line that could move a meter, a bond's condition or an attitude. The game then changes nothing and uses nothing up. It answers with the card to press and a plain sentence, for example 'That sounds like 'Ask about the oven'. Press that line to say it. Typing it changes nothing.' A line with no place on offer is put on offer first, in the last of the four places. (Test, also through the real server.)
 
-- A typed line can still reveal what someone likes, and can still change the ordinary attitude campaigns also have.
-- The line is then used up, so its meter points cannot be earned later. Options: (a) keep this; (b) keep the line on offer as a card until it is pressed. Recommended: (a), as it is simpler and the line has been said, provided the screen tells the player that pressing a line is what counts.
+- This covers lines that roll (whichever way the roll could go, and without rolling), lines that belong to a lead, and gifts. A typed gift is pointed to Items.
+- Lines and items that move nobody still work by typing.
+- A line's exact words always count as that line in a kamige, even when the model matched them to nothing. Without this, typing a card's own words could cost patience.
+- Campaigns are unchanged.
+- Actions typed outside a talk match no written line and keep their ordinary stakes.
+- The server sends the card in `dialogue.pointed`. The highlight on screen belongs to V3.
 
 **What the browser is told about past turns.** Turn effects show only which way a meter went, never the amount, and flags are left out. This covers the current view, the turns route, saved copies, loaded runs with their earlier turns, finished runs, and the replies to choices and items. (Test.)
 

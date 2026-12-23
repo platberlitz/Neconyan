@@ -164,6 +164,23 @@ describe('Kamige turn history', () => {
         assert.deepEqual(publicKamigeEffects(shown), shown, 'cleaning twice changes nothing');
     });
 
+    it('answers a typed line that would move a meter with the card to press, and saves nothing', async t => {
+        const server = await startServer(t);
+        const play = storedKamige(server.root);
+        press(play, play.state.choices.talks[0]);
+        const card = play.state.choices.offered.find(entry => entry.line?.topic === 'line-c1s1-may');
+        const reply = await call(server, 'POST', `/campaigns/${play.id}/choose`, { seq: play.state.seq, say: card.text });
+        assert.equal(reply.status, 202, JSON.stringify(reply.data).slice(0, 300));
+        assert.equal(reply.data.dialogue.pointed.choiceId, card.id);
+        assert.match(reply.data.dialogue.pointed.text, /Press that line/);
+        assert.equal(reply.data.jobId ?? null, null, 'no model is asked');
+        assert.equal(reply.data.ruling, null);
+        const { state, ...rest } = reply.data;
+        for (const secret of ['"amount"', 'meter.add', 'heart']) assert.equal(JSON.stringify(rest).includes(secret), false, secret);
+        assert.equal(loadCampaign(server.root, play.id).state.seq, play.state.seq, 'nothing was written');
+        assert.ok(state.choices.offered.some(entry => entry.id === card.id), 'the card is still there to press');
+    });
+
     it('cleans what the server answers to a spoken line, a decision and a gift', async t => {
         const server = await startServer(t);
         // The first scene on the quay, where the first lead hands over a log that Ada wants back.

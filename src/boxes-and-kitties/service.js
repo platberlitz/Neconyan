@@ -3114,6 +3114,8 @@ function publicExchange(dialogue, writing = false) {
         ended: dialogue.ended ?? null,
         ...(dialogue.started ? { started: true, patience: dialogue.patience } : {}),
         ...(dialogue.item ? { item: { result: String(dialogue.item.result ?? ''), line: dialogue.item.line ?? null } } : {}),
+        // Typed words that only a press may carry out: what to press, in plain words.
+        ...(dialogue.pointed ? { pointed: { ...dialogue.pointed } } : {}),
     };
 }
 

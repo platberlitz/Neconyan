@@ -366,7 +366,6 @@ export function actOnItem(state, game, input) {
         tierId: game.tierId,
         noSecondWind: true,
         signature: signatureFor(game.signatureId ?? 'none'),
-        ...(game.typed ? { typed: true } : {}),
     };
     const resolved = resolveEffects(state, outcome.effects || [], effectCtx);
     const acted = {

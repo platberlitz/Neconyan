@@ -32,6 +32,8 @@ export const TALK_GIST_MAX = 280;
 // short sentences, and a longer reply in the person's voice still lands whole.
 export const TALK_REPLY_MAX = 4000;
 export const TALK_END_REASONS = Object.freeze(['left', 'patience', 'solved']);
+// What only a pressed card may do in a kamige.
+const BOND_EFFECTS = new Set(['meter.add', 'bond.condition', 'npc.disposition']);
 // A typed line that matches nothing costs what a wrong Show costs.
 export const MUDDLE_COST = TALK_COSTS['show-wrong'];
 
@@ -279,7 +281,6 @@ function effectCtx(state, game) {
         tierId: game.tierId,
         noSecondWind: true,
         signature: signatureFor(game.signatureId ?? 'none'),
-        ...(game.typed ? { typed: true } : {}),
     };
 }
 
@@ -388,11 +389,16 @@ export function lineCard(state, game, topic, index, id) {
 }
 
 /** The lines on offer in a conversation, as a choices.offered event with source 'dialogue'. */
-export function dialogueOffer(state, game) {
+export function dialogueOffer(state, game, { include = null } = {}) {
     const talk = state.adventure.talk;
     const name = npcName(game.world, talk.npc);
     const prefix = `t${state.turn}d${talk.exchange}`;
-    const cards = offerTopics(state, game.world, talk.npc).map((topic, index) => lineCard(state, game, topic, index, `${prefix}l${index}`));
+    // `include` puts one more open line on offer, in the last place when all are taken.
+    const open = availableTopics(state, game.world, talk.npc);
+    const wanted = open.findIndex(topic => topic.id === include);
+    const places = open.map((_, index) => index).slice(0, TOPICS_OFFERED_MAX);
+    if (wanted >= places.length) places.splice(TOPICS_OFFERED_MAX - 1, 1, wanted);
+    const cards = places.map(index => lineCard(state, game, open[index], index, `${prefix}l${index}`));
     cards.push({
         id: `${prefix}x`,
         text: `Say goodbye to ${name}`,
@@ -721,14 +727,16 @@ export function typedTopics(state, world) {
  */
 export function matchTypedTopic(state, world, rawText, adjudication = null) {
     const topics = typedTopics(state, world);
+    const trimmed = String(rawText ?? '').trim().toLowerCase();
+    const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
+    // In a kamige a line's own words are that line, whatever the model made of them.
+    if (exact && state.kamige) return exact;
     if (adjudication && Object.prototype.hasOwnProperty.call(adjudication, 'topic')) {
         if (adjudication.topic === null) return null;
         return typeof adjudication.topic === 'string'
             ? (topics.find(topic => topic.id === adjudication.topic) ?? null)
             : null;
     }
-    const trimmed = String(rawText ?? '').trim().toLowerCase();
-    const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
     if (exact) return exact;
     const rawWords = words(rawText);
     const said = new Set(rawWords);
@@ -771,7 +779,47 @@ export function typedItem(state, rawText) {
     const carried = [...list(state.sheet?.inventory), ...list(state.adventure?.pockets)];
     const item = carried.find(entry => typeof entry?.key === 'string' && keysOf(entry.name).some(word => said.has(word)));
     if (!item) return null;
-    return { itemKey: item.key, verb: ['give', 'hand', 'offer'].some(word => said.has(word)) ? 'give' : 'show' };
+    return { itemKey: item.key, name: item.name, verb: ['give', 'hand', 'offer'].some(word => said.has(word)) ? 'give' : 'show' };
+}
+
+/** Whether these events or effect rows would move a meter, a bond or somebody's attitude. */
+function movesBond(effects) {
+    return effects.some(effect => BOND_EFFECTS.has(effect?.type));
+}
+
+const effectsIn = events => events.flatMap(entry => (entry.type === 'effects.applied' ? list(entry.data.effects) : []));
+
+/**
+ * Whether a line could change how somebody feels, however its roll went.
+ * Only asked about, never played: the check is taken off and the result thrown away.
+ */
+function lineMovesBond(state, game, topic) {
+    if (topic.kind === 'leave') return false;
+    const sealed = topic.check ? lineCard(state, game, topic, 7, 'asked').sealed : null;
+    if (movesBond([...list(topic.effects), ...Object.values(sealed ?? {}).flatMap(list)])) return true;
+    return movesBond(effectsIn(talkExchange(state, game, { ...topic, check: undefined }).events));
+}
+
+/**
+ * The answer to typed words that mean something which moves a bond in a
+ * kamige: nothing happens and nothing is used up, and the player is shown
+ * what to press instead. A line that was not on offer is put there first.
+ */
+function pointTo(state, game, { topic = null, item = null }) {
+    const npc = state.adventure.talk.npc;
+    const onOffer = offered => (offered ?? []).find(card => card.line?.topic === topic?.id && card.source === 'dialogue');
+    const events = topic && !onOffer(state.choices?.offered) ? [dialogueOffer(state, game, { include: topic.id })] : [];
+    const after = applyPreview(state, events, game.at);
+    const pointed = topic
+        ? { choiceId: onOffer(after.choices.offered).id, text: `That sounds like '${topic.label}'. Press that line to say it. Typing it changes nothing.` }
+        : { item: item.itemKey, verb: item.verb, text: `To ${item.verb} ${npcName(game.world, npc)} '${item.name}', use it from Items. Typing it changes nothing.` };
+    return {
+        duplicate: false,
+        events,
+        ruling: null,
+        after,
+        dialogue: { npc, topic: topic?.id ?? item.verb, kind: topic?.kind ?? item.verb, cost: null, outcome: null, reply: null, ended: null, pointed },
+    };
 }
 
 /**
@@ -785,13 +833,13 @@ export function talkChoose(state, game, body, { actOnItem }) {
     const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
     const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!hasChoiceId ? rawSay : ''));
     if (combined) {
-        // Typed words never move a kamige's meters, whatever line they are matched to (see resolveEffects).
-        game = { ...game, typed: true };
         const topic = matchTypedTopic(state, game.world, combined, game.freeActionAdjudication ?? null);
+        if (topic && state.kamige && lineMovesBond(state, game, topic)) return pointTo(state, game, { topic });
         if (topic) return talkExchange(state, game, topic, { typed: combined });
         const named = rawFree ? typedItem(state, rawFree) : null;
         if (named) {
             const acted = actOnItem(state, game, { requestId: null, verb: named.verb, itemKey: named.itemKey, npc: talk.npc });
+            if (state.kamige && movesBond(effectsIn(acted.events))) return pointTo(state, game, { item: named });
             return {
                 duplicate: false,
                 events: acted.events,

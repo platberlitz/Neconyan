@@ -257,28 +257,88 @@ describe('Kamige scenes', () => {
         assert.deepEqual(moved.npcsPresent, []);
     });
 
-    it('moves a meter for a line the player presses, never for one they type', () => {
-        const world = worldWith('c1s1', (scene, sealed) => {
-            sealed.talks.c1s1.find(line => line.id === 'c1s1-may').effects = [
-                { type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 },
-                { type: 'meter.add', meter: 'rumour', amount: 1 },
-                { type: 'flag.set', id: 'journal_read' },
-            ];
-        });
-        const say = (how, adjudication) => {
-            const play = newKamige({ world });
-            press(play, play.state.choices.talks[0]);
-            const card = lineCard(play.state, 'c1s1-may');
-            const game = adjudication ? { ...play.game, freeActionAdjudication: adjudication } : play.game;
-            const body = how === 'press' ? { choiceId: card.id } : { say: how };
-            play.state = play.step(play.state, tm.choose(play.state, game, { seq: play.state.seq, ...body }).events);
-            assert.ok(play.state.adventure.topics.ada.spent.includes('line-c1s1-may'), 'the line was said');
-            assert.ok(JSON.stringify(play.state.flags).includes('journal_read'), 'its flag was set');
-            return [play.state.kamige.bonds.ada?.values.heart ?? 0, play.state.kamige.story.rumour ?? 0];
+    /** Opens the first talk, with one line of it changed. */
+    function talking(change) {
+        const play = newKamige({ world: worldWith('c1s1', (scene, sealed) => Object.assign(sealed.talks.c1s1.find(line => line.id === 'c1s1-may'), change)) });
+        press(play, play.state.choices.talks[0]);
+        return play;
+    }
+
+    const typed = (play, say, adjudication = null) => tm.choose(play.state, { ...play.game, freeActionAdjudication: adjudication }, { seq: play.state.seq, say });
+    const ITS_WORDS = 'Tell them a small thing in c1s1';
+
+    /** Typed words point at a card, change nothing, and that card still does its work. */
+    function onlyPoints(play, result, where) {
+        const { choiceId, text } = result.dialogue.pointed ?? {};
+        assert.ok(choiceId, `${where}: a card is pointed to`);
+        assert.match(text, /Press that line/, where);
+        assert.deepEqual(result.events.filter(event => event.type !== 'choices.offered'), [], where);
+        assert.equal(result.ruling, null, where);
+        const before = play.state;
+        const after = result.events.length ? play.step(before, result.events) : before;
+        for (const key of ['kamige', 'npcs', 'flags', 'adventure', 'sheet', 'turn', 'phase']) assert.deepEqual(after[key], before[key], `${where}: ${key}`);
+        play.state = after;
+        const card = after.choices.offered.find(entry => entry.id === choiceId);
+        assert.equal(card?.line.topic, result.dialogue.topic, `${where}: the card is on offer`);
+        return card;
+    }
+
+    it('points a typed line at its card when it would move a meter, a bond or an attitude', () => {
+        const changes = {
+            meter: { type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 },
+            'story meter': { type: 'meter.add', meter: 'rumour', amount: 1 },
+            bond: { type: 'bond.condition', npc: 'ada', word: 'smitten' },
+            attitude: { type: 'npc.disposition', npc: 'ada', value: 1 },
         };
-        assert.deepEqual(say('press'), [1, 1]);
-        assert.deepEqual(say('Tell them a small thing in c1s1'), [0, 0], 'matched by its words');
-        assert.deepEqual(say('I lean in and share something of my own', { topic: 'line-c1s1-may' }), [0, 0], 'matched by the model');
+        const read = state => JSON.stringify([state.kamige.bonds, state.kamige.story, state.npcs.ada.disposition]);
+        for (const [name, effect] of Object.entries(changes)) {
+            for (const [say, adjudication] of [[ITS_WORDS, null], ['I lean in and share something of my own', { topic: 'line-c1s1-may' }]]) {
+                const play = talking({ effects: [effect, { type: 'flag.set', id: 'journal_read' }] });
+                const start = read(play.state);
+                const card = onlyPoints(play, typed(play, say, adjudication), `${name}, ${say}`);
+                press(play, card);
+                assert.notEqual(read(play.state), start, `${name}: pressing the card moves it`);
+                assert.ok(play.state.adventure.topics.ada.spent.includes('line-c1s1-may'));
+            }
+        }
+    });
+
+    it('knows a line by its own words, even when the model matched them to nothing', () => {
+        const play = talking({ effects: [{ type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 }] });
+        onlyPoints(play, typed(play, ITS_WORDS, { topic: null }), 'its own words');
+        const campaign = talking({});
+        delete campaign.state.kamige;
+        const label = campaign.state.choices.offered.find(card => card.line && card.kind !== 'leave' && !card.line.topic.startsWith('line-')).text;
+        assert.equal(typed(campaign, label, { topic: null }).dialogue.kind, 'free', 'a campaign still takes the model at its word');
+    });
+
+    it('points a typed line that rolls at its card, without a roll', () => {
+        const play = talking({ check: { skills: ['notice'], band: 'easy', risk: 'low' }, effects: [{ type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 }] });
+        onlyPoints(play, typed(play, ITS_WORDS), 'a checked line');
+    });
+
+    it('puts a line on offer when it is pointed to but had no place', () => {
+        const world = worldWith('c1s1', (scene, sealed) => {
+            const [must, may] = sealed.talks.c1s1;
+            sealed.talks.c1s1 = [must, ...['one', 'two', 'three', 'four'].map(id => ({ ...may, id: `c1s1-${id}`, label: `Mention the ${id} of it`, effects: [{ type: 'meter.add', meter: 'heart', npc: 'ada', amount: 1 }] }))];
+        });
+        const play = newKamige({ world });
+        press(play, play.state.choices.talks[0]);
+        assert.equal(lineCard(play.state, 'c1s1-four'), undefined, 'the last line has no place yet');
+        const card = onlyPoints(play, typed(play, 'Mention the four of it', { topic: 'line-c1s1-four' }), 'a line without a place');
+        assert.equal(topicCards(play.state).filter(entry => entry.kind !== 'leave').length, 4);
+        press(play, card);
+        assert.equal(play.state.kamige.bonds.ada.values.heart, 1);
+    });
+
+    it('still says a typed line that moves nobody', () => {
+        const flag = { type: 'flag.set', id: 'journal_read' };
+        const play = talking({ effects: [flag] });
+        const said = typed(play, ITS_WORDS);
+        assert.equal(said.dialogue.pointed, undefined);
+        play.state = play.step(play.state, said.events);
+        assert.ok(play.state.adventure.topics.ada.spent.includes('line-c1s1-may'));
+        assert.ok(JSON.stringify(play.state.flags).includes('journal_read'));
     });
 
     /** The first scene on the quay, where the first lead hands over a log to give back to Ada. */
@@ -332,36 +392,24 @@ describe('Kamige scenes', () => {
         assert.equal(resolveEffects(campaign, move, ctx).state.scene.location, 'tide-caves');
     });
 
-    it('changes how a bond stands for a line the player presses, never for one they type', () => {
-        const world = worldWith('c1s1', (scene, sealed) => {
-            sealed.talks.c1s1.find(line => line.id === 'c1s1-may').effects = [{ type: 'bond.condition', npc: 'ada', word: 'smitten' }];
-        });
-        const say = (body, adjudication = null) => {
-            const play = newKamige({ world });
-            press(play, play.state.choices.talks[0]);
-            const chosen = body ?? { choiceId: lineCard(play.state, 'c1s1-may').id };
-            const state = play.step(play.state, tm.choose(play.state, { ...play.game, freeActionAdjudication: adjudication }, { seq: play.state.seq, ...chosen }).events);
-            assert.ok(state.adventure.topics.ada.spent.includes('line-c1s1-may'), 'the line was said');
-            return state.kamige.bonds.ada?.condition ?? null;
-        };
-        assert.equal(say(null), 'smitten');
-        assert.equal(say({ say: 'Tell them a small thing in c1s1' }), null);
-        assert.equal(say({ say: 'I lean in and share something of my own' }, { topic: 'line-c1s1-may' }), null);
-    });
-
-    it('lets a typed gift do its work without moving a meter or a bond', () => {
-        const effects = [{ type: 'flag.set', id: 'journal_read' }, { type: 'meter.add', meter: 'heart', npc: 'ada', amount: 2 }, { type: 'bond.condition', npc: 'ada', word: 'smitten' }];
-        const give = typed => {
+    it('points a typed gift at Items when it would move a meter, a bond or an attitude', () => {
+        const give = (effects, campaign = false) => {
             const play = holdingLog(effects);
-            const before = play.state.kamige.bonds.ada?.values?.heart ?? 0;
-            const { events } = typed
-                ? tm.choose(play.state, play.game, { seq: play.state.seq, freeAction: 'I give her the tide log' })
-                : actOnItem(play.state, play.game, { requestId: 'gift-1', verb: 'give', itemKey: 'pz-1-k1', npc: 'ada' });
-            const state = play.step(play.state, events);
-            assert.ok(state.adventure.puzzles['pz-1'].steps.s2, 'the gift answers the lead');
-            return { moved: (state.kamige.bonds.ada?.values?.heart ?? 0) - before, condition: state.kamige.bonds.ada?.condition ?? null };
+            if (campaign) delete play.state.kamige;
+            return { play, result: tm.choose(play.state, play.game, { seq: play.state.seq, freeAction: 'I give her the tide log' }) };
         };
-        assert.deepEqual(give(false), { moved: 2, condition: 'smitten' });
-        assert.deepEqual(give(true), { moved: 0, condition: null });
+        for (const effect of [{ type: 'meter.add', meter: 'heart', npc: 'ada', amount: 2 }, { type: 'bond.condition', npc: 'ada', word: 'smitten' }, { type: 'npc.disposition', npc: 'ada', value: 1 }]) {
+            const { play, result } = give([effect]);
+            assert.deepEqual(result.events, [], effect.type);
+            assert.equal(result.dialogue.pointed.item, 'pz-1-k1');
+            assert.equal(result.dialogue.pointed.verb, 'give');
+            assert.match(result.dialogue.pointed.text, /use it from Items/);
+            const pressed = actOnItem(play.state, play.game, { requestId: 'gift-1', verb: 'give', itemKey: 'pz-1-k1', npc: 'ada' });
+            assert.ok(play.step(play.state, pressed.events).adventure.puzzles['pz-1'].steps.s2, 'giving it from Items works');
+        }
+        // In a campaign the typed gift is given, as it always was.
+        const { result } = give([{ type: 'npc.disposition', npc: 'ada', value: 1 }], true);
+        assert.equal(result.dialogue.pointed, undefined);
+        assert.ok(result.events.length > 0);
     });
 });
