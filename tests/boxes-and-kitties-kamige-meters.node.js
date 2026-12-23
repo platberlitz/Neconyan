@@ -4,7 +4,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
+import { actOnItem, resealOffered } from '../src/boxes-and-kitties/rules/items.js';
 import { allowedMove, movedInScene } from '../src/boxes-and-kitties/rules/meters.js';
+import { leadCards } from '../src/boxes-and-kitties/rules/puzzles.js';
 import { signatureFor } from '../src/boxes-and-kitties/rules/signature.js';
 import { stakeCost } from '../src/boxes-and-kitties/rules/stakes.js';
 import { kamigeWorld, newKamige, toNextScene } from './boxes-and-kitties-kamige-fixture.js';
@@ -87,5 +89,28 @@ describe('Kamige meters', () => {
         assert.equal(harm('epic', 'alley-cat', { ...state, kamige: undefined }), 9);
         const tiers = ['housecat', 'alley-cat', 'feral', 'ironcat'].map(tier => harm('epic', tier));
         assert.deepEqual(tiers, [...tiers].sort((a, b) => a - b), 'a harder difficulty never hurts less');
+    });
+
+    it('keeps that smaller harm on the cards an item use seals again, and on a lead\'s own card', () => {
+        const healthLost = card => card.sealed.failure.find(effect => effect.type === 'health').value;
+        for (const [lengthId, lost] of [['standard', -9], ['long', -7], ['epic', -5]]) {
+            const play = newKamige({ lengthId });
+            const brew = { key: 'brew', name: 'Strong brew', tags: ['consumable'], uses: 1, consumable: 'boost-15' };
+            play.state = play.step(play.state, [{ type: 'effects.applied', turn: play.state.turn, data: { stage: 'item', effects: [{ type: 'item.add', item: brew }] } }]);
+            const risky = play.state.choices.offered.find(card => card.sealed && Number.isInteger(card.target));
+            Object.assign(risky, { risk: 'high', stakes: ['harm'] });
+            play.state = play.step(play.state, actOnItem(play.state, play.game, { requestId: 'brew', verb: 'use', itemKey: 'brew' }).events);
+            play.state = play.step(play.state, [resealOffered(play.state, play.game)]);
+            const sealed = play.state.choices.offered.find(card => card.id === risky.id);
+            assert.ok(sealed.modifiers.some(entry => entry.source === 'primed:brew'));
+            assert.equal(healthLost(sealed), lost, `${lengthId} card`);
+
+            const at = structuredClone(play.state);
+            const lead = at.adventure.puzzles['pz-1'];
+            lead.status = 'open';
+            Object.assign(lead.def.routes.skill, { risk: 'high', stakes: ['harm'] });
+            at.scene.location = lead.def.routes.skill.site;
+            assert.equal(healthLost(leadCards(at, play.game)[0]), lost, `${lengthId} lead`);
+        }
     });
 });
