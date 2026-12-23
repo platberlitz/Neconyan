@@ -10,6 +10,7 @@ const CURRENT_CHAT = '__sbld_current__';
 
 let popup = null;
 let closing = null;
+let opening = null;
 
 function el(tag, className = '', text = '') {
     const node = document.createElement(tag);
@@ -138,6 +139,21 @@ export async function openDistiller(ctx, opener) {
         popup.dlg?.focus();
         return;
     }
+    // Building the window waits for the server, so a second press meanwhile would open another one.
+    if (opening) {
+        return;
+    }
+    const attempt = opening = {};
+    try {
+        await showDistiller(ctx, opener);
+    } finally {
+        if (opening === attempt) {
+            opening = null;
+        }
+    }
+}
+
+async function showDistiller(ctx, opener) {
     if (closing) {
         await closing;
     }
@@ -483,6 +499,7 @@ export async function openDistiller(ctx, opener) {
         okButton: 'Close',
     });
     popup = instance;
+    opening = null;
     instance.dlg?.classList.add('sbld-dialog');
     instance.dlg?.setAttribute('aria-labelledby', 'sbld_heading');
     try {

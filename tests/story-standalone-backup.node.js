@@ -23,6 +23,8 @@ function setup(t, owner) {
     return { f, base: { owner, directories: f.scope.directories } };
 }
 
+const IDEAS = { version: 1, items: ['open', 'chosen', 'discarded'].map(status => ({ id: status, title: `The ferry ${status} 🐈`, text: '', status })) };
+
 function writtenStory(directories) {
     const story = createManuscript(directories, { title: 'The Lamplighter' });
     const chat = structuredClone(story.chat);
@@ -31,7 +33,7 @@ function writtenStory(directories) {
     saveManuscript(directories, { id: story.id, revision: story.revision, chat });
     const locator = { scope: 'standalone', chatId: story.id };
     const state = readStoryStudioState(directories, locator);
-    saveStoryStudioState(directories, locator, { archive: [{ id: 'cut', originalIndex: 0, text: 'A cut line' }] }, state.revisions);
+    saveStoryStudioState(directories, locator, { archive: [{ id: 'cut', originalIndex: 0, text: 'A cut line' }], ideas: IDEAS }, state.revisions);
     return { id: story.id, chat, locator };
 }
 
@@ -51,7 +53,7 @@ async function backUp(p, key) {
     try { return fs.readFileSync(output.fd); } finally { fs.closeSync(output.fd); }
 }
 
-test('an account backup carries a blank story, and a complete restore into an empty account brings it back', async t => {
+test('an account backup carries a blank story, and a complete restore into an empty account brings it back with its ideas', async t => {
     const source = setup(t, 'story-source');
     fs.writeFileSync(path.join(source.base.directories.root, 'settings.json'), '{}');
     const { id, chat, locator } = writtenStory(source.base.directories);
@@ -67,6 +69,7 @@ test('an account backup carries a blank story, and a complete restore into an em
     assert.equal(listed.title, 'The Lamplighter');
     assert.deepEqual(readManuscript(target.base.directories, id).chat, chat);
     assert.equal(readStoryStudioState(target.base.directories, locator).archive[0].text, 'A cut line');
+    assert.deepEqual(readStoryStudioState(target.base.directories, locator).ideas, IDEAS);
 });
 
 test('an account backup keeps the Cast, Private notes and people switched Off, and a complete restore brings them back', async t => {

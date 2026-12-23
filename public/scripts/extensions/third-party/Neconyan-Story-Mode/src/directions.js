@@ -158,6 +158,7 @@ export function renderDirectionsTray(container, hooks = {}) {
     if (!container) return () => {};
     const notify = hooks.toast ?? api.toast;
     let cards = [];
+    const kept = new WeakSet();
     let loading = false;
     let controller = null;
     let disposed = false;
@@ -198,6 +199,21 @@ export function renderDirectionsTray(container, hooks = {}) {
         }
     }
 
+    async function keep(card) {
+        kept.add(card);
+        try {
+            await hooks.onKeep(card);
+            if (disposed) return;
+            status.textContent = 'Kept in Ideas.';
+        } catch (error) {
+            kept.delete(card);
+            notify('error', error?.message || 'That idea wasn\'t kept. Try again.');
+        }
+        const item = list.children[cards.indexOf(card)];
+        const control = item?.querySelector('.sbstory-direction-keep');
+        if (control) control.disabled = kept.has(card);
+    }
+
     function draw() {
         suggest.disabled = loading;
         status.textContent = loading ? 'Thinking of directions\u2026' : '';
@@ -215,6 +231,7 @@ export function renderDirectionsTray(container, hooks = {}) {
             );
             const write = button('Write now', { className: 'sbstory-direction-write', onClick: () => pick(card, true) });
             item.append(body, write);
+            if (hooks.onKeep) item.append(button('Keep as idea', { className: 'sbstory-direction-keep', disabled: kept.has(card), onClick: () => keep(card) }));
             return item;
         }));
     }

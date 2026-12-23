@@ -112,7 +112,11 @@ export function loadStylesheetAsync(href, { id = '', media = 'all', priority = '
         }
         stylesheet.href = href;
         stylesheet.onload = finish;
-        stylesheet.onerror = reject;
+        stylesheet.onerror = (error) => {
+            // A failed link left in the page counts as this stylesheet, so the next try would report success without it.
+            stylesheet.remove();
+            reject(error);
+        };
 
         document.head.appendChild(stylesheet);
 

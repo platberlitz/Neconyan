@@ -280,13 +280,6 @@ import {
 } from "./lib/prompt-defaults.js";
 import { buildImagePromptInstruction, buildSceneDescriptionInstruction, QIG_ARTISTS } from "./lib/prompt-instructions.js";
 import {
-    buildWorldInfoScanChat,
-    composeWorldInfoScanChat,
-    formatWorldInfoScanMessage,
-    getWorldInfoContextBudget,
-    resolveWorldInfoContext,
-} from "./lib/world-info-context.js";
-import {
     captureRegenerationReferences,
     normalizeInjectInsertMode,
     parseContextualFilterSelection,
@@ -310,11 +303,6 @@ import { shownError } from "../../shown-error.js";
 import { uiText } from "../../ui-text.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
-import { createSandboxController } from "./lib/sandbox-controller.js";
-import { buildSandboxPromptInstruction } from "./lib/sandbox-prompt-tools.js";
-import {
-    applySandboxOverrides, listIgnoredControls, readSandboxValues, withoutReferenceImages,
-} from "./lib/sandbox-state.js";
 import { loadStylesheetAsync } from "../../dynamic-styles.js";
 
 const { t, translate, localizeMessage } = i18n;
@@ -1794,6 +1782,9 @@ let nextExternalGenerationRunId = 1;
 let sandboxController = null;
 let sandboxView = null;
 let sandboxMount = null;
+let sandboxModules = null;
+let sandboxModulesLoad = null;
+let pendingSandboxChanges = [];
 let unregisterQuickImageGenCapability = null;
 const blobUrls = new Set();
 let lifecycleCleanupInstalled = false;
@@ -6416,10 +6407,17 @@ async function resolveWorldInfoForPromptPipeline(settings, {
     if (!settings?.useWorldInfo || (!settings?.useLLMPrompt && !forceTextAI)) {
         return { records: [], text: "" };
     }
-    const chat = Array.isArray(context?.chat) ? context.chat : [];
+    // A copy, because the host empties this list when another chat opens, which can happen while the module below loads.
+    const chat = Array.isArray(context?.chat) ? [...context.chat] : [];
     const explicitSource = String(sourceText || "").trim();
 
     try {
+        // Fetched the first time a picture needs World Info, so it is not part of the cold start.
+        const {
+            buildWorldInfoScanChat, composeWorldInfoScanChat, formatWorldInfoScanMessage,
+            getWorldInfoContextBudget, resolveWorldInfoContext,
+        } = await import("./lib/world-info-context.js");
+        if (signal?.aborted) throw getAbortError(signal);
         const includeNames = hostWorldInfoModule?.world_info_include_names !== false;
         const historyChat = Number.isInteger(throughIndex) && chat.length
             ? buildWorldInfoScanChat(chat, throughIndex, (message) => {
@@ -9986,9 +9984,10 @@ function showPromptHistory() {
                 const { prompt, negative } = promptHistory[Number(btn.dataset.index)] ?? {};
                 if (!prompt) return;
                 // A saved prompt already contains its style and quality tags.
-                const controller = getSandboxController();
-                controller.updateDraft({ prompt, negative: negative || "" });
-                controller.updateOverrides({ style: "none", appendQuality: false });
+                changeSandboxDraft((controller) => {
+                    controller.updateDraft({ prompt, negative: negative || "" });
+                    controller.updateOverrides({ style: "none", appendQuality: false });
+                });
                 openSandbox();
             };
         });
@@ -24967,10 +24966,33 @@ async function handleMetadataDrop(e) {
 const SANDBOX_TOOL_ID = "image-sandbox";
 const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css";
 
+// The Sandbox's modules are fetched the first time it opens, so they are not part of the cold start. Every caller shares one load,
+// and a failed load is forgotten so Retry starts a new one. WebKit never asks again for a file that failed as another module's
+// import, so the files the last two import are asked for by name first.
+function loadSandboxModules() {
+    sandboxModulesLoad ??= (async () => {
+        const [state, promptTools] = await Promise.all([
+            import("./lib/sandbox-state.js"),
+            import("./lib/sandbox-prompt-tools.js"),
+            import("./lib/sandbox-plan.js"),
+            import("./lib/sandbox-queue.js"),
+        ]);
+        const [controller, ui] = await Promise.all([import("./lib/sandbox-controller.js"), import("./lib/sandbox-ui.js")]);
+        sandboxModules = { ...state, ...promptTools, ...controller, ...ui };
+    })().catch((error) => { sandboxModulesLoad = null; throw error; });
+    return sandboxModulesLoad;
+}
+
+// A picture or prompt can be sent to the Sandbox before its modules are here. It waits for the page to be ready.
+function changeSandboxDraft(change) {
+    if (sandboxController) change(sandboxController);
+    else pendingSandboxChanges.push(change);
+}
+
 // A shallow copy of the settings without the open character's overrides, so the open chat cannot
 // change what the Sandbox draws.
 function getSandboxBaseSettings(configurationId, { keepReferenceImages = false } = {}) {
-    const prepare = keepReferenceImages ? value => ({ ...value }) : withoutReferenceImages;
+    const prepare = keepReferenceImages ? value => ({ ...value }) : sandboxModules.withoutReferenceImages;
     const base = prepare(getGlobalConfigurationSettings(getSettings()));
     const record = configurationId ? configurations.find(entry => entry?.id === configurationId) : null;
     if (!record) return base;
@@ -24987,7 +25009,7 @@ function sandboxAcceptsImages(settings) {
 }
 
 function getSandboxController() {
-    sandboxController ||= createSandboxController({
+    sandboxController ||= sandboxModules.createSandboxController({
         storage: localStorage,
         getDraftKey: () => accountStorageScope?.sandboxDraftKey || "",
         getBaseSettings: getSandboxBaseSettings,
@@ -25028,10 +25050,10 @@ function describeSandboxSettings() {
         modelName: (provider === "pixai" ? getPixaiModelName(modelId) : provider === "kie" ? getKieModelName(modelId) : modelId) || "",
         models: provider === "kie" ? KIE_MODELS : PROVIDER_MODELS[provider] || [],
         hasModel: Boolean(getProviderModelKey(provider, settings)),
-        values: readSandboxValues(settings, getProviderModelKey),
+        values: sandboxModules.readSandboxValues(settings, getProviderModelKey),
         capabilities,
         supportsNegative,
-        ignored: listIgnoredControls(capabilities, supportsNegative),
+        ignored: sandboxModules.listIgnoredControls(capabilities, supportsNegative),
         acceptsImages,
         usesStrength: (provider === "local" && settings.localType === "a1111" && !settings.a1111IpAdapter)
             || (provider === "nanogpt" && acceptsImages && Boolean(getNanoGptStrengthParameter(nanoMetadata))),
@@ -25043,7 +25065,7 @@ function describeSandboxSettings() {
 // The request goes out alone: no chat messages, character or persona.
 async function writeSandboxPrompt(request, style, signal) {
     const settings = { ...getSettings(), llmOverrideChatDepth: 0 };
-    const instruction = buildSandboxPromptInstruction({ request, style });
+    const instruction = sandboxModules.buildSandboxPromptInstruction({ request, style });
     const reply = settings.llmOverrideEnabled && settings.llmOverrideProfileId
         ? await callOverrideLLM(instruction, "", signal, { settings, role: settings.llmRequestRole })
         : await callInternalStandaloneLLM(instruction, {
@@ -25077,7 +25099,7 @@ async function readSandboxSettingsFromImage(file) {
 
 async function saveSandboxConfigurationNow() {
     const { draft } = getSandboxController().getState();
-    const settings = applySandboxOverrides(
+    const settings = sandboxModules.applySandboxOverrides(
         getSandboxBaseSettings(draft.configurationId, { keepReferenceImages: true }), draft.overrides, getProviderModelKey);
     normalizeGenerationNumericSettings(settings);
     Object.assign(settings, { prompt: draft.prompt.trim(), negativePrompt: draft.negative.trim() });
@@ -25107,7 +25129,7 @@ async function applySandboxToLiveSettings() {
     if (configurationId) await loadConfiguration(configurationId);
     const s = getSettings();
     _automationRevision += 1;
-    applySandboxOverrides(s, overrides, getProviderModelKey);
+    sandboxModules.applySandboxOverrides(s, overrides, getProviderModelKey);
     normalizeGenerationNumericSettings(s);
     updateQigStatusLine();
     saveSettingsDebounced();
@@ -25183,16 +25205,17 @@ async function fillSandbox(mount) {
     mount.innerHTML = `<p class="qig-sandbox-loading" role="status">${uiText("Getting the Sandbox ready...")}</p>`;
     try {
         await ensureQuickImageGenReady();
-        const [{ createSandboxView }] = await Promise.all([
-            import("./lib/sandbox-ui.js"),
+        await Promise.all([
+            loadSandboxModules(),
             loadStylesheetAsync(SANDBOX_STYLESHEET, { id: "qig-sandbox-css", priority: "high" }),
         ]);
         await galleryInitializationPromise;
         if (sandboxMount !== mount) return;
         const controller = getSandboxController();
         controller.setMounted(true);
+        for (const change of pendingSandboxChanges.splice(0)) change(controller);
         mount.replaceChildren();
-        sandboxView = createSandboxView(mount, createSandboxApi(controller));
+        sandboxView = sandboxModules.createSandboxView(mount, createSandboxApi(controller));
     } catch (error) {
         if (sandboxMount !== mount) return;
         log(`Image Sandbox failed to open: ${error.message}`);
@@ -25223,7 +25246,7 @@ function unmountSandbox() {
 }
 
 function openSandbox(entry = null) {
-    if (entry) getSandboxController().useEntry(entry);
+    if (entry) changeSandboxDraft((controller) => controller.useEntry(entry));
     // Pictures can be opened from the Gallery, so close everything covering the page.
     for (const popup of [...openQigPopups]) hidePopup(popup, { restoreFocus: false });
     return globalThis.NeconyanShell?.openIncludedTool?.(SANDBOX_TOOL_ID);
@@ -25233,6 +25256,7 @@ function destroySandbox() {
     unmountSandbox();
     sandboxController?.destroy();
     sandboxController = null;
+    pendingSandboxChanges = [];
 }
 
 const quickImageGenCapability = Object.freeze({

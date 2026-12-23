@@ -5,6 +5,7 @@ import express from 'express';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isPathUnderParent } from '../util.js';
 import { StoryStudioError } from '../story-studio/errors.js';
+import { assertIdeasFit, emptyIdeas, IDEA_LIMITS, ideasAreValid } from '../story-studio/idea-limits.js';
 import {
     assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, listManuscripts, manuscriptExists,
     readManuscript, renameManuscript, saveManuscript,
@@ -15,7 +16,8 @@ export const router = express.Router();
 
 export const STORY_STUDIO_FOLDER = 'story-studio';
 export const STORY_STUDIO_STATE_VERSION = 1;
-export const STORY_STUDIO_MAX_STATE_BYTES = 2 * 1024 * 1024;
+// 2 MiB for the other saved lists, with the ideas' own room on top so that neither can crowd out the other.
+export const STORY_STUDIO_MAX_STATE_BYTES = 2 * 1024 * 1024 + IDEA_LIMITS.ideasBytes;
 export const STORY_STUDIO_LIMITS = Object.freeze({
     archive: 200,
     contradictions: 100,
@@ -106,6 +108,7 @@ export function defaultStoryStudioState(chatId) {
         archive: [],
         librarian: defaultLibrarian(),
         characterChats: { version: 1, activeId: null, threads: [] },
+        ideas: emptyIdeas(),
         revisions: Object.fromEntries(SLICES.map(key => [key, `absent-${key}`])),
     };
 }
@@ -145,7 +148,7 @@ function normalizeLibrarian(value) {
     };
 }
 
-const SLICES = ['archive', 'librarian', 'characterChats'];
+const SLICES = ['archive', 'librarian', 'characterChats', 'ideas'];
 
 function invalid(message) {
     throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', message);
@@ -175,6 +178,9 @@ function validateSlice(key, value, legacy = false) {
         validateIds(threads);
         for (const thread of threads) validateList(thread.messages, STORY_STUDIO_LIMITS.characterChatMessages, 'thread messages');
         if (!array && (threads.length ? !threads.some(thread => thread.id === value.activeId) : value.activeId !== null)) invalid('Invalid active thread.');
+    } else if (key === 'ideas') {
+        if (!ideasAreValid(value)) invalid('Invalid ideas.');
+        if (!legacy) assertIdeasFit(value);
     } else {
         if (!isPlainObject(value)) invalid('Invalid Librarian state.');
         if (value.rollingSummary !== undefined && typeof value.rollingSummary !== 'string') invalid('Invalid rolling summary.');
@@ -203,8 +209,16 @@ export function normalizeStoryStudioState(value, chatId) {
     for (const key of SLICES) validateSlice(key, state[key], true);
     state.characterChats = normalizeCharacterChats(state.characterChats);
     state.librarian = normalizeLibrarian(state.librarian);
-    if (value.revisions !== undefined && !SLICES.every(key => typeof value.revisions?.[key] === 'string' && value.revisions[key])) invalid('Invalid saved revisions.');
-    state.revisions = value.revisions ?? Object.fromEntries(SLICES.map(key => [key, 'legacy-' + crypto.createHash('sha256').update(JSON.stringify(state[key])).digest('hex')]));
+    const legacyRevision = key => 'legacy-' + crypto.createHash('sha256').update(JSON.stringify(state[key])).digest('hex');
+    if (value.revisions === undefined) {
+        state.revisions = Object.fromEntries(SLICES.map(key => [key, legacyRevision(key)]));
+        return state;
+    }
+    if (!isPlainObject(value.revisions)) invalid('Invalid saved revisions.');
+    // Files from before Ideas have no revision for them, and an older server's copy of a story leaves it out.
+    const ideas = value.revisions.ideas ?? (Object.hasOwn(value, 'ideas') ? legacyRevision('ideas') : 'absent-ideas');
+    state.revisions = { ...value.revisions, ideas };
+    if (!SLICES.every(key => typeof state.revisions[key] === 'string' && state.revisions[key])) invalid('Invalid saved revisions.');
     return state;
 }
 

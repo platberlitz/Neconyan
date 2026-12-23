@@ -289,6 +289,25 @@ describe('Story Bundle', () => {
         }
     });
 
+    it('shares chosen ideas only, unless the writer asks for the rest', () => {
+        const idea = (id, status, extra = {}) => ({ id, status, title: `${status.toUpperCase()}-SENTINEL`, text: 'A turn', ...extra });
+        const ideas = { version: 1, items: [idea('a', 'open'), idea('b', 'chosen', { kind: 'development', parentId: 'a', topic: 'premise' }), idea('c', 'discarded')] };
+        const parts = { model: exportModel(context, { outline: storyOutline() }, { title: 'The Keeper' }), ideas };
+        const shared = buildStoryBundle(parts);
+        expect(shared.ideas.items.map(item => item.id)).toEqual(['b']);
+        expect(shared.ideas.items[0]).toMatchObject({ topic: 'premise', parentId: null });
+        expect(JSON.stringify(shared)).not.toMatch(/OPEN-SENTINEL|DISCARDED-SENTINEL/);
+        expect(shared).not.toHaveProperty('includesPrivate');
+        expect(parseStoryBundle(JSON.stringify(shared))).toEqual(shared);
+        expect(buildStoryBundle({ ...parts, ideas: { version: 1, items: [ideas.items[0]] } })).not.toHaveProperty('ideas');
+
+        const full = buildStoryBundle({ ...parts, includeIdeas: true });
+        expect(full.ideas.items.map(item => item.id)).toEqual(['a', 'b', 'c']);
+        expect(parseStoryBundle(JSON.stringify(full)).ideas).toEqual(full.ideas);
+        expect(parseStoryBundle({ ...full, includesPrivate: undefined }).ideas.items.map(item => item.id)).toEqual(['b']);
+        for (const write of [toMarkdown, toHtml, toPlainText]) expect(write(full.manuscript)).not.toContain('SENTINEL');
+    });
+
     it('keeps \'nothing analysed yet\' in the Librarian state instead of reading it as passage 0', () => {
         const state = { lastAnalyzedMesId: null, suggestions: [{ name: 'Lamp', content: 'Brass.', mesId: null, createdAt: 3 }], activity: [{ at: 4, mesId: null }] };
         const once = normalizeBundleLibrarian(state);

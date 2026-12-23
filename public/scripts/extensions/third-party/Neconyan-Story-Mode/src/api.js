@@ -12,6 +12,7 @@ import {
     buildDirection,
     buildManuscript,
     buildRules,
+    escapeMacros,
     buildTransformPrompt,
     canRevertBlock,
     cleanTransformResult,
@@ -202,8 +203,11 @@ export async function updateStoryMeta(patch = {}) {
     return true;
 }
 
+/** The most a story's own rules may hold, in characters. */
+export const MAX_STORY_RULES = 16000;
+
 /** Studio keys a module may keep in this chat's metadata. Each module normalises and caps its own value. */
-const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig', 'connectionConsent', 'cast']);
+const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig', 'connectionConsent', 'cast', 'storyRules']);
 
 /** A raw Studio value from this chat's metadata (prewriter, contextBudget, summaries, promptConfig), or undefined. */
 export function getStudioMeta(key) {
@@ -441,8 +445,23 @@ export function isStoryChat() {
 export function setRules() {
     const settings = getSettings();
     const card = getCardConfig();
-    const text = buildRules(card?.instruction || settings.rules, { lengthHint: settings.lengthHint });
+    const text = [buildRules(card?.instruction || settings.rules, { lengthHint: settings.lengthHint }), escapeMacros(getStoryRules())].filter(Boolean).join('\n\n');
     ctx().setExtensionPrompt(PROMPT_RULES_KEY, text, IN_CHAT, RULES_DEPTH, false, ROLE_SYSTEM);
+}
+
+/** The open story's own rules, sent after the card's or the general ones. No other story has them. */
+export function getStoryRules() {
+    const value = getStudioMeta('storyRules');
+    return typeof value === 'string' ? value.trim() : '';
+}
+
+export async function setStoryRules(text) {
+    const value = String(text ?? '').trim();
+    if (value === getStoryRules()) return true;
+    if (value.length > MAX_STORY_RULES) throw new Error('This story\'s rules are full. Shorten them in Meownuscript\'s settings first.');
+    if (await setStudioMeta({ storyRules: value || null }) === false) return false;
+    if (isEnabled()) setRules();
+    return true;
 }
 
 export function clearRules() {

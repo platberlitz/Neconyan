@@ -1366,6 +1366,7 @@ function mountWizard(root, { metadata, chatKey, options, close }) {
     let state = loadDraft(metadata);
     if (WIZARD_FIELDS.includes(options.field)) state = focusField(state, options.field);
     if (options.stage === 'preview') state.stage = 'preview';
+    const answers = new Map(Object.entries(options.answers ?? {}).map(([field, text]) => [field, cleanBlock(text, WIZARD_LIMITS.answer)]));
     let busy = '';
     let controller = null;
     let disposed = false;
@@ -1377,6 +1378,18 @@ function mountWizard(root, { metadata, chatKey, options, close }) {
     let planLoading = false;
     let planFailed = false;
     const editing = new Map();
+    let offered = null;
+
+    /** Puts a ready answer in the box once per field, and never over anything typed there. */
+    const offerAnswer = (field) => {
+        if (offered?.field === field) return;
+        if (offered && answer.value === offered.text) answer.value = '';
+        offered = { field, text: '' };
+        const text = answers.get(field);
+        if (!text || answer.value.trim()) return;
+        answers.delete(field);
+        answer.value = offered.text = text;
+    };
 
     const progress = h('span', 'sbstory-wizard-progress', '', { 'aria-live': 'polite' });
     const head = h('div', 'sbstory-wizard-head');
@@ -1621,6 +1634,7 @@ function mountWizard(root, { metadata, chatKey, options, close }) {
             log.append(ask);
             answer.hidden = false;
             answer.placeholder = question.placeholder;
+            offerAnswer(question.field);
             answer.disabled = Boolean(busy);
             hint.hidden = false;
             hint.textContent = question.hint;
@@ -1825,6 +1839,7 @@ function mountWizard(root, { metadata, chatKey, options, close }) {
  * Opens the Story Wizard for the open chat in a host popup. `options`:
  * - `field`: ask this field first ('title', 'premise', 'tone', 'characters' or 'outline');
  * - `stage`: 'preview' to open on the preview;
+ * - `answers`: text to put in the answer box for a field, for the writer to check and send;
  * - `onCommitted(result)`: runs after a Commit with the counts from `applyCommit`.
  * Resolves to `{ close, done }`, where `done` settles when the dialog closes (with the commit result
  * or null), or to null when no chat is open. A second call while open returns the open dialog.

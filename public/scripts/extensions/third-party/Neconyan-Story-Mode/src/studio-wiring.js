@@ -40,6 +40,7 @@ const state = {
     media: null,
     wizard: null,
     mediaLoading: null,
+    refreshIdeas: null,
     getWorkshop: () => null,
 };
 
@@ -92,6 +93,14 @@ export async function sendSelectionToWorkshop(payload) {
     return workshop.sendSelection({ text, mesId: payload?.mesId ?? null });
 }
 
+/** Opens the Workshop with an idea quoted in its message box. Nothing is sent. */
+export async function sendIdeaToWorkshop(text) {
+    const workshop = await state.getWorkshop();
+    if (typeof workshop?.sendIdea !== 'function') throw new Error('The Workshop is still loading. Try again in a moment.');
+    studio.openInspectorTab('workshop');
+    if (!workshop.sendIdea({ text })) throw new Error('The Workshop is busy. Try again when it has finished.');
+}
+
 /** A Librarian finding opens Whole-Passage Refine with the suggested fix as its instruction. */
 export function fixPassage(mesId, suggestedFix) {
     const id = Number(mesId);
@@ -136,9 +145,11 @@ async function withMedia(run, failure) {
     }
 }
 
-async function openWizard() {
+/** `answers` fills the wizard's answer box field by field, for the writer to check and send. */
+export async function openWizard({ answers = null } = {}) {
     state.wizard = await import('./wizard.js');
     await state.wizard.openStoryWizard({
+        answers,
         onCommitted: () => {
             refreshStudioWiring();
             studio.refreshStudio(api.ctx());
@@ -239,6 +250,10 @@ function mountTray() {
             ui.setDirectionText(card?.instruction || card?.description || card?.title || '');
             setPrewriteSection(null);
         },
+        onKeep: async (card) => {
+            const { keepIdea } = await import('./ideas-use.js');
+            await keepIdea({ title: card?.title, text: card?.instruction || card?.description });
+        },
     }));
     setPrewriteSection(state.traySection);
 }
@@ -268,6 +283,39 @@ function registerPromptsPanel() {
             state.promptsCleanup = debug.renderPromptsDebugTab(container, { tab: 'prompts', toast });
         },
     });
+}
+
+/** The Ideas tab and its store load the first time the tab is on show. */
+function registerIdeasPanel() {
+    let host = null;
+    let panel = null;
+    const show = async () => {
+        if (!host || studio.currentTab() !== 'ideas' || !api.isEnabled() || !api.hasChat()) return;
+        try {
+            panel ??= await import('./ideas-panel.js');
+            if (state.installed && host.isConnected) panel.renderIdeas(host, { openWizard, sendIdeaToWorkshop });
+        } catch (error) {
+            console.error('[Story Mode] Ideas could not load', error);
+            host.textContent = 'Ideas didn\'t load. Reload the page to try again.';
+        }
+    };
+    const stopTabs = studio.onInspectorTab(() => void show());
+    const stopPanel = studio.registerInspectorPanel('ideas', {
+        render(container) {
+            host = document.createElement('div');
+            host.className = 'sbstory-ideas';
+            container.append(host);
+            void show();
+        },
+    });
+    state.refreshIdeas = () => void show();
+    return () => {
+        stopTabs();
+        stopPanel();
+        panel?.disposeIdeas();
+        host = null;
+        state.refreshIdeas = null;
+    };
 }
 
 function startLibrarian() {
@@ -325,6 +373,7 @@ export function installStudioWiring({ getWorkshop, showStories = null } = {}) {
         return () => codex.configureCodex({ getLastActivatedLore: null, openMemory: null });
     });
     guard('Prompts & Debug', registerPromptsPanel);
+    guard('Ideas', registerIdeasPanel);
     guard('Librarian', () => {
         state.librarian = startLibrarian();
         return () => {
@@ -333,7 +382,7 @@ export function installStudioWiring({ getWorkshop, showStories = null } = {}) {
         };
     });
     guard('Header actions', () => studio.configureStudio({
-        onWizard: openWizard,
+        onWizard: () => openWizard(),
         onExport: openExport,
         onPromptBlocks: openPromptBlocks,
         onPrewriteSection: (id) => setPrewriteSection(id),
@@ -379,6 +428,7 @@ export function studioChatChanged() {
     disposeStoryTray();
     if (api.isEnabled()) mountTray();
     void state.librarian?.refresh?.();
+    state.refreshIdeas?.();
     redrawBudget();
     state.wizard?.closeStoryWizard?.();
 }

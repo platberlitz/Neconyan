@@ -2,7 +2,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { expect } from '@playwright/test';
+import { chromium, expect, firefox, webkit } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
 test.setTimeout(180000);
@@ -11,7 +11,7 @@ const SHOTS = process.env.NECONYAN_SANDBOX_SHOTS;
 const PICTURES = await Promise.all(['ai4.png', 'default-expressions/joy.png'].map(name =>
     readFile(new URL(`../public/img/${name}`, import.meta.url)).then(data => data.toString('base64'))));
 
-async function start(app, { phone = false, provider = 'local' } = {}) {
+async function start(app, { phone = false, provider = 'local', opened = true } = {}) {
     const account = await app.account({ phone, configureSettings(saved) {
         saved.extension_settings['quick-image-gen'] = {
             _syncCacheId: randomUUID(), provider, setupWizardSeen: true, useLastMessage: false, useLLMPrompt: false,
@@ -46,6 +46,7 @@ async function start(app, { phone = false, provider = 'local' } = {}) {
         await page.evaluate(() => window.NeconyanShell.openIncludedTool('image-sandbox'));
         await expect(sandbox).toBeVisible();
     };
+    if (!opened) return { account, page, sandbox, server, open };
     await open();
     const invite = page.locator('.neconyan-tool-tour-invite .menu_button').last();
     if (await invite.isVisible()) await invite.click();
@@ -154,6 +155,112 @@ for (const phone of [false, true]) {
         await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 60000 });
         await open();
         await expect(sandbox.locator('#qig-sandbox-prompt')).toHaveValue('kept draft');
+    });
+}
+
+for (const phone of [false, true]) {
+    test(`${phone ? 'phone' : 'desktop'} Sandbox loads on first use, says when it cannot, and Retry keeps the chosen picture`, async ({ app }) => {
+        const { account, page, sandbox } = await start(app, { phone, opened: false });
+        const fetched = () => page.evaluate(() => performance.getEntriesByType('resource')
+            .map(entry => new URL(entry.name).pathname).filter(name => /quick-image-gen\/lib\/sandbox-/.test(name)));
+        expect(await fetched()).toEqual([]);
+
+        let failing = true;
+        const asked = [];
+        const failures = [];
+        page.on('requestfailed', request => failures.push(new URL(request.url()).pathname.split('/').pop()));
+        await account.context.route('**/quick-image-gen/sandbox.css*', route => (failing ? route.abort() : route.continue()));
+        await account.context.route('**/lib/sandbox-queue.js*', async route => {
+            asked.push(route.request().url());
+            const refuse = failing;
+            await new Promise(resolve => setTimeout(resolve, 500));
+            return refuse ? route.abort() : route.continue();
+        });
+        // Two presses in a row, the way "Open in Sandbox" under a picture does it.
+        await page.evaluate(async () => {
+            const { getExtensionCapability } = await import('/scripts/neconyan-conversation/extension-capabilities.js');
+            const entry = { prompt: 'the chosen picture', negative: 'blur', metadataSettings: {} };
+            getExtensionCapability('quick-image-gen').openSandbox(entry);
+            getExtensionCapability('quick-image-gen').openSandbox(entry);
+        });
+        await expect(page.locator('.qig-sandbox-loading[role="status"]')).toHaveText('Getting the Sandbox ready...');
+        const failed = page.locator('.qig-sandbox-loading[role="alert"]');
+        await expect(failed).toContainText('The Image Sandbox could not open.');
+        await expect(failed).toHaveCount(1);
+        await expect(sandbox).toHaveCount(0);
+        // Both failures are in before Retry, so it cannot be answered by the first try's late file.
+        await expect.poll(() => failures.filter(name => /^sandbox[-.]/.test(name)).sort()).toEqual(['sandbox-queue.js', 'sandbox.css']);
+        expect(asked).toHaveLength(1);
+        await shoot(page, `${phone ? 'phone' : 'desktop'}-failed`);
+
+        failing = false;
+        await failed.getByRole('button', { name: 'Retry' }).click();
+        await expect(sandbox).toBeVisible();
+        await expect(sandbox).toHaveCount(1);
+        await expect(page.locator('.qig-sandbox-mount')).toHaveCount(1);
+        expect(await page.evaluate(() => [...document.styleSheets].filter(sheet => sheet.href?.includes('/quick-image-gen/sandbox.css')).length)).toBe(1);
+        await expectLayout(page);
+        await expect(sandbox.locator('#qig-sandbox-prompt')).toHaveValue('the chosen picture');
+        expect(asked).toHaveLength(2);
+    });
+}
+
+// WebKit remembers a file that failed as another module's import and never asks for it again, so Retry is proved in each browser.
+for (const browserType of [chromium, firefox, webkit]) {
+    test(`${browserType.name()} loads the Sandbox modules again after any one of them failed`, async () => {
+        const root = new URL('../public/', import.meta.url);
+        const source = (await readFile(new URL('scripts/extensions/quick-image-gen/index.js', root), 'utf8')).replace(/\r\n/g, '\n');
+        const from = source.indexOf('function loadSandboxModules() {');
+        const loader = `let sandboxModules = null; let sandboxModulesLoad = null;
+            ${source.slice(from, source.indexOf('\n}\n', from) + 3)}
+            export const load = () => loadSandboxModules().then(() => typeof sandboxModules.createSandboxView, () => 'failed');`;
+        const browser = await browserType.launch();
+        try {
+            for (const name of ['state', 'prompt-tools', 'plan', 'queue', 'controller', 'ui']) {
+                const page = await browser.newPage();
+                let failing = true;
+                await page.route('http://sandbox.test/**', async route => {
+                    const { pathname } = new URL(route.request().url());
+                    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Sandbox</p>' });
+                    if (pathname.endsWith('/loader.js')) return route.fulfill({ contentType: 'text/javascript', body: loader });
+                    // The app's translations bring the whole app with them, and it is already running when the Sandbox opens.
+                    if (pathname === '/scripts/i18n.js') return route.fulfill({ contentType: 'text/javascript', body: 'export const translate = text => text;' });
+                    if (failing && pathname.endsWith(`/sandbox-${name}.js`)) return route.abort();
+                    return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(pathname.slice(1), root), 'utf8') });
+                });
+                await page.goto('http://sandbox.test/');
+                const load = () => page.evaluate(async () => (await import('/scripts/extensions/quick-image-gen/loader.js')).load());
+                expect(await load(), name).toBe('failed');
+                failing = false;
+                expect(await load(), name).toBe('function');
+                await page.close();
+            }
+
+            // The stylesheet is asked for again too, so Retry cannot open the page without its styles.
+            const page = await browser.newPage();
+            let missing = true;
+            const sheets = [];
+            await page.route('http://sandbox.test/**', async route => {
+                const { pathname, search } = new URL(route.request().url());
+                if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="application/json" id="neconyan-style-labels">{"css/sheet.css":"abc123"}</script><p>Sandbox</p>' });
+                if (pathname.endsWith('.js')) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(pathname.slice(1), root), 'utf8') });
+                sheets.push(pathname + search);
+                return missing ? route.abort() : route.fulfill({ contentType: 'text/css', body: 'p { color: rgb(1, 2, 3); }' });
+            });
+            await page.goto('http://sandbox.test/');
+            const style = () => page.evaluate(async () => {
+                const { loadStylesheetAsync } = await import('/scripts/dynamic-styles.js');
+                return loadStylesheetAsync('css/sheet.css', { id: 'qig-sandbox-css', priority: 'high' })
+                    .then(() => window.getComputedStyle(document.querySelector('p')).color, () => 'failed');
+            });
+            expect(await style()).toBe('failed');
+            missing = false;
+            expect(await style()).toBe('rgb(1, 2, 3)');
+            expect(sheets).toEqual(['/css/sheet.css?v=abc123', '/css/sheet.css?v=abc123']);
+            await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(1);
+        } finally {
+            await browser.close();
+        }
     });
 }
 

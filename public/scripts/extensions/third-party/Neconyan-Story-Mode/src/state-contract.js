@@ -99,6 +99,14 @@ export function validArchive(list) {
 
 const slices = ['archive', 'librarian', 'characterChats'];
 
+/** Ideas are checked only when the server sends them, so a story still opens beside a server from before Ideas. */
+function validIdeas(state) {
+    if (state.ideas === undefined) return true;
+    return state.ideas?.version === 1 && Array.isArray(state.ideas.items)
+        && state.ideas.items.every(item => typeof item?.id === 'string' && item.id)
+        && typeof state.revisions?.ideas === 'string' && Boolean(state.revisions.ideas);
+}
+
 function validState(state, chatId) {
     const chats = state?.characterChats;
     return state?.version === 1 && state.chatId === chatId && validArchive(state.archive)
@@ -108,7 +116,8 @@ function validState(state, chatId) {
         && chats.threads.every(thread => typeof thread?.id === 'string' && thread.id && Array.isArray(thread.messages) && thread.messages.length <= 80
             && thread.messages.every(message => message && typeof message === 'object' && !Array.isArray(message)))
         && (chats.threads.length ? chats.threads.some(thread => thread.id === chats.activeId) : !chats.activeId)
-        && slices.every(slice => typeof state.revisions?.[slice] === 'string' && state.revisions[slice]);
+        && slices.every(slice => typeof state.revisions?.[slice] === 'string' && state.revisions[slice])
+        && validIdeas(state);
 }
 
 export async function requestStudioState(action, body, {

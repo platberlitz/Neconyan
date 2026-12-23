@@ -404,8 +404,8 @@ describe('Story Studio shell contract', () => {
         expect(css).toContain('--sbst-binder-width: clamp(180px, 15vw, 280px);');
         expect(css).toContain('--sbst-inspector-width: clamp(232px, 20.5vw, 320px);');
         // From 1280 the panes widen a little, so Binder views and Inspector tabs each sit on
-        // one line while the manuscript keeps about 500px.
-        expect(css).toMatch(/@media \(min-width: 1280px\) \{\s*html body\.sbstory\.sbstory-studio \{\s*--sbst-binder-width: clamp\(224px, 17\.5vw, 300px\);\s*--sbst-inspector-width: clamp\(312px, 24\.375vw, 400px\);/);
+        // one line while the manuscript keeps about 490px.
+        expect(css).toMatch(/@media \(min-width: 1280px\) \{\s*html body\.sbstory\.sbstory-studio \{\s*--sbst-binder-width: clamp\(224px, 17\.5vw, 300px\);\s*--sbst-inspector-width: clamp\(326px, 24\.375vw, 400px\);/);
         expect(css).toMatch(/\.sbstory-binder-views \{[^}]*grid-template-columns: repeat\(3, auto\);/);
         // Wider binders and the phone sheet keep three equal segments.
         expect(css).toMatch(/@container \(min-width: 290px\) \{\s*html body\.sbstory\.sbstory-studio #sbstory-binder \.sbstory-binder-views \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);

@@ -105,7 +105,7 @@ test('an attribute that data-i18n reaches through a scoped key is not an exact c
     } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
-const collisionIsolatedEnglish = new Set(['Follow', 'Enter', 'Change', ...independentExact]);
+const collisionIsolatedEnglish = new Set(['Follow', 'Enter', 'Change', 'Discarded', ...independentExact]);
 
 test('the real tree no longer collects the four scoped English texts, and still collects every scoped key', () => {
     const run = spawnSync(process.execPath, [script, '--list'], { cwd: root, encoding: 'utf8', env: quietEnv, maxBuffer: 64 * 1024 * 1024 });
