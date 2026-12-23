@@ -2808,6 +2808,8 @@ body.neconyan .sb-console-log-output {
     body.neconyan #UI-language-block label { display: inline-flex; align-items: center; }
     body.neconyan #account_controls { flex-wrap: wrap; }
     body.neconyan #account_controls button { flex: 1 1 120px; }
+    body.neconyan #user-settings-block #account_controls > .menu_button,
+    body.neconyan #user-settings-block #account_controls > .menu_button > span { white-space: normal; }
     body.neconyan .neconyan-account-title-row { align-items: stretch; flex-direction: column; }
     body.neconyan .neconyan-account-info-grid,
     body.neconyan .neconyan-account-facts,

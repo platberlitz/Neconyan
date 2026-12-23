@@ -656,7 +656,9 @@ body.reduced-motion #user-settings-block .nn-settings-cards :is(.nn-cw-button, .
         width: 100%;
         min-width: 0;
         margin: 0;
+        padding-inline: 8px;
         justify-content: center;
+        white-space: normal;
     }
 
     .sb-settings-detail .nn-miso-guide-primary {

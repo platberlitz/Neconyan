@@ -44,7 +44,7 @@ describe('group editor tab row', () => {
         const tabs = [...row.matchAll(/<button type="button" id="rm_group_tab_(\w+)" class="sb-group-editor-tab" role="tab" data-tab="(\w+)" aria-selected="(\w+)" aria-controls="rm_group_panel_(\w+)" tabindex="(-?\d)"><span data-i18n="([^"]+)">/g)]
             .map(match => ({ id: match[1], tab: match[2], selected: match[3], controls: match[4], tabindex: match[5], label: match[6] }));
         // Cast reuses Catelier's scoped key, so its English never becomes a page-wide exact caption.
-        expect(tabs.map(tab => tab.label)).toEqual(['scoped.cast.title', 'Turns', 'Opening', 'Fine-tuning']);
+        expect(tabs.map(tab => tab.label)).toEqual(['scoped.cast.title', 'scoped.group_editor.turns', 'Opening', 'Fine-tuning']);
         expect(tabs.every(tab => tab.id === tab.tab && tab.controls === tab.tab)).toBe(true);
         expect(tabs.map(tab => tab.selected)).toEqual(['true', 'false', 'false', 'false']);
         expect(tabs.map(tab => tab.tabindex)).toEqual(['0', '-1', '-1', '-1']);

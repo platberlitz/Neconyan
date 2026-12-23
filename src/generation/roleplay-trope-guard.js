@@ -11,6 +11,7 @@ import { ROLEPLAY_TROPE_GUARD_KEY, roleplayTropeGuardIdentity } from './trope-gu
 import {
     buildTropeGuardRewriteMessages,
     getTropeGuardBanList,
+    getTropeGuardCaughtNames,
     isTropeGuardAgent,
     normalizeTropeGuardRewriteOutput,
     parseTropeGuardVerdict,
@@ -97,7 +98,7 @@ export async function runRoleplayTropeGuardRewrite(context, options) {
         if (isRoleplayAgentStop(error) || error?.name === 'AbortError' || context.signal?.aborted) throw error;
         failure = String(error?.message || 'The rewrite request failed.').slice(0, 500);
     }
-    const marker = { status: failure ? 'failed' : 'rewritten', tropes: caught, ...(failure ? { error: failure } : {}), at: Date.now() };
+    const marker = { status: failure ? 'failed' : 'rewritten', tropes: caught, names: getTropeGuardCaughtNames(caught, banList), ...(failure ? { error: failure } : {}), at: Date.now() };
     const nextResults = { ...results, [agent.id]: { ...result, tropeGuardRewrite: marker } };
     const extra = {};
     if (!failure) {

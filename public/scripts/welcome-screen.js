@@ -3,7 +3,8 @@ import { characters, chat, deleteCharacterChatByName, displayVersion, doNewChat,
 import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat, selected_group } from './group-chats.js';
 import { extension_settings } from './extensions.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
-import { formatInterfaceCount } from './localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
+import { uiText } from './ui-text.js';
 import { getCurrentUserHandle } from './user.js';
 
 import { isIOSWebKitPlatform } from './mobile-send-button.js';
@@ -64,7 +65,7 @@ const WELCOME_TUTORIAL_STEPS = Object.freeze([
 
 // Simple Mode is three steps: connect, meet a character, say hello.
 const SIMPLE_TUTORIAL_STEPS = Object.freeze([
-    { speaker: 'Miso', image: 'img/neconyan/tour/tour-01-miso-connect.webp?v=20260916-assistants', title: 'First paws: connect a model', body: 'Meowlcome~! A character needs an AI model to talk with, so that comes first. Open **Connections**, pick your provider, paste your key, choose a model, then press Connect.', hint: 'No key yet? OpenRouter can sign you in from that page. Press Test when you are done and tell me if it worked, I wanna cheer!', actions: [{ label: 'Open connections', type: 'open-tab', value: 'left:api' }] },
+    { speaker: 'Miso', image: 'img/neconyan/tour/tour-01-miso-connect.webp?v=20260916-assistants', title: 'First paws: connect a model', body: 'Meowlcome~! A character needs an AI model to talk with, so that comes first. Open **Connections**, pick your provider, paste your key, choose a model, then press Connect.', hint: 'No key yet? OpenRouter can sign you in from that page. Press Test Message when you are done and tell me if it worked, I wanna cheer!', actions: [{ label: 'Open connections', type: 'open-tab', value: 'left:api' }] },
     { speaker: 'Miso', image: 'img/neconyan/tour/tour-02-miso-characters.webp?v=20260916-assistants', title: 'Meet your chat pal', body: 'Open **Characters** to see who is home; on a new account Taro, Nori and I are already there. Want somebody new? **Find characters** searches card sites and adds one in a tap.', hint: 'Got a card file or a link from somewhere else? Home → Import a character takes those.', actions: [{ label: 'Open characters', type: 'open-characters-menu' }, { label: 'Find characters', type: 'find-characters' }] },
     { speaker: 'Miso, Taro and Nori', title: 'Say hello!', body: 'Pick a character, press Open chat and send a message. That’s the whole recipe! When a chat gets long, the LLM writes down what happened; **Memory** in the sidebar shows it.\nWant more? **Show all features** in the sidebar brings everything back.\nGot a question about Neconyan or anything else? Ask us in **Scratchpad**.', ending: true, actions: [{ label: 'Ask in Scratchpad', type: 'open-scratchpad' }] },
 ]);
@@ -74,7 +75,7 @@ const SIMPLE_MODE_QUESTION_STEP = Object.freeze({
     image: 'img/neconyan/tour/tour-06-nori-extensions.webp?v=20260916-assistants',
     title: 'Want to keep things simple?',
     body: 'Neconyan has a lot of buttons. Like, a lot. **Simple Mode** keeps the chat, your characters and Persona, Find characters, a short Connections page, Memory, presets, lorebooks, Agents, Notebooks and the Scratchpad, and tucks the rest away.',
-    hint: 'Change your mind any time in Settings → Appearance.',
+    hint: 'Change your mind any time in Settings → Layout.',
 });
 
 const ASSISTANT_MEETING_STEP = Object.freeze({
@@ -479,7 +480,12 @@ function buildWelcomeTemplateData(chats, assistantPersonalities = null, homeChar
         ? assistantPersonalities.map(personality => ({
             ...personality,
             genderLegend: t`${personality.name} gender`,
-            variants: personality.variants.map(variant => ({ ...variant, label: assistantGenderLabel(variant.gender), selected: variant.gender === getAssistantGender(personality.id) })),
+            portraitAlt: t`${personality.name} assistant portrait`,
+            scratchpadAriaLabel: t`Ask ${personality.name} in Scratchpad`,
+            variants: personality.variants.map(variant => {
+                const label = assistantGenderLabel(variant.gender);
+                return { ...variant, label, updateAriaLabel: t`Install updated ${personality.name} (${label}) copy`, selected: variant.gender === getAssistantGender(personality.id) };
+            }),
             initialPortrait: personality.variants.find(variant => variant.gender === getAssistantGender(personality.id))?.portrait || '',
         }))
         : assistantPersonalities;
@@ -492,8 +498,8 @@ function buildWelcomeTemplateData(chats, assistantPersonalities = null, homeChar
                 ? t`${character.lorebookName} (${character.lorebookEntryCount} entries)`
                 : character.lorebookName,
             purrksSummary: character.purrksCount > 0 ? formatInterfaceCount('catelier_purrks', character.purrksCount, { translate, getCurrentLocale }) : '',
-            greetingsSummary: character.alternateGreetingCount > 0 ? t`${character.alternateGreetingCount + 1} greetings` : '',
-            portraitAlt: t`${character.name} portrait`,
+            greetingsSummary: character.alternateGreetingCount > 0 ? formatLocaleSlots(translate('${0} greetings', 'scoped.home.greetings'), character.alternateGreetingCount + 1) : '',
+            portraitAlt: formatLocaleSlots(translate('${0} portrait', 'scoped.home.portrait'), character.name),
             openLabel: t`Open ${character.name}`,
             openAriaLabel: t`Open ${character.name} in Roleplay`,
         }))
@@ -1467,7 +1473,7 @@ function setAssistantPickerStatus(root, message, error = false) {
 
 function assertAssistantOpeningCurrent(origin) {
     if (origin.account !== getCurrentUserHandle() || origin.generation !== getChatGeneration() || is_send_press || is_group_generating || origin.isCurrent?.() === false) {
-        throw new Error('The workspace changed. Your installed assistant is available in Characters.');
+        throw new Error(uiText('The workspace changed. Your installed assistant is available in Characters.'));
     }
 }
 
@@ -1481,12 +1487,12 @@ async function activateInstalledAssistant(assistantId, result, origin) {
     let shortcutAssigned = false;
     let opened = false;
     try {
-        if (await flushCharacterSaveDebounced() === false) throw new Error('Save the current character before opening an assistant.');
+        if (await flushCharacterSaveDebounced() === false) throw new Error(uiText('Save the current character before opening an assistant.'));
         assertAssistantOpeningCurrent(origin);
         await getCharacters();
         assertAssistantOpeningCurrent(origin);
         const characterId = characters.findIndex(character => character.avatar === result.avatar);
-        if (characterId < 0) throw new Error('The installed assistant was not returned by the character list.');
+        if (characterId < 0) throw new Error(uiText('The installed assistant was not returned by the character list.'));
 
         const avatarStem = result.avatar.replace(/\.[^/.]+$/, '');
         if (!overrides.some(override => override?.name === avatarStem)) {
@@ -1496,15 +1502,15 @@ async function activateInstalledAssistant(assistantId, result, origin) {
         accountStorage.setItem(assistantAvatarKey, result.avatar);
         accountStorage.setItem(assistantVariantKey, assistantId);
         shortcutAssigned = true;
-        if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('The assistant was installed, but its shortcut could not be saved.');
+        if (await saveSettings(0, { returnResult: true }) !== true) throw new Error(uiText('The assistant was installed, but its shortcut could not be saved.'));
         assertAssistantOpeningCurrent(origin);
         const selected = await selectCharacterById(characterId, { switchMenu: false });
         // null: a newer chat open took over, which is the workspace changing rather than the chat failing to open.
-        if (selected === null) throw new Error('The workspace changed. Your installed assistant is available in Characters.');
-        if (!selected) throw new Error('The assistant was installed, but its chat could not be opened.');
+        if (selected === null) throw new Error(uiText('The workspace changed. Your installed assistant is available in Characters.'));
+        if (!selected) throw new Error(uiText('The assistant was installed, but its chat could not be opened.'));
         opened = true;
         if (origin.account !== getCurrentUserHandle() || characters[this_chid]?.avatar !== result.avatar || origin.isCurrent?.() === false) {
-            throw new Error('The workspace changed before the assistant finished opening.');
+            throw new Error(uiText('The workspace changed before the assistant finished opening.'));
         }
         setActiveCharacter(result.avatar);
         syncNeconyanAssistantTools();
@@ -1545,7 +1551,7 @@ function seedBundledAssistants() {
                     body: JSON.stringify({ id: `${personality}-${getAssistantGender(personality)}` }),
                 });
                 const result = await response.json().catch(() => ({}));
-                if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || 'The assistant could not be installed.');
+                if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || uiText('The assistant could not be installed.'));
                 installed.push(result);
             }
             if (homeCharacterOpenPromise) {
@@ -1587,7 +1593,7 @@ function seedBundledAssistants() {
 /** Open a bundled assistant through the same guarded installation path as the Home picker. */
 export async function openBundledAssistant(assistantId, { isCurrent = () => true } = {}) {
     if (!/^(miso|taro|nori)-(male|female|neutral)$/.test(assistantId)) throw new Error('Choose Miso, Taro or Nori.');
-    if (assistantSelectionPending) throw new Error('An assistant is still opening. Try again in a moment.');
+    if (assistantSelectionPending) throw new Error(uiText('An assistant is still opening. Try again in a moment.'));
     const origin = { account: getCurrentUserHandle(), generation: getChatGeneration(), isCurrent };
     assertAssistantOpeningCurrent(origin);
     assistantSelectionPending = true;
@@ -1598,7 +1604,7 @@ export async function openBundledAssistant(assistantId, { isCurrent = () => true
             body: JSON.stringify({ id: assistantId, preferred_avatar: previousVariant === assistantId ? getPermanentAssistantAvatar() : undefined }),
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || 'The assistant could not be installed.');
+        if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || uiText('The assistant could not be installed.'));
         assistantCatalogPromise = null;
         return await activateInstalledAssistant(assistantId, result, origin);
     } finally {
@@ -1641,7 +1647,7 @@ async function updateSelectedAssistant(root, button) {
             body: JSON.stringify({ id: assistantId, avatar: installedAvatar }),
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || 'The assistant update could not be installed.');
+        if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || uiText('The assistant update could not be installed.'));
         assistantCatalogPromise = null;
         await activateInstalledAssistant(assistantId, result, origin);
     } catch (error) {
@@ -1693,7 +1699,7 @@ function initializeAssistantPicker(root) {
         row.querySelectorAll('input[data-assistant-variant]').forEach(input => input.addEventListener('change', () => {
             setAssistantGender(row.dataset.assistantPersonality, input.dataset.gender);
             updateAssistantPickerRow(row);
-            setAssistantPickerStatus(picker, `${row.dataset.assistantName || 'Assistant'} is ready to open.`);
+            setAssistantPickerStatus(picker, t`${row.dataset.assistantName || translate('Assistant')} is ready to open.`);
         }));
         row.querySelector('[data-assistant-open]')?.addEventListener('click', () => void openSelectedAssistant(picker, row));
         row.querySelector('[data-assistant-scratchpad]')?.addEventListener('click', () => void openScratchpadFromWelcome(row.dataset.assistantPersonality));
@@ -1725,7 +1731,7 @@ function setHomeCharacterPickerStatus(root, message, error = false) {
 
 function assertHomeCharacterOpeningCurrent(origin) {
     if (origin.account !== getCurrentUserHandle() || origin.generation !== getChatGeneration() || is_send_press || is_group_generating || origin.isCurrent?.() === false) {
-        throw new Error('The workspace changed. Your character is available in Characters.');
+        throw new Error(uiText('The workspace changed. Your character is available in Characters.'));
     }
 }
 
@@ -1738,19 +1744,19 @@ async function activateInstalledHomeCharacter(result, origin) {
     let overrideSaved = false;
     let opened = false;
     try {
-        if (await flushCharacterSaveDebounced() === false) throw new Error('Save the current character before opening another.');
+        if (await flushCharacterSaveDebounced() === false) throw new Error(uiText('Save the current character before opening another.'));
         assertHomeCharacterOpeningCurrent(origin);
         await getCharacters();
         assertHomeCharacterOpeningCurrent(origin);
         const characterIndex = characters.findIndex(character => character.avatar === result.avatar);
-        if (characterIndex < 0) throw new Error('The character was not returned by the character list.');
+        if (characterIndex < 0) throw new Error(uiText('The character was not returned by the character list.'));
 
         const avatarStem = result.avatar.replace(/\.[^/.]+$/, '');
         if (spriteFolder && !overrides.some(override => override?.name === avatarStem)) {
             addedOverride = { name: avatarStem, path: spriteFolder };
             overrides.push(addedOverride);
             if (await saveSettings(0, { returnResult: true }) !== true) {
-                throw new Error('The character was added, but its expression folder could not be saved.');
+                throw new Error(uiText('The character was added, but its expression folder could not be saved.'));
             }
             overrideSaved = true;
         }
@@ -1767,11 +1773,11 @@ async function activateInstalledHomeCharacter(result, origin) {
         }
         assertHomeCharacterOpeningCurrent(origin);
         const selected = await selectCharacterById(characterIndex, { switchMenu: false });
-        if (selected === null) throw new Error('The workspace changed. Your character is available in Characters.');
-        if (!selected) throw new Error('The character was added, but its chat could not be opened.');
+        if (selected === null) throw new Error(uiText('The workspace changed. Your character is available in Characters.'));
+        if (!selected) throw new Error(uiText('The character was added, but its chat could not be opened.'));
         opened = true;
         if (origin.account !== getCurrentUserHandle() || characters[this_chid]?.avatar !== result.avatar || origin.isCurrent?.() === false) {
-            throw new Error('The workspace changed before the character finished opening.');
+            throw new Error(uiText('The workspace changed before the character finished opening.'));
         }
         setActiveCharacter(result.avatar);
         saveSettingsDebounced();
@@ -1822,7 +1828,7 @@ export async function openBundledHomeCharacter(characterId, { preferredAvatar = 
         throw new Error('Choose a valid Home character.');
     }
     if (homeCharacterSelectionPending || assistantSelectionPending) {
-        throw new Error('A character is still opening. Try again in a moment.');
+        throw new Error(uiText('A character is still opening. Try again in a moment.'));
     }
     const origin = { account: getCurrentUserHandle(), generation: getChatGeneration(), isCurrent };
     assertHomeCharacterOpeningCurrent(origin);
@@ -1840,7 +1846,7 @@ export async function openBundledHomeCharacter(characterId, { preferredAvatar = 
             });
             const result = await response.json().catch(() => ({}));
             if (!response.ok || !result.avatar) {
-                throw new Error(result.error || 'The character could not be opened.');
+                throw new Error(result.error || uiText('The character could not be opened.'));
             }
             homeCharacterCatalogPromise = null;
             return await activateInstalledHomeCharacter(result, origin);
@@ -2600,9 +2606,9 @@ function setNeconyanRailCollapsed(collapsed) {
     document.documentElement.dataset.neconyanSidebar = nextCollapsed ? 'closed' : 'open';
     const toggle = document.getElementById('neconyan-sidebar-toggle');
     toggle?.setAttribute('aria-expanded', String(!nextCollapsed));
-    toggle?.setAttribute('aria-label', nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    toggle?.setAttribute('aria-label', nextCollapsed ? t`Expand sidebar` : t`Collapse sidebar`);
     if (toggle instanceof HTMLButtonElement) {
-        toggle.title = nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+        toggle.title = nextCollapsed ? t`Expand sidebar` : t`Collapse sidebar`;
         toggle.innerHTML = `<i class="fa-solid ${nextCollapsed ? 'fa-angles-right' : 'fa-angles-left'}" aria-hidden="true"></i>`;
     }
 }
@@ -2741,7 +2747,7 @@ function syncNeconyanRailSimpleLabels() {
             const span = button.querySelector('span');
             if (!span) continue;
             button.dataset.neconyanRailFullLabel ||= span.textContent;
-            const next = simple ? translate(simpleLabel) : button.dataset.neconyanRailFullLabel;
+            const next = translate(simple ? simpleLabel : button.dataset.neconyanRailFullLabel);
             const current = span.textContent;
             if (current === next) continue;
             span.textContent = next;

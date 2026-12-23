@@ -4018,6 +4018,10 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     white-space: nowrap;
 }
 
+.sb-mobile-quick-action-header > .sb-mobile-quick-action-reset {
+    flex: 0 0 auto;
+}
+
 .sb-mobile-quick-action-remove {
     color: color-mix(in srgb, var(--color-danger, var(--sb-color-danger, #fb7185)) 82%, var(--SmartThemeBodyColor) 18%);
 }

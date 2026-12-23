@@ -2,19 +2,21 @@
 // never loads a model, reads a chat or writes a setting. The settings page
 // owns every change, including the snapshot that makes Undo possible.
 
+import { uiText } from './ui-text.js';
+
 export const MISO_GUIDE_ANSWERS_VERSION = 1;
 export const MISO_GUIDE_STORAGE_KEY = 'NeconyanMisoSettingsGuide.v1';
 
 export const MISO_GUIDE_SETTING_DETAILS = Object.freeze({
     simpleMode: Object.freeze({ title: 'Simple Mode', location: 'Settings → Layout → Simple Mode' }),
-    compactMode: Object.freeze({ title: 'Compact layout', location: 'Settings → Layout → On this computer or On this phone' }),
-    kittyless: Object.freeze({ title: 'Hide decorative cats', location: 'Settings → Appearance → Shell Style' }),
+    compactMode: Object.freeze({ title: 'Compact Mode', location: 'Settings → Layout → On this computer or On this phone' }),
+    kittyless: Object.freeze({ title: 'Hide cats (Kittyless)', location: 'Settings → Appearance → Shell Style' }),
     chatDisplay: Object.freeze({ title: 'Chat style', location: 'Settings → Appearance → Chat style' }),
     fontScale: Object.freeze({ title: 'Global font size', location: 'Settings → Appearance → Page Size & Clarity' }),
     lineSpacing: Object.freeze({ title: 'Line spacing', location: 'Settings → Appearance → Page Size & Clarity' }),
     messageTokenCount: Object.freeze({ title: 'Message token count', location: 'Settings → Appearance → Visual Toggles → Message details' }),
     messageTimer: Object.freeze({ title: 'Message timer', location: 'Settings → Appearance → Visual Toggles → Message details' }),
-    messageModelName: Object.freeze({ title: 'Model name after messages', location: 'Settings → Appearance → Visual Toggles → Message details' }),
+    messageModelName: Object.freeze({ title: 'Model Name After Icon', location: 'Settings → Appearance → Visual Toggles → Message details' }),
     reducedMotion: Object.freeze({ title: 'Reduced motion', location: 'Settings → Appearance → Visual Toggles → Comfort' }),
     fastUi: Object.freeze({ title: 'No blur effect', location: 'Settings → Appearance → Visual Toggles → Comfort' }),
     autoLoadChat: Object.freeze({ title: 'Reopen your last chat', location: 'Settings → Chat → Chat & messages → Chat window' }),
@@ -24,7 +26,7 @@ export const MISO_GUIDE_SETTING_DETAILS = Object.freeze({
     quickImpersonate: Object.freeze({ title: 'Impersonate button', location: 'Settings → Chat → Chat & messages → Sending' }),
     sendOnEnter: Object.freeze({ title: 'Send with Enter', location: 'Settings → Chat → Chat & messages → Sending' }),
     messageSound: Object.freeze({ title: 'Sound when a reply finishes', location: 'Settings → Privacy & alerts → Notifications' }),
-    backgroundSound: Object.freeze({ title: 'Sound only in the background', location: 'Settings → Privacy & alerts → Notifications' }),
+    backgroundSound: Object.freeze({ title: 'Only when Neconyan is in the background', location: 'Settings → Privacy & alerts → Notifications' }),
     spoilerFree: Object.freeze({ title: 'Spoiler-free mode', location: 'Settings → Chat → Characters → Character list' }),
     lowMemoryMode: Object.freeze({ title: 'Low-memory mode', location: 'Settings → Account & data → Memory saving' }),
     streamingFps: Object.freeze({ title: 'Screen updates per second', location: 'Settings → Advanced → Reply streaming' }),
@@ -157,7 +159,7 @@ export const MISO_GUIDE_QUESTIONS = Object.freeze([
             Object.freeze({
                 value: 'chime',
                 label: 'Chime when a reply finishes',
-                hint: 'Plays the message sound, including while Neconyan is in another tab.',
+                hint: 'Plays the message sound while Neconyan is in the background. It stays quiet while you look at the chat.',
                 targets: Object.freeze([
                     target('messageSound', true, 'You asked to hear when a reply finishes.'),
                     target('backgroundSound', true, 'You asked to hear it while Neconyan is in the background.'),
@@ -270,6 +272,9 @@ export function isSameMisoSettingValue(left, right) {
     }
     return left === right;
 }
+
+// Listed for the catalogue. The guide translates the finished value, so this module needs no page code.
+uiText('${0} per second');
 
 export function formatMisoSettingValue(settingId, value) {
     if (typeof value === 'boolean') return value ? 'On' : 'Off';

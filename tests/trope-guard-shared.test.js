@@ -3,6 +3,7 @@ import {
     buildTropeGuardRewriteMessages,
     getTropeGuardBanList,
     getTropeGuardBanPrompt,
+    getTropeGuardCaughtNames,
     getTropeGuardLayers,
     getTropeGuardList,
     getTropeGuardPrompt,
@@ -134,6 +135,24 @@ describe('Trope Guard verdicts and the rewrite pass', () => {
         expect(parseTropeGuardVerdict('- **Verdict**: Clear')).toEqual({ verdict: 'clear', caught: [] });
         expect(parseTropeGuardVerdict('**Verdict:** Slipped\n**Caught:**\n- Amnesia\n- Pet names\n**Fresh pivots:** x')).toEqual({ verdict: 'slipped', caught: ['Amnesia', 'Pet names'] });
         expect(parseTropeGuardVerdict('Just a thought.')).toEqual({ verdict: '', caught: [] });
+    });
+
+    test('names the caught tropes without the explanation after them', () => {
+        const names = (text, banList) => getTropeGuardCaughtNames(parseTropeGuardVerdict(`**Verdict:** Slipped\n**Caught:** ${text}`).caught, banList);
+        const long = 'Responses place in every single plot point \u2014 the opening turn tries to trigger the entire setup at once: Darvish\'s audit; Alhaitham\'s "burnt oil" jab and the fake "Friday, 9:00 PM \u2014 Grand Conservatory" note (with the narration); Kaveh bringing salmon, triggering both "Don\'t call me cute" and "I\'m normal".';
+
+        expect(names(long, ['Amnesia', 'Responses place in every single plot point'])).toEqual(['Responses place in every single plot point']);
+        expect(names(long)).toEqual(['Responses place in every single plot point']);
+        expect(names('Wall pins: "against the wall"; possessive growling (he growls)', ['Possessive growling', 'Wall pins'])).toEqual(['Wall pins', 'Possessive growling']);
+        expect(names('Amnesia, wall pins and Pet names', ['Amnesia', 'Wall pins', 'Pet names'])).toEqual(['Amnesia', 'Wall pins', 'Pet names']);
+        expect(names('Love triangle with a rival - the duel', ['Love', 'Love triangle'])).toEqual(['Love triangle']);
+        expect(names('Lovely weather - sunshine', ['Love'])).toEqual(['Lovely weather']);
+        expect(names('Amnesia; Wall pins - he pins her; "Slow-burn" rivals - they glare')).toEqual(['Amnesia', 'Wall pins']);
+        expect(names('Amnesia \u2014 he forgets: "who?"; pins her by the door (no way out); and blocks the path')).toEqual(['Amnesia']);
+        expect(names('Amnesia - he forgets; Wall pins - he pins her')).toEqual(['Amnesia', 'Wall pins']);
+        expect(names('"Amnesia"; Slow-burn rivals')).toEqual(['Amnesia', 'Slow-burn rivals']);
+        expect(names('x'.repeat(120))).toEqual([]);
+        expect(names('None', ['Amnesia'])).toEqual([]);
     });
 
     test('allows one rewrite per reply, only for a finished Slipped note with the switch on', () => {

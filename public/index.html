@@ -3112,7 +3112,7 @@
                                         <option value="gpt-3.5-turbo-instruct">gpt-3.5-turbo-instruct</option>
                                         <option value="babbage-002">babbage-002</option>
                                         <option value="davinci-002">davinci-002</option>
-                                        <optgroup id="openai_external_category" label="External">
+                                        <optgroup id="openai_external_category" label="External" data-i18n="[label]External">
                                         </optgroup>
                                     </select>
                                 </div>
@@ -3166,7 +3166,7 @@
                                         <option value="claude-opus-4-1">claude-opus-4-1</option>
                                         <option value="claude-opus-4-1-20250805">claude-opus-4-1-20250805</option>
                                     </optgroup>
-                                    <optgroup id="claude_other_models" label="From API"></optgroup>
+                                    <optgroup id="claude_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                                 </select>
                             </div>
                         </form>
@@ -3282,7 +3282,7 @@
                                         <option value="jamba-mini">jamba-mini</option>
                                         <option value="jamba-large">jamba-large</option>
                                     </optgroup>
-                                    <optgroup id="ai21_other_models" label="From API"></optgroup>
+                                    <optgroup id="ai21_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                                 </select>
                             </div>
                         </form>
@@ -3314,7 +3314,7 @@
                                     <!-- Neconyan: Gemma 4 remains available after the older Gemini API Gemma catalog retired. -->
                                     <option value="gemma-4-31b-it">gemma-4-31b-it</option>
                                     <option value="gemma-4-26b-a4b-it">gemma-4-26b-a4b-it</option>
-                                    <optgroup id="google_other_models" label="Other"></optgroup>
+                                    <optgroup id="google_other_models" label="Other" data-i18n="[label]Other"></optgroup>
                                 </select>
                             </div>
                         </form>
@@ -3454,7 +3454,7 @@
                                     <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                                     <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
                                     <option value="gemini-2.5-flash-image">gemini-2.5-flash-image</option>
-                                    <optgroup id="vertexai_other_models" label="From API"></optgroup>
+                                    <optgroup id="vertexai_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                                 </select>
                             </div>
                         </div>
@@ -3755,7 +3755,7 @@
                                     <option value="sonar-reasoning-pro">sonar-reasoning-pro</option>
                                     <option value="sonar-deep-research">sonar-deep-research</option>
                                 </optgroup>
-                                <optgroup id="perplexity_other_models" label="From API"></optgroup>
+                                <optgroup id="perplexity_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                             </select>
                         </div>
                         <form id="cohere_form" data-source="cohere" action="javascript:void(null);" method="post" enctype="multipart/form-data">
@@ -3787,7 +3787,7 @@
                                         <option value="command-light-nightly">command-light-nightly</option>
                                         <option value="command-nightly">command-nightly</option>
                                     </optgroup>
-                                    <optgroup id="cohere_other_models" label="From API"></optgroup>
+                                    <optgroup id="cohere_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                                 </select>
                             </div>
                         </form>
@@ -4002,7 +4002,7 @@
                                     <option value="glm-4-32b-0414-128k">glm-4-32b-0414-128k</option>
                                     <option value="autoglm-phone-multilingual">autoglm-phone-multilingual</option>
                                 </optgroup>
-                                <optgroup id="zai_other_models" label="From API"></optgroup>
+                                <optgroup id="zai_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                             </select>
                         </div>
                         <div id="linkapi_form" data-source="linkapi">
@@ -4030,7 +4030,7 @@
                             </div>
                             <h4 data-i18n="Available Models">Available Models</h4>
                             <select id="model_linkapi_select">
-                                <optgroup id="linkapi_other_models" label="From API"></optgroup>
+                                <optgroup id="linkapi_other_models" label="From API" data-i18n="[label]From API"></optgroup>
                             </select>
                             <small data-i18n="Models route automatically: Claude models use the Anthropic API, Gemini models use the Gemini API, everything else (including bracket-tagged per-request channels like [SP]) uses the OpenAI-compatible API. Keys are group-scoped on LinkAPI, and the list shows only models your key's group can access.">
                                 Models route automatically: Claude models use the Anthropic API, Gemini models use the Gemini API, everything else (including bracket-tagged per-request channels like [SP]) uses the OpenAI-compatible API.
@@ -4091,12 +4091,12 @@
                             </h4>
                             <select id="custom_prompt_post_processing" class="text_pole" title="Applies additional processing to the prompt before sending it to the API." data-i18n="[title]Applies additional processing to the prompt before sending it to the API.">
                                 <option data-i18n="prompt_post_processing_none" value="">None</option>
-                                <optgroup label="With Tools">
+                                <optgroup label="With Tools" data-i18n="[label]With Tools">
                                     <option data-i18n="prompt_post_processing_merge_tools" value="merge_tools">Merge consecutive roles (with tools)</option>
                                     <option data-i18n="prompt_post_processing_semi_tools" value="semi_tools">Semi-strict (alternating roles; with tools)</option>
                                     <option data-i18n="prompt_post_processing_strict_tools" value="strict_tools">Strict (user first, alternating roles; with tools)</option>
                                 </optgroup>
-                                <optgroup label="No Tools">
+                                <optgroup label="No Tools" data-i18n="[label]No Tools">
                                     <option data-i18n="prompt_post_processing_merge" value="merge">Merge consecutive roles (no tools)</option>
                                     <option data-i18n="prompt_post_processing_semi" value="semi">Semi-strict (alternating roles; no tools)</option>
                                     <option data-i18n="prompt_post_processing_strict" value="strict">Strict (user first, alternating roles; no tools)</option>
@@ -6081,7 +6081,7 @@
                                 <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                             </div>
                             <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
-                                <p class="nn-vt-intro">Suggestions for slash commands and {{macros}} while you type.</p>
+                                <p class="nn-vt-intro" data-i18n="Suggestions for slash commands and {{macros}} while you type.">Suggestions for slash commands and {{macros}} while you type.</p>
                                 <div class="nn-vt">
                                     <section class="nn-vt-group" aria-labelledby="nn-cw-ac-when-title">
                                         <div class="nn-vt-group-head">
@@ -6258,7 +6258,7 @@
                                             </div>
                                         </div>
                                         <label for="experimental_macro_engine" class="checkbox_label nn-vt-row">
-                                            <span class="nn-vt-text"><span class="nn-vt-name-line"><small class="nn-vt-name" data-i18n="Experimental Macro Engine">New macro engine</small><span class="nn-vt-badge">Experimental</span></span><span class="nn-vt-desc">Uses the new {{macro}} processor, which is still being tested.</span></span>
+                                            <span class="nn-vt-text"><span class="nn-vt-name-line"><small class="nn-vt-name" data-i18n="Experimental Macro Engine">New macro engine</small><span class="nn-vt-badge">Experimental</span></span><span class="nn-vt-desc" data-i18n="Uses the new {{macro}} processor, which is still being tested.">Uses the new {{macro}} processor, which is still being tested.</span></span>
                                             <input id="experimental_macro_engine" type="checkbox" />
                                         </label>
                                     </section>
@@ -6298,7 +6298,7 @@
                                             <input id="stscript_parser_flag_strict_escaping" type="checkbox" />
                                         </label>
                                         <label for="stscript_parser_flag_replace_getvar" class="checkbox_label nn-vt-row">
-                                            <span class="nn-vt-text"><small class="nn-vt-name" data-i18n="REPLACE_GETVAR">Scripts: literal variables</small><span class="nn-vt-desc">In slash command scripts (STscript), stops {{getvar::}} and {{getglobalvar::}} running macros stored inside variables. <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#script-parser-options" target="_blank" rel="noopener" class="nn-cw-help-link"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> How it works</a></span></span>
+                                            <span class="nn-vt-text"><small class="nn-vt-name" data-i18n="REPLACE_GETVAR">Scripts: literal variables</small><span class="nn-vt-desc"><span data-i18n="In slash command scripts (STscript), stops {{getvar::}} and {{getglobalvar::}} running macros stored inside variables.">In slash command scripts (STscript), stops {{getvar::}} and {{getglobalvar::}} running macros stored inside variables.</span> <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#script-parser-options" target="_blank" rel="noopener" class="nn-cw-help-link"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> How it works</a></span></span>
                                             <input id="stscript_parser_flag_replace_getvar" type="checkbox" />
                                         </label>
                                     </section>
@@ -7819,7 +7819,7 @@
                         </section>
                         <div id="rm_group_editor_tabs" class="sb-group-editor-tabs" role="tablist" aria-label="Group editor sections" data-i18n="[aria-label]Group editor sections">
                             <button type="button" id="rm_group_tab_cast" class="sb-group-editor-tab" role="tab" data-tab="cast" aria-selected="true" aria-controls="rm_group_panel_cast" tabindex="0"><span data-i18n="scoped.cast.title">Cast</span></button>
-                            <button type="button" id="rm_group_tab_turns" class="sb-group-editor-tab" role="tab" data-tab="turns" aria-selected="false" aria-controls="rm_group_panel_turns" tabindex="-1"><span data-i18n="Turns">Turns</span></button>
+                            <button type="button" id="rm_group_tab_turns" class="sb-group-editor-tab" role="tab" data-tab="turns" aria-selected="false" aria-controls="rm_group_panel_turns" tabindex="-1"><span data-i18n="scoped.group_editor.turns">Turns</span></button>
                             <button type="button" id="rm_group_tab_opening" class="sb-group-editor-tab" role="tab" data-tab="opening" aria-selected="false" aria-controls="rm_group_panel_opening" tabindex="-1"><span data-i18n="Opening">Opening</span></button>
                             <button type="button" id="rm_group_tab_fine" class="sb-group-editor-tab" role="tab" data-tab="fine" aria-selected="false" aria-controls="rm_group_panel_fine" tabindex="-1"><span data-i18n="Fine-tuning">Fine-tuning</span></button>
                         </div>
