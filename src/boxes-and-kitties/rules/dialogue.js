@@ -34,7 +34,7 @@ export const TALK_GIST_MAX = 280;
 export const TALK_REPLY_MAX = 4000;
 export const TALK_END_REASONS = Object.freeze(['left', 'patience', 'solved']);
 // What only a pressed card may do in a kamige.
-const BOND_EFFECTS = new Set(['meter.add', 'bond.condition', 'npc.disposition']);
+const BOND_EFFECTS = new Set(['meter.add', 'bond.condition', 'bond.reveal', 'npc.disposition']);
 // A typed line that matches nothing costs what a wrong Show costs.
 export const MUDDLE_COST = TALK_COSTS['show-wrong'];
 

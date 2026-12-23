@@ -130,6 +130,41 @@ describe('Kamige bonds', () => {
         assert.equal(ada(play).values.heart, 1);
     });
 
+    it('gives nothing away for a typed line when the meter has no room left to move', () => {
+        const full = { likes: play => { ada(play).values.heart = 10; }, dislikes: play => { ada(play).values.heart = 0; } };
+        const spent = play => { play.state.kamige.moved = { 'ada:heart': [2, 2] }; };
+        for (const [taste, limit] of [['likes', full.likes], ['likes', spent], ['dislikes', full.dislikes], ['dislikes', spent]]) {
+            const play = game({ edit: kamige => {
+                kamige.people = { ada: { likes: [], dislikes: [], [taste]: ['patient'] } };
+                const line = kamige.talks[kamige.chart.scenes[0].id].find(entry => entry.id.endsWith('-may'));
+                line.effects = [];
+                line.tags = ['patient'];
+            } });
+            press(play, play.state.choices.talks[0]);
+            limit(play);
+            const typed = tm.choose(play.state, play.game, { seq: play.state.seq, say: 'Tell them a small thing in c1s1' });
+            assert.ok(typed.dialogue.pointed?.choiceId, taste);
+            assert.deepEqual(typed.after.kamige.bonds.ada.known ?? { likes: [], dislikes: [] }, { likes: [], dislikes: [] });
+            if (typed.events.length) play.state = play.step(play.state, typed.events);
+            press(play, play.state.choices.offered.find(card => card.id === typed.dialogue.pointed.choiceId));
+            assert.deepEqual(ada(play).known[taste], ['patient'], 'pressing it still tells');
+        }
+    });
+
+    it('gives nothing away for a typed line in a story where no meter says how close somebody is', () => {
+        const play = game({ edit: kamige => {
+            kamige.meters = [{ id: 'rumour', name: 'Rumour', icon: 'eye' }];
+            kamige.people = { ada: { likes: ['patient'], dislikes: [] } };
+            kamige.chart.scenes.flatMap(scene => scene.decisions).forEach(decision => decision.options.forEach(option => { option.effects = []; }));
+            Object.values(kamige.talks).flat().forEach(line => { line.effects = line.effects.filter(effect => effect.type !== 'meter.add'); });
+            kamige.talks[kamige.chart.scenes[0].id].find(entry => entry.id.endsWith('-may')).tags = ['patient'];
+        } });
+        press(play, play.state.choices.talks[0]);
+        const typed = tm.choose(play.state, play.game, { seq: play.state.seq, say: 'Tell them a small thing in c1s1' });
+        assert.ok(typed.dialogue.pointed?.choiceId);
+        assert.ok(!typed.events.some(entry => entry.type === 'effects.applied'));
+    });
+
     it('minds a whole chapter without a word only from Familiar up, and only on the two harder difficulties', () => {
         const heart = (tierId, stage, spoken) => {
             const play = game({ tierId });
