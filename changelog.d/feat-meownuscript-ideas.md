@@ -1,1 +1,0 @@
-New **Ideas** tab in Meownuscript for what-ifs and possible futures, with **Story foundations** for planning before you've written a word. Nothing there touches your story until you pick **Use this idea**.
