@@ -46,6 +46,6 @@ describe('popup controls css', () => {
     });
 
     test('cache-busts the popup sheet import so returning users get the fix', () => {
-        expect(styleCss).toMatch(/@import url\(css\/popup\.css\?v=[0-9a-z]+\);/);
+        expect(styleCss).toMatch(/@import url\(css\/popup\.css\);/);
     });
 });

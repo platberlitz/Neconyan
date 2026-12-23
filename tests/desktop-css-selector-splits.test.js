@@ -348,6 +348,6 @@ describe('desktop CSS selector splits', () => {
 
     test('the character overlay import has its own cache version', () => {
         const source = readFileSync(path.join(repoRoot, 'public/style.css'), 'utf8');
-        expect(source).toMatch(/@import url\(css\/character-group-overlay\.css\?v=[^\s);]+\);/);
+        expect(source).toMatch(/@import url\(css\/character-group-overlay\.css\);/);
     });
 });

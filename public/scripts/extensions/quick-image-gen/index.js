@@ -24965,7 +24965,7 @@ async function handleMetadataDrop(e) {
 
 // === Image Sandbox ===
 const SANDBOX_TOOL_ID = "image-sandbox";
-const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css?v=20261223-plot-compass-objectives";
+const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css";
 
 // A shallow copy of the settings without the open character's overrides, so the open chat cannot
 // change what the Sandbox draws.

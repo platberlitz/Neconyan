@@ -572,7 +572,7 @@
         return import('./crash-report-reader.js?v=20261105-ios-safe-start').then(module => module.openCrashReportReader({ ...noticeLocale, selectedReportId: id })).catch(() => fallbackReader(id));
     });
     api.showNotice = guarded(({ id, title, message, onRead, onDismiss }) => {
-        const stylesheet = document.querySelector('link[href^="css/neconyan-crash-reports.css"]');
+        const stylesheet = document.querySelector('link[href*="css/neconyan-crash-reports.css"]');
         if (stylesheet) stylesheet.rel = 'stylesheet';
         const content = document.createElement('div'); content.className = 'neconyan-crash-notice';
         const text = document.createElement('p'); text.textContent = redact(message, 1000); content.append(text);
