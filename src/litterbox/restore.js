@@ -7,10 +7,11 @@ const gone = () => roleplayError('LITTERBOX_ITEM_GONE', 'That item is no longer 
 
 /** What the page needs to put back the links only it can write, and to say what did not come back. */
 export function restoreAnswer({ id, manifest }) {
-    const { name, renamedFrom = null, report = [], steps, partial = false } = manifest.restore;
+    const { name, renamedFrom = null, recordId, report = [], steps, partial = false } = manifest.restore;
     const results = steps.flatMap(step => step.result?.report ?? []);
     return {
         ok: true, id, kind: manifest.kind, label: manifest.label, name, renamedFrom, origin: manifest.origin,
+        ...(recordId ? { recordId } : {}),
         ...(partial ? { partial, linked: {} } : { linked: manifest.linked }), report: [...report, ...results],
     };
 }

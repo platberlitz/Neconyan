@@ -292,14 +292,14 @@ async function getStoredRevision(record) {
     return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function writeStoredRecord(kind, record, { remove = false, expected = storedRecords[kind].get(record.id) ?? null, context = storageContext } = {}) {
+async function writeStoredRecord(kind, record, { remove = false, disposal, expected = storedRecords[kind].get(record.id) ?? null, context = storageContext } = {}) {
     assertStorageContext(context);
     const headers = { ...getRequestHeaders(), 'If-Match': await getStoredRevision(expected) };
     if (context.account !== null) headers['X-Neconyan-Account'] = context.account;
     assertStorageContext(context);
     const prefix = kind === 'agent' ? '' : kind === 'group' ? '/groups' : '/presets';
     const response = await fetch(`/api/in-chat-agents${prefix}/${remove ? 'delete' : 'save'}`, {
-        method: 'POST', headers, body: JSON.stringify(record),
+        method: 'POST', headers, body: JSON.stringify(disposal ? { ...record, disposal } : record),
     });
     if (!response.ok) {
         const detail = await response.json?.().catch(() => null);
@@ -2077,7 +2077,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
                     }
                     try {
                         if (previous) await writeAgentSnapshot(previous, { expected: current ?? null, context });
-                        else await deleteAgentFile(id, { expected: current, context });
+                        else await deleteAgentFile(id, { expected: current, context, disposal: 'internal' });
                     } catch (rollbackError) {
                         rollbackErrors.push(rollbackError);
                     }
@@ -2317,14 +2317,15 @@ export async function reorderAgentsIntoOrderSlots(orderedSubsetIds) {
 }
 
 /**
- * Deletes an agent from the server and local array.
+ * Deletes a duplicate the app cleans up by itself, so it does not go to the Litterbox.
+ * An agent the user deletes goes through deleteAgentBatch.
  * @param {string} id
  */
 export async function deleteAgent(id) {
     const context = storageContext;
     const expected = storedRecords.agent.get(id) ?? null;
     const deletion = agentSaveChain.then(async () => {
-        await deleteAgentFile(id, { expected, context });
+        await deleteAgentFile(id, { expected, context, disposal: 'internal' });
         agents = agents.filter(agent => agent.id !== id);
         deleteCachedAgentRegexScripts(id);
         const scopedStateChanged = removeAgentIdFromScopedEnabledAgentIds(id);

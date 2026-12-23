@@ -1660,6 +1660,34 @@ describe('imports, kits and reorders are safe to fail', () => {
         expect(store.getAgentById('second').injection.order).toBe(20);
     });
 
+    test('only the clean-up the app does by itself skips the Litterbox', async () => {
+        const store = await importStore();
+        const initial = ['duplicate', 'chosen', 'refused'].map(id => ({ id, name: id, prompt: 'p' }));
+        store.loadAgents(initial);
+        store.loadCustomGroups([{ id: 'kit-1', name: 'Kit' }]);
+        const calls = mockFetch({ initial, failOn: (url, body) => url === '/api/in-chat-agents/delete' && body.id === 'refused' });
+
+        await store.deleteAgent('duplicate');
+        await store.deleteAgentBatch(['chosen']);
+        await store.deleteGroup('kit-1');
+        const deletes = calls.filter(call => /in-chat-agents\/(groups\/)?delete$/.test(call.url)).map(call => call.body);
+        expect(deletes).toEqual([{ id: 'duplicate', disposal: 'internal' }, { id: 'chosen' }, { id: 'kit-1' }]);
+    });
+
+    test('a delete of several agents that fails saves the deleted ones back exactly', async () => {
+        const store = await importStore();
+        const initial = ['first', 'refused'].map(id => ({ id, name: id, prompt: 'p' }));
+        store.loadAgents(initial);
+        const before = structuredClone(store.getAgents());
+        const calls = mockFetch({ initial: before, failOn: (url, body) => url === '/api/in-chat-agents/delete' && body.id === 'refused' });
+
+        await expect(store.deleteAgentBatch(['first', 'refused'])).rejects.toThrow();
+
+        expect(store.getAgents()).toEqual(before);
+        // The server removes its Litterbox copy only for a record equal to the deleted one.
+        expect(calls.filter(call => call.url === '/api/in-chat-agents/save').map(call => call.body)).toEqual([before[0]]);
+    });
+
     test('a kit only appears locally once the server accepts it', async () => {
         const store = await importStore();
         store.loadCustomGroups([]);

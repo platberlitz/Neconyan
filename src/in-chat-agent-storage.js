@@ -157,12 +157,13 @@ export function writeAgentRecordLocked(lease, kind, record, { remove = false, ex
     return agentRecordRevision(record);
 }
 
-export function writeAgentRecord(request, directory, kind, record, { remove = false } = {}) {
+/** `within` may do more in the same account lock, around the write it is given. */
+export function writeAgentRecord(request, directory, kind, record, { remove = false, within = (_lease, write) => write() } = {}) {
     const base = roleplayAccountBase(request.user.directories);
     if (!base || base.owner !== request.user.profile.handle) throw storageError(409, 'This account needs its protected agent store.');
     if (directory !== agentCollectionDirectory(base.directories, kind)) throw storageError(409, 'The agent collection changed.');
     const owner = request.get('X-Neconyan-Account');
     if (owner !== undefined && owner !== base.owner) throw storageError(409, 'The signed-in account changed. Reload the agent library.');
-    return withRoleplayAccount(base, roleplayAccountStamp(base), lease => writeAgentRecordLocked(lease, kind, record,
-        { remove, expectedRevision: request.get('If-Match') }));
+    return withRoleplayAccount(base, roleplayAccountStamp(base), lease => within(lease, () => writeAgentRecordLocked(lease, kind, record,
+        { remove, expectedRevision: request.get('If-Match') })));
 }
