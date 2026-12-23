@@ -471,9 +471,9 @@ for (const kind of ['summary', 'schedule']) {
         const settings = writeSettings(directories);
         Object.assign(settings, { _settingsRevision: 7, main_api: 'textgenerationwebui', max_context: 8192,
             active_generation: { api: 'textgenerationwebui', source: 'llamacpp', model: '', serverUrl: 'http://127.0.0.1:6000' },
-            textgenerationwebui_settings: { type: 'llamacpp' },
+            textgenerationwebui_settings: { type: 'llamacpp', send_banned_tokens: true, banned_tokens: '[1{{getvar::ban}}]' },
             power_user: { experimental_macro_engine: true, instruct: { enabled: true, macro: true,
-                input_sequence: '[USER]', output_sequence: '<assistant>', output_suffix: '{{isMobile}}', sequences_as_stop_strings: false } } });
+                input_sequence: '[USER]', output_sequence: '<assistant>', output_suffix: '{{setvar::ban::,oops}}', sequences_as_stop_strings: false } } });
         settings.extension_settings[CONVERSATION_STORE_KEY].settings.connection_profile = '';
         fs.writeFileSync(path.join(directories.root, SETTINGS_FILE), JSON.stringify(settings));
         const request = { user: { profile: { handle: 'tester' }, directories } };
@@ -494,10 +494,10 @@ for (const kind of ['summary', 'schedule']) {
         assert.equal(getJob(directories, accepted.job.id).state, 'completed');
         assert.equal(calls, 1);
         const changed = JSON.parse(fs.readFileSync(path.join(directories.root, SETTINGS_FILE), 'utf8'));
-        changed.power_user.instruct.input_sequence = '{{isMobile}}';
+        changed.power_user.instruct.input_sequence = '{{setvar::ban::,oops}}';
         fs.writeFileSync(path.join(directories.root, SETTINGS_FILE), JSON.stringify(changed));
         const before = listJobs(directories, { owner: 'tester', includeDismissed: true }).length;
-        await assert.rejects(accept(request, { ...body, submissionKey: `invalid-text-${kind}` }), /capability|available/i);
+        await assert.rejects(accept(request, { ...body, submissionKey: `invalid-text-${kind}` }), /token list is invalid/i);
         assert.equal(listJobs(directories, { owner: 'tester', includeDismissed: true }).length, before);
         assert.equal(calls, 1);
     });

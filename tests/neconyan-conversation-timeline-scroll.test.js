@@ -20,6 +20,7 @@ await jest.unstable_mockModule('../public/scripts/low-memory-mode.js', () => ({
 await jest.unstable_mockModule('../public/script.js', () => ({
     characters: [{ avatar: 'char.png', name: 'Aster' }],
     default_user_avatar: 'default.png',
+    getOneCharacter: async () => true,
     getThumbnailUrl: () => '',
     getThumbnailUrlForViewport: () => '',
     messageFormatting: value => value,

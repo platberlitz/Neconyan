@@ -1,0 +1,1 @@
+In **Conversation**, **Regenerate message** now includes the character's description, personality, scenario and **Character's Note**; with no **Author's Note Override**, replies use that note too, instead of the card's **Creator's Notes**. A macro the server cannot run no longer stops the reply.

@@ -113,8 +113,8 @@ export async function buildTextProfileRequest(context, material, messages, maxTo
                 } else if (line.startsWith('"') && line.endsWith('"')) strings.push(line.slice(1, -1));
                 else ids.push(...await tokenize(line));
             } catch (error) {
-                // A saved profile must keep replying when a word only a macro banned cannot be turned into tokens.
-                if (!expandMacros || index < own.length || signal?.aborted) throw error;
+                // A Conversation reply must go out when a word only a macro banned cannot be turned into tokens.
+                if (!(expandMacros || macroEnvironment?.asTyped) || index < own.length || signal?.aborted) throw error;
             }
         }
     }

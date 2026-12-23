@@ -79,7 +79,7 @@ function generationOptions(snapshot) {
         binding: snapshot.binding,
         messages: snapshot.messages,
         maxTokens: snapshot.maxTokens,
-        macroEnvironment: createMacroEnvironment(snapshot.macros || {}),
+        macroEnvironment: createMacroEnvironment(snapshot.macros || {}, {}, { asTyped: true }),
         expandMacros: expandsConversationMacros(snapshot),
         userName: snapshot.userName || 'User',
         characterName: snapshot.characterName || 'Character',

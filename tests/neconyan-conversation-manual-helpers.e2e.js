@@ -1,3 +1,4 @@
+/* global document */
 import { expect } from '@playwright/test';
 import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 
@@ -146,3 +147,90 @@ for (const phone of [false, true]) {
         expect(images.calls).toHaveLength(1);
     });
 }
+
+const CARD_MARKS = { description: 'MARKDESC', personality: 'MARKPERS', scenario: 'MARKSCEN', note: 'MARKNOTE' };
+const KIT_MARKS = { description: 'KITDESC', note: 'KITNOTE' };
+const CREATOR_MARK = 'MARKCREATOR';
+
+async function markCard(account, avatar, marks, data = {}) {
+    const fields = Object.fromEntries(['description', 'personality', 'scenario'].filter(key => marks[key]).map(key => [key, `${marks[key]} text.`]));
+    const merged = await account.context.request.post('/api/characters/merge-attributes', { headers: account.headers, data: {
+        avatar, ...fields, data: { ...fields, ...data, extensions: { depth_prompt: { prompt: `${marks.note} hums.`, depth: 4, role: 'system' } } } } });
+    expect(merged.ok(), await merged.text()).toBe(true);
+}
+
+const listedCard = (page, avatar) => page.evaluate(async avatar => {
+    const { characters } = await import('/script.js');
+    return { shallow: Boolean(characters.find(item => item.avatar === avatar)?.shallow) };
+}, avatar);
+
+async function chooseRegenerate(page, id) {
+    await page.locator(`.sb-conversation-message[data-message-id="${id}"] .sb-conversation-more-actions`).click();
+    await page.locator(`[data-sb-conversation-action="regenerate-message"][data-message-id="${id}"]`).click();
+}
+
+async function regenerated(app, account, page, id) {
+    const start = app.provider.calls.length;
+    const job = await accepted(page, '/rewrite/submit', () => chooseRegenerate(page, id));
+    await account.settled(job.id);
+    expect(app.provider.calls).toHaveLength(start + 1);
+    await expect(page.locator(`.sb-conversation-message[data-message-id="${id}"]`)).toContainText('Regenerated fixture reply.');
+    return JSON.stringify(app.provider.calls.at(-1));
+}
+
+test('desktop Regenerate sends the full card of whoever wrote the reply, without creator notes', async ({ app }) => {
+    const account = await app.account();
+    await markCard(account, account.avatar, CARD_MARKS, { creator_notes: `${CREATOR_MARK} notes.` });
+    const created = await account.context.request.post('/api/characters/create', { headers: account.headers,
+        data: { ch_name: 'Group Kit', description: 'A known DM partner.', first_mes: 'Hello.' } });
+    expect(created.ok()).toBe(true);
+    const kit = await created.text();
+    await markCard(account, kit, KIT_MARKS);
+    await account.changeStore(store => {
+        Object.assign(store.characters[account.threadKey].settings, { multi_char_names: kit, multi_char: false });
+        store.characters[account.threadKey].branches.main.messages.push(
+            { id: 'nova-reply', role: 'character', name: 'Durable Nova', mes: 'Original reply.', timestamp: 1700000000001 },
+            { id: 'kit-reply', role: 'partner', name: 'Group Kit', mes: 'Original partner reply.', timestamp: 1700000000002, extra: { partner_avatar: kit } },
+        );
+    });
+    app.provider.mode.reply = helperReply;
+    const page = await account.open();
+    expect(await listedCard(page, account.avatar)).toEqual({ shallow: true });
+
+    // The later reply first: its history ends with Nova's reply, which is still unchanged.
+    const partner = await regenerated(app, account, page, 'kit-reply');
+    for (const mark of Object.values(KIT_MARKS)) expect(partner).toContain(mark);
+    for (const mark of [CARD_MARKS.description, CARD_MARKS.note, CREATOR_MARK]) expect(partner).not.toContain(mark);
+    expect(await listedCard(page, account.avatar)).toEqual({ shallow: true });
+
+    const primary = await regenerated(app, account, page, 'nova-reply');
+    for (const mark of Object.values(CARD_MARKS)) expect(primary).toContain(mark);
+    expect(primary).not.toContain(CREATOR_MARK);
+});
+
+test('desktop Regenerate stops when the card will not load, and works when it is tried again', async ({ app }) => {
+    const account = await app.account();
+    await markCard(account, account.avatar, CARD_MARKS);
+    await account.changeStore(store => store.characters[account.threadKey].branches.main.messages.push(
+        { id: 'nova-reply', role: 'character', name: 'Durable Nova', mes: 'Original reply.', timestamp: 1700000000001 }));
+    app.provider.mode.reply = helperReply;
+    const page = await account.open();
+    expect(await listedCard(page, account.avatar)).toEqual({ shallow: true });
+    const submissions = [];
+    page.on('request', request => { if (request.url().endsWith('/rewrite/submit')) submissions.push(request.url()); });
+    const toast = page.locator('#toast-container').getByText('Conversation regenerate failed: The character card could not be reloaded.');
+
+    for (const [name, fail] of [['refused', route => route.fulfill({ status: 500, json: {} })], ['dropped', route => route.abort()]]) {
+        await page.route('**/api/characters/get', fail);
+        await chooseRegenerate(page, 'nova-reply');
+        await expect(toast, name).toBeVisible();
+        expect(submissions, name).toHaveLength(0);
+        expect(app.provider.calls, name).toHaveLength(0);
+        expect((await account.branch()).messages.find(message => message.id === 'nova-reply').mes, name).toBe('Original reply.');
+        await page.evaluate(() => document.querySelector('#toast-container')?.remove());
+        await page.unroute('**/api/characters/get');
+    }
+
+    const retried = await regenerated(app, account, page, 'nova-reply');
+    for (const mark of Object.values(CARD_MARKS)) expect(retried).toContain(mark);
+});

@@ -24,7 +24,7 @@ const target = { avatar: 'Nova.png', groupId: '', personaId: '', branchId: 'main
 const ESCAPED = '\\{\\{user\\}\\}';
 
 function seed(t, { profile = 'chat', engine = true, instruct = true, card = {}, user = 'USERMSG {{upper::abc}} {{user}}', note = 'NOTE {{upper::abc}}',
-    textApi = 'llamacpp', tokenizer, bannedTokens = '', pictureTool = false } = {}) {
+    textApi = 'llamacpp', tokenizer, bannedTokens = '', pictureTool = false, stops, activeText = false, imageFilter } = {}) {
     const f = fixture(t);
     t.after(() => cancelAutoSaves());
     const { directories, owner } = f.scope;
@@ -38,17 +38,19 @@ function seed(t, { profile = 'chat', engine = true, instruct = true, card = {}, 
         { id: 'm3', role: 'user', name: 'Sam', mes: user, created_at: 3, extra: {} },
     ];
     fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({
-        _version: 0, _settingsRevision: 7, name1: 'Sam', main_api: 'openai', max_context: 8192,
-        active_generation: { api: 'openai', source: 'custom', model: 'fixture', serverUrl: URL_BASE },
+        _version: 0, _settingsRevision: 7, name1: 'Sam', main_api: activeText ? 'textgenerationwebui' : 'openai', max_context: 8192,
+        active_generation: activeText ? { api: 'textgenerationwebui', source: textApi, model: 'fixture', serverUrl: URL_BASE }
+            : { api: 'openai', source: 'custom', model: 'fixture', serverUrl: URL_BASE },
         oai_settings: { chat_completion_source: 'custom', custom_url: URL_BASE, custom_model: 'fixture', openai_max_context: 8192, temp_openai: 1, top_p_openai: 1, n: 1 },
-        textgenerationwebui_settings: { type: 'llamacpp', dry_sequence_breakers: '[]', negative_prompt: '', banned_tokens: bannedTokens, global_banned_tokens: '', send_banned_tokens: true, logit_bias: [] },
-        power_user: { tokenizer, experimental_macro_engine: engine, custom_stopping_strings: '[]', context: {}, instruct: { enabled: instruct, macro: true, wrap: true,
+        textgenerationwebui_settings: { type: activeText ? textApi : 'llamacpp', dry_sequence_breakers: '[]', negative_prompt: '', banned_tokens: bannedTokens, global_banned_tokens: '', send_banned_tokens: true, logit_bias: [] },
+        power_user: { tokenizer, experimental_macro_engine: engine, custom_stopping_strings: stops ?? '[]', custom_stopping_strings_macro: Boolean(stops), context: {}, instruct: { enabled: instruct, macro: true, wrap: true,
             input_sequence: '<U>', output_sequence: '<A>', system_sequence: '<S>', stop_sequence: '', names_behavior: 'none' } },
         extension_settings: {
             connectionManager: { profiles: [{ id: 'chat', mode: 'cc', api: 'custom', model: 'fixture', 'api-url': URL_BASE },
                 { id: 'text', mode: 'tc', api: textApi, model: 'fixture', 'api-url': URL_BASE, 'instruct-state': String(instruct) }] },
-            'quick-image-gen': { provider: 'together', togetherKey: 'fixture', togetherModel: 'image-fixture', style: 'none', appendQuality: false, useSTStyle: false, functionTool: pictureTool },
-            neconyan_conversation: { version: 1, settings: { connection_profile: profile, authors_note: note }, automation: { mode: 'off', timeZone: 'UTC' },
+            'quick-image-gen': { provider: 'together', togetherKey: 'fixture', togetherModel: 'image-fixture', style: 'none', appendQuality: false, useSTStyle: false, functionTool: pictureTool, ...(imageFilter && { _backupActiveFilterPoolIdsGlobal: ['qig_pool_default_global'],
+                _backupContextualFilters: [{ id: 'matched', enabled: true, matchMode: 'LLM', description: imageFilter, positive: 'details' }] }) },
+            neconyan_conversation: { version: 1, settings: { connection_profile: profile, authors_note: note, image_gen_enabled: Boolean(imageFilter) }, automation: { mode: 'off', timeZone: 'UTC' },
                 groups: [], reminders: [], legacyThreadPersonaAssignments: {},
                 characters: { 'Nova.png': { settings: {}, activeBranchId: 'main', branches: { main: { id: 'main', name: 'Main', createdAt: 1, lastActivity: 3, messages } } } } },
         },
@@ -113,11 +115,69 @@ for (const instruct of [true, false]) test(`a reply on a saved Text Completion p
     assert.equal(text.includes('<U>'), instruct);
 });
 
-test('a macro the server cannot run reaches a saved profile as typed, while the active connection refuses the message', async t => {
+test('a macro the server cannot run is sent as typed by saved profiles and the active connection', async t => {
     const user = 'USERMSG {{user}} {{lore::Kingdom::World}}';
-    assert.match(sent(await reply(t, { profile: 'chat', user })), /USERMSG Sam \{\{lore::Kingdom::World\}\}/);
-    assert.match(sent(await reply(t, { profile: 'text', user })), /USERMSG Sam \{\{lore::Kingdom::World\}\}/);
-    await assert.rejects(reply(t, { profile: '', user }), error => error.code === 'MACRO_BROWSER_ONLY');
+    for (const profile of ['chat', 'text', '']) assert.match(sent(await reply(t, { profile, user })), /USERMSG Sam \{\{lore::Kingdom::World\}\}/, profile || 'active');
+});
+
+for (const engine of [true, false]) test(`the active connection handles macros the server cannot run as a saved profile does (${engine ? 'new' : 'legacy'} macro engine)`, async t => {
+    const user = 'A{{input}}B {{isMobile}} C{{firstDisplayedMessageId}}D {{mesExamples}} E {{if isMobile}}MOBILE{{else}}NOT{{/if}} F {{if {{not::{{isMobile}}}}}}Y{{else}}N{{/if}}';
+    const options = { engine, user, card: { data: { name: 'Nova', mes_example: '<START>\n{{char}}: hi' } } };
+    const saved = await reply(t, { ...options, profile: 'chat' });
+    const active = await reply(t, { ...options, profile: '' });
+    assert.deepEqual(withoutClock(active.messages), withoutClock(saved.messages));
+    if (engine) for (const body of [saved, active]) assert.ok(sent(body).includes('AB false CD {{mesExamples}} E NOT F Y'), sent(body));
+});
+
+const noted = prompt => ({ data: { name: 'Nova', creator_notes: 'CREATORNOTE', extensions: { depth_prompt: { prompt } } } });
+
+for (const profile of ['chat', '']) {
+    const connection = profile ? 'a saved profile' : 'the active connection';
+
+    test(`with no override a reply on ${connection} sends the card's character note and no creator notes`, async t => {
+        const text = sent(await reply(t, { profile, note: '', card: noted('CARDNOTE {{char}} {{char}} {{upper::abc}}') }));
+        assert.ok(text.includes('Conversation author\'s note:\nCARDNOTE Nova Nova ABC'), text);
+        assert.doesNotMatch(text, /CREATORNOTE/);
+    });
+
+    test(`a written Author's Note Override replaces the character note on ${connection}`, async t => {
+        const text = sent(await reply(t, { profile, note: 'OVERRIDE', card: noted('CARDNOTE') }));
+        assert.match(text, /Conversation author's note:\nOVERRIDE/);
+        assert.doesNotMatch(text, /CARDNOTE|CREATORNOTE/);
+    });
+
+    test(`creator notes without a character note add no author's note on ${connection}`, async t => {
+        const text = sent(await reply(t, { profile, note: '', card: { data: { name: 'Nova', creator_notes: 'CREATORNOTE' } } }));
+        assert.doesNotMatch(text, /Conversation author's note|CREATORNOTE/);
+    });
+
+    test(`a lorebook macro in the character note is sent as typed on ${connection}`, async t => {
+        const text = sent(await reply(t, { profile, note: '', card: noted('CARDNOTE {{lore::K::W}}') }));
+        assert.ok(text.includes('CARDNOTE {{lore::K::W}}'), text);
+    });
+}
+
+test('a custom stopping string with a macro the server cannot run does not stop an active connection reply', async t => {
+    await reply(t, { profile: '', stops: '["{{lore::x}}"]' });
+});
+
+test('a macro the server cannot run in an AI-matched image filter does not stop an active connection reply', async t => {
+    await reply(t, { profile: '', imageFilter: 'A scene with {{lore::a}}' });
+});
+
+// The card's description is refused on its own as well, so this does not depend on the character note being sent.
+const bannedOnActive = { profile: '', activeText: true, textApi: 'generic', note: '', card: { description: 'CARD {{char}} {{banned::delve}}',
+    data: { name: 'Nova', extensions: { depth_prompt: { prompt: 'CARDNOTE {{banned::delve}}' } } } } };
+
+test('a word only a macro banned is skipped when the active text connection has no tokenizer', async t => {
+    const body = await reply(t, bannedOnActive);
+    assert.match(body.prompt, /CARD Nova/);
+    assert.match(body.prompt, /CARDNOTE/);
+    assert.doesNotMatch(body.prompt, /banned|delve|tokenizer/);
+});
+
+test('a word in the active connection ban list still fails without a tokenizer, even when a macro bans it too', async t => {
+    await assert.rejects(reply(t, { ...bannedOnActive, bannedTokens: 'delve' }), /Choose a working saved tokenizer/);
 });
 
 for (const profile of ['chat', 'text']) test(`a built-in assistant on a saved ${profile} profile still reads macros as written`, async t => {
@@ -126,26 +186,27 @@ for (const profile of ['chat', 'text']) test(`a built-in assistant on a saved ${
     assert.match(text, /Replace Sam with \{\{user\}\} in my card\./);
 });
 
-for (const profile of ['chat', 'text']) test(`summary, schedule, regeneration, polish and selfie requests expand on a saved ${profile} profile`, async t => {
-    const f = seed(t, { profile });
+for (const profile of ['chat', 'text', '']) test(`summary, schedule, regeneration, polish and selfie requests expand on ${profile ? `a saved ${profile} profile` : 'the active connection'}`, async t => {
+    const f = seed(t, { profile, user: 'USERMSG {{lore::a}}' });
+    const { acknowledgement } = f;
     const schedule = JSON.stringify({ talkativeness: 40, inactivityThresholdMinutes: 90, days: { 0: [{ time: '08:00-12:00', activity: 'working', status: 'dnd' }] } });
     const provider = wire(count => count === 2 ? schedule : 'Fine.');
     registerConversationMaintenanceJobs({ generate: provider.generate });
     registerConversationRewriteJobs({ generate: provider.generate });
     registerConversationSelfieJobs({ generate: provider.generate, narrate: async () => null,
         fetchImpl: async () => Response.json({ data: [{ b64_json: png.toString('base64') }] }) });
-    await finish(f, (await acceptConversationSummary(f.request, { submissionKey: 'summary', force: true, target })).job);
-    await finish(f, (await acceptConversationSchedule(f.request, { submissionKey: 'schedule', target })).job);
+    await finish(f, (await acceptConversationSummary(f.request, { submissionKey: 'summary', force: true, target, acknowledgement })).job);
+    await finish(f, (await acceptConversationSchedule(f.request, { submissionKey: 'schedule', target, acknowledgement })).job);
     const scope = { target, branchCreatedAt: '1', speakerAvatar: 'Nova.png', triggers: f.triggers };
     // Newest first: a rewrite changes the revision of the message it rewrites.
-    for (const [mode, prompt] of [['polish', 'Polish this message text:\n"OLDREPLY {{user}}"'], ['regenerate', [{ role: 'user', content: 'FIRST {{user}}' }]]]) {
+    for (const [mode, prompt] of [['polish', 'Polish this message text:\n"OLDREPLY {{user}} {{lore::a}}"'], ['regenerate', [{ role: 'user', content: 'FIRST {{user}} {{lore::a}}' }]]]) {
         const branch = JSON.parse(fs.readFileSync(path.join(f.directories.root, 'settings.json'), 'utf8')).extension_settings.neconyan_conversation.characters['Nova.png'].branches.main;
         const body = { ...scope, triggers: branch.messages.slice(0, 2).map(message => ({ messageId: message.id, revision: getConversationMessageRevision(message) })),
-            submissionKey: mode, mode, messageId: 'm2', options: { prompt, systemPrompt: 'EDITOR {{char}}', responseLength: 200 }, timeZone: 'UTC' };
+            submissionKey: mode, mode, messageId: 'm2', options: { prompt, systemPrompt: 'EDITOR {{char}}', responseLength: 200 }, timeZone: 'UTC', acknowledgement };
         body.bindingRequest = await preflightConversationBindings(f.request, { ...body, bindingOnly: false });
         await finish(f, (await acceptConversationRewrite(f.request, body)).job);
     }
-    const selfie = { target, branchCreatedAt: '1', speakerAvatar: 'Nova.png', triggers: [], submissionKey: 'selfie', context: 'SCENE {{user}}' };
+    const selfie = { target, branchCreatedAt: '1', speakerAvatar: 'Nova.png', triggers: [], submissionKey: 'selfie', context: 'SCENE {{user}} {{lore::a}}', acknowledgement };
     selfie.bindingRequest = await preflightConversationBindings(f.request, { ...selfie, bindingOnly: true });
     await finish(f, (await acceptConversationSelfie(f.request, selfie)).job);
     const expected = [['summary', /OLDREPLY Sam/], ['schedule', /CARD Nova knows Sam/], ['polish', /EDITOR Nova[\s\S]*OLDREPLY Sam/],

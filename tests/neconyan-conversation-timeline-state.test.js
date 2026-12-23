@@ -12,6 +12,10 @@ const extractCharacterReplyCommands = jest.fn(rawText => ({ text: String(rawText
 const submitConversationRewrite = jest.fn();
 const requestConversationSelfie = jest.fn();
 const captureConversationTextBinding = jest.fn(async () => ({}));
+const getOneCharacter = jest.fn(async () => true);
+const loadedCharacter = avatar => ({ avatar, name: 'Aster' });
+const getCharacterForAvatar = jest.fn(loadedCharacter);
+const assertConversationAccount = jest.fn();
 const buildConversationPromptMessages = jest.fn(async () => []);
 const fetchConversationLorebook = jest.fn(async () => null);
 const worldInfo = {};
@@ -33,6 +37,7 @@ function getStore(avatar, groupId, personaId) {
 }
 
 await jest.unstable_mockModule('../public/script.js', () => ({
+    getOneCharacter,
     characters: [{ avatar: 'char.png', name: 'Aster' }],
     default_user_avatar: 'default.png',
     getThumbnailUrl: () => '',
@@ -70,7 +75,7 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/generati
     submitConversationRewrite,
 }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/media.js', () => ({
-    getCharacterForAvatar: avatar => ({ avatar, name: 'Aster' }),
+    getCharacterForAvatar,
     getConversationParticipants: () => [],
     getEffectiveConversationStatus: () => 'online',
 }));
@@ -105,7 +110,7 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/render-u
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/schedule.js', () => ({ getConversationReplyMaxTokens: () => 100 }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/settings-store.js', () => ({ getSettings: () => ({}) }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/store-sync.js', () => ({
-    assertConversationAccount: () => {},
+    assertConversationAccount,
     captureConversationStore: jest.fn(),
     flushConversationStore: jest.fn(async () => true),
     getConversationSavedSnapshot: jest.fn(() => null),
@@ -202,6 +207,9 @@ describe('conversation timeline operation identity', () => {
         submitConversationRewrite.mockReset();
         captureConversationTextBinding.mockReset().mockResolvedValue({});
         buildConversationPromptMessages.mockClear();
+        getOneCharacter.mockReset().mockResolvedValue(true);
+        getCharacterForAvatar.mockReset().mockImplementation(loadedCharacter);
+        assertConversationAccount.mockReset();
         extractCharacterReplyCommands.mockReset().mockImplementation(rawText => ({ text: String(rawText || '').trim(), selfieRequests: [] }));
         saveConversationThread.mockClear();
         commitCharacterReplyCommands.mockClear();
@@ -351,6 +359,44 @@ describe('conversation timeline operation identity', () => {
         } finally {
             delete worldInfo.charLore;
         }
+    });
+
+    test('a persona and character change while the speaker card loads keeps the original target', async () => {
+        let shallow = true;
+        getCharacterForAvatar.mockImplementation(avatar => ({ ...loadedCharacter(avatar), shallow }));
+        const load = deferred();
+        const loading = deferred();
+        getOneCharacter.mockImplementationOnce(() => { loading.resolve(); return load.promise; });
+        submitConversationRewrite.mockResolvedValue({ messageId: 'message-2' });
+
+        const run = regenerateConversationMessage('message-2');
+        await Promise.race([loading.promise, run]);
+        expect(getOneCharacter).toHaveBeenCalledWith('char.png', expect.anything());
+        expect(submitConversationRewrite).not.toHaveBeenCalled();
+        currentPersonaId = 'persona-b.png';
+        currentAvatar = 'other.png';
+        shallow = false;
+        load.resolve(true);
+        await run;
+
+        expect(submitConversationRewrite).toHaveBeenCalledWith('regenerate', 'message-2', expect.objectContaining({
+            scope: expect.objectContaining({ avatar: 'char.png', speakerAvatar: 'char.png', branchId: 'branch-a', personaId: 'persona-a.png' }),
+        }), expect.anything());
+    });
+
+    test('an account change found after the speaker card loads submits nothing', async () => {
+        let shallow = true;
+        getCharacterForAvatar.mockImplementation(avatar => ({ ...loadedCharacter(avatar), shallow }));
+        getOneCharacter.mockImplementationOnce(async () => { shallow = false; return true; });
+        const changed = new Error('The account changed.');
+        assertConversationAccount.mockImplementation(() => { throw changed; });
+        reportConversationGenerationError.mockClear();
+
+        await regenerateConversationMessage('message-2');
+
+        expect(getOneCharacter).toHaveBeenCalled();
+        expect(submitConversationRewrite).not.toHaveBeenCalled();
+        expect(reportConversationGenerationError).toHaveBeenCalledWith('regenerate', changed, expect.anything());
     });
 
     test('says the server is still writing when the page stops watching', async () => {
