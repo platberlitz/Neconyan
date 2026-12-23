@@ -151,6 +151,16 @@ describe('Bundled kamige', () => {
         }
     });
 
+    it('never says ledger in anything a player can read', () => {
+        const words = (value, at = '') => (typeof value === 'string'
+            ? [[at, value]]
+            : Object.entries(value ?? {}).flatMap(([key, inner]) => words(inner, `${at}.${key}`)));
+        for (const id of BUNDLED_KAMIGE_IDS) {
+            const raw = JSON.parse(fs.readFileSync(path.join(KAMIGE_DIR, `${id}.json`), 'utf8'));
+            assert.deepEqual(words(raw).filter(([, text]) => /ledger/i.test(text)), [], id);
+        }
+    });
+
     it('names who is there at each finale, the person followed first', () => {
         const present = id => Object.fromEntries(entry(id).world.sealed.kamige.chart.scenes.filter(scene => scene.kind === 'finale').map(scene => [scene.route, scene.present]));
         const [peake, agnes, edwin, noor] = ['dr-orrin-peake', 'mrs-agnes-thistlewood', 'edwin-tansy', 'noor-castellan'];

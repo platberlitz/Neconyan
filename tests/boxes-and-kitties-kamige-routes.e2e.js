@@ -68,7 +68,7 @@ for (const phone of [true, false]) {
             if (asked && scene.kind === 'route-lock' && once('lock')) {
                 expect(route, 'nothing is settled before the answer').toBeNull();
                 await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
-                await expect(page.locator(`${CHOICES} .bk-route-closed`)).toHaveText('Noor\'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: Toby, Billie.');
+                await expect(page.locator(`${CHOICES} .bk-route-closed`)).toHaveText('Noor\'s own story is closed this time. It opens in a later telling, once you\'ve finished one of these stories: Toby, Billie.');
                 await screenshot(page, info, `routes-lock-${size}`);
                 expect(await layoutProblems(page)).toEqual([]);
                 expect(await contrastProblems(page, { text: ['.bk-route-closed'] })).toEqual([]);

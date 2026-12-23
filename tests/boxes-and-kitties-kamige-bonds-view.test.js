@@ -121,7 +121,7 @@ describe('the Bonds page of a kamige', () => {
         expect(textOf(play.folio)).not.toContain('closed this time');
         state.cast.push({ id: 'noor', name: 'Noor Castellan' });
         play.tabs[1].click();
-        expect(textOf(play.folio)).toContain('Noor\'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: Toby.');
+        expect(textOf(play.folio)).toContain('Noor\'s own story is closed this time. It opens in a later telling, once you\'ve finished one of these stories: Toby.');
     });
 
     test('saves the switch for exact numbers', async () => {

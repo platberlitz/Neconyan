@@ -2662,7 +2662,7 @@
           "npc": "tobias-toby-penhallow",
           "kind": "ask",
           "label": "Ask Toby whether anyone has tried to hire him away",
-          "gist": "He says people ask bakers all sorts of things. He does not say that a rival bakery has offered him a shop of his own.",
+          "gist": "He says people ask bakers all sorts of things. He does not say who asked last.",
           "effects": [
             {
               "type": "fact.reveal",
@@ -3666,7 +3666,7 @@
                 "tag": "say",
                 "speaker": "billie-oduya",
                 "expression": "thinking",
-                "text": "It's the old canteen oven. Nobody'd lit it in years, before tonight."
+                "text": "It's the old canteen oven. The foreman does the drivers' pies in it."
               },
               {
                 "tag": "say",
@@ -4272,7 +4272,7 @@
               },
               {
                 "tag": "narrate",
-                "text": "He does not say that a rival bakery has offered him a shop of his own. He straightens the bread book, which was straight."
+                "text": "He does not say who asked last. He straightens the bread book, which was straight."
               }
             ],
             "good-knife:careful": [
@@ -4300,7 +4300,7 @@
                 "tag": "say",
                 "speaker": "tobias-toby-penhallow",
                 "expression": "laughing",
-                "text": "Don't get carried away. We've only known each other a winter."
+                "text": "Don't get carried away. We've only known each other a week or so."
               },
               {
                 "tag": "narrate",
@@ -4673,7 +4673,7 @@
               "tag": "say",
               "speaker": "edwin-tansy",
               "expression": "thinking",
-              "text": "Irregular. There is no rule against a roll. The report says what it says, and now the shop may answer it."
+              "text": "Irregular. There's no rule against a roll. The report says what it says, and now the shop may answer it."
             },
             {
               "tag": "narrate",
@@ -4726,7 +4726,7 @@
             "last-stop:ring": [
               {
                 "tag": "narrate",
-                "text": "You get back on, you ring the bell, and you ask the driver for one more trip."
+                "text": "You get back on, you ring the passengers' bell, and you ask the driver for one more trip."
               },
               {
                 "tag": "say",
@@ -4901,7 +4901,7 @@
           "lines": [
             {
               "tag": "narrate",
-              "text": "The second notice is shorter than the first. The line will close. Someone has put it up perfectly straight."
+              "text": "The second notice is shorter than the first. The line will close, and not in the spring. The last tram runs on the night before the Market. Someone has put it up perfectly straight."
             },
             {
               "tag": "narrate",
@@ -5135,7 +5135,7 @@
               "tag": "say",
               "speaker": "edwin-tansy",
               "expression": "thinking",
-              "text": "Irregular. There is no rule against a roll. The report says what it says, and now the shop may answer it."
+              "text": "Irregular. There's no rule against a roll. The report says what it says, and now the shop may answer it."
             },
             {
               "tag": "narrate",
@@ -5194,7 +5194,7 @@
                 "tag": "say",
                 "speaker": "noor-castellan",
                 "expression": "thinking",
-                "text": "The first month was only figures. Then I wrote down that you gave the last loaf to a man who could not pay. There is no column for that."
+                "text": "The first nights were only figures. Then I wrote down that you gave the last loaf to a man who could not pay. There is no column for that."
               },
               {
                 "tag": "say",
@@ -5406,7 +5406,7 @@
                 "tag": "say",
                 "speaker": "noor-castellan",
                 "expression": "shocked",
-                "text": "They will read that aloud. I would be standing there."
+                "text": "I would have to read that aloud. Everybody would be standing there."
               },
               {
                 "tag": "narrate",
@@ -5575,7 +5575,7 @@
               "tag": "say",
               "speaker": "edwin-tansy",
               "expression": "neutral",
-              "text": "We come to the bakery's lease. I have a paper here from the landlord's side. I shall read what it says, and I shall read who signed it."
+              "text": "We come to the bakery's lease. There's a report from the landlord's side. I'll have it read out, with the name of whoever signed it."
             },
             {
               "tag": "narrate",
@@ -5585,7 +5585,7 @@
               "tag": "say",
               "speaker": "noor-castellan",
               "expression": "worried",
-              "text": "Whatever he reads, I put my name only to what I could stand behind."
+              "text": "Whatever is read out, I put my name only to what I could stand behind."
             },
             {
               "tag": "say",
@@ -5754,7 +5754,7 @@
             "tea:toast": [
               {
                 "tag": "narrate",
-                "text": "You lift your cup to Philippa, who left you a shop, a cat and no instructions at all."
+                "text": "You lift your cup to Philippa, who left you half a shop, a cat and no instructions at all."
               },
               {
                 "tag": "say",
@@ -5919,7 +5919,7 @@
               "tag": "say",
               "speaker": "edwin-tansy",
               "expression": "neutral",
-              "text": "We come to the bakery's lease. The shop may speak for itself. Who speaks for the shop?"
+              "text": "We come to the bakery's lease. We've had the landlord's report, and now the shop may speak for itself. Who speaks for the shop?"
             },
             {
               "tag": "narrate",
@@ -5933,7 +5933,7 @@
               "tag": "say",
               "speaker": "edwin-tansy",
               "expression": "thinking",
-              "text": "Good. There is a rule about that. Kindly tell the hall what the shop is for."
+              "text": "Good. There's a rule about that. Kindly tell the hall what the shop is for."
             },
             {
               "tag": "narrate",
@@ -5972,7 +5972,7 @@
         "the-letter-he-kept": [
           {
             "tag": "narrate",
-            "text": "Later, in the shop, Toby takes an envelope out of the flour ledger. It has been folded so often that the creases have gone soft."
+            "text": "Later, in the shop, Toby takes an envelope out of the flour book. It has been folded so often that the creases have gone soft."
           },
           {
             "tag": "say",
@@ -5988,11 +5988,11 @@
             "tag": "say",
             "speaker": "tobias-toby-penhallow",
             "expression": "worried",
-            "text": "I wasn't angry that it was you. I was angry because by the second week I'd have picked you too."
+            "text": "I wasn't angry that it was you. I was angry because by the end of the first week I'd have picked you too."
           },
           {
             "tag": "narrate",
-            "text": "He folds it up again. This time he puts it in the drawer with the old receipts, and not back in the ledger."
+            "text": "He folds it up again. This time he puts it in the drawer with the old receipts, and not back in the flour book."
           }
         ],
         "second-apron": [
@@ -6004,7 +6004,7 @@
             "tag": "say",
             "speaker": "tobias-toby-penhallow",
             "expression": "flustered",
-            "text": "The old one kept falling off you. I took this one in. It was only a few stitches."
+            "text": "The old one never fitted you. I took this one in. It was only a few stitches."
           },
           {
             "tag": "narrate",
@@ -6056,7 +6056,7 @@
             "tag": "say",
             "speaker": "billie-oduya",
             "expression": "thinking",
-            "text": "It's for the night train. One way, out of here. I bought it the week I got this job. I was only going to stay until spring."
+            "text": "It's for the night train. One way, out of here. I bought it the week before I got this job. I was only going to stay until spring."
           },
           {
             "tag": "narrate",

@@ -27,7 +27,7 @@ export function closedStory({ cast }, { npc, closed }) {
     const names = [npc, ...closed ?? []].map(id => cast.find(entry => entry.id === id)?.name).filter(Boolean).map(shortName);
     if (!closed || names.length <= closed.length) return null;
     const [name, ...others] = names;
-    return `${name}'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: ${others.join(', ')}.`;
+    return `${name}'s own story is closed this time. It opens in a later telling, once you've finished one of these stories: ${others.join(', ')}.`;
 }
 
 /**

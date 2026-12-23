@@ -29017,7 +29017,7 @@
   "Still a mystery": "Still a mystery",
   "Last moment": "Last moment",
   "What might move them": "What might move them",
-  "${0}'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: ${1}.": "${0}'s own story is closed this time. It opens in a later telling, after you finish the story of one of these people: ${1}.",
+  "${0}'s own story is closed this time. It opens in a later telling, once you've finished one of these stories: ${1}.": "${0}'s own story is closed this time. It opens in a later telling, once you've finished one of these stories: ${1}.",
   "'${0}', during '${1}'": "'${0}', during '${1}'",
   "You are following '${0}'.": "You are following '${0}'.",
   "You are following ${0}'s story.": "You are following ${0}'s story.",

@@ -2644,7 +2644,7 @@
             "minding:bobbin": [
               {
                 "tag": "narrate",
-                "text": "Bobbin turns round three times on your knee and lies down. He puts his claws through your trousers, and leaves them there."
+                "text": "Bobbin turns round three times on your knee and lies down. He puts his claws through your clothes, and leaves them there."
               },
               {
                 "tag": "narrate",
@@ -2795,7 +2795,7 @@
             },
             {
               "tag": "narrate",
-              "text": "You put the bottle down on the white cloth, with the label facing the doctor. Well. Third sample. Read out at the Supper."
+              "text": "You put the bottle down on the white cloth, with the label facing the doctor. It says: 'Well. Third sample. Read out at the Supper.'"
             },
             {
               "tag": "say",
@@ -3022,7 +3022,7 @@
                 "tag": "say",
                 "speaker": "kit-arkwright",
                 "expression": "grim",
-                "text": "The van came here. It was late. Dr Peake gave her to me in a sheet, and he said that she was already dead. He said to do it quietly."
+                "text": "The van came here. It was late. Dr Peake gave her to me in a sheet, with a box to put her in, and he said that she was already dead. He said to do it quietly."
               },
               {
                 "tag": "say",
@@ -3081,7 +3081,7 @@
           "lines": [
             {
               "tag": "narrate",
-              "text": "The supper hall is full of candles. The whole village is in its place, and the twelfth chair is still empty. The knife beside its plate lies on the left."
+              "text": "The supper hall is full of candles. Everybody but Kit is in place, and the twelfth chair is still empty. The knife beside its plate lies on the left."
             },
             {
               "tag": "say",
@@ -3115,7 +3115,7 @@
             },
             {
               "tag": "narrate",
-              "text": "Forty candles, and nobody breathing on any of them. You take hold of the back of Rumia's chair."
+              "text": "There are forty candles, and nobody at the table seems to breathe. You take hold of the back of Rumia's chair."
             }
           ]
         },
@@ -3146,7 +3146,7 @@
               },
               {
                 "tag": "narrate",
-                "text": "Then you find a book on a string, by the driver's seat. You read it with your last match. On the night of the slip, somebody has written: one mile."
+                "text": "Then you find a book on a string, by the driver's seat. You read it with your last match. On the night of the slip, somebody has written: one mile. You put the book inside your coat."
               }
             ],
             "the-van:wait": [
