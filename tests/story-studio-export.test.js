@@ -248,6 +248,47 @@ describe('Story Bundle', () => {
         expect(BUNDLE_EXTENSION).toBe('.neconyan-story.json');
     });
 
+    it('leaves Private notes and people switched Off out unless the writer asks for them', () => {
+        const cast = {
+            version: 1,
+            story: 'chat-1',
+            people: [
+                { id: 'p_mara', name: 'Mara', aliases: [], role: 'Ferrywoman', secret: 'She sank the boat.', privateNotes: 'PRIVATE-SENTINEL', presence: 'mentioned', loreUid: 4 },
+                { id: 'p_tom', name: 'Tom Hidden', aliases: [], role: 'OFF-SENTINEL', presence: 'off', loreUid: 5 },
+            ],
+        };
+        const parts = {
+            model: exportModel(context, { outline: storyOutline() }, { title: 'The Keeper' }),
+            lore: [
+                { uid: 4, world: 'Coast', comment: 'Mara', key: ['Mara'], content: 'Ferrywoman', sbstoryCast: 'p_mara' },
+                { uid: 5, world: 'Coast', comment: 'Tom Hidden', key: ['Tom Hidden'], content: 'OFF-SENTINEL', disable: true, sbstoryCast: 'p_tom' },
+            ],
+            cast,
+        };
+        const shared = buildStoryBundle(parts);
+        const file = JSON.stringify(shared);
+        for (const hidden of ['PRIVATE-SENTINEL', 'OFF-SENTINEL', 'Tom Hidden']) expect(file).not.toContain(hidden);
+        expect(shared.cast.people.map(person => person.name)).toEqual(['Mara']);
+        expect(shared.cast.people[0].secret).toBe('She sank the boat.');
+        expect(shared).not.toHaveProperty('includesPrivate');
+
+        const full = buildStoryBundle({ ...parts, includePrivate: true });
+        expect(full.includesPrivate).toBe(true);
+        for (const kept of ['PRIVATE-SENTINEL', 'OFF-SENTINEL', 'Tom Hidden']) expect(JSON.stringify(full)).toContain(kept);
+        expect(parseStoryBundle(JSON.stringify(full)).cast).toEqual(full.cast);
+
+        // A file that carries private parts without saying so is read without them.
+        const { includesPrivate, ...unmarked } = full;
+        expect(includesPrivate).toBe(true);
+        const read = JSON.stringify(parseStoryBundle(unmarked).cast);
+        for (const hidden of ['PRIVATE-SENTINEL', 'OFF-SENTINEL', 'Tom Hidden']) expect(read).not.toContain(hidden);
+
+        for (const write of [toMarkdown, toHtml, toPlainText]) {
+            const prose = write(full.manuscript);
+            for (const hidden of ['PRIVATE-SENTINEL', 'OFF-SENTINEL', 'Tom Hidden', 'She sank the boat.']) expect(prose).not.toContain(hidden);
+        }
+    });
+
     it('keeps \'nothing analysed yet\' in the Librarian state instead of reading it as passage 0', () => {
         const state = { lastAnalyzedMesId: null, suggestions: [{ name: 'Lamp', content: 'Brass.', mesId: null, createdAt: 3 }], activity: [{ at: 4, mesId: null }] };
         const once = normalizeBundleLibrarian(state);
