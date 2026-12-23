@@ -1,4 +1,5 @@
 /* eslint-disable playwright/no-standalone-expect -- These are Jest table-driven tests. */
+import { getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource } from '../public/scripts/custom-api-format.js';
 import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -27,6 +28,7 @@ function load(context, file, names) {
 
 function runtime() {
     const context = vm.createContext({
+        getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource, createReasoningReplayCollector: () => ({ push: () => null }),
         ...generationOutcome,
         console, structuredClone, AbortController, Error,
         isGenerationLengthFinish, normalizeContentTextPure, extractMessageFromDataPure, constructScopedTextPrompt, cleanScopedTextResponse,

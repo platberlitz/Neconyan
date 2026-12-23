@@ -11,6 +11,7 @@ import { formatPromptReasoning } from '../../public/scripts/reasoning-prompt-for
 import { composeAuthorsNote, isAuthorsNoteActive, isValidNotePosition } from '../../public/scripts/authors-note-profiles.js';
 import { applyAgentHistoryRegex, prepareCompanionPromptHistory } from './agent-history.js';
 import { blankUnheardGroupRecords } from './roleplay-group-scene.js';
+import { readReasoningReplayRecord } from '../../public/scripts/custom-reasoning-protocol.js';
 
 const ROLES = ['system', 'user', 'assistant'];
 
@@ -437,9 +438,15 @@ function buildPromptHistory(records, { reasoningInPrompt = false, reasoning = nu
             const thought = sameProvider(record) && index > lastUser && ['active_chain', 'since_last_user'].includes(signaturePolicy?.reasoning)
                 ? calls.find(call => call.reasoning)?.reasoning
                     || selectToolHistoryReasoning(reasoningMessages, index, lastUser, signaturePolicy.reasoning) : '';
-            return [{ role: 'assistant', tool_calls: calls.map(call => ({ id: call.id, type: 'function',
+            // Whatever the provider asked to have back beside a tool call goes only to the connection and model that wrote it.
+            const replays = signaturePolicy && index > lastUser
+                ? calls.map(call => readReasoningReplayRecord(call.reasoning_replay, signaturePolicy)) : [];
+            const replay = { ...replays[0] };
+            delete replay.extra_content;
+            return [{ role: 'assistant', ...replay, tool_calls: calls.map((call, position) => ({ id: call.id, type: 'function',
                 function: { name: call.name, arguments: call.parameters },
-                ...(signaturePolicy?.include && sameProvider(record) && call.signature ? { signature: call.signature } : {}) })),
+                ...(signaturePolicy?.include && sameProvider(record) && call.signature ? { signature: call.signature } : {}),
+                ...(replays[position]?.extra_content ? { extra_content: replays[position].extra_content } : {}) })),
             ...(thought ? { reasoning: thought } : {}) },
             ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: call.result || '[No content]' }))];
         }

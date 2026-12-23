@@ -230,7 +230,7 @@ test('prefixed models that share a name each keep their own levels, samplers and
     provider.reset();
     await runChatProfile(customProfileFixture(t, { model: 'kimi-k3', family: 'kimi', oai }).options);
     assert.equal(chatBodies()[0].model, 'kimi-k3');
-    assert.equal(chatBodies()[0].reasoning_effort, 'xhigh', 'the bare name reports nothing and borrows nothing');
+    assert.equal(chatBodies()[0].reasoning_effort, 'high', 'the bare name borrows nothing reported and uses its documented levels');
 });
 
 test('a model list asked for without credentials sends no key, whatever the page included', async t => {

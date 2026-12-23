@@ -1,3 +1,5 @@
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from './custom-api-format.js';
+import { CUSTOM_THOUGHT_REQUESTS, normalizeCustomThoughtRequest } from './custom-reasoning-protocol.js';
 import { isTrueBoolean } from './macro-primitives.js';
 
 const fields = {
@@ -12,7 +14,9 @@ const fields = {
     'custom-reasoning-param-name': ['custom_reasoning_param_name', value => String(value ?? '')],
     'custom-reasoning-enabled-value': ['custom_reasoning_enabled_value', value => String(value ?? '')],
     'custom-reasoning-disabled-value': ['custom_reasoning_disabled_value', value => String(value ?? '')],
-    'custom-reasoning-documented-levels': ['custom_reasoning_documented_levels', value => isTrueBoolean(String(value))],
+    'custom-reasoning-offer-all-levels': ['custom_reasoning_offer_all_levels', value => isTrueBoolean(String(value))],
+    'custom-api-format': ['custom_api_format', value => normalizeCustomApiFormat(value)],
+    'custom-thought-request': ['custom_thought_request', value => normalizeCustomThoughtRequest(value)],
     'custom-include-body': ['custom_include_body', value => String(value ?? '')],
     'custom-exclude-body': ['custom_exclude_body', value => String(value ?? '')],
     'custom-include-headers': ['custom_include_headers', value => String(value ?? '')],
@@ -33,6 +37,12 @@ export function resolveProfileRequestOverrides(profile, overridePayload, preset)
         if (!Object.hasOwn(profile, profileKey) && !Object.hasOwn(overridePayload, requestKey) && value !== undefined && value !== null && value !== '') {
             overrides[requestKey] = coerce(value);
             profileFieldNames.push(requestKey);
+        }
+    }
+    // A Custom profile saved before these existed used Chat Completions; the open connection's choice belongs to another address.
+    if (profile.api === 'custom') {
+        for (const [requestKey, value] of [['custom_api_format', CUSTOM_API_FORMATS.CHAT], ['custom_thought_request', CUSTOM_THOUGHT_REQUESTS.AUTO]]) {
+            if (!Object.hasOwn(overrides, requestKey) && !Object.hasOwn(overridePayload, requestKey)) overrides[requestKey] = value;
         }
     }
     return { overrides, profileFieldNames };

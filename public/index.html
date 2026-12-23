@@ -2000,7 +2000,7 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="deepseek,aimlapi,openrouter,custom,claude,xai,makersuite,vertexai,pollinations,moonshot,mistralai,fireworks,cometapi,electronhub,chutes,azure_openai,nanogpt,zai,linkapi">
+                                    <div class="range-block" data-source="deepseek,aimlapi,openrouter,custom,openai_responses,claude,xai,makersuite,vertexai,pollinations,moonshot,mistralai,fireworks,cometapi,electronhub,chutes,azure_openai,nanogpt,zai,linkapi">
                                         <label for="openai_show_thoughts" class="checkbox_label widthFreeExpand">
                                             <input id="openai_show_thoughts" type="checkbox" />
                                             <span data-i18n="Request model reasoning">Request model reasoning</span>
@@ -2014,9 +2014,7 @@
                                             </strong>
                                             <div class="note-block marginTop5">
                                                 <small>
-                                                    <strong>For Custom OpenAI-compatible providers:</strong> This toggle sends <code>include_reasoning</code> to the backend.
-                                                    The <code>reasoning_effort</code> parameter is only added if your model is recognized as a reasoning model (e.g., o1, o3).
-                                                    If your custom provider supports reasoning but uses a different model name, it may not receive the <code>reasoning_effort</code> parameter.
+                                                    <strong>For Custom OpenAI-compatible providers:</strong> Gemini thoughts are asked for automatically. For GPT and Claude, the API Format under the Custom Endpoint decides whether thoughts can come back.
                                                 </small>
                                             </div>
                                         </div>
@@ -3836,9 +3834,20 @@
                             <div>
                                 <small>
                                     <span data-i18n="Doesn't work? Try adding">Doesn't work? Try adding</span> <code>/v1</code> <span data-i18n="at the end!">at the end!</span>
-                                    <b data-i18n="completions note prefix"></b><code>/chat/completions</code> <b data-i18n="suffix will be added automatically.">suffix will be added automatically.</b>
+                                    <b data-i18n="completions note prefix"></b><code id="custom_api_format_path">/chat/completions</code> <b data-i18n="suffix will be added automatically.">suffix will be added automatically.</b>
                                 </small>
                             </div>
+                            <h4><label for="custom_api_format" data-i18n="API Format">API Format</label></h4>
+                            <div class="flex-container">
+                                <select id="custom_api_format" class="text_pole wide100p" aria-describedby="custom_api_format_hint">
+                                    <option value="chat" data-i18n="Chat Completions">Chat Completions</option>
+                                    <option value="responses" data-i18n="OpenAI Responses">OpenAI Responses</option>
+                                    <option value="claude" data-i18n="Claude Messages">Claude Messages</option>
+                                    <option value="gemini" data-i18n="Google Gemini">Google Gemini</option>
+                                </select>
+                            </div>
+                            <small id="custom_api_format_hint" data-i18n="custom_api_format_hint">How requests are written. Keep Chat Completions unless this address offers another one.</small>
+                            <div role="status"><small id="custom_thought_format_hint" hidden></small></div>
                             <h4>
                                 <span data-i18n="Custom API Key">Custom API Key</span>
                                 <small data-i18n="(Optional)">(Optional)</small>
@@ -3869,12 +3878,12 @@
                                     Use the custom model name to pick a closer timestamp icon while keeping the provider label as Custom.
                                 </small>
                             </div>
-                            <div class="range-block" id="custom_reasoning_documented_levels_block">
-                                <label class="checkbox_label widthFreeExpand" for="custom_reasoning_documented_levels">
-                                    <input id="custom_reasoning_documented_levels" type="checkbox" aria-describedby="custom_reasoning_documented_levels_hint">
-                                    <span data-i18n="Hide unsupported reasoning levels">Hide unsupported reasoning levels</span>
+                            <div class="range-block" id="custom_reasoning_offer_all_levels_block">
+                                <label class="checkbox_label widthFreeExpand" for="custom_reasoning_offer_all_levels">
+                                    <input id="custom_reasoning_offer_all_levels" type="checkbox" aria-describedby="custom_reasoning_offer_all_levels_hint">
+                                    <span data-i18n="Offer every reasoning level">Offer every reasoning level</span>
                                 </label>
-                                <small id="custom_reasoning_documented_levels_hint" data-i18n="custom_reasoning_documented_levels_hint">For recognised models. Others keep every level.</small>
+                                <small id="custom_reasoning_offer_all_levels_hint" data-i18n="custom_reasoning_offer_all_levels_hint">Levels a model does not document are hidden. Turn this on if your endpoint translates levels itself.</small>
                             </div>
                         </form>
                         <div id="xai_form" data-source="xai">

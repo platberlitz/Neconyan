@@ -28,7 +28,7 @@ export function normaliseRoleplayToolCalls(result, allowedNames = []) {
             .map(call => ({ id: call.call_id ?? call.id, name: call.name, args: call.arguments, type: 'function' }))
         ?? response?.content?.filter(part => part.type === 'tool_use')
             .map(call => ({ id: call.id, name: call.name, args: call.input, type: 'function' }))
-        ?? response?.candidates?.[0]?.content?.parts?.filter(part => part.functionCall)
+        ?? (response?.responseContent ?? response?.candidates?.[0]?.content)?.parts?.filter(part => part.functionCall)
             .map(part => ({ id: part.functionCall.id, name: part.functionCall.name,
                 args: part.functionCall.args, type: 'function' })) ?? [];
     if (!Array.isArray(raw) || raw.length > MAX_CALLS) throw invalid('The model returned too many tool calls.');

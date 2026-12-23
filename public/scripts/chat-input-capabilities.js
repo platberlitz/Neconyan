@@ -1,3 +1,5 @@
+import { getChatProtocolSource } from './custom-api-format.js';
+
 /** Shared saved-connection input capabilities; no browser state is read here. */
 export function bindChatInputSettings(settings, source, model) {
     const result = { ...settings, chat_completion_source: source ?? settings.chat_completion_source };
@@ -11,7 +13,7 @@ export function bindChatInputSettings(settings, source, model) {
 }
 
 export function supportsChatSignatures(settings) {
-    return ['vertexai', 'makersuite'].includes(settings.chat_completion_source)
+    return ['vertexai', 'makersuite'].includes(getChatProtocolSource(settings))
         || settings.chat_completion_source === 'openrouter' && /google\/gemini/i.test(settings.openrouter_model);
 }
 
@@ -84,6 +86,8 @@ export function supportsChatImages(oai_settings, { main_api = 'openai', model_li
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-4',
+        'gemini-helium',
         'gemini-exp-1206',
         'learnlm',
         'gemini-robotics',
@@ -193,6 +197,8 @@ export function supportsChatVideo(oai_settings, { main_api = 'openai', model_lis
         'gemini-2.5',
         'gemini-exp-1206',
         'gemini-3',
+        'gemini-4',
+        'gemini-helium',
         // Z.AI (GLM)
         'glm-5.3-flash',
         'glm-5v-turbo',
@@ -211,6 +217,9 @@ export function supportsChatVideo(oai_settings, { main_api = 'openai', model_lis
             return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.openrouter_model)?.architecture?.input_modalities?.includes('video'));
         case 'zai':
             return videoSupportedModels.some(model => oai_settings.zai_model.includes(model));
+        case 'custom':
+            return getChatProtocolSource(oai_settings) === 'makersuite'
+                && videoSupportedModels.some(model => String(oai_settings.custom_model ?? '').includes(model));
         case 'linkapi':
             return videoSupportedModels.some(model => oai_settings.linkapi_model.includes(model));
         default:
@@ -231,6 +240,8 @@ export function supportsChatAudio(oai_settings, { main_api = 'openai', model_lis
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-4',
+        'gemini-helium',
         'gemini-exp-1206',
         'gpt-4o-audio',
         'gpt-4o-realtime',
@@ -261,6 +272,8 @@ export function supportsChatTools(settings, model, { main_api = 'openai', model_
     if (main_api !== 'openai' || !settings.function_calling) {
         return false;
     }
+
+    const protocol = getChatProtocolSource(settings);
 
     // Neconyan: Astra supports tool calls only through the Responses API.
     if (settings.chat_completion_source === 'openai' && model === 'gpt-6-astra') {
@@ -323,5 +336,5 @@ export function supportsChatTools(settings, model, { main_api = 'openai', model_
         'minimax',
         'linkapi',
     ];
-    return supportedSources.includes(settings.chat_completion_source);
+    return supportedSources.includes(protocol) || (settings.chat_completion_source === 'custom' && protocol === 'openai_responses');
 }

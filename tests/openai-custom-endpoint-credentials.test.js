@@ -1,4 +1,5 @@
 /* eslint-disable playwright/no-standalone-expect -- These are Jest table-driven tests. */
+import { normalizeCustomApiFormat } from '../public/scripts/custom-api-format.js';
 import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -94,6 +95,7 @@ function createHarness({ profile = normalizeCustomEndpointPreset({ name: 'Saved 
         chat_completion_sources: sources,
         SECRET_KEYS: keys,
         oai_settings: { chat_completion_source: sources.CUSTOM },
+        normalizeCustomApiFormat, syncCustomApiFormatView: jest.fn(), toggleChatCompletionForms: jest.fn(),
         selected_custom_endpoint_preset: profile,
         custom_endpoint_presets: [profile],
         normalizeCustomEndpointPreset,

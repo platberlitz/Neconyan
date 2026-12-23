@@ -1,5 +1,4 @@
-import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
-import { bindChatInputSettings } from '../../public/scripts/chat-input-capabilities.js';
+import { bindMaterialChatSettings } from './material-protocol.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { fetchChatProfileModels } from './service.js';
@@ -9,8 +8,7 @@ const catalogued = new Set(['openrouter', 'mistralai', 'aimlapi', 'chutes', 'ele
 /** Save only the selected model's public input capabilities, never the account's catalogue credentials. */
 export async function prepareRoleplayCapabilities(context, material, binding, { modelOverride = '', fetchModels = fetchChatProfileModels,
     artifactName = 'roleplay-model-capabilities' } = {}) {
-    const settings = bindChatInputSettings(mergeChatPresetSettings(material.active, material.preset),
-        material.source, modelOverride || material.profile?.model);
+    const settings = bindMaterialChatSettings(material, modelOverride || material.profile?.model);
     settings.custom_prompt_post_processing ??= '';
     if (!catalogued.has(material.source)) return { settings, models: [] };
     const model = modelOverride || material.profile?.model;

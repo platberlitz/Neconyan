@@ -454,11 +454,11 @@ test('Scratchpad cannot use a captured OpenRouter catalogue for ElectronHub reas
 
 test('Meower inherits Custom documented levels only when the profile is silent', async () => {
     const { meowerReasoningOverrides } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
-    const preset = { reasoning_effort: 'high', custom_reasoning_documented_levels: 'true', stop: ['ROLEPLAY STOP'] };
+    const preset = { reasoning_effort: 'high', custom_reasoning_offer_all_levels: 'false', stop: ['ROLEPLAY STOP'] };
     assert.deepEqual(meowerReasoningOverrides({ profile: {}, preset }), {
-        reasoning_effort: 'high', custom_reasoning_documented_levels: 'true',
+        reasoning_effort: 'high', custom_reasoning_offer_all_levels: 'false',
     });
-    assert.deepEqual(meowerReasoningOverrides({ effort: 'low', profile: { 'custom-reasoning-documented-levels': 'false' }, preset }), {
+    assert.deepEqual(meowerReasoningOverrides({ effort: 'low', profile: { 'custom-reasoning-offer-all-levels': 'true' }, preset }), {
         reasoning_effort: 'low',
     });
 });
