@@ -1637,6 +1637,7 @@
         {
           "id": "bryony",
           "npc": "bryony-sallow",
+          "title": "The Shop With the Lamp On",
           "when": {
             "meter": "trust",
             "npc": "bryony-sallow",
@@ -1647,6 +1648,7 @@
         {
           "id": "kit",
           "npc": "kit-arkwright",
+          "title": "What the Sexton Buried",
           "when": {
             "meter": "trust",
             "npc": "kit-arkwright",
@@ -1656,7 +1658,8 @@
         },
         {
           "id": "own",
-          "npc": "solo"
+          "npc": "solo",
+          "title": "Nobody Walks You Home"
         }
       ]
     },

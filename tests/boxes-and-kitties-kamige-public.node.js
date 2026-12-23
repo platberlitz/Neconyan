@@ -41,11 +41,11 @@ const ALLOWED = {
     verdict: { kind: 1, title: 1, npc: 1, reason: 1, text: 1, expression: 1 },
     meters: [METER],
     bonds: [{
-        npc: 1, stage: STAGE, routeType: 1, drift: 1, complicated: 1, condition: 1, last: { title: 1, answer: 1, heart: 1, from: STAGE, to: STAGE }, clue: 1,
+        npc: 1, stage: STAGE, routeType: 1, drift: 1, complicated: 1, condition: 1, closed: 1, last: { title: 1, answer: 1, heart: 1, from: STAGE, to: STAGE }, clue: 1,
         meters: [METER], likes: 1, dislikes: 1,
     }],
     changes: { turn: 1, list: [{ npc: 1, meter: 1, amount: 1, like: 1, dislike: 1, from: STAGE, to: STAGE, scene: 1 }] },
-    route: 1,
+    route: { npc: 1, title: 1 },
 };
 
 /** Fails on any key the list above does not name. */

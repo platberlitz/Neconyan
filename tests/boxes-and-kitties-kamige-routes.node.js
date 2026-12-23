@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
-import { decisionsOf, earnedRoute, routeOpen, ROUTE_WARNING, settledRoute } from '../src/boxes-and-kitties/rules/routes.js';
+import { decisionsOf, earnedRoute, routeOpen, ROUTE_WARNING, routeStory, settledRoute } from '../src/boxes-and-kitties/rules/routes.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { named, newKamige, nextCard, playKamige } from './boxes-and-kitties-kamige-fixture.js';
 
@@ -32,6 +32,8 @@ function player(world, { npc = null, prefer = [] } = {}) {
 const atLock = world => state => state.kamige.scene?.id === world.sealed.kamige.routes.lock.scene;
 
 /** Every ending a first telling can reach, and the answers that lead there. */
+const TITLES = { bryony: 'The Shop With the Lamp On', kit: 'What the Sexton Buried', own: 'Nobody Walks You Home' };
+
 const ENDINGS = {
     'kneading-you': {
         'both-names-on-the-door': { route: 'toby', npc: 'tobias-toby-penhallow', prefer: ['toby-offer:tell'] },
@@ -64,6 +66,8 @@ describe('Kamige routes', () => {
             const world = worldOf(id);
             const play = playKamige(start(id), player(world), { solve: true, until: atLock(world) });
             assert.ok(publicKamige(play.state, world).decision.prompt.includes(ROUTE_WARNING), id);
+            assert.equal(publicKamige(play.state, world).route, null, 'nothing is settled yet');
+            assert.equal(routeStory(play.state, world), null);
         }
     });
 
@@ -78,6 +82,10 @@ describe('Kamige routes', () => {
                 const opened = play.log.filter(event => event.type === 'scene.opened').map(event => chart.get(event.data.scene));
                 assert.ok(opened.every(name => name === 'common' || name === route), String(opened));
                 assert.equal(play.log.find(event => event.type === 'ending.triggered').data.id, ending);
+                const title = id === 'twelve-for-supper' ? TITLES[route] : null;
+                assert.deepEqual(publicKamige(play.state, world).route, { npc: npc ?? null, title });
+                const name = world.sealed.cast.find(member => member.id === npc)?.name ?? null;
+                assert.deepEqual(routeStory(play.state, world), { name, title });
             });
         }
     }
@@ -118,6 +126,16 @@ describe('Kamige routes', () => {
         assert.deepEqual(asked(play.state), ['own']);
         const { kamige } = world.sealed;
         assert.equal(settledRoute(kamige, { ...play.state, kamige: { ...play.state.kamige, chose: { route: 'kit' } } }).id, 'own', 'a closed route cannot be taken by name');
+    });
+
+    it('says which stories have to be finished before a closed one opens', () => {
+        const closed = options => {
+            const { state } = start('kneading-you', options);
+            return Object.fromEntries(publicKamige(state, worldOf('kneading-you')).bonds.map(bond => [bond.npc, bond.closed]));
+        };
+        const open = { 'tobias-toby-penhallow': null, 'billie-oduya': null, 'noor-castellan': null };
+        assert.deepEqual(closed({}), { ...open, 'noor-castellan': ['tobias-toby-penhallow', 'billie-oduya'] });
+        assert.deepEqual(closed({ carried: { telling: 2, routes: ['toby'], endings: [], scenes: [], facts: [] } }), open);
     });
 
     it('lets the route decide the ending, whatever the last roll was', () => {

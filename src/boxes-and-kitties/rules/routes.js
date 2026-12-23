@@ -53,3 +53,11 @@ export function decisionsOf(kamige, scene) {
     const options = list(lock.ask?.options).map(option => ({ id: option.route, label: option.label, route: list(routes).find(route => route.id === option.route) }));
     return [{ id: ROUTE_DECISION, prompt: lock.ask?.prompt, options }, ...list(scene.decisions)];
 }
+
+/** Whose story a finished kamige turned out to be, or null before the lock and in a campaign. */
+export function routeStory(state, world) {
+    const route = world?.sealed?.kamige?.routes?.routes?.find(entry => entry.id === state.kamige?.route);
+    if (!route) return null;
+    const person = world.sealed.cast.find(member => member.id === route.npc);
+    return { name: person?.name ?? null, title: route.title ?? null };
+}

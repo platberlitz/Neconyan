@@ -570,6 +570,7 @@ function routeProblems(kamige, sealed, lengthId, known) {
     for (const route of list(routes)) {
         const where = `route.${route.id}`;
         if (!ID.test(String(route.id ?? '')) || route.id === COMMON) errors.push(`${where}:id`);
+        if (route.title !== undefined && !isText(route.title, 60)) errors.push(`${where}:title`);
         if (route.npc !== SOLO && !known.bonded.has(route.npc)) errors.push(`${where}:person-not-bonded:${route.npc}`);
         if (route.when) errors.push(...conditionProblems(route.when, known).map(error => `${where}:${error}`));
         if (route.opensAfter) {

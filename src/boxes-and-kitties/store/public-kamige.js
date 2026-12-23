@@ -6,6 +6,7 @@
 import { currentStage, driftOf, hasLeft, isComplicated, nextStage } from '../rules/bonds.js';
 import { currentScene } from '../rules/kamige.js';
 import { isSevered } from '../rules/meters.js';
+import { SOLO, isUnlocked } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { DECISIVE_WARNING, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
 
@@ -149,6 +150,19 @@ function publicDeduction(state, world, scene) {
     } : null;
 }
 
+/** Whose story this has become, once the lock has settled it. The player's own has nobody. */
+function publicRoute(kamige, routes) {
+    const route = routes.find(entry => entry.id === kamige.route);
+    return route ? { npc: route.npc === SOLO ? null : route.npc, title: route.title ?? null } : null;
+}
+
+/** The people whose stories come before this one's, or null when theirs is open to be earned. */
+function closedBehind(kamige, routes, npc) {
+    const route = routes.find(entry => entry.npc === npc);
+    if (!route?.opensAfter || isUnlocked(route, kamige)) return null;
+    return routes.filter(entry => entry.npc !== SOLO && route.opensAfter.routes.includes(entry.id)).map(entry => entry.npc);
+}
+
 /**
  * @param {object} state
  * @param {object} world the full world, read here and never passed on
@@ -161,6 +175,7 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
     const asked = state.phase === 'awaiting-choice' ? state.choices?.decision : null;
     const bondMeters = kamige.meters.filter(isBondMeter);
     const people = world?.sealed?.kamige?.people ?? {};
+    const routes = world?.sealed?.kamige?.routes?.routes ?? [];
     // Only the two gentler difficulties say what might move somebody.
     const hinting = CLUE_TIERS.includes(tierId);
     return {
@@ -185,6 +200,7 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
             drift: driftOf(bond.history),
             complicated: isComplicated(kamige, npc),
             condition: isSevered(kamige, npc) ? 'Severed' : bond.condition,
+            closed: closedBehind(kamige, routes, npc),
             last: lastMoment(state, world, npc),
             clue: hinting ? people[npc]?.clues?.[nextStage(currentStage(kamige, npc))] ?? null : null,
             meters: bondMeters.map(meter => publicMeter(meter, bond.values, exact)),
@@ -192,6 +208,6 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
             dislikes: [...bond.known.dislikes],
         })),
         changes: publicChanges(state, world),
-        route: kamige.route,
+        route: publicRoute(kamige, routes),
     };
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { pairedRoll, rollFor, seedCommitFor } from '../rules/dice.js';
+import { routeStory } from '../rules/routes.js';
 import { RULES_HASH, RULES_VERSION } from '../rules/version.js';
 import { commitEvents, frozenHash, loadCampaign, readWorld, syncRegisterRow } from './campaign-store.js';
 import { crashPoint } from './crash-points.js';
@@ -138,6 +139,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         title: String(persona?.title ?? '').trim(),
         pronouns: String(persona?.pronouns ?? '').trim(),
     } : null;
+    const story = routeStory(state, world);
     const effectiveLength = state.lengthOverride ?? state.lengthId ?? frozen.length ?? null;
     return {
         schema: CHRONICLE_SCHEMA,
@@ -163,6 +165,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
             title: ending.title ?? '',
             cause: ending.cause ?? '',
             turn: ending.turn ?? null,
+            ...(story ? { story } : {}),
         },
         // Every completed turn counts once, rolled or not, inherited prefix included.
         summary: summaryFor(state, turns.length),

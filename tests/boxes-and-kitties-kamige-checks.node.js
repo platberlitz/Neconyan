@@ -418,6 +418,12 @@ describe('Kamige checks', () => {
         refuses(sealed => { for (const route of sealed.kamige.routes.routes) route.when = { flag: 'never-set' }; }, /never-set|never-opens|none-in-first-telling/);
     });
 
+    it('refuses a route title that is empty or too long for the page', () => {
+        for (const title of ['', 'x'.repeat(61)]) {
+            refuses(sealed => { sealed.kamige.routes.routes[0].title = title; }, /^route\..+:title$/);
+        }
+    });
+
     it('refuses a route lock whose question does not say what it decides', () => {
         const lockOf = sealed => scenesOf(sealed).find(scene => scene.id === sealed.kamige.routes.lock.scene);
         const chosen = edit => sealed => {
