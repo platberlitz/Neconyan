@@ -132,6 +132,10 @@ export function syncAutomaticRuntime() {
     // Activation can load settings several times before the checkbox handler's
     // normal save. Make the explicit choice authoritative for every such load.
     persistLocalEnabledState(settings.enabled === true);
+    // Presets carry {{dialoguecolors}} whether or not colouring is on. An
+    // unregistered macro reaches the model as literal text, so register it even
+    // while disabled, when it resolves to nothing.
+    registerDialogueColorsMacro();
     if (!settings.enabled) {
         stopAutomaticRuntime();
         return false;
@@ -140,7 +144,6 @@ export function syncAutomaticRuntime() {
     // Once the trim rules are in place, a settings save no longer needs a one-second
     // setup task that server-routed replies must wait for.
     if (activated || !hasInstalledTrimRules()) scheduleRegexScriptInstall();
-    registerDialogueColorsMacro();
     if (!activated) return false;
 
     // A chat/card may have changed while disabled. Load and reconcile that
@@ -592,7 +595,7 @@ export function resolveDialogueColorsMacro() {
 }
 
 export function registerDialogueColorsMacro() {
-    if (!settings.enabled || dialogueColorsMacroRegistered) return;
+    if (dialogueColorsMacroRegistered) return;
     try {
         const context = getContext();
         const macroCallback = () => resolveDialogueColorsMacro();
