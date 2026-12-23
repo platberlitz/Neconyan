@@ -213,7 +213,10 @@ test('repository drift guards: paths exist, test files avoid .node.js, package s
     );
 
     const workflow = YAML.parse(fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-checks.yml'), 'utf8'));
-    const steps = workflow.jobs['run-server-tests'].steps;
+    const serverTestsJob = workflow.jobs['run-server-tests'];
+    assert.equal(serverTestsJob.strategy?.['fail-fast'], false);
+    assert.deepEqual(serverTestsJob.strategy?.matrix?.shard, [1, 2, 3, 4]);
+    const steps = serverTestsJob.steps;
 
     const checkout = steps.find(step => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@'));
     assert.ok(checkout, 'missing checkout step in run-server-tests');
@@ -231,6 +234,7 @@ test('repository drift guards: paths exist, test files avoid .node.js, package s
     assert.ok(balanceSimsIdx > serverTestsIdx, 'Run Boxes & Kitties balance simulations must come after Run server tests');
 
     const gateStep = steps[gateIdx];
+    assert.equal(gateStep.if, 'matrix.shard == 1');
     assert.equal(gateStep.shell, 'bash');
     assert.match(gateStep.run, /rev-parse --verify -q HEAD\^1/);
     assert.match(gateStep.run, /diff --name-only --no-renames -z HEAD\^1 HEAD --/);
@@ -239,9 +243,9 @@ test('repository drift guards: paths exist, test files avoid .node.js, package s
 
     const serverTestsStep = steps[serverTestsIdx];
     assert.equal(serverTestsStep.if, undefined);
-    assert.equal(serverTestsStep.run.trim(), 'node --test --test-concurrency=2 tests/*.node.js');
+    assert.equal(serverTestsStep.run.trim(), 'node scripts/pr-server-test-shards.js run --shard ${{ matrix.shard }} --total 4 --concurrency 2');
 
     const balanceSimsStep = steps[balanceSimsIdx];
-    assert.equal(balanceSimsStep.if, 'steps.bk-balance-gate.outputs.run_balance == \'true\'');
+    assert.equal(balanceSimsStep.if, 'matrix.shard == 1 && steps.bk-balance-gate.outputs.run_balance == \'true\'');
     assert.equal(balanceSimsStep.run.trim(), 'npm run test:bk-balance');
 });
