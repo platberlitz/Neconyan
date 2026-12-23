@@ -1,12 +1,40 @@
-/* global document */
+/* global document, getComputedStyle */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
 import { follow, openKamige, phase, playOne, settled, showEvidence } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Testimony and deductions (milestone V4): the bundled mystery's hearing, reached and won by a reader with no model connected.
 
 test.describe.configure({ mode: 'serial' });
+
+/** How far down the narrator the hearing's panel starts, as a share of his whole figure. */
+const panelStart = page => page.evaluate(() => {
+    const figure = document.querySelector('#bk-root .bk-actor-slot img').getBoundingClientRect();
+    const panel = document.querySelector('#bk-root .bk-page--choices').getBoundingClientRect();
+    return (panel.top - figure.top) / figure.height;
+});
+
+/** The contrast of a plain card's border with its own fill, as painted. */
+const borderContrast = page => page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const paint = (...colours) => {
+        ctx.clearRect(0, 0, 1, 1);
+        for (const colour of colours) {
+            ctx.fillStyle = colour;
+            ctx.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(value => (value / 255 <= 0.03928 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const style = getComputedStyle(document.querySelector('.bk-page--choices .bk-plaque-plain'));
+    const [dark, light] = [paint('black', style.backgroundColor), paint('black', style.backgroundColor, style.borderTopColor)].sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+});
 
 for (const phone of [true, false]) {
     const size = phone ? 'phone' : 'desktop';
@@ -77,6 +105,8 @@ for (const phone of [true, false]) {
         await expect(at('.bk-hearing-number')).toHaveCount(5);
         await expect(pips).toHaveAttribute('aria-label', 'Patience: 5 of 5');
         await shot('open');
+        // On a desktop the panel starts below the narrator's chin, about 0.15 of the way down him.
+        if (!phone) expect(await panelStart(page)).toBeGreaterThan(0.17);
         expect(await layoutProblems(page)).toEqual([]);
 
         // Press costs nothing.
@@ -108,12 +138,23 @@ for (const phone of [true, false]) {
         await expect(at('.bk-hearing-broken')).toBeVisible();
         await expect(number(4)).toHaveAttribute('data-bk-broken', 'true');
         await shot('broken');
+        // On a desktop the panel starts below the narrator's chin, about 0.15 of the way down him.
+        if (!phone) expect(await panelStart(page)).toBeGreaterThan(0.17);
         expect(await layoutProblems(page)).toEqual([]);
         await press(page, number(5), phone);
         await follow(page, () => showEvidence(page, phone, ['item:van-slip']));
         await expect(at('.bk-hearing')).toContainText('She squeezed my hand.');
         await expect(at('.bk-hearing-present')).toHaveCount(0);
         await shot('won');
+        for (const theme of ['Neconyan Calico', 'Neconyan Calico Dark']) {
+            await useTheme(page, theme);
+            for (const [name, accent] of [['default', null], ['Mint Glass', 'rgba(110,231,183,1)'], ['Plum Wine', 'rgba(126,34,206,1)']]) {
+                if (accent) await useAccent(page, accent);
+                await settleCssTransitions(page);
+                await expect.poll(() => borderContrast(page), { message: `${theme}, ${name}: the card's border` }).toBeGreaterThanOrEqual(3);
+                console.info('BORDER', size, theme, name, (await borderContrast(page)).toFixed(2));
+            }
+        }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
     });

@@ -6,6 +6,8 @@
 #bk-root .bk-table-view .bk-reader > button[aria-pressed='true'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
 
 #bk-root .bk-plaque.bk-plaque-plain { grid-template-areas: 'text odds'; grid-template-columns: minmax(0, 1fr) auto; }
+/* The edge of a card stands out from the card with any accent, and stays quieter than the pointed one. */
+#bk-root .bk-plaque-plain, #bk-root[data-bk-kind='kamige'] .bk-talk-chip { border-color: var(--bk-accent-ink); }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row { flex-direction: column; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-chip { width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: var(--bk-radius-plaque); text-align: start; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-verb::after { content: none; }
@@ -30,6 +32,8 @@
 #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true']:has(.bk-act-break) { max-height: min(23rem, 44dvh); }
 @media (min-width: 1001px) {
   #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true'] { max-height: min(30rem, calc(62dvh - 6rem)); }
+  /* A hearing scrolls inside its page, below the figure's face. */
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true']:has(.bk-hearing) { max-height: min(23rem, 44dvh); }
 }
 
 @media (max-width: 768px) {
