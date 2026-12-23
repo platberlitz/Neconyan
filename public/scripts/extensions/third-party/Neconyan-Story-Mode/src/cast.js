@@ -302,12 +302,25 @@ async function forkBook(source, cast) {
     }
 }
 
+/** A duplicated blank story already has its own lorebook, so it only needs to be claimed. */
+async function claimBook(source, cast, book) {
+    await editBook(source, book, (data) => {
+        const strays = Object.keys(data.entries).filter((uid) => data.entries[uid][CAST_MARK] && !entryOwner(cast, data.entries[uid]));
+        for (const uid of strays) delete data.entries[uid];
+        return strays.length > 0;
+    });
+    await writeCast(source, cast);
+}
+
 /** Makes sure the entries the open story writes to are its own before anything is written. */
 async function settleStory(source) {
     const cast = readCast();
     const story = source.locator.chatId;
     if (!cast.people.length || !cast.story || cast.story === story) return;
-    if (await otherStoryExists(source, cast.story)) await forkBook(source, cast);
+    const book = linkedBook();
+    const own = `Chat Book ${story}`;
+    if (api.ctx().standaloneStory && (book === own || book.startsWith(`${own} `))) await claimBook(source, cast, book);
+    else if (await otherStoryExists(source, cast.story)) await forkBook(source, cast);
     else await writeCast(source, cast);
 }
 

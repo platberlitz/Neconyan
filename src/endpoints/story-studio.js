@@ -9,6 +9,7 @@ import {
     assertManuscriptId, createManuscript, deleteManuscript, duplicateManuscript, listManuscripts, manuscriptExists,
     readManuscript, renameManuscript, saveManuscript,
 } from '../story-studio/manuscripts.js';
+import { copyStoryLorebook, withLorebooks } from '../story-studio/story-lorebook.js';
 
 export const router = express.Router();
 
@@ -417,17 +418,27 @@ export function deleteGroupStoryStudioSidecars(directories, chatIds) {
 }
 
 function duplicateStory(directories, id) {
-    const copy = duplicateManuscript(directories, id);
-    try {
-        const source = { scope: 'standalone', chatId: id };
-        if (fs.existsSync(locatorFile(directories, source))) {
-            cloneStoryStudioState(directories, { scope: 'standalone', fromChatId: id, toChatId: copy.id });
+    return withLorebooks(directories, lease => {
+        let copy = null;
+        let removeLorebook = null;
+        try {
+            copy = duplicateManuscript(directories, id, (metadata, copyId) => {
+                removeLorebook = copyStoryLorebook(directories, metadata, { from: id, to: copyId, lease });
+            });
+            const source = { scope: 'standalone', chatId: id };
+            if (fs.existsSync(locatorFile(directories, source))) {
+                cloneStoryStudioState(directories, { scope: 'standalone', fromChatId: id, toChatId: copy.id });
+            }
+            return copy;
+        } catch (error) {
+            try {
+                if (copy) deleteManuscript(directories, copy.id, { keepBackup: false });
+            } finally {
+                removeLorebook?.();
+            }
+            throw error;
         }
-    } catch (error) {
-        deleteManuscript(directories, copy.id, { keepBackup: false });
-        throw error;
-    }
-    return copy;
+    });
 }
 
 function deleteStory(directories, id) {

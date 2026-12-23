@@ -270,6 +270,51 @@ test('deleting the Codex entry by hand turns the person Off and says so', async 
     await expect.poll(() => savedEntries(app).map((entry) => entry.key)).toEqual([['Mara']]);
 });
 
+for (const withCast of [false, true]) {
+    test(`editing the lore of a duplicated story leaves the original alone, ${withCast ? 'with' : 'without'} a cast`, async ({ app }) => {
+        test.setTimeout(180_000);
+        const page = await blankStory(app, noModel(false));
+        const people = withCast ? ['Mara'] : [];
+        for (const name of people) await addInDetail(page, { name, role: 'the ferrywoman' });
+        await openCodexPart(page, 'lore');
+        await page.locator('.sbstory-codex-new-keys').fill('harbour');
+        await page.locator('.sbstory-codex-new-content').fill('The harbour froze.');
+        await page.locator('.sbstory-codex-add').click();
+        await expect(page.locator('.sbstory-codex-row', { hasText: 'harbour' })).toHaveCount(1);
+        await expect.poll(() => savedEntries(app)).toHaveLength(people.length + 1);
+        const original = savedEntries(app);
+        const [{ chat_metadata: { world_info: firstBook } }] = blankStoryHeaders(app);
+
+        await backToStories(page);
+        const row = page.locator('.sbstory-start-item', { has: page.locator('.sbstory-start-story-title').getByText('The Lamplighter', { exact: true }) });
+        const duplicate = row.getByRole('button', { name: /Duplicate/ });
+        if (!await duplicate.isVisible()) await row.locator('.sbstory-start-more').click();
+        await duplicate.click();
+        await expect(page.locator('.sbstory-start-story-title').getByText('The Lamplighter copy', { exact: true })).toBeVisible();
+        await openStory(page, 'The Lamplighter copy');
+        await openCodexPart(page, 'lore');
+        const entry = page.locator('.sbstory-codex-row', { hasText: 'harbour' });
+        await entry.locator('.sbstory-codex-edit').click();
+        await page.locator('.sbstory-codex-form .sbstory-codex-content').fill('Only the copy knows it thawed.');
+        await page.locator('.sbstory-codex-save').click();
+        await expect(page.locator('.sbstory-codex-form')).toHaveCount(0);
+
+        const books = [...new Set(blankStoryHeaders(app).map((saved) => saved.chat_metadata.world_info))];
+        expect(books).toHaveLength(2);
+        const copyBook = books.find((name) => name !== firstBook);
+        await expect.poll(() => JSON.stringify(savedEntries(app, copyBook))).toContain('Only the copy knows it thawed.');
+        expect(savedEntries(app, firstBook)).toEqual(original);
+        expect(savedEntries(app), 'each story has one lorebook').toHaveLength(original.length * 2);
+
+        await backToStories(page);
+        await openStory(page, 'The Lamplighter');
+        await openCodexPart(page, 'lore');
+        await entry.locator('.sbstory-codex-edit').click();
+        await expect(page.locator('.sbstory-codex-form .sbstory-codex-content')).toHaveValue('The harbour froze.');
+        expect((await castInPage(page)).map((person) => person.name)).toEqual(people);
+    });
+}
+
 test('the cast of a blank story survives a reload and Duplicate, and the copy has entries of its own', async ({ app }) => {
     test.setTimeout(180_000);
     const page = await blankStory(app, noModel(false));

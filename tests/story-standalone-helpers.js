@@ -53,7 +53,7 @@ export async function startBlank(page, title = '') {
 }
 
 export async function openStory(page, title) {
-    await page.locator('[data-sbstory-blank]', { hasText: title }).click();
+    await page.locator('[data-sbstory-blank]', { has: page.getByText(title, { exact: true }) }).click();
     await expectStoryOpen(page);
     await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().standaloneStory?.title)).toBe(title);
 }

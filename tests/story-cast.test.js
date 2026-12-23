@@ -311,6 +311,25 @@ describe('cast and its lorebook entries', () => {
         state.books = books;
     });
 
+    it('keeps the lorebook a duplicate was given, and makes no second one', async () => {
+        const mara = await cast.savePerson({ name: 'Mara', role: 'Rows the ferry' });
+        state.names.push('Chat Book two');
+        state.books['Chat Book two'] = structuredClone(state.books['Chat Book one']);
+        state.books['Chat Book two'].entries[7] = { uid: 7, comment: 'Harbour', key: ['harbour'], content: 'Wet.' };
+        state.books['Chat Book two'].entries[8] = { uid: 8, comment: 'Quill', key: ['Quill'], content: 'Left behind.', [model.CAST_MARK]: 'p_gone' };
+        const original = structuredClone(state.books['Chat Book one']);
+        Object.assign(state.context, { chatId: 'two', chatMetadata: { world_info: 'Chat Book two' } });
+        await cast.reconcileCast();
+        expect(state.names).toEqual(['Chat Book one', 'Chat Book two']);
+        expect(state.context.chatMetadata.world_info).toBe('Chat Book two');
+        expect(state.meta.cast.story).toBe('two');
+        expect(entries('Chat Book two').map((entry) => entry.comment)).toEqual(['Mara', 'Harbour']);
+        await cast.setPresence(mara.id, 'off');
+        expect(entries('Chat Book two')[0].disable).toBe(true);
+        expect(state.books['Chat Book one']).toEqual(original);
+        expect(notices).toEqual([]);
+    });
+
     it('gives a duplicated story its own lorebook', async () => {
         const { id } = await cast.savePerson({ name: 'Mara', privateNotes: PRIVATE });
         state.books['Chat Book one'].entries[7] = { uid: 7, comment: 'Harbour', key: ['harbour'], content: 'Wet.' };
