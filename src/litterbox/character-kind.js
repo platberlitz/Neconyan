@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { read as readCard } from '../character-card-parser.js';
 import { removeEntityDateAdded } from '../entity-date-added.js';
 import { getEntityLastChat, removeEntityLastChat, setEntityLastChat } from '../entity-last-chat.js';
 import { chatPath, listCharacterMemory, removeSourceMemory } from '../mewmory/store.js';
@@ -8,19 +7,10 @@ import { roleplayAvatarOwner, roleplayError, roleplayLease, withRoleplayAccount 
 import { sharedScratchpadFiles } from '../scratchpad/shared-sessions.js';
 import { assertNothingMissedLocked, chatEntries, filesOf, placeFile, plainFile, planChatSteps, putBackMissing, removeCopiedExtras, restoredChatName, runChatStepLocked, savedStories } from './chat-files.js';
 import { captureItem } from './disposal.js';
-import { accountSettings, dateAddedOf, fileEntry, ownValue, restoreEntityLocked, restoreScratchpad } from './entity-files.js';
+import { accountSettings, characterName, dateAddedOf, fileEntry, ownValue, restoreEntityLocked, restoreScratchpad } from './entity-files.js';
 import { commitItemLocked, fileMatches, originalPath, payloadIntact, readAllItems } from './store.js';
 
 const cardOf = item => filesOf(item, 'card')[0];
-
-function characterName(directories, avatar) {
-    try {
-        const card = JSON.parse(readCard(fs.readFileSync(path.join(directories.characters, avatar))));
-        const name = card?.data?.name || card?.name;
-        if (typeof name === 'string' && name.trim()) return name.trim();
-    } catch { /* A card nobody can read still has its file name. */ }
-    return roleplayAvatarOwner(avatar);
-}
 
 function filesBelow(directory) {
     if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return [];

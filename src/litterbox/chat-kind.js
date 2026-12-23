@@ -40,7 +40,7 @@ export function finishChatDeleteLocked(lease, item) {
 }
 
 /** A chat needs its character or group to go back to. */
-function assertOwner(item) {
+export function assertOwner(item) {
     const { group, avatar, groupId } = item.manifest.origin;
     const kind = group ? 'group' : 'character';
     const known = group ? groupId !== null : Boolean(avatar);

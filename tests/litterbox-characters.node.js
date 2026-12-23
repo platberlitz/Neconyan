@@ -11,7 +11,7 @@ import { recoverLitterbox, router as litterboxRouter } from '../src/endpoints/li
 import { normalizeStoryStudioLocator, storyStudioSidecarPath } from '../src/endpoints/story-studio.js';
 import { write as writeCard } from '../src/character-card-parser.js';
 import { parseChatJsonl } from '../src/chat-recovery.js';
-import { ensureEntityDateAdded } from '../src/entity-date-added.js';
+import { ensureEntityDateAdded, removeEntityDateAdded } from '../src/entity-date-added.js';
 import { getEntityLastChat, setEntityLastChat } from '../src/entity-last-chat.js';
 import { hash, newState, syncSources } from '../src/mewmory/core.js';
 import { buildMemoryRecoveryGuard, chatMemoryFiles, readSharedMemories, updateSharedMemories } from '../src/mewmory/store.js';
@@ -164,6 +164,16 @@ for (const tracked of [true, false]) {
         assert.deepEqual(p.present(), []);
     });
 }
+
+test('a character dated by its file comes back, fractions of a millisecond or not', async t => {
+    const p = await prepared(t);
+    removeEntityDateAdded(p.directories.root, 'characters', AVATAR);
+    ensureEntityDateAdded(p.directories.root, 'characters', AVATAR, 1234.567, 1234.567);
+    await p.remove();
+    const { status, body } = await p.post('/litterbox/restore', { id: p.items()[0].id });
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.ok(fs.existsSync(path.join(p.directories.characters, AVATAR)));
+});
 
 test('without its chats only the card and its Scratchpad sessions move', async t => {
     const p = await prepared(t, 'keep-chats');

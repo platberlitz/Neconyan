@@ -1,17 +1,19 @@
 import { lorebookKind, presetKind } from './authoring-kinds.js';
 import { characterKind } from './character-kind.js';
 import { chatKind } from './chat-kind.js';
+import { conversationKind } from './conversation-kind.js';
 import { groupKind } from './group-kind.js';
 import { backgroundKind, personaKind } from './media-kinds.js';
 import { resumeRestoreLocked } from './restore.js';
 
 const kinds = {
     lorebook: lorebookKind, preset: presetKind, character: characterKind, chat: chatKind, 'group-chat': chatKind, group: groupKind,
-    persona: personaKind, background: backgroundKind,
+    persona: personaKind, background: backgroundKind, 'conversation-dm': conversationKind, 'conversation-group': conversationKind,
 };
 
 export { beginCharacterDeleteLocked, captureCharacter, finishCharacterDeleteLocked } from './character-kind.js';
 export { beginChatDeleteLocked, captureChat, finishChatDeleteLocked } from './chat-kind.js';
+export { moveConversationThreads } from './conversation-kind.js';
 export { beginGroupDeleteLocked, captureGroup, finishGroupDeleteLocked, groupExists } from './group-kind.js';
 export { beginMediaDeleteLocked, captureBackground, capturePersona, finishMediaDeleteLocked } from './media-kinds.js';
 

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { read as readCard } from '../character-card-parser.js';
 import { createEntityDateAdded, ensureEntityDateAdded } from '../entity-date-added.js';
 import { commitRoleplayLifecycleLocked } from '../roleplay-lifecycle.js';
-import { roleplayLease, roleplayPathKey } from '../roleplay-store.js';
+import { roleplayAvatarOwner, roleplayLease, roleplayPathKey } from '../roleplay-store.js';
 import { sharedScratchpadFiles } from '../scratchpad/shared-sessions.js';
 import { CONTENT_REFUSALS, filesOf, keepTime, placeFile, plainFile, writeNew } from './chat-files.js';
 import { fileMatches, originalPath, payloadPath } from './store.js';
@@ -23,10 +24,20 @@ export function accountSettings(directories) {
     }
 }
 
+export function characterName(directories, avatar) {
+    try {
+        const card = JSON.parse(readCard(fs.readFileSync(path.join(directories.characters, avatar))));
+        const name = card?.data?.name || card?.name;
+        if (typeof name === 'string' && name.trim()) return name.trim();
+    } catch { /* A card nobody can read still has its file name. */ }
+    return roleplayAvatarOwner(avatar);
+}
+
 export function dateAddedOf(directories, entity, id, filename) {
     const stat = plainFile(filename);
     const fallback = [stat?.ctimeMs, stat?.birthtimeMs, stat?.mtimeMs].find(time => Number.isFinite(time) && time > 0) ?? Date.now();
-    return ensureEntityDateAdded(directories.root, entity, id, fallback);
+    // The store takes whole milliseconds only, and a file's own time has fractions.
+    return Math.trunc(ensureEntityDateAdded(directories.root, entity, id, Math.trunc(fallback)));
 }
 
 /** Makes a character card or group file again in the slot its delete left behind. */

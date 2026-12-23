@@ -43,6 +43,20 @@ describe('settings version guard', () => {
 
     const canonicalCopy = value => JSON.parse(JSON.stringify(value));
 
+    test('a page that has not seen a restored thread cannot drop it with an ordinary save', () => {
+        const branch = { createdAt: 1, messages: [{ id: 'm1', role: 'user', mes: 'Kept' }] };
+        const before = branchWrap(4, 2, branch);
+        before.extension_settings.neconyan_conversation.characters = {};
+        const restored = prepareSettingsSave(branchWrap(4, 2, branch), before, { trustedConversationEffects: true });
+        expect(restored).toMatchObject({ ok: true, version: 5 });
+
+        const stale = { ...canonicalCopy(before), username: 'Changed in the old page' };
+        const saved = prepareSettingsSave(stale, restored.settings);
+        expect(saved.ok).toBe(true);
+        expect(saved.settings.username).toBe('Changed in the old page');
+        expect(saved.settings.extension_settings.neconyan_conversation.characters['nova.png'].branches.main.messages[0].mes).toBe('Kept');
+    });
+
     test('authoritative automatic history can be copied to branches and groups but new automatic content is refused', () => {
         const message = { id: 'auto1', role: 'character', mes: 'Ping', extra: { conversation_mode_auto: true } };
         const current = branchWrap(1, 1, { createdAt: 1, messages: [message] });
