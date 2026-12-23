@@ -1,1 +1,0 @@
-On the active connection, regex rules on AI replies no longer break weekly schedule generation in **Conversation**, and are no longer applied to the schedule. On every connection, a reply that includes the model's `<think>` text no longer breaks it either.

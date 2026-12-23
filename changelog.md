@@ -183,6 +183,7 @@
 - **Plot Compass** objectives for a card, group or chat no longer vanish when a chat is named or renamed, a card is renamed or you branch a chat, and each level has a new **More objectives** section with optional **Character objectives**, **Short-term objectives** and **Long-term objectives**.
 - Plan and replay an adventure in the **Campaign Builder**, let your persona earn perks as you play with a **Character sheet** and **Levelling**, and turn on **Chatroom** to see how the people in your world react to each turn.
 - On **Custom (OpenAI-compatible)** connections, **Reasoning Effort** no longer offers None for Gemini 3 and later, and GPT-6 models no longer receive settings they refuse; the **Logit Bias** box is hidden whenever it would not be sent.
+- On the active connection, regex rules on AI replies no longer break weekly schedule generation in **Conversation**, and are no longer applied to the schedule. On every connection, a reply that includes the model's `<think>` text no longer breaks it either.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -396,6 +397,7 @@
 - PR #1329 (2026-12-23) `fix(custom): drop None on Gemini 3+ and settings GPT-6 refuses`
 - PR #1330 (2026-12-23) `ci(tests): shard PR server tests across 4 parallel jobs`
 - PR #1331 (2026-12-23) `build(styles): calculate cache labels and help revision from files`
+- PR #1334 (2026-12-23) `fix(conversation): stop regex rules from breaking weekly schedules`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
