@@ -6877,6 +6877,22 @@ html body.sbstory.sbstory-studio #sheld :is(.sbstory-codex-parts, .sbstory-ideas
     padding: 4px 0;
 }
 
+.sbstory-cast-card-ask-tick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.sbstory-cast-card-private {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--neco-ginger);
+}
+
 .sbstory-cast-page-actions .menu_button,
 .sbstory-cast-drafts .menu_button {
     flex: 1 1 0;

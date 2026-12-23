@@ -393,6 +393,7 @@ export const refreshedKnowledgeCases = [
     ['What does When mentioned do for a cast member?', 'story.cast', 'sends someone only when their name or another name comes up'],
     ['Does a Story Bundle include private notes and people switched Off?', 'story.cast', 'leaves out Private notes and people switched Off unless you tick'],
     ['How do I copy a cast from another story?', 'story.cast', 'copies the people you tick'],
+    ['Can I save an NPC from my story as a character card?', 'story.cast', 'Private notes stay out unless you tick'],
     ['What does the Ideas tab do in Meownuscript?', 'story.ideas', 'Nothing there touches the story until you press Use this idea'],
     ['How do I use Story foundations to plan before writing?', 'story.ideas', 'plans Premise, Genre and tone, Goals, Conflict, Arcs and Endings'],
     ['Are my discarded ideas sent to the model?', 'story.ideas', 'never open or discarded ones unless you tick a box'],

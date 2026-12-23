@@ -467,7 +467,14 @@ function buildEditor(page) {
     if (page.id) actions.append(button('Delete', { className: 'sbstory-cast-delete', title: t`Delete ${page.base.name}`, onClick: () => void remove(page) }));
     actions.append(page.save);
     page.status = h('p', 'sbstory-codex-note sbstory-cast-page-status', '', { role: 'status' });
-    node.append(top, page.note, fields, page.status, actions);
+    node.append(top, page.note, fields);
+    if (page.id) {
+        page.card = button('Save as a character card', { className: 'sbstory-cast-save-card', onClick: () => void saveCard(page) });
+        const more = h('div', 'sbstory-cast-tools');
+        more.append(page.card);
+        node.append(more);
+    }
+    node.append(page.status, actions);
     return node;
 }
 
@@ -599,6 +606,29 @@ async function remove(page) {
         if (!page.popup) focusAfter(page);
     } catch (error) {
         page.status.textContent = failure(error);
+    } finally {
+        page.saving = false;
+    }
+}
+
+async function saveCard(page) {
+    if (page.saving) return;
+    const person = findPerson(page.id);
+    if (!person || isDirty(page)) {
+        page.status.textContent = 'Save your changes first. The card is made from what is saved.';
+        return;
+    }
+    const tell = (text) => {
+        if (editor === page) page.status.textContent = text;
+        else if (text) say(text);
+    };
+    page.saving = true;
+    try {
+        const { saveAsCard } = await import('./cast-card.js');
+        tell(await saveAsCard(person, { onStart: () => tell('Saving the card...') }));
+    } catch (error) {
+        console.error('[Story Mode] Saving as a card did not start', error);
+        tell('The card was not made. Try again.');
     } finally {
         page.saving = false;
     }
