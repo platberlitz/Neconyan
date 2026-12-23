@@ -388,6 +388,7 @@ export function createAccountStorageScope(syncCacheId) {
         galleryManifestKey: `qig_gallery_manifest_v2:${namespace}`,
         galleryLegacyKey: `qig_gallery:${namespace}`,
         promptHistoryKey: `qig_prompt_history:${namespace}`,
+        sandboxDraftKey: `qig_sandbox_v1:${namespace}`,
     });
 }
 

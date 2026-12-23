@@ -143,16 +143,22 @@ export function withoutReferenceImages(settings) {
     return copy;
 }
 
-// Puts the Sandbox's values on a copy of the settings. "base" is changed and returned, so callers
-// pass a copy, never the live settings.
-export function buildSandboxSettings({ base, overrides, getModelKey = () => null, prompt = "", negative = "" }) {
+// Writes the Sandbox's values into "settings" and returns it.
+export function applySandboxOverrides(settings, overrides, getModelKey = () => null) {
     const values = normalizeSandboxOverrides(overrides);
-    if (values.provider) base.provider = values.provider;
-    const modelKey = getModelKey(base.provider, base);
+    if (values.provider) settings.provider = values.provider;
+    const modelKey = getModelKey(settings.provider, settings);
     for (const [key, value] of Object.entries(values)) {
-        const settingKey = getSandboxSettingKey(key, base.provider, modelKey);
-        if (settingKey) base[settingKey] = value;
+        const settingKey = getSandboxSettingKey(key, settings.provider, modelKey);
+        if (settingKey) settings[settingKey] = value;
     }
+    return settings;
+}
+
+// Settings for one run. "base" is changed and returned, so callers pass a copy, never the live
+// settings.
+export function buildSandboxSettings({ base, overrides, getModelKey = () => null, prompt = "", negative = "" }) {
+    applySandboxOverrides(base, overrides, getModelKey);
     return Object.assign(base, FORCED_RUN_SETTINGS, { prompt, negativePrompt: negative });
 }
 

@@ -297,6 +297,12 @@ import { shownError } from "../../shown-error.js";
 import { uiText } from "../../ui-text.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
+import { createSandboxController } from "./lib/sandbox-controller.js";
+import { buildSandboxPromptInstruction } from "./lib/sandbox-prompt-tools.js";
+import {
+    applySandboxOverrides, listIgnoredControls, readSandboxValues, withoutReferenceImages,
+} from "./lib/sandbox-state.js";
+import { loadStylesheetAsync } from "../../dynamic-styles.js";
 
 const { t, translate, localizeMessage } = i18n;
 
@@ -635,6 +641,7 @@ function updateGenerateShortcutHints() {
 }
 
 function handleQigKeyboardShortcut(event) {
+    if (event.target?.closest?.(".qig-sandbox")) return;
     // Editable fields outside QIG's own panel (the chat compose box, other extensions) keep their keys.
     if (isEditableShortcutTarget(event.target) && !event.target?.closest?.("#qig-settings")) return;
     if (event.target?.closest?.(".qig-popup, .qig-prompt-review")) {
@@ -1764,6 +1771,9 @@ let activeComfyPrompt = null;
 let activeExternalGenerationRun = null;
 let externalGenerationTail = Promise.resolve();
 let nextExternalGenerationRunId = 1;
+let sandboxController = null;
+let sandboxView = null;
+let sandboxMount = null;
 let unregisterQuickImageGenCapability = null;
 const blobUrls = new Set();
 let lifecycleCleanupInstalled = false;
@@ -12223,6 +12233,7 @@ async function initializeGalleryRepository() {
 }
 
 export function teardownQuickImageGen() {
+    destroySandbox();
     scratchpadGalleryRequest?.abort();
     scratchpadGalleryRequest = null;
     _automationRevision += 1;
@@ -12290,7 +12301,11 @@ function installLifecycleCleanup() {
     // is registered: Chromium has deprecated the event and logs a permissions
     // policy violation for each listener instead of running it, and Firefox keeps
     // pages that register one out of the back/forward cache.
+    pageLifecycleScope.listen(document, "visibilitychange", () => {
+        if (document.visibilityState === "hidden") sandboxController?.flushDraft();
+    });
     pageLifecycleScope.listen(window, "pagehide", (event) => {
+        sandboxController?.flushDraft();
         if (event?.persisted) return;
         teardownQuickImageGen();
     });
@@ -12421,6 +12436,12 @@ function savePromptHistory() {
     });
 }
 
+function rememberPromptHistory(prompt, negative) {
+    promptHistory.unshift({ prompt, negative, time: new Date().toLocaleTimeString() });
+    if (promptHistory.length > 50) promptHistory.pop();
+    savePromptHistory();
+}
+
 function commitSuccessfulPrompt(run, {
     prompt,
     negative = "",
@@ -12432,13 +12453,7 @@ function commitSuccessfulPrompt(run, {
     lastNegative = String(negative || "");
     lastPromptWasLLM = !!promptWasLLM;
     if (addHistory) {
-        promptHistory.unshift({
-            prompt: lastPrompt,
-            negative: lastNegative,
-            time: new Date().toLocaleTimeString(),
-        });
-        if (promptHistory.length > 50) promptHistory.pop();
-        savePromptHistory();
+        rememberPromptHistory(lastPrompt, lastNegative);
     }
 }
 
@@ -13875,6 +13890,25 @@ async function generatePixaiEdit(prompt, negative, s, signal, edit) {
     return { url: imageUrl, effectiveRequest: { parameters: effectiveParameters } };
 }
 
+async function openPixaiEditSpec(source, prompt, pixaiModel) {
+    let constraints = PIXAI_INPAINT_CONSTRAINTS;
+    try {
+        constraints = (await fetchPixaiInpaintConstraints({ fetchImpl: fetch, cache: pixaiInpaintConstraintsCache })).constraints || PIXAI_INPAINT_CONSTRAINTS;
+    } catch (error) {
+        log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
+    }
+    // The editor and its canvas code load only when someone opens it.
+    const { openPixaiEditDialog } = await import("./lib/pixai-editing-ui.js");
+    return openPixaiEditDialog({
+        image: source,
+        prompt,
+        toolbox: supportsPixaiToolbox(pixaiModel),
+        constraints,
+        createPopup,
+        hidePopup,
+    });
+}
+
 async function editImageWithPixAI({ source, prompt = "", popup }) {
     if (isGenerating) {
         qigToast.warning("Generation already in progress");
@@ -13886,22 +13920,7 @@ async function editImageWithPixAI({ source, prompt = "", popup }) {
         return;
     }
     if (!source) return;
-    let constraints = PIXAI_INPAINT_CONSTRAINTS;
-    try {
-        constraints = (await fetchPixaiInpaintConstraints({ fetchImpl: fetch, cache: pixaiInpaintConstraintsCache })).constraints || PIXAI_INPAINT_CONSTRAINTS;
-    } catch (error) {
-        log(`PixAI size limits unavailable, using the published limits: ${error.message}`);
-    }
-    // The editor and its canvas code load only when someone opens it.
-    const { openPixaiEditDialog } = await import("./lib/pixai-editing-ui.js");
-    const spec = await openPixaiEditDialog({
-        image: source,
-        prompt,
-        toolbox: supportsPixaiToolbox(s.pixaiModel),
-        constraints,
-        createPopup,
-        hidePopup,
-    });
+    const spec = await openPixaiEditSpec(source, prompt, s.pixaiModel);
     if (!spec) return;
     const promptBox = document.getElementById("qig-prompt");
     if (promptBox && spec.prompt.trim()) promptBox.value = spec.prompt;
@@ -14530,6 +14549,55 @@ async function executeExternalImageGeneration(prompt, negative, settings, contex
             throw error;
         }
     }, signal);
+}
+
+// Draws a Sandbox request. It takes nothing from the open chat and never writes to it: the context is
+// an empty object because null would make the proxy payload read the open chat. Each picture is its
+// own external run, so a stop or a failure keeps the pictures that are already finished.
+async function executeSandboxGeneration({ prompt, negative, settings, pixaiEdit = null }, {
+    signal = null, onProgress = () => {}, onStatus = () => {}, onEntries = () => {},
+} = {}) {
+    const count = normalizeBatchCount(settings.batchCount);
+    const baseSeed = getBatchBaseSeed(settings, count);
+    const context = {};
+    const drawOne = index => enqueueExternalGeneration(async run => {
+        assertExternalGenerationRun(run);
+        onProgress({ index, count });
+        const runSettings = { ...settings, proxyChatImageIncludePersonality: false };
+        setGenerationSeedValue(runSettings, settings.sequentialSeeds ? seedForBatchIndex(baseSeed, index) : baseSeed);
+        let finalPrompt = applyStyle(expandWildcards(prompt), runSettings);
+        if (runSettings.appendQuality && runSettings.qualityTags) finalPrompt = `${runSettings.qualityTags}, ${finalPrompt}`;
+        const finalNegative = getProviderNegativePrompt(runSettings.provider, expandWildcards(negative || ""), runSettings);
+        const commitGuard = () => assertExternalGenerationRun(run);
+        let providerResult = null;
+        try {
+            providerResult = await generateForProvider(finalPrompt, finalNegative, runSettings, run.signal, {
+                context,
+                externalRun: run,
+                onStatus,
+                ...(pixaiEdit ? { pixaiEdit } : {}),
+            });
+            commitGuard();
+            if (!providerResult) return null;
+            const entries = await finalizeGeneratedResults(providerResult, finalPrompt, finalNegative, runSettings, {
+                commitGuard,
+                context,
+                promptWasLLM: false,
+                serverSubfolder: sanitizeServerSubfolder("Sandbox"),
+                signal: run.signal,
+                sourceChatId: "",
+                sourceMessageId: "",
+                sourceMessageSignature: "",
+            });
+            onEntries([...entries]);
+            return entries;
+        } catch (error) {
+            if (providerResult) releaseTransientProviderResult(providerResult);
+            throw error;
+        }
+    }, signal);
+    const { errors } = await collectBatchResults(count, drawOne);
+    return { failures: errors };
 }
 
 function getCapabilitySettingsSnapshot({ avatar = "", character = null, characterName = "" } = {}) {
@@ -18546,13 +18614,7 @@ function updateCustomApiUI() {
     updateGenerationCapabilitiesUI(s);
 }
 
-function updateGenerationCapabilitiesUI(settings = getSettings()) {
-    const capabilityById = {
-        "qig-steps": "steps",
-        "qig-cfg": "cfgScale",
-        "qig-sampler": "sampler",
-        "qig-seed": "seed",
-    };
+function getEffectiveGenerationCapabilities(settings) {
     let customCapabilities = null;
     if (settings.provider === "custom") {
         try {
@@ -18568,6 +18630,17 @@ function updateGenerationCapabilitiesUI(settings = getSettings()) {
         ? { ...settings, __qigNanoGptModelMetadata: nanoMetadata }
         : settings;
     const capabilities = getProviderGenerationCapabilities(settings.provider, capabilitySettings, customCapabilities);
+    return { capabilities, customCapabilities, nanoMetadata };
+}
+
+function updateGenerationCapabilitiesUI(settings = getSettings()) {
+    const capabilityById = {
+        "qig-steps": "steps",
+        "qig-cfg": "cfgScale",
+        "qig-sampler": "sampler",
+        "qig-seed": "seed",
+    };
+    const { capabilities, customCapabilities, nanoMetadata } = getEffectiveGenerationCapabilities(settings);
     for (const [id, capability] of Object.entries(capabilityById)) {
         const field = document.getElementById(id)?.closest(".qig-field");
         if (field) field.style.display = !capabilities[capability] ? "none" : "";
@@ -24390,6 +24463,39 @@ async function readInfoFromPNG(file) {
     return readPngMetadataBundle(await file.arrayBuffer());
 }
 
+function readGenerationParams(info) {
+    const structuredData = info.structured?.data && typeof info.structured.data === "object"
+        ? info.structured.data
+        : null;
+    const structuredRequest = structuredData?.effectiveRequest
+        ? sanitizeEffectiveRequest(structuredData.effectiveRequest)
+        : null;
+    const params = { ...(parseGenerationParameters(info.parameters) || {}) };
+    if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "prompt") && typeof structuredData.prompt === "string") {
+        params.prompt = structuredData.prompt;
+    }
+    if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "negativePrompt") && typeof structuredData.negativePrompt === "string") {
+        params.negativePrompt = structuredData.negativePrompt;
+    }
+    if (structuredRequest) {
+        const effectiveParameters = structuredRequest.parameters || {};
+        const reproducibleSettings = structuredRequest.settings || {};
+        for (const key of ["model", "width", "height", "steps", "cfgScale", "sampler", "seed"]) {
+            if (Object.prototype.hasOwnProperty.call(effectiveParameters, key)) {
+                params[key] = effectiveParameters[key];
+            } else if ((key === "width" || key === "height") && Object.prototype.hasOwnProperty.call(reproducibleSettings, key)) {
+                // Symbolic-resolution providers (Nanobanana aspectRatio/imageSize, NanoGPT
+                // symbolic sizes) have no effective pixel dimensions; restore the requested
+                // dimensions from the reproducible settings instead of losing them.
+                params[key] = reproducibleSettings[key];
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(effectiveParameters, "schedule")) params.scheduler = effectiveParameters.schedule;
+        if (structuredRequest.provider && PROVIDERS[structuredRequest.provider]) params.provider = structuredRequest.provider;
+    }
+    return { params, structuredRequest };
+}
+
 async function handleMetadataDrop(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -24416,35 +24522,7 @@ async function handleMetadataDrop(e) {
             return;
         }
 
-        const structuredData = info.structured?.data && typeof info.structured.data === "object"
-            ? info.structured.data
-            : null;
-        const structuredRequest = structuredData?.effectiveRequest
-            ? sanitizeEffectiveRequest(structuredData.effectiveRequest)
-            : null;
-        const params = { ...(parseGenerationParameters(info.parameters) || {}) };
-        if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "prompt") && typeof structuredData.prompt === "string") {
-            params.prompt = structuredData.prompt;
-        }
-        if (structuredData && Object.prototype.hasOwnProperty.call(structuredData, "negativePrompt") && typeof structuredData.negativePrompt === "string") {
-            params.negativePrompt = structuredData.negativePrompt;
-        }
-        if (structuredRequest) {
-            const effectiveParameters = structuredRequest.parameters || {};
-            const reproducibleSettings = structuredRequest.settings || {};
-            for (const key of ["model", "width", "height", "steps", "cfgScale", "sampler", "seed"]) {
-                if (Object.prototype.hasOwnProperty.call(effectiveParameters, key)) {
-                    params[key] = effectiveParameters[key];
-                } else if ((key === "width" || key === "height") && Object.prototype.hasOwnProperty.call(reproducibleSettings, key)) {
-                    // Symbolic-resolution providers (Nanobanana aspectRatio/imageSize, NanoGPT
-                    // symbolic sizes) have no effective pixel dimensions; restore the requested
-                    // dimensions from the reproducible settings instead of losing them.
-                    params[key] = reproducibleSettings[key];
-                }
-            }
-            if (Object.prototype.hasOwnProperty.call(effectiveParameters, "schedule")) params.scheduler = effectiveParameters.schedule;
-            if (structuredRequest.provider && PROVIDERS[structuredRequest.provider]) params.provider = structuredRequest.provider;
-        }
+        const { params, structuredRequest } = readGenerationParams(info);
         const hasStructuredSettings = structuredRequest
             && (structuredRequest.provider
                 || Object.keys(structuredRequest.parameters || {}).length
@@ -24656,6 +24734,276 @@ async function handleMetadataDrop(e) {
     }
 }
 
+// === Image Sandbox ===
+const SANDBOX_TOOL_ID = "image-sandbox";
+const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css?v=20261222-meownuscript-standalone";
+
+// A shallow copy of the settings without the open character's overrides, so the open chat cannot
+// change what the Sandbox draws.
+function getSandboxBaseSettings(configurationId, { keepReferenceImages = false } = {}) {
+    const prepare = keepReferenceImages ? value => ({ ...value }) : withoutReferenceImages;
+    const base = prepare(getGlobalConfigurationSettings(getSettings()));
+    const record = configurationId ? configurations.find(entry => entry?.id === configurationId) : null;
+    if (!record) return base;
+    const copy = cloneSynchronizedValue(prepare(record));
+    normalizeGenerationPresetStore([copy]);
+    return applyConfigurationRecord(base, copy);
+}
+
+function sandboxAcceptsImages(settings) {
+    if (["local", "proxy", "nanobanana"].includes(settings.provider)) return true;
+    const { capabilities, customCapabilities } = getEffectiveGenerationCapabilities(settings);
+    if (settings.provider === "custom") return Boolean(customCapabilities?.referenceImages);
+    return ["pixai", "nanogpt"].includes(settings.provider) && Boolean(capabilities.referenceImages);
+}
+
+function getSandboxController() {
+    sandboxController ||= createSandboxController({
+        storage: localStorage,
+        getDraftKey: () => accountStorageScope?.sandboxDraftKey || "",
+        getBaseSettings: getSandboxBaseSettings,
+        snapshotSettings: snapshotGenerationRunSettings,
+        getModelKey: getProviderModelKey,
+        normalizeSettings: normalizeGenerationNumericSettings,
+        acceptsImages: sandboxAcceptsImages,
+        addReferenceImage: addReferenceImageToSettings,
+        execute: executeSandboxGeneration,
+        addToGallery: addBatchToGallery,
+        rememberPrompt: rememberPromptHistory,
+        createSeed: generateRandomSeed,
+        listConfigurations: listSandboxConfigurations,
+        notifyFinished: job => {
+            if (job.entries.length) qigToast.success(uiText("Your Sandbox picture is ready."), "Image Sandbox");
+            else qigToast.error(qigErrorText(job.error), "Image Sandbox");
+        },
+        log,
+    });
+    return sandboxController;
+}
+
+function listSandboxConfigurations() {
+    return configurations.filter(entry => entry?.id).map(({ id, name, provider }) => ({ id, name, provider }));
+}
+
+// Everything the page needs to know about the service the Sandbox would use now.
+function describeSandboxSettings() {
+    const settings = getSandboxController().getEffectiveSettings();
+    const { provider } = settings;
+    const { capabilities, nanoMetadata } = getEffectiveGenerationCapabilities(settings);
+    const supportsNegative = providerSupportsNegativePrompt(provider, settings);
+    const modelId = getProviderModelId(settings);
+    const acceptsImages = sandboxAcceptsImages(settings);
+    return {
+        provider,
+        providerName: PROVIDERS[provider]?.name || provider,
+        modelName: (provider === "pixai" ? getPixaiModelName(modelId) : modelId) || "",
+        models: PROVIDER_MODELS[provider] || [],
+        hasModel: Boolean(getProviderModelKey(provider, settings)),
+        values: readSandboxValues(settings, getProviderModelKey),
+        capabilities,
+        supportsNegative,
+        ignored: listIgnoredControls(capabilities, supportsNegative),
+        acceptsImages,
+        usesStrength: (provider === "local" && settings.localType === "a1111" && !settings.a1111IpAdapter)
+            || (provider === "nanogpt" && acceptsImages && Boolean(getNanoGptStrengthParameter(nanoMetadata))),
+        usesExtraInstructions: ["nanobanana", "proxy"].includes(provider),
+        warnings: collectQigStatus({ ...settings, autoGenerate: false, injectEnabled: false }).warnings,
+    };
+}
+
+// The request goes out alone: no chat messages, character or persona.
+async function writeSandboxPrompt(request, style, signal) {
+    const settings = { ...getSettings(), llmOverrideChatDepth: 0 };
+    const instruction = buildSandboxPromptInstruction({ request, style });
+    const reply = settings.llmOverrideEnabled && settings.llmOverrideProfileId
+        ? await callOverrideLLM(instruction, "", signal, { settings, role: settings.llmRequestRole })
+        : await callInternalStandaloneLLM(instruction, {
+            signal, quietName: "ImageSandboxPrompt", label: "Image Sandbox prompt", role: settings.llmRequestRole,
+        });
+    const text = String(reply || "")
+        .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "")
+        .replace(/^\s*```[a-z]*\s*|\s*```\s*$/gi, "")
+        .trim()
+        .replace(/^prompt\s*:\s*/i, "")
+        .replace(/^"([\s\S]*)"$/, "$1")
+        .trim();
+    if (!text) throw new Error(uiText("The AI sent back an empty prompt. Try again."));
+    return text;
+}
+
+async function readSandboxSettingsFromImage(file) {
+    if (file.type !== "image/png" && !/\.png$/i.test(file.name)) return uiText("Only PNG images carry generation settings.");
+    if (file.size > MAX_PNG_FILE_BYTES) return uiText("That image is too large to read.");
+    const info = await readInfoFromPNG(file);
+    if (!info.parameters && !info.structured) return uiText("This image has no generation settings in it.");
+    const { params } = readGenerationParams(info);
+    const sampler = getSamplerControlValue(String(params.sampler || "").replace(/ Karras$/, ""));
+    getSandboxController().useEntry({
+        prompt: params.prompt,
+        negative: params.negativePrompt,
+        metadataSettings: { ...params, sampler: SAMPLERS.includes(sampler) ? sampler : undefined },
+    });
+    return "";
+}
+
+async function saveSandboxConfigurationNow() {
+    const { draft } = getSandboxController().getState();
+    const settings = applySandboxOverrides(
+        getSandboxBaseSettings(draft.configurationId, { keepReferenceImages: true }), draft.overrides, getProviderModelKey);
+    normalizeGenerationNumericSettings(settings);
+    Object.assign(settings, { prompt: draft.prompt.trim(), negativePrompt: draft.negative.trim() });
+    const choice = { activeId: draft.configurationId, provider: settings.provider };
+    const name = (await qigInput("Configuration name:", {
+        okButton: "Save", defaultValue: getConfigurationSaveDefaultName(configurations, choice), selectText: true,
+    }) || "").trim();
+    if (!name) return "";
+    const { existingIndex, needsConfirm } = resolveConfigurationSave(configurations, { name, ...choice });
+    if ((needsConfirm || existingIndex >= 0) && !await qigConfirm(t`Overwrite "${name}"?`, { okButton: "Overwrite", finalText: true })) return "";
+    const record = { id: existingIndex >= 0 ? configurations[existingIndex].id : generateUUID(), name };
+    for (const key of getConfigurationKeys(settings)) {
+        if (settings[key] !== undefined) record[key] = cloneSynchronizedValue(settings[key]);
+    }
+    const nextStore = existingIndex >= 0
+        ? configurations.map((entry, index) => (index === existingIndex ? record : entry))
+        : [...configurations, record];
+    if (!await commitConfigurationStore(nextStore)) return "";
+    renderConfigurationSelect();
+    return name;
+}
+
+// Changes the live settings the way editing the same fields in Quick Image Gen would.
+async function applySandboxToLiveSettings() {
+    const { configurationId, overrides } = getSandboxController().getState().draft;
+    if (!await qigConfirm("Use these Sandbox settings in Quick Image Gen? Your Quick Image Gen prompt stays as it is.", { okButton: "Apply" })) return false;
+    if (configurationId) await loadConfiguration(configurationId);
+    const s = getSettings();
+    _automationRevision += 1;
+    applySandboxOverrides(s, overrides, getProviderModelKey);
+    normalizeGenerationNumericSettings(s);
+    updateQigStatusLine();
+    saveSettingsDebounced();
+    refreshAllUI(s);
+    return true;
+}
+
+async function insertSandboxEntry(entry) {
+    try {
+        if (getSettings().insertAsHiddenReply) await insertImageAsHiddenReply(entry);
+        else await insertImageIntoMessage(entry, null, {});
+        announceChatInsert(t`Image inserted into the chat.`);
+    } catch (error) {
+        showInsertFailure(error);
+    }
+}
+
+async function downloadSandboxEntries(entries) {
+    const outcomes = [];
+    const stamp = Date.now();
+    for (const [index, entry] of entries.entries()) {
+        if (index) await abortableSleep(300);
+        outcomes.push(await downloadWithMetadata(entry.url, `sandbox-${stamp}-${index + 1}.png`, entry.prompt, entry.negative, {
+            ...entry.metadataSettings, effectiveRequest: entry.effectiveRequest,
+        }, { notify: false }));
+    }
+    const { failed } = summarizeOperationOutcomes(outcomes);
+    if (failed) qigToast.error(formatInterfaceSlots(translate("Could not download ${0} image(s)"), i18n, failed), "Image Sandbox");
+}
+
+function createSandboxApi(controller) {
+    return {
+        ...controller,
+        describe: describeSandboxSettings,
+        listProviders: () => Object.entries(PROVIDERS).map(([id, { name }]) => ({ id, name })),
+        listConfigurations: listSandboxConfigurations,
+        listStyles: () => Object.entries(STYLES).map(([id, { name }]) => ({ id, name })),
+        listSamplers: () => SAMPLERS.map(id => ({ id, name: SAMPLER_DISPLAY_NAMES[id] || id })),
+        listGallery: () => sessionGallery,
+        dimensionsForAspect,
+        createSeed: generateRandomSeed,
+        writePrompt: writeSandboxPrompt,
+        readSettingsFromImage: readSandboxSettingsFromImage,
+        saveAsConfiguration: () => runSynchronizedStoreMutations(["qig_configurations", "qig_char_settings"], saveSandboxConfigurationNow),
+        applyToQuickImageGen: applySandboxToLiveSettings,
+        async addImageFiles(files) {
+            const { sources, errors } = await readValidatedReferenceFiles(files, [], files.length);
+            if (errors.length) reportReferenceFileErrors(errors);
+            return controller.addImages(sources.map((source, index) => ({ source, name: files[index]?.name })));
+        },
+        async addEntryImage(entry) {
+            return controller.addImages([{ source: await persistReferenceImageSource(entry.url), name: entry.prompt }]);
+        },
+        async editEntryWithPixai(entry) {
+            const spec = await openPixaiEditSpec(entry.url, entry.prompt, controller.getEffectiveSettings().pixaiModel);
+            return spec ? controller.editWithPixai(spec.edit, spec.prompt.trim() || entry.prompt) : "";
+        },
+        hasChat: () => Boolean(getContext()?.chatId),
+        insertIntoChat: insertSandboxEntry,
+        download: downloadSandboxEntries,
+        openGallery: showGallery,
+        openLogs: showLogs,
+        openSettings: () => globalThis.NeconyanShell?.openIncludedTool?.("quick-image-gen"),
+        confirm: qigConfirm,
+        toast: qigToast,
+        errorText: qigErrorText,
+        createPopup,
+        hidePopup,
+    };
+}
+
+async function fillSandbox(mount) {
+    mount.innerHTML = `<p class="qig-sandbox-loading" role="status">${uiText("Getting the Sandbox ready...")}</p>`;
+    try {
+        await ensureQuickImageGenReady();
+        const [{ createSandboxView }] = await Promise.all([
+            import("./lib/sandbox-ui.js"),
+            loadStylesheetAsync(SANDBOX_STYLESHEET, { id: "qig-sandbox-css", priority: "high" }),
+        ]);
+        await galleryInitializationPromise;
+        if (sandboxMount !== mount) return;
+        const controller = getSandboxController();
+        controller.setMounted(true);
+        mount.replaceChildren();
+        sandboxView = createSandboxView(mount, createSandboxApi(controller));
+    } catch (error) {
+        if (sandboxMount !== mount) return;
+        log(`Image Sandbox failed to open: ${error.message}`);
+        mount.innerHTML = `<div class="qig-sandbox-loading" role="alert"><p>${uiText("The Image Sandbox could not open.")}</p><button type="button" class="menu_button">${uiText("Retry")}</button></div>`;
+        mount.querySelector("button").onclick = () => { void fillSandbox(mount); };
+    }
+}
+
+// The host page calls this and shows the returned element at once; the page fills in when ready.
+function mountSandbox(host) {
+    unmountSandbox();
+    const mount = document.createElement("div");
+    mount.className = "qig-sandbox-mount";
+    host.append(mount);
+    sandboxMount = mount;
+    void fillSandbox(mount);
+    return mount;
+}
+
+// Pictures keep drawing after the page closes.
+function unmountSandbox() {
+    sandboxView?.destroy();
+    sandboxView = null;
+    sandboxMount?.remove();
+    sandboxMount = null;
+    sandboxController?.setMounted(false);
+    sandboxController?.flushDraft();
+}
+
+function openSandbox(entry = null) {
+    if (entry) getSandboxController().useEntry(entry);
+    return globalThis.NeconyanShell?.openIncludedTool?.(SANDBOX_TOOL_ID);
+}
+
+function destroySandbox() {
+    unmountSandbox();
+    sandboxController?.destroy();
+    sandboxController = null;
+}
+
 const quickImageGenCapability = Object.freeze({
     ensureReady: ensureQuickImageGenReady,
     async openGallery(returnFocusElement) {
@@ -24665,10 +25013,14 @@ const quickImageGenCapability = Object.freeze({
     generateImage: generateCapabilityImage,
     generateScopedImage,
     getSettingsSnapshot: getCapabilitySettingsSnapshot,
+    mountSandbox,
+    unmountSandbox,
+    openSandbox,
 });
 unregisterQuickImageGenCapability = registerExtensionCapability(extensionName, quickImageGenCapability);
 
 export function deactivate() {
+    destroySandbox();
     abortExternalGenerationRun(activeExternalGenerationRun);
     unregisterQuickImageGenCapability?.();
     unregisterQuickImageGenCapability = null;
