@@ -129,6 +129,7 @@ describe('Boxes & Kitties budgets', () => {
         // (shared/actor-art.js, shared/beats.js, views/table.js).
         // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
         // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
+        // Both together measure 178,925 B, under the same 175 KiB.
             .toBeLessThanOrEqual(175 * KIB);
     });
 
@@ -147,7 +148,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,647.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,648 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -252,7 +253,9 @@ describe('Boxes & Kitties budgets', () => {
         // kamige's glance strip (views/table-side.js).
         // Raised 1645.5 -> 1647.5 KiB (1,686,594 B measured) for kamige routes (V6): whose story is followed, why a story is closed and
         // the heart event's name (views/kamige-bonds.js, views/kamige-scene.js), and whose story it was at the end (views/ending.js).
-        expect(total).toBeLessThanOrEqual(1647.5 * KIB);
+        // Raised 1647.5 -> 1648 KiB (1,687,347 B measured) for staging's main-character and GM Talk support above, counted together
+        // with Kamige Maker.
+        expect(total).toBeLessThanOrEqual(1648 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
