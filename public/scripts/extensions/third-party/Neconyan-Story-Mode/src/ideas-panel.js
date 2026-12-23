@@ -653,7 +653,7 @@ function quickActions(idea, key, open, name) {
     const node = h('div', 'sbstory-codex-row-actions');
     if (idea.status === OPEN) {
         node.append(act('Choose', `choose-${key}`, () => void move(idea, CHOSEN, 'It\'s in Chosen.', key), { title: t`Choose ${name}` }),
-            act('Discard', `discard-${key}`, () => void move(idea, DISCARDED, 'It\'s in Discarded, in case you want it back.', key), { title: t`Discard ${name}` }));
+            act('Discard', `discard-${key}`, () => void move(idea, DISCARDED, 'It\'s in Discarded, in case you want it back.', key), { title: t`Discard the idea ${name}` }));
     } else if (idea.status === CHOSEN) {
         node.append(act('Use this idea', `use-${key}`, () => toggleUse(idea, key), { title: t`Use this idea: ${name}`, attrs: { 'aria-expanded': String(open && view.using === key) } }));
     } else {
@@ -692,7 +692,7 @@ function details(idea, key, name) {
     );
     if (idea.status === CHOSEN) {
         tools.append(act('Back to Open', `reopen-${key}`, () => void move(idea, OPEN, 'It\'s back in Open.', key), { title: t`Put ${name} back in Open` }),
-            act('Discard', `discard-${key}`, () => void move(idea, DISCARDED, 'It\'s in Discarded, in case you want it back.', key), { title: t`Discard ${name}` }));
+            act('Discard', `discard-${key}`, () => void move(idea, DISCARDED, 'It\'s in Discarded, in case you want it back.', key), { title: t`Discard the idea ${name}` }));
     }
     if (idea.status === DISCARDED) tools.append(act('Delete for good', `delete-${key}`, () => void remove(idea, name), { title: t`Delete ${name} for good` }));
     if (view.using === key) out.push(useList(idea, key));
