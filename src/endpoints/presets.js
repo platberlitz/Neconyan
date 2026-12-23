@@ -6,6 +6,7 @@ import sanitize from 'sanitize-filename';
 
 import { authoringRoute, deleteAuthoringFileLocked, readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
 import { assertNativeMediaTargetIdle } from '../generation/media-jobs.js';
+import { presetUpdateSourcesRoute } from '../preset-update-sources.js';
 import {
     clearDefaultPresetDeletion,
     findDefaultPreset,
@@ -67,6 +68,8 @@ function getPresetContentTypeByAPI(apiId) {
 }
 
 export const router = express.Router();
+
+router.post('/update-sources', presetUpdateSourcesRoute());
 
 router.post('/save', authoringRoute(function (request, response, lease) {
     const name = sanitize(request.body.name);

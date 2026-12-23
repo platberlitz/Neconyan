@@ -3321,7 +3321,8 @@ class PromptManager {
                 : document.getElementById(this.configuration.prefix + 'prompt_manager_popup_' + area + '_close_button')
                     || document.getElementById(this.configuration.prefix + 'prompt_manager_popup_close_button');
 
-            if (focusTarget instanceof HTMLElement) {
+            // Someone who is already in the field keeps their cursor and selection.
+            if (focusTarget instanceof HTMLElement && document.activeElement !== focusTarget) {
                 focusTarget.focus({ preventScroll: true });
 
                 if (focusTarget instanceof HTMLTextAreaElement) {
