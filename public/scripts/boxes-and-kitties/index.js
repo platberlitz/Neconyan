@@ -8,12 +8,13 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_VERSION = '20261223-bk-reply';
+const STYLESHEET_VERSION = '20261223-bk-battle';
+const sheetUrl = part => `css/neconyan-boxes-and-kitties${part}.css?v=${STYLESHEET_VERSION}`;
 const BASE_STYLESHEETS = Object.freeze([
-    ['bk-stylesheet', `css/neconyan-boxes-and-kitties.css?v=${STYLESHEET_VERSION}`],
-    ['bk-panels-stylesheet', `css/neconyan-boxes-and-kitties-panels.css?v=${STYLESHEET_VERSION}`],
-    ['bk-layouts-stylesheet', `css/neconyan-boxes-and-kitties-layouts.css?v=${STYLESHEET_VERSION}`],
-    ['bk-effects-stylesheet', `css/neconyan-boxes-and-kitties-effects.css?v=${STYLESHEET_VERSION}`],
+    ['bk-stylesheet', sheetUrl('')],
+    ['bk-panels-stylesheet', sheetUrl('-panels')],
+    ['bk-layouts-stylesheet', sheetUrl('-layouts')],
+    ['bk-effects-stylesheet', sheetUrl('-effects')],
 ]);
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
@@ -67,7 +68,7 @@ function ensureStyles() {
 
 function ensureLazyStyles(key) {
     const id = `bk-${key}-stylesheet`;
-    const loading = loadSheet(`css/neconyan-boxes-and-kitties-${key}.css?v=${STYLESHEET_VERSION}`, id);
+    const loading = loadSheet(sheetUrl(`-${key}`), id);
     const link = document.getElementById(id);
     if (link) placeBefore(link, document.getElementById('bk-ui-vars'));
     return loading;
@@ -468,6 +469,8 @@ function showSetup(state, overview) {
 async function showTable(state, view, gen = state.generation) {
     const live = () => session === state && gen === state.generation;
     const { createTable } = await import('./views/table.js');
+    // A late battle panel moves buttons from under a press.
+    if (view.state.battle || view.state.battleClose) await Promise.all([import('./views/battle.js'), ensureLazyStyles('battle')]).catch(() => {});
     if (!live()) return;
     const actions = {
         back: () => void showHall(state),
