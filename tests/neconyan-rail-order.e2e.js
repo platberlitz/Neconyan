@@ -8,7 +8,7 @@ const key = 'NeconyanWorkspaceRailOrder.v1';
 const groups = {
     primary: ['home', 'characters', 'model', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'extensions'],
     advanced: ['presets', 'sampling', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe'],
-    lore: ['persona', 'expressions', 'quick-image-gen', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine'],
+    lore: ['persona', 'expressions', 'quick-image-gen', 'image-sandbox', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine'],
     appearance: ['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes'],
     finer: ['server', 'console-logs', 'debugger', 'reload-workspace', 'report-issue'],
     modes: ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties'],

@@ -1,5 +1,6 @@
 import { applyClaudeModelParameterConstraints, applyKimiK3ModelParameterConstraints, filterChatCompletionSamplingParameters, isKimiK3Model } from './openai-model-capabilities.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
+import { getChatProtocolSource } from './custom-api-format.js';
 import { getChatReasoningCapabilities, getNativeReasoningRoute, stripModelBracketTags } from './chat-reasoning-capabilities.js';
 
 /** Copy settings once so every field of one request comes from the same moment. */
@@ -15,7 +16,7 @@ function snapshotSettings(settings) {
 
 /** Anthropic-format requests send an assistant prefill, except quiet ones and continues that use their own prefill. */
 function usesAssistantPrefill(settings, model, type) {
-    const source = settings.chat_completion_source;
+    const source = getChatProtocolSource(settings);
     const anthropic = source === 'claude' || (source === 'linkapi' && getLinkApiRequestFormat(model) === 'anthropic');
     return anthropic && type !== 'quiet' && !(type === 'continue' && settings.continue_prefill);
 }
@@ -26,15 +27,17 @@ export async function createChatGenerationParameters(liveSettings, model, type, 
     if (!Array.isArray(messages)) throw new Error('messages must be an array');
     messages = context.appendReasoning(messages.filter(message => message && typeof message === 'object'));
     const source = settings.chat_completion_source;
+    // Custom can speak another provider's API, whose rules then decide the fields.
+    const protocol = getChatProtocolSource(settings);
     const suppliedMetadata = context.getSamplerMetadata();
     const samplerMetadata = suppliedMetadata == null ? suppliedMetadata : structuredClone(suppliedMetadata);
     const reasoningRoute = context.getReasoningRoute?.() ?? getNativeReasoningRoute(settings);
     const reasoningEffort = context.getReasoningEffort(samplerMetadata);
-    const gpt = ['openai', 'openai_responses', 'azure_openai', 'openrouter'].includes(source);
-    const kimi = ['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(source) && isKimiK3Model(model);
+    const gpt = ['openai', 'openai_responses', 'azure_openai', 'openrouter'].includes(protocol);
+    const kimi = ['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(protocol) && isKimiK3Model(model);
     const stream = settings.stream_openai && type !== 'quiet' && !(gpt && ['o1-2024-12-17', 'o1'].includes(model)) && !(source === 'workers_ai' && jsonSchema);
     const canMultiSwipe = settings.n > 1 && !['quiet', 'impersonate', 'continue'].includes(type)
-        && ['openai', 'azure_openai', 'custom', 'xai', 'aimlapi', 'moonshot'].includes(source) && !kimi;
+        && ['openai', 'azure_openai', 'custom', 'xai', 'aimlapi', 'moonshot'].includes(protocol) && !kimi;
     const includeReasoning = context.getIncludeReasoning();
     const verbosity = context.getVerbosity();
     const performToolCalls = !canMultiSwipe && context.canPerformToolCalls();
@@ -48,7 +51,7 @@ export async function createChatGenerationParameters(liveSettings, model, type, 
     const serviceTier = source === 'nanogpt' ? await context.getServiceTier(settings) : undefined;
     let bias = {};
     const biasEntries = settings.bias_preset_selected && settings.bias_presets?.[settings.bias_preset_selected];
-    if (Array.isArray(biasEntries) && biasEntries.length && ['openai', 'azure_openai', 'openrouter', 'electronhub', 'chutes', 'custom'].includes(source)) {
+    if (Array.isArray(biasEntries) && biasEntries.length && ['openai', 'azure_openai', 'openrouter', 'electronhub', 'chutes', 'custom'].includes(protocol)) {
         bias = await context.getLogitBias(biasEntries, settings, model);
     }
     // Keep malformed NanoGPT inputs distinguishable from genuine zeroes until projection.
@@ -80,7 +83,7 @@ export async function createChatGenerationParameters(liveSettings, model, type, 
         data.reverse_proxy = settings.reverse_proxy;
         data.proxy_password = settings.proxy_password;
     }
-    if (context.requestTokenProbabilities && ['openai', 'azure_openai', 'custom', 'deepseek', 'xai', 'aimlapi', 'chutes'].includes(source)) data.logprobs = 5;
+    if (context.requestTokenProbabilities && ['openai', 'azure_openai', 'custom', 'deepseek', 'xai', 'aimlapi', 'chutes'].includes(protocol)) data.logprobs = 5;
     if (gpt && ['gpt', 'vision'].every(value => typeof model === 'string' && model.includes(value))) {
         delete data.logit_bias;
         delete data.stop;
@@ -101,9 +104,10 @@ export function applyChatProviderParameters(data, settings, {
     model, type, getStoppingStrings, getAssistantPrefill, serviceTier, samplerMetadata, reasoningRoute = getNativeReasoningRoute(settings),
 }) {
     const source = settings.chat_completion_source;
+    const protocol = getChatProtocolSource(settings);
     const topK = settings.top_k_openai > 0 ? Number(settings.top_k_openai) : undefined;
-    const anthropic = source === 'claude' || (source === 'linkapi' && getLinkApiRequestFormat(model) === 'anthropic');
-    const google = ['makersuite', 'vertexai'].includes(source) || (source === 'linkapi' && getLinkApiRequestFormat(model) === 'google');
+    const anthropic = protocol === 'claude' || (source === 'linkapi' && getLinkApiRequestFormat(model) === 'anthropic');
+    const google = ['makersuite', 'vertexai'].includes(protocol) || (source === 'linkapi' && getLinkApiRequestFormat(model) === 'google');
     if (anthropic) {
         data.top_k = topK;
         data.use_sysprompt = settings.use_sysprompt;
@@ -137,7 +141,7 @@ export function applyChatProviderParameters(data, settings, {
     }
     if (source === 'custom') {
         for (const key of ['custom_url', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers',
-            'custom_reasoning_param_name', 'custom_reasoning_param_format', 'custom_reasoning_enabled_value', 'custom_reasoning_disabled_value', 'custom_reasoning_documented_levels']) data[key] = settings[key];
+            'custom_api_format', 'custom_thought_request', 'custom_reasoning_param_name', 'custom_reasoning_param_format', 'custom_reasoning_enabled_value', 'custom_reasoning_disabled_value', 'custom_reasoning_offer_all_levels']) data[key] = settings[key];
         // Only what the endpoint reports survives the sampler filter below.
         for (const [key, value] of Object.entries({ top_k: topK, min_p: settings.min_p_openai, top_a: settings.top_a_openai,
             typical_p: settings.typical_p_openai, repetition_penalty: settings.repetition_penalty_openai })) {
@@ -219,9 +223,9 @@ export function applyChatProviderParameters(data, settings, {
     }
     if (source === 'linkapi') data.linkapi_endpoint = settings.linkapi_endpoint || LINKAPI_ENDPOINT.GLOBAL;
     if (['openai', 'openai_responses', 'azure_openai', 'openrouter', 'mistralai', 'custom', 'cohere', 'groq',
-        'electronhub', 'xai', 'pollinations', 'aimlapi', 'vertexai', 'makersuite', 'chutes', 'linkapi'].includes(source) && settings.seed >= 0) data.seed = settings.seed;
+        'electronhub', 'xai', 'pollinations', 'aimlapi', 'vertexai', 'makersuite', 'chutes', 'linkapi'].includes(protocol) && settings.seed >= 0) data.seed = settings.seed;
 
-    if ((['openai', 'openai_responses', 'azure_openai'].includes(source) && /^(o1|o3|o4)/.test(model))
+    if ((['openai', 'openai_responses', 'azure_openai'].includes(protocol) && /^(o1|o3|o4)/.test(model))
         || (source === 'openrouter' && /^openai\/(o1|o3|o4)/.test(model))) {
         data.max_completion_tokens = data.max_tokens;
         for (const key of ['max_tokens', 'logprobs', 'top_logprobs', 'stop', 'logit_bias', 'temperature', 'top_p', 'frequency_penalty', 'presence_penalty']) delete data[key];
@@ -232,7 +236,7 @@ export function applyChatProviderParameters(data, settings, {
             delete data.tool_choice;
         }
     }
-    if (['openai', 'openai_responses', 'azure_openai', 'openrouter'].includes(source) && /gpt-5/.test(model)) {
+    if (['openai', 'openai_responses', 'azure_openai', 'openrouter'].includes(protocol) && /gpt-5/.test(model)) {
         data.max_completion_tokens = data.max_tokens;
         delete data.max_tokens;
         delete data.logprobs;
@@ -249,7 +253,7 @@ export function applyChatProviderParameters(data, settings, {
         }
     }
     applyClaudeModelParameterConstraints(data, { preserveReasoning: preserveClaudeReasoning(source, data.model, samplerMetadata, reasoningRoute) });
-    if (['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(source) && isKimiK3Model(model)) applyKimiK3ModelParameterConstraints(data);
+    if (['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(protocol) && isKimiK3Model(model)) applyKimiK3ModelParameterConstraints(data);
     if (samplerMetadata && source !== 'nanogpt') data.model_sampler_metadata = structuredClone(samplerMetadata);
     filterChatCompletionSamplingParameters(data, { source, model, metadata: samplerMetadata, stripMetadata: false });
     return data;

@@ -903,7 +903,7 @@ describe('Chat Completion sampler wire filtering', () => {
             custom_url: 'http://127.0.0.1:9/v1',
             custom_reasoning_param_name: 'reasoning_effort',
             custom_reasoning_param_format: 'openai',
-            custom_reasoning_documented_levels: true,
+            custom_reasoning_offer_all_levels: false,
             model,
             reasoning_effort: effort,
             ...overrides,
@@ -927,7 +927,7 @@ describe('Chat Completion sampler wire filtering', () => {
             ['anthropic:claude-opus-5-5', 'min'], ['vertex/claude-opus-5-5@20260601', 'min'], ['[kimi]/kimi-k3', 'medium'],
             ['models:[kimi]kimi-k3', 'medium'], ['[kimi] / kimi-k3', 'medium'],
         ])('validates %s before dispatch and keeps the wire model ID', async (model, invalidEffort) => {
-            await expectRefused(await customRequest(model, invalidEffort, { custom_reasoning_documented_levels: 'true' }));
+            await expectRefused(await customRequest(model, invalidEffort, { custom_reasoning_offer_all_levels: 'false' }));
             expect((await customRequest(model, 'high')).status).toBe(200);
             expect(capturedBody).toMatchObject({ model, reasoning_effort: 'high' });
             for (const key of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty']) expect(capturedBody).not.toHaveProperty(key);
@@ -943,16 +943,16 @@ describe('Chat Completion sampler wire filtering', () => {
                 custom_reasoning_param_format: 'openai', custom_reasoning_param_name: 'reasoning_effort' };
             const model = '[kimi]/kimi-k3';
             for (const fromActiveSettings of [true, false]) {
-                const toggle = { custom_reasoning_documented_levels: input };
+                const toggle = { custom_reasoning_offer_all_levels: input };
                 const payload = await buildChatPresetPayload(fromActiveSettings ? { ...active, ...toggle } : active, {}, {},
                     { model, reasoning_effort: 'medium', ...(fromActiveSettings ? {} : toggle) },
                     async settings => {
-                        expect(getNativeReasoningRoute(settings).customReasoningLevels).toBe(expected);
+                        expect(getNativeReasoningRoute(settings).customReasoningLevels).toBe(!expected);
                         return { generate_data: { ...settings, model } };
                     });
-                expect(payload.custom_reasoning_documented_levels).toBe(expected);
+                expect(payload.custom_reasoning_offer_all_levels).toBe(expected);
                 const response = await request('custom', payload);
-                expect(response.status).toBe(expected ? 400 : 200);
+                expect(response.status).toBe(expected ? 200 : 400);
             }
         });
 
@@ -996,8 +996,8 @@ describe('Chat Completion sampler wire filtering', () => {
             expect(capturedBody).not.toHaveProperty('reasoning_effort');
         });
 
-        test('with the switch off, nothing is hidden', async () => {
-            expect((await customRequest('smol-kimi/kimi-k3', 'medium', { custom_reasoning_documented_levels: false })).status).toBe(200);
+        test('with every level offered, nothing is hidden', async () => {
+            expect((await customRequest('smol-kimi/kimi-k3', 'medium', { custom_reasoning_offer_all_levels: true })).status).toBe(200);
             expect(capturedBody.reasoning_effort).toBe('medium');
         });
 
@@ -1009,7 +1009,7 @@ describe('Chat Completion sampler wire filtering', () => {
     describe('Custom Auto sends nothing on unmatched models', () => {
         test('a named parameter with the switch off', async () => {
             const body = { custom_url: 'http://127.0.0.1:9/v1', custom_reasoning_param_name: 'reasoning_effort', custom_reasoning_param_format: 'openai',
-                custom_reasoning_documented_levels: false, model: 'kilo/particle-ai/particle-1:free' };
+                custom_reasoning_offer_all_levels: true, model: 'kilo/particle-ai/particle-1:free' };
             expect((await request('custom', { ...body, reasoning_effort: 'auto' })).status).toBe(200);
             expect(capturedBody).not.toHaveProperty('reasoning_effort');
             expect((await request('custom', { ...body, reasoning_effort: 'high' })).status).toBe(200);
@@ -1029,7 +1029,7 @@ describe('Chat Completion sampler wire filtering', () => {
         async function buildCustomClaude(model, settingsOverrides, effort = 'high') {
             const settings = { chat_completion_source: 'custom', reasoning_effort: effort, temp_openai: 1, top_p_openai: 1,
                 freq_pen_openai: 0, pres_pen_openai: 0, typical_p_openai: 1, n: 1, openai_max_tokens: 32,
-                custom_url: 'http://127.0.0.1:9/v1', custom_reasoning_documented_levels: false, ...settingsOverrides };
+                custom_url: 'http://127.0.0.1:9/v1', custom_reasoning_offer_all_levels: true, ...settingsOverrides };
             const { generate_data } = await createChatGenerationParameters(settings, model, 'normal', [{ role: 'user', content: 'Hello' }], {
                 appendReasoning: messages => messages, userName: 'User', characterName: 'Character', getGroupNames: () => [],
                 getLogitBias: async () => ({}), getStoppingStrings: () => [], getIncludeReasoning: () => settings.include_reasoning === true,

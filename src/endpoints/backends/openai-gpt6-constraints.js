@@ -6,7 +6,7 @@ const DATE_SUFFIX = '(?:-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8}))?';
 // Always-reasoning GPT-6 models where OpenAI rejects reasoning_effort: 'none' (HTTP 400)
 // and forbids sampling knobs, legacy max_tokens, and Chat Completions tool calling.
 const ALWAYS_REASONING_GPT6_PATTERN = new RegExp(
-    `(?:^|[/:])(?:gpt-6-astra|gpt-6\\.1-sol|gpt-6\\.2-(?:astra|sol))${DATE_SUFFIX}$`,
+    `(?:^|[/:])(?:gpt-6-astra|gpt-6\\.1-sol|gpt-6\\.2-(?:astra|sol)|gpt-6\\.3-astra)${DATE_SUFFIX}$`,
 );
 
 // Hybrid GPT-6 models (support reasoning_effort: 'none', default 'medium') and any
@@ -44,7 +44,7 @@ export function getOpenAiGpt6ConstraintPlan(model, reasoningEffort) {
     }
 
     if (ALWAYS_REASONING_GPT6_PATTERN.test(normalized)) {
-        return { convertMaxTokens: true, stripSamplers: true, stripChatTools: true };
+        return { convertMaxTokens: true, stripSamplers: true, stripChatTools: !/gpt-6\.3-/.test(normalized) };
     }
 
     if (REASONING_GATED_GPT6_PATTERN.test(normalized)) {

@@ -60,6 +60,7 @@ const PROVIDER_REPRODUCIBLE_FIELDS = Object.freeze({
     together: ["togetherModel"],
     zai: ["zaiModel", "zaiQuality"],
     pixai: ["pixaiModel", "pixaiMode", "pixaiPromptHelper", "pixaiLoras"],
+    kie: ["kieModel", "kieResolution", "kieOutputFormat", "kieQuality"],
     local: LOCAL_REPRODUCIBLE_BASE_FIELDS,
     proxy: [
         "proxyModel", "proxyLoras", "proxyFacefix", "proxySteps", "proxyCfg", "proxySampler", "proxySeed",
@@ -210,7 +211,7 @@ function mappedSize(provider, settings, capabilities = null) {
         const pixaiSize = getPixaiSize(width, height);
         return { width: pixaiSize.width, height: pixaiSize.height };
     }
-    if (provider === "nanobanana" || (provider === "proxy" && settings.proxyComfyMode)) return {};
+    if (provider === "nanobanana" || provider === "kie" || (provider === "proxy" && settings.proxyComfyMode)) return {};
     if (provider === "custom" && capabilities) {
         return {
             ...(capabilities.width ? { width } : {}),

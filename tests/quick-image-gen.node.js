@@ -11,6 +11,7 @@ import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
+const { createKieProvider } = await import('./kie-provider.js');
 const { generateQuickImageGenImage, saveQuickImageToUserImages, testExports } = await import('../src/generation/quick-image-gen.js');
 const { generateQuickImageGenJobImage, quickImageGenSettingsFingerprint } = await import('../src/generation/quick-image-gen-job.js');
 const { prepareConversationScopedImagePrompt } = await import('../src/generation/quick-image-gen-scoped.js');
@@ -770,6 +771,40 @@ test('queued PixAI sends Tsubaki 3.5 mode and negative prompt, but omits both fo
     }
 });
 
+test('queued Kie.ai uploads references once, submits once, keeps its key private and never replays', async () => {
+    const kie = await createKieProvider();
+    try {
+        const directories = tempRoot();
+        const context = jobContext(directories);
+        const settings = { provider: 'kie', kieKey: 'kie-private-key', kieModel: 'nano-banana-2', kieResolution: '2K',
+            kieRefImages: [PNG_DATA_URL], width: 832, height: 1216, seed: 5 };
+        saveImageSettings(directories, settings);
+        const input = { effectId: 'kie:0', prompt: 'moonlit garden', negative: 'fog',
+            settingsFingerprint: quickImageGenSettingsFingerprint(settings), wait: async () => {}, fetch: kie.fetch };
+        const image = await generateQuickImageGenJobImage(context, input);
+        assert.equal(image.base64, PNG_BASE64);
+        assert.equal(kie.submissions().length, 1);
+        const upload = kie.calls.filter(call => call.host === 'kieai.redpandaai.co');
+        assert.equal(upload.length, 1);
+        assert.deepEqual(kie.submissions()[0].body, { model: 'nano-banana-2', input: { prompt: 'moonlit garden', aspect_ratio: '2:3',
+            resolution: '2K', output_format: 'png', image_input: [`https://tempfile.redpandaai.co/x/images/${upload[0].body.fileName}`] } });
+        assert.equal(kie.calls.at(-1).host, 'tempfile.aiquickdraw.com');
+        assert.equal(kie.calls.at(-1).authorization, undefined);
+        for (const name of ['input:quick-image:kie:0:queued', 'provider:quick-image:kie:0:submit']) {
+            assert.ok(!JSON.stringify(readArtifact(directories, context.job.id, name)).includes(settings.kieKey));
+        }
+        assert.deepEqual(await generateQuickImageGenJobImage(context, { ...input, fetch: () => assert.fail('Kie.ai replayed') }), image);
+
+        const missing = { ...settings, kieModel: 'google/nano-banana-edit', kieRefImages: [] };
+        saveImageSettings(directories, missing);
+        await assert.rejects(generateQuickImageGenJobImage(jobContext(directories), { ...input, effectId: 'kie:missing',
+            settingsFingerprint: quickImageGenSettingsFingerprint(missing), fetch: () => assert.fail('Kie.ai was called without its input image') }),
+        { code: 'QIG_INVALID_INPUT' });
+    } finally {
+        await kie.close();
+    }
+});
+
 test('CivitAI names an unsupported ecosystem and the supported ones before paid submission', async () => {
     const directories = tempRoot();
     const context = jobContext(directories);
@@ -790,6 +825,7 @@ test('unsupported queued model and workflow settings refuse before paid submissi
         { provider: 'replicate', replicateKey: 'key', replicateModel: 'black-forest-labs/flux-schnell' },
         { provider: 'civitai', civitaiKey: 'key', civitaiModel: 'urn:air:sdxl:checkpoint:123', sampler: 'unknown' },
         { provider: 'pixai', pixaiKey: '' },
+        { provider: 'kie', kieKey: '' },
     ]) {
         const directories = tempRoot();
         const context = jobContext(directories);

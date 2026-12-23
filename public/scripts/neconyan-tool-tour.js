@@ -345,6 +345,43 @@ const TOOL_PAGES = Object.freeze({
             },
         ],
     },
+    'image-sandbox': {
+        assistant: 'nori',
+        name: 'Image Sandbox',
+        kicker: 'Picture playground',
+        description: 'Try prompts and settings, line up pictures and compare them. Nothing here goes into a chat unless you put it there.',
+        invite: 'Nori will show you around the Sandbox, one step at a time.',
+        steps: [
+            {
+                id: 'prompt',
+                targets: ['.qig-sandbox-prompt'],
+                title: 'Say what you want',
+                body: 'Describe the picture here. **Write with AI** turns a short idea into a full prompt, and **Negative prompt** holds the things to leave out.',
+                hint: 'Start with one good sentence. You can fuss over it later. I always do.',
+            },
+            {
+                id: 'settings',
+                targets: ['.qig-sandbox-tabs'],
+                title: 'Settings and extras',
+                body: 'Choose the service, size and style under **Settings**. The other tabs hold your input images, variations, the queue and recent pictures.\nChanges stay in the Sandbox until you save or apply them.',
+                hint: 'Break whatever you like. Your real settings are safely on the other side of the glass.',
+            },
+            {
+                id: 'generate',
+                targets: ['.qig-sandbox-bar'],
+                title: 'Generate or queue',
+                body: '**Generate** draws straight away and turns into **Stop** while it works. **+ Queue** lines the prompt up so you can carry on writing.\nEvery picture uses your image service, so paid services charge for each one.',
+                hint: 'Count before you queue. My tab at the fish shop taught me that.',
+            },
+            {
+                id: 'done',
+                targets: ['.neconyan-tool-tour-button'],
+                title: 'That is everything',
+                body: 'Your pictures appear beside the prompt, with buttons to download them, vary them or put one in the chat.\nPress **Tour** at the top of the page whenever you want this walk again.',
+                hint: 'Go on, make something gorgeous. It will be second to me, but do try.',
+            },
+        ],
+    },
     regex: {
         assistant: 'taro',
         name: 'Regexes',

@@ -1,3 +1,5 @@
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from './custom-api-format.js';
+
 // Provider declarations describe exact source/model pairs, not model families.
 export const REASONING_CONTROL_VALUES = Object.freeze(['none', 'min', 'low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -35,13 +37,17 @@ const OPENAI_EFFORTS = Object.freeze({
     'gpt-6.1-terra': ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
     'gpt-6.1-sol': ['low', 'medium', 'high', 'xhigh', 'max'],
     'gpt-6.2-astra': ['min', 'low', 'medium', 'high', 'xhigh', 'max'], 'gpt-6.2-sol': ['min', 'low', 'medium', 'high', 'xhigh', 'max'],
+    'gpt-6.3-astra': ['low', 'medium', 'high', 'xhigh'],
 });
+// The Responses API takes one level more than Chat Completions for this model.
+const OPENAI_RESPONSES_EFFORTS = Object.freeze({ ...OPENAI_EFFORTS, 'gpt-6.3-astra': ['low', 'medium', 'high', 'xhigh', 'max'] });
 const MAKERSUITE_EFFORTS = Object.freeze({
     'gemini-3.8-flash': ['low', 'medium', 'high'], 'gemini-3.1-pro-preview': ['low', 'medium', 'high'],
     'gemini-3.6-flash': ['min', 'low', 'medium', 'high'], 'gemini-3.5-flash-lite': ['min', 'low', 'medium', 'high'],
     'gemini-3.1-flash-lite': ['min', 'low', 'medium', 'high'], 'gemini-3-flash-preview': ['min', 'low', 'medium', 'high'],
     'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
     'gemini-4-carbon': ['low', 'medium', 'high'], 'gemini-4-argon': ['low', 'medium', 'high'],
+    'gemini-helium': ['min', 'low', 'medium', 'high', 'xhigh'], 'gemini-4-helium': ['min', 'low', 'medium', 'high', 'xhigh'],
 });
 // The Chat Completions reference lists none, low, high and max for every model; DeepSeek names Flash 'deepseek-flash'.
 // The list-models endpoint omits None as a level, and the request reference accepts it.
@@ -55,7 +61,7 @@ const MISTRAL_EFFORTS = Object.freeze({ 'mistral-small-2603': ['none', 'high'], 
     'zai-glm-5-3': ['low', 'high', 'max'], 'zai-glm-5-3-flash': ['low', 'high', 'max'] });
 const NATIVE_EFFORTS = Object.freeze({
     openai: OPENAI_EFFORTS,
-    openai_responses: OPENAI_EFFORTS,
+    openai_responses: OPENAI_RESPONSES_EFFORTS,
     makersuite: MAKERSUITE_EFFORTS,
     vertexai: {
         'gemini-3.1-pro-preview': ['low', 'medium', 'high'], 'gemini-3-flash-preview': ['min', 'low', 'medium', 'high'],
@@ -80,7 +86,7 @@ const NATIVE_EFFORTS = Object.freeze({
 const CLAUDE_FULL = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CLAUDE_NO_XHIGH = ['low', 'medium', 'high', 'max'];
 const QWEN_HYBRID = ['none', 'low', 'medium', 'xhigh'];
-/** Levels each maker documents, for Custom endpoints (opt-in). Grouped by maker; routing wrappers are stripped by the lookup. */
+/** Levels each maker documents, for Custom endpoints. Grouped by maker; routing wrappers are stripped by the lookup. */
 export const CUSTOM_COMPATIBLE_EFFORTS = Object.freeze({
     openai: OPENAI_EFFORTS,
     google: MAKERSUITE_EFFORTS,
@@ -101,7 +107,9 @@ export const CUSTOM_COMPATIBLE_EFFORTS = Object.freeze({
     stepfun: Object.freeze({ 'step-3.7-flash': ['low', 'medium', 'high'], 'step-5-preview': ['low', 'medium', 'high'] }),
     anthropic: Object.freeze({
         'claude-fable-5': CLAUDE_FULL, 'claude-fable-5-1': CLAUDE_FULL, 'claude-fable-5-2': CLAUDE_FULL,
-        'claude-opus-5': CLAUDE_FULL, 'claude-opus-5-5': CLAUDE_FULL, 'claude-sonnet-5': CLAUDE_FULL, 'claude-sonnet-5-5': CLAUDE_FULL,
+        'claude-mythos-5': CLAUDE_FULL, 'claude-mythos-5-1': CLAUDE_FULL,
+        'claude-opus-5': CLAUDE_FULL, 'claude-opus-5-5': CLAUDE_FULL, 'claude-opus-5-6': CLAUDE_FULL,
+        'claude-sonnet-5': CLAUDE_FULL, 'claude-sonnet-5-5': CLAUDE_FULL, 'claude-sonnet-5-6': CLAUDE_FULL,
         'claude-haiku-5-5': CLAUDE_FULL, 'claude-opus-4-8': CLAUDE_FULL, 'claude-opus-4-7': CLAUDE_FULL,
         'claude-opus-4-6': CLAUDE_NO_XHIGH, 'claude-sonnet-4-6': CLAUDE_NO_XHIGH,
     }),
@@ -139,7 +147,7 @@ export function stripModelBracketTags(model) {
 }
 
 function findCustomModel(text) {
-    const key = text.replace(/^(claude-(?:opus|sonnet|haiku|fable)-\d+)\.(?=\d)/, '$1-');
+    const key = text.replace(/^(claude-(?:opus|sonnet|haiku|fable|mythos)-\d+)\.(?=\d)/, '$1-');
     return CUSTOM_MODEL_INDEX.get(key) ?? CUSTOM_MODEL_INDEX.get(key.replace(DATE_SNAPSHOT, ''));
 }
 
@@ -155,10 +163,17 @@ export function resolveCustomReasoningModel(model) {
     return hit ? { id: hit.id, maker: hit.maker, efforts: [...hit.efforts], aliases: { ...hit.aliases } } : null;
 }
 
-/** The levels switch means something only for the OpenAI effort string with a named parameter. */
+/** Google documents no 'max' level for any Gemini model, so new Gemini names are covered too. */
+function customFamilyRule(model) {
+    return /gemini/i.test(String(model ?? '').split('/').pop())
+        ? { forbiddenEfforts: ['max'], forbiddenReason: 'gemini-has-no-max' } : null;
+}
+
+/** Levels apply to the OpenAI effort string with a named parameter, and to every format with an effort field of its own. */
 export function customReasoningLevelsApplicable(settings = {}) {
-    return settings.chat_completion_source === 'custom'
-        && String(settings.custom_reasoning_param_format ?? '').trim() === 'openai'
+    if (settings.chat_completion_source !== 'custom') return false;
+    if (normalizeCustomApiFormat(settings.custom_api_format) !== CUSTOM_API_FORMATS.CHAT) return true;
+    return String(settings.custom_reasoning_param_format ?? '').trim() === 'openai'
         && String(settings.custom_reasoning_param_name ?? '').trim() !== '';
 }
 
@@ -191,8 +206,9 @@ export function getNativeReasoningRoute(settings = {}, { googleApiVersion } = {}
         vertexAuthMode: settings.vertexai_auth_mode || 'express',
         zaiEndpoint: settings.zai_endpoint || 'common',
         minimaxEndpoint: settings.minimax_endpoint || 'global',
-        customReasoningLevels: customReasoningLevelsApplicable(settings) && settings.custom_reasoning_documented_levels === true,
+        customReasoningLevels: customReasoningLevelsApplicable(settings) && settings.custom_reasoning_offer_all_levels !== true,
         customReportedLevels: customReasoningLevelsApplicable(settings),
+        customApiFormat: normalizeCustomApiFormat(settings.custom_api_format),
     };
 }
 
@@ -261,19 +277,23 @@ export function getChatReasoningCapabilities({ source, model, metadata, route } 
     }
     if (source === 'custom') {
         const reported = route?.customReportedLevels === true ? customReportedReasoning(model, metadata) : null;
+        const family = route?.customReasoningLevels === true ? customFamilyRule(model) : null;
         if (reported) {
             const provenance = `custom-endpoint-${reported.source}`;
             if (!reported.efforts.length) {
                 return { ...unknown, state: 'no-selector', reason: 'endpoint-reports-no-effort', provenance, nativeFallback: false };
             }
-            const declaredEfforts = REASONING_CONTROL_VALUES.filter(value => reported.efforts.includes(value));
+            const declaredEfforts = REASONING_CONTROL_VALUES.filter(value => reported.efforts.includes(value)
+                && !family?.forbiddenEfforts.includes(value));
             return { ...unknown, state: 'effort-list', declaredEfforts, supportedEfforts: [...declaredEfforts],
-                forbiddenEfforts: reported.mandatory ? ['none'] : [], reason: 'endpoint-reported-efforts', provenance,
+                forbiddenEfforts: [...(reported.mandatory ? ['none'] : []), ...(family?.forbiddenEfforts ?? [])],
+                reason: 'endpoint-reported-efforts', provenance, ...(family ? { forbiddenReason: family.forbiddenReason } : {}),
                 noneAlwaysOffered: !reported.mandatory, nativeFallback: false };
         }
         const match = route?.customReasoningLevels === true ? resolveCustomReasoningModel(model) : null;
-        if (!match) return unknown;
-        const declaredEfforts = [...match.efforts];
+        if (!match) return family ? { ...unknown, ...family, reason: 'documented-family-limit' } : unknown;
+        const formatRow = route.customApiFormat === CUSTOM_API_FORMATS.RESPONSES && match.maker === 'openai' ? OPENAI_RESPONSES_EFFORTS[match.id] : null;
+        const declaredEfforts = [...(formatRow ?? match.efforts)];
         return { ...unknown, state: 'effort-list', declaredEfforts,
             supportedEfforts: REASONING_CONTROL_VALUES.filter(value => declaredEfforts.includes(value)),
             reason: 'documented-compatible-efforts', provenance: `custom-${match.maker}-documentation`,
@@ -323,4 +343,12 @@ export function checkChatReasoningEffort({ effort, ...identity } = {}) {
     const supported = omitted || (!forbidden && capabilities.state !== 'no-selector'
         && (capabilities.state !== 'effort-list' || (typeof effort === 'string' && capabilities.declaredEfforts.includes(value))));
     return { ...capabilities, known: capabilities.state !== 'unknown', supported, omitted, forbidden };
+}
+
+/** Levels background work may fall back to on Custom, or null when the refusal is not one to work around. */
+export function getCustomFallbackEfforts(support) {
+    if (support?.reason === 'documented-family-limit') {
+        return ['min', 'low', 'medium', 'high', 'xhigh'].filter(effort => !support.forbiddenEfforts.includes(effort));
+    }
+    return ['endpoint-reported-efforts', 'documented-compatible-efforts'].includes(support?.reason) ? support.supportedEfforts : null;
 }

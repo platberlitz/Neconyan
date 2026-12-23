@@ -1,6 +1,6 @@
 import { getCharacterProviderReferences, hasCharacterReferenceOverrides, normalizeCharacterReferenceRecord } from './client-orchestration.js';
 
-const ARRAY_REFERENCES = ['proxyRefImages', 'customApiRefImages', 'nanobananaRefImages', 'nanogptRefImages'];
+const ARRAY_REFERENCES = ['proxyRefImages', 'customApiRefImages', 'nanobananaRefImages', 'nanogptRefImages', 'kieRefImages'];
 const DEFAULTS = { prompt: '{{char}} in the current scene',
     negativePrompt: 'lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, deformed, ugly, duplicate, morbid, mutilated, out of frame, mutation, disfigured',
     style: 'none', width: 512, height: 512 };

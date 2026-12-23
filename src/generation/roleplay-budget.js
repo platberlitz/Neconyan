@@ -3,8 +3,7 @@ import { countOpenAIChatTokens, encodeGenerationText, getTokenizerModel } from '
 import { getCounter } from '../mewmory/tokens.js';
 import { roleplayError } from '../roleplay-store.js';
 import { encodeTextProfilePrompt, resolveTextTokenizer } from './text-request.js';
-import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
-import { bindChatInputSettings } from '../../public/scripts/chat-input-capabilities.js';
+import { bindMaterialChatSettings } from './material-protocol.js';
 import { createTextTokenCache } from './token-count-cache.js';
 
 export async function createRoleplayTextCounter(context, material, { tokenizer, signal, modelOverride = '' } = {}) {
@@ -32,7 +31,7 @@ const without = (list, ...names) => list.map(entry => {
 
 /** Count the same provider-specific message representation used by the browser. */
 export async function createRoleplayChatCounter(material, { images = [], models = [], fallbackTokenizer = 'o200k_base' } = {}) {
-    const settings = bindChatInputSettings(mergeChatPresetSettings(material.active, material.preset), material.source, material.profile?.model);
+    const settings = bindMaterialChatSettings(material);
     const queryModel = (material.source && resolveChatTokenizerModel(settings, { model_list: models }))
         || ({ o200k_base: 'gpt-4o', cl100k_base: 'gpt-4' }[fallbackTokenizer] ?? fallbackTokenizer);
     const model = getTokenizerModel(queryModel);
@@ -45,7 +44,7 @@ export async function createRoleplayChatCounter(material, { images = [], models 
         const text = messages.map(message => {
             const result = Object.fromEntries(['role', 'content', 'name', 'tool_call_id', 'tool_calls', 'reasoning',
                 'reasoning_content', 'reasoning_details'].filter(key => message[key] != null).map(key => [key, message[key]]));
-            if (Array.isArray(result.tool_calls)) result.tool_calls = without(result.tool_calls, 'signature');
+            if (Array.isArray(result.tool_calls)) result.tool_calls = without(result.tool_calls, 'signature', 'extra_content');
             if (Array.isArray(result.reasoning_details)) result.reasoning_details = without(result.reasoning_details, 'data', 'signature');
             for (const key of ['tool_calls', 'reasoning_details']) if (result[key]) result[key] = JSON.stringify(result[key]);
             if (Array.isArray(message.content)) {

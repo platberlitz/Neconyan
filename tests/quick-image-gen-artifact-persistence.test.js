@@ -90,7 +90,7 @@ function configurationFixture(save, acknowledge = () => true) {
         source.slice(source.indexOf('let charSettingsBaseState = null;'), source.indexOf('const runLatestCharSettingsLoad =')),
         'charSettingsStateInitialized = true; charSettingsBaseState = cloneCharScopedState(settings._charSettingsBaseState);',
         ...['getCurrentRefImages', 'getCharacterStoreRecord', 'getActiveConfigurationId', 'snapshotConfiguration',
-            'runSynchronizedStoreMutation', 'updateSelectedConfiguration', 'setActiveConfigurationId'].map(getFunctionSource),
+            'runSynchronizedStoreMutation', 'updateSelectedConfiguration', 'setActiveConfigurationId', 'applyConfigurationRecord'].map(getFunctionSource),
         ...['runSynchronizedStoreMutations', 'persistCharacterStores', 'saveCharSettings', 'resetCharSettings',
             'loadConfiguration', 'updateSelectedConfigurationNow'].map(name => 'async ' + getFunctionSource(name)),
         getFunctionSource('cloneCharScopedState'),

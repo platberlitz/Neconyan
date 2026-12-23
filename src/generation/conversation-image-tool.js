@@ -8,6 +8,7 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { scratchpadToolsFor } from '../scratchpad/character-tools.js';
 import { IMAGE_TOOL_NAMES, nativeToolDefinitions } from './native-tool-definitions.js';
 import { normaliseRoleplayToolCalls } from './roleplay-tool-calls.js';
+import { toolCallMessage } from './tool-call-replay.js';
 
 const MAX_ROUNDS = 3;
 const ALREADY_SENT = 'A picture was already sent with this reply. Continue the reply without another one.';
@@ -82,9 +83,7 @@ export async function generateConversationImageToolReply(context, snapshot, opti
         }
         rendered = rendered || calls.length > 0;
         images.push(...saved.images);
-        history.push({ role: 'assistant', content: text, tool_calls: calls.map(call => ({
-            id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-        })) }, ...calls.map((call, index) => ({ role: 'tool', tool_call_id: call.id, content: saved.contents[index] ?? ALREADY_SENT })));
+        history.push(toolCallMessage(response.response, calls, text), ...calls.map((call, index) => ({ role: 'tool', tool_call_id: call.id, content: saved.contents[index] ?? ALREADY_SENT })));
     }
     return { response: null, images };
 }

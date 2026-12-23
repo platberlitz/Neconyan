@@ -2,6 +2,7 @@ import { classifyGenerationOutcome, generationErrorEnvelope } from '../../public
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD } from '../../public/scripts/assistant-prefill.js';
 import { normalizeContentText } from '../../public/scripts/generation-format.js';
 import { createStreamTools } from './stream-tools.js';
+import { readMessageReplay } from './tool-call-replay.js';
 import { MAX_GENERATION_STREAM_BYTES, MAX_GENERATION_TEXT_BYTES } from './stream-limits.js';
 
 /** Assemble a complete provider stream; never turn an EOF without a final event into a reply. */
@@ -12,8 +13,9 @@ export function assembleGenerationStream(raw, options) {
 }
 
 /** Preview deltas share the final parser, but only finish() can accept a reply. */
-export function createGenerationStream(onUpdate, { allowTools = false } = {}) {
+export function createGenerationStream(onUpdate, { allowTools = false, createCollector } = {}) {
     const tools = allowTools ? createStreamTools() : null;
+    const collector = createCollector?.() ?? null;
     let pending = '';
     let bytes = 0;
     let text = '';
@@ -82,6 +84,14 @@ export function createGenerationStream(onUpdate, { allowTools = false } = {}) {
             else nextText += part?.text ?? '';
             if (part?.thoughtSignature) signature = part.thoughtSignature;
         }
+        if (collector?.reader && choice) {
+            // A Custom endpoint may write its thoughts in several shapes, tags in the text included.
+            const split = collector.reader.push(delta ?? {}, choice.finish_reason != null);
+            if (delta) {
+                nextText = delta.content == null ? nextText : split.content;
+                nextReasoning = split.reasoning;
+            }
+        } else collector?.push(chunk);
         for (const detail of Array.isArray(delta?.reasoning_details) ? delta.reasoning_details : []) {
             if (detail?.type === 'reasoning.encrypted' && typeof detail.data === 'string' && !/tool/i.test(String(detail.id))) signature = detail.data;
         }
@@ -111,12 +121,19 @@ export function createGenerationStream(onUpdate, { allowTools = false } = {}) {
         finish() {
             if (pending) { accept(pending.replace(/\r\n/g, '\n')); pending = ''; }
             if (unsupportedOutput && !outcome) throw new Error('The AI service sent a kind of output that a Roleplay reply cannot save.');
+            if (collector?.reader) {
+                const rest = collector.reader.push({}, true);
+                text += rest.content;
+                reasoning += rest.reasoning;
+            }
             const toolCalls = outcome ? [] : tools?.finish() ?? [];
+            const replay = toolCalls.length && collector ? readMessageReplay(collector) : null;
             if (!complete || !outcome && !text.trim() && !reasoning.trim() && !toolCalls.length) throw new Error('The AI service ended the reply before it was finished.');
             return {
                 ...(structuredPrefill ? { structured_prefill_wire: true } : {}),
                 ...(assistantPrefillSkipped ? { [PREFILL_SKIPPED_FIELD]: true } : {}),
                 ...(usage ? { usage } : {}),
+                ...(replay ? { reasoning_replay: replay } : {}),
                 choices: [{
                     ...(assistantPrefillSkipped ? { [PREFILL_SKIPPED_FIELD]: true } : {}),
                     ...(structuredPrefill ? { structured_prefill: structuredPrefill } : {}),

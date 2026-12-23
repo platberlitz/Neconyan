@@ -2,6 +2,7 @@ import { usesImageResponsesApi } from '../../public/scripts/extensions/quick-ima
 import { getCustomBackendCapabilities } from '../../public/scripts/extensions/quick-image-gen/lib/custom-backend.js';
 import { getNanoGptModelCapabilities } from '../../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
 import { supportsPixaiContextImages } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
+import { getKieReferenceLimit } from '../../public/scripts/extensions/quick-image-gen/lib/kie.js';
 import { proxyImageEndpoint } from './quick-image-gen-proxy-endpoint.js';
 
 /** Only routes that actually send source pixels may offer image editing. */
@@ -12,6 +13,7 @@ export function supportsQuickImageEditing(settings) {
         case 'nanobanana': return true;
         // PixAI takes reference images on its Tsubaki 3 and 3.5 models only.
         case 'pixai': return supportsPixaiContextImages(settings.pixaiModel);
+        case 'kie': return getKieReferenceLimit(settings.kieModel) > 0;
         // NanoGPT discovers the model's current limits before any paid request.
         case 'nanogpt': return settings.__qigNanoGptModelMetadata
             ? getNanoGptModelCapabilities(settings.nanogptModel, settings.__qigNanoGptModelMetadata).referenceImages
@@ -37,6 +39,7 @@ export function withQuickImageEdit(settings, reference) {
         // The image to edit comes first, so it is image1 in the prompt; saved references follow.
         pixai: { pixaiRefImages: [reference, ...(Array.isArray(settings.pixaiRefImages) ? settings.pixaiRefImages : [])].slice(0, 3) },
         nanogpt: { nanogptRefImages: [reference] },
+        kie: { kieRefImages: [reference] },
         local: { localRefImage: reference, a1111IpAdapter: false },
         custom: { customApiRefImages: [reference] },
         proxy: { proxyRefImages: [reference], __qigProxyReferences: [] },

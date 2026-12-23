@@ -1,1 +1,0 @@
-Stories have a **Cast**. Add someone with a name and a line, fill in the rest when it matters, and choose whether the model hears about them always, when mentioned, or never. **Private notes** never go to a model.

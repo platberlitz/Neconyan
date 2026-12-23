@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { bindChatInputSettings, supportsChatImages } from '../../public/scripts/chat-input-capabilities.js';
-import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
+import { bindMaterialChatSettings } from '../generation/material-protocol.js';
+import { supportsChatImages } from '../../public/scripts/chat-input-capabilities.js';
 import { detectImageFormat } from '../../public/scripts/extensions/quick-image-gen/lib/image-metadata.js';
 import { fetchChatProfileModels } from '../generation/service.js';
 import { readRoleplayFile } from '../roleplay-store.js';
@@ -18,7 +18,7 @@ export const MAX_GENERATED_HISTORY_BYTES = 1024 * 1024;
 const textOnlyModels = new Set();
 
 function speakerSettings(material) {
-    return bindChatInputSettings(mergeChatPresetSettings(material.active, material.preset), material.source, material.profile?.model);
+    return bindMaterialChatSettings(material);
 }
 
 function modelKey(material) {

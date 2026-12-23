@@ -1,4 +1,5 @@
 /* eslint-disable playwright/no-standalone-expect */
+import { getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource } from '../public/scripts/custom-api-format.js';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -203,6 +204,7 @@ function createHost({ agentsExtension = false } = {}) {
     context.isReportedImageRefusal = () => false;
     context.isReportedGenerationFailure = () => false;
     context.noteReportedGenerationFailure = () => {};
+    Object.assign(context, { getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource, createReasoningReplayCollector: () => ({ push: () => null }), });
     context.readableBackendError = readableBackendError;
     context.changeChatChromeForReader = mutate => mutate();
     context.refreshToolReplyGroups = () => {};

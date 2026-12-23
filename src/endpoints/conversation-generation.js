@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { assembleGenerationStream, createGenerationStream } from '../generation/stream-result.js';
+import { createReplayCollector, readMessageReplay } from '../generation/tool-call-replay.js';
 import { MAX_GENERATION_STREAM_BYTES, PROVIDER_IDLE_TIMEOUT_MS } from '../generation/stream-limits.js';
 import sanitize from 'sanitize-filename';
 
@@ -654,7 +655,9 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
         },
         body: payload,
     };
-    const streamOptions = { allowTools: Array.isArray(payload.tools) && payload.tools.length > 0 };
+    const allowTools = Array.isArray(payload.tools) && payload.tools.length > 0;
+    const isChat = handler === handleChatCompletionsGenerate;
+    const streamOptions = { allowTools, ...(isChat ? { createCollector: () => createReplayCollector(payload) } : {}) };
     const preview = payload.stream === true && onStream ? createGenerationStream(onStream, streamOptions) : null;
     let idleTimer = null;
     let stalled = false;
@@ -724,7 +727,12 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
     }
 
     if (capture.streamError) throw capture.streamError;
-    return payload.stream === true && typeof body === 'string' ? assembleGenerationStream(body, streamOptions) : body;
+    if (payload.stream === true && typeof body === 'string') return assembleGenerationStream(body, streamOptions);
+    if (isChat && allowTools && isObject(body)) {
+        const replay = readMessageReplay(createReplayCollector(payload).push(body));
+        if (replay) body.reasoning_replay = replay;
+    }
+    return body;
 }
 
 /**

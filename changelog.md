@@ -177,6 +177,10 @@
 - When Neconyan ships a newer version of a preset you've made your own, like Pura's Director Preset, **Presets** now gets a small dot and a notice. **Review changes** shows what's new, keeps your edits unless you say otherwise, and saves the result as a fresh copy so your own preset isn't touched. You can **Dismiss** it, and **Check for updates** is under **More** if you change your mind.
 - On the active connection, regex rules on AI replies now handle capture groups, and fill in the user and character name placeholders in **Conversation** and server-written Roleplay. In **Conversation**, a rule with any other macro is left out instead of stopping the reply.
 - Turning off **Dialogue Colors** no longer sends a stray `{{dialoguecolors}}` to the model with every reply, and that includes disabling it in the **Extensions** list.
+- Stories have a **Cast**. Add someone with a name and a line, fill in the rest when it matters, and choose whether the model hears about them always, when mentioned, or never. **Private notes** never go to a model.
+- **Image Sandbox** is a new page in the sidebar for playing with Quick Image Gen without touching a chat: queue up prompts, draw variations side by side, compare them and only keep the settings you like. Quick Image Gen can also draw with **Kie.ai** now.
+- **Custom (OpenAI-compatible)** connections can show the model's thoughts for GPT, Gemini and Claude through the new **API Format** choice, settings a model refuses are left out automatically, and **Reasoning Effort** no longer offers Maximum for Gemini.
+- **Plot Compass** objectives for a card, group or chat no longer vanish when a chat is named or renamed, a card is renamed or you branch a chat, and each level has a new **More objectives** section with optional **Character objectives**, **Short-term objectives** and **Long-term objectives**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -375,13 +379,17 @@
 - PR #1313 (2026-12-23) `fix(conversation): send the character's card when a reply is regenerated`
 - PR #1314 (2026-12-23) `feat(presets): make Pura's Director Preset 17.0 the default`
 - PR #1315 (2026-12-23) `fix(chat): keep Del + Reswipe level with other message actions`
+- PR #1316 (2026-12-23) `feat(meownuscript): give stories a cast of characters`
 - PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
 - PR #1318 (2026-12-23) `fix(i18n): translate the welcome screen and more of Settings in all 17 languages`
+- PR #1319 (2026-12-23) `feat(quick-image-gen): add Image Sandbox page`
 - PR #1320 (2026-12-23) `docs(agents): leave full test runs to GitHub`
 - PR #1322 (2026-12-23) `docs(presets): refresh the Pura 17.0 readme for Neconyan`
 - PR #1323 (2026-12-23) `feat(presets): tell people when a newer version of their preset ships`
+- PR #1324 (2026-12-23) `feat(agents): keep Plot Compass objectives and add optional goals`
 - PR #1325 (2026-12-23) `fix(dialogue-colors): stop sending the raw macro while it's off`
 - PR #1326 (2026-12-23) `fix(conversation): stop regex rules from blocking replies`
+- PR #1327 (2026-12-23) `feat(custom): show thoughts and send only settings the model takes`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

@@ -11,6 +11,7 @@ import { power_user } from './power-user.js';
 import { constructScopedTextPrompt, cleanScopedTextResponse } from './generation-format.js';
 import { chat_completion_sources, getStreamingReply, tryParseStreamingError, createGenerationParameters, getNanoGptServiceTier, oai_settings, validateReverseProxy } from './openai.js';
 import { REVERSE_PROXY_SUPPORTED_SOURCES } from './chat-request-controls.js';
+import { getChatProtocolSource } from './custom-api-format.js';
 import EventSourceStream from './sse-stream.js';
 import { fetchResumable } from './resumable-generation.js';
 import { buildChatPresetPayload, createChatRequestData } from './chat-preset-request.js';
@@ -445,6 +446,7 @@ export class ChatCompletionService {
                 reasoning: extractReasoningFromData(json, {
                     mainApi: this.TYPE,
                     textGenType: data.chat_completion_source,
+                    chatCompletionSource: getChatProtocolSource(data),
                     ignoreShowThoughts: true,
                 }),
                 lengthLimited: isGenerationLengthFinish(json),
@@ -452,7 +454,7 @@ export class ChatCompletionService {
             if (assistantPrefillWasSkipped(json)) result.assistant_prefill_skipped = true;
             // Try parse JSON
             if (data.json_schema) {
-                result.content = JSON.parse(extractJsonFromData(json, { mainApi: this.TYPE, chatCompletionSource: data.chat_completion_source }));
+                result.content = JSON.parse(extractJsonFromData(json, { mainApi: this.TYPE, chatCompletionSource: getChatProtocolSource(data) }));
             }
             return result;
         }
@@ -495,7 +497,8 @@ export class ChatCompletionService {
                 if (blocked) throw providerBlockedError(blocked);
 
                 const reply = getStreamingReply(parsed, state, {
-                    chatCompletionSource: data.chat_completion_source,
+                    chatCompletionSource: getChatProtocolSource(data),
+                    chatCompletionModel: data.model,
                     overrideShowThoughts: true,
                 });
                 if (Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {

@@ -10,7 +10,7 @@ const indexSource = readSource('../public/index.html');
 
 describe('reasoning effort \'none\'', () => {
     test.each(['openai/gpt-5.4', 'smol-openai/gpt-5.4', '[openai]/gpt-5.4', '[free]gpt-5.4', 'openai:gpt-5.4', 'openai/gpt-5.10'])('keeps legacy Custom None for %s', model => {
-        const settings = { chat_completion_source: 'custom', custom_reasoning_documented_levels: false, reasoning_effort: 'none' };
+        const settings = { chat_completion_source: 'custom', custom_reasoning_offer_all_levels: true, reasoning_effort: 'none' };
         expect(resolveChatReasoningEffort(settings, model)).toBe('none');
     });
 
