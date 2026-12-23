@@ -77,7 +77,7 @@ function say(text) {
 }
 
 function drawList() {
-    const line = h('input', 'text_pole sbstory-cast-line', '', { type: 'text', autocomplete: 'off', enterkeyhint: 'done', placeholder: 'Mara - the ferrywoman who never asks why', 'aria-describedby': 'sbstory-cast-line-full' });
+    const line = h('input', 'text_pole sbstory-cast-line', '', { type: 'text', autocomplete: 'off', enterkeyhint: 'done', placeholder: 'Mara - the ferrywoman', 'aria-describedby': 'sbstory-cast-line-full' });
     const lineFull = h('p', 'sbstory-codex-note sbstory-cast-full', '', { id: 'sbstory-cast-line-full', role: 'status' });
     const label = h('label', 'sbstory-codex-field sbstory-cast-quick-field');
     label.append(h('span', 'sbstory-codex-field-label', 'A name, a dash and one line'), line);
