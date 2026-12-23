@@ -14,6 +14,10 @@ import { invalidateThumbnail } from './thumbnails.js';
 import { createPersonaCard, decodePersonaImport, encodePersonaCard, MAX_PERSONA_CARD_BYTES } from '../persona-card.js';
 import { embedScenarioAvatarPaths, storeScenarioAvatarFiles } from '../scenario-avatar-files.js';
 import { retireNavigationPersona } from './chat-navigation.js';
+import { roleplayNativeHost } from './chats.js';
+import { disposalOf, sendLitterboxError, withMove } from '../litterbox/disposal.js';
+import { beginMediaDeleteLocked, capturePersona, finishMediaDeleteLocked, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
+import { withExistingRoleplayAccount } from '../roleplay-store.js';
 
 export const router = express.Router();
 
@@ -74,7 +78,22 @@ router.post('/import-persona', async (request, response) => {
     }
 });
 
-router.post('/delete', getFileNameValidationFunction('avatar'), function (request, response) {
+/** Keeps a copy of the persona image, then deletes it. Without a copy the image stays. */
+async function movePersona(request, avatar, fileName) {
+    const base = { owner: request.user.profile.handle, directories: request.user.directories };
+    const capture = () => capturePersona({ base, avatar, batch: request.body.batch });
+    return withMove(base, LITTERBOX_KIND_HOOKS, { host: roleplayNativeHost }, capture, move => {
+        retireNavigationPersona(request, avatar, retired => withExistingRoleplayAccount(base, lease => {
+            fs.unlinkSync(fileName);
+            if (move.item) move.receipt = finishMediaDeleteLocked(lease, move.item, retired ? { conversationLinks: true } : {});
+        }), () => withExistingRoleplayAccount(base, lease => {
+            if (move.item) beginMediaDeleteLocked(lease, move.item);
+        }));
+        return move.receipt ?? null;
+    });
+}
+
+router.post('/delete', getFileNameValidationFunction('avatar'), async function (request, response) {
     if (!request.body) return response.sendStatus(400);
 
     if (request.body.avatar !== sanitize(request.body.avatar)) {
@@ -85,14 +104,17 @@ router.post('/delete', getFileNameValidationFunction('avatar'), function (reques
     const fileName = path.join(request.user.directories.avatars, sanitize(request.body.avatar));
 
     if (fs.existsSync(fileName)) {
+        let litterbox = null;
         try {
-            retireNavigationPersona(request, request.body.avatar, () => fs.unlinkSync(fileName));
+            if (disposalOf(request) === 'litterbox') litterbox = await movePersona(request, request.body.avatar, fileName);
+            else retireNavigationPersona(request, request.body.avatar, () => fs.unlinkSync(fileName));
         } catch (error) {
+            if (sendLitterboxError(response, error)) return;
             console.warn('Could not delete persona:', error.message);
             return response.status(Number.isInteger(error?.status) ? error.status : 500).send({ error: error?.code || 'persona_delete_failed' });
         }
         invalidateThumbnail(request.user.directories, 'persona', sanitize(request.body.avatar));
-        return response.send({ result: 'ok' });
+        return response.send({ result: 'ok', ...(litterbox ? { litterbox } : {}) });
     }
 
     return response.sendStatus(404);

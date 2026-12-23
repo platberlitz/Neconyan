@@ -35,6 +35,7 @@ import { router as chatArchiveRouter } from './endpoints/chat-archive.js';
 import { router as groupsRouter } from './endpoints/groups.js';
 import { router as worldInfoRouter } from './endpoints/worldinfo.js';
 import { router as notebooksRouter } from './endpoints/notebooks.js';
+import { router as litterboxRouter } from './endpoints/litterbox.js';
 import { router as scratchpadRouter } from './endpoints/scratchpad.js';
 import { router as creatorRouter } from './endpoints/creator.js';
 import { router as statsRouter } from './endpoints/stats.js';
@@ -123,6 +124,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/groups', groupsRouter);
     app.use('/api/worldinfo', worldInfoRouter);
     app.use('/api/notebooks', notebooksRouter);
+    app.use('/api/litterbox', litterboxRouter);
     app.use('/api/scratchpad', scratchpadRouter);
     app.use('/api/creator', creatorRouter);
     app.use('/api/stats', statsRouter);

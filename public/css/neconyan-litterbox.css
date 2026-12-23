@@ -1,0 +1,91 @@
+/* The Litterbox: its screen, its drawer in Settings and its dialogs. Loaded by scripts/litterbox/index.js. */
+html body.neconyan dialog.popup.nn-litterbox-dialog { width: min(1024px, 90dvw); max-width: none; height: 90dvh; max-height: 90dvh; background: var(--neco-surface); }
+body.neconyan dialog.popup.nn-litterbox-dialog .popup-body,
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-body { background: var(--neco-surface); }
+body.neconyan .nn-litterbox { container: litterbox / inline-size; }
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; color: var(--neco-ink); font-size: 14px; line-height: 1.45; text-align: start;
+}
+body.neconyan .nn-litterbox > * { min-width: 0; }
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer, .nn-litterbox-ask) :is(h3, h4, p) {
+    margin: 0; padding: 0; border: 0; background: none; color: var(--neco-ink); text-align: start; overflow-wrap: anywhere;
+}
+body.neconyan .nn-litterbox > h3 { padding-inline-end: 44px; font-size: 20px; }
+body.neconyan .nn-litterbox h4 { font-size: 15px; }
+body.neconyan .nn-litterbox-label { font-size: 13px; font-weight: 700; }
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) [hidden][hidden][hidden] { display: none; }
+body.neconyan .nn-litterbox p.nn-litterbox-lead, body.neconyan .nn-litterbox .nn-litterbox-text > p, body.neconyan .nn-litterbox-footer p { color: var(--neco-muted); }
+body.neconyan .nn-litterbox .nn-litterbox-notice { padding: 10px 12px; border: 1px solid var(--neco-ginger); border-radius: 8px; background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface)); }
+
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; min-height: 36px; margin: 0; padding: 0 12px;
+    box-sizing: border-box; font-size: 13px; line-height: 1.2; white-space: nowrap;
+}
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button.notes-primary { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; }
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button[aria-pressed='true'] {
+    border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface)); color: var(--neco-ink); font-weight: 700;
+}
+body.neconyan .nn-litterbox .menu_button:disabled { opacity: .55; cursor: default; }
+body.neconyan .nn-litterbox-timer { display: grid; gap: 6px; }
+body.neconyan .nn-litterbox-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+body.neconyan .nn-litterbox-filters small { color: var(--neco-muted); font-size: 12px; }
+body.neconyan .nn-litterbox-custom { display: flex; align-items: center; gap: 8px; }
+body.neconyan .nn-litterbox-custom > input.text_pole { width: 88px; min-height: 36px; margin: 0; }
+body.neconyan .nn-litterbox > input.nn-litterbox-search { width: 100%; min-height: 40px; margin: 0; box-sizing: border-box; }
+
+body.neconyan .nn-litterbox-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+body.neconyan .nn-litterbox-state { display: grid; justify-items: start; gap: 10px; padding: 24px 12px; border-radius: 8px; background: var(--neco-raised); }
+body.neconyan .nn-litterbox-row {
+    display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 10px 12px;
+    border: 1px solid var(--neco-border); border-radius: 8px; background: var(--neco-raised);
+}
+body.neconyan .nn-litterbox-row > i { color: var(--neco-muted); text-align: center; }
+body.neconyan .nn-litterbox-text { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+body.neconyan .nn-litterbox-text > strong { overflow-wrap: anywhere; }
+body.neconyan .nn-litterbox .nn-litterbox-text > p { font-size: 13px; }
+body.neconyan .nn-litterbox-badge {
+    padding: 1px 8px; border: 1px solid var(--neco-ginger); border-radius: 999px; background: color-mix(in srgb, var(--neco-ginger) 16%, var(--neco-surface)); font-size: 12px; font-weight: 600;
+}
+body.neconyan .nn-litterbox-actions { display: grid; grid-template-columns: repeat(2, minmax(124px, 1fr)); gap: 6px; }
+body.neconyan .nn-litterbox-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--neco-border); border-radius: 10px; }
+body.neconyan .nn-litterbox .nn-litterbox-more { justify-self: center; }
+body.neconyan .nn-litterbox-line { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; }
+body.neconyan .nn-litterbox-line > .menu_button { flex: 0 0 auto; }
+body.neconyan .nn-litterbox-footer { display: grid; gap: 8px; padding-block: 12px; border-top: 1px solid var(--neco-border); font-size: 13px; }
+@container litterbox (max-width: 640px) {
+    body.neconyan .nn-litterbox .menu_button, body.neconyan .nn-litterbox-custom > input.text_pole { min-height: 44px; }
+    body.neconyan .nn-litterbox-row { grid-template-columns: 20px minmax(0, 1fr); }
+    body.neconyan .nn-litterbox-actions { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+body.neconyan .nn-litterbox-drawer { justify-items: start; padding: 4px 0; }
+body.neconyan .nn-litterbox-drawer .menu_button { min-height: 44px; }
+
+body.neconyan .nn-litterbox-ask { display: grid; gap: 8px; color: var(--neco-ink); font-size: 15px; line-height: 1.5; text-align: start; }
+
+/* The shared row caps itself at 66% of its parent, which in this grid is the row itself and cuts the faces. */
+body.neconyan .nn-litterbox-ask .avatars_inline { max-height: none; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls { flex-wrap: nowrap; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button { flex: 1 1 0; min-width: 0; min-height: 44px; white-space: normal; }
+body.neconyan dialog.popup.nn-litterbox-choices .popup-controls { flex-direction: column; align-items: stretch; }
+body.neconyan dialog.popup.nn-litterbox-choices .popup-controls > .menu_button { flex: 0 0 auto; width: 100%; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-danger { border-color: var(--fullred); background: color-mix(in srgb, var(--fullred) 22%, var(--neco-surface)); color: var(--neco-ink); font-weight: 700; order: 1; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-gone { flex: 0 0 auto; margin-inline-end: auto; }
+body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls:has(> .nn-litterbox-gone) > :is(.popup-button-ok, .popup-button-cancel) { flex: 0 1 180px; }
+body.neconyan .nn-litterbox-toast-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+body.neconyan .nn-litterbox-toast-action { width: auto; min-height: 44px; margin: 0; padding: 0 12px; }
+
+@media (max-width: 768px) {
+    body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls:has(> :is(.nn-litterbox-gone, .nn-litterbox-danger)) { flex-direction: column; align-items: stretch; }
+    body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls:has(> :is(.nn-litterbox-gone, .nn-litterbox-danger)) > .menu_button { flex: 0 0 auto; width: 100%; margin-inline: 0; }
+    body.neconyan dialog.popup:has(.nn-litterbox-ask) .popup-controls > .menu_button.nn-litterbox-gone { order: 3; margin-block-start: 12px; }
+    html body.neconyan dialog.popup.nn-litterbox-dialog {
+        --sb-popup-fills-screen: 1;
+        width: 100dvw; max-width: 100dvw; height: 100dvh; min-height: 0; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; box-sizing: border-box;
+    }
+    body.neconyan dialog.popup.nn-litterbox-dialog .popup-body {
+        flex: 1 1 auto; height: 100%; max-height: none; box-sizing: border-box; border-radius: 0;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, var(--sb-popup-safe-area-bottom, env(safe-area-inset-bottom))) max(12px, env(safe-area-inset-left));
+    }
+    body.neconyan dialog.popup.nn-litterbox-dialog .popup-content { flex: 1 1 auto; min-height: 0; }
+}

@@ -781,6 +781,68 @@ describe('conversation store synchronisation: unreconcilable saves and server ed
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
     });
 
+    test('a thread back from the Litterbox replaces the empty one this page opened meanwhile', async () => {
+        seed(store({ B: thread([message('b', 'Yo')]) }), 7);
+        extension_settings[KEY].characters.A = { settings: { enabled: true }, ...thread([], '500') };
+        extension_settings[KEY].characters.B.branches.b1.messages[0].mes = 'Edited here';
+        const restored = thread([message('a', 'Hi again')], '100');
+        globalThis.fetch = async () => jsonResponse(200, { store: store({ A: restored, B: thread([message('b', 'Yo')]) }), version: 9 });
+        await storeSync.adoptConversationRestore({ keys: ['A'], keyPrefix: '' });
+        expect(extension_settings[KEY].characters.A).toEqual(restored);
+        expect(extension_settings[KEY].characters.B.branches.b1.messages[0].mes).toBe('Edited here');
+        expect(storeSync.getConversationSavedVersion()).toBe(9);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+        expect(events.map(event => event.type)).toEqual(['neconyan:conversation-store-refreshed']);
+    });
+
+    test('a group back from the Litterbox brings its record, reminders and every member key', async () => {
+        const group = { id: 'G', personaId: '', members: ['A', 'B'] };
+        const reminders = [{ id: 'r1', avatar: 'A', groupId: 'G' }];
+        seed(store({ C: thread([message('c', 'Yo')]) }), 7);
+        extension_settings[KEY].characters['group:G:B'] = thread([], '500');
+        const server = store({ 'group:G:A': thread([message('a', 'Hist')]), C: thread([message('c', 'Yo')]) }, { groups: [group], reminders });
+        globalThis.fetch = async () => jsonResponse(200, { store: server, version: 9 });
+        await storeSync.adoptConversationRestore({ keys: ['group:G:A'], keyPrefix: 'group:G:' });
+        expect(Object.keys(extension_settings[KEY].characters).sort()).toEqual(['C', 'group:G:A']);
+        expect(extension_settings[KEY].groups).toEqual([group]);
+        expect(extension_settings[KEY].reminders).toEqual(reminders);
+    });
+
+    test('an unsaved message in the same thread is reported when it cannot be joined with the restored one', async () => {
+        seed(store({}), 7);
+        extension_settings[KEY].characters.A = thread([message('new', 'Unsaved')], '500');
+        const restored = thread([message('a', 'Hi again')], '100');
+        globalThis.fetch = async () => jsonResponse(200, { store: store({ A: restored }), version: 9 });
+        await storeSync.adoptConversationRestore({ keys: ['A'], keyPrefix: '' });
+        expect(extension_settings[KEY].characters.A).toEqual(restored);
+        expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
+    });
+
+    test('only edits of the asked threads count as unsaved', () => {
+        seed(store({ A: thread([message('a', 'Hi')]), B: thread([message('b', 'Yo')]) }), 7);
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(false);
+        extension_settings[KEY].characters.B.branches.b1.messages[0].mes = 'Edited here';
+        expect(storeSync.hasUnsavedConversationEdits(key => key === 'A')).toBe(false);
+        expect(storeSync.hasUnsavedConversationEdits(key => key === 'B')).toBe(true);
+        extension_settings[KEY].characters.C = thread([message('c', 'New here')]);
+        expect(storeSync.hasUnsavedConversationEdits(key => key === 'C')).toBe(true);
+    });
+
+    test('blank memory fields and left out default settings are not edits, a changed setting or summary is', () => {
+        const saved = thread([message('a', 'Hi')]);
+        saved.settings = { ...saved.settings, talkativeness: 50, cooldown: 1 };
+        seed(store({ A: saved }), 7);
+        const page = extension_settings[KEY].characters.A;
+        Object.assign(page, { memorySummary: '', memoryMessageCount: 0, memoryUpdatedAt: 0 });
+        delete page.settings.talkativeness;
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(false);
+        page.settings.cooldown = 5;
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(true);
+        page.settings.cooldown = 1;
+        page.memorySummary = 'They met.';
+        expect(storeSync.hasUnsavedConversationEdits(() => true)).toBe(true);
+    });
+
     test('the refreshed event names what the server deleted', async () => {
         seed(store({ A: thread([message('a', 'Hi')]), B: thread([message('b', 'Yo')]) }), 7);
         globalThis.fetch = async () => jsonResponse(200, { changed: true, scope: scope({ removeKeys: ['A'] }), store: store({ B: thread([message('b', 'Yo')]) }), version: 9 });

@@ -18,6 +18,12 @@ function relative(root, file) {
     return value;
 }
 
+/** The card a character in the Litterbox had, as its path in the account, or null. */
+function keptCard(value, characters) {
+    const kept = /^litterbox\/items\/[^/]+\/payload\/(.+)$/.exec(value)?.[1];
+    return kept?.startsWith(characters + '/') && kept.toLowerCase().endsWith('.png') ? kept : null;
+}
+
 /** One guarded snapshot, shared by report generation and the final reviewed-delete check. */
 export function captureMaintenanceFiles(base) {
     const root = path.resolve(base.directories.root);
@@ -84,6 +90,7 @@ export function captureMaintenancePlan(base) {
     const source = value => !(roots.backups && value.startsWith(roots.backups + '/')) && (value === 'settings.json' || value.startsWith('hopper/') && value.endsWith('.json') || value.endsWith('.jsonl')
         || value.endsWith('.json') && ![roots.files, roots.backups].some(folder => folder && value.startsWith(folder + '/'))
         || value.startsWith((roots.characters || 'characters') + '/') && value.toLowerCase().endsWith('.png')
+        || keptCard(value, roots.characters || 'characters')
         || value.startsWith((roots.files || 'user/files') + '/') && RESERVED_UPLOADS.has(path.basename(value)));
     const readSources = new Set();
     for (const item of inventory.files.filter(item => source(item.relative))) {
@@ -122,6 +129,8 @@ export function captureMaintenancePlan(base) {
 export function maintenanceReport(plan) {
     const report = Object.fromEntries(CATEGORIES.map(category => [category, []]));
     const existing = new Set(plan.files.map(item => item.relative));
+    // A character that can still come back keeps the chats it left behind.
+    const cards = new Set(plan.files.map(item => keptCard(item.relative, plan.roots.characters) ?? item.relative));
     const references = new Set(plan.references);
     const groups = new Set(plan.groupChats);
     const within = (file, key) => plan.roots[key] && file.startsWith(plan.roots[key] + '/');
@@ -133,7 +142,7 @@ export function maintenanceReport(plan) {
         if (within(value, 'userImages') && !references.has(value)) category = 'images';
         else if (within(value, 'files') && !RESERVED_UPLOADS.has(name) && !references.has(value)) category = 'files';
         else if (within(value, 'chats') && value.endsWith('.jsonl') && path.dirname(value) !== plan.roots.chats
-            && !existing.has(path.join(plan.roots.characters, path.basename(path.dirname(value)) + '.png'))) category = 'chats';
+            && !cards.has(path.join(plan.roots.characters, path.basename(path.dirname(value)) + '.png'))) category = 'chats';
         else if (within(value, 'groupChats') && value.endsWith('.jsonl') && !groups.has(name.slice(0, -6))) category = 'groupChats';
         else if (within(value, 'thumbnailsAvatar') && !existing.has(path.join(plan.roots.characters, name))) category = 'avatarThumbnails';
         else if ((within(value, 'thumbnailsBg') || within(value, 'thumbnailsBgMobile')) && !existing.has(path.join(plan.roots.backgrounds, name))) category = 'backgroundThumbnails';

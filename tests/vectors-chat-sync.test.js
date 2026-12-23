@@ -90,6 +90,24 @@ describe('vector chat sync', () => {
         expect(saveChatConditional).toHaveBeenCalledTimes(1);
     });
 
+    test('clearing the vectors of a deleted chat does not save the chat that is open', async () => {
+        const input = { collectionIds: ['Seraphina - 1'] };
+        saveChatConditional.mockImplementationOnce(async () => { throw new Error('Group chat could not be saved'); });
+        const opened = context.characterId;
+        run.mockImplementationOnce(async (_kind, value, { prepareInput }) => {
+            // The deleted chat closes while the clean-up is being prepared.
+            context.characterId = undefined;
+            return { result: await prepareInput(value) };
+        });
+        try {
+            await expect(runVectorWork('purge', input)).resolves.toEqual(input);
+        } finally {
+            context.characterId = opened;
+            saveChatConditional.mockReset();
+            saveChatConditional.mockImplementation(async () => true);
+        }
+    });
+
     test('a sync waits while Agents work on the chat, then runs once they finish', async () => {
         const { host, timers, runTimer } = syncHost();
         host.agentsWorking = true;

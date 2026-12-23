@@ -20,8 +20,10 @@ import {
     restorePreset,
 } from './api.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
+import { isLitterboxOn } from '../../../../litterbox-policy.js';
 import { uiText } from '../../../../ui-text.js';
 import { canonicalJson, diffFields, diffLorebook, formatBytes, formatWhen, sortSnapshots } from './core.js';
+import { readLitterbox, tidyAfterLitterbox } from './litterbox.js';
 import { translate } from './localize.js';
 import {
     commitSettings,
@@ -174,7 +176,7 @@ export async function openTimeMachine() {
     const generation = ++uiGeneration;
     const root = el('div', 'sbctm');
     root.dataset.view = 'list';
-    const state = { selected: null, comparison: 0, restoring: false, kind: 'all' };
+    const state = { selected: null, comparison: 0, restoring: false, kind: 'all', inLitterbox: () => false };
 
     // ---- header ----
     const header = el('header', 'sbctm-header');
@@ -183,6 +185,9 @@ export async function openTimeMachine() {
     const lede = el('p', 'sbctm-lede', 'Older versions of your characters, lorebooks and presets, saved automatically. Compare one with what you have now and put it back if you need it.');
     const intro = el('div', 'sbctm-intro');
     intro.append(heading, lede);
+    if (isLitterboxOn()) {
+        intro.append(el('p', 'sbctm-lede', 'Deleted something? It waits in the Litterbox.'));
+    }
 
     const actions = el('div', 'sbctm-actions');
     const status = el('p', 'sbctm-status');
@@ -340,6 +345,9 @@ export async function openTimeMachine() {
         meta.append(versionCount(count), ' · ', formatWhen(row.ts));
         meta.title = new Date(row.ts).toLocaleString();
         text.append(ownText('span', 'sbctm-target-name', row.label), meta);
+        if (state.inLitterbox(row)) {
+            text.append(el('span', 'sbctm-badge sbctm-badge-litterbox', 'In the Litterbox'));
+        }
         const chevron = icon('fa-chevron-right');
         chevron.classList.add('sbctm-target-chevron');
         card.append(art, text, chevron);
@@ -524,6 +532,7 @@ export async function openTimeMachine() {
             detail.replaceChildren(el('div', 'sbctm-empty', 'That version could not be read.'));
             return;
         }
+        const kept = live === null && (await readLitterbox()).holds(row);
         if (!comparisonIsCurrent(token, row)) {
             return;
         }
@@ -535,10 +544,15 @@ export async function openTimeMachine() {
 
         if (live === null) {
             const warn = el('div', 'sbctm-warn');
-            warn.append(icon('fa-triangle-exclamation'), el('span', '',
-                row.kind === 'character'
-                    ? 'This character is not in your collection any more. Restoring needs the card file itself, which this extension does not store; it stores only the fields.'
-                    : 'This no longer exists. Restoring will create it again.'));
+            let missing = row.kind === 'character'
+                ? 'This character is not in your collection any more. Restoring needs the card file itself, which this extension does not store; it stores only the fields.'
+                : 'This no longer exists. Restoring will create it again.';
+            if (kept) {
+                missing = row.kind === 'character'
+                    ? 'This character is in the Litterbox. Restore it there first, then you can restore this version.'
+                    : 'It is in the Litterbox. Restore it there to get it back with its links, or restore this version to make a new one.';
+            }
+            warn.append(icon(kept ? 'fa-trash-can' : 'fa-triangle-exclamation'), el('span', '', missing));
             detail.append(warn);
         }
 
@@ -562,7 +576,11 @@ export async function openTimeMachine() {
             restore.disabled = true;
             restore.title = 'This version is identical to the current one';
         }
-        bar.append(restore, button('menu_button', 'Back', () => {
+        bar.append(restore);
+        if (kept) {
+            bar.append(button('menu_button', 'Open Litterbox', openLitterbox));
+        }
+        bar.append(button('menu_button', 'Back', () => {
             if (state.restoring) {
                 return;
             }
@@ -824,6 +842,20 @@ export async function openTimeMachine() {
     });
     openPopup = popup;
     popup.dlg?.setAttribute('aria-labelledby', heading.id);
+    // The lists are already on screen, so a slow answer never holds the page back.
+    void tidyAfterLitterbox().then(({ holds, removed }) => {
+        if (openPopup !== popup) {
+            return;
+        }
+        state.inLitterbox = holds;
+        if (removed > 0 || listSnapshots().some(holds)) {
+            renderTargets();
+        }
+        if (removed > 0 && !state.restoring) {
+            state.comparison++;
+            renderTimeline();
+        }
+    });
     await popup.show();
     if (openPopup === popup) {
         openPopup = null;
@@ -955,6 +987,16 @@ function renderParts(host, settings, backup) {
             line.append(restore);
         }
         host.append(line);
+    }
+}
+
+async function openLitterbox() {
+    await closeTimeMachine();
+    try {
+        await (await import('../../../../litterbox/index.js')).openLitterbox();
+    } catch (error) {
+        console.error('[Time Machine] could not open the Litterbox', error);
+        globalThis.toastr?.error('The Litterbox could not open. Try reloading the page.');
     }
 }
 

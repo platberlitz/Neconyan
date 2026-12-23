@@ -25,6 +25,7 @@ import { convertCharacterToPersona } from './personas.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { createTagInput, getTagKeyForEntity, getTagsList, printTagList, tag_map, compareTagsForSort, removeTagFromMap, importTags, tag_import_setting } from './tags.js';
 import * as i18n from './i18n.js';
+import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { formatInterfaceCount } from './localization-format.js';
 import { sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { uuidv4 } from './utils.js';
@@ -134,8 +135,8 @@ class CharacterContextMenu {
      * @param {boolean} [deleteChats]
      * @returns {Promise<void>}
      */
-    static delete = async (characterKey, deleteChats = false) => {
-        await deleteCharacter(characterKey, { deleteChats: deleteChats });
+    static delete = async (characterKey, deleteChats = false, move = null) => {
+        await deleteCharacter(characterKey, { deleteChats: deleteChats, move });
     };
 
     static #getCharacter = (characterId) => characters[characterId] ?? null;
@@ -904,14 +905,14 @@ class BulkEditOverlay {
             ${deleteOptions}`;
     };
 
-    #deleteGroups = async (groupIds) => {
+    #deleteGroups = async (groupIds, move = null) => {
         const deletedIds = new Set();
 
         try {
             for (const id of groupIds) {
                 const group = groups.find(item => String(item.id) === id);
-                const response = await sendRoleplayLifecycle('/api/groups/delete', { id }, uuidv4(),
-                    (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
+                const response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/groups/delete', { id, ...extra }, uuidv4(),
+                    (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
 
                 if (!response.ok) {
                     throw new Error(`Could not delete group ${id}`);
@@ -952,13 +953,26 @@ class BulkEditOverlay {
     handleContextMenuDelete = () => {
         const entityIds = this.selectedCharacters;
         const isGroups = entityIds.some(id => typeof id === 'string');
-        const popupContent = $(BulkEditOverlay.#getDeletePopupContentHtml(entityIds, isGroups));
-        const checkbox = popupContent.find('#del_char_checkbox');
-        const promise = callGenericPopup(popupContent, POPUP_TYPE.CONFIRM)
-            .then((accept) => {
-                if (!accept) return;
+        const count = entityIds.length;
+        const entities = entityIds.map(getBulkEntity).filter(Boolean);
+        const avatars = $('<div class="avatars_inline avatars_inline_small tags tags_inline"></div>');
+        const promise = confirmDelete({
+            today: async () => {
+                const popupContent = $(BulkEditOverlay.#getDeletePopupContentHtml(entityIds, isGroups));
+                const checkbox = popupContent.find('#del_char_checkbox');
+                const answer = callGenericPopup(popupContent, POPUP_TYPE.CONFIRM);
+                // At this moment the popup is already changed in the dom, but not yet closed/resolved. We build the avatar list here
+                buildAvatarList($('#bulk_delete_avatars_block'), entities);
+                return await answer && { ticked: checkbox.prop('checked') ?? false };
+            },
+            ask: isGroups
+                ? { title: count === 1 ? t`Move this group to the Litterbox?` : t`Move ${count} groups to the Litterbox?`, lines: [t`Their chats go with them.`], count: 2, extra: avatars[0], gone: { kind: 'group', count } }
+                : { title: count === 1 ? t`Move 1 character to the Litterbox?` : t`Move ${count} characters to the Litterbox?`, count, extra: avatars[0], checkbox: t`Also move their chats to the Litterbox`, gone: ticked => ({ kind: 'character', count, chats: ticked }) },
+        })
+            .then((move) => {
+                if (!move) return;
 
-                const deleteChats = checkbox.prop('checked') ?? false;
+                const deleteChats = move.ticked;
 
                 const loaderHandle = loader.show({
                     slug: 'bulk-delete',
@@ -967,16 +981,18 @@ class BulkEditOverlay {
                     toastMode: loader.ToastMode.STATIC,
                 });
                 const deleteRequest = isGroups
-                    ? this.#deleteGroups(entityIds.filter(id => typeof id === 'string'))
-                    : CharacterContextMenu.delete(entityIds.map(id => characters[id]?.avatar).filter(Boolean), deleteChats)
+                    ? this.#deleteGroups(entityIds.filter(id => typeof id === 'string'), move)
+                    : CharacterContextMenu.delete(entityIds.map(id => characters[id]?.avatar).filter(Boolean), deleteChats, move)
                         .then(() => this.browseState());
                 return deleteRequest
-                    .finally(() => loaderHandle.hide());
+                    .finally(async () => {
+                        // The overlay takes the messages on screen with it, so it has to be gone first.
+                        await loaderHandle.hide();
+                        await move.offerUndo();
+                    });
             });
 
-        // At this moment the popup is already changed in the dom, but not yet closed/resolved. We build the avatar list here
-        const entities = entityIds.map(getBulkEntity).filter(Boolean);
-        buildAvatarList($('#bulk_delete_avatars_block'), entities);
+        buildAvatarList(avatars, entities);
 
         return promise;
     };

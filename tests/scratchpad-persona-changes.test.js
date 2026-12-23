@@ -139,6 +139,7 @@ test('failed persona creation removes its portrait and retries without a duplica
         expect(power_user.personas).toEqual({ 'User.png': 'Kris' });
         expect(Object.keys(power_user.persona_descriptions)).toEqual(['User.png']);
         expect(fetchMock).toHaveBeenLastCalledWith('/api/avatars/delete', expect.objectContaining({ method: 'POST' }));
+        expect(JSON.parse(fetchMock.mock.lastCall[1].body)).toMatchObject({ disposal: 'internal' });
         await plan.commit(plan.after);
         expect(Object.keys(power_user.personas)).toHaveLength(2);
     } finally { fetchMock.mockRestore(); }

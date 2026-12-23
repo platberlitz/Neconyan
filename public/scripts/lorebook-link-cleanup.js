@@ -15,6 +15,7 @@ import { selected_group } from './group-chats.js';
 import * as i18n from './i18n.js';
 import { formatInterfaceSlots } from './localization-format.js';
 import { clearLorebookNotice } from './lorebook-links.js';
+import { litterboxRequest } from './litterbox/api.js';
 import {
     linkPointsAt,
     planCardLinkRewrites,
@@ -28,8 +29,8 @@ import { setPersonaDescription, updatePersonaLorebookActions, user_avatar } from
 import { power_user } from './power-user.js';
 import { beginRoleplaySave, finishRoleplaySave } from './roleplay-save-chain.js';
 import { escapeHtml, uuidv4 } from './utils.js';
-import { updateCardEntryExclusions, world_info } from './world-info.js';
-import { removeBookFromExclusions, renameBookInExclusions } from './world-info-card-exclusions.js';
+import { getCardEntryExclusionStore, selected_world_info, updateCardEntryExclusions, world_info } from './world-info.js';
+import { getCardEntryExclusions, removeBookFromExclusions, renameBookInExclusions, setCardEntryExclusions } from './world-info-card-exclusions.js';
 
 const { t, translate } = i18n;
 const METADATA_KEY = 'world_info';
@@ -154,12 +155,16 @@ async function listChats() {
 }
 
 /** Edits one chat that is not open: reads it with its save authority, changes only the header's link and saves it back. */
-async function rewriteClosedChat(item, from, to) {
+function rewriteClosedChat(item, from, to) {
+    return linkClosedChat(item, header => rewriteChatLorebook(header, from, to));
+}
+
+async function linkClosedChat(item, plan) {
     const chat = String(item.file_id);
     const locator = item.group ? { group: true, chat } : { group: false, avatar: item.avatar, chat };
     const { records, evidence } = await loadRoleplayChat(locator);
     const header = records[0]?.chat_metadata;
-    const { changed, value } = rewriteChatLorebook(header, from, to);
+    const { changed, value } = plan(header);
     if (!changed) return 0;
     if (value === null) delete header[METADATA_KEY];
     else header[METADATA_KEY] = value;
@@ -304,4 +309,109 @@ export async function rewriteLorebookLinks(from, to = null, { notebooks = null }
         toastr.success(message)?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }
     return { moved, failed };
+}
+
+/** Every link to a lorebook, in a shape that can be written back later. Empty lists are left out. */
+async function collectLorebookLinks(name, { global = false } = {}) {
+    const { getConversationStore } = await import('./neconyan-conversation/context.js');
+    const exclusions = getCardEntryExclusionStore();
+    const chats = (await listChats()).filter(item => item?.file_id && (item.avatar || item.group) && rewriteChatLorebook(item.chat_metadata, name, null).changed)
+        .map(item => ({ file_id: String(item.file_id), ...(item.group ? { group: String(item.group) } : { avatar: item.avatar }) }));
+    const links = {
+        cards: planCardLinkRewrites(characters, name, null).map(plan => plan.avatar),
+        extraBooks: rewriteCharLore(world_info.charLore, name, null).cards,
+        personas: planPersonaLorebookRewrites({ active: '', descriptions: power_user.persona_descriptions ?? {}, avatar: '' }, name, null)?.avatars ?? [],
+        exclusions: exclusions.cards.map(({ avatar, entries }) => ({ avatar, entries: entries.filter(entry => entry.book === name) })).filter(card => card.entries.length),
+        conversations: rewriteConversationOverrides(structuredClone(getConversationStore()), name, null),
+        chats,
+    };
+    return { ...Object.fromEntries(Object.entries(links).filter(([, list]) => list.length)), ...(global ? { global: true } : {}) };
+}
+
+/** Keeps the links with the lorebook in the Litterbox, just before they are removed. The delete stands either way. */
+export async function rememberLorebookLinks(id, name, options) {
+    try {
+        const lorebookLinks = await collectLorebookLinks(name, options);
+        if (Object.keys(lorebookLinks).length) await litterboxRequest('/annotate', { id, linked: { lorebookLinks } });
+    } catch (error) {
+        console.error('[WI] The links to a deleted lorebook could not be kept', error);
+        toastr.warning(t`The lorebook is in the Litterbox, but its links could not be recorded. After a restore you will need to link it again.`);
+    }
+}
+
+/**
+ * Links a restored lorebook again wherever nothing else took its place. Nothing newer is replaced.
+ * @returns {Promise<string[]>} What was left alone because it uses another lorebook now
+ */
+export async function restoreLorebookLinks(name, links) {
+    const taken = [];
+    const { getConversationStore } = await import('./neconyan-conversation/context.js');
+    const { flushConversationStore, refreshConversationStore } = await import('./neconyan-conversation/store-sync.js');
+    const steps = [
+        ...(links.cards ?? []).map(avatar => ({ label: avatar, run: () => {
+            const card = characters.find(character => character.avatar === avatar);
+            const current = card?.data?.extensions?.world;
+            if (!card || current === name) return;
+            if (current) return void taken.push(card.name);
+            return rewriteCard({ avatar, update: { extensions: { world: name } } });
+        } })),
+        { label: t`extra lorebooks of characters`, run: async () => {
+            for (const filename of links.extraBooks ?? []) {
+                if (!characters.some(character => character.avatar === `${filename}.png`)) continue;
+                const entry = world_info.charLore?.find(item => item.name === filename);
+                if (entry) entry.extraBooks = [...new Set([...(entry.extraBooks ?? []), name])];
+                else world_info.charLore = [...(world_info.charLore ?? []), { name: filename, extraBooks: [name] }];
+            }
+        } },
+        { label: translate('personas', 'scoped.lorebook_cleanup.personas'), run: () => {
+            for (const avatar of links.personas ?? []) {
+                const descriptor = power_user.persona_descriptions?.[avatar];
+                if (!descriptor || descriptor.lorebook === name) continue;
+                if (descriptor.lorebook) {
+                    taken.push(power_user.personas?.[avatar] || avatar);
+                    continue;
+                }
+                descriptor.lorebook = name;
+                if (avatar === user_avatar) {
+                    power_user.persona_description_lorebook = name;
+                    showPersonaLorebook(true);
+                }
+            }
+        } },
+        { label: t`excluded entries of characters`, run: () => updateCardEntryExclusions(store => (links.exclusions ?? []).reduce((next, { avatar, entries }) => {
+            if (!characters.some(character => character.avatar === avatar)) return next;
+            return setCardEntryExclusions(next, avatar, [...getCardEntryExclusions(next, avatar).filter(entry => entry.book !== name), ...entries]);
+        }, store)) },
+        { label: t`Conversation lorebook overrides`, run: async () => {
+            if (!links.conversations?.length) return;
+            await refreshConversationStore();
+            const store = getConversationStore();
+            let changed = false;
+            for (const key of links.conversations) {
+                const settings = store.characters?.[key]?.settings;
+                if (!settings || settings.lorebook_override === name) continue;
+                if (settings.lorebook_override) taken.push(t`a Conversation`);
+                else {
+                    settings.lorebook_override = name;
+                    changed = true;
+                }
+            }
+            if (changed && !await flushConversationStore()) throw new Error(t`The Conversation settings could not be saved.`);
+        } },
+        ...(links.chats ?? []).map(item => ({ label: t`chat ${item.file_id}`, run: async () => {
+            const plan = header => {
+                if (header[METADATA_KEY] && header[METADATA_KEY] !== name) taken.push(t`the chat ${item.file_id}`);
+                return { changed: !header[METADATA_KEY], value: name };
+            };
+            if (!isOpenChat(item)) return linkClosedChat(item, plan);
+            if (!plan(chat_metadata).changed) return;
+            chat_metadata[METADATA_KEY] = name;
+            $('.chat_lorebook_button').addClass('world_set');
+            if (await saveMetadata() === false) throw new Error(t`The chat could not be saved.`);
+        } })),
+    ];
+    if (links.global && !selected_world_info.includes(name)) selected_world_info.push(name);
+    const { failed } = await runLorebookLinkSteps(steps);
+    for (const item of failed) console.error('[WI] Could not restore a lorebook link', item.label, item.reason);
+    return [...taken, ...failed.map(item => item.label)];
 }

@@ -5,6 +5,7 @@ import { parse } from 'acorn';
 import { expect, jest, test } from '@jest/globals';
 import { bindRoleplayAccount, roleplayAccountStamp, rememberRoleplayRead } from '../public/scripts/roleplay-save-chain.js';
 import { fingerprintMessages, rememberChatPatchBase } from '../public/scripts/chat-patch-save.js';
+import { sendDelete } from '../public/scripts/litterbox-policy.js';
 import * as chatOpenRequests from '../public/scripts/chat-open-requests.js';
 
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
@@ -143,6 +144,7 @@ function setup() {
         t: (strings, ...values) => strings.reduce((text, part, i) => text + part + (i < values.length ? values[i] : ''), ''),
         // Deleting groups, renaming a character, /random, /go and the assistant's new chat.
         sendRoleplayLifecycle: async () => { await pause('delete', 'all'); return { ok: true }; },
+        sendDelete,
         uuidv4: () => randomUUID(), getRequestHeaders: () => ({}),
         // The server's character list is `serverCharacters` when a test changes it, or else the list on screen.
         fetch: async url => {

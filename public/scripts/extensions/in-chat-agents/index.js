@@ -44,6 +44,7 @@ import { eventSource, event_types } from '../../events.js';
 import { getCurrentLocale, t, translate } from '../../i18n.js';
 import { agentUpdateSuccessFallbackKey, formatInterfaceCount, formatLocaleNumber, formatLocaleSlots, formatLocalizedCount } from '../../localization-format.js';
 import { is_group_generating } from '../../group-chats.js';
+import { confirmDelete } from '../../litterbox-policy.js';
 import {
     areAgentsGloballyEnabled,
     areAgentsLoaded,
@@ -2990,6 +2991,8 @@ async function loadCustomGroupsFromServer() {
     const groups = await response.json();
     if (handle !== getCurrentUserHandle() || (response.headers?.get?.('X-Neconyan-Account') && response.headers.get('X-Neconyan-Account') !== handle)) throw new Error('The active account changed.');
     loadCustomGroups(groups);
+    // Agents can open on the Library, which is then drawn before the user's own kits are here.
+    redrawTemplateLibrary();
 }
 
 async function ensureDefaultBundledAgents() {
@@ -4233,11 +4236,15 @@ function renderAgentList() {
             card.find('.ica--btn-delete').on('click', agentAction(async event => {
                 stopEvent(event);
                 const isCurrent = captureAgentSaveGuard([agent.id]);
-                const result = await new Popup(`<span data-i18n-ignore>${escapeHtml(formatLocaleSlots(translate('Delete agent "${0}"?', 'scoped.ica.delete_agent'), agent.name))}</span>`, POPUP_TYPE.CONFIRM).show();
-                if (result === POPUP_RESULT.AFFIRMATIVE) {
+                const move = await confirmDelete({
+                    today: () => new Popup(`<span data-i18n-ignore>${escapeHtml(formatLocaleSlots(translate('Delete agent "${0}"?', 'scoped.ica.delete_agent'), agent.name))}</span>`, POPUP_TYPE.CONFIRM).show(),
+                    ask: { title: t`Move ${agent.name} to the Litterbox?`, lines: [t`Results it already wrote in your chats stay.`], gone: { kind: 'agent', label: agent.name } },
+                });
+                if (move) {
                     if (!isCurrent()) throw new Error('The agent changed. Reopen its deletion confirmation.');
-                    await deleteAgentBatch([agent.id]);
+                    if (!await deleteAgentBatch([agent.id], { move })) return;
                     await refreshSavedAgents([agent.id]);
+                    await move.offerUndo();
                 }
             }));
 
@@ -6100,6 +6107,11 @@ async function fetchTemplates() {
     }
 }
 
+/** Draws the library again when it is already on the page. One still being drawn reads the kits last, so it needs nothing. */
+function redrawTemplateLibrary() {
+    if (document.querySelector('#ica--libraryMount .ica--template-browser')) void renderTemplateLibraryPanel({ force: true });
+}
+
 /**
  * Renders the template library inline inside the Library workspace tab.
  */
@@ -6174,15 +6186,16 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
                 renderTemplateResults();
             });
 
-            card.find('.ica--grp-delete').on('click', async event => {
+            card.find('.ica--grp-delete').on('click', agentAction(async event => {
                 stopEvent(event);
-                const r = await new Popup(`Delete starter kit "${escapeHtml(group.name)}"? Agents you already installed from it stay.`, POPUP_TYPE.CONFIRM).show();
-                if (r === POPUP_RESULT.AFFIRMATIVE) {
-                    await deleteGroup(group.id);
-                    card.remove();
-                    toastr.success(`Deleted starter kit "${group.name}".`);
-                }
-            });
+                const move = await confirmDelete({
+                    today: () => new Popup(`Delete starter kit "${escapeHtml(group.name)}"? Agents you already installed from it stay.`, POPUP_TYPE.CONFIRM).show(),
+                    ask: { title: t`Move the starter kit ${group.name} to the Litterbox?`, lines: [t`Agents you already installed from it stay.`], gone: { kind: 'agent-group', label: group.name } },
+                });
+                if (!move || !await deleteGroup(group.id, { move })) return;
+                card.remove();
+                if (!await move.offerUndo()) toastr.success(`Deleted starter kit "${group.name}".`);
+            }));
 
             groupGrid.append(card);
         }
@@ -8346,15 +8359,22 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         const count = ids.length;
         if (count === 0) return;
         const isCurrent = captureAgentSaveGuard(ids);
-        const result = await new Popup(
-            count === 1 ? `Delete ${count} selected agent?` : `Delete ${count} selected agents?`,
-            POPUP_TYPE.CONFIRM,
-        ).show();
-        if (result === POPUP_RESULT.AFFIRMATIVE) {
+        const move = await confirmDelete({
+            today: () => new Popup(
+                count === 1 ? `Delete ${count} selected agent?` : `Delete ${count} selected agents?`,
+                POPUP_TYPE.CONFIRM,
+            ).show(),
+            ask: {
+                title: count === 1 ? t`Move this Agent to the Litterbox?` : t`Move ${count} Agents to the Litterbox?`,
+                lines: [t`Results they already wrote in your chats stay.`], count, gone: { kind: 'agent', count },
+            },
+        });
+        if (move) {
             if (!isCurrent()) throw new Error('The selected agents changed. Reopen the deletion confirmation.');
-            await deleteAgentBatch(ids);
+            if (!await deleteAgentBatch(ids, { move })) return;
             await refreshSavedAgents(ids);
             exitSelectMode();
+            await move.offerUndo();
         }
     }));
     for (const [selector, role, label] of [['#ica--bulkRoleSystem', 0, 'System'], ['#ica--bulkRoleUser', 1, 'User']]) {
@@ -8673,6 +8693,14 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             syncToolAgentRegistrations();
             updateAgentTokenCounter();
         }
+    });
+
+    window.addEventListener('neconyan:agent-restored', ({ detail }) => {
+        void refreshSavedAgents([detail.id]).then(updateAgentTokenCounter).catch(error => console.error('[InChatAgents] A restored agent could not be shown', error));
+    });
+
+    window.addEventListener('neconyan:agent-kit-restored', () => {
+        redrawTemplateLibrary();
     });
 
     window.addEventListener('neconyan:assistant-agent-updated', () => {

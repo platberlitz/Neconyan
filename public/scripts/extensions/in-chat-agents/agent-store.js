@@ -1,5 +1,6 @@
 import { getRequestHeaders, saveSettings, saveSettingsDebounced } from '../../../script.js';
 import { extension_settings, getContext } from '../../extensions.js';
+import { runDelete } from '../../litterbox-policy.js';
 import { uuidv4 } from '../../utils.js';
 import { normalizePromptTransformContextMessages } from './prompt-transform-context.js';
 import { DEFAULT_TRACKER_REPAIR_TIMEOUT_SECONDS, isTrackerRepairRunAgent, normalizeTrackerRepairTimeoutSeconds } from './tracker-repair-run.js';
@@ -292,20 +293,20 @@ async function getStoredRevision(record) {
     return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function writeStoredRecord(kind, record, { remove = false, expected = storedRecords[kind].get(record.id) ?? null, context = storageContext } = {}) {
+async function writeStoredRecord(kind, record, { remove = false, disposal, batch, expected = storedRecords[kind].get(record.id) ?? null, context = storageContext } = {}) {
     assertStorageContext(context);
     const headers = { ...getRequestHeaders(), 'If-Match': await getStoredRevision(expected) };
     if (context.account !== null) headers['X-Neconyan-Account'] = context.account;
     assertStorageContext(context);
     const prefix = kind === 'agent' ? '' : kind === 'group' ? '/groups' : '/presets';
     const response = await fetch(`/api/in-chat-agents${prefix}/${remove ? 'delete' : 'save'}`, {
-        method: 'POST', headers, body: JSON.stringify(record),
+        method: 'POST', headers, body: JSON.stringify(disposal || batch ? { ...record, disposal, batch } : record),
     });
     if (!response.ok) {
         const detail = await response.json?.().catch(() => null);
         throw Object.assign(new Error(detail?.error || (response.status === 409
             ? 'This record changed in another tab or account. Reload it before saving.'
-            : `Failed to ${remove ? 'delete' : 'save'} ${kind}${record.name ? ` ${record.name}` : ''}.`)), { status: response.status });
+            : `Failed to ${remove ? 'delete' : 'save'} ${kind}${record.name ? ` ${record.name}` : ''}.`)), { status: response.status, code: detail?.code });
     }
     assertStorageContext(context);
     if (remove) storedRecords[kind].delete(record.id);
@@ -1969,8 +1970,9 @@ async function writeAgentSnapshot(agent, options) {
     await writeStoredRecord('agent', agent, options);
 }
 
-async function deleteAgentFile(id, options = {}) {
-    await writeStoredRecord('agent', { id }, { ...options, remove: true });
+async function deleteAgentFile(id, { kept, ...options } = {}) {
+    const response = await writeStoredRecord('agent', { id }, { ...options, remove: true });
+    kept?.push(await response.json?.().catch(() => null));
 }
 
 /** The server stores the exact JSON it received, so a re-read equal to our write means nobody else touched it. */
@@ -1983,7 +1985,7 @@ function isSameStoredAgentRecord(current, written) {
 }
 
 /** All setup writes share the agent queue; a restore point exists before the first write. */
-export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPersist = () => true, confirmExtras = async () => true, updateAgents = null, updateSettings = null, removeMissing = false } = {}) {
+export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPersist = () => true, confirmExtras = async () => true, updateAgents = null, updateSettings = null, removeMissing = false, removal = {} } = {}) {
     const preset = normalizeAgentSetupPreset(rawPreset);
     if (!preset) return Promise.reject(new Error('Invalid agent setup.'));
     const context = storageContext;
@@ -2044,7 +2046,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
                     assertCurrent();
                     written.push(previous.id);
                     nextAgentsById.set(previous.id, null);
-                    await deleteAgentFile(previous.id, { expected: previous, context });
+                    await deleteAgentFile(previous.id, { ...removal, expected: previous, context });
                 }
             }
             assertCurrent();
@@ -2089,7 +2091,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
                     }
                     try {
                         if (previous) await writeAgentSnapshot(previous, { expected: current ?? null, context });
-                        else await deleteAgentFile(id, { expected: current, context });
+                        else await deleteAgentFile(id, { expected: current, context, disposal: 'internal' });
                     } catch (rollbackError) {
                         rollbackErrors.push(rollbackError);
                     }
@@ -2205,12 +2207,24 @@ export function saveAgentEnabledState(ids, enabled, scope = getActiveAgentChatSc
     });
 }
 
-export function deleteAgentBatch(ids) {
+/** `move` comes from the delete dialog. Resolves to null when there was no room for a copy and the user kept the agents. */
+export async function deleteAgentBatch(ids, { move = null } = {}) {
+    return runDelete(move, async request => {
+        const kept = [];
+        const done = await removeAgents(ids, { ...request, kept });
+        // Only now: agents that a failed batch saved back are not in the Litterbox any more.
+        for (const answer of kept) move?.note(answer);
+        return done;
+    });
+}
+
+function removeAgents(ids, removal) {
     const selected = new Set(ids);
     const expected = new Map(ids.map(id => [id, structuredClone(storedRecords.agent.get(id) ?? null)]));
     return applyAgentSetupPreset({ id: uuidv4(), name: 'Delete agents', version: 1, agents: [], globalSettings: {} }, {
         isCurrent: captureAgentSaveGuard(),
         removeMissing: true,
+        removal,
         updateAgents: previous => previous.filter(agent => {
             if (!selected.has(agent.id)) return true;
             if (!isSameStoredAgentRecord(agent, expected.get(agent.id))) throw new Error('An agent changed before deletion. Review it before retrying.');
@@ -2343,14 +2357,15 @@ export async function reorderAgentsIntoOrderSlots(orderedSubsetIds) {
 }
 
 /**
- * Deletes an agent from the server and local array.
+ * Deletes a duplicate the app cleans up by itself, so it does not go to the Litterbox.
+ * An agent the user deletes goes through deleteAgentBatch.
  * @param {string} id
  */
 export async function deleteAgent(id) {
     const context = storageContext;
     const expected = storedRecords.agent.get(id) ?? null;
     const deletion = agentSaveChain.then(async () => {
-        await deleteAgentFile(id, { expected, context });
+        await deleteAgentFile(id, { expected, context, disposal: 'internal' });
         agents = agents.filter(agent => agent.id !== id);
         deleteCachedAgentRegexScripts(id);
         const scopedStateChanged = removeAgentIdFromScopedEnabledAgentIds(id);
@@ -2629,14 +2644,59 @@ export async function saveGroup(group) {
 /**
  * Deletes a custom group by ID.
  * @param {string} id
+ * @param {{move?: object}} [options] `move` comes from the delete dialog
+ * @returns {Promise<boolean|null>} null when there was no room for a copy and the user kept the kit
  */
-export async function deleteGroup(id) {
-    const context = storageContext;
-    const deletion = agentSaveChain.then(async () => {
-        await writeStoredRecord('group', { id }, { remove: true, context });
-
-        customGroups = customGroups.filter(group => group.id !== id);
+export async function deleteGroup(id, { move = null } = {}) {
+    return runDelete(move, request => {
+        const context = storageContext;
+        const deletion = agentSaveChain.then(async () => {
+            const response = await writeStoredRecord('group', { id }, { ...request, remove: true, context });
+            customGroups = customGroups.filter(group => group.id !== id);
+            move?.note(await response.json?.().catch(() => null));
+            return true;
+        });
+        agentSaveChain = deletion.catch(() => {});
+        return deletion;
     });
-    agentSaveChain = deletion.catch(() => {});
-    return deletion;
+}
+
+/**
+ * Shows an agent the Litterbox put back, switched on for the chat types it was on for.
+ * The caller saves the settings.
+ */
+export async function adoptRestoredAgent(id, chatTypes = []) {
+    const loaded = areAgentsLoaded();
+    if (loaded) await loadCreatedAgent(id, { account: storageContext.account });
+    if (!chatTypes.length || (loaded && !getAgentById(id))) return;
+    const switchOn = scopes => {
+        for (const scope of Object.keys(scopes)) {
+            if (chatTypes.includes(scope) && !scopes[scope].includes(id)) scopes[scope].push(id);
+        }
+        return scopes;
+    };
+    switchOn(ensureScopedEnabledAgentIds());
+    if (loaded) return persistAgentGlobalSettings();
+    // Until the library is loaded the settings here may be defaults, so only the saved list is touched.
+    const saved = extension_settings.inChatAgents?.globalSettings;
+    if (saved) saved.enabledAgentIdsByChatType = switchOn(normalizeScopedEnabledAgentIds(saved.enabledAgentIdsByChatType));
+}
+
+/** Shows a kit the Litterbox put back. */
+export async function adoptRestoredGroup(id) {
+    if (!areAgentsLoaded()) return;
+    const context = storageContext;
+    const load = agentSaveChain.then(async () => {
+        if (customGroups.some(group => group.id === id)) return;
+        const response = await fetch('/api/in-chat-agents/groups/list', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ withDiagnostics: true }) });
+        if (!response.ok) throw new Error('The restored kit could not be loaded.');
+        const data = await response.json();
+        assertStorageContext(context);
+        const record = (Array.isArray(data) ? data : data?.records)?.find(group => group.id === id);
+        if (!record) return;
+        storedRecords.group.set(id, structuredClone(record));
+        customGroups.push(normalizeGroup(record, { builtin: false }));
+    });
+    agentSaveChain = load.catch(() => {});
+    return load;
 }
