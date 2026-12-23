@@ -238,7 +238,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1605 -> 1605.5 KiB (1,644,029 B measured) for the V3 review: Auto's dialog check, 'Talk to' cards and the kamige sheet's skills.
         // Raised 1605.5 -> 1622.5 KiB (1,660,944 B measured) for testimony and deductions (V4): the lazy views/kamige-testimony.js and
         // components/present-picker.js, with their hooks in the table, the scene page, the cue list and api-play.js.
-        expect(total).toBeLessThanOrEqual(1622.5 * KIB);
+        // Raised 1622.5 -> 1628.5 KiB (1,667,556 B measured) for whole sentences per mode, which translators can place, the lazy
+        // components/kamige-more.js that shows when a page scrolls, and a hearing's weak points (views/kamige-testimony.js).
+        expect(total).toBeLessThanOrEqual(1628.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
