@@ -245,6 +245,33 @@ export function duplicateManuscript(directories, id, prepare = null) {
     return copy;
 }
 
+/** Adds a number when another story already has the title, so two stories never look the same in the list. */
+function freeTitle(directories, wanted) {
+    const taken = new Set(listManuscripts(directories).map(story => story.title.toLowerCase()));
+    if (!taken.has(wanted.toLowerCase())) return wanted;
+    for (let number = 2; ; number++) {
+        const suffix = ` ${number}`;
+        const title = Array.from(wanted).slice(0, MANUSCRIPT_TITLE_LENGTH - suffix.length).join('').trimEnd() + suffix;
+        if (!taken.has(title.toLowerCase())) return title;
+    }
+}
+
+/** Makes a new story out of passages and story data that came from a file. No story already here is touched. */
+export function importManuscript(directories, { title, metadata, passages } = {}, prepare = null) {
+    if (!isPlainObject(metadata) || !Array.isArray(passages)
+        || !passages.every(passage => isPlainObject(passage) && typeof passage.mes === 'string')
+        || (metadata.story_mode !== undefined && !isPlainObject(metadata.story_mode))) {
+        fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'The story could not be read. Nothing was changed.');
+    }
+    const header = { chat_metadata: { ...metadata, story_mode: { ...metadata.story_mode, enabled: true } } };
+    // A lorebook link in a file names a book on somebody else's account.
+    delete header.chat_metadata.world_info;
+    assertStoryCastFits(header);
+    const story = { ...writeNewStory(directories, freeTitle(directories, cleanTitle(title)), [header, ...passages], prepare) };
+    delete story.chat;
+    return story;
+}
+
 /** Keeps one recovery copy in the account's backups folder before anything is removed. */
 export function deleteManuscript(directories, id, { keepBackup = true } = {}) {
     const folder = existingDirectory(directories, id);

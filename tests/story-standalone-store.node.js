@@ -21,6 +21,7 @@ function userRoot(t) {
 async function server(t, directories, { signedIn = true, handle = 'owner' } = {}) {
     const app = express();
     app.use('/api/story-studio/manuscripts/save', express.json({ limit: '9mb' }));
+    app.use('/api/story-studio/manuscripts/import', express.json({ limit: '16mb' }));
     app.use('/api/story-studio', express.json({ limit: '4mb' }));
     if (signedIn) app.use((req, _res, next) => { req.user = { profile: { handle }, directories }; next(); });
     app.use('/api/story-studio', storyStudioRouter);
@@ -317,6 +318,110 @@ test('a duplicate that fails part way leaves no story and no lorebook behind', a
     fs.mkdirSync(path.join(sidecars, sidecar));
     await refused(id, 500);
     assert.deepEqual(fs.readdirSync(sidecars), [sidecar]);
+});
+
+const imported = (extra = {}) => ({
+    title: 'The Harbour',
+    metadata: { story_mode: { outline: [], beats: [], cast: { version: 1, people: [{ id: 'p_1', name: 'Coco', presence: 'mentioned', loreUid: 0 }] } } },
+    passages: [passage('The tide went out.'), passage('Coco waited.')],
+    lorebook: { entries: { 0: { uid: 0, key: ['Coco'], comment: 'Coco', content: 'The harbour cat.' } } },
+    state: {
+        archive: [{ id: 'cut', originalIndex: 1, text: 'A cut line' }],
+        ideas: { version: 1, items: [idea('i_1', 'A storm')] },
+    },
+    ...extra,
+});
+const idea = (id, title) => ({
+    id, kind: 'idea', topic: '', title, text: '', parentId: null, status: 'chosen', pinned: false, source: 'writer',
+    premise: '', anchor: 1, usedAs: [], createdAt: 1, updatedAt: 1,
+});
+const sidecarFiles = directories => {
+    const folder = path.join(directories.root, 'story-studio', 'standalone');
+    return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+};
+
+for (const [account, open] of [
+    ['a new account', t => userRoot(t)],
+    ['an account with saved chats', t => fixture(t).scope.directories],
+]) {
+    test(`a story from a file brings its people, lorebook, ideas and archive in ${account}`, async t => {
+        const directories = open(t);
+        directories.worlds ??= path.join(directories.root, 'worlds');
+        const post = await server(t, directories);
+        const other = await linkedStory(post, directories);
+        const before = [fs.readFileSync(fileOf(directories, other.id)), fs.readFileSync(bookOf(directories, other.book))];
+
+        const body = imported();
+        body.metadata.world_info = other.book;
+        const { status, body: answer } = await post('/manuscripts/import', body);
+        assert.equal(status, 200, JSON.stringify(answer));
+        assert.equal(answer.story.title, 'The Harbour');
+        assert.equal(Object.hasOwn(answer.story, 'chat'), false);
+
+        const { story } = (await post('/manuscripts/get', { id: answer.story.id })).body;
+        assert.deepEqual(story.chat.slice(1).map(message => message.mes), ['The tide went out.', 'Coco waited.']);
+        const metadata = story.chat[0].chat_metadata;
+        assert.equal(metadata.world_info, `Chat Book ${story.id}`, 'a lorebook named in the file is never linked');
+        assert.equal(metadata.story_mode.enabled, true);
+        assert.equal(metadata.story_mode.cast.story, story.id, 'the new story owns its people from the start');
+        assert.deepEqual(JSON.parse(fs.readFileSync(bookOf(directories, metadata.world_info), 'utf8')), body.lorebook);
+        const { state } = (await post('/state/get', { scope: 'standalone', chatId: story.id })).body;
+        assert.deepEqual(state.ideas, body.state.ideas);
+        assert.equal(state.archive[0].text, 'A cut line');
+        assert.deepEqual([fs.readFileSync(fileOf(directories, other.id)), fs.readFileSync(bookOf(directories, other.book))], before);
+    });
+}
+
+test('a story from a file never takes the title or the files of a story already here', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    const post = await server(t, directories);
+    const titles = [];
+    for (let time = 0; time < 3; time++) titles.push((await post('/manuscripts/import', imported({ title: time ? 'the harbour' : 'The Harbour' }))).body.story.title);
+    assert.deepEqual(titles, ['The Harbour', 'the harbour 2', 'the harbour 3']);
+    const long = 'x'.repeat(200);
+    assert.equal((await post('/manuscripts/import', imported({ title: long }))).body.story.title, long);
+    assert.equal((await post('/manuscripts/import', imported({ title: long }))).body.story.title, `${'x'.repeat(198)} 2`);
+    assert.equal(storyFolders(directories).length, 5);
+    assert.equal(lorebooks(directories).length, 5);
+    assert.equal(sidecarFiles(directories).length, 5);
+});
+
+test('a story from a file that cannot be written whole leaves nothing behind', async t => {
+    const directories = userRoot(t);
+    directories.worlds = path.join(directories.root, 'worlds');
+    fs.mkdirSync(directories.worlds);
+    const post = await server(t, directories);
+    await linkedStory(post, directories);
+    const refused = async (body, status, code) => {
+        const before = [storyFolders(directories), lorebooks(directories), sidecarFiles(directories)];
+        const answer = await post('/manuscripts/import', body);
+        assert.equal(answer.status, status, JSON.stringify(answer.body));
+        if (code) assert.equal(answer.body.code, code);
+        assert.deepEqual([storyFolders(directories), lorebooks(directories), sidecarFiles(directories)], before);
+    };
+    const invalid = 'STORY_STUDIO_INVALID_REQUEST';
+    await refused({}, 400, invalid);
+    await refused(imported({ passages: [{ text: 'No prose here' }] }), 400, invalid);
+    await refused(imported({ lorebook: { entries: { 0: { uid: 4, content: '' } } } }), 400, invalid);
+    await refused(imported({ lorebook: { entries: { __proto__x: { uid: 0, content: '' } } } }), 400, invalid);
+    await refused(imported({ state: { characterChats: [] } }), 400, invalid);
+    await refused(imported({ state: { archive: 'none' } }), 400);
+    await refused(imported({ state: { ideas: { version: 1, items: [{ ...idea('i_1', 'Long'), text: 'x'.repeat(9000) }] } } }), 413, 'STORY_IDEAS_TOO_LARGE');
+    const crowd = imported();
+    crowd.metadata.story_mode.cast.people[0].looks = 'x'.repeat(300 * 1024);
+    await refused(crowd, 413, 'STORY_CAST_TOO_LARGE');
+    // The prose is measured last, when the lorebook and the ideas are already on disk.
+    await refused(imported({ passages: [passage('a'.repeat(MANUSCRIPT_MAX_BYTES))] }), 413, 'STORY_TOO_LARGE');
+
+    const sidecars = path.join(directories.root, 'story-studio', 'standalone');
+    fs.rmSync(sidecars, { recursive: true, force: true });
+    fs.writeFileSync(sidecars, 'in the way');
+    const before = [storyFolders(directories), lorebooks(directories)];
+    assert.equal((await post('/manuscripts/import', imported())).status, 500);
+    assert.deepEqual([storyFolders(directories), lorebooks(directories)], before);
+    assert.equal((await post('/manuscripts/import', imported(), 'someone-else')).status, 409);
+    assert.deepEqual([storyFolders(directories), lorebooks(directories)], before);
 });
 
 test('delete keeps one recovery copy and removes the story with its saved working data', async t => {

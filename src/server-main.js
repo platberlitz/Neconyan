@@ -551,6 +551,8 @@ app.use('/api/notebooks', express.json({ limit: '8mb' }), express.urlencoded({ e
 app.use('/api/scratchpad', express.json({ limit: '4mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 // A story file may be 8 MiB. The request that carries it needs a little more room than the file.
 app.use('/api/story-studio/manuscripts/save', express.json({ limit: '9mb' }));
+// A Story Bundle brings its lorebook and saved ideas along with the prose.
+app.use('/api/story-studio/manuscripts/import', express.json({ limit: '16mb' }));
 app.use('/api/story-studio', express.json({ limit: '4mb' }));
 // Picture uploads (campaign art and Workshop faces) take 10 MiB, scenarios 512 KiB, the rest 256 KiB.
 useBoxesAndKittiesBodyParsers(app);

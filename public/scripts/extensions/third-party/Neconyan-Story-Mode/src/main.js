@@ -218,6 +218,7 @@ const startHandlers = {
     listStories: async () => (await import('./timelines.js')).listStoryChats(),
     openStory,
     startBlank: startBlankStory,
+    openBundle: openBundleFile,
     listBlank: listBlankStories,
     openBlank: (story) => openStoryById(story.id),
     exportBlank: exportBlankStory,
@@ -334,6 +335,17 @@ async function startBlankStory() {
     if (!await openStoryById(story.id)) return false;
     document.getElementById('send_textarea')?.focus();
     return true;
+}
+
+async function openBundleFile(file) {
+    if (!active) return false;
+    if (api.isBusy()) {
+        api.toast('info', 'Let the current reply finish before opening another story.');
+        return false;
+    }
+    const { openStoryBundle } = await import('./bundle-story.js');
+    const story = await openStoryBundle(file, { onUncertain: () => { if (starting) showStart(); } });
+    return story && active ? openStoryById(story.id) : false;
 }
 
 /** Opens a story that belongs to no character, from the start page or from the account's search. */

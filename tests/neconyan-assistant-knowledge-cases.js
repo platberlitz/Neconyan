@@ -445,6 +445,7 @@ export const refreshedKnowledgeCases = [
     ['What does the Debug Trace in Prompts & Debug show?', 'story.prompts', 'the last 20 Studio requests'],
     ['How do I set up a story with the Story Wizard?', 'story.wizard', 'nothing is written to the story until you commit'],
     ['How do I export my story as a Story Bundle?', 'story.export', '.neconyan-story.json Bundle file'],
+    ['How do I open a Story Bundle as a new story?', 'story.export', 'press Open a Story Bundle on the start page'],
     ['How do I open Scratchpad?', 'scratchpad.start', 'Nothing written there goes into the story'],
     ['How do I give Scratchpad the whole screen?', 'scratchpad.fullscreen', 'expand button to the right of the Sessions tab'],
     ['How do I leave Scratchpad full screen?', 'scratchpad.fullscreen', 'Press it again to leave'],
