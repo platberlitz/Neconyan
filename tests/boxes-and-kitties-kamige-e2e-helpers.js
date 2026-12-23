@@ -41,8 +41,15 @@ export async function showEvidence(page, phone, wanted) {
     await press(page, page.locator(`${ROOT} .bk-present-send`), phone);
 }
 
+/** Reads a stage card away, when one is up. */
+export async function closeStageCard(page, phone) {
+    const go = page.locator(`${ROOT} .bk-stagecard button`);
+    while (await go.count()) await press(page, go.first(), phone);
+}
+
 /** Presses what the scene still needs: a line, an answer, a person, then Move on. */
 export async function playOne(page, phone, turn) {
+    await closeStageCard(page, phone);
     await goToChoicesPage(page, phone);
     const open = selector => page.locator(`${ROOT} .bk-page--choices ${selector}`);
     const line = open('.bk-talk-lines .bk-plaque:not([disabled])');

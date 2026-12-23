@@ -2,6 +2,8 @@ import { button, h, sectionTitle } from '../ui.js';
 import { mountMore } from '../components/kamige-more.js';
 import { createReader } from '../components/kamige-reader.js';
 
+export { mountBonds } from './kamige-bonds.js';
+
 /**
  * The hearing's part of the page. Its code loads only once a scene offers a
  * hearing or asks a question, so a story without either never asks for it.

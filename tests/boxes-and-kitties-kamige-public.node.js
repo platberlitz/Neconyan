@@ -24,11 +24,12 @@ import { cardsOf, kamigeWorld, newKamige, playKamige, press, toNextScene } from 
 import { hearingGame } from './boxes-and-kitties-kamige-hearing-fixture.js';
 import { AT, newCampaign } from './boxes-and-kitties-store-fixture.js';
 
-const METER = { id: 1, name: 1, icon: 1, fifths: 1 };
+const METER = { id: 1, name: 1, icon: 1, fifths: 1, level: 1 };
 const STAGE = { id: 1, label: 1 };
 const HINTS = { id: 1, texts: 1, next: { level: 1, costs: [{ type: 1, value: 1 }] } };
 const ALLOWED = {
     focus: 1,
+    script: 1,
     fights: 1,
     scene: { title: 1, kind: 1, place: 1, present: 1 },
     decision: { prompt: 1 },
@@ -40,7 +41,7 @@ const ALLOWED = {
     verdict: { kind: 1, title: 1, npc: 1, reason: 1, text: 1, expression: 1 },
     meters: [METER],
     bonds: [{
-        npc: 1, stage: STAGE, routeType: 1, drift: 1, complicated: 1, condition: 1, last: { title: 1, from: STAGE, to: STAGE }, clue: 1,
+        npc: 1, stage: STAGE, routeType: 1, drift: 1, complicated: 1, condition: 1, last: { title: 1, answer: 1, from: STAGE, to: STAGE }, clue: 1,
         meters: [METER], likes: 1, dislikes: 1,
     }],
     changes: { turn: 1, list: [{ npc: 1, meter: 1, amount: 1, like: 1, dislike: 1, from: STAGE, to: STAGE, scene: 1 }] },
@@ -374,8 +375,8 @@ describe('Kamige browser view', () => {
         play.state.kamige.bonds.ada = { values: { heart: 5, trust: -2 }, condition: null, known: { likes: ['honest'], dislikes: [] } };
         play.state.kamige.story.rumour = 1;
         const plain = publicKamige(play.state, play.game.world);
-        assert.deepEqual(plain.meters, [{ id: 'rumour', name: 'Rumour', icon: 'eye', fifths: 1 }]);
-        assert.deepEqual(plain.bonds[0].meters.map(meter => meter.fifths), [3, 0]);
+        assert.deepEqual(plain.meters, [{ id: 'rumour', name: 'Rumour', icon: 'eye', fifths: 0.5, level: 'Low' }]);
+        assert.deepEqual(plain.bonds[0].meters.map(meter => meter.fifths), [2.5, 0]);
         assert.deepEqual(plain.bonds[0].stage, { id: 'guarded', label: 'Guarded' });
         const exact = publicKamige(play.state, play.game.world, { exact: true });
         assert.deepEqual(exact.bonds[0].meters.map(meter => meter.value), [5, -2]);

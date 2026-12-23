@@ -4201,6 +4201,9 @@ function tableCommand(state, game, body, loaded = null, root = null) {
     if (body.moments !== undefined) {
         table.moments = body.moments === true;
     }
+    if (body.exactMeters !== undefined) {
+        table.exactMeters = body.exactMeters === true;
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     // The reducer merges a story patch into the old one, so a tone reset is
     // logged as an explicit null for it to survive replay.

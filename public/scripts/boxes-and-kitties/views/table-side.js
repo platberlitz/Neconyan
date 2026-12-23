@@ -750,6 +750,8 @@ export function createTableSide({
         if (liveProgress?.label) return liveProgress.label;
         const who = gmName(gm);
         if (openingPending) return `${who} is setting the scene`;
+        // A story written ahead asks nobody for its next page.
+        if (state.kamige?.script === 'ahead' && state.phase === 'narrating') return 'The next page is on its way';
         if (state.phase === 'rerolling') return `${who} is dealing new choices`;
         if (state.status === 'ending' || state.phase === 'ending') return `${who} is writing the epilogue`;
         return `${who} is writing what happens next`;

@@ -629,6 +629,7 @@ export const SCHEMAS = Object.freeze({
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
         useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
         moments: { check: value => typeof value === 'boolean', code: 'bad_moments' },
+        exactMeters: { check: value => typeof value === 'boolean', code: 'bad_exact_meters' },
         matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
         ownLook: { check: value => typeof value === 'boolean', code: 'bad_own_look' },
         gmOutfitChoice: { check: value => value === null || nested(gmOutfitChoiceShape)(value), code: 'bad_gm_outfit_choice' },

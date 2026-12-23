@@ -146,8 +146,9 @@ export const KAMIGE_HANDLERS = Object.freeze({
         scene.next = data.next ?? null;
         if (!past.includes(data.scene)) past.push(data.scene);
         for (const [npc, bond] of Object.entries(state.kamige.bonds)) {
-            const net = Object.entries(state.kamige.moved ?? {})
-                .filter(([key]) => key.startsWith(`${npc}:`)).reduce((sum, [, [up, down]]) => sum + up - down, 0);
+            const moves = Object.entries(state.kamige.moved ?? {}).filter(([key]) => key.startsWith(`${npc}:`));
+            if (moves.length) bond.moment = data.scene;
+            const net = moves.reduce((sum, [, [up, down]]) => sum + up - down, 0);
             bond.history = [...list(bond.history), net].slice(-DRIFT_SCENES);
         }
         return state;

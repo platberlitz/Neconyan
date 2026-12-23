@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
+
+jest.unstable_mockModule('../public/scripts/boxes-and-kitties/components/actor.js', () => ({ fitBust: () => {} }));
+jest.unstable_mockModule('../public/scripts/loaded-images.js', () => ({ setImageSource: (img, url) => { img.src = url; } }));
+jest.unstable_mockModule('../public/scripts/boxes-and-kitties/shared/actor-art.js', () => ({ resolveActorArt: (_view, { name }) => ({ url: null, monogram: name.slice(0, 2) }) }));
+
+const { meterTrack } = await import('../public/scripts/boxes-and-kitties/components/meter-track.js');
+const { mountBonds } = await import('../public/scripts/boxes-and-kitties/views/kamige-bonds.js');
+const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
+
+const HEART = { id: 'heart', name: 'Heart', icon: 'heart', fifths: 1, level: 'Polite' };
+const TRUST = { id: 'trust', name: 'Trust', icon: 'shield', fifths: 0.5, level: 'Careful' };
+const NOTICED = { id: 'noticed', label: 'Noticed' };
+const STRANGER = { id: 'stranger', label: 'Stranger' };
+const change = data => ({ npc: null, meter: null, amount: null, like: null, dislike: null, from: null, to: null, scene: null, ...data });
+
+let dom;
+beforeEach(() => { dom = installFakeDom(); });
+afterEach(() => { jest.useRealTimers(); dom?.restore?.(); });
+
+function table({ changes = null } = {}) {
+    const bond = npc => ({ npc, stage: STRANGER, routeType: 'Slow Burn', drift: 'holding', complicated: false, condition: null, last: null, clue: null, meters: [HEART, TRUST], likes: [], dislikes: [] });
+    const view = {
+        id: `game-${Math.random()}`,
+        state: { seq: 4, turn: 3, table: {}, npcs: [{ id: 'toby', name: 'Tobias \'Toby\' Penhallow' }], kamige: { meters: [], bonds: [bond('toby'), bond('noor')], changes } },
+    };
+    const story = h('button', { type: 'button', dataset: { bkTab: 'story' } });
+    const nav = h('nav', {}, [story]);
+    const host = h('div', {}, [h('div', { class: 'bk-reader' })]);
+    const topbar = h('div', {}, [h('div', { class: 'bk-menu-wrap' })]);
+    const folio = h('main');
+    const element = h('div', { dataset: { bkTab: 'story' } }, [topbar, folio, host, nav]);
+    const tabs = [story];
+    const said = [];
+    const cues = [];
+    const api = { putTable: jest.fn(async (_id, patch) => ({ view: { ...view, patch } })) };
+    const update = jest.fn();
+    const bonds = mountBonds({ element, topbar, folio, host, tabs, setTab: id => { element.dataset.bkTab = id; bonds.sync(); }, view: () => view, api, update, cue: name => cues.push(name), say: text => said.push(text) });
+    return { view, element, host, folio, tabs, bonds, said, cues, api, update, why: () => element.querySelector('.bk-bond-why') };
+}
+
+describe('the Bonds page of a kamige', () => {
+    test('a track fills in halves, says its level in words and rings what moved', () => {
+        const track = meterTrack({ ...HEART, fifths: 1.5 }, 1);
+        const segments = track.querySelectorAll('.bk-meter-track')[0].children;
+        expect(segments.map(node => node.dataset.bkFill)).toEqual(['full', 'half', 'none', 'none', 'none']);
+        expect(segments.map(node => node.dataset.bkMoved)).toEqual(['false', 'true', 'false', 'false', 'false']);
+        expect(textOf(track)).toContain('Polite');
+        expect(textOf(track)).not.toMatch(/\d/);
+        expect(textOf(meterTrack({ ...HEART, value: 3 }))).toContain('Polite (3)');
+    });
+
+    test('is a tab after Story, and hides who has not been met', () => {
+        const play = table();
+        expect(play.tabs.map(tab => tab.dataset.bkTab)).toEqual(['story', 'bonds']);
+        play.tabs[1].click();
+        const text = textOf(play.folio);
+        expect(text).toContain('Tobias \'Toby\' Penhallow');
+        expect(text).toContain('Somebody');
+        expect(text).not.toContain('noor');
+        expect(text).toContain('Still a mystery');
+    });
+
+    test('tells a change once, with its reason, then shows the new stage', () => {
+        const play = table();
+        play.view.state.kamige.changes = { turn: 3, list: [
+            change({ npc: 'toby', meter: 'heart', amount: 1 }), change({ npc: 'toby', like: 'honest' }),
+            change({ npc: 'toby', from: STRANGER, to: NOTICED, scene: 'Before the Bread' }),
+        ] };
+        play.bonds.refresh(true);
+        expect(play.element.querySelector('.bk-stagecard')).toBeNull();
+        play.bonds.refresh(false);
+        expect(textOf(play.why())).toBe('Toby: Liked: honest. Heart +1.');
+        expect(textOf(play.element.querySelector('.bk-stagecard'))).toContain('Stranger, now Noticed');
+        expect(play.cues).toEqual(['bond']);
+        expect(play.tabs[1].dataset.bkUnread).toBe('true');
+        play.bonds.refresh(false);
+        expect(play.cues).toHaveLength(1);
+        play.bonds.destroy();
+    });
+
+    test('retells nothing after a reload', () => {
+        const play = table({ changes: { turn: 3, list: [change({ npc: 'toby', meter: 'heart', amount: 2 })] } });
+        play.bonds.refresh(false);
+        expect(play.why().hidden).toBe(true);
+        expect(play.said).toEqual([]);
+        play.bonds.destroy();
+    });
+
+    test('saves the switch for exact numbers', async () => {
+        const play = table();
+        play.tabs[1].click();
+        const box = play.folio.querySelector('input');
+        box.checked = true;
+        box.dispatch('change');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(play.api.putTable).toHaveBeenCalledWith(play.view.id, { seq: 4, exactMeters: true });
+        expect(play.update).toHaveBeenCalled();
+    });
+});

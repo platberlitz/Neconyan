@@ -1,0 +1,79 @@
+/* global document, window */
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, openKamige, phase, playOne } from './boxes-and-kitties-kamige-e2e-helpers.js';
+
+// The Bonds page (milestone V5): a bond moves in the story, says why, and the page keeps it.
+
+test.describe.configure({ mode: 'serial' });
+
+const BONDS = `${ROOT} .bk-bonds`;
+
+/** Words cut off, controls too small, or anything wider than the page. Resolves to '' when all is well. */
+const pageProblems = page => page.evaluate(() => {
+    const host = document.querySelector('#bk-root .bk-bonds');
+    if (document.documentElement.scrollWidth > window.innerWidth) return 'the page scrolls sideways';
+    for (const node of host.querySelectorAll('button, .bk-bonds-exact')) {
+        const box = node.getBoundingClientRect();
+        if (box.width && box.height < 44) return `${node.textContent} is ${box.height} px high`;
+    }
+    for (const node of host.querySelectorAll('.bk-meter-name, .bk-meter-level, .bk-bond-stage, h3, dd > span')) {
+        if (node.getClientRects().length && node.scrollWidth > node.clientWidth + 1 && window.getComputedStyle(node).display !== 'inline') return `${node.textContent} is cut`;
+    }
+    return '';
+});
+
+for (const phone of [true, false]) {
+    const size = phone ? 'phone' : 'desktop';
+
+    test(`a bond moves in the story and the Bonds page keeps it on ${size}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const { page } = await openAccount(app, { phone });
+        await openKamige(page);
+        await beginStory(page, 'Kneading You', phone);
+        const open = id => press(page, page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab="${id}"]` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens="${id}"]`), phone);
+        const opener = page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab="bonds"]` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens="bonds"]`);
+
+        await open('bonds');
+        await expect(page.locator(BONDS)).toBeVisible();
+        await expect(page.locator(`${BONDS} .bk-bond-card:visible .bk-bond-stage`).first()).toHaveText('Stranger');
+        await expect(page.locator(`${BONDS} .bk-bond-card:visible`)).toHaveCount(phone ? 1 : 3);
+        await screenshot(page, info, `bonds-start-${size}`);
+        expect(await pageProblems(page)).toBe('');
+        await open('story');
+        await expect(page.locator(BONDS)).toBeHidden();
+
+        const why = page.locator(`${ROOT} .bk-bond-why`);
+        const card = page.locator(`${ROOT} .bk-stagecard`);
+        for (let turn = 0; turn < 30 && !await why.isVisible() && await phase(page) !== 'awaiting-advance'; turn++) {
+            await follow(page, () => playOne(page, phone, turn));
+        }
+        await expect(why).toContainText(/(Heart|Trust) [+−]\d/);
+        const dot = await opener.locator('.bk-room-dot').boundingBox();
+        expect(Math.abs(dot.width - dot.height), 'the dot is round').toBeLessThan(1);
+        await screenshot(page, info, `bonds-moved-${size}`);
+        for (let turn = 0; turn < 30 && !await card.count() && await phase(page) !== 'awaiting-advance'; turn++) {
+            await follow(page, () => playOne(page, phone, turn));
+            await page.waitForTimeout(300);
+        }
+        await expect(card).toContainText('Stranger, now Noticed');
+        await screenshot(page, info, `bonds-stage-card-${size}`);
+        await closeStageCard(page, phone);
+
+        await expect(opener).toHaveAttribute('data-bk-unread', 'true');
+        await open('bonds');
+        await expect(opener).toHaveAttribute('data-bk-unread', 'false');
+        await expect(page.locator(`${BONDS} .bk-bond-stage`, { hasText: 'Noticed' })).toHaveCount(1);
+        await expect(page.locator(`${BONDS} .bk-meter-level`).first()).not.toHaveText(/\d/);
+        await screenshot(page, info, `bonds-page-${size}`);
+        expect(await pageProblems(page)).toBe('');
+        expect(await layoutProblems(page)).toEqual([]);
+
+        await press(page, page.locator(`${BONDS} .bk-bonds-exact`), phone);
+        await expect(page.locator(`${BONDS} .bk-meter-level`).first()).toHaveText(/\d/);
+        await screenshot(page, info, `bonds-exact-${size}`);
+        const ends = await page.locator(`${BONDS} .bk-bond-card:visible`).first().locator('.bk-meter-track').evaluateAll(tracks => tracks.map(track => Math.round(track.getBoundingClientRect().right)));
+        expect(new Set(ends).size, 'every track ends at the same place').toBe(1);
+    });
+}

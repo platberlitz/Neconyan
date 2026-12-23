@@ -386,6 +386,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         dataset: { bkTab: tab, bkDrawer: 'closed', bkPageKind: activePageKind },
     }, [topbar, strip, scroller, pill, tabs, announcer]);
 
+    const bonds = scene?.mountBonds({ element, topbar, folio, host: storyPages.element, tabs: tabButtons, setTab, view: () => view, api, update, cue, say });
+
     function setTab(id) {
         if (id === 'journal') {
             if (!sideController) ensureSide();
@@ -394,14 +396,16 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (id === 'items' && !view.state?.adventure) id = 'story';
         tab = id;
         element.dataset.bkTab = id;
-        element.dataset.bkDrawer = id === 'story' ? 'closed' : id;
-        drawerScrim.hidden = id === 'story';
+        const closed = id === 'story' || id === 'bonds';
+        element.dataset.bkDrawer = closed ? 'closed' : id;
+        drawerScrim.hidden = closed;
         drawerTitle.textContent = DRAWER_TITLES[id] || 'Sheet';
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
         scroller.scrollTop = 0;
         const inner = right.querySelector('.bk-right-inner');
         if (inner) inner.scrollTop = 0;
         sideController?.syncRoom();
+        bonds?.sync();
     }
 
     function toggleMenu(force) {
@@ -784,7 +788,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const wait = opening || st.phase === 'narrating' || st.phase === 'rerolling' || st.status === 'ending' || st.phase === 'ending';
         if (!wait) return null;
         ensureSide();
-        const node = h('div', { class: 'bk-working', text: liveProgress?.label || `${gmName(gm)} is writing what happens next` });
+        const node = h('div', { class: 'bk-working', text: liveProgress?.label || (st.kamige?.script === 'ahead' ? 'The next page is on its way' : `${gmName(gm)} is writing what happens next`) });
         if (opening) node.dataset.bkOpeningPending = 'true';
         return node;
     }
@@ -1373,7 +1377,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderNotice();
         syncMoment();
         hearing?.refresh();
-        if (sameState) return;
+        if (sameState) return void bonds?.sync();
         cue('view', view);
         if (!isStoryWaiting(view)) {
             liveStory?.clear();
@@ -1397,6 +1401,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     // A fast reply can land before the choice returns or while its dice still roll.
     function checkLevel() {
+        bonds?.refresh(destroyed || choosing || rolling || isStoryWaiting());
         const up = view.state.levels?.latest;
         if (destroyed || choosing || rolling || !up || up.key === seenLevel || isStoryWaiting()) return;
         seenLevel = up.key;
@@ -1507,6 +1512,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             sideController?.destroyStageMotion();
             moments?.destroy();
             reader?.destroy();
+            bonds?.destroy();
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();

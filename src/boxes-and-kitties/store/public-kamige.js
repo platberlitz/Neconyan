@@ -35,6 +35,13 @@ function publicChanges(state, world) {
     };
 }
 
+/** The word beside a meter, by the lowest figure it stands for. None of them is a stage word. */
+const LEVELS = Object.freeze({
+    closeness: [[9, 'Tender'], [7, 'Fond'], [5, 'Warm'], [4, 'Cordial'], [3, 'Curious'], [1, 'Polite'], [-Infinity, 'Distant']],
+    safety: [[9, 'Certain'], [7, 'Sure'], [5, 'Steady'], [3, 'Easing'], [1, 'Careful'], [0, 'Unsure'], [-2, 'Uneasy'], [-Infinity, 'Alarmed']],
+    free: [[9, 'Full'], [7, 'High'], [4, 'Rising'], [1, 'Low'], [-Infinity, 'None yet']],
+});
+
 const isBondMeter = meter => meter.role === 'closeness' || meter.role === 'safety';
 
 function publicMeter(meter, values, exact) {
@@ -44,8 +51,28 @@ function publicMeter(meter, values, exact) {
         id: meter.id,
         name: meter.name,
         icon: meter.icon,
-        fifths: Math.max(0, Math.min(FIFTHS, Math.ceil(value * FIFTHS / max))),
+        // Five segments that fill in halves.
+        fifths: Math.max(0, Math.min(FIFTHS, Math.ceil(value * FIFTHS * 2 / max) / 2)),
+        level: (LEVELS[meter.role] ?? LEVELS.free).find(([from]) => value >= from)[1],
         ...(exact ? { value } : {}),
+    };
+}
+
+/** The scene that last moved somebody, the answer given there that they saw, and the stage it led to. */
+function lastMoment(state, world, npc) {
+    const { bonds, chose } = state.kamige;
+    const { moment, last } = bonds[npc];
+    if (!moment) return null;
+    const scene = (world?.sealed?.kamige?.chart?.scenes ?? []).find(entry => entry.id === moment);
+    const answers = (scene?.decisions ?? []).map(decision => decision.options.find(option => option.id === chose[decision.id]));
+    const seen = answers.find(option => option?.effects?.some(effect => effect.npc === npc)
+        || (option?.tags?.length && scene.present?.includes(npc)));
+    const stepped = last?.scene === moment;
+    return {
+        title: scene?.title ?? '',
+        answer: seen?.label ?? null,
+        from: stepped ? stageLabel(last.from) : null,
+        to: stepped ? stageLabel(last.to) : null,
     };
 }
 
@@ -135,6 +162,7 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
     const hinting = CLUE_TIERS.includes(tierId);
     return {
         focus: kamige.focus,
+        script: kamige.script,
         fights: kamige.systems?.fights === true,
         scene: scene ? {
             title: scene.title,
@@ -150,11 +178,11 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
         bonds: Object.entries(kamige.bonds).map(([npc, bond]) => ({
             npc,
             stage: stageLabel(currentStage(kamige, npc)),
-            routeType: people[npc]?.routeType ?? null,
+            routeType: people[npc]?.routeType ?? people[npc]?.arc ?? null,
             drift: driftOf(bond.history),
             complicated: isComplicated(kamige, npc),
             condition: bond.condition,
-            last: bond.last ? { title: sceneTitle(world, bond.last.scene), from: stageLabel(bond.last.from), to: stageLabel(bond.last.to) } : null,
+            last: lastMoment(state, world, npc),
             clue: hinting ? people[npc]?.clues?.[nextStage(currentStage(kamige, npc))] ?? null : null,
             meters: bondMeters.map(meter => publicMeter(meter, bond.values, exact)),
             likes: [...bond.known.likes],
