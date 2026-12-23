@@ -10055,6 +10055,46 @@ function reportReferenceFileErrors(errors, limitMiB = 25) {
     ));
 }
 
+// Adds one reference image to the given settings under that service's own limits.
+// Returns the reason as text when the image does not fit, otherwise an empty string.
+function addReferenceImageToSettings(settings, source, provider = settings.provider) {
+    const append = (key, maxCount, countMessage, bytesMessage) => {
+        const images = Array.isArray(settings[key]) ? settings[key] : [];
+        if (images.length >= maxCount) return countMessage;
+        if (provider === "nanogpt" && !nanoGptReferencesFitRequest([...images, source])) {
+            return "NanoGPT references must fit within the 4 MiB encoded request limit";
+        }
+        const inlineBytes = [...images, source].reduce((total, value) => total + getInlineImageBytes(value), 0);
+        if (bytesMessage && inlineBytes > MAX_IMAGE_BYTES) return bytesMessage;
+        if (settings[key] !== images) settings[key] = images;
+        images.push(source);
+        return "";
+    };
+    if (provider === "proxy") {
+        const isUrlOnly = normalizeProxyRefImageSetting(settings.proxyRefImageMode) === "url_only";
+        if ((settings.proxyRefImages?.length || 0) < 15 && isUrlOnly && !normalizePublicHttpsImageUrl(source)) {
+            return "URL-only mode accepts only public HTTPS image URLs without credentials.";
+        }
+        return append("proxyRefImages", 15, "Maximum 15 reference images reached", "Reference images are limited to 25 MiB total");
+    }
+    if (provider === "custom") {
+        return append("customApiRefImages", 15, "Maximum 15 reference images reached", "Custom API references are limited to 25 MiB total");
+    }
+    if (provider === "pixai") {
+        if (!supportsPixaiContextImages(settings.pixaiModel)) {
+            return "PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash";
+        }
+        return append("pixaiRefImages", PIXAI_CONTEXT_IMAGE_LIMITS.maxCount, `Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`, "");
+    }
+    if (provider === "nanobanana" || provider === "nanogpt") {
+        const maxReferences = provider === "nanogpt" ? getNanoGptReferenceLimit(settings) : NANOBANANA_MAX_REFERENCE_IMAGES;
+        return append(provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages", maxReferences,
+            `Maximum ${maxReferences} reference images reached`, "Reference images are limited to 25 MiB total");
+    }
+    settings.localRefImage = source;
+    return "";
+}
+
 async function useImageAsReference(source, popup) {
     const persistedSource = await persistReferenceImageSource(source);
     const s = getSettings();
@@ -10062,73 +10102,17 @@ async function useImageAsReference(source, popup) {
         if (addProxyRefImage(persistedSource, "Image added to reference images")) hidePopup(popup);
         return;
     }
-
-    if (s.provider === "custom") {
-        if (!Array.isArray(s.customApiRefImages)) s.customApiRefImages = [];
-        if (s.customApiRefImages.length >= 15) {
-            qigToast.warning("Maximum 15 reference images reached");
-            return;
-        }
-        const inlineBytes = [...s.customApiRefImages, persistedSource].reduce((total, value) => {
-            const encoded = String(value).match(/^data:[^;,]+;base64,([A-Za-z0-9+/]*={0,2})$/i)?.[1];
-            return total + (encoded ? Math.floor(encoded.length * 3 / 4) : 0);
-        }, 0);
-        if (inlineBytes > MAX_IMAGE_BYTES) {
-            qigToast.warning("Custom API references are limited to 25 MiB total");
-            return;
-        }
-        s.customApiRefImages.push(persistedSource);
-        saveSettingsDebounced();
-        renderCustomApiRefImages();
-        hidePopup(popup);
+    const problem = addReferenceImageToSettings(s, persistedSource);
+    if (problem) {
+        qigToast.warning(problem);
         return;
     }
-
-    if (s.provider === "pixai") {
-        if (!supportsPixaiContextImages(s.pixaiModel)) {
-            qigToast.warning("PixAI reference images need Tsubaki 3.5, Tsubaki 3.5 Flash, Tsubaki.3 or Tsubaki.3 Flash");
-            return;
-        }
-        if (!Array.isArray(s.pixaiRefImages)) s.pixaiRefImages = [];
-        if (s.pixaiRefImages.length >= PIXAI_CONTEXT_IMAGE_LIMITS.maxCount) {
-            qigToast.warning(`Maximum ${PIXAI_CONTEXT_IMAGE_LIMITS.maxCount} reference images`);
-            return;
-        }
-        s.pixaiRefImages.push(persistedSource);
-        saveSettingsDebounced();
-        renderPixaiRefImages();
-        hidePopup(popup);
-        return;
-    }
-
-    if (s.provider === "nanobanana" || s.provider === "nanogpt") {
-        const key = s.provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages";
-        if (!Array.isArray(s[key])) s[key] = [];
-        const maxReferences = s.provider === "nanogpt" ? getNanoGptReferenceLimit(s) : NANOBANANA_MAX_REFERENCE_IMAGES;
-        if (s[key].length >= maxReferences) {
-            qigToast.warning(`Maximum ${maxReferences} reference images reached`);
-            return;
-        }
-        if (s.provider === "nanogpt" && !nanoGptReferencesFitRequest([...s[key], persistedSource])) {
-            qigToast.warning("NanoGPT references must fit within the 4 MiB encoded request limit");
-            return;
-        }
-        const inlineBytes = s[key].reduce((total, value) => total + getInlineImageBytes(value), 0) + getInlineImageBytes(persistedSource);
-        if (inlineBytes > MAX_IMAGE_BYTES) {
-            qigToast.warning("Reference images are limited to 25 MiB total");
-            return;
-        }
-        s[key].push(persistedSource);
-        saveSettingsDebounced();
-        if (s.provider === "nanobanana") renderNanobananaRefImages();
-        else renderNanogptRefImages();
-        hidePopup(popup);
-        return;
-    }
-
-    s.localRefImage = persistedSource;
     saveSettingsDebounced();
-    syncLocalReferencePreview(s);
+    if (s.provider === "custom") renderCustomApiRefImages();
+    else if (s.provider === "pixai") renderPixaiRefImages();
+    else if (s.provider === "nanobanana") renderNanobananaRefImages();
+    else if (s.provider === "nanogpt") renderNanogptRefImages();
+    else syncLocalReferencePreview(s);
     hidePopup(popup);
 }
 
@@ -17287,17 +17271,7 @@ function updateSelectedConfiguration() {
     return runSynchronizedStoreMutations(["qig_configurations", "qig_char_settings"], updateSelectedConfigurationNow);
 }
 
-async function loadConfiguration(id) {
-    const p = cloneSynchronizedValue(configurations.find(entry => entry?.id === id));
-    if (!p) return;
-    normalizeGenerationPresetStore([p]);
-    delete pendingConfigurationChanges?.lastLoadedPresetId;
-    const s = getSettings();
-    const activeCharacterOverride = charSettingsOverrideApplied;
-    const target = activeCharacterOverride ? { ...getGlobalConfigurationSettings(s) } : s;
-    // Every queued automation job holds a snapshot of the old provider and credentials.
-    _automationRevision += 1;
-    resetAutoGenerateCadence({ clearTimer: true });
+function applyConfigurationRecord(target, p) {
     // Reset the common keys and this record's provider keys to defaults first, so a
     // configuration is reproducible. Other providers' settings are never touched.
     const keys = getConfigurationKeys(p);
@@ -17318,6 +17292,21 @@ async function loadConfiguration(id) {
         Object.assign(target, normalizeComfyIntegrationSettings(target));
     }
     normalizeGenerationNumericSettings(target);
+    return target;
+}
+
+async function loadConfiguration(id) {
+    const p = cloneSynchronizedValue(configurations.find(entry => entry?.id === id));
+    if (!p) return;
+    normalizeGenerationPresetStore([p]);
+    delete pendingConfigurationChanges?.lastLoadedPresetId;
+    const s = getSettings();
+    const activeCharacterOverride = charSettingsOverrideApplied;
+    const target = activeCharacterOverride ? { ...getGlobalConfigurationSettings(s) } : s;
+    // Every queued automation job holds a snapshot of the old provider and credentials.
+    _automationRevision += 1;
+    resetAutoGenerateCadence({ clearTimer: true });
+    applyConfigurationRecord(target, p);
     if (target !== s) Object.assign(s, target);
     rememberCharSettingsBaseState(s, s);
     // Record review changes before character settings can yield to another configuration load.
@@ -18402,21 +18391,11 @@ function addProxyRefImage(src, successMessage = "") {
     const s = getSettings();
     const value = String(src || "").trim();
     if (!value) return false;
-    if (!s.proxyRefImages) s.proxyRefImages = [];
-    if (s.proxyRefImages.length >= 15) {
-        qigToast.warning("Maximum 15 reference images reached");
+    const problem = addReferenceImageToSettings(s, value, "proxy");
+    if (problem) {
+        qigToast.warning(problem);
         return false;
     }
-    if (normalizeProxyRefImageSetting(s.proxyRefImageMode) === "url_only" && !normalizePublicHttpsImageUrl(value)) {
-        qigToast.warning("URL-only mode accepts only public HTTPS image URLs without credentials.");
-        return false;
-    }
-    const inlineBytes = s.proxyRefImages.reduce((total, source) => total + getInlineImageBytes(source), 0) + getInlineImageBytes(value);
-    if (inlineBytes > MAX_IMAGE_BYTES) {
-        qigToast.warning("Reference images are limited to 25 MiB total");
-        return false;
-    }
-    s.proxyRefImages.push(value);
     saveSettingsDebounced();
     renderRefImages();
     updateProxyCompatibilityUI();
@@ -24143,29 +24122,40 @@ function warnSaveToServer(msg) {
     qigToast.warning(msg, "", { throttleKey: "save-to-server", logMessage: true });
 }
 
+const PROVIDER_MODEL_KEYS = Object.freeze({
+    pollinations: "pollinationsModel",
+    novelai: "naiModel",
+    gptimage: "gptImageModel",
+    arliai: "arliModel",
+    routeway: "routewayModel",
+    navy: "navyModel",
+    nanogpt: "nanogptModel",
+    chutes: "chutesModel",
+    civitai: "civitaiModel",
+    nanobanana: "nanobananaModel",
+    replicate: "replicateModel",
+    fal: "falModel",
+    together: "togetherModel",
+    zai: "zaiModel",
+    pixai: "pixaiModel",
+    proxy: "proxyModel",
+    custom: "customApiModel",
+});
+
+// Stability has one fixed model, so it has no key.
+function getProviderModelKey(provider, settings) {
+    if (provider === "local") return settings?.localType === "a1111" ? "a1111Model" : "localModel";
+    return Object.hasOwn(PROVIDER_MODEL_KEYS, provider) ? PROVIDER_MODEL_KEYS[provider] : null;
+}
+
 function getProviderModelId(settings, provider = settings?.provider) {
-    switch (provider) {
-        case "pollinations": return settings?.pollinationsModel || "flux";
-        case "novelai": return settings?.naiModel || null;
-        case "gptimage": return settings?.gptImageModel || null;
-        case "arliai": return settings?.arliModel || null;
-        case "routeway": return settings?.routewayModel || null;
-        case "navy": return settings?.navyModel || null;
-        case "nanogpt": return settings?.nanogptModel || null;
-        case "chutes": return settings?.chutesModel || null;
-        case "civitai": return settings?.civitaiModel || null;
-        case "nanobanana": return settings?.nanobananaModel || null;
-        case "stability": return "stable-diffusion-xl-1024-v1-0";
-        case "replicate": return settings?.replicateModel || null;
-        case "fal": return settings?.falModel || null;
-        case "together": return settings?.togetherModel || null;
-        case "zai": return settings?.zaiModel || "cogview-4-250304";
-        case "pixai": return String(settings?.pixaiModel || "").trim() || PIXAI_DEFAULT_MODEL;
-        case "local": return settings?.localType === "a1111" ? (settings?.a1111Model || null) : (settings?.localModel || null);
-        case "proxy": return settings?.proxyModel || null;
-        case "custom": return settings?.customApiModel || null;
-        default: return null;
-    }
+    if (provider === "stability") return "stable-diffusion-xl-1024-v1-0";
+    const key = getProviderModelKey(provider, settings);
+    const model = key ? settings?.[key] : null;
+    if (provider === "pixai") return String(model || "").trim() || PIXAI_DEFAULT_MODEL;
+    if (provider === "pollinations") return model || "flux";
+    if (provider === "zai") return model || "cogview-4-250304";
+    return model || null;
 }
 
 function getMetadataSettings(s, options = {}) {
