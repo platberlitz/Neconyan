@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fixture } from './roleplay-transactions-fixture.js';
+import { write as writeCard } from '../src/character-card-parser.js';
+import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { acceptApplicationOperation, runOperation } = await import('../src/operations/jobs.js');
 const { readMaintenanceView } = await import('../src/operations/maintenance.js');
@@ -136,4 +137,27 @@ test('maintenance never scans Boxes & Kitties campaign files', async t => {
     const report = await p.scan('bk-report');
     assert.equal(report.state, 'completed');
     assert.equal(fs.readFileSync(path.join(campaign, 'events.jsonl'), 'utf8'), '{"schema":"bk.event/1"}\n');
+});
+
+test('Clean-Up leaves alone what a character in the Litterbox still needs', async t => {
+    const p = prepared(t);
+    const { root, characters, chats, userImages } = p.base.directories;
+    const payload = path.join(root, 'litterbox', 'items', 'one', 'payload');
+    const keep = (relative, bytes) => {
+        const file = path.join(payload, relative);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, bytes);
+    };
+    for (const name of ['card.png', 'chat.png', 'loose.png']) fs.writeFileSync(path.join(userImages, name), 'Image');
+    keep('characters/Alice.png', writeCard(png, JSON.stringify({ name: 'Alice', description: '/user/images/card.png' })));
+    keep('chats/Bob/Old.jsonl', JSON.stringify({ mes: '/user/images/chat.png' }));
+    for (const owner of ['Alice', 'Gone']) {
+        fs.mkdirSync(path.join(chats, owner));
+        fs.writeFileSync(path.join(chats, owner, `${owner} chat.jsonl`), '{}');
+    }
+    assert.equal(fs.existsSync(path.join(characters, 'Alice.png')), false);
+    const { report } = (await p.scan()).result;
+    assert.deepEqual(report.images.map(item => item.name), ['loose.png']);
+    assert.deepEqual(report.chats.map(item => item.name), ['Gone chat.jsonl'], 'the chats Alice left behind are not unused');
+    assert.equal(JSON.stringify(report).includes('Old.jsonl'), false, 'nothing inside the Litterbox is offered');
 });
