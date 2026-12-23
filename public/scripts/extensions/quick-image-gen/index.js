@@ -9953,11 +9953,23 @@ function showPromptHistory() {
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <span class="qig-history-entry__meta">#${promptHistory.length - i} - ${escapeHtml(entry.time)}</span>
                     <button class="qig-copy-prompt menu_button" data-index="${i}">Copy</button>
+                    <button class="qig-sandbox-prompt-btn menu_button" data-index="${i}">Use in Sandbox</button>
                 </div>
                 <pre class="qig-history-entry__prompt">${escapeHtml(entry.prompt)}</pre>
                 ${entry.negative ? `<pre class="qig-history-entry__negative">Negative: ${escapeHtml(entry.negative)}</pre>` : ''}
             </div>
         `).join('');
+        container.querySelectorAll(".qig-sandbox-prompt-btn").forEach((btn) => {
+            btn.onclick = () => {
+                const { prompt, negative } = promptHistory[Number(btn.dataset.index)] ?? {};
+                if (!prompt) return;
+                // A saved prompt already contains its style and quality tags.
+                const controller = getSandboxController();
+                controller.updateDraft({ prompt, negative: negative || "" });
+                controller.updateOverrides({ style: "none", appendQuality: false });
+                openSandbox();
+            };
+        });
         container.querySelectorAll(".qig-copy-prompt").forEach((btn) => {
             btn.onclick = async () => {
                 const idx = parseInt(btn.dataset.index, 10);
@@ -12509,6 +12521,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
             <button id="qig-use-as-ref" title="Use this image as reference for img2img"><span class="fa-solid fa-clone" aria-hidden="true"></span> Use as Reference</button>
             <button id="qig-edit-with-pixai" title="Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI"><span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit with PixAI</button>
             <button id="qig-background-btn" title="Set this image as the current chat background"><span class="fa-solid fa-panorama" aria-hidden="true"></span> Background</button>
+            <button id="qig-sandbox-btn" title="Continue with this picture's prompt and settings in the Image Sandbox"><span class="fa-solid fa-paintbrush" aria-hidden="true"></span> Open in Sandbox</button>
             <button id="qig-gallery-btn" title="Open Gallery"><span class="fa-solid fa-images" aria-hidden="true"></span> Gallery</button>
             <button id="qig-download-btn" title="Download image with metadata"><span class="fa-solid fa-download" aria-hidden="true"></span> Download</button>
             <button id="qig-close-popup" title="Close without inserting">Close</button>
@@ -12574,6 +12587,10 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
                 negative: candidateNegative,
                 promptWasLLM: false,
             });
+        };
+        document.getElementById("qig-sandbox-btn").onclick = (e) => {
+            e.stopPropagation();
+            openSandbox(entry);
         };
         document.getElementById("qig-gallery-btn").onclick = (e) => {
             e.stopPropagation();
@@ -12679,6 +12696,7 @@ function displayBatchResults(results, returnFocusElement = null) {
             <button id="qig-batch-use-as-ref" title="Use selected image as reference for img2img"><span class="fa-solid fa-clone" aria-hidden="true"></span> Use as Reference</button>
             <button id="qig-batch-edit-with-pixai" title="Redraw, repaint an area, extend the picture or apply a Toolbox edit with PixAI"><span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit with PixAI</button>
             <button id="qig-batch-background" title="Set selected image as the current chat background"><span class="fa-solid fa-panorama" aria-hidden="true"></span> Background</button>
+            <button id="qig-batch-sandbox" title="Continue with this picture's prompt and settings in the Image Sandbox"><span class="fa-solid fa-paintbrush" aria-hidden="true"></span> Open in Sandbox</button>
             <button id="qig-batch-gallery" title="Open Gallery"><span class="fa-solid fa-images" aria-hidden="true"></span> Gallery</button>
             <button id="qig-batch-download" title="Download selected image"><span class="fa-solid fa-download" aria-hidden="true"></span> Download</button>
             <button id="qig-batch-save-all" title="Download all images"><span class="fa-solid fa-file-zipper" aria-hidden="true"></span> Save All</button>
@@ -12862,6 +12880,10 @@ function displayBatchResults(results, returnFocusElement = null) {
                 negative: candidateNegative,
                 promptWasLLM: false,
             });
+        };
+        document.getElementById("qig-batch-sandbox").onclick = (e) => {
+            e.stopPropagation();
+            openSandbox(getCurrentEntry());
         };
         document.getElementById("qig-batch-gallery").onclick = (e) => {
             e.stopPropagation();
@@ -19318,6 +19340,7 @@ function createUI() {
                     </button>
 
                     <nav class="qig-quick-links" aria-label="Quick Image Gen tools">
+                        <button id="qig-sandbox-open-btn" class="menu_button" title="Try prompts and settings without touching a chat"><span class="fa-solid fa-paintbrush" aria-hidden="true"></span><span>Sandbox</span></button>
                         <button id="qig-gallery-settings-btn" class="menu_button" title="Browse generated images (Ctrl+Shift+G)" aria-label="Open generated image gallery"><span class="fa-solid fa-images" aria-hidden="true"></span><span>Gallery</span></button>
                         <button id="qig-prompt-history-btn" class="menu_button" title="View prompt history (Ctrl+Shift+H)" aria-label="Open prompt history"><span class="fa-solid fa-clock-rotate-left" aria-hidden="true"></span><span>History</span></button>
                         <button class="menu_button qig-logs-btn" title="View generation logs and errors"><span class="fa-solid fa-list-check" aria-hidden="true"></span><span>Logs</span></button>
@@ -20699,6 +20722,7 @@ function createUI() {
     document.getElementById("qig-save-char-btn").onclick = saveCharSettings;
     document.getElementById("qig-reset-char-btn").onclick = resetCharSettings;
     document.getElementById("qig-gallery-settings-btn").onclick = () => showGallery();
+    document.getElementById("qig-sandbox-open-btn").onclick = () => openSandbox();
     document.getElementById("qig-prompt-history-btn").onclick = showPromptHistory;
     document.getElementById("qig-context-media-manage").onclick = showContextMediaManager;
     document.getElementById("qig-chatgpt-nbp-setup").onclick = () => {
@@ -24995,6 +25019,8 @@ function unmountSandbox() {
 
 function openSandbox(entry = null) {
     if (entry) getSandboxController().useEntry(entry);
+    // Pictures can be opened from the Gallery, so close everything covering the page.
+    for (const popup of [...openQigPopups]) hidePopup(popup, { restoreFocus: false });
     return globalThis.NeconyanShell?.openIncludedTool?.(SANDBOX_TOOL_ID);
 }
 
