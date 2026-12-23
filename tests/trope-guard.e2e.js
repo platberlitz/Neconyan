@@ -11,7 +11,7 @@ test.setTimeout(300000);
 const SLIPPED_REPLY = 'Mira growls possessively and pins you against the wall.';
 const REWRITTEN_REPLY = 'Mira laughs, steps aside and offers you the lantern.';
 const CLEAR_NOTE = '**Verdict:** Clear\n**Caught:** None\n**At risk:** Possessive growling\n**Fresh pivots:** Let Mira tease with a joke instead.';
-const SLIPPED_NOTE = '**Verdict:** Slipped\n**Caught:** Possessive growling\n**At risk:** Pinning someone against a wall\n**Fresh pivots:** Give Mira a playful line instead.';
+const SLIPPED_NOTE = '**Verdict:** Slipped\n**Caught:** Possessive growling \u2014 Mira answers with a threat instead of a joke: "growls possessively"; pins the traveller by the lantern (with no way past); and blocks the path.\n**At risk:** Pinning someone against a wall\n**Fresh pivots:** Give Mira a playful line instead.';
 
 function providerReply(body) {
     const prompt = JSON.stringify(body.messages ?? []);
@@ -327,7 +327,7 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         }, { timeout: 30000 }).toBe(REWRITTEN_REPLY);
         await expect(page.locator('#chat .mes').last().locator('.mes_text')).toContainText(REWRITTEN_REPLY, { timeout: 30000 });
         const notice = section.locator('.ica--trope-rewrite-notice[data-status="rewritten"]');
-        await expect(notice).toContainText('Possessive growling', { timeout: 30000 });
+        await expect(notice).toHaveText('Caught and rewritten: Possessive growling', { timeout: 30000 });
         await expect.poll(() => page.evaluate(async () => !(await import('/script.js')).is_send_press), { timeout: 30000 }).toBe(true);
         await notice.scrollIntoViewIfNeeded();
         await panel.evaluate(root => Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));
