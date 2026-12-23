@@ -24,30 +24,35 @@ const firstLaunch = settings => {
     settings.firstRun = true;
     delete settings.currentVersion;
 };
-/** The same start, already saved by a version that kept no note of it. */
+const september = readJson('./fixtures/september-2026-starting-account.json');
+const december = readJson('./fixtures/december-2026-starting-account.json');
+const puraSixteen = readJson('../default/content/preset-archive/Pura\'s Director Preset 16.0.json');
+/** An account that started on Pura 16.0, already saved by a version that kept no note of its start. */
 const olderAccount = settings => {
-    firstLaunch(settings);
-    settings.oai_settings.extensions = {};
+    const { prompts, prompt_order } = structuredClone(puraSixteen);
+    settings.oai_settings = { ...structuredClone(december), prompts, prompt_order, extensions: {} };
     settings.firstRun = false;
     settings.currentVersion = readJson('../package.json').version;
 };
-const september = readJson('./fixtures/september-2026-starting-account.json');
 /** An account from the first starting file, whose preset is no longer shipped. */
 const septemberAccount = settings => {
     settings.oai_settings = { ...structuredClone(september.settings), extensions: {} };
     settings.firstRun = false;
     settings.currentVersion = readJson('../package.json').version;
 };
-const storeSeptemberPreset = data => {
+const storePreset = (name, preset) => data => {
     if (!data.openai_setting_names) return;
-    const name = september.settings.preset_settings_openai;
-    if (data.openai_setting_names.includes(name)) data.openai_settings[data.openai_setting_names.indexOf(name)] = JSON.stringify(september.preset);
+    if (data.openai_setting_names.includes(name)) data.openai_settings[data.openai_setting_names.indexOf(name)] = JSON.stringify(preset);
     else {
         data.openai_setting_names.push(name);
-        data.openai_settings.push(JSON.stringify(september.preset));
+        data.openai_settings.push(JSON.stringify(preset));
     }
 };
-const STARTS = [['a first launch', firstLaunch], ['an older account', olderAccount]];
+const storeSeptemberPreset = storePreset(september.settings.preset_settings_openai, september.preset);
+const STARTS = [
+    ['a first launch', firstLaunch, readJson('../default/content/settings.json').oai_settings.preset_settings_openai, () => {}],
+    ['an older account', olderAccount, december.preset_settings_openai, storePreset(december.preset_settings_openai, puraSixteen)],
+];
 
 const addPromptOptions = body => Object.assign(body.prompts.find(prompt => prompt.identifier === 'main'), {
     content: 'Style: {{options}}',
@@ -56,6 +61,9 @@ const addPromptOptions = body => Object.assign(body.prompts.find(prompt => promp
         { id: 'horror', name: 'Horror', text: 'Dread.' },
     ] }] },
 });
+
+/** Pura has a Horror option of its own on another row. */
+const mainPromptOption = (page, name) => page.locator('#completion_prompt_manager_list [data-pm-identifier="main"] .prompt-manager-option-chip', { hasText: name });
 
 async function waitForPresets(page, tab = 'Parameters') {
     await page.waitForFunction(() => window.NeconyanShell && !document.getElementById('preloader')
@@ -192,7 +200,7 @@ async function checkReloadedPromptText(page) {
     await page.locator('#completion_prompt_manager_list [data-pm-identifier="main"] .prompt-manager-edit-action').click();
     await expect(page.locator('#completion_prompt_manager_popup_entry_form_prompt')).toHaveValue('My own wording. {{options}}');
     await page.locator('#completion_prompt_manager_popup_entry_form_close').click();
-    const chip = page.locator('#completion_prompt_manager_list .prompt-manager-option-chip', { hasText: 'Horror' });
+    const chip = mainPromptOption(page, 'Horror');
     await chip.click();
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await readPreset(page)).live.main).toBe('My own wording. {{// nn-options}}Funny.\nDread.{{// /nn-options}}');
@@ -203,7 +211,7 @@ async function checkReloadedPromptText(page) {
 
 async function checkReloadedPromptOption(page) {
     expect((await readPreset(page)).live.main).toBe('Style: {{// nn-options}}Funny.\nDread.{{// /nn-options}}');
-    const chip = page.locator('#completion_prompt_manager_list .prompt-manager-option-chip', { hasText: 'Horror' });
+    const chip = mainPromptOption(page, 'Horror');
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
     await chip.click();
     await expect(chip).toHaveAttribute('aria-pressed', 'false');
@@ -227,7 +235,7 @@ const START_EDITS = [
     }, checkReloadedPromptText],
     ['a prompt option', 'Prompts', async page => {
         await page.getByRole('tab', { name: 'Prompts', exact: true }).click();
-        const chip = page.locator('#completion_prompt_manager_list .prompt-manager-option-chip', { hasText: 'Horror' });
+        const chip = mainPromptOption(page, 'Horror');
         await chip.click();
         await expect(chip).toHaveAttribute('aria-pressed', 'true');
         await expect.poll(async () => (await readPreset(page)).live.main).toBe('Style: {{// nn-options}}Funny.\nDread.{{// /nn-options}}');
@@ -464,7 +472,7 @@ for (const [device, options] of [
                 await expect(dialog).toBeHidden();
 
                 await page.getByRole('tab', { name: 'Prompts', exact: true }).click();
-                const chip = page.locator('#completion_prompt_manager_list .prompt-manager-option-chip', { hasText: 'Horror' });
+                const chip = mainPromptOption(page, 'Horror');
                 await chip.click();
                 await expect(chip).toHaveAttribute('aria-pressed', 'true');
                 await page.locator('#create_oai_preset').click();
@@ -496,10 +504,11 @@ for (const [device, options] of [
             await expect(newDialog(page)).toHaveCount(0);
         });
 
-        for (const [start, prepare] of STARTS) {
+        for (const [start, prepare, startingPreset, store] of STARTS) {
             test(`New never asks on ${start} without edits`, async ({ page }) => {
-                await openPresets(page, prepare);
+                await openPresets(page, prepare, store);
                 const { name, names } = await readPreset(page);
+                expect(name).toBe(startingPreset);
                 await expectNewOpensWithoutAsking(page);
                 await expectNewOpensWithoutAsking(page);
 
@@ -588,7 +597,7 @@ test.describe('an account from the September 2026 starting file', () => {
 test.describe('edits made before any preset was loaded', () => {
     test.use({ viewport: { width: 1280, height: 900 } });
 
-    for (const [start, prepare] of STARTS) {
+    for (const [start, prepare, startingPreset, store] of STARTS) {
         for (const [label, expectedTab, edit, checkReloaded] of START_EDITS) {
             test(`New asks about ${label} on ${start}, also after a reload`, async ({ page }) => {
                 await openPresets(page, settings => {
@@ -596,7 +605,8 @@ test.describe('edits made before any preset was loaded', () => {
                     addPromptOptions(settings.oai_settings);
                 }, data => {
                     // The stored preset has the same options, so only the edit below differs.
-                    const index = data.openai_setting_names?.indexOf(readJson('../default/content/settings.json').oai_settings.preset_settings_openai) ?? -1;
+                    store(data);
+                    const index = data.openai_setting_names?.indexOf(startingPreset) ?? -1;
                     if (index < 0) return;
                     const body = JSON.parse(data.openai_settings[index]);
                     addPromptOptions(body);

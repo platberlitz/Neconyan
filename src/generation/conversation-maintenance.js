@@ -148,7 +148,7 @@ function maintenanceGenerationOptions(snapshot, kind) {
         ],
         maxTokens: summary ? MEMORY_SUMMARY_RESPONSE_TOKENS : 8000,
         userName: snapshot.userName || 'User', characterName: summary ? snapshot.characterName : snapshot.character.name,
-        groupNames: snapshot.groupNames || [], macroEnvironment: createMacroEnvironment(snapshot.macros || {}), expandMacros: expandsConversationMacros(snapshot),
+        groupNames: snapshot.groupNames || [], macroEnvironment: createMacroEnvironment(snapshot.macros || {}, {}, { asTyped: true }), expandMacros: expandsConversationMacros(snapshot),
         rawOptions: snapshot.binding.kind === 'active' ? { systemPrompt } : {},
     };
 }

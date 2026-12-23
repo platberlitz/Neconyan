@@ -454,7 +454,7 @@ const CLEAN_CHAT_PRESET_KEY = 'NeconyanCleanChatPreset';
  * @type {Record<string, [string, string, boolean, boolean, boolean?]>}
  */
 const default_settings = {
-    preset_settings_openai: 'Pura\'s Director Preset 16.0',
+    preset_settings_openai: 'Pura\'s Director Preset 17.0',
     temp_openai: 1.0,
     freq_pen_openai: 0,
     pres_pen_openai: 0,
@@ -898,6 +898,16 @@ function setupChatCompletionPromptManager(openAiSettings) {
             nsfw: default_nsfw_prompt,
             jailbreak: default_jailbreak_prompt,
             enhanceDefinitions: default_enhance_definitions_prompt,
+        },
+        getDefaultPrompt: (promptId) => {
+            // Pura's presets give the reserved rows their own names, wrappers and options.
+            const origin = oai_settings.extensions?.neconyan_preset_origin;
+            if (origin?.family !== 'pura-director') return null;
+            const savedRow = openai_settings[openai_setting_names[oai_settings.preset_settings_openai]]?.prompts?.find(item => item.identifier === promptId);
+            return import('./preset-manager.js')
+                .then(({ getPresetManager }) => getPresetManager('openai').getDefaultPreset(`Pura's Director Preset ${origin.version}`))
+                // A version that is no longer bundled falls back to the row saved in the selected preset.
+                .then(result => result && (result.preset?.prompts?.find(item => item.identifier === promptId) ?? structuredClone(savedRow)));
         },
         promptOrder: {
             strategy: 'global',

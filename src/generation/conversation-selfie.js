@@ -74,7 +74,7 @@ function generationOptions(snapshot, system, prompt, maxTokens) {
         binding: snapshot.binding,
         messages: active ? [{ role: 'user', content: prompt }] : [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         maxTokens,
-        macroEnvironment: createMacroEnvironment(snapshot.macros || {}),
+        macroEnvironment: createMacroEnvironment(snapshot.macros || {}, {}, { asTyped: true }),
         expandMacros: expandsConversationMacros(snapshot),
         userName: snapshot.userName || 'User',
         characterName: snapshot.characterName || 'Character',

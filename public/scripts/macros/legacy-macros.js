@@ -1,5 +1,5 @@
 import { moment, seedrandom, droll } from './engine/macro-vendor.js';
-import { getStringHash } from '../macro-primitives.js';
+import { getStringHash, isFalseBoolean } from '../macro-primitives.js';
 import { inject_ids } from '../constants.js';
 import { escapeRegex, uuidv4 } from '../slash-commands/SlashCommandRuntimeUtils.js';
 
@@ -114,7 +114,7 @@ export function evaluateLegacyMacros(content, env, host, postProcessFn) {
         { regex: /<GROUP>/gi, replace: () => typeof env.group === 'function' ? env.group() : env.group },
         getDiceRollMacro(),
         ...getLegacyInstructMacros(env, power_user),
-        ...getLegacyVariableMacros(variables),
+        ...getLegacyVariableMacros(variables, postProcessFn),
         { regex: /{{newline}}/gi, replace: () => '\n' },
         { regex: /(?:\r?\n)*{{trim}}(?:\r?\n)*/gi, replace: () => '' },
         { regex: /{{noop}}/gi, replace: () => '' },
@@ -170,7 +170,8 @@ export function evaluateLegacyMacros(content, env, host, postProcessFn) {
         if (!content) break;
         if (!macro.regex.source.startsWith('<') && !content.includes('{{')) break;
         try {
-            content = content.replace(macro.regex, (...args) => postProcessFn(macro.replace(...args)));
+            content = macro.transform?.(content)
+                ?? content.replace(macro.regex, (...args) => postProcessFn(macro.replace(...args)));
         } catch (e) {
             console.warn(`Macro content can't be replaced: ${macro.regex} in ${content}`, e);
         }
@@ -197,9 +198,172 @@ export function sanitizeMacroValue(value) {
     return String(value);
 }
 
-export function getLegacyVariableMacros({ local, global }) {
+// Only text the flat patterns cannot read: a variable write holding another macro, or a variable condition.
+// Everything else keeps the historical pattern order, where writes apply before reads.
+const LEGACY_BLOCK_TRIGGER_REGEX = /\{\{(?:(?:set|add)(?:global)?var::[^:{}]+::[^}]*\{\{|#if\s+!?\s*[.$])/i;
+
+function findClosingBraces(text, startIndex) {
+    let depth = 1;
+    let i = startIndex;
+    while (i < text.length - 1) {
+        if (text[i] === '{' && text[i + 1] === '{') {
+            depth += 1;
+            i += 2;
+            continue;
+        }
+        if (text[i] === '}' && text[i + 1] === '}') {
+            depth -= 1;
+            if (depth === 0) return i;
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+function evaluateLegacyIfCondition(rawCondition, variables) {
+    const match = rawCondition.trim().match(/^(!?)\s*([.$])([^\s{}]+)$/);
+    if (!match) return null;
+    const [, negate, scope, rawName] = match;
+    const name = rawName.trim();
+    const rawValue = scope === '$' ? variables.global.get(name) : variables.local.get(name);
+    const value = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+    const truthy = value !== '' && !isFalseBoolean(value);
+    return negate ? !truthy : truthy;
+}
+
+function findMatchingLegacyIf(text, bodyStart) {
+    let depth = 1;
+    let elseStart = -1;
+    let elseEnd = -1;
+    let i = bodyStart;
+    while (i < text.length - 1) {
+        if (text[i] === '{' && text[i + 1] === '{') {
+            if (text.startsWith('{{//', i)) {
+                const commentEnd = text.indexOf('}}', i + 4);
+                if (commentEnd === -1) return null;
+                i = commentEnd + 2;
+                continue;
+            }
+            const close = findClosingBraces(text, i + 2);
+            if (close === -1) return null;
+            const inner = text.slice(i + 2, close);
+            if (/^#if(?:\s|$)/i.test(inner)) {
+                depth += 1;
+            } else if (/^\/if\s*$/i.test(inner)) {
+                depth -= 1;
+                if (depth === 0) {
+                    return { elseStart, elseEnd, endStart: i, endClose: close + 2 };
+                }
+            } else if (depth === 1 && elseStart === -1 && /^else\s*$/i.test(inner)) {
+                elseStart = i;
+                elseEnd = close + 2;
+            }
+            i = close + 2;
+            continue;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+function evaluateLegacyVariableBlocks(input, variables, postProcessFn) {
+    const { local, global } = variables;
+    let output = '';
+    let i = 0;
+
+    while (i < input.length) {
+        if (input[i] !== '{' || input[i + 1] !== '{') {
+            output += input[i];
+            i += 1;
+            continue;
+        }
+        if (input.startsWith('{{//', i)) {
+            const commentEnd = input.indexOf('}}', i + 4);
+            if (commentEnd === -1) {
+                output += input.slice(i);
+                break;
+            }
+            output += input.slice(i, commentEnd + 2);
+            i = commentEnd + 2;
+            continue;
+        }
+        const close = findClosingBraces(input, i + 2);
+        if (close === -1) {
+            output += input.slice(i);
+            break;
+        }
+        const rawMacro = input.slice(i, close + 2);
+        const inner = input.slice(i + 2, close);
+
+        const ifMatch = inner.match(/^#if\s+([\s\S]+)$/i);
+        if (ifMatch) {
+            const condition = evaluateLegacyIfCondition(ifMatch[1], variables);
+            const block = condition === null ? null : findMatchingLegacyIf(input, close + 2);
+            if (condition === null || !block) {
+                output += rawMacro;
+                i = close + 2;
+                continue;
+            }
+            const branch = condition
+                ? input.slice(close + 2, block.elseStart === -1 ? block.endStart : block.elseStart)
+                : (block.elseStart === -1 ? '' : input.slice(block.elseEnd, block.endStart));
+            output += evaluateLegacyVariableBlocks(branch, variables, postProcessFn);
+            i = block.endClose;
+            continue;
+        }
+
+        const setMatch = inner.match(/^(set(?:global)?var)::([^:]+)::([\s\S]*)$/i);
+        if (setMatch) {
+            const [, fn, name, value] = setMatch;
+            const resolvedValue = value.includes('{{')
+                ? evaluateLegacyVariableBlocks(value, variables, x => x)
+                : value;
+            const store = fn.toLowerCase() === 'setglobalvar' ? global : local;
+            store.set(name.trim(), resolvedValue);
+            output += postProcessFn('');
+            i = close + 2;
+            continue;
+        }
+
+        const addMatch = inner.match(/^(add(?:global)?var)::([^:]+)::([\s\S]+)$/i);
+        if (addMatch) {
+            const [, fn, name, value] = addMatch;
+            const store = fn.toLowerCase() === 'addglobalvar' ? global : local;
+            store.add(name.trim(), value.includes('{{') ? evaluateLegacyVariableBlocks(value, variables, x => x) : value);
+            output += postProcessFn('');
+            i = close + 2;
+            continue;
+        }
+
+        const singleMatch = inner.match(/^(inc|dec|get)(global)?var::([\s\S]+)$/i);
+        if (singleMatch && !inner.includes('{{')) {
+            const [, op, isGlobal, name] = singleMatch;
+            const store = isGlobal ? global : local;
+            const result = store[op.toLowerCase()](name.trim());
+            output += postProcessFn(result);
+            i = close + 2;
+            continue;
+        }
+
+        output += rawMacro;
+        i = close + 2;
+    }
+
+    return output;
+}
+
+export function getLegacyVariableMacros({ local, global }, postProcessFn = (x => x)) {
+    const variables = { local, global };
     return [
-        { regex: /{{setvar::([^:]+)::([^}]*)}}/gi, replace: (_, name, value) => { local.set(name.trim(), value); return ''; } },
+        {
+            regex: /{{setvar::([^:]+)::([^}]*)}}/gi,
+            replace: (_, name, value) => { local.set(name.trim(), value); return ''; },
+            transform: (content) => LEGACY_BLOCK_TRIGGER_REGEX.test(content)
+                ? evaluateLegacyVariableBlocks(content, variables, postProcessFn)
+                : null,
+        },
         { regex: /{{addvar::([^:]+)::([^}]+)}}/gi, replace: (_, name, value) => { local.add(name.trim(), value); return ''; } },
         { regex: /{{incvar::([^}]+)}}/gi, replace: (_, name) => local.inc(name.trim()) },
         { regex: /{{decvar::([^}]+)}}/gi, replace: (_, name) => local.dec(name.trim()) },

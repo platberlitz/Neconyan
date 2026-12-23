@@ -294,7 +294,7 @@ export function buildConversationSystemPrompt({ settings, character, userName, g
     return composeConversationSystemPrompt({
         ...context, settings, character, userName, groupId,
         timeContext: context.timeContext ?? getConversationSystemTimeContext(),
-        authorNote: settings.authors_note || character.creator_notes,
+        authorNote: settings.authors_note || String(character.extensions?.depth_prompt?.prompt || '').trim(),
         memorySummary: branch?.memorySummary || '',
         gamesContext: buildConversationGamesContext(branch?.games, {
             charName: character?.name || '',

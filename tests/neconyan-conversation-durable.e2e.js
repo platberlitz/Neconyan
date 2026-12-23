@@ -535,7 +535,7 @@ test('distinct solo send batches retain their primary replies but own one partne
 });
 
 for (const textProfile of [false, true]) {
-    test(`active ${textProfile ? 'text' : 'chat'} cleanup stop validation rejects before uploads and acceptance`, async ({ app }) => {
+    test(`active ${textProfile ? 'text' : 'chat'} cleanup stop macros the server cannot run do not stop Send`, async ({ app }) => {
         const account = await app.account({ activeConnection: true, textProfile, configureSettings(saved) {
             Object.assign(saved.power_user, { experimental_macro_engine: true, custom_stopping_strings_macro: true,
                 custom_stopping_strings: JSON.stringify([textProfile
@@ -543,26 +543,19 @@ for (const textProfile of [false, true]) {
                     : '{{if .seen}}{{input}}{{else}}{{setvar::seen::true}}END{{/if}}']) });
         } });
         const page = await account.open();
-        const requests = [];
-        page.on('request', request => { if (/\/upload|\/reply\/submit/.test(request.url())) requests.push(request.url()); });
-        await page.locator('#sb_conversation_file_input').setInputFiles({ name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep this file') });
-        await page.locator('#sb_conversation_input').fill('Keep this draft.');
-        const response = page.waitForResponse(value => value.url().endsWith('/binding/preflight') && value.status() === 409
-            && value.request().postDataJSON().acknowledgement);
-        await page.locator('#sb_conversation_send').click();
-        await response;
-        await expect(page.locator('#sb_conversation_input')).toHaveValue('Keep this draft.');
-        expect(await page.locator('#sb_conversation_file_input').evaluate(input => input.files.length)).toBe(1);
-        expect(requests).toEqual([]);
-        expect((await account.branch()).messages).toHaveLength(1);
-        expect(app.provider.calls).toHaveLength(0);
+        if (textProfile) app.provider.mode.reply = { choices: [{ text: 'Sent.' }] };
+        const sent = await send(page, 'Keep this draft.');
+        await account.settled(sent.job.id);
+        expect(app.provider.calls).toHaveLength(1);
+        expect(app.provider.calls[0].body.stop).toContain('END');
     });
 }
 
 test('real Regenerate validates its replacement prompt rather than the unused existing assistant reply', async ({ app }) => {
     const account = await app.account({ activeConnection: true, textProfile: true, configureSettings(saved) {
         Object.assign(saved.power_user, { experimental_macro_engine: true });
-        Object.assign(saved.power_user.instruct, { macro: true, output_suffix: '{{isMobile}}', sequences_as_stop_strings: false });
+        Object.assign(saved.power_user.instruct, { macro: true, output_suffix: '{{setvar::ban::,oops}}', sequences_as_stop_strings: false });
+        Object.assign(saved.textgenerationwebui_settings, { send_banned_tokens: true, banned_tokens: '[1{{getvar::ban}}]' });
     } });
     await account.changeStore(store => store.characters[account.threadKey].branches.main.messages.push({
         id: 'replace-first', role: 'character', name: 'Durable Nova', mes: 'The first reply.', timestamp: 1700000000001,
@@ -1421,7 +1414,7 @@ test('a missing saved binding rejects Send without consuming the draft', async (
     expect(submissions).toBe(0);
 });
 
-for (const invalid of ['unsupported input macro', 'invalid token IDs', 'missing Ollama model', 'incomplete Azure settings', 'literal bias braces', 'expanded invalid token IDs', 'assistant suffix capability', 'assistant suffix token IDs', 'legacy mobile input']) {
+for (const invalid of ['invalid token IDs', 'missing Ollama model', 'incomplete Azure settings', 'literal bias braces', 'expanded invalid token IDs', 'assistant suffix token IDs']) {
     test(`active preflight rejects ${invalid} before uploading or accepting input`, async ({ app }) => {
         const account = await app.account({ activeConnection: true, textProfile: invalid !== 'incomplete Azure settings', configureSettings(saved) {
             if (invalid === 'invalid token IDs') {
@@ -1441,21 +1434,20 @@ for (const invalid of ['unsupported input macro', 'invalid token IDs', 'missing 
                 saved.extension_settings.variables = { global: { invalidBan: '[oops]' } };
                 Object.assign(saved.textgenerationwebui_settings, { send_banned_tokens: true, banned_tokens: '{{getglobalvar::invalidBan}}' });
             }
-            if (invalid.startsWith('assistant suffix')) {
+            if (invalid === 'assistant suffix token IDs') {
                 saved.power_user.experimental_macro_engine = true;
-                Object.assign(saved.power_user.instruct, { macro: true, output_suffix: invalid.endsWith('capability') ? '{{isMobile}}' : '{{setvar::ban::[oops]}}' });
-                if (invalid.endsWith('IDs')) Object.assign(saved.textgenerationwebui_settings, { send_banned_tokens: true, banned_tokens: '{{getvar::ban}}' });
+                Object.assign(saved.power_user.instruct, { macro: true, output_suffix: '{{setvar::ban::[oops]}}' });
+                Object.assign(saved.textgenerationwebui_settings, { send_banned_tokens: true, banned_tokens: '{{getvar::ban}}' });
             }
-            if (invalid === 'legacy mobile input') saved.power_user.experimental_macro_engine = false;
         } });
-        if (invalid.startsWith('assistant suffix')) await account.changeStore(store => {
+        if (invalid === 'assistant suffix token IDs') await account.changeStore(store => {
             store.characters[account.threadKey].branches.main.messages.push({ id: 'previous-assistant', role: 'character', mes: 'A previous answer.', timestamp: 1700000000001 });
         });
         const page = await account.open();
         const before = await account.effects();
         const writes = [];
         page.on('request', request => { if (/\/reply\/submit$|\/upload$/.test(request.url())) writes.push(request.url()); });
-        const draft = invalid === 'unsupported input macro' ? '{{if isMobile}}phone{{else}}desktop{{/if}}' : invalid === 'legacy mobile input' ? '{{isMobile}}' : 'Keep this attachment.';
+        const draft = 'Keep this attachment.';
         await page.locator('#sb_conversation_input').fill(draft);
         await page.locator('#sb_conversation_file_input').setInputFiles({ name: 'retained.txt', mimeType: 'text/plain', buffer: Buffer.from('private attachment') });
         const rejected = page.waitForResponse(async response => response.url().endsWith('/binding/preflight') && !response.ok()
@@ -1472,12 +1464,15 @@ for (const invalid of ['unsupported input macro', 'invalid token IDs', 'missing 
 }
 
 test('manual preflight follows prefill-first macro order', async ({ app }) => {
-    const account = await app.account({ activeConnection: true, configureSettings(saved) { saved.power_user.experimental_macro_engine = true; } });
+    const account = await app.account({ activeConnection: true, textProfile: true, configureSettings(saved) {
+        saved.power_user.experimental_macro_engine = true;
+        Object.assign(saved.textgenerationwebui_settings, { send_banned_tokens: true, banned_tokens: '[1{{getvar::ban}}]' });
+    } });
     const page = await account.open();
     const status = await page.evaluate(async avatar => {
         try {
             await (await import('/scripts/neconyan-conversation/generation.js')).captureConversationTextBinding({ avatar }, {
-                prompt: '{{if .flag}}{{input}}{{/if}}', prefill: '{{setvar::flag::true}}', responseLength: 73,
+                prompt: '{{if .flag}}{{setvar::ban::,oops}}{{/if}}', prefill: '{{setvar::flag::true}}', responseLength: 73,
             });
         } catch (error) { return error.status; }
     }, account.avatar);

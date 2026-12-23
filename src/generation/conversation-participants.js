@@ -298,7 +298,7 @@ export async function captureConversationParticipantBindings(request, current, t
         const snapshot = await buildConversationParticipantSnapshot(request, proposed, target, { avatar }, { binding, directive, timeZone: 'UTC' });
         const { prompt, ...rawOptions } = manualOptions || { prompt: snapshot.messages.slice(1), systemPrompt: snapshot.messages[0].content };
         delete rawOptions.responseLength;
-        await validateActiveGenerationContext(material, createMacroEnvironment(snapshot.macros), prompt, rawOptions, {
+        await validateActiveGenerationContext(material, createMacroEnvironment(snapshot.macros, {}, { asTyped: true }), prompt, rawOptions, {
             maxTokens: manualOptions?.responseLength || snapshot.settings.reply_max_tokens, groupNames: snapshot.groupNames,
         });
     }
@@ -425,7 +425,7 @@ export async function buildConversationParticipantSnapshot(request, current, tar
     if (imageTool) snapshot.imageTool = true;
     if (imageSettings && Array.isArray(imageSettings._backupContextualFilters)
         && imageSettings._backupContextualFilters.some(filter => filter?.enabled !== false && filter?.matchMode === 'LLM')) {
-        const environment = createMacroEnvironment(snapshot.macros, {}, { readOnly: true });
+        const environment = createMacroEnvironment(snapshot.macros, {}, { readOnly: true, asTyped: true });
         if (resolveSavedImageFilters(imageSettings, snapshot, '', environment).llm.length) {
             snapshot.quickImageGenTextAI = captureQuickImageTextSettings(directories, imageSettings,
                 binding.kind ? binding : { kind: 'profile', ...binding }, [{}, ...snapshot.macros.extra.chat.map(message => ({ ...message,
