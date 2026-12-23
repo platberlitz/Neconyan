@@ -1,1 +1,0 @@
-Deleted characters, chats, groups, lorebooks, presets, personas, backgrounds, Conversation DMs, Agents and starter kits now wait in the **Litterbox**, where you can restore them or choose how long they stay (30 days by default); **Delete for good** skips it.
