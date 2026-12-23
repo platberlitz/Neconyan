@@ -23,7 +23,7 @@ function table({ changes = null } = {}) {
     const bond = npc => ({ npc, stage: STRANGER, routeType: 'Slow Burn', drift: 'holding', complicated: false, condition: null, last: null, clue: null, meters: [HEART, TRUST], likes: [], dislikes: [] });
     const view = {
         id: `game-${Math.random()}`,
-        state: { seq: 4, turn: 3, table: {}, npcs: [{ id: 'toby', name: 'Tobias \'Toby\' Penhallow' }], kamige: { meters: [], bonds: [bond('toby'), bond('noor')], changes } },
+        state: { seq: 4, turn: 3, table: {}, npcs: [], cast: [{ id: 'toby', name: 'Tobias \'Toby\' Penhallow' }], kamige: { meters: [], bonds: [bond('toby'), bond('noor')], changes } },
     };
     const story = h('button', { type: 'button', dataset: { bkTab: 'story' } });
     const nav = h('nav', {}, [story]);

@@ -178,6 +178,8 @@
 #bk-root .bk-bond-why[hidden] { display: none; }
 #bk-root .bk-bond-chip { position: absolute; z-index: 3; top: 0.25rem; inset-inline-end: 0.5rem; display: flex; gap: 0.375rem; pointer-events: none; animation: bk-bond-chip 4.2s ease both; }
 #bk-root .bk-bond-chip > span { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.75rem; border-radius: 1rem; background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; }
+/* Both belong beside the words: over the answers the chip would cover one, and the line would take their room. */
+#bk-root .bk-story-pager:has(.bk-page--choices[data-bk-active='true']) :is(.bk-bond-chip, .bk-bond-why) { display: none; }
 @keyframes bk-bond-chip { 0%, 100% { opacity: 0; translate: 0 0.375rem; } 8%, 90% { opacity: 1; translate: 0 0; } }
 #bk-root .bk-stagecard { position: fixed; z-index: 40; inset: auto 0 0; display: grid; gap: 0.875rem; max-width: 520px; margin: 0 auto; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); border: 2px solid var(--bk-point); border-radius: 14px 14px 0 0; background: var(--neco-surface); color: var(--neco-ink); box-shadow: 0 -8px 24px rgb(0 0 0 / 0.3); }
 #bk-root .bk-stagecard-body { display: flex; align-items: center; gap: 1rem; }
