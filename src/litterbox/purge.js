@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-import { removeSharedForStories, storiesInUse } from '../mewmory/store.js';
+import { removeSharedForStories } from '../mewmory/store.js';
 import { roleplayLease } from '../roleplay-store.js';
 import {
     beginPurgeLocked, finishPurge, mainRoleOf, originalPath, readAllItems, readLitterboxState, readPurging, removeUnreadableLocked, writeLitterboxStateLocked,
@@ -18,23 +18,13 @@ export function addPurgedTargetLocked(lease, { kind, target }, now = Date.now())
 
 const storyIdsOf = item => (item.manifest.mewmory?.stories ?? []).flatMap(story => [story.storyId, story.guardStoryId]).filter(Boolean);
 
-function removeSharedMemories(directories, item, others) {
-    const ids = storyIdsOf(item);
-    if (!ids.length) return;
-    const { items, unreadable } = others();
-    // A damaged item may hold the same story, so nothing is removed while one is there.
-    const inUse = unreadable.length ? null : storiesInUse(directories);
-    for (const id of inUse ? items.flatMap(storyIdsOf) : []) inUse.add(id);
-    removeSharedForStories(directories, ids, { inUse });
-}
-
-function tellTimeMachineLocked(lease, item, others) {
+function tellTimeMachineLocked(lease, item) {
     const { kind, files, timeMachine } = item.manifest;
     if (!timeMachine) return;
     const main = files.find(file => file.role === mainRoleOf(kind));
     // A new one under the same name has the same saved versions, and so does another copy in the Litterbox.
     if (main && fs.existsSync(originalPath(item, main.path))) return;
-    if (others().items.some(({ manifest }) => manifest.timeMachine?.kind === timeMachine.kind && manifest.timeMachine.target === timeMachine.target)) return;
+    if (readAllItems(item.directories).items.some(({ manifest }) => manifest.timeMachine?.kind === timeMachine.kind && manifest.timeMachine.target === timeMachine.target)) return;
     addPurgedTargetLocked(lease, timeMachine);
 }
 
@@ -47,12 +37,9 @@ export function finishPurgingLocked(lease, id, kinds, context) {
     const item = readPurging(directories, id);
     // Restored and discarded items leave through the same folder name. Nothing of theirs is tidied up.
     if (item?.manifest.state === 'purging') {
-        // Read only when something depends on it: emptying a full Litterbox comes past here for every item.
-        let all = null;
-        const others = () => (all ??= readAllItems(directories));
         kinds[item.manifest.kind]?.purgeEffectsLocked?.(lease, item, context);
-        removeSharedMemories(directories, item, others);
-        tellTimeMachineLocked(lease, item, others);
+        removeSharedForStories(directories, storyIdsOf(item));
+        tellTimeMachineLocked(lease, item);
     }
     finishPurge(directories, id);
 }

@@ -7,6 +7,7 @@ import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { acquireChatFileLock, withChatFileLocks } from '../chat-file-lock.js';
 import { readChatJsonlStrict } from '../chat-recovery.js';
+import { readAllItems } from '../litterbox/store.js';
 import { recoverFileWriteSync } from '../util.js';
 import { agentCollectionDirectory, readAgentCollection } from '../in-chat-agent-storage.js';
 import { getActiveCompanionResults } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
@@ -778,16 +779,7 @@ export function removeChatMemory(directories, locator) {
     try {
         const state = readLibraryArchive(filename);
         const guard = readLibraryArchive(recoveryPath(directories, locator), true);
-        const storyIds = new Set([state?.storyId, guard?.storyId].filter(Boolean));
-        if (storyIds.size) {
-            try {
-                updateSharedMemories(directories, entries => entries.filter(entry => !storyIds.has(entry.storyId)));
-            } catch (error) {
-                if (error.status !== 409) throw error;
-                // Do not overwrite a damaged catalogue, or leave the deleted chat's private archive behind.
-                console.warn('Could not remove published copies from the unreadable Mewmory shared catalogue.');
-            }
-        }
+        removeSharedForStories(directories, [state?.storyId, guard?.storyId], { except: path.basename(filename) });
         fs.rmSync(filename, { force: true });
         fs.rmSync(recoveryPath(directories, locator), { force: true });
     } finally {
@@ -839,11 +831,17 @@ function libraryArchives(directories, kind) {
     return fs.existsSync(directory) ? fs.readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name)) : [];
 }
 
-/** Story ids whose chat is still in the account, or null when a saved memory cannot be read and nobody can tell. */
-export function storiesInUse(directories) {
-    const used = new Set();
+/**
+ * The stories that live chats and items in the Litterbox still belong to. A branch keeps the story of its parent, so one
+ * story can have many chats. Null when something cannot be read, because then nobody can tell. `except` leaves out one pair.
+ */
+export function storiesInUse(directories, { except = null } = {}) {
+    const { items, unreadable } = readAllItems(directories);
+    if (unreadable.length) return null;
+    const used = new Set(items.flatMap(({ manifest }) => (manifest.mewmory?.stories ?? []).flatMap(story => [story.storyId, story.guardStoryId])));
     for (const [kind, guard] of [['stories', false], ['recovery', true]]) {
         for (const name of libraryArchives(directories, kind)) {
+            if (name === except) continue;
             const state = readLibraryArchive(path.join(directories.root, 'mewmory', kind, name), guard);
             if (!state) return null;
             if (fs.existsSync(chatPath(directories, state.locator))) used.add(state.storyId);
@@ -852,15 +850,18 @@ export function storiesInUse(directories) {
     return used;
 }
 
-/** Removes the published copies of stories that nothing uses any more. Without a sure answer (`inUse` null) they all stay. */
-export function removeSharedForStories(directories, storyIds, { inUse }) {
-    if (!inUse) return;
-    const gone = new Set([...storyIds].filter(id => id && !inUse.has(id)));
+/** Removes the published memories of stories that nothing belongs to any more. Without a sure answer they stay. */
+export function removeSharedForStories(directories, storyIds, { except = null } = {}) {
+    const leaving = new Set([...storyIds].filter(Boolean));
+    if (!leaving.size) return;
     try {
-        if (!gone.size || !readSharedMemories(directories).some(entry => gone.has(entry.storyId))) return;
-        updateSharedMemories(directories, entries => entries.filter(entry => !gone.has(entry.storyId)));
+        if (!readSharedMemories(directories).some(entry => leaving.has(entry.storyId))) return;
+        const inUse = storiesInUse(directories, { except });
+        if (!inUse) return;
+        updateSharedMemories(directories, entries => entries.filter(entry => !leaving.has(entry.storyId) || inUse.has(entry.storyId)));
     } catch (error) {
         if (error.status !== 409) throw error;
+        // Do not overwrite a damaged catalogue, or leave a deleted chat's private archive behind.
         console.warn('Could not remove published copies from the unreadable Mewmory shared catalogue.');
     }
 }
