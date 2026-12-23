@@ -373,6 +373,7 @@
 - PR #1315 (2026-12-23) `fix(chat): keep Del + Reswipe level with other message actions`
 - PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
 - PR #1318 (2026-12-23) `fix(i18n): translate the welcome screen and more of Settings in all 17 languages`
+- PR #1320 (2026-12-23) `docs(agents): leave full test runs to GitHub`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
