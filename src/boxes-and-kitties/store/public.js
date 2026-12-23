@@ -1,3 +1,5 @@
+import { publicKamigeEffects } from '../rules/kamige.js';
+import { publicKamige } from './public-kamige.js';
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
@@ -226,7 +228,8 @@ function publicCallout(callout) {
     };
 }
 
-function publicTurn(turn) {
+/** One turn as the browser may see it; `state` says whether it is a kamige, whose hidden figures stay hidden. */
+function publicTurn(turn, state) {
     const view = {
         n: turn.n,
         act: turn.act,
@@ -238,7 +241,7 @@ function publicTurn(turn) {
         roll: turn.roll ?? null,
         target: turn.target ?? null,
         outcome: turn.outcome ?? null,
-        effects: clone(turn.effects ?? []),
+        effects: state?.kamige ? publicKamigeEffects(turn.effects) : clone(turn.effects ?? []),
         narration: text(turn.narration),
         narrationSource: turn.narrationSource ?? null,
         writeForPlayer: turn.writeForPlayer === true,
@@ -555,6 +558,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const pendingCheck = publicPendingCheck(state);
     const adventure = publicAdventure(state, world);
     const trade = publicTrade(state, world);
+    const kamige = publicKamige(state, world);
     const lengthId = effectiveLengthId(state, campaign);
     const limits = effectiveLimits(state, campaign);
     const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);
@@ -636,7 +640,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 ...(publicTropeGuard(state.opening.tropeGuard) ? { tropeGuard: publicTropeGuard(state.opening.tropeGuard) } : {}),
                 ...(state.opening.shortfall && typeof state.opening.shortfall === 'object' ? { shortfall: clone(state.opening.shortfall) } : {}),
             } : null,
-            turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
+            turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(turn => publicTurn(turn, state)),
             pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
             ending: state.ending ? {
                 class: state.ending.class,
@@ -685,6 +689,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             ...(pendingCheck ? { pendingCheck } : {}),
             ...(adventure ? { adventure } : {}),
             ...(trade ? { trade } : {}),
+            ...(kamige ? { kamige } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits, traits: Boolean(state.sheetPack) }),
             powers: publicPowers(state.powers),

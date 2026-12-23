@@ -12,6 +12,7 @@ import { skillRating } from './character.js';
 import { rollFor } from './dice.js';
 import { resolveEffects, turnTickEffects } from './effects.js';
 import { evaluateCondition, evaluateEnding } from './endings.js';
+import { afterTalk, cutShort, sceneTopics } from './kamige.js';
 import { bkOutcome, formatRuling, outcomeKey, OUTCOMES } from './outcome.js';
 import { PlayError } from './play-error.js';
 import { applyPreview, event } from './preview.js';
@@ -220,7 +221,7 @@ export function dialogueFor(state, world, npc) {
     const name = npcName(world, npc);
     const leads = leadTopics(state, npc, name);
     const hiddenLeads = leads.filter(topic => topic.lead && !topic.root).map(topic => topic.id);
-    const topics = [...leads, ...stockTopics(state, world, npc, name, hiddenLeads)].map(topic => ({
+    const topics = [...sceneTopics(state, world, npc), ...leads, ...stockTopics(state, world, npc, name, hiddenLeads)].map(topic => ({
         effects: [],
         opens: [],
         closes: [],
@@ -278,6 +279,7 @@ function effectCtx(state, game) {
         tierId: game.tierId,
         noSecondWind: true,
         signature: signatureFor(game.signatureId ?? 'none'),
+        ...(game.typed ? { typed: true } : {}),
     };
 }
 
@@ -306,7 +308,7 @@ export function talkCards(state, game, set = 0) {
     for (const npc of state.scene?.npcsPresent ?? []) {
         if (cards.length >= TALK_ROW_MAX) break;
         if (!canTalkTo(state, game.world, npc)) continue;
-        const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter');
+        const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter' || topic.scene);
         if (!topics.length) continue;
         cards.push({
             id: `t${state.turn}s${set}k${cards.length}`,
@@ -542,9 +544,20 @@ function closeOrOffer(events, after, game, { solved = false } = {}) {
  * act completes with it, as a battle's last round does.
  */
 function endEvents(state, game, data) {
+    if (state.kamige) return endSceneTalk(state, game, data);
     const ended = event('dialogue.ended', state.turn, data);
     const after = applyPreview(state, [ended], game.at);
     return actCompletes(after) ? [ended, event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [ended];
+}
+
+// In a kamige a talk that ran out of patience still hands over what the scene
+// needed, in short, and may be the last thing its scene waited for.
+function endSceneTalk(state, game, data) {
+    const cut = data.reason === 'patience' ? cutShort(state, game.world, state.adventure.talk.npc) : { ids: [], gists: [], effects: [] };
+    const ended = event('dialogue.ended', state.turn, { ...data, ...(cut.ids.length ? { cut: cut.ids, summary: cut.gists } : {}) });
+    const { events, after } = afterTalk(applyPreview(state, [ended], game.at), game, cut, (at, effects) => resolveEffects(at, effects, effectCtx(at, game)).effects);
+    const done = actCompletes(after) ? [event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [];
+    return [ended, ...events, ...done];
 }
 
 function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
@@ -772,6 +785,8 @@ export function talkChoose(state, game, body, { actOnItem }) {
     const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
     const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!hasChoiceId ? rawSay : ''));
     if (combined) {
+        // Typed words never move a kamige's meters, whatever line they are matched to (see resolveEffects).
+        game = { ...game, typed: true };
         const topic = matchTypedTopic(state, game.world, combined, game.freeActionAdjudication ?? null);
         if (topic) return talkExchange(state, game, topic, { typed: combined });
         const named = rawFree ? typedItem(state, rawFree) : null;

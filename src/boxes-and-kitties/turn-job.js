@@ -958,9 +958,9 @@ async function offerChoices(jobContext, options, state, data) {
     return { ...data, choices: diff.choices, source: diff.source };
 }
 
-// An ordinary set: not a battle deck and not the finale, which stay code-made.
+// An ordinary set: not a battle deck, the finale or a kamige scene's own cards, which stay code-made.
 function modelOffer(data) {
-    return Boolean(data) && !data.finale && data.source !== 'battle' && !data.battleDeck;
+    return Boolean(data) && !data.finale && !['battle', 'scene'].includes(data.source) && !data.battleDeck;
 }
 
 function offersFollow(events, index) {

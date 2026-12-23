@@ -262,7 +262,8 @@ function collectFullTurns(dir, campaign) {
     for (const record of log.events) {
         if (record.type === 'campaign.begun') {
             if (Array.isArray(record.data?.prefixTurns)) {
-                turns.push(...clone(record.data.prefixTurns));
+                const begun = record.data.state;
+                turns.push(...(begun?.kamige ? record.data.prefixTurns.map(turn => publicTurn(turn, begun)) : clone(record.data.prefixTurns)));
             }
             if (Number.isInteger(record.data?.prefixResolvedTurns)) {
                 resolvedTurns = record.data.prefixResolvedTurns;
@@ -273,7 +274,7 @@ function collectFullTurns(dir, campaign) {
             resolvedTurns += 1;
         }
         if (record.type === 'turn.narrated' && state.turns?.length) {
-            turns.push(publicTurn(state.turns[state.turns.length - 1]));
+            turns.push(publicTurn(state.turns[state.turns.length - 1], state));
         }
     }
     return { turns, resolvedTurns, headSeq: log.head.seq, headHash: log.head.hash };

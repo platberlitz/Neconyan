@@ -294,6 +294,7 @@ function effectCtx(state, game) {
         tierId: game.tierId,
         noSecondWind: true,
         signature: signatureFor(game.signatureId ?? 'none'),
+        ...(game.typed ? { typed: true } : {}),
     };
 }
 

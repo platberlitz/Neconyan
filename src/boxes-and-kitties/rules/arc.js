@@ -5,6 +5,7 @@
 import { ACT_COUNT, TRAINING_CAP } from './constants.js';
 import { skillRating } from './character.js';
 import { sheetRestDelta } from './persona-sheet.js';
+import { chapterDone, finaleOpen } from './kamige-conditions.js';
 import { ADVANCE_AMOUNTS, BAND_ORDER, LENGTHS, REST, SKILLS, TIERS } from './tables/v1.js';
 
 const SKILL_ORDER = Object.keys(SKILLS);
@@ -95,13 +96,16 @@ export function doomFill(state) {
 }
 
 // An act (1 or 2) ends when its objective fills. Act 3 ends with the finale.
+// A kamige's chapter ends with its last scene instead.
 export function actCompletes(state) {
+    if (state.kamige) return state.act < ACT_COUNT && chapterDone(state);
     return state.act < ACT_COUNT && isObjectiveFull(state);
 }
 
 // Whether the set offered on `turn` must be the finale, and whether the
 // turn cap forced it.
 export function finaleDue(state, lengthId, turn = state.turn) {
+    if (state.kamige) return { due: finaleOpen(state), forced: false };
     const cap = turnCap(lengthId);
     if (turn > cap) return { due: true, forced: true };
     if (state.act >= ACT_COUNT && isObjectiveFull(state)) return { due: true, forced: false };

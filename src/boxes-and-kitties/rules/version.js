@@ -1,6 +1,7 @@
 // The rules version a campaign freezes when it begins: the version label and
 // a hash of every table it plays by.
 
+import { KAMIGE_RULES_VERSION, KAMIGE_TABLES } from './tables/kamige-v1.js';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import { RULES_VERSION } from './constants.js';
 import { RULES_TABLES } from './tables/v1.js';
@@ -48,4 +49,11 @@ export const LEVELS_RULES_HASH = sha256Hex(canonicalJson(LEVELS_TABLES));
 
 export function levelsTerms() {
     return { version: LEVELS_RULES_VERSION, hash: LEVELS_RULES_HASH };
+}
+
+// Kamige rules: scenes, decisions and bonds, for visual novels only.
+export const KAMIGE_RULES_HASH = sha256Hex(canonicalJson(KAMIGE_TABLES));
+
+export function kamigeTerms() {
+    return { version: KAMIGE_RULES_VERSION, hash: KAMIGE_RULES_HASH };
 }

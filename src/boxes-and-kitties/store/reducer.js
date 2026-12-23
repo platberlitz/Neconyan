@@ -12,6 +12,7 @@ import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed, talkRolled } from 
 import { TRADE_HANDLERS } from './trade-reducer.js';
 import { SHEET_HANDLERS } from './sheet-reducer.js';
 import { LEVEL_HANDLERS } from './levels-reducer.js';
+import { KAMIGE_HANDLERS, noteSceneDone } from './kamige-reducer.js';
 import { noteLevelUse, refreshLevelCap } from '../rules/levels.js';
 import { notePowerUpgrade } from '../rules/power-upgrades.js';
 import { packHeld, payActPurse } from '../rules/trade.js';
@@ -176,6 +177,9 @@ const HANDLERS = {
         // So do the Talk chips, one per person present with something to say.
         if (Array.isArray(data.talks) && data.talks.length) state.choices.talks = clone(data.talks);
         else delete state.choices.talks;
+        // The question a kamige's scene is asking.
+        if (data.decision) state.choices.decision = clone(data.decision);
+        else delete state.choices.decision;
         state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: [...data.choices, ...leads].map(brief) });
         if (data.battleDeck && state.battle) {
             state.battle.deck = clone(data.battleDeck);
@@ -215,6 +219,7 @@ const HANDLERS = {
         };
         // A Talk chip rides beside the set, so the turn keeps the chip it locked.
         if (data.talk && typeof data.talk === 'object') state.current.talk = clone(data.talk);
+        if (data.sceneCard) noteSceneDone(state, data.sceneCard.done, data.sceneCard.cut);
         if (data.calloutHeatState && typeof data.calloutHeatState === 'object') {
             if (Number.isInteger(data.calloutHeatState.heat)) state.clocks.extra.calloutHeat = data.calloutHeatState.heat;
             if (Number.isInteger(data.calloutHeatState.cleanTurns)) state.clocks.extra.calloutCleanTurns = data.calloutHeatState.cleanTurns;
@@ -739,6 +744,7 @@ const HANDLERS = {
     ...TRADE_HANDLERS,
     ...SHEET_HANDLERS,
     ...LEVEL_HANDLERS,
+    ...KAMIGE_HANDLERS,
 };
 
 /**

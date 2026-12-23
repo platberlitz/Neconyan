@@ -109,7 +109,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         if (record.type === 'campaign.begun') {
             if (Array.isArray(record.data?.prefixTurns)) {
                 for (const prefixTurn of record.data.prefixTurns) {
-                    const pt = publicTurn(prefixTurn);
+                    const pt = publicTurn(prefixTurn, record.data.state);
                     turns.push(pt);
                     if (pt.writeForPlayer) sawPersonaVoiceOn = true;
                     else sawPersonaVoiceOff = true;
@@ -118,7 +118,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         }
         state = reduce(state, record);
         if (record.type === 'turn.narrated' && state.turns?.length) {
-            const narratedTurn = publicTurn(state.turns[state.turns.length - 1]);
+            const narratedTurn = publicTurn(state.turns[state.turns.length - 1], state);
             turns.push(narratedTurn);
             if (narratedTurn.writeForPlayer) sawPersonaVoiceOn = true;
             else sawPersonaVoiceOff = true;

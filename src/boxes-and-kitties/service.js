@@ -125,6 +125,7 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
+import { kamigeBeginEvents, kamigeOf, publicKamigeEffects } from './rules/kamige.js';
 import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
@@ -3149,7 +3150,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const dialogue = publicExchange(result.dialogue, Boolean(job));
     return {
         status: 202,
-        body: { seq: view.state.seq, ruling: result.ruling ?? null, duplicate: Boolean(result.duplicate), ...(dialogue ? { dialogue } : {}), state: view.state, jobId },
+        body: { seq: view.state.seq, ruling: publicRuling(result.ruling, view.state), duplicate: Boolean(result.duplicate), ...(dialogue ? { dialogue } : {}), state: view.state, jobId },
     };
 }
 
@@ -3241,7 +3242,7 @@ export async function choose(accountRoot, id, body) {
     }
     const dialogue = publicExchange(result.dialogue);
     if (dialogue) extra.dialogue = dialogue;
-    return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
+    return { status: 202, body: { seq: view.state.seq, ruling: publicRuling(result.ruling, view.state), duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
 }
 
 function partyCommand(state, game, body) {
@@ -3308,7 +3309,7 @@ export async function useItem(accountRoot, id, body) {
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
-        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+        body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
     };
 }
 
@@ -3382,7 +3383,7 @@ export async function tradeItem(accountRoot, id, body) {
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
-        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+        body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
     };
 }
 
@@ -3403,7 +3404,7 @@ export async function buyHint(accountRoot, id, body) {
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
-        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+        body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
     };
 }
 
@@ -4211,10 +4212,10 @@ export async function campaignTurns(accountRoot, id, { before = null, limit = 20
             state = reduce(state, record);
             if (record.type === 'campaign.begun' && Array.isArray(record.data?.prefixTurns)) {
                 for (const prefixTurn of record.data.prefixTurns) {
-                    turns.push(publicTurn(prefixTurn));
+                    turns.push(publicTurn(prefixTurn, state));
                 }
             }
-            if (record.type === 'turn.narrated' && state.turns?.length) turns.push(publicTurn(state.turns[state.turns.length - 1]));
+            if (record.type === 'turn.narrated' && state.turns?.length) turns.push(publicTurn(state.turns[state.turns.length - 1], state));
         }
         const eligible = before === null ? turns : turns.filter(turn => turn.n < before);
         const page = eligible.slice(-limit);
@@ -4677,6 +4678,16 @@ export async function campaignPortrait(accountRoot, id) {
     return { bytes, mime: extension === 'webp' ? 'image/webp' : extension === 'png' ? 'image/png' : 'image/jpeg' };
 }
 
+// A kamige's ruling leaves without what its answers are worth.
+export function publicRuling(ruling, view) {
+    return ruling && view.kamige ? { ...ruling, effects: publicKamigeEffects(ruling.effects) } : ruling ?? null;
+}
+
+// What using or buying an item did, with the same care.
+export function publicOutcome(outcome, view) {
+    return outcome?.effects && view.kamige ? { ...outcome, effects: publicKamigeEffects(outcome.effects) } : outcome ?? null;
+}
+
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
 function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, at }) {
@@ -4686,10 +4697,12 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
     // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
     const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
-    if (!created.state.trade) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
+    enabled.push(...kamigeBeginEvents(created.state, game));
+    const runs = name => !kamigeOf(world) || kamigeOf(world).systems?.[name] === true;
+    if (!created.state.trade && runs('trading')) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
     enabled.push(...sheet);
     // Levelling (plan 9.8): on unless Setup turned it off, at the chosen pace.
-    if (levels?.enabled && !created.state.levels) {
+    if (levels?.enabled && runs('levels') && !created.state.levels) {
         const levelling = { type: 'levels.enabled', turn: 0, data: levelsEnabledData({ pace: levels.pace, startLevel: levels.startLevel, source: 'begin' }) };
         enabled.push(...withLevelEvents(tm.applyPreview(created.state, enabled, at), [levelling], { tierId: game.tierId, draw: () => 1, at }).events);
     }

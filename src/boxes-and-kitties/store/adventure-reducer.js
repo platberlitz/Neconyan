@@ -1,3 +1,4 @@
+import { noteSceneDone } from './kamige-reducer.js';
 import { clone } from '../rules/canonical.js';
 import { emptyAdventure, touchQuick } from '../rules/adventure.js';
 import { HINT_LEVELS } from '../rules/tables/adventure-v1.js';
@@ -292,7 +293,9 @@ export const ADVENTURE_HANDLERS = {
             lastChoiceId: text(data.choiceId) ?? talk.lastChoiceId ?? null,
             lastTyped: talk.lastTyped ?? null,
             log: clone(list(talk.log)),
+            ...(data.summary ? { summary: [...data.summary] } : {}),
         };
+        if (data.cut) noteSceneDone(state, data.cut, true);
         state.mode = talk.fromMode ?? 'exploration';
         adventure.talk = null;
         // The conversation was the turn: it is narrated now, as a battle's close is.

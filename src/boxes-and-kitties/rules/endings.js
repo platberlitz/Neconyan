@@ -1,3 +1,4 @@
+import { kamigeLeaf } from './kamige-conditions.js';
 import { OUTCOMES } from './outcome.js';
 import { SKILLS } from './tables/v1.js';
 import { signatureFor } from './signature.js';
@@ -74,6 +75,10 @@ export function evaluateCondition(condition, state) {
     }
     if (typeof condition.flag === 'string') {
         return state.flags?.[condition.flag] === true;
+    }
+    if (state.kamige) {
+        const asked = kamigeLeaf(condition, state, compare);
+        if (asked !== undefined) return asked;
     }
     if (typeof condition.npc === 'string') {
         const npc = state.npcs?.[condition.npc];

@@ -112,6 +112,60 @@ Only a `/1` upgrade or a new build becomes a campaign by default. A stored `/2` 
 
 The v1 test build compiles to the same hashes, and a game begun from it gets the same sealed world, as on `06f15016d`. The six rule table hashes and the Part 1 and pre-sheet fixtures are unchanged.
 
+## V1: the rule pack and the scene chart
+
+V1 adds rules only. No kamige can be started in the app yet, and campaigns never write the new events.
+
+**Where things live.** The chart, meters and written lines sit in the sealed world at `world.sealed.kamige`. Progress sits in `state.kamige`, which a campaign does not have. The rules are in `rules/kamige.js`, `rules/kamige-conditions.js` and `rules/tables/kamige-v1.js`. The table file is pinned like the other six, whose pins did not change. V5 settles its figures and moves the new pin once, before any game can be started on it.
+
+**Names.** 'Routes' already means the ways to follow a lead, and `relationship` is already a stake. In code the new parts are therefore:
+
+- `bonds`: what a person feels about the player, with meters and a stage.
+- `state.kamige.route` and the condition `{ route }`: the kamige route. A lead's route stays `choice.lead.route`.
+- `chart`: the ordered scenes. `state.scene` stays the place and the people in it.
+
+**Decisions the plan left open:**
+
+- A kamige has no turn limit. Chapters end when their scenes are done, so the overtime Doom rule and the forced finale are off. Losing all health or Resolve still ends the game.
+- Required lines come before the scene's decisions. Decisions are offered one at a time.
+- If the person who holds a required line cannot speak, a 'go on' card gives the player its summary. A scene can therefore never block.
+- When patience runs out, the summary hands over the facts, flags and items of the unheard required lines, but no meter points.
+- Offered answers cannot be rerolled, because the author wrote them.
+- `kamige.enabled` also records which optional systems are on (fights, trading, calamities, levels).
+- `scene.closed` also records the next scene, so a replay cannot pick a different one.
+- A scene's cards are marked `scene`, and the model step that rewrites ordinary cards skips them.
+- The chart alone decides the place and who is present. In a kamige the model's `location` and `npcsPresent` are ignored; its scene title, mood and other cosmetic fields still apply. (Test.)
+
+**Typed lines never move a meter.** When a typed sentence is matched to a written line, by the model or by its words, the line still gives its words, facts, flags and items. It gives no meter points and does not change a bond's condition. Those change only when the player presses a card or plaque. (Test.) Two consequences:
+
+- A typed line can still reveal what someone likes, and can still change the ordinary attitude campaigns also have.
+- The line is then used up, so its meter points cannot be earned later. Options: (a) keep this; (b) keep the line on offer as a card until it is pressed. Recommended: (a), as it is simpler and the line has been said, provided the screen tells the player that pressing a line is what counts.
+
+**What the browser is told about past turns.** Turn effects show only which way a meter went, never the amount, and flags are left out. This covers the current view, the turns route, saved copies, loaded runs with their earlier turns, finished runs, and the replies to choices and items. (Test.)
+
+**A player who keeps walking away.** Leaving a talk before the required line is said costs a turn and nothing else. The line stays on offer and the scene waits, without a limit. The first simulation run showed this: a simulated player that always took the last card always chose 'leave' and never finished. That player now leaves only when nothing else is on offer, and a separate test pins the waiting. Options: (a) keep it, since nothing is lost and the line is always there; (b) treat repeated leaving as 'They cut it short'. Recommended: (a).
+
+**For later milestones:**
+
+- V2: the chart check must refuse a line id that appears in more than one scene. A repeated line would count as already heard.
+- V3: the view still sends a reroll count and a goal clock, which stays at zero in a kamige. The screen should show neither.
+- V5: limits on meter points per scene, stage events and attitude following the stage are not enforced yet. Only the range of each meter is.
+
+### Simulated games
+
+`tests/boxes-and-kitties-kamige-balance.sim.js` plays 1,000 seeded games per length without a model. It takes about ten minutes, so it runs with the other balance simulations (`npm run test:bk-balance`, on GitHub) and not under the `.node.js` name in the plan. Every game reached an ending.
+
+| Length | Reached the finale | Triumph | Victory | Pyrrhic | Defeat | Death | Broken | Most presses |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Short | 911 | 21 | 180 | 160 | 637 | 2 | 0 | 99 |
+| Standard | 977 | 15 | 197 | 190 | 568 | 30 | 0 | 122 |
+| Long | 698 | 8 | 149 | 145 | 374 | 324 | 0 | 185 |
+| Epic | 570 | 15 | 144 | 98 | 292 | 447 | 4 | 255 |
+
+The players are simulated: two pick at random and one takes the last card, leaving a talk only when nothing else is on offer. The figures say nothing about how hard a game is for a person. They do show that long and epic games often end before the finale. The review read this as tuning, not a rule fault: failed checked actions cost health while levelling and trading are off, and early deaths concentrate on the two hardest difficulties. V5 tunes it.
+
+The full run came before the later edits (the `scene` label, the fixed place and people, and typed lines). A run of 12 games per length after them also passed.
+
 ## Repeating the shell measurement
 
 Run this from the repository root with Node 24. It works in a new temporary folder and changes nothing in the checkout.

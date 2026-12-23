@@ -29,7 +29,7 @@ import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { activeEdge, activeWard } from './adventure.js';
 import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
-import { startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
+import { canTalkTo, startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
 import { actOnItem } from './items.js';
 import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
@@ -44,6 +44,7 @@ import {
     startEncounter,
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
+import { openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
 
@@ -93,21 +94,24 @@ export function offerEvent(state, game, set = 0) {
     const due = finaleDue(state, game.lengthId);
     const finale = due.due || due.forced || (set > 0 && Boolean(state.choices?.finale));
     const ctx = choiceCtx(state, game, set, { forced: due.forced });
+    // A kamige offers what its current scene asks; a campaign its usual four.
+    const own = state.kamige && !finale ? sceneOffer(state, game, { ...ctx, canTalk: npc => canTalkTo(state, game.world, npc) }) : null;
     const choices = finale
         ? buildFinaleChoices(state, game.world, ctx)
-        : buildFallbackChoices(state, game.world, ctx);
-    const encounter = finale ? null : encounterChoice(state, game, set);
+        : own?.choices ?? buildFallbackChoices(state, game.world, ctx);
+    const encounter = finale || !systemOn(state, 'fights') ? null : encounterChoice(state, game, set);
     const leads = finale ? [] : leadCards(state, game, set);
     const talks = finale ? [] : talkCards(state, game, set);
     return event('choices.offered', state.turn, {
         turn: state.turn,
         set,
-        source: ctx.source,
+        source: own ? 'scene' : ctx.source,
         finale,
         choices,
         ...(encounter ? { encounter } : {}),
         ...(leads.length ? { leads } : {}),
         ...(talks.length ? { talks } : {}),
+        ...(own?.decision ? { decision: own.decision } : {}),
     });
 }
 
@@ -372,6 +376,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             ...(choice.origin === 'free-action' ? { origin: 'free-action', freeAction: choice } : {}),
             ...(calloutHeatState ? { calloutHeatState } : {}),
             ...(Array.isArray(fixed) && !callout ? { noRoll: true } : {}),
+            ...(choice.sceneCard ? { sceneCard: choice.sceneCard } : {}),
         }),
     ];
 
@@ -420,6 +425,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         ...winds.map(entry => event('secondwind.spent', state.turn, entry.data)),
         ...(rollRequired && !callout ? avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }) : []),
         ...(choice.lead && !callout ? [leadOutcomeEvent(state, choice, outcome)] : []),
+        ...(choice.decision ? [event('decision.made', state.turn, choice.decision)] : []),
     );
 
     let after = applyPreview(state, events, game.at);
@@ -436,6 +442,11 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         finale: finale ? { outcome } : null,
         check: rollRequired && !callout ? { skill: choice.skill, target: choice.target, outcome } : null,
     });
+    if (!ending && after.kamige) {
+        const closing = settleScene(after, game, { force: choice.kind === 'scene-on' });
+        events.push(...closing);
+        after = applyPreview(after, closing, game.at);
+    }
     let tail;
     if (ending) {
         tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
@@ -621,6 +632,16 @@ export function choose(state, game, body = {}) {
     }
     if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
     if (choice.kind === 'talk') return startTalk(state, game, choice, say);
+    if (choice.kind === 'decision' || choice.kind === 'scene-on') {
+        // A kamige's answers never roll: the chart says what each one does.
+        return resolveExplorationTurn(state, game, choice, say, {
+            slot: 'check',
+            rollRequired: false,
+            fixed: sceneCardEffects(state, game, choice),
+            callout: null,
+            calloutHeatState: cleanHeatState,
+        });
+    }
     if (choice.lead?.route === 'costly') {
         // The costly way past a lock never rolls: its sealed costs and the step land as they are.
         return resolveExplorationTurn(state, game, choice, say, {
@@ -651,6 +672,8 @@ export function templateNarration(state) {
     if (current.callout) {
         return 'You try to force the moment, but the world refuses to bend. That stunt costs you dearly.';
     }
+    const sceneWords = state.kamige ? sceneNarration(state, choice, talkName(choice)) : null;
+    if (sceneWords) return sceneWords;
     if (choice.kind === 'talk') {
         const last = state.adventure?.lastTalk;
         const name = talkName(choice);
@@ -700,10 +723,10 @@ export function turnJob(state, game) {
     })];
     if (nextPhase === 'awaiting-choice') {
         let previewed = applyPreview(state, events, game.at);
-        const scene = sceneEvent(previewed, game.world);
-        if (scene) {
-            events.push(scene);
-            previewed = applyPreview(previewed, [scene], game.at);
+        const scenes = previewed.kamige ? openNextScene(previewed, game) : [sceneEvent(previewed, game.world)].filter(Boolean);
+        if (scenes.length) {
+            events.push(...scenes);
+            previewed = applyPreview(previewed, scenes, game.at);
         }
         previewed = withLeadEvents(events, previewed, game);
         events.push(offerEvent(previewed, game, 0));
@@ -728,6 +751,7 @@ export function reroll(state, game, body = {}) {
     }
     requireSeq(state, body);
     if (state.mode === 'dialogue') throw new PlayError(409, 'in_dialogue', 'Finish the conversation first.');
+    if (state.kamige) throw new PlayError(409, 'no_reroll', 'The answers in a kamige are fixed, so there is nothing to reroll.');
     if ((state.choices?.turnRerollsUsed ?? 0) >= MAX_REROLLS_PER_TURN) {
         throw new PlayError(409, 'reroll_spent', 'You have already rerolled this turn.');
     }
@@ -821,8 +845,10 @@ export function advance(state, game, body = {}) {
             artCue: null,
         },
     });
-    events.push(scene);
-    after = applyPreview(after, [scene], game.at);
+    const chapter = openChapter(after, game);
+    const scenes = chapter.length ? chapter : [scene];
+    events.push(...scenes);
+    after = applyPreview(after, scenes, game.at);
     const arrivals = actJoinEvents(after, game, nextAct);
     if (arrivals.length > 0) {
         events.push(...arrivals);
