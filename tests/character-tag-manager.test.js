@@ -641,9 +641,6 @@ describe('Character Tag Manager template, wiring and styling contracts', () => {
     const indexHtml = read('public/index.html');
     const tagsJs = read('public/scripts/tags.js');
     const tagsCss = read('public/css/neconyan-character-tags.css');
-    const swJs = read('public/sw.js');
-    const tabsJs = read('public/scripts/neconyan-tabs.js');
-    const cacheVersion = swJs.match(/NN_SW_CACHE_VERSION = 'neconyan-cache-v([^']+)'/)[1];
 
     test('ships both panels and keeps every legacy tag manager selector', () => {
         for (const selector of [
@@ -795,12 +792,7 @@ describe('Character Tag Manager template, wiring and styling contracts', () => {
         expect(tagsCss).toMatch(/@media \(max-width: 768px\)/);
     });
 
-    test('bumps every stylesheet cache version together', () => {
-        expect(cacheVersion).toBe('20261223-meownuscript-ideas');
-        expect(tabsJs).toContain(`NN_SHELL_STYLE_STYLESHEET_VERSION = '${cacheVersion}'`);
-        expect(indexHtml).not.toContain('20261101-faithful-trackers');
-        expect(indexHtml).not.toContain('20261104-agents-prefill');
-        expect(indexHtml).not.toContain('20261104-shell-style-previews');
-        expect(indexHtml).toContain(`css/neconyan-character-tags.css?v=${cacheVersion}`);
+    test('loads its stylesheet without a hand-written label', () => {
+        expect(indexHtml).toContain('href="css/neconyan-character-tags.css"');
     });
 });

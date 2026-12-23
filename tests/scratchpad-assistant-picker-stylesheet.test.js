@@ -74,7 +74,7 @@ describe('Scratchpad assistant picker stylesheet loading', () => {
     });
 
     test('loadScratchpadStylesheet loads the Scratchpad CSS asset with its canonical id', async () => {
-        expect(SCRATCHPAD_STYLESHEET).toMatch(/^css\/neconyan-scratchpad\.css\?v=/);
+        expect(SCRATCHPAD_STYLESHEET).toBe('css/neconyan-scratchpad.css');
         expect(SCRATCHPAD_STYLESHEET_ID).toBe('neconyan-scratchpad-css');
 
         await loadScratchpadStylesheet();

@@ -161,6 +161,29 @@ describe('frontend asset manifest rewriting', () => {
         }
     });
 
+    test('gives the page a label for every sheet in css, and moves only the label of a sheet that changed', () => {
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'frontend-labels-'));
+        try {
+            fs.mkdirSync(path.join(work, 'css', 'shell-styles'), { recursive: true });
+            fs.writeFileSync(path.join(work, 'css', 'same.css'), 'body { color: red; }');
+            fs.writeFileSync(path.join(work, 'css', 'shell-styles', 'look.css'), 'body { color: blue; }');
+            fs.writeFileSync(path.join(work, 'other.css'), 'body { color: green; }');
+            const read = () => {
+                const html = rewriteFrontendHtml('<script type="application/json" id="neconyan-style-labels">{}</script>', { enabled: false, styleMap: buildPublicStyleMap(work) });
+                return JSON.parse(html.match(/>([^<]*)</)[1]);
+            };
+            const before = read();
+            expect(Object.keys(before).sort()).toEqual(['css/same.css', 'css/shell-styles/look.css']);
+            expect(buildPublicStyleMap(work)['/css/same.css']).toBe(`/css/same.css?v=${before['css/same.css']}`);
+            fs.writeFileSync(path.join(work, 'css', 'shell-styles', 'look.css'), 'body { color: purple; }');
+            const after = read();
+            expect(after['css/same.css']).toBe(before['css/same.css']);
+            expect(after['css/shell-styles/look.css']).not.toBe(before['css/shell-styles/look.css']);
+        } finally {
+            fs.rmSync(work, { force: true, recursive: true });
+        }
+    });
+
     test('keeps the immutable asset prefix stable for production serving', () => {
         expect(FRONTEND_ASSET_PREFIX).toBe('/frontend-assets/');
     });

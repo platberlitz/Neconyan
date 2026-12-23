@@ -395,6 +395,7 @@
 - PR #1327 (2026-12-23) `feat(custom): show thoughts and send only settings the model takes`
 - PR #1329 (2026-12-23) `fix(custom): drop None on Gemini 3+ and settings GPT-6 refuses`
 - PR #1330 (2026-12-23) `ci(tests): shard PR server tests across 4 parallel jobs`
+- PR #1331 (2026-12-23) `build(styles): calculate cache labels and help revision from files`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

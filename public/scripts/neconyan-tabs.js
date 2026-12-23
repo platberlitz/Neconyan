@@ -65,6 +65,7 @@ import {
 } from './neconyan-native-workspaces.js';
 import { wireHomePersonaChoice } from './scratchpad/home-persona.js';
 import { setUserAvatar } from './personas.js';
+import { styleUrl } from './style-url.js';
 
 wireHomePersonaChoice();
 const nnMobileShellLifecycle = createMobileShellLifecycle();
@@ -180,52 +181,51 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261223-meownuscript-ideas';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261223-meownuscript-ideas', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
-        { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/personas.css', id: 'deferred-personas-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'characters:creator': [
-        // Same URL as the deferred preload in index.html, which moves with every cache bump.
-        { href: `css/neconyan-creator.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`, id: 'deferred-creator-css' },
+        // Same URL as the deferred preload in index.html.
+        { href: 'css/neconyan-creator.css', id: 'deferred-creator-css' },
     ],
     'left:api': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:presets': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:sampling': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:advanced-formatting': [
         { href: 'css/macros.css', id: 'deferred-macros-css' },
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:mewmory': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:agents': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:extensions': [
-        { href: 'css/extensions-panel.css?v=20261223-meownuscript-ideas', id: 'deferred-extensions-panel-css' },
+        { href: 'css/extensions-panel.css', id: 'deferred-extensions-panel-css' },
     ],
     'right:background': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:server': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:console-logs': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:included-tool': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
 });
 const NN_PANEL_STYLE_HOLD_TIMEOUT_MS = 1500;
@@ -5787,10 +5787,10 @@ function initChatAvatarVariables() {
     document.addEventListener('sb:chat-style-updated', () => scheduleChatAvatarVariableUpdate(0));
 }
 
-const NN_KITTYLESS_STYLESHEET_HREF = `css/neconyan-kittyless.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`;
+const NN_KITTYLESS_STYLESHEET_HREF = styleUrl('css/neconyan-kittyless.css');
 
 function getShellStyleStylesheetHref(themeId) {
-    return `css/shell-styles/${themeId}.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`;
+    return styleUrl(`css/shell-styles/${themeId}.css`);
 }
 
 // Calico is the base look in the core sheets; every other shell style layers one lazy sheet on top.
@@ -14243,7 +14243,7 @@ function loadUpdateToastStyles() {
     nnUpdateToastStyles ??= new Promise(resolve => {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = 'css/neconyan-update-toast.css?v=20260926a';
+        link.href = styleUrl('css/neconyan-update-toast.css');
         link.addEventListener('load', resolve, { once: true });
         link.addEventListener('error', resolve, { once: true });
         document.head.append(link);

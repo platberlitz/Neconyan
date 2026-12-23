@@ -101,7 +101,7 @@ describe('Visual Toggles layout', () => {
     });
 
     test('styles ship in a deferred sheet with accent-aware switches', () => {
-        expect(indexHtml).toMatch(/<link href="css\/neconyan-visual-toggles\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+        expect(indexHtml).toMatch(/<link href="css\/neconyan-visual-toggles\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
         expect(visualTogglesCss).toContain('var(--neco-ginger,');
         expect(visualTogglesCss).toContain('var(--neco-on-accent,');
         expect(visualTogglesCss).not.toMatch(/#[0-9a-f]{3,8}\b(?![\w-])/i);

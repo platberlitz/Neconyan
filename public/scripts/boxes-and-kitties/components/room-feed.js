@@ -28,7 +28,7 @@ export function loadRoomStyles() {
     return Promise.all([['play', 'bk-ui-vars'], ['chatroom', 'bk-play-stylesheet']].map(([key, next]) => {
         const id = `bk-${key}-stylesheet`;
         const placed = document.getElementById(id);
-        const loading = loadStylesheetAsync(base.href.replace(/\.css/, `-${key}.css`), { id, priority: 'high' });
+        const loading = loadStylesheetAsync(`css/neconyan-boxes-and-kitties-${key}.css`, { id, priority: 'high' });
         const link = document.getElementById(id);
         if (link && !placed) document.getElementById(next)?.before(link);
         return loading.catch(error => {

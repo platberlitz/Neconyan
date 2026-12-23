@@ -28,7 +28,7 @@ describe('Compact Mode outside the shell', () => {
 
     test('loads as a deferred stylesheet', () => {
         const html = read('public/index.html');
-        expect(html).toMatch(/<link href="css\/neconyan-compact-mode\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+        expect(html).toMatch(/<link href="css\/neconyan-compact-mode\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
     });
 
     test('only applies while Compact Mode is on', () => {

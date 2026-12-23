@@ -134,7 +134,7 @@ describe('Chat, Advanced and Privacy & alerts settings layout', () => {
     });
 
     test('ships its styles in a deferred, accent-aware sheet', () => {
-        expect(indexHtml).toMatch(/<link href="css\/neconyan-chat-writing\.css\?v=[^"]+" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
+        expect(indexHtml).toMatch(/<link href="css\/neconyan-chat-writing\.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">/);
         expect(motionTest).toContain('new URL(\'../public/css/neconyan-chat-writing.css\', import.meta.url)');
         expect(chatWritingCss).toContain('var(--neco-ginger,');
         expect(chatWritingCss).not.toMatch(/#[0-9a-f]{3,8}\b(?![\w-])/i);

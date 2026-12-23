@@ -8,8 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_VERSION = '20261223-meownuscript-ideas';
-const sheetUrl = part => `css/neconyan-boxes-and-kitties${part}.css?v=${STYLESHEET_VERSION}`;
+const sheetUrl = part => `css/neconyan-boxes-and-kitties${part}.css`;
 const BASE_STYLESHEETS = Object.freeze([
     ['bk-stylesheet', sheetUrl('')],
     ['bk-panels-stylesheet', sheetUrl('-panels')],

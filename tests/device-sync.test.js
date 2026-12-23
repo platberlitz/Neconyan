@@ -17,8 +17,7 @@ describe('Device sync shell and shipping contracts', () => {
     test('keeps sync styling deferred, accent-aware and free of motion or hardcoded button colours', () => {
         const css = read('public/css/neconyan-device-sync.css');
         const html = read('public/index.html');
-        const version = read('public/sw.js').match(/NN_SW_CACHE_VERSION = 'neconyan-cache-v([^']+)'/)[1];
-        expect(html).toContain(`<link href="css/neconyan-device-sync.css?v=${version}" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">`);
+        expect(html).toContain('<link href="css/neconyan-device-sync.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">');
         for (const token of ['--neco-ginger', '--neco-ginger-hover', '--neco-on-accent']) expect(css).toContain(token);
         expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|!important|\b(?:transition|animation)\s*:/i);
     });

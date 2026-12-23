@@ -24964,7 +24964,7 @@ async function handleMetadataDrop(e) {
 
 // === Image Sandbox ===
 const SANDBOX_TOOL_ID = "image-sandbox";
-const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css?v=20261223-meownuscript-ideas";
+const SANDBOX_STYLESHEET = "scripts/extensions/quick-image-gen/sandbox.css";
 
 // The Sandbox's modules are fetched the first time it opens, so they are not part of the cold start. Every caller shares one load,
 // and a failed load is forgotten so Retry starts a new one. WebKit never asks again for a file that failed as another module's

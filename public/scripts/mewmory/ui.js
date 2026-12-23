@@ -18,6 +18,7 @@ import {
     defaultDecisionThreshold, detectMessageWindowPreset, effectiveDecisionMode, findDecisionPreset, isDecisionModel,
 } from './jev-presets.js';
 import { SETTINGS_FOLDS, matchesTerms, otherRoleMatches, readOpenFolds, searchTerms } from './settings-search.js';
+import { styleUrl } from '../style-url.js';
 
 function displayedSkipReason(reason) {
     if (reason === 'Entity ID is empty or too long.') return 'A character or object reference is missing or invalid.';
@@ -3284,7 +3285,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261223-meownuscript-ideas';
+        style.href = styleUrl('css/mewmory.css');
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
