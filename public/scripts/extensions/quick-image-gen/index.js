@@ -4423,12 +4423,28 @@ function cancelTrackedComfyPromptOnce(tracked) {
     return tracked.cancelPromise;
 }
 
+// The next A1111 request to this server waits for the interrupt, so it cannot cancel newer work.
+function interruptA1111Server(baseUrl) {
+    const interruptController = new AbortController();
+    const timeoutId = setTimeout(() => interruptController.abort(), 2000);
+    const barrier = corsFetch(`${baseUrl}/sdapi/v1/interrupt`, {
+        method: "POST",
+        redirect: "error",
+        signal: interruptController.signal,
+    }).catch(() => {}).finally(() => clearTimeout(timeoutId));
+    localCancellationBarriers.set(baseUrl, barrier);
+    barrier.finally(() => {
+        if (localCancellationBarriers.get(baseUrl) === barrier) localCancellationBarriers.delete(baseUrl);
+    }).catch(() => {});
+}
+
 function abortExternalGenerationRun(run, reason) {
     if (!run || run.signal.aborted) return false;
     run.controller.abort(reason instanceof DOMException ? reason : new DOMException("Generation cancelled", "AbortError"));
     if (run.comfyPrompt) {
         void cancelTrackedComfyPromptOnce(run.comfyPrompt).catch(error => log(`ComfyUI cancellation failed: ${error.message}`));
     }
+    if (run.a1111InterruptUrl) interruptA1111Server(run.a1111InterruptUrl);
     return true;
 }
 
@@ -4445,6 +4461,7 @@ function enqueueExternalGeneration(task, parentSignal = null) {
         controller,
         signal: controller.signal,
         comfyPrompt: null,
+        a1111InterruptUrl: "",
         // Neconyan divergence: capability runs own budgets independently of interactive generation.
         context: { outputBudget: { count: 0, bytes: 0, error: null } },
     };
@@ -4530,17 +4547,7 @@ function requestGenerationCancel(reason = "Generation cancelled by user", { forc
                     }).catch(error => log(`ComfyUI cancellation failed: ${error.message}`));
                 }
             } else if (settings.a1111InterruptServer === true && a1111WorkSubmitted) {
-                const interruptController = new AbortController();
-                const timeoutId = setTimeout(() => interruptController.abort(), 2000);
-                const barrier = corsFetch(`${baseUrl}/sdapi/v1/interrupt`, {
-                    method: "POST",
-                    redirect: "error",
-                    signal: interruptController.signal,
-                }).catch(() => {}).finally(() => clearTimeout(timeoutId));
-                localCancellationBarriers.set(baseUrl, barrier);
-                barrier.finally(() => {
-                    if (localCancellationBarriers.get(baseUrl) === barrier) localCancellationBarriers.delete(baseUrl);
-                }).catch(() => {});
+                interruptA1111Server(baseUrl);
             } else {
                 log("A1111: Skipped global server interrupt (no owned request submitted or shared-server interrupt disabled)");
             }
@@ -9347,6 +9354,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
 
     let requestPayload = payload;
     if (generationOwnerId) a1111SubmittedRunIds.add(generationOwnerId);
+    if (options.externalRun && s.a1111InterruptServer === true) options.externalRun.a1111InterruptUrl = baseUrl;
     let res = await postA1111(requestPayload);
         let responseDetail;
         if (!res.ok && controlNetUnits.length > 0 && res.status === 422) {
@@ -9399,6 +9407,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
         throw error;
     } finally {
         stopProgressPolling();
+        if (options.externalRun) options.externalRun.a1111InterruptUrl = "";
         requestDeadline.dispose();
     }
 }

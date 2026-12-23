@@ -562,6 +562,48 @@ describe('Conversation extension media integration', () => {
         expect(generator.mock.calls[1][4]).toHaveProperty('pixaiEdit', edit);
     });
 
+    test('cancelling an external A1111 run interrupts only a server that is working on it', async () => {
+        const interrupts = [];
+        const context = createQigContext({
+            activeGenerationRun: null,
+            activeExternalGenerationRun: null,
+            externalGenerationTail: Promise.resolve(),
+            nextExternalGenerationRunId: 1,
+            localCancellationBarriers: new Map(),
+            corsFetch: jest.fn(async (url, options) => { interrupts.push([url, options.method]); return { ok: true }; }),
+            log: jest.fn(),
+            hideStatus: jest.fn(),
+        });
+        for (const name of ['getAbortError', 'interruptA1111Server', 'abortExternalGenerationRun']) evaluateInContext(name, context);
+        const enqueue = evaluateInContext('enqueueExternalGeneration', context);
+
+        const submitted = new AbortController();
+        await expect(enqueue(async run => {
+            expect(run.a1111InterruptUrl).toBe('');
+            run.a1111InterruptUrl = 'http://127.0.0.1:7860';
+            submitted.abort();
+            expect(context.localCancellationBarriers.has('http://127.0.0.1:7860')).toBe(true);
+            throw context.getAbortError(run.signal);
+        }, submitted.signal)).rejects.toMatchObject({ name: 'AbortError' });
+        expect(interrupts).toEqual([['http://127.0.0.1:7860/sdapi/v1/interrupt', 'POST']]);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(context.localCancellationBarriers.size).toBe(0);
+
+        // Nothing submitted yet, or the interrupt option is off: the shared server is left alone.
+        const waiting = new AbortController();
+        await expect(enqueue(async run => {
+            waiting.abort();
+            throw context.getAbortError(run.signal);
+        }, waiting.signal)).rejects.toMatchObject({ name: 'AbortError' });
+        expect(interrupts).toHaveLength(1);
+
+        const local = getFunctionSource('genLocal');
+        const mark = local.indexOf('if (options.externalRun && s.a1111InterruptServer === true) options.externalRun.a1111InterruptUrl = baseUrl;');
+        expect(mark).toBeGreaterThan(-1);
+        expect(mark).toBeLessThan(local.indexOf('let res = await postA1111(requestPayload);'));
+        expect(local.slice(local.lastIndexOf('finally {'))).toContain('options.externalRun.a1111InterruptUrl = ""');
+    });
+
     test('tracked Comfy prompt cancellation is deduplicated per prompt', async () => {
         const cancelTrackedComfyPrompt = jest.fn(async () => ({ cancelled: true }));
         const cancelOnce = evaluateFunction('cancelTrackedComfyPromptOnce', { cancelTrackedComfyPrompt });
