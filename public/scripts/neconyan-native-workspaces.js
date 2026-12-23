@@ -477,10 +477,12 @@ function ensureModelConnectionWorkspace(apiRoot) {
     }
     const provider = page.querySelector('#chat_completion_source');
     const providerLabel = provider?.previousElementSibling;
-    if (providerLabel?.tagName === 'H4' && providerLabel.textContent.trim() !== 'Provider') {
-        providerLabel.textContent = 'Provider';
-        providerLabel.removeAttribute('data-i18n');
-        provider.setAttribute('aria-label', 'Provider');
+    // Compared by key: the shown word is translated, and comparing it would write it again on every pass.
+    if (providerLabel?.tagName === 'H4' && providerLabel.dataset.i18n !== 'Provider') {
+        providerLabel.dataset.i18n = 'Provider';
+        providerLabel.textContent = t`Provider`;
+        provider.dataset.i18n = '[aria-label]Provider';
+        provider.setAttribute('aria-label', t`Provider`);
     }
     const customForm = page.querySelector('#custom_form');
     if (customForm) ensureCustomConnectionWorkflow(customForm);

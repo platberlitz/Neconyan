@@ -290,7 +290,15 @@ function setGroupSaveStatus(status, groupId = openGroupId, revision = groupSaveS
     }
 
     element.dataset.saveStatus = normalizedStatus;
-    element.textContent = GROUP_SAVE_STATUS_COPY[normalizedStatus];
+    // The key moves with the state, or the page localiser would put the first state back.
+    const nextCopy = GROUP_SAVE_STATUS_COPY[normalizedStatus];
+    if (element.dataset.i18n !== nextCopy) {
+        element.dataset.i18n = nextCopy;
+    }
+    const shownCopy = translate(nextCopy);
+    if (element.textContent !== shownCopy) {
+        element.textContent = shownCopy;
+    }
 }
 
 function markGroupSaveDirty(groupId = openGroupId) {

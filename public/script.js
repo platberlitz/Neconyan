@@ -1074,8 +1074,13 @@ function setCharacterSaveStatus(status, revision = characterSaveRevision) {
     if (element.dataset.saveStatus !== normalizedStatus) {
         element.dataset.saveStatus = normalizedStatus;
     }
-    if (element.textContent !== nextCopy) {
-        element.textContent = nextCopy;
+    // The key moves with the state, or the page localiser would put the first state back.
+    if (element.dataset.i18n !== nextCopy) {
+        element.dataset.i18n = nextCopy;
+    }
+    const shownCopy = translate(nextCopy);
+    if (element.textContent !== shownCopy) {
+        element.textContent = shownCopy;
     }
 }
 

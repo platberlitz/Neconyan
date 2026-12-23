@@ -595,6 +595,7 @@ describe('Bundled Home roleplay character: Mecha-Kris', () => {
                     closeWorkspace: () => { calls.push('closeWorkspace'); },
                 },
                 t: strings => strings.join(''),
+                uiText: text => text,
                 console,
                 // Stubs throw outer-realm errors, so instanceof Error inside the VM must see that same constructor.
                 Error,

@@ -380,6 +380,7 @@ describe('Neconyan settings and extension controllers', () => {
             createElement: (tag, options) => new HTMLElement(tag, options),
             foldSearchText,
             translate: value => value,
+            t: (strings, ...values) => String.raw({ raw: strings }, ...values),
             normalizeText: value => value, setUniversalSearchActiveIndex() {},
         });
         vm.runInContext([

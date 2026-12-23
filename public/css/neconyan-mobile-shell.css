@@ -3831,3 +3831,9 @@ body.neconyan-notes-open #ica--tracker-panel-handle {
 #neconyan-notes .notes-view-tabs .notes-choice {
     padding-inline: 8px;
 }
+
+/* Longer languages: a preset button never gets narrower than its word; the row wraps instead. */
+@media (max-width: 480px) {
+    body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-bar-row > .sb-preset-actions:not(.sb-preset-more-actions) { flex-wrap: wrap; }
+    body.neconyan #left-nav-panel .sb-preset-bar .sb-preset-bar-row > .sb-preset-actions:not(.sb-preset-more-actions) > .menu_button { min-width: max-content; padding: 0 6px; }
+}

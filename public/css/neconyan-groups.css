@@ -378,7 +378,7 @@
     color: var(--neco-ink, var(--SmartThemeBodyColor));
     font-size: 13px;
     font-weight: 700;
-    white-space: nowrap;
+    white-space: normal;
 }
 
 #right-nav-panel #rm_group_chats_block .sb-group-segmented > button + button {

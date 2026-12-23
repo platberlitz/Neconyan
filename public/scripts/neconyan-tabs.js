@@ -49,7 +49,8 @@ import { bindClearJobHistoryButton } from './job-history-cleanup.js';
 import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import { isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_EVENT, SIMPLE_MODE_HIDDEN_PAGE_TABS } from './neconyan-simple-mode.js';
 import { getSleeperCoat, getSleeperCoatPair, setSleeperCoat, setSleeperCoatPair, SLEEPER_COAT_CHANGE_EVENT, SLEEPER_COAT_GROUPS, SLEEPER_COAT_PAIRS, SLEEPER_COATS, sleeperCoatArt } from './neconyan-sleeper-coats.js';
-import { t, translate } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { uiText } from './ui-text.js';
 import {
     BOTTOM_CHAT_BAR_BUTTON_LABELS,
@@ -817,7 +818,7 @@ function isNeconyanModeExtensionEnabled(definition) {
         return true;
     }
 
-    globalThis.toastr?.info?.(`${definition.label} is unavailable until its extension is enabled.`, definition.label);
+    globalThis.toastr?.info?.(t`${translate(definition.label)} is unavailable until its extension is enabled.`, definition.label);
     void openNeconyanNativeExtensionSettings({ id: definition.extension, label: definition.label });
     return false;
 }
@@ -1472,6 +1473,13 @@ const NN_UNIVERSAL_SEARCH_IDLE_HINT = 'Find pages, tools, settings, characters, 
 const NN_UNIVERSAL_SEARCH_EMPTY_HINT = 'Try a name, a few words from the content, or a shorter query.';
 const NN_UNIVERSAL_SEARCH_RESULT_LIMIT = 12;
 const NN_UNIVERSAL_SEARCH_PAGE_LIMIT = 3;
+
+// Areas the server names when saved content could not be searched (src/account-search.js). Listed for the catalogue.
+uiText('Ambiguous group chats');
+uiText('Some chat messages');
+uiText('Some Meownuscript stories');
+uiText('Some notebook files');
+uiText('Personas and Conversation');
 
 // Every page in the workspace rail, so searching a page name opens that page instead of listing
 // the buttons inside it. Keywords are the other words people use for the same page.
@@ -3020,7 +3028,7 @@ function syncCharacterDrawerLockButton() {
 
     const isRightLocked = Boolean(nnState.characterDrawer.rightLocked);
     setButtonPressed(button, isRightLocked);
-    button.title = isRightLocked ? 'Keep Characters centered' : 'Lock Characters to right';
+    button.title = isRightLocked ? t`Keep Characters centered` : t`Lock Characters to right`;
     button.setAttribute('aria-label', button.title);
 }
 
@@ -3504,7 +3512,7 @@ async function openNeconyanNativeTool(tool) {
         }
     } catch (error) {
         console.error(`Could not open ${tool.label}.`, error);
-        globalThis.toastr?.warning?.(`${tool.label} could not be opened. Use Manage extensions to inspect it.`, 'Extensions');
+        globalThis.toastr?.warning?.(t`${translate(tool.label)} could not be opened. Use Manage extensions to inspect it.`, 'Extensions');
         return false;
     }
 }
@@ -3566,7 +3574,7 @@ function activateNeconyanRailTool(id) {
 function mountNeconyanNativeTools() {
     for (const button of document.querySelectorAll('#neconyan-workspace-rail [data-neconyan-rail-tool]')) {
         const tool = findNeconyanNativeTool(button.dataset.neconyanRailTool);
-        const label = button.querySelector('span')?.textContent || tool?.label || '';
+        const label = translate(button.querySelector('span')?.textContent || tool?.label || '');
         const isToggle = Boolean(tool?.enabled && tool.actions?.includes('toggle'));
         const off = Boolean(tool?.present && (!tool.enabled || (isToggle && !tool.switchedOn)));
         button.hidden = !tool?.present;
@@ -3576,9 +3584,9 @@ function mountNeconyanNativeTools() {
             button.title = off ? t`${label} is off. Press to turn it on.` : t`${label} is on. Press to turn it off.`;
         } else {
             button.removeAttribute('aria-pressed');
-            button.title = off ? `${label} is switched off. Opens Extensions to turn it on.` : label;
+            button.title = off ? t`${label} is switched off. Opens Extensions to turn it on.` : label;
         }
-        button.setAttribute('aria-label', off ? `${label} (off)` : label);
+        button.setAttribute('aria-label', off ? formatLocaleSlots(translate('${0} (off)', 'scoped.rail.tool_off'), label) : label);
         let badge = button.querySelector('.neconyan-rail-tool-off');
         if (off && !badge) {
             badge = createElement('span', { className: 'neconyan-rail-tool-off', text: t`Off`, attrs: { 'aria-hidden': 'true' } });
@@ -5284,6 +5292,10 @@ function bindShellResizeHandle(handle, shellKey) {
     handle.addEventListener('keydown', event => handleShellResizeKeydown(shellKey, event));
 }
 
+function getShellSectionsLabel(shellConfig) {
+    return formatLocaleSlots(translate('${0} sections', 'scoped.shell.sections'), translate(shellConfig.title));
+}
+
 function configureShellResizeHandle(handle, shellKey) {
     const bounds = getDesktopShellResizeBounds(shellKey);
     const currentSize = getShellSizeOverride(shellKey) ?? {
@@ -5294,11 +5306,11 @@ function configureShellResizeHandle(handle, shellKey) {
 
     handle.setAttribute('role', 'separator');
     handle.setAttribute('aria-orientation', 'horizontal');
-    handle.setAttribute('aria-label', `Resize ${label} panel`);
+    handle.setAttribute('aria-label', t`Resize ${translate(label)} panel`);
     handle.setAttribute('aria-valuemin', String(bounds.minWidth));
     handle.setAttribute('aria-valuemax', String(bounds.maxWidth));
     handle.setAttribute('aria-valuenow', String(Math.round(currentSize.width)));
-    handle.setAttribute('aria-valuetext', `${Math.round(currentSize.width)} pixels wide, ${Math.round(currentSize.height)} pixels tall`);
+    handle.setAttribute('aria-valuetext', t`${Math.round(currentSize.width)} pixels wide, ${Math.round(currentSize.height)} pixels tall`);
     handle.tabIndex = canResizeDesktopShells() ? 0 : -1;
 }
 
@@ -5321,7 +5333,7 @@ function syncShellResizeHandleValue(shellKey, size) {
 
     configureShellResizeHandle(handle, shellKey);
     handle.setAttribute('aria-valuenow', String(Math.round(size.width)));
-    handle.setAttribute('aria-valuetext', `${Math.round(size.width)} pixels wide, ${Math.round(size.height)} pixels tall`);
+    handle.setAttribute('aria-valuetext', t`${Math.round(size.width)} pixels wide, ${Math.round(size.height)} pixels tall`);
 }
 
 function handleShellResizeKeydown(shellKey, event) {
@@ -6733,7 +6745,7 @@ function clearAllBrowserCookies() {
 async function confirmClearCookiesAndCache() {
     const context = getSillyTavernContext();
     if (!context?.Popup?.show?.confirm) {
-        return window.confirm('Clear cookies & cache? This removes browser-accessible Neconyan cookies and cached UI data, then reloads the page.');
+        return window.confirm(t`Clear cookies & cache? This removes browser-accessible Neconyan cookies and cached UI data, then reloads the page.`);
     }
 
     const result = await context?.Popup?.show?.confirm?.(
@@ -7343,8 +7355,8 @@ function createDesktopQuickActionButton(item) {
         className: 'sb-proxy-button sb-topbar-quick-action',
         attrs: {
             type: 'button',
-            title: t`Open ${action.label}`,
-            'aria-label': t`Open ${action.label}`,
+            title: t`Open ${translate(action.label)}`,
+            'aria-label': t`Open ${translate(action.label)}`,
         },
     });
     const icon = document.createElement('i');
@@ -7657,15 +7669,15 @@ function updateTopbarUtilityButtons() {
         setTopbarUtilityButtonIcon(
             toggleButton,
             isVisible ? 'fa-eye-slash' : 'fa-eye',
-            isVisible ? 'Hide top chat bar' : 'Show top chat bar',
+            isVisible ? t`Hide top chat bar` : t`Show top chat bar`,
         );
         setButtonPressed(toggleButton, isVisible);
     }
 
     if (dragHandleButton instanceof HTMLButtonElement) {
         const dragTitle = isMobileViewport()
-            ? 'Drag to move the chat info bar on mobile.'
-            : 'Drag to move the chat info bar. Double-click to reset.';
+            ? t`Drag to move the chat info bar on mobile.`
+            : t`Drag to move the chat info bar. Double-click to reset.`;
         setTopbarUtilityButtonIcon(dragHandleButton, 'fa-grip-lines', dragTitle);
         setButtonDisabled(dragHandleButton, false);
     }
@@ -8003,14 +8015,14 @@ function formatChatTokenEstimate(value) {
     }
 
     if (tokens >= 1_000_000) {
-        return `~${(tokens / 1_000_000).toFixed(tokens < 10_000_000 ? 1 : 0).replace(/\.0$/, '')}m tokens`;
+        return t`~${(tokens / 1_000_000).toFixed(tokens < 10_000_000 ? 1 : 0).replace(/\.0$/, '')}m tokens`;
     }
 
     if (tokens >= 1_000) {
-        return `~${(tokens / 1_000).toFixed(tokens < 10_000 ? 1 : 0).replace(/\.0$/, '')}k tokens`;
+        return t`~${(tokens / 1_000).toFixed(tokens < 10_000 ? 1 : 0).replace(/\.0$/, '')}k tokens`;
     }
 
-    return `~${tokens} tokens`;
+    return t`~${tokens} tokens`;
 }
 
 function formatChatSelectorLabel(fileName, tokenEstimate = 0) {
@@ -8465,7 +8477,7 @@ function showBottomChatMassDeleteDialog(files, currentChatId) {
         function updateStatus() {
             const selectedCount = getSelectedNames().length;
             const olderCount = getMassDeleteOlderThanDays(files, ageInput.value, currentChatId).length;
-            status.textContent = `${selectedCount} selected. ${olderCount} older than ${ageInput.value || 0} day(s).`;
+            status.textContent = t`${selectedCount} selected. ${olderCount} older than ${ageInput.value || 0} day(s).`;
             deleteSelectedButton.disabled = selectedCount === 0;
             deleteOlderButton.disabled = olderCount === 0;
         }
@@ -8495,8 +8507,8 @@ function showBottomChatMassDeleteDialog(files, currentChatId) {
             });
             checkbox.disabled = chatFile.fileName === currentChatId;
             const text = createElement('span', { className: 'sb-chat-delete-row-text' });
-            const name = createElement('strong', { text: chatFile.fileName });
-            const meta = createElement('small', { text: [formatChatTimestamp(chatFile.lastMessage), chatFile.chatItems ? `${chatFile.chatItems} msg` : ''].filter(Boolean).join(' - ') });
+            const name = createElement('strong', { text: chatFile.fileName, attrs: { 'data-i18n-ignore': '' } });
+            const meta = createElement('small', { text: [formatChatTimestamp(chatFile.lastMessage), chatFile.chatItems ? formatInterfaceCount('context_messages', chatFile.chatItems, { translate, getCurrentLocale }) : ''].filter(Boolean).join(' - ') });
 
             text.append(name, meta);
             row.append(checkbox, text);
@@ -8577,7 +8589,7 @@ async function handleMassDeleteChats() {
         }
 
         const confirmed = await chatContext.context?.Popup?.show?.confirm?.('Delete chats?', `Delete ${names.length} chat(s)? This cannot be undone.`)
-            ?? window.confirm(`Delete ${names.length} chat(s)? This cannot be undone.`);
+            ?? window.confirm(t`Delete ${names.length} chat(s)? This cannot be undone.`);
         if (!confirmed) {
             return;
         }
@@ -8801,7 +8813,7 @@ function createChatFileButton(chatFile, currentChatId, onSelect, { compact = fal
     preview.textContent = String(chatFile.preview ?? '');
     const meta = createElement('div', { className: 'sb-chat-file-meta' });
     const count = createElement('small');
-    count.textContent = chatFile.chatItems ? `${chatFile.chatItems} msg` : '';
+    count.textContent = chatFile.chatItems ? formatInterfaceCount('context_messages', chatFile.chatItems, { translate, getCurrentLocale }) : '';
     const size = createElement('small');
     size.textContent = String(chatFile.fileSize || '');
     meta.append(count, size);
@@ -9372,14 +9384,14 @@ function getChatSearchStatusText(totalMatches, renderedMatches) {
     }
 
     if (renderedMatches > 0 && renderedMatches < totalMatches) {
-        return `${renderedMatches}/${totalMatches} visible`;
+        return t`${renderedMatches}/${totalMatches} visible`;
     }
 
     if (!renderedMatches) {
-        return `${totalMatches} hidden match${totalMatches === 1 ? '' : 'es'}`;
+        return formatInterfaceCount('hidden_matches', totalMatches, { translate, getCurrentLocale });
     }
 
-    return `${totalMatches} match${totalMatches === 1 ? '' : 'es'}`;
+    return formatInterfaceCount('matches', totalMatches, { translate, getCurrentLocale });
 }
 
 function clearChatSearchHighlights() {
@@ -9661,7 +9673,7 @@ function syncBottomChatBarSecondaryState() {
 
     const button = bottomChatBarState.collapseToggleButton;
     if (button instanceof HTMLElement) {
-        const title = isOpen ? 'Hide chat actions' : 'Show chat actions';
+        const title = isOpen ? t`Hide chat actions` : t`Show chat actions`;
 
         button.title = title;
         button.setAttribute('aria-label', title);
@@ -9692,7 +9704,7 @@ function syncBottomChatBarSearchState({ focusInput = false } = {}) {
 
     const button = bottomChatBarState.searchToggleButton;
     if (button instanceof HTMLElement) {
-        const title = isOpen ? 'Hide chat search' : 'Search chat';
+        const title = isOpen ? t`Hide chat search` : t`Search chat`;
 
         button.title = title;
         button.setAttribute('aria-label', title);
@@ -10734,8 +10746,8 @@ function syncCharacterListControls(view) {
 
     if (bulkEditButton instanceof HTMLElement) {
         bulkEditButton.title = normalizedView === 'groups'
-            ? 'Bulk actions for group chats'
-            : 'Bulk edit characters\n\nClick to toggle characters\nShift + Click to select/deselect a range of characters\nRight-click for actions';
+            ? t`Bulk actions for group chats`
+            : translate('Bulk edit characters\n\nClick to toggle characters\nShift + Click to select/deselect a range of characters\nRight-click for actions', 'Bulk_edit_characters');
     }
 }
 
@@ -11563,7 +11575,7 @@ function syncCharacterModeToggle() {
         const isActive = button.dataset.sbCharacterMode === activeMode;
         button.classList.toggle('is-active', isActive);
         button.setAttribute('aria-checked', String(isActive));
-        button.setAttribute('aria-label', button.dataset.sbCharacterMode === 'conversation' ? 'Conversation' : 'Roleplay');
+        button.setAttribute('aria-label', button.dataset.sbCharacterMode === 'conversation' ? t`Conversation` : t`Roleplay`);
     });
 }
 
@@ -13719,7 +13731,7 @@ function buildMewmoryPanel() {
         id: 'mewmory', panel, button: null, searchRoot: root,
         onActivate: () => {
             void import('./mewmory/ui.js').then(module => module.mountMewmory(root))
-                .catch(error => { root.textContent = 'Mewmory could not open: ' + error.message; });
+                .catch(error => { root.textContent = t`Mewmory could not open: ${error.message}`; });
         },
     };
 }
@@ -14242,9 +14254,9 @@ async function showUpdateToast(repository) {
         <button type="button" class="nn-update-toast-close" aria-label="Dismiss" title="Dismiss">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>`;
-    let updateMessage = behind === 1 ? '1 new change. Open Server to update.' : `${behind} new changes. Open Server to update.`;
-    if (repository.kind === 'apk') updateMessage = `APK v${repository.latestVersion} is ready. Open Server to update.`;
-    if (repository.kind === 'ipa') updateMessage = `IPA v${repository.latestVersion} is ready. Open Server to get it.`;
+    let updateMessage = formatInterfaceCount('new_changes', behind, { translate, getCurrentLocale });
+    if (repository.kind === 'apk') updateMessage = t`APK v${repository.latestVersion} is ready. Open Server to update.`;
+    if (repository.kind === 'ipa') updateMessage = t`IPA v${repository.latestVersion} is ready. Open Server to get it.`;
     toast.querySelector('.nn-update-toast-text > span').textContent = updateMessage;
     toast.querySelector('.nn-update-toast-open').addEventListener('click', () => {
         dismissUpdateToast();
@@ -14721,8 +14733,8 @@ function renderServerAdminStatus(data) {
     let pillTone = 'neutral';
 
     if (appRelease) {
-        pillLabel = appRelease.canUpdate ? `${appPackage} update available` : !appRelease.checked ? 'Check failed'
-            : !appRelease.assetAvailable ? `${appPackage} unavailable` : 'Up to date';
+        pillLabel = appRelease.canUpdate ? t`${appPackage} update available` : !appRelease.checked ? 'Check failed'
+            : !appRelease.assetAvailable ? formatLocaleSlots(translate('${0} unavailable', 'scoped.server.package_unavailable'), appPackage) : 'Up to date';
         pillTone = appRelease.checked && appRelease.assetAvailable && !appRelease.canUpdate ? 'good' : 'warn';
     } else if (isGitInstall) {
         if (!repository?.trackingBranch) {
@@ -15133,7 +15145,7 @@ async function handleServerAdminReloadConfig() {
         return;
     }
 
-    if (updateServerConfigDirtyState() && !window.confirm('Discard your unsaved config edits and reload config.yaml from disk?')) {
+    if (updateServerConfigDirtyState() && !window.confirm(t`Discard your unsaved config edits and reload config.yaml from disk?`)) {
         return;
     }
 
@@ -15334,7 +15346,7 @@ async function handleServerThumbnailClearCache() {
         return;
     }
 
-    if (!window.confirm('Clear cached thumbnails for this user? They will be rebuilt as images are loaded.')) {
+    if (!window.confirm(t`Clear cached thumbnails for this user? They will be rebuilt as images are loaded.`)) {
         return;
     }
 
@@ -15403,7 +15415,7 @@ function createThumbnailSizeRow(label, key) {
             min: '1',
             max: '4096',
             step: '1',
-            'aria-label': `${label} thumbnail width`,
+            'aria-label': t`${translate(label)} thumbnail width`,
         },
     });
     const separator = createElement('span', { className: 'sb-thumbnail-size-separator', text: 'x' });
@@ -15415,7 +15427,7 @@ function createThumbnailSizeRow(label, key) {
             min: '1',
             max: '4096',
             step: '1',
-            'aria-label': `${label} thumbnail height`,
+            'aria-label': t`${translate(label)} thumbnail height`,
         },
     });
 
@@ -15705,12 +15717,12 @@ async function handleServerAdminBranchSwitch(selectElement) {
     const hasLocalChanges = state.lastStatusData?.repository?.hasLocalChanges || false;
     const changedFiles = state.lastStatusData?.repository?.changedFiles || [];
     const changedFilesText = changedFiles.length > 0
-        ? `\n\nChanged files: ${changedFiles.map(f => f.path).join(', ')}`
+        ? '\n\n' + t`Changed files: ${changedFiles.map(f => f.path).join(', ')}`
         : '';
 
     const confirmMessage = hasLocalChanges
-        ? `You have local changes.${changedFilesText}\n\nDo you want to auto-stash your changes and switch to "${targetBranch}"?\n\nThe server will restart after switching.`
-        : `Switch to branch "${targetBranch}"?\n\nThe server will restart after switching.`;
+        ? t`You have local changes.${changedFilesText}\n\nDo you want to auto-stash your changes and switch to "${targetBranch}"?\n\nThe server will restart after switching.`
+        : t`Switch to branch "${targetBranch}"?\n\nThe server will restart after switching.`;
 
     const confirmed = confirm(confirmMessage);
 
@@ -16270,7 +16282,7 @@ function buildConsoleLogsPanel() {
     const copyStatus = createElement('span', { className: 'sb-console-log-copy-status', attrs: { role: 'status', 'aria-live': 'polite' } });
     const output = createElement('pre', {
         className: 'sb-server-output sb-console-log-output',
-        attrs: { role: 'log', tabindex: '0', 'aria-label': 'Neconyan server console logs', 'aria-busy': 'false' },
+        attrs: { role: 'log', tabindex: '0', 'aria-label': 'Neconyan server console logs', 'data-i18n': '[aria-label]Neconyan server console logs', 'aria-busy': 'false' },
     });
     const verboseLoggingCard = createElement('section', { className: 'sb-admin-card sb-server-card sb-console-log-verbose-card' });
     const verboseLoggingHeader = createElement('div', { className: 'sb-admin-card-header' });
@@ -16594,7 +16606,7 @@ function selectedAccountImportParts(refs) {
 }
 
 function accountImportPartNames(parts) {
-    const labels = { chats: 'chats', personas: 'personas', characters: 'character cards', lorebooks: 'lorebooks' };
+    const labels = { chats: translate('chats'), personas: translate('personas'), characters: translate('character cards'), lorebooks: translate('lorebooks') };
     return parts.map(part => labels[part]).join(', ');
 }
 
@@ -16616,7 +16628,7 @@ async function handleSillyTavernFolderImport() {
 
     const parts = selectedAccountImportParts(refs);
     if (!parts) return;
-    const confirmed = window.confirm(`Import ${accountImportPartNames(parts)} from this folder?\n\n${sourcePath}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
+    const confirmed = window.confirm(t`Import ${accountImportPartNames(parts)} from this folder?\n\n${sourcePath}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
     if (!confirmed) {
         return;
     }
@@ -16663,7 +16675,7 @@ async function handleSillyTavernExtensionSync() {
         return;
     }
 
-    const confirmed = window.confirm(`Sync third-party extensions from this SillyTavern folder into the current Neconyan account?\n\n${sourcePath}\n\nMatching extension folders will be replaced. Neconyan will show a detailed report instead of reloading immediately.`);
+    const confirmed = window.confirm(t`Sync third-party extensions from this SillyTavern folder into the current Neconyan account?\n\n${sourcePath}\n\nMatching extension folders will be replaced. Neconyan will show a detailed report instead of reloading immediately.`);
     if (!confirmed) {
         return;
     }
@@ -16716,7 +16728,7 @@ async function handleSillyTavernZipImport(file) {
 
     const parts = selectedAccountImportParts(refs);
     if (!parts) { refs.zipFileInput.value = ''; return; }
-    const confirmed = window.confirm(`Import ${accountImportPartNames(parts)} from this backup ZIP?\n\n${file.name}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
+    const confirmed = window.confirm(t`Import ${accountImportPartNames(parts)} from this backup ZIP?\n\n${file.name}\n\nMatching files in the selected libraries will be replaced. Unselected libraries, other account settings, themes, presets and bookkeeping files are left out. A report will list files left out before you reload.`);
     if (!confirmed) {
         if (refs.zipFileInput instanceof HTMLInputElement) {
             refs.zipFileInput.value = '';
@@ -16876,7 +16888,14 @@ function injectSillyTavernImportCard() {
             'aria-label': 'Choose a SillyTavern backup ZIP',
         },
     });
-    const zipFileName = createElement('small', { className: 'sb-import-file-name', text: 'No ZIP selected yet.' });
+    const zipFileName = createElement('small', { className: 'sb-import-file-name' });
+    const showZipFileName = name => {
+        // Built before the translations load, so the caption needs its key; a file name must never stand under that key.
+        if (name) zipFileName.removeAttribute('data-i18n');
+        else zipFileName.setAttribute('data-i18n', 'No ZIP selected yet.');
+        zipFileName.textContent = name || t`No ZIP selected yet.`;
+    };
+    showZipFileName('');
     zipPane.append(zipTitle, zipBody, zipButton, zipFileInput, zipFileName);
 
     const note = createElement('div', {
@@ -16952,7 +16971,7 @@ function injectSillyTavernImportCard() {
         try {
             const { pickNativeArchive } = await import('./account-import.js');
             const archive = await pickNativeArchive();
-            zipFileName.textContent = archive?.name || 'No ZIP selected yet.';
+            showZipFileName(archive?.name);
             if (archive) {
                 void handleSillyTavernZipImport(archive);
             }
@@ -16962,7 +16981,7 @@ function injectSillyTavernImportCard() {
     });
     zipFileInput.addEventListener('change', () => {
         const [file] = Array.from(zipFileInput.files ?? []);
-        zipFileName.textContent = file?.name || 'No ZIP selected yet.';
+        showZipFileName(file?.name);
 
         if (file) {
             void handleSillyTavernZipImport(file);
@@ -17073,7 +17092,7 @@ function createPanelLookControls() {
     const scale = createElement('div', { className: 'sb-panel-look-scale', attrs: { 'aria-hidden': 'true' } });
     scale.append(
         createElement('span', { className: 'sb-panel-look-tick', attrs: { 'aria-hidden': 'true' } }),
-        createElement('span', { text: 'Clear' }),
+        createElement('span', { text: translate('Clear', 'scoped.panel_opacity.clear'), attrs: { 'data-i18n': 'scoped.panel_opacity.clear' } }),
         createElement('span', { text: 'Solid' }),
     );
     const opacityCaption = createElement('p', { id: 'sb-panel-opacity-caption', className: 'sb-theme-slider-caption' });
@@ -17169,13 +17188,13 @@ function createPanelLookControls() {
     });
     const colours = createElement('fieldset', { id: 'sb-panel-outline-colour', className: 'sb-panel-look-colours' });
     colours.append(createElement('legend', { text: 'Outline colour' }));
-    for (const [colour, text] of [['auto', 'Auto (panel colour)'], ['light', 'Light'], ['dark', 'Dark']]) {
+    for (const [colour, text, key] of [['auto', 'Auto (panel colour)'], ['light', translate('Light', 'scoped.outline_colour.light'), 'scoped.outline_colour.light'], ['dark', translate('Dark', 'scoped.outline_colour.dark'), 'scoped.outline_colour.dark']]) {
         const option = createElement('label', { className: 'sb-panel-look-colour' });
         const radio = createElement('input', { attrs: { type: 'radio', name: 'sb-panel-outline-colour', value: colour } });
         radio.addEventListener('change', () => {
             if (radio.checked) setTextOutline({ colour });
         });
-        option.append(radio, createElement('span', { text }));
+        option.append(radio, createElement('span', { text, attrs: key ? { 'data-i18n': key } : {} }));
         colours.append(option);
     }
     outline.append(
@@ -17366,7 +17385,7 @@ function createSleeperCoatSettingsGroup() {
         });
         const select = createElement('select', { id: selectId, className: 'sb-shortcut-select' });
         for (const coatGroup of SLEEPER_COAT_GROUPS) {
-            const optgroup = createElement('optgroup', { attrs: { label: coatGroup.label } });
+            const optgroup = createElement('optgroup', { attrs: { label: coatGroup.label, 'data-i18n': `[label]${coatGroup.label}` } });
             for (const coat of SLEEPER_COATS.filter(item => item.group === coatGroup.id)) {
                 optgroup.appendChild(createElement('option', { text: coat.label, attrs: { value: coat.id } }));
             }
@@ -17460,7 +17479,7 @@ function getMobileQuickActionContextLabel(action) {
 
     const page = getQuickActionPageEntry(normalizedAction);
     if (page) {
-        return `${page.groupLabel} · ${page.displayText}`;
+        return [page.groupLabel, page.displayText].map(label => translate(label)).join(' · ');
     }
 
     const shellLabel = normalizedAction.shellKey === 'characters'
@@ -17479,7 +17498,7 @@ function getMobileQuickActionContextLabel(action) {
         labels.push(normalizedAction.sectionLabel);
     }
 
-    return labels.join(' · ');
+    return labels.map(label => translate(label)).join(' · ');
 }
 
 function createMobileQuickActionIconElement(iconClass) {
@@ -17500,8 +17519,8 @@ function createMobileQuickActionIconControl(action, actionKey, mode = 'mobile') 
             className: 'menu_button menu_button_icon sb-mobile-quick-action-icon-picker',
             attrs: {
                 type: 'button',
-                title: `Choose icon for ${normalizedAction.label}`,
-                'aria-label': `Choose icon for ${normalizedAction.label}`,
+                title: t`Choose icon for ${translate(normalizedAction.label)}`,
+                'aria-label': t`Choose icon for ${translate(normalizedAction.label)}`,
             },
         });
         button.appendChild(createMobileQuickActionIconElement(iconClass));
@@ -17514,7 +17533,7 @@ function createMobileQuickActionIconControl(action, actionKey, mode = 'mobile') 
     const preview = createElement('span', {
         className: 'sb-mobile-quick-action-icon-preview',
         attrs: {
-            title: normalizedAction ? `${normalizedAction.label} icon` : 'Quick Action icon',
+            title: normalizedAction ? formatLocaleSlots(translate('${0} icon', 'scoped.quick_actions.icon'), translate(normalizedAction.label)) : 'Quick Action icon',
             'aria-hidden': 'true',
         },
     });
@@ -17527,8 +17546,8 @@ function updateMobileQuickActionSettingsStatus(mode = 'mobile') {
     const status = document.getElementById(`sb-${mode}-quick-action-status`);
     if (status instanceof HTMLElement) {
         status.textContent = mode === 'desktop'
-            ? `${currentActions.length}/${NN_MOBILE_QUICK_ACTION_LIMIT} selected. This list controls the desktop side rail shortcuts.`
-            : `${currentActions.length}/${NN_MOBILE_QUICK_ACTION_LIMIT} selected. This list replaces the mobile quick shortcuts.`;
+            ? t`${currentActions.length}/${NN_MOBILE_QUICK_ACTION_LIMIT} selected. This list controls the desktop side rail shortcuts.`
+            : t`${currentActions.length}/${NN_MOBILE_QUICK_ACTION_LIMIT} selected. This list replaces the mobile quick shortcuts.`;
     }
 
     const resetButton = document.getElementById(`sb-${mode}-quick-action-reset`);
@@ -17554,7 +17573,7 @@ function renderMobileQuickActionResults(query, resultsElement, mode = 'mobile', 
         return;
     }
 
-    const modeLabel = mode === 'desktop' ? 'desktop' : 'mobile';
+    const isDesktop = mode === 'desktop';
 
     resultsElement.replaceChildren();
 
@@ -17587,14 +17606,16 @@ function renderMobileQuickActionResults(query, resultsElement, mode = 'mobile', 
         const actionKey = getMobileQuickActionKey(action);
         const isAdded = currentKeys.has(actionKey);
         const isFull = currentActions.length >= NN_MOBILE_QUICK_ACTION_LIMIT;
+        const label = translate(action.label);
         const buttonText = isAdded ? 'Added' : isFull ? 'Full' : 'Add';
         const row = createElement('div', { className: 'sb-mobile-quick-action-result' });
         const copy = createElement('span', { className: 'sb-mobile-quick-action-copy' });
         const title = createElement('strong', { text: action.label });
         const detail = createElement('small', {
-            text: match.kind === 'page'
-                ? `${match.groupLabel} · ${match.detail}`
-                : `${match.shellLabel} · ${match.tabLabel}${action.sectionLabel ? ` · ${action.sectionLabel}` : ''}`,
+            text: (match.kind === 'page'
+                ? [match.groupLabel, match.detail]
+                : [match.shellLabel, match.tabLabel, ...(action.sectionLabel ? [action.sectionLabel] : [])]
+            ).map(label => translate(label)).join(' · '),
         });
         const button = createElement('button', {
             className: 'menu_button sb-mobile-quick-action-add',
@@ -17602,8 +17623,8 @@ function renderMobileQuickActionResults(query, resultsElement, mode = 'mobile', 
             attrs: {
                 type: 'button',
                 'aria-label': isAdded
-                    ? `${action.label} is already in ${modeLabel} Quick Actions`
-                    : `Add ${action.label} to ${modeLabel} Quick Actions`,
+                    ? isDesktop ? t`${label} is already in desktop Quick Actions` : t`${label} is already in mobile Quick Actions`
+                    : isDesktop ? t`Add ${label} to desktop Quick Actions` : t`Add ${label} to mobile Quick Actions`,
             },
         });
 
@@ -17624,7 +17645,6 @@ function renderMobileQuickActionSettingsList(mode = 'mobile') {
         return;
     }
 
-    const modeLabel = mode === 'desktop' ? 'desktop' : 'mobile';
     const currentActions = getQuickActionState(mode);
 
     list.replaceChildren();
@@ -17632,7 +17652,9 @@ function renderMobileQuickActionSettingsList(mode = 'mobile') {
     if (!currentActions.length) {
         list.appendChild(createElement('div', {
             className: 'sb-mobile-quick-action-empty',
-            text: `No ${modeLabel} Quick Actions selected. Add one from search or reset to defaults.`,
+            text: mode === 'desktop'
+                ? t`No desktop Quick Actions selected. Add one from search or reset to defaults.`
+                : t`No mobile Quick Actions selected. Add one from search or reset to defaults.`,
         }));
         return;
     }
@@ -17650,7 +17672,9 @@ function renderMobileQuickActionSettingsList(mode = 'mobile') {
             text: 'Remove',
             attrs: {
                 type: 'button',
-                'aria-label': `Remove ${action.label} from ${modeLabel} Quick Actions`,
+                'aria-label': mode === 'desktop'
+                    ? t`Remove ${translate(action.label)} from desktop Quick Actions`
+                    : t`Remove ${translate(action.label)} from mobile Quick Actions`,
             },
         });
 
@@ -17665,14 +17689,12 @@ function renderMobileQuickActionSettingsList(mode = 'mobile') {
 
 function createMobileQuickActionSettingsGroup(mode = 'mobile') {
     const isDesktop = mode === 'desktop';
-    const modeTitle = isDesktop ? 'Desktop' : 'Mobile';
-    const modeLabel = isDesktop ? 'desktop' : 'mobile';
     const group = createElement('section', {
         className: `sb-theme-slider-group sb-mobile-quick-actions-group sb-${mode}-quick-actions-group`,
     });
     const header = createElement('div', { className: 'sb-mobile-quick-action-header' });
     const heading = createElement('div', { className: 'sb-mobile-quick-action-heading' });
-    const title = createElement('strong', { text: `${modeTitle} Quick Actions` });
+    const title = createElement('strong', { text: isDesktop ? t`Desktop Quick Actions` : t`Mobile Quick Actions` });
     const description = createElement('p', {
         className: 'sb-theme-slider-caption',
         text: isDesktop
@@ -17695,7 +17717,9 @@ function createMobileQuickActionSettingsGroup(mode = 'mobile') {
             type: 'search',
             placeholder: 'Search pages, settings or tools...',
             autocomplete: 'off',
-            'aria-label': `Search pages, settings and tools to add as ${modeLabel} Quick Actions`,
+            'aria-label': isDesktop
+                ? t`Search pages, settings and tools to add as desktop Quick Actions`
+                : t`Search pages, settings and tools to add as mobile Quick Actions`,
         },
     });
     const results = createElement('div', {
@@ -18047,13 +18071,12 @@ function createMobileNavDivider(label = '') {
 
 function createNavigationSettingsGroup(mode = 'mobile') {
     const isDesktop = mode === 'desktop';
-    const modeTitle = isDesktop ? 'Desktop' : 'Mobile';
     const modePrefix = isDesktop ? 'desktop' : 'mobile';
     const group = createElement('section', {
         className: `sb-theme-slider-group sb-mobile-nav-layout-group sb-${modePrefix}-nav-layout-group`,
     });
     const header = createElement('div', { className: 'sb-mobile-nav-settings-header' });
-    const title = createElement('strong', { text: `${modeTitle} Navigation` });
+    const title = createElement('strong', { text: isDesktop ? t`Desktop Navigation` : t`Mobile Navigation` });
 
     const iconOnlyChoice = createMobileNavChoice({
         id: `sb-${modePrefix}-nav-icon-only-input`,
@@ -19053,6 +19076,7 @@ function getPersonaSearchEntries(tabState) {
             element: null,
             searchText,
             displayText: name,
+            isTypedText: true,
             sectionLabel: 'Persona',
             tabId: tabState.id,
             tabLabel: tabState.label,
@@ -19454,7 +19478,7 @@ function renderUniversalSearchResults(query) {
             const data = await searchSavedContent(trimmedQuery, { signal: controller.signal, offset });
             if (!isCurrent()) return;
             for (const result of data.results) {
-                saved.set(result.id, { ...result, action: () => openSavedSearchResult(result, {
+                saved.set(result.id, { ...result, isTypedText: true, action: () => openSavedSearchResult(result, {
                     openCharacters: async avatar => {
                         const index = characters.findIndex(character => character.avatar === avatar);
                         if (index < 0) throw new Error('This character is no longer available. Search again.');
@@ -19474,7 +19498,7 @@ function renderUniversalSearchResults(query) {
                 }) });
             }
             renderSearchMatches(trimmedQuery, [...matches, ...saved.values()], {
-                message: data.unavailable.length ? `Some content could not be searched: ${data.unavailable.join(', ')}.` : '',
+                message: data.unavailable.length ? t`Some content could not be searched: ${data.unavailable.map(area => translate(area)).join(', ')}.` : '',
                 loadMore: data.nextOffset === null ? null : () => load(data.nextOffset),
             });
         } catch (error) {
@@ -19545,12 +19569,14 @@ function renderSearchMatches(query, matches, { loading = false, message = '', lo
     }
 
     let resultIndex = 0;
-    for (const [groupLabel, groupMatches] of groupedMatches.entries()) {
+    for (const groupMatches of groupedMatches.values()) {
         const group = createElement('div', {
             className: 'sb-search-result-group',
             attrs: {
                 role: 'group',
-                'aria-label': groupLabel,
+                'aria-label': groupMatches[0].groupLabel
+                    ? translate(groupMatches[0].groupLabel)
+                    : [groupMatches[0].shellLabel, groupMatches[0].tabLabel].map(label => translate(label)).join(' · '),
             },
         });
         group.appendChild(createSearchGroupLabel(groupMatches[0]));
@@ -19574,7 +19600,7 @@ function renderSearchMatches(query, matches, { loading = false, message = '', lo
                 && sectionText
                 && sectionText !== labelText
                 && sectionText !== foldSearchText(match.tabLabel).replace(/\s+/g, ' ').trim()
-                    ? `in ${match.sectionLabel}`
+                    ? t`in ${translate(match.sectionLabel)}`
                     : ''
             );
             button.dataset.searchKey = `${match.shellKey}:${match.dedupeKey}`;
@@ -19586,10 +19612,12 @@ function renderSearchMatches(query, matches, { loading = false, message = '', lo
                         ? 'Open tab'
                         : typeof match.action === 'function' ? 'Quick action' : 'Jump to setting');
 
-            button.appendChild(createElement('strong', { text: label }));
+            // Names and words people typed stay as typed, also when they equal a caption.
+            const attrs = match.isTypedText ? { 'data-i18n-ignore': '' } : {};
+            button.appendChild(createElement('strong', { text: label, attrs }));
 
             if (detailText) {
-                button.appendChild(createElement('span', { text: detailText }));
+                button.appendChild(createElement('span', { text: detailText, attrs }));
             }
 
             button.appendChild(createElement('small', { text: kindText }));
@@ -20082,7 +20110,7 @@ function buildShell(shellKey) {
         className: 'sb-shell-nav',
         attrs: {
             role: 'tablist',
-            'aria-label': `${shellConfig.title} sections`,
+            'aria-label': getShellSectionsLabel(shellConfig),
             'aria-orientation': 'vertical',
         },
     });
@@ -20968,7 +20996,7 @@ function updateMobileNavButtonLabel() {
     if (isOpen) {
         title = neconyanMenu ? t`Close menu` : t`Close navigation`;
     } else if (nnState.mobileNav.replaceQuickActions) {
-        title = t`Open ${replacement.label}`;
+        title = t`Open ${translate(replacement.label)}`;
     }
 
     if (button.title !== title) {
@@ -20989,8 +21017,8 @@ function createMobileQuickActionButton(item) {
         className: 'sb-nav-item',
         attrs: {
             type: 'button',
-            title: t`Open ${action.label}`,
-            'aria-label': t`Open ${action.label}`,
+            title: t`Open ${translate(action.label)}`,
+            'aria-label': t`Open ${translate(action.label)}`,
         },
     });
     const icon = createElement('i', {
@@ -22564,6 +22592,7 @@ async function refreshBottomChatSelect() {
     const placeholder = document.createElement('option');
     placeholder.value = '';
     placeholder.textContent = currentChatName || 'No chat selected';
+    if (currentChatName) placeholder.setAttribute('data-i18n-ignore', '');
     placeholder.selected = true;
     chatSelect.appendChild(placeholder);
 
@@ -22577,7 +22606,7 @@ async function refreshBottomChatSelect() {
             || JSON.stringify([getChatUiContext().group?.id ?? null, getChatUiContext().character?.avatar ?? null]) !== key) return;
         const chatNames = chats.map(chat => chat.fileName);
         const entries = chats.map(chat => ({ ...chat, meta: [formatChatTimestamp(chat.lastMessage),
-            chat.chatItems > 0 ? `${chat.chatItems} ${t`messages`}` : '', formatChatTokenEstimate(chat.tokenEstimate)].filter(Boolean).join(' · ') }));
+            chat.chatItems > 0 ? formatInterfaceCount('context_messages', chat.chatItems, { translate, getCurrentLocale }) : '', formatChatTokenEstimate(chat.tokenEstimate)].filter(Boolean).join(' · ') }));
         if (currentChatName && !chatNames.includes(currentChatName)) entries.unshift(...fallback);
         state.chatList = { ...state.chatList, entries, loading: false, revision: chatbarListingRevision };
         state.chatPicker?.update(state.chatList);
@@ -22777,7 +22806,7 @@ function updatePersonaBubble(bubble) {
     } else {
         bubble.style.backgroundImage = 'none';
     }
-    bubble.setAttribute('title', `Persona: ${getPersonaDisplayNameWithAppendices(context, currentAvatarId, currentName)}`);
+    bubble.setAttribute('title', t`Persona: ${getPersonaDisplayNameWithAppendices(context, currentAvatarId, currentName)}`);
 }
 
 function quoteSlashCommandArgument(value) {
@@ -23235,7 +23264,7 @@ function refreshOpenPersonaPicker() {
             if (activeAppendices.length) {
                 const chips = createElement('span', { className: 'sb-persona-option-appendices' });
                 for (const appendix of activeAppendices) {
-                    chips.appendChild(createElement('span', { className: 'sb-persona-appendix-chip', text: `+ ${appendix.name}` }));
+                    chips.appendChild(createElement('span', { className: 'sb-persona-appendix-chip', text: `+ ${appendix.name}`, attrs: { 'data-i18n-ignore': '' } }));
                 }
                 option.querySelector('.sb-persona-option-info').append(chips);
             }
@@ -23274,7 +23303,7 @@ function renderPersonaPickerAppendixControls(picker, context, avatarId) {
 
     const section = createElement('section', {
         className: 'sb-persona-picker-appendices',
-        attrs: { 'aria-label': `Scenario Notes for ${personaName}` },
+        attrs: { 'aria-label': t`Scenario Notes for ${personaName}` },
     });
     section.dataset.notes = notesKey;
     const header = createElement('div', { className: 'sb-persona-picker-appendices-header' });
@@ -23307,7 +23336,7 @@ function createPersonaPickerAppendixToggles(appendices, avatarId, activeIds) {
         attrs: { role: 'group', 'aria-label': 'Use with Scenario Notes' },
     });
     for (const appendix of appendices) {
-        const label = createElement('label', { className: 'sb-persona-picker-appendix-toggle', attrs: { title: appendix.name } });
+        const label = createElement('label', { className: 'sb-persona-picker-appendix-toggle', attrs: { title: appendix.name, 'data-i18n-ignore': '' } });
         const checkbox = createElement('input', {
             attrs: {
                 type: 'checkbox',
@@ -23348,7 +23377,7 @@ function renderPersonaPickerAuthorsNoteControls(picker, context, avatarId) {
     const enabled = Boolean(entry?.useNote);
     const hasPrompt = Boolean(String(entry?.prompt ?? '').trim());
     const statusText = enabled && hasPrompt ? 'On' : hasPrompt ? 'Off (saved)' : 'Off';
-    const label = `Author's Note for ${personaName}`;
+    const label = formatLocaleSlots(translate('Author\'s Note for ${0}', 'scoped.persona.authors_note_for'), personaName);
     if (existing) {
         if (existing.getAttribute('aria-label') !== label) existing.setAttribute('aria-label', label);
         const status = existing.querySelector('.sb-persona-picker-appendices-count');
@@ -23496,7 +23525,7 @@ function addPersonaOption(optionsList, avatarId, name, title) {
     info.appendChild(label);
 
     if (title) {
-        const desc = createElement('span', { className: 'sb-persona-option-description' });
+        const desc = createElement('span', { className: 'sb-persona-option-description', attrs: { 'data-i18n-ignore': '' } });
         desc.textContent = title;
         info.appendChild(desc);
     }
@@ -23938,10 +23967,29 @@ if (ctx?.eventSource && ctx?.event_types) {
     });
 }
 
+/**
+ * The shell is built before the translations load. The page localiser repairs whole captions afterwards, but not scoped
+ * keys, joined lines or aria-valuetext, so those are drawn again here. Nothing is saved.
+ */
+function refreshLabelsBuiltBeforeLocale() {
+    if (!nnState.initialized) return;
+    for (const mode of ['desktop', 'mobile']) {
+        const getButtons = () => [...document.querySelectorAll(`#sb-${mode}-quick-action-list button`)];
+        const focused = getButtons().indexOf(document.activeElement);
+        renderMobileQuickActionSettingsList(mode);
+        if (focused >= 0) getButtons()[focused]?.focus({ preventScroll: true });
+    }
+    for (const shellKey of ['left', 'right']) {
+        getResizableShellRoot(shellKey)?.querySelector('.sb-shell-nav')?.setAttribute('aria-label', getShellSectionsLabel(getShellConfig(shellKey)));
+    }
+    for (const shellKey of ['left', 'right', 'characters']) syncShellResizeHandleValue(shellKey, null);
+}
+
 // Run links after every APP_READY listener, including async Home and extension setup.
 window.addEventListener('neconyan:ready', () => {
     announceReloadAfterUpdate();
     startNeconyanUpdateToast();
+    refreshLabelsBuiltBeforeLocale();
 });
 
 /** Close presentations through their existing lifecycle; never load a default chat. */

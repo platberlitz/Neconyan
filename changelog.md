@@ -172,6 +172,7 @@
 - New accounts now start on **Pura's Director Preset 17.0** with grouped prompt options ready under **Presets** → **Prompts**; existing accounts keep their saved presets as they are, and **Reset** on this preset's own prompts, such as **Optional User Instructions**, brings back the whole original row, options included.
 - **Del + Reswipe** now lines up with **More**, **Edit**, **Delete** and **Copy** under a reply on iPhones and iPads.
 - **Trope Guard** now shows only the trope's name under **Caught and rewritten**, instead of repeating its whole explanation.
+- **Miso's settings helper**, the welcome screen, and many more captions on the main tabs and in **Settings** now appear in all 17 languages, and names you typed stay as you typed them. A few parts, such as **Device Sync**, are still in English.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -371,6 +372,7 @@
 - PR #1314 (2026-12-23) `feat(presets): make Pura's Director Preset 17.0 the default`
 - PR #1315 (2026-12-23) `fix(chat): keep Del + Reswipe level with other message actions`
 - PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
+- PR #1318 (2026-12-23) `fix(i18n): translate the welcome screen and more of Settings in all 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
