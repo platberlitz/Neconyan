@@ -1,1 +1,0 @@
-New accounts now start on **Pura's Director Preset 17.0** with grouped prompt options ready under **Presets** → **Prompts**; existing accounts keep their saved presets as they are, and **Reset** on this preset's own prompts, such as **Optional User Instructions**, brings back the whole original row, options included.
