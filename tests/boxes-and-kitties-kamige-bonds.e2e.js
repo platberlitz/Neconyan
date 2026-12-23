@@ -44,6 +44,14 @@ for (const phone of [true, false]) {
         const open = id => press(page, page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab="${id}"]` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens="${id}"]`), phone);
         const opener = page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab="bonds"]` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens="bonds"]`);
 
+        if (phone) {
+            // What can end the story early stands beside it, not only on the Sheet tab.
+            const strip = page.locator(`${ROOT} .bk-strip`);
+            await expect(strip).toHaveText(/Health \d+ of \d+\s*Resolve \d+ of \d+\s*Doom/);
+            for (const words of await strip.locator('.bk-strip-vitals, .bk-strip-clock').all()) await expect(words).toBeInViewport({ ratio: 1 });
+            expect((await strip.boundingBox()).height, 'one line').toBeLessThan(40);
+            await screenshot(page, info, 'kamige-meters-phone');
+        }
         await open('bonds');
         await expect(page.locator(BONDS)).toBeVisible();
         await expect(page.locator(`${BONDS} .bk-bond-card:visible .bk-bond-stage`).first()).toHaveText('Stranger');

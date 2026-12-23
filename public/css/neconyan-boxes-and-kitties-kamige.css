@@ -117,6 +117,14 @@
 #bk-root[data-bk-perf='lite'] .bk-hearing *, body.reduced-motion #bk-root .bk-hearing * { animation: none; }
 @media (prefers-reduced-motion: reduce) { #bk-root .bk-hearing * { animation: none; } }
 
+/* A kamige can end by Health, Resolve or Doom, so a phone shows them beside the story too. */
+@media (max-width: 768px) {
+  #bk-root[data-bk-kind='kamige'] .bk-table-view:not([data-bk-tab='bonds']) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  #bk-root[data-bk-kind='kamige'] .bk-table-view:not([data-bk-tab='bonds']) > .bk-strip { display: flex; justify-content: center; min-height: 0; margin: 0; padding: 0.25rem 0.5rem; border: 0; border-bottom: 1px solid var(--bk-rule); border-radius: 0; background: var(--bk-page); }
+  #bk-root[data-bk-kind='kamige'] .bk-strip > :is(.bk-strip-winds, .bk-strip-statuses, .bk-strip-reroll) { display: none; }
+  #bk-root[data-bk-kind='kamige'] .bk-table-view[data-bk-tab='bonds'] { grid-template-rows: auto minmax(0, 1fr) auto; }
+}
+
 /* The Bonds page. It takes the whole table, on every size. */
 #bk-root .bk-bonds { display: none; }
 #bk-root .bk-table-view[data-bk-tab='bonds'] :is(.bk-left, .bk-right, .bk-drawer-scrim, .bk-strip) { display: none; }

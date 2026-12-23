@@ -11369,6 +11369,8 @@
   "Or find another way past a lead.": "Or find another way past a lead.",
   "Costs ${0}": "Costs ${0}",
   "Doom +${0}": "Doom +${0}",
+  "Health ${0} of ${1}": "Health ${0} of ${1}",
+  "Resolve ${0} of ${1}": "Resolve ${0} of ${1}",
   "This campaign has no adventure rules.": "This campaign has no adventure rules.",
   "Wait for the table to settle.": "Wait for the table to settle.",
   "The table moved on. Ask again.": "The table moved on. Ask again.",

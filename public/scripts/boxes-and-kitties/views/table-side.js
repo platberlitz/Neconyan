@@ -5,13 +5,10 @@ import { personaNameOf } from '../shared/beats.js';
 import { resolveActorArt } from '../shared/actor-art.js';
 import { clockLine, clockUrgent, rerollLabel, statusLabel } from '../shared/labels.js';
 
-function compactVitals(view) {
-    const sheet = view.state.sheet;
-    const now = Number(sheet.health?.now) || 0;
-    const max = Number(sheet.health?.max) || 0;
+function compactVitals({ now = 0, max = 0 } = {}, resolve = false) {
     return h('span', {
         class: 'bk-strip-vitals',
-        text: `Health ${now} of ${max}`,
+        text: resolve ? `Resolve ${now} of ${max}` : `Health ${now} of ${max}`,
         dataset: { bkWidget: 'vitals', bkSurface: max > 0 && now <= max * 0.25 ? 'true' : 'false' },
     });
 }
@@ -571,7 +568,8 @@ export function createTableSide({
         const activeParty = Array.isArray(rawParty) ? rawParty : (rawParty?.active ?? []);
         const reserveParty = Array.isArray(rawParty) ? [] : (rawParty?.reserve ?? []);
         strip.append(...[
-            compactVitals(view),
+            compactVitals(state.sheet.health),
+            state.kamige ? compactVitals(state.sheet.resolve, true) : null,
             reserveParty.length > 0 ? h('span', {
                 class: 'bk-strip-party-more',
                 text: `Party ${activeParty.length} +${reserveParty.length}`,

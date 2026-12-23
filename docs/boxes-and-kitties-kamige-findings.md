@@ -332,7 +332,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - Cards call people by a quoted nickname, else by title and surname, else by first name. The portrait and the head of a talk give the full name.
 - The narrator was missing from one picture because it was taken 0.2 seconds too early. He fades in after the table; the app was right.
 
-**How a kamige can still end early, with fights off.** The rules are those of a campaign. Health falls when a checked action with a 'harm' stake fails, Resolve when a 'nerve' stake fails, and Doom rises when a 'time' stake fails. Zero Health or Resolve ends the story once no Second Wind is left, and so does a full Doom clock. On a desktop the side sheet shows all three, and Doom also stands in the top strip. On a phone they are only on the Sheet tab, and Doom also at a chapter's end. Nothing is changed here yet.
+**How a kamige can still end early, with fights off.** The rules are those of a campaign. Health falls when a checked action with a 'harm' stake fails, Resolve when a 'nerve' stake fails, and Doom rises when a 'time' stake fails. Zero Health or Resolve ends the story once no Second Wind is left, and so does a full Doom clock. On a desktop the side sheet shows all three, and Doom also stands in the top strip. Kris ruled that this stays, in the romance too, and that a phone must show them. A phone now has one line above the story with Health, Resolve and Doom. If the player has hidden them in their look settings, they stay hidden until one is urgent, as in a campaign.
 
 ## V4: testimony and deductions
 
@@ -375,7 +375,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - The gentler handling of typed actions in Cosy Mystery campaigns stays.
 - 'Press hard' only marks the weak statement. This replaces an earlier ruling.
 - V5 gives written stories neutral waiting words, with no 'is writing what happens next' when no model is asked.
-- Whether a kamige without fights may end by Health, Resolve or Doom is with the owner. Nothing changes until then.
+- A kamige without fights may still end by Health, Resolve or Doom. Kris kept this, and phones now show all three beside the story.
 
 **For later milestones**
 
