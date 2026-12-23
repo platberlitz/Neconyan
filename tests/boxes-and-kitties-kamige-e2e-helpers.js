@@ -66,7 +66,8 @@ export async function playOne(page, phone, turn) {
     if (await hearing.count()) return press(page, hearing.first(), phone);
     const answer = open('.bk-plaque-plain[data-bk-kind="decision"]:not([disabled])');
     if (await answer.count()) return press(page, answer.first(), phone);
-    const people = open('.bk-talk-chip:not([disabled])');
+    // The Game Master always has something to say, so a chat with them never moves the scene on.
+    const people = open('.bk-talk-chip:not([disabled])').filter({ hasNotText: '(GM)' });
     const count = await people.count();
     if (count) return press(page, people.nth(turn % count), phone);
     return press(page, open('.bk-plaque-plain[data-bk-kind="scene-on"]:not([disabled])').first(), phone);
