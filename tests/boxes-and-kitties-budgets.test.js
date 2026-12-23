@@ -236,7 +236,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1586.5 -> 1605 KiB (1,643,145 B measured) for Kamige Maker (V3): the lazy views/kamige-scene.js and views/kamige-setup.js,
         // components/kamige-reader.js and components/kamige-prefs.js, its Hall words, and their hooks. The Hall left the startup graph.
         // Raised 1605 -> 1605.5 KiB (1,644,029 B measured) for the V3 review: Auto's dialog check, 'Talk to' cards and the kamige sheet's skills.
-        expect(total).toBeLessThanOrEqual(1605.5 * KIB);
+        // Raised 1605.5 -> 1622.5 KiB (1,660,944 B measured) for testimony and deductions (V4): the lazy views/kamige-testimony.js and
+        // components/present-picker.js, with their hooks in the table, the scene page, the cue list and api-play.js.
+        expect(total).toBeLessThanOrEqual(1622.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
