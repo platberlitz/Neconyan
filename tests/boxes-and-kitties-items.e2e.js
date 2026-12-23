@@ -1,4 +1,4 @@
-/* global document, innerHeight, innerWidth, window */
+/* global document, getComputedStyle, innerHeight, innerWidth, window */
 import path from 'node:path';
 import fs from 'node:fs';
 import { expect } from '@playwright/test';

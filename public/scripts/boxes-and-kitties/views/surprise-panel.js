@@ -27,7 +27,9 @@ function wait(ms) {
 
 // Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
 // A brief asks the model for that world; it never falls back silently.
-export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, adopt = null, slot = null, signal = null }) {
+// onBuild opens a campaign build from these inputs ('Build it with me'), onKeep keeps a draw
+// ('Keep this surprise'); `kept` lists the kept surprises under the card.
+export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, adopt = null, slot = null, signal = null, onBuild = null, onKeep = null, kept = null }) {
     const ticked = new Set();
     const options = { gm: false, tier: false, ironcat: false };
     let offer = null;
@@ -121,6 +123,47 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
 
     const result = h('div', { class: 'bk-srp-result', 'aria-live': 'polite' });
     const drawButton = button('Surprise me', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-srp-draw', onclick: () => void draw() });
+    // 'Build it with me' asks first whether the build shows what it writes.
+    const buildRow = h('div', { class: 'bk-srp-build-row', 'aria-live': 'polite', hidden: true });
+    const buildButton = onBuild ? button('Build it with me', { iconName: 'fa-cubes-stacked', className: 'bk-srp-build', 'aria-expanded': 'false', onclick: () => askBuild(buildRow.hidden) }) : null;
+    let keptAt = '';
+
+    function askBuild(open) {
+        buildButton.setAttribute('aria-expanded', String(open));
+        buildRow.hidden = !open;
+        buildRow.replaceChildren(h('div', { dataset: { bkPair: 'true' } }, [
+            button('See everything', { iconName: 'fa-eye', className: 'bk-srp-see', onclick: () => void buildWith(false) }),
+            button('Keep the secrets sealed', { iconName: 'fa-lock', className: 'bk-srp-seal', onclick: () => void buildWith(true) }),
+        ]));
+    }
+
+    async function buildWith(sealed) {
+        buildRow.setAttribute('aria-busy', 'true');
+        const text = brief.value.trim();
+        try {
+            await onBuild({ sealed, brief: { text, genres: [...ticked], mode: text && mode.value === 'random' ? 'pack' : 'auto' }, setup: context?.() || {} });
+            askBuild(false);
+        } catch (error) {
+            // The brief stays as typed; the real reason shows, and Retry asks again the same way.
+            buildRow.replaceChildren(
+                h('p', { class: 'bk-error', role: 'alert', text: [error?.message || 'The build could not start.', 'Your brief is kept.'].join(' ') }),
+                h('div', { class: 'bk-srp-actions' }, [button('Retry', { iconName: 'fa-rotate-right', className: 'bk-srp-build-retry', onclick: () => void buildWith(sealed) })]),
+            );
+        } finally {
+            buildRow.removeAttribute('aria-busy');
+        }
+    }
+
+    async function keepDraw(at) {
+        try {
+            await onKeep(draftId);
+            keptAt = at;
+            setStatus?.('Kept. Find it under Kept surprises and in Mine.');
+        } catch (error) {
+            setStatus?.(error?.message || 'The surprise could not be kept. Try again.');
+        }
+        render();
+    }
 
     const brief = h('textarea', {
         id: 'bk-srp-brief',
@@ -247,7 +290,13 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
                     notice ? h('span', { class: 'bk-scn-note', text: `Named by the house template: ${reasonClause(notice.reason, notice.detail)}.` }) : null,
                 ]),
             ]),
+            onKeep ? keepRow(`${ready.draftId}:${view.draft.surprise.roll}`) : null,
         ]));
+    }
+
+    function keepRow(at) {
+        const done = keptAt === at;
+        return h('div', { class: 'bk-scn-actions' }, [button(done ? 'Kept' : 'Keep this surprise', { iconName: 'fa-box-archive', className: 'bk-srp-keep', disabled: done, onclick: () => void keepDraw(at) })]);
     }
 
     async function start(stock) {
@@ -334,8 +383,10 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             h('legend', { class: 'bk-field-label', text: 'Also let the surprise choose' }),
             h('div', { class: 'bk-srp-ticks' }, optionTicks),
         ]),
-        h('div', { class: 'bk-srp-actions' }, [drawButton]),
+        h('div', { class: 'bk-srp-actions' }, [drawButton, buildButton]),
+        buildRow,
         result,
+        kept,
     ]);
 
     return { element, card, refreshArt: render };

@@ -171,6 +171,28 @@ describe('Claude 5 backend request handling', () => {
         expect(body.thinking).toEqual({ type: 'disabled' });
     });
 
+    test.each([
+        ['claude-opus-5-5', 'none', undefined], ['claude-opus-5-6', 'none', undefined], ['claude-sonnet-5-6', undefined, undefined],
+        ['claude-sonnet-5-6', 'none', undefined], ['claude-sonnet-5-5', 'none', { type: 'between_tools' }], ['claude-sonnet-5-5', undefined, undefined],
+        ['claude-haiku-5-5', 'none', { type: 'disabled' }], ['claude-opus-5-20260101', 'none', { type: 'disabled' }],
+    ])('%s with effort %s sends only a thinking type the model accepts', async (model, reasoning_effort, expected) => {
+        const getBody = captureClaudePayload();
+        expect((await makeRequest({ model, reasoning_effort })).status).toBe(200);
+        expect(getBody().thinking).toEqual(expected);
+    });
+
+    test.each(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2'])('%s returns its thoughts when they are requested without an effort', async (model) => {
+        const getBody = captureClaudePayload();
+        expect((await makeRequest({ model, include_reasoning: true })).status).toBe(200);
+        expect(getBody().thinking).toEqual({ type: 'adaptive', display: 'summarized' });
+    });
+
+    test.each([['claude-opus-5', undefined], ['claude-haiku-5-5', undefined], ['claude-sonnet-5', { type: 'disabled' }]])('%s with maximum verbosity sends only a thinking type it accepts', async (model, expected) => {
+        const getBody = captureClaudePayload();
+        expect((await makeRequest({ model, verbosity: 'max' })).status).toBe(200);
+        expect(getBody().thinking).toEqual(expected);
+    });
+
     test.each(currentClaude5Models)('%s with include_reasoning adds display:summarized to thinking', async (model) => {
         const getBody = captureClaudePayload();
         const res = await makeRequest({ model, reasoning_effort: 'high', include_reasoning: true });

@@ -2,7 +2,6 @@ import { loadStylesheetAsync } from './dynamic-styles.js';
 import { t } from './i18n.js';
 import { addTourInvitationDismiss, BK_TOUR_INVITE_KEY, dismissTourInvitation } from './neconyan-tour-invitations.js';
 
-export const BK_TOUR_STYLESHEET_VERSION = '20261223-meownuscript-cast';
 export const BK_TOUR_ID = 'neconyan-bk-tour';
 export const BK_TOUR_ACTIVE_CLASS = 'neconyan-bk-tour-active';
 
@@ -112,7 +111,7 @@ export function ensureBkTourStylesheet() {
     if (existing instanceof HTMLLinkElement && isTourStylesheetReady(existing)) return Promise.resolve(existing);
     if (tourStylesheetPromise) return tourStylesheetPromise;
     removeFailedTourStylesheet();
-    tourStylesheetPromise = loadStylesheetAsync(`css/neconyan-bk-tour.css?v=${BK_TOUR_STYLESHEET_VERSION}`, { id: 'bk-tour-stylesheet', priority: 'high' })
+    tourStylesheetPromise = loadStylesheetAsync('css/neconyan-bk-tour.css', { id: 'bk-tour-stylesheet', priority: 'high' })
         .then(link => {
             if (!isTourStylesheetReady(link)) {
                 throw new Error('Beau tour stylesheet did not become ready.');

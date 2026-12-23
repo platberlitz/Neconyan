@@ -26,7 +26,8 @@ export function previewPortrait(persona, noteIds) {
     return note ? { from: 'note', url: note.portraitUrl } : { from: 'persona', url: thumbnail(persona) };
 }
 
-export function createPersonaPicker({ personas = null, notes = null, api = null, onChange, onSuggest }) {
+// lite: the Campaign Builder's form, a persona and its Scenario Notes only (what a build keeps).
+export function createPersonaPicker({ personas = null, notes = null, api = null, onChange, onSuggest, lite = false, initial = undefined }) {
     const list = Array.isArray(personas?.personas) ? personas.personas : [];
     const caps = { ...DEFAULT_CAPS, ...(personas?.caps || {}) };
     // null means every note on the persona can be equipped.
@@ -35,8 +36,10 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
     const fitNotes = text => (notesCap ? String(text).slice(0, notesCap) : String(text));
     const notesCount = () => (notesCap ? `${campaignNotes.length} / ${notesCap}` : `${campaignNotes.length} characters`);
     let presets = Array.isArray(notes?.notes) ? notes.notes : [];
-    let selected = list.some(item => item.id === personas?.recentId) ? personas.recentId : NEW_ID;
-    let noteIds = [];
+    const start = initial !== undefined ? initial?.id : personas?.recentId;
+    let selected = list.some(item => item.id === start) ? start : NEW_ID;
+    let noteIds = initial?.id === selected ? (list.find(item => item.id === selected)?.notes || []).map(note => note.id).filter(id => (initial.noteIds || []).includes(id)) : [];
+    const noteKey = lite ? 'bk-bld-persona-note' : 'bk-persona-note';
     let spriteSet = 'auto';
     let campaignNotes = '';
     let activePresetId = '';
@@ -234,7 +237,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             const box = h('input', {
                 type: 'checkbox',
                 class: 'bk-accept-box',
-                id: `bk-persona-note-${note.id}`,
+                id: `${noteKey}-${note.id}`,
                 dataset: { bkNote: note.id },
                 checked: noteIds.includes(note.id),
                 onchange: event => {
@@ -250,7 +253,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 },
             });
             boxes.push(box);
-            return h('label', { class: 'bk-persona-note', for: `bk-persona-note-${note.id}` }, [
+            return h('label', { class: 'bk-persona-note', for: `${noteKey}-${note.id}` }, [
                 box,
                 h('span', { class: 'bk-persona-note-body' }, [
                     h('strong', { class: 'bk-persona-note-name', 'data-i18n-ignore': 'true', text: note.name }),
@@ -413,20 +416,22 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 h('legend', { class: 'bk-field-label', text: 'Scenario Notes' }),
                 count,
                 ...noteRows,
-                h('label', { class: 'bk-persona-sprite' }, [spriteText, spritePick]),
+                lite ? null : h('label', { class: 'bk-persona-sprite' }, [spriteText, spritePick]),
             ]) : null,
-            h('p', { class: 'bk-persona-frozen', text: FROZEN_COPY }),
-            h('label', { class: 'bk-field', for: 'bk-setup-campaign-notes' }, [
-                h('span', { class: 'bk-field-label', text: 'Notes for this campaign' }),
-                textarea,
-                h('div', { class: 'bk-notes-meta' }, [clearBtn, counter]),
+            ...(lite ? [] : [
+                h('p', { class: 'bk-persona-frozen', text: FROZEN_COPY }),
+                h('label', { class: 'bk-field', for: 'bk-setup-campaign-notes' }, [
+                    h('span', { class: 'bk-field-label', text: 'Notes for this campaign' }),
+                    textarea,
+                    h('div', { class: 'bk-notes-meta' }, [clearBtn, counter]),
+                ]),
+                h('div', { class: 'bk-presets' }, [
+                    rows.length ? h('div', { class: 'bk-preset-list', role: 'group', 'aria-label': 'Saved notes' }, rows) : null,
+                    h('div', { class: 'bk-preset-new' }, [presetName, h('div', { class: 'bk-preset-actions' }, [save, saveNew].filter(Boolean))]),
+                    undoSwap || lastStatus ? h('div', { class: 'bk-preset-feedback' }, [statusLine, undoSwap].filter(Boolean)) : statusLine,
+                ].filter(Boolean)),
+                h('div', { class: 'bk-suggest' }, [suggest, suggestWorking.element, suggestion, reasons]),
             ]),
-            h('div', { class: 'bk-presets' }, [
-                rows.length ? h('div', { class: 'bk-preset-list', role: 'group', 'aria-label': 'Saved notes' }, rows) : null,
-                h('div', { class: 'bk-preset-new' }, [presetName, h('div', { class: 'bk-preset-actions' }, [save, saveNew].filter(Boolean))]),
-                undoSwap || lastStatus ? h('div', { class: 'bk-preset-feedback' }, [statusLine, undoSwap].filter(Boolean)) : statusLine,
-            ].filter(Boolean)),
-            h('div', { class: 'bk-suggest' }, [suggest, suggestWorking.element, suggestion, reasons]),
         ].filter(Boolean));
         detail.hidden = false;
         keepLoadedImages(previous, detail);
@@ -440,5 +445,16 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         detail,
     ]);
 
-    return Object.freeze({ element, current });
+    return Object.freeze({
+        element,
+        current,
+        // A build's persona and its chosen Scenario Notes.
+        select(id, ids = []) {
+            if (!list.some(item => item.id === id)) return;
+            pick(id);
+            noteIds = (persona()?.notes || []).map(note => note.id).filter(note => ids.includes(note));
+            renderDetail();
+            onChange?.(current());
+        },
+    });
 }

@@ -32,7 +32,7 @@ function accountImage(directories, source) {
 
 function localReferences(settings, additionalRefs) {
     const field = { proxy: 'proxyRefImages', custom: 'customApiRefImages', nanobanana: 'nanobananaRefImages', nanogpt: 'nanogptRefImages',
-        pixai: 'pixaiRefImages' }[settings.provider];
+        pixai: 'pixaiRefImages', kie: 'kieRefImages' }[settings.provider];
     let sources = [];
     if (field && !(settings.provider === 'proxy' && settings.proxyComfyMode)) {
         sources = settings[field] ?? [];

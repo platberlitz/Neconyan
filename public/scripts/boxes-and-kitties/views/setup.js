@@ -66,13 +66,20 @@ function choiceGroup(name, label, options, selected, onPick, control = null, not
     return h('div', { class: 'bk-field' }, [sectionTitle(label), noteNode, group]);
 }
 
-function progressText(progress) {
-    if (!progress || progress.stage === 'queued') return 'Writing the world for this scenario...';
-    if (progress.stage === 'done') return 'The world is ready. Setting the table...';
+// A build writes only what it is missing: 'Writing the rest of the world'.
+function progressText(progress, rest = false) {
+    const lead = rest ? 'Writing the rest of the world' : 'Writing the world';
+    const waiting = rest ? `${lead}...` : 'Writing the world for this scenario...';
+    if (!progress || progress.stage === 'queued') return waiting;
+    if (progress.stage === 'done') return rest ? 'Setting the table...' : 'The world is ready. Setting the table...';
     const total = Number(progress.total) || 0;
     const done = Math.min(total, Number(progress.completed) || 0);
-    return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
+    return total ? `${lead}: ${done} of ${total} parts done` : waiting;
 }
+
+// Levelling (plan 9.8): off or a pace. Simple Mode hides it and Begin takes the default.
+const LEVELLING = [{ id: 'off', label: 'Off', note: 'No levels' }, { id: 'slow', label: 'Slow', note: 'Fewer level-ups' }, { id: 'standard', label: 'Standard', note: 'The usual pace' }, { id: 'fast', label: 'Fast', note: 'More level-ups' }];
+const simple = () => Boolean(document.documentElement?.classList?.contains('neconyan-simple-mode'));
 
 const WEB_SEARCH_MODES = Object.freeze([
     { id: 'off', label: 'Off', note: 'No outbound web lookups' },
@@ -104,6 +111,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         name: '',
         accepted: false,
         gmInStory: false,
+        levels: 'standard',
+        chatroom: false,
         personaMode: personaModeOf(settings),
         useArtPacks: initialArtPacks,
         matchGmOutfitToGenre: initialMatchOutfit,
@@ -192,6 +201,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         useArtPacks: draft.useArtPacks,
         onPick: (picked, meta) => pickScenario(picked, meta),
         onEdit: scenario => void openEditor(scenario),
+        onBuild: api ? target => openBuilder(target) : null,
+        onPlay: api ? id => playBuild(id) : null,
         srp: {
             slot: srpSlot,
             signal,
@@ -329,6 +340,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
         draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
         powersPanel.reset();
+        sheetEditor?.reset();
         picker.setOutfitPreview({ genre: card?.genre || '', matchGmOutfitToGenre: draft.matchGmOutfitToGenre });
         renderArtPrompt();
         renderGmOutfitHint();
@@ -382,6 +394,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         rulesHost.replaceChildren(tierGroup, lengthGroup, intensityGroup);
     }
 
+    // The Chatroom as this campaign starts with it, and what a build asked for that is gone.
+    function roomTerms() {
+        const room = card?.build?.chatroom;
+        if (!(simple() ? room?.enabled : draft.chatroom)) return [];
+        return [
+            `Chatroom: on, ${room?.style || 'In-World'}. One more model call a turn.`,
+            room?.styleMissing ? 'The Chatroom style this build used was deleted, so it uses In-World.' : '',
+            room?.left?.length ? `Not in your library, so not in the Chatroom: ${room.left.join(', ')}.` : '',
+        ].filter(Boolean);
+    }
+
     function refreshTerms() {
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
@@ -403,6 +426,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds (up to 4 per campaign) and missing expression sprites (Library first, up to 3 new per turn) via Quick Image Gen.' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
+            ...roomTerms().map(text => h('li', { text })),
             draft.castSelection?.count > 0 ? h('li', {
                 text: draft.castSelection.starters > 0
                     ? `Invited library cast: ${draft.castSelection.count} character${draft.castSelection.count === 1 ? '' : 's'} (${draft.castSelection.starters} main from turn 1, ${draft.castSelection.guests} guest${draft.castSelection.guests === 1 ? '' : 's'}; read-only snapshot).`
@@ -559,6 +583,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         : null;
     if (loreField) refreshLoreStatus();
 
+    const webControl = {};
     const webSearchNote = webStatus?.ready
         ? `Neconyan Web Search is ready (${webStatus.provider}). Persona details and private notes are never searched.`
         : 'Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.';
@@ -569,7 +594,26 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         choiceGroup('webSearch', 'Web Search (optional)', WEB_SEARCH_MODES, draft.webSearch, id => {
             draft.webSearch = id;
             refreshTerms();
-        }, null, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
+        }, webControl, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
+    ]);
+
+    const levelControl = {};
+    const levelField = h('div', { class: 'bk-field' }, [
+        choiceGroup('levelling', 'Levelling', LEVELLING, draft.levels, id => { draft.levels = id; }, levelControl),
+        h('p', { class: 'bk-quiet', text: 'You grow from milestones: each act you finish, a hard fight won, a mystery solved. The rules decide; the story shows it.' }),
+    ]);
+
+    // The optional Chatroom (plan 10.9): off by default, because it costs a model call every turn.
+    const roomBox = h('input', {
+        type: 'checkbox', id: 'bk-setup-chatroom', class: 'bk-accept-box',
+        onchange: () => {
+            draft.chatroom = roomBox.checked;
+            refreshTerms();
+        },
+    });
+    const roomField = h('div', { class: 'bk-field' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-chatroom' }, [roomBox, h('span', { text: 'Turn on the Chatroom' })]),
+        h('p', { class: 'bk-quiet', text: 'The people of your story react to each turn on a page of their own. One more model call a turn, and nothing they say changes the story. You can turn it on or off later in the table menu.' }),
     ]);
 
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
@@ -630,6 +674,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
+            ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) }, chatroom: draft.chatroom }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
             useArtPacks: Boolean(draft.useArtPacks),
@@ -637,6 +682,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.openingArt ? { openingArt: { background: true, gm: !/^(house|bundled)$/.test(picker.current()?.kind) } } : {}),
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
+            ...(sheetEditor ? await sheetEditor.forBegin() : {}),
             ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {
                 castSelection: {
                     id: draft.castSelection.id,
@@ -677,6 +723,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 progressCard.setActive(true);
                 progressCard.setLabel('Setting the table...');
                 await actions.begin({ scenarioId: draft.scenarioId, ...body });
+            } else if (card.source === 'build') {
+                // A complete build's world is ready: no model writes it.
+                progressCard.setActive(true);
+                progressCard.setLabel(card.build?.missing ? progressText(null, true) : 'Setting the table...');
+                await actions.beginSurprise(card.draftId, body, step => { progressCard.setLabel(progressText(step, true)); });
             } else if (card.source === 'surprise') {
                 progressCard.setActive(true);
                 progressCard.setLabel(progressText(null));
@@ -820,6 +871,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     api,
                     signal,
                     hasAuthoredCompanion: draft.gmInStory,
+                    initialSelection: draft.castSelection?.id ?? null,
                     onChange: next => {
                         draft.castSelection = next;
                         castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';
@@ -855,6 +907,30 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         advance.reveal([powersPanel.element, pagerNextButton], { origin: meta?.origin, key: 'character:archetype' });
     }, archetypeControl);
 
+    // The 'Character sheet' step (plan 8.4) loads its editor the first time it opens.
+    const sheetHost = h('div');
+    let sheetEditor = null;
+    async function openSheet() {
+        if (!sheetEditor) {
+            const { createSheetEditor } = await import('./sheet-editor.js');
+            sheetEditor ??= createSheetEditor({
+                api,
+                context: () => {
+                    const chosen = personaPicker.current();
+                    return {
+                        ensureDraft: () => powersPanel.ensureDraft(),
+                        persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
+                        tier: draft.tier,
+                        archetypeLabel: archetypes.find(item => item.id === draft.archetype)?.label,
+                        powers: powersPanel.names(),
+                    };
+                },
+            });
+            sheetHost.replaceChildren(sheetEditor.element);
+        }
+        await sheetEditor.open();
+    }
+
     const stepDefs = [
         {
             id: 'story',
@@ -889,6 +965,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ],
         },
         {
+            id: 'sheet',
+            label: 'Character sheet',
+            nodes: [sheetHost],
+        },
+        {
             id: 'rules',
             label: 'Rules',
             nodes: [
@@ -899,6 +980,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
                     loreDrawer,
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
+                    simple() ? null : extraDrawer('Levelling', 'levels', levelField),
+                    simple() ? null : extraDrawer('Chatroom (optional)', 'chatroom', roomField),
                     extraDrawer('What the table shows', 'views', viewsField),
                     extraDrawer('Rules & narrator notes', 'prompt', promptField),
                     extraDrawer('Image generation instructions', 'art-instructions', artInstructionsField),
@@ -952,6 +1035,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onChange: index => {
             onStory = index === 0;
             dock();
+            if (stepDefs[index]?.id === 'sheet') void openSheet();
             stepButtons.forEach((btn, idx) => btn.setAttribute('aria-current', idx === index ? 'step' : 'false'));
             advance.scrollStepTop(wizardSteps);
         },
@@ -994,6 +1078,75 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         editorHost.hidden = false;
         editorHost.scrollIntoView?.({ block: 'start' });
         editor.querySelector('[data-bk-scn-field="title"]')?.focus({ preventScroll: true });
+    }
+
+    // The Campaign Builder loads on first press and takes the wizard's place, like the editor.
+    async function openBuilder(target) {
+        const { openBuilder: open } = await import('../builder/index.js');
+        const view = await open({
+            api,
+            target,
+            gms: overview?.gms,
+            genres,
+            rules,
+            personas,
+            notes,
+            lorebooks,
+            settings: () => savedSettings,
+            adoptSettings: next => {
+                savedSettings = next;
+                narratorField?.draw?.();
+                decisionField?.draw?.();
+            },
+            signal,
+            onClose: id => {
+                editorHost.hidden = true;
+                editorHost.replaceChildren();
+                setupBody.hidden = false;
+                if (!playing) void gallery.showBuild(id);
+            },
+            // The bar's 'Play': the builder closes once the setup is ready.
+            onPlay: id => {
+                playing = true;
+                return playBuild(id, () => view.bkBuilder.close()).finally(() => { playing = false; });
+            },
+        });
+        editorHost.replaceChildren(view);
+        setupBody.hidden = true;
+        editorHost.hidden = false;
+        editorHost.scrollIntoView?.({ block: 'start' });
+        view.querySelector('.bk-bld-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+
+    // 'Play' on a campaign build (plan 1.9): the build becomes the scenario and
+    // step 2 opens with its Party and Table choices, all still editable.
+    let playing = false;
+    async function playBuild(id, done = null) {
+        const [view, read] = await Promise.all([api.createDraft({ buildId: id }), api.call('GET', `/builds/${id}`)]);
+        done?.();
+        const made = view.draft;
+        const setup = read?.build?.setup || {};
+        const scenario = made.scenario || {};
+        draft.tier = setup.tier || scenario.recommendedTier || draft.tier;
+        draft.length = setup.length || scenario.length || draft.length;
+        if (setup.gm) picker.select(setup.gm);
+        inStory.checked = draft.gmInStory = setup.gmInStory === true;
+        castPicker?.setAuthoredCompanion(draft.gmInStory);
+        if (setup.persona?.id) personaPicker.select(setup.persona.id, setup.persona.noteIds);
+        const books = setup.lore?.books || [];
+        draft.loreBooks = availableBooks.map(book => book.name).filter(name => books.includes(name)).slice(0, maxLorebooks);
+        draft.lorePathfinder = lorePathfinderBox.checked = setup.lore?.pathfinder !== false;
+        for (const box of loreInputs) box.checked = draft.loreBooks.includes(box.dataset.bkLoreBook);
+        if (loreField) refreshLoreStatus();
+        webControl.select?.(setup.webSearch || 'off');
+        const lv = setup.levels || {};
+        levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
+        draft.startLevel = lv.startLevel || 1;
+        roomBox.checked = draft.chatroom = made.build?.chatroom?.enabled === true;
+        draft.castSelection = made.build?.cast || null;
+        castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
+        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {} });
+        wizardPager.go(1);
     }
 
     pickScenario(gallery.current());

@@ -76,6 +76,8 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     refresh();
 
     const act = Number(advance.act ?? state.act) || 1;
+    // A level gained at this act end heads the screen (plan 9.6): one screen, not two.
+    const level = advance.level;
     const picker = typeof onParty === 'function' && typeof partyPicker === 'function'
         ? partyPicker(state.party, { onParty })
         : null;
@@ -83,6 +85,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
         h('div', { class: 'bk-act-banner' }, [
             h('span', { class: 'bk-ornament', 'aria-hidden': 'true' }),
             heading(`End of Act ${act}`, 2, 'bk-heading bk-act-title'),
+            level ? h('p', { class: 'bk-act-level', text: [`Level ${level.level}`, ...(level.perks || []).map(perk => `New perk: ${perk.name}`)].join('. ') }) : null,
             h('p', { class: 'bk-quiet', text: 'Choose one advance before the story goes on.' }),
         ]),
         h('div', { class: 'bk-clocks bk-act-clocks' }, [

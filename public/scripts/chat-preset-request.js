@@ -1,4 +1,5 @@
 import { settingsToUpdate } from './chat-preset-mapping.js';
+import { normalizeCustomApiFormat } from './custom-api-format.js';
 import { filterChatCompletionSamplingParameters } from './openai-model-capabilities.js';
 import { migrateNanoGptProviderSettings } from './openai-preset-utils.js';
 
@@ -14,7 +15,7 @@ export function coerceRequestBoolean(value) {
 
 export function normalizeChatCompletionBooleanFields(payload) {
     if (!payload || typeof payload !== 'object') return;
-    for (const field of ['include_reasoning', 'enable_web_search', 'request_images', 'custom_reasoning_documented_levels']) {
+    for (const field of ['include_reasoning', 'enable_web_search', 'request_images', 'custom_reasoning_offer_all_levels']) {
         if (payload[field] !== undefined) payload[field] = coerceRequestBoolean(payload[field]);
     }
 }
@@ -39,6 +40,9 @@ export function mergeChatPresetSettings(activeSettings, preset) {
         const mapping = settingsToUpdate[key];
         if (mapping) settings[mapping[1]] = value;
     }
+    // The format belongs to the address it was saved with.
+    const apiFormat = normalizeCustomApiFormat(preset.custom_url ? preset.custom_api_format : activeSettings?.custom_api_format);
+    if (normalizeCustomApiFormat(settings.custom_api_format) !== apiFormat) settings.custom_api_format = apiFormat;
     normalizeChatCompletionBooleanFields(settings);
     return settings;
 }
@@ -88,6 +92,7 @@ export async function buildChatPresetPayload(activeSettings, preset, overridePre
         'minimax_endpoint', 'linkapi_endpoint', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers',
         'reasoning_effort', 'verbosity', 'request_image_resolution', 'request_image_aspect_ratio',
         'custom_reasoning_param_name', 'custom_reasoning_param_format', 'custom_reasoning_enabled_value', 'custom_reasoning_disabled_value',
+        'custom_api_format', 'custom_thought_request',
     ]) {
         if (overridePayload[field] !== undefined) settings[field] = overridePayload[field];
     }
@@ -96,7 +101,7 @@ export async function buildChatPresetPayload(activeSettings, preset, overridePre
         settings.show_thoughts = overridePayload.include_reasoning;
         if (!settings.show_thoughts) settings.auto_append_reasoning_tags = false;
     }
-    for (const field of ['enable_web_search', 'request_images', 'custom_reasoning_documented_levels']) {
+    for (const field of ['enable_web_search', 'request_images', 'custom_reasoning_offer_all_levels']) {
         if (overridePayload[field] !== undefined) settings[field] = overridePayload[field];
     }
     const { generate_data: payload } = await generate(settings, overridePayload.model, 'quiet', overridePayload.messages);

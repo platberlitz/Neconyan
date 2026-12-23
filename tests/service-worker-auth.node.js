@@ -37,6 +37,8 @@ function loadWorker({ cache = new Map(), cacheNames = [], responseFor = () => ma
                 return {
                     match: async request => cache.get(request.url || request),
                     put: async (request, response) => { cache.set(request.url || request, response); },
+                    keys: async () => [...cache.keys()].map(url => ({ url })),
+                    delete: async request => cache.delete(request.url || request),
                 };
             },
             keys: async () => cacheNames,
@@ -263,4 +265,18 @@ test('activation removes every older service-worker cache generation and keeps t
         'neconyan-cache-v20261017e-image-review-shell',
     ]);
     assert.equal(worker.deleted.includes(current), false, 'the current static cache must be kept');
+});
+
+test('a relabelled file replaces its older copy and leaves every other file alone', async () => {
+    const kept = ['/css/neconyan-tabs.css?v=old', '/frontend-assets/style-abcdef12.js', '/img/cat.webp?v=old'];
+    const replaced = ['/css/neconyan.css?v=old', '/frontend-assets/style-abcdef12.css'];
+    const worker = loadWorker({ cache: new Map([...kept, ...replaced].map(pathname => [`${ORIGIN}${pathname}`, makeResponse('old')])) });
+    const fresh = ['/css/neconyan.css?v=new', '/frontend-assets/style-1234abcd.css'];
+    const responses = [];
+    for (const pathname of fresh) {
+        worker.listeners.fetch({ request: requestFor(pathname), respondWith: promise => responses.push(promise) });
+    }
+    await Promise.all(responses);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([...worker.cache.keys()].sort(), [...kept, ...fresh].map(pathname => `${ORIGIN}${pathname}`).sort());
 });

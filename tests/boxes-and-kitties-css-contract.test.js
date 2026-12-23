@@ -15,7 +15,8 @@ const effectsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', '
 const battleStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css'), 'utf8');
 const audioStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css'), 'utf8');
 const playStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css'), 'utf8');
-const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}\n${effectsStylesheet}\n${battleStylesheet}\n${audioStylesheet}\n${playStylesheet}`;
+const chatroomStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-chatroom.css'), 'utf8');
+const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}\n${effectsStylesheet}\n${battleStylesheet}\n${audioStylesheet}\n${playStylesheet}\n${chatroomStylesheet}`;
 
 const BK_CSS_1 = Object.freeze({
     surfaces: ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray'],
@@ -475,7 +476,9 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
         // Behaviour hooks on shell buttons: the shell owns their look.
         const behaviourHooks = new Set([
             'bk-heading', 'bk-new-game', 'bk-close', 'bk-back', 'bk-begin', 'bk-rest-less', 'bk-rest-more',
-            'bk-advance-go', 'bk-open-chronicle', 'bk-copy', 'bk-export', 'bk-scn-make', 'bk-scn-import', 'bk-scn-file',
+            'bk-advance-go', 'bk-open-chronicle', 'bk-copy', 'bk-export', 'bk-scn-make', 'bk-scn-import', 'bk-scn-file', 'bk-scn-build',
+            // Surprise Me's 'Build it with me' and the 'Kept surprises' list: styled by .bk-button, [data-bk-pair] and .bk-srp-set.
+            'bk-srp-build', 'bk-srp-build-row', 'bk-srp-kept',
         ]);
         const unstyled = [...drawn.classes]
             .filter(name => name.startsWith('bk-') && !/^bk-button-/.test(name) && !behaviourHooks.has(name))

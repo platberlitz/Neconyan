@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { prepareCompanionFeedback } from '../src/generation/companion-feedback.js';
-import { previousCompanionNotes } from '../src/generation/companion-context.js';
+import { expandedCompanionPrompt, previousCompanionNotes } from '../src/generation/companion-context.js';
 
 const agent = { id: 'plot', name: 'Plot Compass', sourceTemplateId: 'tpl-plot-compass-companion',
     execution: 'companion', injection: { position: 0, depth: 4, role: 0, scan: false },
@@ -129,4 +129,26 @@ test('the active swipe and continue boundary determine the current pick', () => 
     assert.match(feedback(records)[0].content, /\[User's chosen direction\]\n2\. The host confesses/);
     const continued = prepareCompanionFeedback([agent], [], records, snapshot, environment, [], 'continue');
     assert.match(continued.extensions[0].content, /\[User's chosen direction\]\n1\. A storm/);
+});
+
+test('the server labels the optional objectives of the levels that own this chat', () => {
+    const chat = JSON.stringify(['character', 'mira.png', 'one']);
+    const settings = {
+        plotCompassObjectives: { [chat]: 'Find the letter.' },
+        plotCompassGoals: {
+            global: { longTerm: 'Win the war.' },
+            [JSON.stringify(['character', 'mira.png'])]: { character: '{{char}} wants to be trusted.' },
+            [chat]: { shortTerm: 'Reach the harbour.' },
+            [JSON.stringify(['character', 'mira.png', 'two'])]: { character: 'Another chat.' },
+            [JSON.stringify(['group', 'mira.png'])]: { character: 'A group.' },
+        },
+    };
+    const options = { messages: [], records: [], macros: { names: { user: 'Traveller', char: 'Mira' }, variables: { local: {}, global: {} } },
+        snapshot: { experimentalMacroEngine: false, source: { locator: { avatar: 'mira.png', chat: 'one' } } } };
+    const prompt = expandedCompanionPrompt(options, { ...agent, prompt: 'Plan.', settings });
+    assert.match(prompt, /\[Global: long-term objectives\]\nWin the war\./);
+    assert.match(prompt, /\[This character card: character objectives\]\nMira wants to be trusted\./);
+    assert.match(prompt, /\[This chat only objective\]\nFind the letter\.\n\n\[This chat only: short-term objectives\]\nReach the harbour\./);
+    assert.doesNotMatch(prompt, /Another chat|A group|none set/);
+    assert.doesNotMatch(prompt, /\[Global objective\]|\[Global: character objectives\]/);
 });

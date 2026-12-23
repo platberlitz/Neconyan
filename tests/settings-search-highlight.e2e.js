@@ -1,3 +1,4 @@
+/* global document, getComputedStyle, window */
 import { expect, test } from '@playwright/test';
 
 const styles = ['calico', 'slate-flat', 'clean-minimal', 'windows-98', 'windows-xp', 'kittyless'];

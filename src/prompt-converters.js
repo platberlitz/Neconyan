@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 // chat-completions backend can normalize incoming values against the same source of truth.
 import { REASONING_EFFORT, toWireReasoningEffort } from './reasoning-effort.js';
 import { getConfigValue, tryParse } from './util.js';
+import { REASONING_REPLAY_KEYS } from '../public/scripts/custom-reasoning-protocol.js';
 
 const PROMPT_PLACEHOLDER = getConfigValue('promptPlaceholder', 'Let\'s get started.');
 
@@ -268,6 +269,10 @@ export function convertClaudeMessages(messages, prefillString, useSysPrompt, use
                 name: tc.function.name,
                 input: parse(tc.function.arguments),
             }));
+            // Signed thoughts lead the turn that called the tools, exactly as they were received.
+            if (Array.isArray(message.thinking_blocks)) {
+                message.content.unshift(...message.thinking_blocks);
+            }
         }
 
         if (message.role === 'tool') {
@@ -339,6 +344,8 @@ export function convertClaudeMessages(messages, prefillString, useSysPrompt, use
         delete message.name;
         delete message.tool_calls;
         delete message.tool_call_id;
+        delete message.signature;
+        for (const key of REASONING_REPLAY_KEYS) delete message[key];
     });
 
     // Images in assistant messages should be moved to the next user message
@@ -606,8 +613,9 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         });
 
         // https://ai.google.dev/gemini-api/docs/gemini-3#migrating_from_other_models
-        // Inject stored thought signatures, or fall back to bypass magic for Gemini 3
-        if (/gemini-3/.test(model) || /gemini-2\.5/.test(model)) {
+        // Inject stored thought signatures, or fall back to bypass magic for Gemini 3 and later
+        const requiresSignatures = /gemini-(?:[3-9]|helium)/.test(model);
+        if (requiresSignatures || /gemini-2\.5/.test(model)) {
             const skipSignatureMagic = 'skip_thought_signature_validator';
             // Signatures are only valid on model turns; stamping one on a user-role part
             // gets the request rejected with a 400 "Corrupted thought signature".
@@ -619,8 +627,8 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
             parts.forEach((part) => {
                 if (isThoughtSignaturesEnabled() && textSignature && part === lastTextPart) {
                     part.thoughtSignature = textSignature;
-                } else if (/gemini-3/.test(model)) {
-                    // Gemini 3: Fall back to bypass magic for function calls (mandatory) and images
+                } else if (requiresSignatures) {
+                    // Gemini 3 and later: Fall back to bypass magic for function calls (mandatory) and images
                     if (part.functionCall && !part.thoughtSignature) {
                         part.thoughtSignature = skipSignatureMagic;
                     }
@@ -932,6 +940,7 @@ export function mergeMessages(messages, names, { strict = false, placeholders = 
         if (!tools) {
             delete message.tool_calls;
             delete message.tool_call_id;
+            for (const key of REASONING_REPLAY_KEYS) delete message[key];
         }
     });
 
@@ -1319,7 +1328,7 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return toWireReasoningEffort(reasoningEffort);
     }
 
-    if (/gemini-3[.\d]*-(?:pro|flash)/.test(model)) {
+    if (/gemini-(?:3[.\d]*-(?:pro|flash)|[4-9]|helium)/.test(model)) {
         return getGemini3ThinkingLevel();
     }
 

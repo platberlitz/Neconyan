@@ -67,7 +67,7 @@ describe('a group member\'s saved connection profile', () => {
             settings: {
                 chat_completion_source: 'custom', custom_model: 'member/model', reverse_proxy: 'http://proxy', proxy_password: 'pw',
                 custom_url: 'http://127.0.0.1:19000/v1', custom_include_headers: '', custom_include_body: '', custom_exclude_body: '',
-                custom_prompt_post_processing: 'merge',
+                custom_prompt_post_processing: 'merge',  custom_api_format: 'chat', custom_thought_request: 'auto',
             },
             payload: { secret_id: 'member-key', service_tier: 'flex', include_reasoning: true },
         });

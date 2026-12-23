@@ -6,8 +6,9 @@
 import crypto from 'node:crypto';
 import { ROLL_DOMAIN, ROLL_LIMIT } from './constants.js';
 
-// A ':b' slot is the second die of an Edge or Setback roll.
-const SLOT_PATTERN = /^((check|free-act|finale)(:b)?|scar|loot:[a-z0-9-]{1,40}|calamity:[0-9]{1,6}|fallback:[0-9]{1,6}|surprise:[0-9]{1,6}|talk:[0-9]{1,4}(:b)?|item:[0-9]{1,4}(:b)?|puzzle:[0-9]{1,4}(:b)?|battle:[0-9]{1,2}:(check|ally|enemy|fumble|intent|tactic|retreat):[a-z0-9-]{1,40}(:b)?)$/;
+// A ':b' slot is the second die of an Edge or Setback roll. 'perk:<level>'
+// draws an earned perk's effect (plan 9.5).
+const SLOT_PATTERN = /^((check|free-act|finale)(:b)?|scar|loot:[a-z0-9-]{1,40}|calamity:[0-9]{1,6}|fallback:[0-9]{1,6}|surprise:[0-9]{1,6}|talk:[0-9]{1,4}(:b)?|item:[0-9]{1,4}(:b)?|puzzle:[0-9]{1,4}(:b)?|perk:[0-9]{1,2}|battle:[0-9]{1,2}:(check|ally|enemy|fumble|intent|tactic|retreat):[a-z0-9-]{1,40}(:b)?)$/;
 
 export function isValidSlot(slot) {
     return typeof slot === 'string' && SLOT_PATTERN.test(slot);

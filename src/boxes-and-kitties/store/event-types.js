@@ -69,6 +69,12 @@ export const EVENT_TYPES = Object.freeze([
     'dialogue.ended',
     'trade.enabled',
     'trade.acted',
+    'sheet.enabled',
+    'levels.enabled',
+    'milestone.reached',
+    'level.gained',
+    'perk.earned',
+    'perk.named',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

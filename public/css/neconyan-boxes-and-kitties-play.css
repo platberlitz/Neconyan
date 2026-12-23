@@ -285,6 +285,9 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
   #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
   #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-manuscript > .bk-table-notice:has([data-bk-notice='no_connection']) { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
   #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
+  /* Over a full-bleed scene a tall page shrinks and scrolls, so the row below it stays clear of the tabs. */
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-manuscript > .bk-story { display: flex; flex-direction: column; min-height: 0; }
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; align-content: safe end; min-height: 0; }
   #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
   #bk-root[data-bk-layout='tactical-minimal'] { --bk-stage-h: 32dvh; }
   #bk-root .bk-aside-box { width: 100%; }
@@ -344,3 +347,20 @@ body.reduced-motion #bk-root :is(.bk-emote,.bk-emote-svg,.bk-emote-drop,.bk-emot
 @keyframes bk-moment-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){#bk-root .bk-moment:not([hidden]){animation:none}}
 body.reduced-motion #bk-root .bk-moment,#bk-root:is([data-bk-motion='off'],[data-bk-perf='lite']) .bk-moment{animation:none}
+
+/* The optional Chatroom's tabs. The page brings its own sheet (neconyan-boxes-and-kitties-chatroom.css) and stays hidden until it is there. */
+#bk-root .bk-room, #bk-root .bk-room-tabs{display:none}
+#bk-root .bk-room-dot{display:none;flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--bk-accent)}
+#bk-root [data-bk-unread='true'] > .bk-room-dot{display:block}
+#bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-right-inner{display:none}
+@media not all and (max-width: 768px){
+#bk-root .bk-room-tabs{position:sticky;top:-1.5rem;z-index:2;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--bk-rule);background:var(--bk-page)}
+#bk-root .bk-room-tabs ~ .bk-right-inner{top:calc(46px - 1.5rem);max-height:calc(100cqh - 46px)}
+#bk-root .bk-room-tab{display:inline-flex;align-items:center;justify-content:center;gap:.375rem;min-height:44px;margin:0;border:0;background:transparent;color:var(--bk-ink-quiet);font:inherit;font-size:.875rem;cursor:pointer}
+#bk-root .bk-room-tab[aria-selected='true']{box-shadow:inset 0 -2px 0 var(--bk-accent-line);color:var(--bk-ink)}
+}
+@media (max-width: 768px){
+#bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-right{height:100%;max-height:100%}
+#bk-root .bk-tabs:has(.bk-tab:nth-child(5)) .bk-tab{position:relative;flex-direction:column;gap:.125rem;padding:.25rem 0;font-size:.75rem}
+#bk-root .bk-tab > .bk-room-dot{position:absolute;top:.375rem;inset-inline-start:calc(50% + .625rem)}
+}

@@ -2,6 +2,7 @@ import { readBattleBlock } from '../prompts/battle-block.js';
 import { hpShare, partyHarm, speedOrder, standing } from '../rules/battle-math.js';
 import { clone } from '../rules/canonical.js';
 import { battleStats } from '../rules/party.js';
+import { publicMemberTrait } from '../rules/persona-sheet-view.js';
 import { ACT_HP_FACTOR, BATTLE_STATUSES, BATTLE_TIERS, ENEMY_HARM, FRAMES } from '../rules/tables/battle-v1.js';
 
 /**
@@ -87,6 +88,8 @@ function publicMember(member, context) {
         stance: member.stance ?? 'balanced',
         status: member.status ?? null,
         powers: list(member.powers).map(publicPower),
+        // With persona sheets on, each member's one light trait (plan 8.6).
+        ...(context?.traits && publicMemberTrait(member.role) ? { trait: publicMemberTrait(member.role) } : {}),
     };
 }
 
@@ -101,9 +104,9 @@ function publicGone(entry, extra) {
     };
 }
 
-export function publicParty(party, { act = 1, avatar = null, invitedCastPortraits = null } = {}) {
+export function publicParty(party, { act = 1, avatar = null, invitedCastPortraits = null, traits = false } = {}) {
     const members = party?.members ?? {};
-    const pick = ids => list(ids).filter(id => members[id]).map(id => publicMember(members[id], { act, avatar, invitedCastPortraits }));
+    const pick = ids => list(ids).filter(id => members[id]).map(id => publicMember(members[id], { act, avatar, invitedCastPortraits, traits }));
     return {
         active: pick(party?.active),
         reserve: pick(party?.reserve),

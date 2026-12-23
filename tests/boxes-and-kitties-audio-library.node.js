@@ -175,6 +175,15 @@ describe('Boxes & Kitties audio Library routes', () => {
         assert.equal(list.data.items.length, 4, 'nothing refused was stored');
     });
 
+    // ~/.local/share and other folders with a dot in front are ordinary places to keep the app or its data.
+    it('serves a sound kept below a folder whose name starts with a dot', async () => {
+        const created = await upload(url, 'sfx', 'Dotted', MP3, 'audio/mpeg', '.dotted');
+        assert.ok([200, 201].includes(created.status), JSON.stringify(created.data));
+        const sound = await call(url, 'GET', `/audio/library/${created.data.item.id}`, undefined, { account: '.dotted' });
+        assert.equal(sound.status, 200);
+        assert.deepEqual(sound.data, MP3);
+    });
+
     it('serves a sound with byte ranges and locked-down headers', async () => {
         const created = await upload(url, 'music', 'Range test', MP3, 'audio/mpeg');
         const id = created.data.item.id;

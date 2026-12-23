@@ -108,6 +108,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(ending.locator('.bk-verification')).toHaveText('Verified');
         // Play again starts a separate copy; the finished story stays sealed.
         await expect(ending.locator('.bk-ending-actions button')).toHaveText(['Open the Chronicle', 'Play again']);
+        expect(Math.min(...await ending.locator('.bk-ending-actions button').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-core-ending`);
 

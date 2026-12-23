@@ -83,8 +83,8 @@ const activatingExtensionDedupKeys = new Set();
  */
 const extensionLoadErrors = new Set();
 
-/** Styles for the 'Manage extensions' window; keep the version in step with neconyan-tabs.js. */
-const EXTENSIONS_PANEL_STYLESHEET = 'css/extensions-panel.css?v=20261223-meownuscript-cast';
+/** Styles for the 'Manage extensions' window, shared with the Extensions page in neconyan-tabs.js. */
+const EXTENSIONS_PANEL_STYLESHEET = 'css/extensions-panel.css';
 
 // Neconyan: extensions append settings UI into shared columns; keep that surface resilient.
 const extensionSettingsHostIds = ['extensions_settings', 'extensions_settings2'];

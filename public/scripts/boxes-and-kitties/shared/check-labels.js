@@ -26,8 +26,12 @@ export function modifierLabel(source, { kittyless = false, items = null } = {}) 
 
 const signed = value => (value < 0 ? `-${Math.abs(value)}` : `+${value}`);
 
+// A persona sheet entry is named by the server: 'Ghost', 'Shaky'.
+const SHEET_SOURCE = /^(speciality|perk|weakness|trait):/;
+
 export function chipText(mod, options) {
-    return `${signed(Number(mod?.value) || 0)} ${modifierLabel(mod?.source, options)}`;
+    const named = SHEET_SOURCE.test(String(mod?.source || '')) && typeof mod?.label === 'string' && mod.label ? mod.label : '';
+    return `${signed(Number(mod?.value) || 0)} ${named || modifierLabel(mod?.source, options)}`;
 }
 
 export const targetLine = check => `Roll ${check.target} or under`;

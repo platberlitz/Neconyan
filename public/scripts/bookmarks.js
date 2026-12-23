@@ -39,6 +39,7 @@ import { createTagMapFromList } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { beginRoleplaySave, finishRoleplaySave, sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { t } from './i18n.js';
+import { eventSource, event_types } from './events.js';
 
 import {
     getUniqueName,
@@ -86,6 +87,12 @@ async function getExistingChatNames(expectedOwner) {
     }
 
     return [];
+}
+
+function getChatOwner() {
+    return selected_group
+        ? { groupId: String(selected_group), avatar: '' }
+        : { groupId: '', avatar: characters[this_chid]?.avatar ?? '' };
 }
 
 async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
@@ -206,6 +213,7 @@ export async function createBranch(mesId, { swipeId = null, assertSource, withMe
 
     const lastMes = chat[mesId];
     const mainChatName = (getCurrentChatDetails()).sessionName;
+    const owner = getChatOwner();
     const newMetadata = { ...withMetadata, main_chat: mainChatName };
     const selectedSwipeId = swipeId === null ? null : Number(swipeId);
 
@@ -271,6 +279,7 @@ export async function createBranch(mesId, { swipeId = null, assertSource, withMe
         lastMes.extra.branches = [];
     }
     lastMes.extra.branches.push(name);
+    await eventSource.emit(event_types.CHAT_COPIED, { from: { ...owner, chatId: mainChatName }, to: { ...owner, chatId: name } });
     return name;
 }
 
@@ -310,6 +319,7 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
     }
 
     const mainChat = selected_group ? groups?.find(x => x.id == selected_group)?.chat_id : characters[this_chid].chat;
+    const owner = getChatOwner();
     const newMetadata = { main_chat: mainChat };
     const didSaveBookmark = selected_group
         ? await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId)
@@ -319,6 +329,7 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
         return null;
     }
 
+    await eventSource.emit(event_types.CHAT_COPIED, { from: { ...owner, chatId: mainChat }, to: { ...owner, chatId: name } });
     await saveItemizedPrompts(name);
     lastMes.extra.bookmark_link = name;
 
@@ -375,6 +386,7 @@ export async function convertSoloToGroupChat() {
     }
 
     const character = characters[this_chid];
+    const source = { ...getChatOwner(), chatId: character.chat };
 
     // Populate group required fields
     const name = getUniqueName(`Group: ${character.name}`, y => groups.findIndex(x => x.name === y) !== -1);
@@ -462,6 +474,8 @@ export async function convertSoloToGroupChat() {
     } finally {
         await finishRoleplaySave(token);
     }
+
+    await eventSource.emit(event_types.CHAT_COPIED, { from: source, to: { groupId: String(group.id), avatar: '', chatId: chatName } });
 
     // Click on the freshly selected group to open it
     setActiveGroup(group.id);

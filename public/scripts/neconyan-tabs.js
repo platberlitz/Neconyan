@@ -66,6 +66,7 @@ import {
 } from './neconyan-native-workspaces.js';
 import { wireHomePersonaChoice } from './scratchpad/home-persona.js';
 import { setUserAvatar } from './personas.js';
+import { styleUrl } from './style-url.js';
 
 wireHomePersonaChoice();
 const nnMobileShellLifecycle = createMobileShellLifecycle();
@@ -181,52 +182,51 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261223-meownuscript-cast';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261223-meownuscript-cast', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
-        { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/personas.css', id: 'deferred-personas-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'characters:creator': [
-        // Same URL as the deferred preload in index.html, which moves with every cache bump.
-        { href: `css/neconyan-creator.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`, id: 'deferred-creator-css' },
+        // Same URL as the deferred preload in index.html.
+        { href: 'css/neconyan-creator.css', id: 'deferred-creator-css' },
     ],
     'left:api': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:presets': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:sampling': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:advanced-formatting': [
         { href: 'css/macros.css', id: 'deferred-macros-css' },
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:mewmory': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'left:agents': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:extensions': [
-        { href: 'css/extensions-panel.css?v=20261223-meownuscript-cast', id: 'deferred-extensions-panel-css' },
+        { href: 'css/extensions-panel.css', id: 'deferred-extensions-panel-css' },
     ],
     'right:background': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:server': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:console-logs': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
     'right:included-tool': [
-        { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
+        { href: 'css/neconyan-tool-pages.css', id: 'deferred-tool-pages-css' },
     ],
 });
 const NN_PANEL_STYLE_HOLD_TIMEOUT_MS = 1500;
@@ -641,6 +641,8 @@ const NECONYAN_NATIVE_TOOL_DEFINITIONS = Object.freeze([
     // extension, so it is presented here and resolved by its settings unit.
     { id: 'pathfinder', label: 'Pawthfinder', icon: 'fa-diamond-turn-right', actions: ['settings'], unitOnly: true },
     { id: 'quick-image-gen', label: 'Quick Image Gen', icon: 'fa-image', actions: ['settings'], unit: '#qig-settings' },
+    // The Image Sandbox is a page Quick Image Gen draws, so it is only there while that extension is on.
+    { id: 'image-sandbox', label: 'Image Sandbox', icon: 'fa-paintbrush', actions: ['settings'], unitOnly: true, requires: 'quick-image-gen' },
     { id: 'expressions', label: 'Character Expressions', icon: 'fa-masks-theater', actions: ['settings'], unit: '#expressions_container' },
     { id: 'regex', label: 'Regexes', icon: 'fa-code', actions: ['settings'], unit: '#regex_container' },
 ]);
@@ -1504,6 +1506,7 @@ const NN_SEARCH_PAGES = Object.freeze([
     { route: 'pathfinder', label: 'Pawthfinder', description: 'Lets the model choose which lorebook entries matter for each reply.', keywords: ['pathfinder', 'lorebook search'] },
     { route: 'dialogue-colors', label: 'Dialogue Colors', description: 'Give every speaker their own colour.', keywords: ['dialogue colours', 'colours', 'colors', 'speaker colours', 'character colors'] },
     { route: 'quick-image-gen', label: 'Quick Image Gen', description: 'Make pictures of characters and scenes.', keywords: ['image generation', 'images', 'pictures', 'art'] },
+    { route: 'image-sandbox', label: 'Image Sandbox', description: 'Try out prompts and settings without touching a chat.', keywords: ['image playground', 'sandbox', 'draw', 'variations', 'image queue'] },
     { route: 'gallery', label: 'Gallery', description: 'Browse your saved Quick Image Gen pictures.', keywords: ['saved images', 'generated images', 'pictures', 'quick image gen gallery'] },
     { route: 'background', label: 'Background', description: 'The picture or video behind your chats.', keywords: ['backgrounds', 'wallpaper', 'animated background', 'video'] },
     { route: 'settings', label: 'Settings', description: 'Appearance, chat behaviour and interface options.', keywords: ['preferences', 'options', 'theme', 'shell style', 'appearance'] },
@@ -3147,8 +3150,9 @@ function resolveNeconyanNativeTool(definition) {
     const extension = findExtension(liveName) ?? findExtension(definition.id);
     const canonicalName = extension?.name ?? liveName;
     const manifest = getExtensionManifest(canonicalName) ?? getExtensionManifest(definition.id) ?? {};
-    const present = definition.unitOnly === true || Boolean(extension);
-    const enabled = present && (definition.unitOnly === true || extension.enabled !== false);
+    const host = definition.requires ? findExtension(definition.requires) : extension;
+    const present = definition.requires ? Boolean(host) : definition.unitOnly === true || Boolean(extension);
+    const enabled = present && (definition.requires ? host.enabled !== false : definition.unitOnly === true || extension.enabled !== false);
 
     return {
         ...definition,
@@ -3199,6 +3203,11 @@ function focusNeconyanNativeManagerRow(label) {
             focusTarget.focus?.({ preventScroll: true });
             return true;
         });
+}
+
+// Pages drawn by another extension are switched on and off in that extension's row.
+function getNeconyanNativeManageLabel(tool) {
+    return NECONYAN_NATIVE_TOOL_DEFINITIONS.find(({ id }) => id === tool.requires)?.label ?? tool.label;
 }
 
 function getSelectedIncludedTool() {
@@ -3261,9 +3270,19 @@ function buildIncludedToolPanel() {
         neconyanIncludedToolRestore = null;
         content.replaceChildren();
         panelBundle.scroller.scrollTop = 0;
-        neconyanIncludedToolRestore = () => globalThis.NeconyanExtensions?.restoreMountedUnits?.();
+        let sandbox = null;
+        if (tool.id === 'image-sandbox') {
+            const { getExtensionCapability } = await import('./neconyan-conversation/extension-capabilities.js');
+            if (token !== activationToken) return;
+            sandbox = () => getExtensionCapability('quick-image-gen');
+        }
+        const restore = sandbox
+            ? () => sandbox()?.unmountSandbox?.()
+            : () => globalThis.NeconyanExtensions?.restoreMountedUnits?.();
+        neconyanIncludedToolRestore = restore;
         const mounted = await waitForNeconyanNativeReady(() => {
             if (token !== activationToken) return false;
+            if (sandbox) return tool.enabled && sandbox()?.mountSandbox?.(content);
             if (tool.id === 'pathfinder') {
                 return globalThis.NeconyanAgents?.mountPathfinderSettings?.(content);
             }
@@ -3276,9 +3295,11 @@ function buildIncludedToolPanel() {
             mountToolPage(mounted ? tool.id : '', heading, host, shell?.headerIntro);
         }, '[Neconyan] Could not load the tool page tour:');
         if (!mounted) {
-            const message = createElement('p', { className: 'neconyan-included-tool-unavailable', text: `No settings are available for ${tool.label}. Use Manage extensions to install or enable it.` });
+            const message = createElement('p', { className: 'neconyan-included-tool-unavailable', text: tool.requires
+                ? `${tool.label} needs ${getNeconyanNativeManageLabel(tool)}. Turn it on in Manage extensions, then try again.`
+                : `No settings are available for ${tool.label}. Use Manage extensions to install or enable it.` });
             const manage = createElement('button', { className: 'menu_button', text: 'Manage extensions', attrs: { type: 'button' } });
-            manage.addEventListener('click', () => { void openNeconyanNativeManage(tool.label); });
+            manage.addEventListener('click', () => { void openNeconyanNativeManage(getNeconyanNativeManageLabel(tool)); });
             const retry = createElement('button', { className: 'menu_button', text: 'Retry', attrs: { type: 'button' } });
             retry.addEventListener('click', () => { void panelBundle.onActivate(); });
             content.append(message, retry, manage);
@@ -3288,7 +3309,7 @@ function buildIncludedToolPanel() {
             const drawer = unit.matches('.inline-drawer') ? unit : unit.querySelector('.inline-drawer');
             if (drawer) setInlineDrawerExpanded(drawer, true);
         }
-        neconyanIncludedToolRestore = () => globalThis.NeconyanExtensions?.restoreMountedUnits?.();
+        neconyanIncludedToolRestore = restore;
     };
     panelBundle.onDeactivate = () => {
         activationToken += 1;
@@ -3302,6 +3323,7 @@ function buildIncludedToolPanel() {
 const NECONYAN_TOOL_PAGE_ROUTES = Object.freeze({
     pathfinder: 'pathfinder',
     'quick-image-gen': 'quick-image-gen',
+    'image-sandbox': 'image-sandbox',
     expressions: 'expressions',
     regex: 'regex',
     'sillytavern-character-colors': 'dialogue-colors',
@@ -3561,7 +3583,7 @@ function activateNeconyanRailTool(id) {
     const tool = findNeconyanNativeTool(id);
     if (!tool) return false;
     if (!tool.enabled) {
-        void openNeconyanNativeManage(tool.label);
+        void openNeconyanNativeManage(getNeconyanNativeManageLabel(tool));
     } else if (tool.actions.includes('toggle')) {
         toggleNeconyanNativeTool(tool);
     } else if (tool.actions.includes('open')) {
@@ -5766,10 +5788,10 @@ function initChatAvatarVariables() {
     document.addEventListener('sb:chat-style-updated', () => scheduleChatAvatarVariableUpdate(0));
 }
 
-const NN_KITTYLESS_STYLESHEET_HREF = `css/neconyan-kittyless.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`;
+const NN_KITTYLESS_STYLESHEET_HREF = styleUrl('css/neconyan-kittyless.css');
 
 function getShellStyleStylesheetHref(themeId) {
-    return `css/shell-styles/${themeId}.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`;
+    return styleUrl(`css/shell-styles/${themeId}.css`);
 }
 
 // Calico is the base look in the core sheets; every other shell style layers one lazy sheet on top.
@@ -14236,7 +14258,7 @@ function loadUpdateToastStyles() {
     nnUpdateToastStyles ??= new Promise(resolve => {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = 'css/neconyan-update-toast.css?v=20260926a';
+        link.href = styleUrl('css/neconyan-update-toast.css');
         link.addEventListener('load', resolve, { once: true });
         link.addEventListener('error', resolve, { once: true });
         document.head.append(link);

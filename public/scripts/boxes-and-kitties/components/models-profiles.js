@@ -28,12 +28,14 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
     const read = () => snap;
     let stField;
     let decField;
+    let builderField;
     const adopt = next => {
         if (!next) return;
         snap = { ...snap, ...next };
         onSaved?.(snap);
         stField?.draw();
         decField?.draw();
+        builderField?.draw();
     };
     const patchGlobal = async patch => {
         const res = await putSettingsPatch(api, snap, patch);
@@ -161,14 +163,25 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         surpriseSelect,
         surpriseMsg,
     ], 'surprise');
+    // The Campaign Builder's own controls, loaded with this popup; Simple Mode leaves the section out.
+    const builderSection = document.documentElement.classList.contains('neconyan-simple-mode') ? null
+        : sec('Campaign Builder', 'The models that write campaign builds. Each has the scenario prep fallbacks above behind it.', [], 'builder');
+    if (builderSection) {
+        import('../builder/models.js').then(({ modelChoice }) => {
+            builderField = modelChoice({ api, link: { read, adopt }, id: 'bk-mp-builder' });
+            builderSection.append(builderField.element);
+        }).catch(() => { builderSection.hidden = true; });
+    }
+    const fallbacksSection = sec('Fallbacks', 'Backup connections tried in order when a primary model fails or times out.', [stField.fallbacksElement], 'fallbacks');
 
     const body = h('div', { id: 'bk-models-popup', class: 'bk-models-popup' }, [
         h('h2', { class: 'bk-models-popup-title' }, ['Models & global settings']),
         h('p', { class: 'bk-models-popup-hint' }, ['Changes take effect on the next turn or image across active campaigns. Archived Chronicles stay untouched.']),
         storyLengthSection,
         modelsSection,
-        sec('Fallbacks', 'Backup connections tried in order when a primary model fails or times out.', [stField.fallbacksElement], 'fallbacks'),
+        fallbacksSection,
         surpriseSection,
+        builderSection,
         sec('Proofreader & Dialogue Humaniser (global)', null, [
             h('label', { class: 'sr-only', for: 'bk-mp-polish-mode' }, ['Proofreader & Dialogue Humaniser (global)']),
             polishSelect,
@@ -196,10 +209,12 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         host: bkRoot(),
     });
     const shown = popup.show();
-    if (focusSection === 'models') {
+    const focusAt = { models: modelsSection, fallbacks: fallbacksSection }[focusSection];
+    if (focusAt) {
         requestAnimationFrame(() => {
-            modelsSection.scrollIntoView?.({ block: 'start' });
-            stField.focus();
+            focusAt.scrollIntoView?.({ block: 'start' });
+            if (focusAt === modelsSection) stField.focus();
+            else focusAt.querySelector('select')?.focus();
         });
     }
     await shown;

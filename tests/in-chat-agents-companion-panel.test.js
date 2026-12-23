@@ -2018,7 +2018,10 @@ describe('companion tracker panel', () => {
         const button = { prop: jest.fn() };
         const inputField = { val: jest.fn(value => (value === undefined ? 'Reach the tower' : inputField)), prop: jest.fn(() => inputField) };
         const section = {
-            0: { querySelectorAll: () => ['global', 'character', 'chat'].map(scope => ({ dataset: { plotScope: scope }, value: scope === 'global' ? 'Reach the tower' : `${scope} plan` })), querySelector: selector => ({ checked: !selector.includes('global') }) },
+            0: { querySelectorAll: () => ['global', 'character', 'chat'].flatMap(scope => [
+                { dataset: { role: 'plot-compass-objective', plotScope: scope, plotSavedValue: '' }, value: scope === 'global' ? 'Reach the tower' : `${scope} plan` },
+                { dataset: { role: 'plot-compass-enabled', plotScope: scope, plotSavedValue: 'true' }, type: 'checkbox', checked: scope !== 'global' },
+            ]), querySelector: () => null },
             attr: jest.fn(name => (name === 'data-agent-id' ? 'plot-compass' : '1')),
             find: jest.fn(() => inputField),
         };

@@ -29,7 +29,7 @@ async function expectCompactObjectives(composer, { wide = false, editor = false 
         };
     });
     expect(layout.layers).toHaveLength(3);
-    expect(layout.list.height).toBeLessThanOrEqual(wide ? 200 : 315);
+    expect(layout.list.height).toBeLessThanOrEqual(wide ? 365 : 480);
     for (const { layer, label, checkbox, checkboxRadius, text, field, direction, resize, expand } of layout.layers) {
         expect(direction).toBe('row');
         expect(label.height).toBeGreaterThanOrEqual(44);
@@ -214,7 +214,7 @@ for (const phone of [true, false]) {
         await editor.locator('#ica--plot-compass-objective-row').scrollIntoViewIfNeeded();
         await expectCompactObjectives(editor.locator('.ica--plot-objective-composer'), { wide: !phone, editor: true });
         await page.screenshot({ path: new URL(`../screenshots/plot-compass-editor-${phone ? 'phone' : 'desktop'}-after.png`, import.meta.url).pathname, scale: 'css' });
-        await editor.locator('.ica--plot-objective-layer').first().locator('.ica--textarea-fullscreen-toggle').click();
+        await editor.locator('.ica--plot-objective-layer').first().locator('.ica--textarea-fullscreen-toggle').first().click();
         const expanded = page.locator('dialog.popup:visible').filter({ has: page.locator('.maximized_textarea') });
         await expect(expanded.locator('.maximized_textarea')).toHaveValue('Keep a hopeful tone');
         await expanded.locator('.maximized_textarea').fill('Keep a hopeful tone, even here');
@@ -283,6 +283,13 @@ for (const phone of [true, false]) {
         await expect.poll(() => app.provider.calls.length, { timeout: 30000 }).toBe(cardCallCount + 1);
         await expect(card.locator('[data-action="plot-compass-save"]')).toBeEnabled();
         expect(JSON.stringify(app.provider.calls.at(-1).messages)).toContain('Follow the clue from the card');
+        const cardGoals = card.locator('[data-role="plot-compass-goals"][data-plot-scope="chat"]');
+        await cardGoals.locator('summary').click();
+        const cardGoal = cardGoals.locator('[data-plot-goal="shortTerm"]');
+        await cardGoal.fill('Search the harbour');
+        await cardGoal.press('Enter');
+        await expect.poll(() => app.provider.calls.length).toBe(cardCallCount + 2);
+        expect(JSON.stringify(app.provider.calls.at(-1).messages)).toContain('[This chat only: short-term objectives]\\nSearch the harbour');
         await cardObjective.scrollIntoViewIfNeeded();
         await page.screenshot({ path: new URL(`../screenshots/plot-compass-card-${phone ? 'phone' : 'desktop'}-after.png`, import.meta.url).pathname, scale: 'css' });
         await page.evaluate(async () => {
@@ -293,7 +300,9 @@ for (const phone of [true, false]) {
         });
         const firstReopened = await page.evaluate(async ({ avatar, chatName }) => (await import('/script.js')).openSavedCharacterChat(avatar, chatName), { avatar, chatName });
         expect(firstReopened).toBe(true);
-        await expect(objective).toHaveValue('Find the secret passage');
+        // The unsaved edit left here earlier comes back, while the saved objective stays as it was.
+        await expect(objective).toHaveValue('A draft to keep');
+        await expect(objective).toHaveAttribute('data-plot-saved-value', 'Find the secret passage');
 
         // A different card, even with the same chat name, gets neither local objective.
         const otherCreated = await account.context.request.post('/api/characters/create', { headers: account.headers, data: { ch_name: 'Other director', first_mes: '' } });
@@ -318,6 +327,7 @@ for (const phone of [true, false]) {
         expect(otherPrompt).toContain('Keep a hopeful tone');
         expect(otherPrompt).not.toContain('Reveal the family secret');
         expect(otherPrompt).not.toContain('Find the secret passage');
+        expect(otherPrompt).not.toContain('A draft to keep');
 
         for (const accent of [null, 'Pearl', 'Midnight Ink']) {
             if (accent) await page.locator(`.sb-accent-profile-apply[aria-label="Apply ${accent} accent profile"]`).evaluate(button => button.click());

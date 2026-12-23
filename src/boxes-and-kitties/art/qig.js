@@ -130,6 +130,7 @@ function pickConfiguredModel(settings, provider) {
         case 'replicate': return settings.replicateModel || null;
         case 'civitai': return settings.civitaiModel || null;
         case 'pixai': return settings.pixaiModel || null;
+        case 'kie': return settings.kieModel || null;
         case 'local': return settings.localType === 'comfyui' ? 'comfyui' : (settings.a1111Model || 'a1111');
         case 'proxy': return settings.proxyModel || 'proxy';
         case 'custom': return settings.customName || 'custom';

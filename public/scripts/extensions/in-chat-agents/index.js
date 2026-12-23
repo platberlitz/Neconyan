@@ -8,6 +8,8 @@ import { foldSearchText } from '../../util/fuzzy-search.js';
 import { debounce_timeout } from '../../constants.js';
 import { getStringHash } from '../../macro-primitives.js';
 import { getPlotCompassIdentity } from './companion/plot-compass-context.js';
+import { applyPendingPlotCompassRenames, getPlotCompassStamp, keepPlotCompassControlsEdited, resolvePlotCompassStamp } from './companion/plot-compass-stamp.js';
+import { settlePlotCompassScopes, trackPlotCompassScopes } from './companion/plot-compass-tracking.js';
 import { setPlotCompassObjectives, setTropeGuardLists } from './companion/companion-shared.js';
 import { buildTropeGuardControls, readTropeGuardControls } from './companion/trope-guard-controls.js';
 import {
@@ -701,6 +703,7 @@ async function finishAgentLibraryInitialization() {
         }
     }
     agentLibraryReady = true;
+    void settlePlotCompassScopes();
 }
 
 async function retryAgentSetupLoading() {
@@ -5775,6 +5778,19 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         setTimeout(() => editorEl.find('#ica--editor-companion-maker').trigger('click'), 50);
     }
 
+    function applyEditorObjectives(settings, sourceTemplateId) {
+        const identity = resolvePlotCompassStamp(getPlotCompassStamp(editorEl[0])) ?? plotCompassIdentity;
+        if (sourceTemplateId === PLOT_COMPASS_TEMPLATE_ID) {
+            return setPlotCompassObjectives(applyPendingPlotCompassRenames(settings), identity,
+                readPlotCompassControls(editorEl.find('#ica--plot-compass-objective-row')[0]));
+        }
+        if (sourceTemplateId === TROPE_GUARD_TEMPLATE_ID) {
+            const { lists, autoRewrite } = readTropeGuardControls(editorEl.find('#ica--trope-guard-row')[0]);
+            return setTropeGuardLists(applyPendingPlotCompassRenames(settings), identity, lists, { autoRewrite });
+        }
+        return settings;
+    }
+
     function readAgentEditorDraft(baseAgent) {
         const agent = structuredClone(baseAgent);
         agent.name = nameInput.val().toString().trim() || 'Untitled Agent';
@@ -5821,13 +5837,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             agent.settings.directorCommentaryCustomVoiceName = normalizeDirectorCustomVoiceName(editorEl.find('#ica--editor-director-custom-voice-name').val());
             delete agent.settings.directorCommentaryCustomVoice;
         }
-        if (sourceTemplateId === PLOT_COMPASS_TEMPLATE_ID) {
-            agent.settings = setPlotCompassObjectives(agent.settings, plotCompassIdentity, readPlotCompassControls(editorEl[0]));
-        }
-        if (sourceTemplateId === TROPE_GUARD_TEMPLATE_ID) {
-            const tropeGuard = readTropeGuardControls(editorEl.find('#ica--trope-guard-row')[0]);
-            agent.settings = setTropeGuardLists(agent.settings, plotCompassIdentity, tropeGuard.lists, { autoRewrite: tropeGuard.autoRewrite });
-        }
+        agent.settings = applyEditorObjectives(agent.settings, sourceTemplateId);
         if (sourceTemplateId === LENGTH_TRIMMER_TEMPLATE_ID) {
             agent.settings.lengthTarget = editorEl.find('#ica--editor-length-target').val()?.toString().trim() || DEFAULT_LENGTH_TARGET;
         }
@@ -5898,7 +5908,11 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         if (!savedAgentIsCurrent()) throw new Error('The agent or account changed. Reopen the editor before saving.');
         if (draftState !== savedDraft) {
             lockBundledAgentCustomization(draft, template);
-            await saveAgent(draft, { isCurrent: () => !editorClosed && accountIsCurrent() });
+            await saveAgent(draft, {
+                isCurrent: () => !editorClosed && accountIsCurrent(),
+                updateSettings: settings => applyEditorObjectives(applyPendingPlotCompassRenames(settings), String(draft.sourceTemplateId ?? '').trim()),
+            });
+            keepPlotCompassControlsEdited(editorEl[0]);
             savedDraft = draftState;
             savedAgentEdits = true;
             savedAgentIsCurrent = captureAgentSaveGuard([draft.id]);
@@ -8569,6 +8583,10 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
 
     watchAgentList();
     eventSource.on(event_types.CHAT_CHANGED, refreshProfileUi);
+    trackPlotCompassScopes(() => {
+        refreshCompanionPanel();
+        refreshCompanionCards();
+    });
 
     const connectionProfileEvents = [
         event_types.CONNECTION_PROFILE_LOADED,

@@ -15,6 +15,7 @@ import { pickIndex, rollFor } from './dice.js';
 import { itemBonusValue } from './character.js';
 import { isKeyItem } from './adventure.js';
 import { stowItem } from './trade.js';
+import { sheetStatusTurns } from './persona-sheet.js';
 import {
     DISPOSITION_MAX,
     DISPOSITION_MIN,
@@ -447,7 +448,9 @@ export function turnTickEffects(state, ctx) {
     }
     for (const status of state.sheet.statuses) {
         const definition = STATUSES[status.id];
-        if (definition?.turns && state.turn - status.since + 1 >= definition.turns) {
+        // A persona sheet may make a timed status last a turn more or less, never under one.
+        const turns = definition?.turns ? Math.max(1, definition.turns + sheetStatusTurns(state.sheet, status.id)) : 0;
+        if (turns && state.turn - status.since + 1 >= turns) {
             out.push({ type: 'status.remove', id: status.id });
         }
     }

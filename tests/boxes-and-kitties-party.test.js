@@ -26,7 +26,6 @@ import { GENRES } from '../src/boxes-and-kitties/genres.js';
 import { bundledScenarios } from '../src/boxes-and-kitties/scenarios.js';
 import { STOCK_CAST, stockAllies, stockContext } from '../src/boxes-and-kitties/worldgen/stock.js';
 import { checkWorld } from '../src/boxes-and-kitties/worldgen/checks.js';
-import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 
 function member(id, extra = {}) {
     return { ...buildMember({ id, name: id, role: 'striker' }), ...extra };

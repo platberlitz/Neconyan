@@ -11,6 +11,7 @@ import {
 } from './constants.js';
 import { activeEdge, primedModifiers } from './adventure.js';
 import { computeTarget } from './character.js';
+import { acceptedSpeciality, explorationContext, hasSheetEntries, sheetHarmDelta, sheetModifiers, sheetNerveDelta } from './persona-sheet.js';
 import { pickIndex, rollFor } from './dice.js';
 import { successChance } from './outcome.js';
 import {
@@ -59,9 +60,28 @@ function sameShapeKey(choice) {
     return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}${assist}`;
 }
 
-export function harmAmount(risk, critical, tierId) {
+/**
+ * Health lost on a failed harm stake. A persona sheet's harm entries move the
+ * table value before the tier multiplier, and harm never drops below 1 (plan 8.2).
+ */
+export function harmAmount(risk, critical, tierId, sheetDelta = 0) {
     const base = HARM[risk][critical ? 1 : 0];
-    return Math.ceil(base * TIERS[tierId].harmMultiplier);
+    const value = sheetDelta ? Math.max(1, base + sheetDelta) : base;
+    return Math.ceil(value * TIERS[tierId].harmMultiplier);
+}
+
+// What the persona sheet changes on this choice's harm and Resolve costs; 0 for a sheet without entries.
+function sheetDeltas(choice, ctx) {
+    const sheet = ctx.state?.sheet;
+    if (!hasSheetEntries(sheet)) return { harm: 0, nerve: 0 };
+    const situation = explorationContext(ctx.state, choice);
+    return { harm: sheetHarmDelta(sheet, situation), nerve: sheetNerveDelta(sheet, situation) };
+}
+
+function nerveCost(choice, critical, ctx) {
+    const base = NERVE[choice.risk] * (critical ? 2 : 1);
+    const delta = sheetDeltas(choice, ctx).nerve;
+    return delta ? Math.max(1, base + delta) : base;
 }
 
 function findItem(state, key) {
@@ -79,9 +99,9 @@ export function stakeCost(stake, choice, critical, ctx) {
     const { state, world, tierId } = ctx;
     switch (stake) {
         case 'harm':
-            return [{ type: 'health', value: -harmAmount(choice.risk, critical, tierId), source: 'physical' }];
+            return [{ type: 'health', value: -harmAmount(choice.risk, critical, tierId, sheetDeltas(choice, ctx).harm), source: 'physical' }];
         case 'nerve':
-            return [{ type: 'resolve', value: -NERVE[choice.risk] * (critical ? 2 : 1), source: 'nerve' }];
+            return [{ type: 'resolve', value: -nerveCost(choice, critical, ctx), source: 'nerve' }];
         case 'resource':
             return [{ type: 'supplies', value: critical ? -2 : -1 }];
         case 'time':
@@ -113,9 +133,11 @@ export function stakeCost(stake, choice, critical, ctx) {
 function partialStakeCost(stake, choice, ctx) {
     switch (stake) {
         case 'harm':
-            return [{ type: 'health', value: -Math.ceil(harmAmount(choice.risk, false, ctx.tierId) / 2), source: 'physical' }];
-        case 'nerve':
-            return [{ type: 'resolve', value: -1, source: 'nerve' }];
+            return [{ type: 'health', value: -Math.ceil(harmAmount(choice.risk, false, ctx.tierId, sheetDeltas(choice, ctx).harm) / 2), source: 'physical' }];
+        case 'nerve': {
+            const delta = sheetDeltas(choice, ctx).nerve;
+            return [{ type: 'resolve', value: -(delta ? Math.max(1, 1 + delta) : 1), source: 'nerve' }];
+        }
         case 'resource':
             return [{ type: 'supplies', value: -1 }];
         case 'time':
@@ -281,6 +303,11 @@ function choiceModifiers(choice, ctx) {
         }
     }
     if (ctx.state?.adventure) extra.push(...primedModifiers(ctx.state, choice.skill));
+    // Persona sheet entries (plan 8.5): named sources inside the same situational limit.
+    if (hasSheetEntries(ctx.state?.sheet)) {
+        const speciality = acceptedSpeciality(ctx.state.sheet, choice.skill, choice.speciality);
+        extra.push(...sheetModifiers(ctx.state.sheet, { ...explorationContext(ctx.state, choice), speciality }));
+    }
     return extra;
 }
 
@@ -351,6 +378,9 @@ export function sealChoice(choice, ctx) {
     for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure', 'source', 'affordance']) {
         if (choice[key] !== undefined && choice[key] !== null) out[key] = choice[key];
     }
+    // A speciality tag stays only when the character owns it and the skill is its parent.
+    const speciality = hasSheetEntries(state.sheet) ? acceptedSpeciality(state.sheet, choice.skill, choice.speciality) : null;
+    if (speciality) out.speciality = speciality;
     const edge = state.adventure ? activeEdge(state) : null;
     if (edge) out.edge = edge;
     return out;
@@ -519,6 +549,7 @@ export function sealFreeAction(draft, ctx) {
         kind,
         ...(validNpc ? { npc: validNpc } : {}),
         ...(validItem ? { item: validItem } : {}),
+        ...(typeof draft?.speciality === 'string' ? { speciality: draft.speciality } : {}),
     };
 
     const sealed = sealChoice(normalized, {

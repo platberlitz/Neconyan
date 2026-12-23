@@ -683,10 +683,16 @@ describe('Boxes & Kitties turn-machine free-action end-to-end rules', () => {
 });
 
 describe('Prompt compiler v2, GM callout voice lines, J13/J3 & adjudicate module', () => {
-    it('keeps bk-rules-prompt/1 frozen alongside bk-rules-prompt/2 and strips forgeable free-action/callout tags', () => {
+    it('keeps bk-rules-prompt/1 and /2 frozen alongside bk-rules-prompt/3 and strips forgeable free-action/callout tags', () => {
         const PINNED_V1_HASH = '902cc3e577b17f7f3ce28c5ec171a95f532aa77df4cdce957b145208b0b6c9b5';
-        assert.equal(RULES_PROMPT_VERSION, 'bk-rules-prompt/2');
+        const PINNED_V2_HASH = '6d9da430f0aad56c3353ab5c45337c196fefb8860f0cc1a2adadde4cd9d3a891';
+        assert.equal(RULES_PROMPT_VERSION, 'bk-rules-prompt/3');
         assert.equal(rulesPromptHash('bk-rules-prompt/1'), PINNED_V1_HASH);
+        assert.equal(rulesPromptHash('bk-rules-prompt/2'), PINNED_V2_HASH);
+        // Version 3 is version 2 plus the character sheet rule (plan 8.8).
+        assert.ok(RULES_PROMPTS['bk-rules-prompt/3'].full.startsWith(RULES_PROMPTS['bk-rules-prompt/2'].full));
+        assert.ok(RULES_PROMPTS['bk-rules-prompt/3'].full.endsWith('never grant, remove or change one.'));
+        assert.ok(RULES_PROMPTS['bk-rules-prompt/3'].struct.startsWith(RULES_PROMPTS['bk-rules-prompt/2'].struct));
         assert.ok(RULES_PROMPTS['bk-rules-prompt/2'].full.includes('<gm_callout>'));
         assert.ok(RULES_PROMPTS['bk-rules-prompt/2'].full.includes('<player_free_action>'));
 

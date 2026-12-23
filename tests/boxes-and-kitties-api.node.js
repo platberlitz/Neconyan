@@ -85,6 +85,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'DELETE /campaigns/:id',
         'DELETE /campaigns/:id/assets/:assetId',
         'DELETE /cast-selections/:id',
+        'DELETE /chatroom-styles/:styleId',
         'DELETE /drafts/:id',
         'DELETE /notes/:id',
         'DELETE /scenarios/:id',
@@ -117,6 +118,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/battle',
         'GET /campaigns/:id/cast',
         'GET /campaigns/:id/cast/:guestId/portrait',
+        'GET /campaigns/:id/chatroom',
         'GET /campaigns/:id/colours',
         'GET /campaigns/:id/look',
         'GET /campaigns/:id/portrait',
@@ -126,8 +128,11 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/voices',
         'GET /cast-library',
         'GET /cast-selections/:id',
+        'GET /chatroom-styles',
+        'GET /chatroom-styles/library',
         'GET /drafts/:id',
         'GET /drafts/:id/powers',
+        'GET /drafts/:id/sheet',
         'GET /generations',
         'GET /generations/:id',
         'GET /genres',
@@ -183,12 +188,16 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/assets/jobs/:jobId/cancel',
         'POST /campaigns/:id/assets/upload',
         'POST /campaigns/:id/battle/retry-narration',
+        'POST /campaigns/:id/chatroom/reply',
+        'POST /campaigns/:id/chatroom/retry',
         'POST /campaigns/:id/choose',
         'POST /campaigns/:id/forfeit',
         'POST /campaigns/:id/hint',
         'POST /campaigns/:id/item',
         'POST /campaigns/:id/load',
+        'POST /campaigns/:id/opt-in',
         'POST /campaigns/:id/party',
+        'POST /campaigns/:id/power-upgrade',
         'POST /campaigns/:id/remove',
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
@@ -202,9 +211,12 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/trading',
         'POST /cast-selections',
         'POST /cast-selections/:id/freeze',
+        'POST /chatroom-styles',
+        'POST /chatroom-styles/platforms/reset',
         'POST /drafts',
         'POST /drafts/:id/begin',
         'POST /drafts/:id/powers/compile',
+        'POST /drafts/:id/sheet/draft',
         'POST /drafts/:id/surprise',
         'POST /drafts/:id/world',
         'POST /generations/:id/retry',
@@ -239,13 +251,17 @@ test('the router exposes exactly the reviewed route table', () => {
         'PUT /audio/providers/:providerId/key',
         'PUT /campaigns/:id/audio',
         'PUT /campaigns/:id/cast/priority',
+        'PUT /campaigns/:id/chatroom',
         'PUT /campaigns/:id/colours',
         'PUT /campaigns/:id/look',
         'PUT /campaigns/:id/table',
         'PUT /campaigns/:id/voices',
         'PUT /cast-selections/:id',
+        'PUT /chatroom-styles/:styleId',
+        'PUT /chatroom-styles/platforms',
         'PUT /drafts/:id',
         'PUT /drafts/:id/powers',
+        'PUT /drafts/:id/sheet',
         'PUT /scenarios/:id',
         'PUT /settings',
         'PUT /ui',
@@ -261,11 +277,11 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
-    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'adventure', 'item', 'hint', 'save', 'load', 'activate', 'castPriority']) {
+    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'adventure', 'item', 'hint', 'save', 'load', 'activate', 'castPriority', 'powerUpgrade', 'optIn']) {
         const fields = SCHEMAS[name].fields;
         for (const field of FORBIDDEN_BODY_FIELDS) {
             assert.equal(fields.includes(field), false, `${name} accepts ${field}`);
@@ -277,6 +293,16 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
     assert.deepEqual([...SCHEMAS.item.fields].sort(), ['itemKey', 'npc', 'object', 'requestId', 'seq', 'verb', 'withKey']);
     assert.throws(() => SCHEMAS.item({ seq: 1, requestId: 'r1', verb: 'eat', itemKey: 'i1' }), error => error.code === 'bad_verb');
     assert.deepEqual([...SCHEMAS.hint.fields].sort(), ['puzzleId', 'requestId', 'seq']);
+    // The Chatroom takes free text, but carries the room's own revision and nothing of the campaign's.
+    assert.deepEqual([...SCHEMAS.chatroom.fields].sort(), ['enabled', 'extraCards', 'revision', 'style']);
+    assert.deepEqual([...SCHEMAS.chatroomReply.fields].sort(), ['revision', 'text']);
+    assert.deepEqual([...SCHEMAS.chatroomRetry.fields], ['revision']);
+    // The account's style library is the one place a style's instructions are taken, and it names no campaign.
+    assert.deepEqual([...SCHEMAS.chatroomStyle.fields].sort(), ['look', 'name', 'prompt', 'revision']);
+    assert.deepEqual([...SCHEMAS.chatroomStyleUpdate.fields].sort(), ['look', 'name', 'prompt', 'revision']);
+    assert.deepEqual([...SCHEMAS.chatroomStyleRemove.fields], ['revision']);
+    assert.deepEqual([...SCHEMAS.chatroomPlatform.fields].sort(), ['platform', 'prompt', 'revision']);
+    assert.deepEqual([...SCHEMAS.chatroomPlatformReset.fields].sort(), ['platform', 'revision']);
 });
 
 test('P0-05: the Generate genre outfit body passes the real route validator with empty and written cues', () => {

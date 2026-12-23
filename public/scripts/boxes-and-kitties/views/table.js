@@ -21,7 +21,7 @@ const TABS = Object.freeze([
     { id: 'journal', label: 'Journal', icon: 'fa-feather' },
     { id: 'items', label: 'Items', icon: 'fa-box-open' },
 ]);
-const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items' });
+const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items', chatroom: 'Chatroom' });
 
 function namesFor(view) {
     const names = {};
@@ -68,10 +68,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     const bkRoot = document.getElementById('bk-root');
     let rollHeld = 0;
+    let rolling = 0;
     let rolls = null;
     const grand = () => bkRoot?.dataset.bkDice === 'grand-roll';
     const loadRolls = () => import('./roll-gate.js').then(m => (rolls = m));
-    const roll = (ruling, extra) => loadRolls().then(m => m.playRoll(bkRoot, ruling, { ensureStyles: actions?.ensurePlayStyles, names: namesFor(view), kittyless, cue, ...extra })).catch(() => false);
+    const roll = (ruling, extra) => {
+        rolling++;
+        return loadRolls().then(m => m.playRoll(bkRoot, ruling, { ensureStyles: actions?.ensurePlayStyles, names: namesFor(view), kittyless, cue, ...extra }))
+            .catch(() => false).finally(() => { rolling--; checkLevel(); });
+    };
     let composer = null;
     let composerLoading = null;
     let talk = null;
@@ -164,7 +169,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (destroyed) return;
         Object.assign(menuItems, fillTableMenu(menu, {
             actions, api, say, snd, menuButton, toggleMenu, openStoryLog, forfeit, doSafeLook, refetch,
-            getView: () => view, onViewUpdate, onSaved: onModelsSaved,
+            getView: () => view, onViewUpdate, onSaved: onModelsSaved, roomStyle: () => callSide('roomStyle'),
         }));
         syncSaveMenuItems();
     }).catch(() => {
@@ -417,6 +422,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         scroller.scrollTop = 0;
         const inner = right.querySelector('.bk-right-inner');
         if (inner) inner.scrollTop = 0;
+        sideController?.syncRoom();
     }
 
     function toggleMenu(force) {
@@ -464,7 +470,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
     }
 
-    async function choose(choice, { confirmed = false } = {}) {
+    const choose = (...args) => sendChoice(...args).finally(checkLevel);
+
+    async function sendChoice(choice, { confirmed = false } = {}) {
         if (view.state.phase !== 'awaiting-choice' || (inBattle(view.state) && !confirmed)) return;
         if (choice.risk === 'deadly' && !confirmed && confirmId !== choice.id) {
             confirmId = choice.id;
@@ -491,7 +499,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const changed = stanceChanges();
         if (changed) body.stances = changed;
         choosing = true;
-        const result = await intent(() => api.choose(view.id, body)).finally(() => { choosing = false; });
+        // A background note can move the count on mid-press: the same choice is sent again.
+        const result = await intent(() => api.choose(view.id, body).catch(error => {
+            const now = error?.code === 'stale_seq' && error.body?.state;
+            if (now?.phase !== 'awaiting-choice' || !JSON.stringify(now.choices).includes(JSON.stringify(choice))) throw error;
+            return api.choose(view.id, { ...body, seq: now.seq });
+        })).finally(() => { choosing = false; });
         if (!result) {
             renderChoices();
             return;
@@ -839,9 +852,33 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0 });
     }
 
+    // A late piece of the table redraws the same choices, once a press under way lands.
+    let pressed = false;
+    let owed = false;
+    choicesBox.addEventListener('pointerdown', () => {
+        pressed = true;
+        const done = new AbortController();
+        const land = () => {
+            done.abort();
+            setTimeout(() => {
+                pressed = false;
+                if (owed && !destroyed) renderChoices();
+            });
+        };
+        for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, land, { signal: done.signal });
+    });
+
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
+        const dealt = offered.length > 0 && state.mode !== 'dialogue';
+        const setKey = JSON.stringify([state.turn, state.choices?.set, offered]);
+        const sameSet = dealt && setKey === lastSetKey;
+        // Choices back after a talk or a telling are dealt afresh.
+        if (!dealt && lastSetKey) lastSetKey = '-';
+        owed = pressed && sameSet;
+        if (owed) return;
+        const was = sameSet && choicesBox.contains(document.activeElement) ? document.activeElement : null;
         const sayFocused = document.activeElement?.id === 'bk-say-input';
         const freeFocused = document.activeElement?.id === 'bk-free-action-input';
         pillWanted = false;
@@ -916,7 +953,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             }),
         ]) : null;
         if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
-        const setKey = `${state.seq}:${state.choices?.set}`;
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
         const confirmable = (node, choice) => {
             if (submittingFreeAction) node.disabled = true;
@@ -943,7 +979,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             ])
             : null;
         const deck = battle && battleView
-            ? battleView.deck(view, primary.map((choice, index) => ({ choice, node: plaques[index] })), setKey, offered)
+            ? battleView.deck(view, primary.map((choice, index) => ({ choice, node: plaques[index] })), `${state.seq}:${state.choices?.set}`, offered)
             : [h('div', { class: 'bk-plaques', role: 'group', 'aria-label': battle ? 'Battle moves' : 'Choices' }, plaques)];
         const encounter = !battle && state.choices?.encounter
             ? h('div', { class: 'bk-encounter' }, [
@@ -965,6 +1001,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         pill.textContent = choiceCountLabel(primary.length);
         if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
+        else if (was) {
+            const { choiceId } = was.dataset;
+            [...choicesBox.querySelectorAll('button')].find(node => (choiceId ? node.dataset.choiceId === choiceId : node.textContent === was.textContent))?.focus({ preventScroll: true });
+        }
         if (setKey !== lastSetKey) {
             if (lastSetKey) cue('choices');
             lastSetKey = setKey;
@@ -1142,10 +1182,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const currentUrl = img.getAttribute('src') || '';
         const hasPainted = Boolean(currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0);
-        // Only the same character keeps the old face while a new expression loads;
-        // another speaker never borrows the previous one's picture.
-        const sameActor = d.bkActorId === actor.actorId;
-        if (hasPainted && sameActor && currentUrl !== url && !readySprites.has(url) && typeof Image === 'function') {
+        // Another speaker never borrows the previous one's picture.
+        if (hasPainted && d.bkActorId === actor.actorId && currentUrl !== url && !readySprites.has(url) && typeof Image === 'function') {
             img.dataset.bkWantUrl = url;
             const pending = preloadSpriteUrl(url);
             if (pending) {
@@ -1308,6 +1346,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     let renderedStateKey = '';
+    let seenLevel = view.state.levels?.latest?.key;
     // A special-moment picture fills the stage; its code loads only when one exists.
     function syncMoment() {
         if (moments || !view.moment) {
@@ -1336,6 +1375,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             next.save?.canLoad ? 'canload' : 'noload',
             next.state.castPriority || '',
             next.state.adventure?.writing,
+            next.chatroom?.enabled,
         ].join(':');
         const sameState = stateKey === renderedStateKey;
         view = next;
@@ -1361,6 +1401,16 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStory();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
+        checkLevel();
+    }
+
+    // A fast reply can land before the choice returns or while its dice still roll.
+    function checkLevel() {
+        const up = view.state.levels?.latest;
+        if (destroyed || choosing || rolling || !up || up.key === seenLevel || isStoryWaiting()) return;
+        seenLevel = up.key;
+        cue('level-up');
+        if (!up.atActEnd) import('../components/level-up-card.js').then(m => destroyed || m.showLevelUp(element, up, say), () => {});
     }
 
     function setLayout({ layout, device } = {}) {
@@ -1431,6 +1481,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 announcer.textContent = info.error;
             }
         },
+        onRoom: room => sideController?.syncRoom(room),
         onRemoved: () => {
             if (destroyed) return;
             follower?.close();

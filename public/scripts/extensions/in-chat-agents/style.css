@@ -2131,6 +2131,31 @@ body.neconyan .ica--trope-add:disabled {
         padding: 4px 8px;
     }
 }
+body.neconyan .ica--plot-goals {
+    grid-column: 1 / -1;
+    margin-block-start: 8px;
+}
+@container (min-width: 480px) {
+    body.neconyan .ica--plot-goals {
+        margin-block-start: 0;
+    }
+}
+body.neconyan .ica--plot-goals-hint,
+body.neconyan .ica--plot-goals-count {
+    margin-inline-start: auto;
+    color: var(--neco-muted);
+    font-size: 0.88em;
+    font-variant-numeric: tabular-nums;
+}
+body.neconyan .ica--plot-goal {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    color: var(--neco-ink);
+    font-size: 0.85em;
+    line-height: 1.25;
+}
 body.neconyan .ica--plot-objective-composer .ica--plot-objective-save {
     min-height: 44px;
     justify-self: end;

@@ -61,6 +61,7 @@ beforeAll(async () => {
     await jest.unstable_mockModule('../public/script.js', () => ({
         CLIENT_VERSION: 'test',
         activateSendButtons: jest.fn(),
+        characters: [],
         chat: [],
         deactivateSendButtons: jest.fn(),
         getCurrentChatId: jest.fn(() => 'chat-a'),
@@ -76,6 +77,7 @@ beforeAll(async () => {
     }));
 
     await jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
+        groups: [],
         is_group_generating: false,
     }));
 

@@ -267,7 +267,6 @@ describe('openai-gpt6-constraints', () => {
         }
 
         const nonOpenAiSources = [
-            CHAT_COMPLETION_SOURCES.CUSTOM,
             CHAT_COMPLETION_SOURCES.OPENROUTER,
             CHAT_COMPLETION_SOURCES.NANOGPT,
             CHAT_COMPLETION_SOURCES.AZURE_OPENAI,
@@ -286,5 +285,14 @@ describe('openai-gpt6-constraints', () => {
 
         assert.equal(applyOpenAiGpt6RequestConstraints(null), null);
         assert.equal(applyOpenAiGpt6RequestConstraints(undefined), undefined);
+    });
+
+    it('removes only word bias, stop strings and token probabilities on Custom', () => {
+        const payload = createNoisyPayload({ chat_completion_source: CHAT_COMPLETION_SOURCES.CUSTOM, model: 'gpt-6.2-astra' });
+        const expected = structuredClone(payload);
+        for (const key of ['logit_bias', 'stop', 'logprobs', 'top_logprobs']) delete expected[key];
+        assert.notDeepEqual(payload, expected);
+        applyOpenAiGpt6RequestConstraints(payload);
+        assert.deepEqual(payload, expected);
     });
 });

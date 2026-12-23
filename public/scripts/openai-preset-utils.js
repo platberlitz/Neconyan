@@ -1,3 +1,5 @@
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from './custom-api-format.js';
+
 /** Numeric preset keys whose browser controls store numbers, so a preset cannot leave them as text. */
 const NUMERIC_PRESET_SETTING_KEYS = new Set([
     'temperature',
@@ -329,11 +331,12 @@ export function buildReverseProxyPresetForSave(preset, { supportedSources = [] }
  * Normalizes a Custom OpenAI-compatible endpoint profile.
  *
  * @param {Record<string, any>} preset Custom endpoint profile
- * @returns {{name: string, url: string, key: string, model: string, secretId: string}}
+ * @returns {{name: string, url: string, key: string, model: string, secretId: string, apiFormat?: string}}
  */
 export function normalizeCustomEndpointPreset(preset) {
     const name = String(preset?.name ?? 'None');
     const secretId = String(preset?.secretId ?? preset?.['secret-id'] ?? preset?.secret_id ?? '');
+    const apiFormat = normalizeCustomApiFormat(preset?.apiFormat);
 
     if (name === 'None') {
         return {
@@ -351,6 +354,8 @@ export function normalizeCustomEndpointPreset(preset) {
         key: secretId ? '' : String(preset?.key ?? ''), // Don't persist plaintext key if secretId exists
         model: String(preset?.model ?? ''),
         secretId,
+        // A profile without a saved format uses Chat Completions.
+        ...(apiFormat !== CUSTOM_API_FORMATS.CHAT ? { apiFormat } : {}),
     };
 }
 
@@ -358,7 +363,7 @@ export function normalizeCustomEndpointPreset(preset) {
  * Builds a Custom OpenAI-compatible endpoint profile from the current form.
  *
  * @param {Record<string, any>} preset Custom endpoint profile data
- * @returns {{name: string, url: string, key: string, model: string, secretId: string}}
+ * @returns {{name: string, url: string, key: string, model: string, secretId: string, apiFormat?: string}}
  */
 export function buildCustomEndpointPresetForSave(preset) {
     return normalizeCustomEndpointPreset(preset);

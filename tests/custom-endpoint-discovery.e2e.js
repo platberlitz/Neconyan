@@ -28,7 +28,7 @@ const test = disposableTest.extend({
                 saved.main_api = 'openai';
                 saved.oai_settings = { ...saved.oai_settings, chat_completion_source: 'custom', custom_url: '', custom_model: '',
                     reasoning_effort: 'auto', custom_reasoning_param_format: 'openai', custom_reasoning_param_name: 'reasoning_effort',
-                    custom_reasoning_documented_levels: false, bind_preset_to_connection: false, ...oai };
+                    custom_reasoning_offer_all_levels: true, bind_preset_to_connection: false, ...oai };
             } });
             contexts.push(account.context);
             return account;

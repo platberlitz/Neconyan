@@ -1,5 +1,6 @@
 import { getLinkApiRequestFormat } from './linkapi-utils.js';
 import { stripModelBracketTags } from './chat-reasoning-capabilities.js';
+import { resolveChatProtocolSource } from './custom-api-format.js';
 import { capabilityRecordFromEntry, describeCapabilitySource, normaliseReportedParameters } from './model-capability-discovery.js';
 
 const CLAUDE_RESTRICTED_SAMPLING = /(?:^|[/:])claude-(?:fable|opus-5|sonnet-5)(?:[-./:@]|$)/;
@@ -292,12 +293,64 @@ function isCanonicalNanoOpenWeightModel(model) {
     return /(?:^|\/)openai\/gpt-oss-(?:20b|120b)(?:$|[-_:]tee$)/i.test(id);
 }
 
-function modelRestrictedKeys(source, model, format) {
+/**
+ * How a Claude model treats sampling: 'none' refuses every sampler, 'one' takes temperature or
+ * top P but not both, and neither while thinking. Null keeps the ordinary controls.
+ */
+export function claudeSamplingRule(model) {
+    const id = stripModelBracketTags(model).toLowerCase();
+    if (CLAUDE_RESTRICTED_SAMPLING.test(id) || /(?:^|[/:])claude-mythos(?:[-./:@]|$)/.test(id)) return 'none';
+    const match = /(?:^|[/:])claude-([a-z]+)-(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?/.exec(id);
+    if (!match || match[1] === 'v' || match[1] === 'instant') return null;
+    const major = Number(match[2]);
+    const minor = Number(match[3] ?? 0);
+    if (major > 4 || (major === 4 && minor >= 7)) return 'none';
+    return major === 4 && (minor >= 5 || (minor === 1 && match[1] === 'opus')) ? 'one' : null;
+}
+
+/** GPT models that never take samplers ('none'), or take them only with reasoning off ('gated'). */
+function gptSamplingRule(id) {
+    const match = /(?:^|[/:])gpt-(\d+)(?:\.(\d+))?(?:-([a-z]+))?(?:[-./:@]|$)/.exec(id);
+    if (!match || id.includes('chat-latest')) return null;
+    const major = Number(match[1]);
+    const minor = Number(match[2] ?? 0);
+    const name = match[3] ?? '';
+    if (major > 6 || (major === 6 && minor >= 3)) return 'none';
+    if (major === 6) {
+        if (name === 'astra' || (name === 'sol' && minor > 0)) return 'none';
+        return minor === 2 || (minor === 0 && ['sol', 'luna'].includes(name)) || (minor === 1 && name === 'terra') ? 'gated' : null;
+    }
+    return null;
+}
+
+/** Gemini models whose documentation says temperature, top P and top K are ignored or refused. */
+export function geminiIgnoresSampling(model) {
+    const id = stripModelBracketTags(model).toLowerCase();
+    if (/(?:^|[/:])gemini-(?:helium|flash|pro)(?:[-./:]|$)/.test(id)) return true;
+    const match = /(?:^|[/:])gemini-(\d+)(?:\.(\d+))?(?:-([a-z]+))?/.exec(id);
+    if (!match) return false;
+    return Number(match[1]) > 3 || (match[1] === '3' && Number(match[2] ?? 0) >= 5 && match[3] === 'flash');
+}
+
+/** The effort this request will carry: null when it is off, automatic or not sent at all. */
+function activeReasoningEffort(source, route) {
+    const effort = String(route?.reasoning_effort ?? '').trim().toLowerCase();
+    if (!effort || effort === 'auto') return null;
+    if (source === 'custom' && typeof route.custom_reasoning_param_name === 'string' && !route.custom_reasoning_param_name.trim()) return null;
+    return effort;
+}
+
+const OPENAI_REFUSED_SAMPLERS = Object.freeze(['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'top_k', 'min_p', 'top_a', 'typical_p', 'repetition_penalty']);
+
+function modelRestrictedKeys(source, model, format, effort) {
     const normalized = stripModelBracketTags(model).toLowerCase();
     const restrictions = new Set();
 
-    if (CLAUDE_RESTRICTED_SAMPLING.test(normalized)) {
+    const claudeRule = claudeSamplingRule(normalized);
+    if (claudeRule === 'none') {
         CHAT_COMPLETION_SAMPLER_KEYS.forEach(key => restrictions.add(key));
+    } else if (claudeRule === 'one' && takesOneClaudeSampler(source, format) && effort && effort !== 'none') {
+        for (const key of ['temperature', 'top_p', 'top_k']) restrictions.add(key);
     }
 
     if (isKimiK3Model(normalized)
@@ -312,8 +365,9 @@ function modelRestrictedKeys(source, model, format) {
         restrictions.add('presence_penalty');
     }
 
-    if (/(?:^|[/:])(?:o1|o3|o4)(?:[-./:]|$)/.test(normalized) || /(?:^|[/:])gpt-6-astra$/.test(normalized)) {
-        for (const key of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'top_k', 'min_p', 'top_a', 'typical_p', 'repetition_penalty']) {
+    const gptRule = gptSamplingRule(normalized);
+    if (/(?:^|[/:])(?:o1|o3|o4)(?:[-./:]|$)/.test(normalized) || gptRule === 'none' || (gptRule === 'gated' && effort !== 'none')) {
+        for (const key of OPENAI_REFUSED_SAMPLERS) {
             restrictions.add(key);
         }
     }
@@ -322,20 +376,30 @@ function modelRestrictedKeys(source, model, format) {
         for (const key of ['frequency_penalty', 'presence_penalty', 'top_k', 'min_p', 'top_a', 'typical_p', 'repetition_penalty']) {
             restrictions.add(key);
         }
+        // Temperature and top P come back only with reasoning off. Automatic keeps them, because some of these models default to off.
+        if (effort && effort !== 'none') {
+            restrictions.add('temperature');
+            restrictions.add('top_p');
+        }
     } else if (/(?:^|[/:])gpt-5(?:[-./:]|$)/.test(normalized) && !normalized.includes('chat-latest')) {
-        for (const key of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'top_k', 'min_p', 'top_a', 'typical_p', 'repetition_penalty']) {
+        for (const key of OPENAI_REFUSED_SAMPLERS) {
             restrictions.add(key);
         }
     }
 
     if ((['makersuite', 'vertexai'].includes(source) || (source === 'linkapi' && format === 'google'))
-        && /(?:^|[/:])gemini-3\.[67]-flash(?:[-./:]|$)|(?:^|[/:])gemini-3\.5-flash-lite(?:[-./:]|$)/.test(normalized)) {
+        && geminiIgnoresSampling(normalized)) {
         for (const key of ['temperature', 'top_p', 'top_k']) {
             restrictions.add(key);
         }
     }
 
     return restrictions;
+}
+
+/** Routes that hand sampling to Anthropic unchanged. Marketplaces such as OpenRouter resolve the pair themselves. */
+function takesOneClaudeSampler(source, format) {
+    return ['claude', 'custom'].includes(source) || (source === 'linkapi' && format === 'anthropic');
 }
 
 function linkApiDefaults(model) {
@@ -431,7 +495,9 @@ export function projectChatCompletionSamplerValue(key, rawValue, range) {
  * @param {{source?: string, model?: string, metadata?: object, route?: object}} options
  */
 export function getChatCompletionSamplerCapabilities({ source = '', model = '', metadata = null, route = {} } = {}) {
-    const sourceId = normalizedSource(source);
+    // A Custom connection takes the rules of the API format it speaks; its catalogue stays filed under 'custom'.
+    const savedSourceId = normalizedSource(source);
+    const sourceId = resolveChatProtocolSource(savedSourceId, route?.custom_api_format);
     const modelId = normalizedModel(model);
     const format = sourceId === 'linkapi' ? getLinkApiRequestFormat(modelId) : null;
     let supported = sourceId === 'linkapi' ? linkApiDefaults(modelId) : (SOURCE_DEFAULTS[sourceId] ?? ['temperature', 'top_p']);
@@ -469,8 +535,11 @@ export function getChatCompletionSamplerCapabilities({ source = '', model = '', 
         supported = supported.filter(key => nanoFamily.includes(key) || key === 'seed');
     }
 
-    const restricted = modelRestrictedKeys(sourceId, modelId, format);
+    const restricted = modelRestrictedKeys(sourceId, modelId, format, activeReasoningEffort(sourceId, route));
     supported = uniqueKnownKeys(supported).filter(key => !restricted.has(key));
+
+    const exclusive = supported.includes('temperature') && supported.includes('top_p')
+        && claudeSamplingRule(modelId) === 'one' && takesOneClaudeSampler(sourceId, format);
 
     const ranges = Object.fromEntries(supported.map(key => [key, decision?.ranges[key] ?? { ...BASE_RANGES[key] }]));
     if (sourceId === 'cohere') {
@@ -504,6 +573,7 @@ export function getChatCompletionSamplerCapabilities({ source = '', model = '', 
         supported: Object.freeze(supported),
         supportedParameters: Object.freeze(new Set(supported)),
         ranges: Object.freeze(ranges),
+        temperatureOrTopP: exclusive,
         uncertain: decision?.uncertain ?? false,
         conditional: Object.freeze(supported.filter(key => decision?.conditional.includes(key))),
         metadataState: decision?.malformed ? 'malformed' : matchingMetadata.state,
@@ -555,6 +625,10 @@ export function filterChatCompletionSamplingParameters(requestBody, { source, mo
         if (range) {
             requestBody[key] = Math.min(range.max, Math.max(range.min, value));
         }
+    }
+
+    if (capabilities.temperatureOrTopP && Object.hasOwn(requestBody, 'temperature') && Object.hasOwn(requestBody, 'top_p')) {
+        delete requestBody[requestBody.claude_disable_temperature ? 'temperature' : 'top_p'];
     }
 
     // Never let internal catalogue state reach an upstream provider.

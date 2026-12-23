@@ -1,9 +1,7 @@
-const NN_SW_CACHE_VERSION = 'neconyan-cache-v20261223-meownuscript-cast';
-// Storage revision for the service worker caches. It is separate from the
-// stylesheet query version so old entries can be evicted without touching CSS.
-const NN_SW_CACHE_EPOCH = '20261018a-native-startup';
 const NN_CACHE_PREFIX = 'neconyan-cache-';
-const NN_STATIC_CACHE = `${NN_SW_CACHE_VERSION}-${NN_SW_CACHE_EPOCH}-static`;
+// Style changes need no edit here: the server labels each file and removeOlderCopies() drops the copy it replaces.
+// Change this name only when the way entries are stored changes.
+const NN_STATIC_CACHE = `${NN_CACHE_PREFIX}20261223-automatic-labels-static`;
 const NN_FRONTEND_ASSET_PREFIX = '/frontend-assets/';
 const NN_NOTIFICATION_STATE_CACHE = 'neconyan-notification-preferences';
 
@@ -126,7 +124,22 @@ async function cacheFirst(request) {
     await putCache(cache, request, response).catch((error) => {
         console.debug('Neconyan service worker skipped immutable cache update.', error);
     });
+    // Not awaited, so tidying never holds up the page.
+    removeOlderCopies(cache, request).catch((error) => {
+        console.debug('Neconyan service worker kept an older cached copy.', error);
+    });
     return response;
+}
+
+function getAssetName(url) {
+    const { pathname } = new URL(url);
+    return pathname.startsWith(NN_FRONTEND_ASSET_PREFIX) ? pathname.replace(/-[a-f0-9]{8,}(\.[a-z0-9]+)$/i, '$1') : pathname;
+}
+
+async function removeOlderCopies(cache, request) {
+    const name = getAssetName(request.url);
+    const older = (await cache.keys()).filter(entry => entry.url !== request.url && getAssetName(entry.url) === name);
+    await Promise.all(older.map(entry => cache.delete(entry)));
 }
 
 self.addEventListener('install', () => {

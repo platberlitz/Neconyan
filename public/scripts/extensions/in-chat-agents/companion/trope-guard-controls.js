@@ -1,6 +1,8 @@
 import { translate } from '../../../i18n.js';
 import { escapeHtml } from '../../../utils.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
+import { forgetPlotCompassDrafts, installPlotCompassDrafts } from './plot-compass-drafts.js';
+import { isPlotCompassControlEdited, stampPlotCompassIdentity } from './plot-compass-stamp.js';
 import {
     getPlotCompassScopeKey,
     getTropeGuardList,
@@ -90,6 +92,7 @@ function getDefaultTarget(agentId, availableScopes) {
  */
 export function buildTropeGuardControls(agent, { panel = false, editor = false, identity = getPlotCompassIdentity() } = {}) {
     installTropeGuardControls();
+    if (!editor) installPlotCompassDrafts();
     const settings = agent?.settings ?? {};
     const labels = getLayerLabels(identity);
     const accessibleLabels = getAccessibleLabels(identity);
@@ -126,7 +129,7 @@ export function buildTropeGuardControls(agent, { panel = false, editor = false, 
     const open = quickAddOpen.get(agentId) === true;
     const autoRewrite = isTropeGuardAutoRewriteEnabled(settings);
     return `
-        <div class="ica--plot-objective-composer ica--trope-guard-composer ${editor ? '' : panel ? 'ica--tpanel-plot-objective' : 'ica--companion-plot-objective'}" data-trope-agent="${escapeHtml(agentId)}" data-trope-target="${target}">
+        <div class="ica--plot-objective-composer ica--trope-guard-composer ${editor ? '' : panel ? 'ica--tpanel-plot-objective' : 'ica--companion-plot-objective'}" data-trope-agent="${escapeHtml(agentId)}" data-trope-target="${target}" data-plot-identity="${escapeHtml(stampPlotCompassIdentity(identity))}">
             <div class="ica--regex-note">Enabled lists add together. Empty lists do nothing. ${editor ? 'Save the agent to apply changes.' : 'Save and run to apply changes.'}</div>
             <div class="ica--plot-objective-list">${layers}</div>
             <details class="ica--trope-quick" data-trope-quick${open ? ' open' : ''}>
@@ -141,17 +144,23 @@ export function buildTropeGuardControls(agent, { panel = false, editor = false, 
         </div>`;
 }
 
-/** @returns {{ lists: { scope: string, tropes: string, enabled: boolean }[], autoRewrite: boolean | undefined }} */
+/**
+ * Only what was edited: a list nobody touched may hold newer tropes than these controls show.
+ * @returns {{ lists: { scope: string, tropes?: string, enabled?: boolean }[], autoRewrite: boolean | undefined }}
+ */
 export function readTropeGuardControls(element) {
     const lists = [...element.querySelectorAll(`[data-role="${LIST_ROLE}"]`)]
         .filter(input => input.dataset.plotAvailable !== 'false')
-        .map(input => ({
-            scope: input.dataset.plotScope,
-            tropes: input.value,
-            enabled: Boolean(element.querySelector(`[data-role="${ENABLED_ROLE}"][data-plot-scope="${input.dataset.plotScope}"]`)?.checked),
-        }));
+        .flatMap(input => {
+            const scope = input.dataset.plotScope;
+            const toggle = element.querySelector(`[data-role="${ENABLED_ROLE}"][data-plot-scope="${scope}"]`);
+            const change = { scope };
+            if (isPlotCompassControlEdited(input)) change.tropes = input.value;
+            if (toggle && isPlotCompassControlEdited(toggle)) change.enabled = toggle.checked;
+            return Object.keys(change).length > 1 ? [change] : [];
+        });
     const auto = element.querySelector(`[data-role="${AUTO_REWRITE_ROLE}"]`);
-    return { lists, autoRewrite: auto ? Boolean(auto.checked) : undefined };
+    return { lists, autoRewrite: auto && isPlotCompassControlEdited(auto) ? auto.checked : undefined };
 }
 
 export function getTropeGuardControlFields(element) {
@@ -165,6 +174,7 @@ export function markTropeGuardControlsSaved(controls) {
         if (role === ENABLED_ROLE || role === AUTO_REWRITE_ROLE) control.dataset.plotSavedValue = String(control.checked);
         if (role === LIST_ROLE) control.dataset.plotSavedValue = control.value;
     }
+    forgetPlotCompassDrafts(controls);
 }
 
 function getListField(composer, scope) {

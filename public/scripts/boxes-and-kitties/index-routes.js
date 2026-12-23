@@ -124,6 +124,11 @@ export function runActivateCampaignAction(ctx, state, campaign, trigger) {
     });
 }
 
+// Setup imports several files deep, so they are fetched while the Hall is read, not one wave after another once 'New game' is pressed.
+export function warmSetup() {
+    return import('./views/setup.js');
+}
+
 export function renderSetupRoute(ctx, state, overview) {
     const forgetSetup = () => {
         state.setupUseArtPacks = null;

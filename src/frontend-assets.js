@@ -174,7 +174,14 @@ function stampFrontendStylesheets(html, styleMap) {
         return styleMap[cleanPath] ?? null;
     };
 
-    return html.replace(/<link\b[^>]*>/gi, tag => {
+    // Sheets loaded later by scripts read their labels from this block (public/scripts/style-url.js).
+    const labels = Object.fromEntries(Object.entries(styleMap)
+        .filter(([url]) => url.startsWith('/css/'))
+        .map(([url, stamped]) => [url.slice(1), stamped.slice(url.length + 3)]));
+    const labelled = html.replace(/(<script type="application\/json" id="neconyan-style-labels">)[^<]*(<\/script>)/i,
+        (match, open, close) => `${open}${JSON.stringify(labels).replaceAll('<', '\\u003c')}${close}`);
+
+    return labelled.replace(/<link\b[^>]*>/gi, tag => {
         const rel = tag.match(/\brel="([^"]*)"/i)?.[1]?.toLowerCase() ?? '';
         const as = tag.match(/\bas="([^"]*)"/i)?.[1]?.toLowerCase() ?? '';
         if (rel !== 'stylesheet' && !(rel === 'preload' && as === 'style')) {

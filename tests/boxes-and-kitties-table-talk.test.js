@@ -57,6 +57,7 @@ function harness(first = viewOf(), { answer = null } = {}) {
     const order = [];
     let refreshed = 0;
     let composerSent = 0;
+    let redrawsSinceSent = 0;
     let release = null;
     const ctx = {
         getView: () => view,
@@ -64,8 +65,8 @@ function harness(first = viewOf(), { answer = null } = {}) {
         say: text => said.push(text),
         cue: () => {},
         focus: beat => focus.push(beat),
-        refresh: () => { refreshed += 1; },
-        composer: () => ({ sent: () => { composerSent += 1; } }),
+        refresh: () => { refreshed += 1; redrawsSinceSent += 1; },
+        composer: () => ({ sent: () => { composerSent += 1; redrawsSinceSent = 0; } }),
         send: body => {
             sent.push(body);
             order.push('send');
@@ -95,6 +96,7 @@ function harness(first = viewOf(), { answer = null } = {}) {
         get view() { return view; },
         get refreshed() { return refreshed; },
         get composerSent() { return composerSent; },
+        get redrawsSinceSent() { return redrawsSinceSent; },
         release: value => release(value),
     };
 }
@@ -258,6 +260,15 @@ describe('Boxes & Kitties conversation', () => {
         typed.release({ seq: 22, dialogue: { npc: 'ada', reply: { text: 'Ada Marsh does not follow.' }, ended: null }, state: viewOf({ seq: 22, patience: 2 }).state });
         expect(await done).toBe(true);
         expect(typed.composerSent).toBe(1);
+        // The box is redrawn empty, so the words already sent cannot be sent again.
+        expect(typed.redrawsSinceSent).toBeGreaterThan(0);
+        const spoken = harness(viewOf());
+        spoken.draw();
+        const heard = spoken.talk.speak('Is the lamp lit?');
+        spoken.release({ seq: 22, dialogue: { npc: 'ada', reply: { text: 'It is.' }, ended: null }, state: viewOf({ seq: 22 }).state });
+        expect(await heard).toBe(true);
+        expect(spoken.composerSent).toBe(1);
+        expect(spoken.redrawsSinceSent).toBeGreaterThan(0);
         const failed = harness(viewOf());
         failed.draw();
         const nothing = failed.talk.typed('hello');

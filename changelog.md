@@ -178,6 +178,11 @@
 - On the active connection, regex rules on AI replies now handle capture groups, and fill in the user and character name placeholders in **Conversation** and server-written Roleplay. In **Conversation**, a rule with any other macro is left out instead of stopping the reply.
 - Turning off **Dialogue Colors** no longer sends a stray `{{dialoguecolors}}` to the model with every reply, and that includes disabling it in the **Extensions** list.
 - Stories have a **Cast**. Add someone with a name and a line, fill in the rest when it matters, and choose whether the model hears about them always, when mentioned, or never. **Private notes** never go to a model.
+- **Image Sandbox** is a new page in the sidebar for playing with Quick Image Gen without touching a chat: queue up prompts, draw variations side by side, compare them and only keep the settings you like. Quick Image Gen can also draw with **Kie.ai** now.
+- **Custom (OpenAI-compatible)** connections can show the model's thoughts for GPT, Gemini and Claude through the new **API Format** choice, settings a model refuses are left out automatically, and **Reasoning Effort** no longer offers Maximum for Gemini.
+- **Plot Compass** objectives for a card, group or chat no longer vanish when a chat is named or renamed, a card is renamed or you branch a chat, and each level has a new **More objectives** section with optional **Character objectives**, **Short-term objectives** and **Long-term objectives**.
+- Plan and replay an adventure in the **Campaign Builder**, let your persona earn perks as you play with a **Character sheet** and **Levelling**, and turn on **Chatroom** to see how the people in your world react to each turn.
+- On **Custom (OpenAI-compatible)** connections, **Reasoning Effort** no longer offers None for Gemini 3 and later, and GPT-6 models no longer receive settings they refuse; the **Logit Bias** box is hidden whenever it would not be sent.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -379,11 +384,18 @@
 - PR #1316 (2026-12-23) `feat(meownuscript): give stories a cast of characters`
 - PR #1317 (2026-12-23) `fix(agents): show only trope names in the rewrite notice`
 - PR #1318 (2026-12-23) `fix(i18n): translate the welcome screen and more of Settings in all 17 languages`
+- PR #1319 (2026-12-23) `feat(quick-image-gen): add Image Sandbox page`
 - PR #1320 (2026-12-23) `docs(agents): leave full test runs to GitHub`
+- PR #1321 (2026-12-23) `feat(bk): add the campaign builder, levelling and chatroom`
 - PR #1322 (2026-12-23) `docs(presets): refresh the Pura 17.0 readme for Neconyan`
 - PR #1323 (2026-12-23) `feat(presets): tell people when a newer version of their preset ships`
+- PR #1324 (2026-12-23) `feat(agents): keep Plot Compass objectives and add optional goals`
 - PR #1325 (2026-12-23) `fix(dialogue-colors): stop sending the raw macro while it's off`
 - PR #1326 (2026-12-23) `fix(conversation): stop regex rules from blocking replies`
+- PR #1327 (2026-12-23) `feat(custom): show thoughts and send only settings the model takes`
+- PR #1329 (2026-12-23) `fix(custom): drop None on Gemini 3+ and settings GPT-6 refuses`
+- PR #1330 (2026-12-23) `ci(tests): shard PR server tests across 4 parallel jobs`
+- PR #1331 (2026-12-23) `build(styles): calculate cache labels and help revision from files`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

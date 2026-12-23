@@ -10,6 +10,7 @@ import express from 'express';
 import { observeResponseDisconnect } from '../resumable-generations.js';
 
 import * as bk from '../boxes-and-kitties/service.js';
+import { BUILD_BODY_LIMIT, router as buildsRouter } from './boxes-and-kitties-builds.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
@@ -45,10 +46,15 @@ import {
 import {
     PROFILE_ID_PATTERN,
     STORY_CALL_MODES,
+    validateBuilderSettings,
     validateDecisionFallbacks,
     validateEditorRole,
     validateFallbackList,
 } from '../boxes-and-kitties/model-routing.js';
+import { ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
+import { ROOM_LIMITS, isRoomStyle } from '../boxes-and-kitties/modules/chatroom.js';
+import { isRoomCard } from '../boxes-and-kitties/store/chatroom.js';
+import { isStyleId } from '../boxes-and-kitties/store/chatroom-styles.js';
 
 export const router = express.Router();
 
@@ -64,6 +70,7 @@ export function useBodyParsers(app) {
     app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', upload);
     app.use('/api/boxes-and-kitties/workshop/upload', upload);
     app.use('/api/boxes-and-kitties/scenarios/import', express.json({ limit: '512kb' }));
+    app.use('/api/boxes-and-kitties/builds', express.json({ limit: BUILD_BODY_LIMIT }));
     // Audio uploads arrive as raw bytes; the route checks size, type and magic bytes again.
     app.use('/api/boxes-and-kitties/audio/library', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '21mb' }));
     app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
@@ -183,6 +190,7 @@ const settingsPatch = closed({
     preparation: { check: value => validateEditorRole(value).ok, code: 'bad_preparation' },
     tropeGuardRoute: { check: value => validateEditorRole(value).ok, code: 'bad_trope_guard_route' },
     summary: { check: value => validateEditorRole(value).ok, code: 'bad_summary_route' },
+    chatroom: { check: value => validateEditorRole(value).ok, code: 'bad_chatroom_route' },
     storyLanguage: {
         check: value => isPlainObject(value)
             && STORY_LANGUAGE_MODES.includes(value.mode)
@@ -213,6 +221,7 @@ const settingsPatch = closed({
     storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
     audio: { check: value => isAudioSettingsPatch(value), code: 'bad_audio_settings' },
     surpriseProfile: { check: value => isSurpriseProfile(value), code: 'bad_surprise_profile' },
+    builder: { check: value => validateBuilderSettings(value).ok, code: 'bad_builder' },
 });
 
 function nested(validator) {
@@ -317,6 +326,13 @@ const openingArtShape = closed({
     gm: { check: value => typeof value === 'boolean', code: 'bad_opening_art' },
 });
 
+// Setup's Levelling choice (plan 9.8): on or off and a pace; a build may add its starting level.
+const levelsShape = closed({
+    enabled: { check: value => typeof value === 'boolean', code: 'bad_levels' },
+    pace: { check: value => value === 'slow' || value === 'standard' || value === 'fast', code: 'bad_levels' },
+    startLevel: { check: value => Number.isInteger(value) && value >= 1 && value <= 3, code: 'bad_levels' },
+});
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -330,6 +346,10 @@ const BEGIN_FIELDS = {
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
     powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
     powersRevision: { check: isSeq, code: 'bad_revision' },
+    sheetDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
+    sheetRevision: { check: isSeq, code: 'bad_revision' },
+    levels: { check: nested(levelsShape), code: 'bad_levels' },
+    chatroom: { check: value => typeof value === 'boolean', code: 'bad_chatroom' },
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
@@ -412,9 +432,15 @@ const gmOutfitChoiceShape = closed({
     groupId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,48}$/.test(value)), code: 'bad_gm_outfit_choice' },
 });
 
+const ROOM_REVISION = { required: true, check: isSeq, code: 'bad_revision' };
+// Room for over-long text to reach the style library, which says how long it may be.
+const STYLE_TEXT_MAX = 16 * 1024;
+
 export const SCHEMAS = Object.freeze({
     draft: closed({
         scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
+        // 'Play' on a campaign build: the setup starts from that build alone.
+        buildId: { check: value => typeof value === 'string' && ID_PATTERN.test(value), code: 'unknown_build' },
         genre: { check: GENRE_ID, code: 'unknown_genre' },
         secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
         intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
@@ -444,6 +470,19 @@ export const SCHEMAS = Object.freeze({
         revision: SETTINGS_REVISION,
         swap: { check: value => nested(powerSwapShape)(value), code: 'unknown_power' },
         tier: POWERS_TIER,
+    }),
+    // The character sheet step (plan 8.4); the sheet itself is checked again by its rules module.
+    sheetDraft: closed({
+        revision: SETTINGS_REVISION,
+        persona: { required: true, check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+        tier: POWERS_TIER,
+        section: { check: value => value === null || bk.SHEET_SECTIONS.includes(value), code: 'bad_section' },
+        powers: { check: value => Array.isArray(value) && value.length <= 8 && value.every(isString(80)), code: 'bad_powers' },
+    }),
+    sheetPut: closed({
+        revision: SETTINGS_REVISION,
+        tier: POWERS_TIER,
+        sheet: { check: value => isPlainObject(value) && JSON.stringify(value).length <= 32768, code: 'bad_sheet' },
     }),
     scenario: closed({ scenario: scenarioBody }),
     putScenario: closed({ revision: REVISION, scenario: scenarioBody }),
@@ -497,6 +536,52 @@ export const SCHEMAS = Object.freeze({
     adventure: closed({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+    }),
+    optIn: closed({
+        seq: SEQ,
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        kind: { required: true, check: value => value === 'sheet' || value === 'levels', code: 'bad_opt_in' },
+    }),
+    // The Chatroom beside the story: its own revision, never the campaign's.
+    chatroom: closed({
+        revision: ROOM_REVISION,
+        enabled: { check: value => typeof value === 'boolean' },
+        style: { check: isStyleId, code: 'bad_chatroom_style' },
+        extraCards: { check: value => Array.isArray(value) && value.length <= ROOM_LIMITS.extraCards && value.every(isRoomCard), code: 'bad_extra_cards' },
+    }),
+    chatroomReply: closed({
+        revision: ROOM_REVISION,
+        text: { required: true, check: value => isString(ROOM_LIMITS.viewerPost)(value) && value.trim() !== '', code: 'bad_reply' },
+    }),
+    chatroomRetry: closed({ revision: ROOM_REVISION }),
+    // The account's own Chatroom styles, under the library's own revision.
+    chatroomStyle: closed({
+        revision: ROOM_REVISION,
+        name: { required: true, check: isString(STYLE_TEXT_MAX), code: 'bad_style_name' },
+        prompt: { required: true, check: isString(STYLE_TEXT_MAX), code: 'bad_style_prompt' },
+        look: { check: isRoomStyle, code: 'bad_style_look' },
+    }),
+    chatroomStyleUpdate: closed({
+        revision: ROOM_REVISION,
+        name: { check: isString(STYLE_TEXT_MAX), code: 'bad_style_name' },
+        prompt: { check: isString(STYLE_TEXT_MAX), code: 'bad_style_prompt' },
+        look: { check: isRoomStyle, code: 'bad_style_look' },
+    }),
+    chatroomStyleRemove: closed({ revision: ROOM_REVISION }),
+    chatroomPlatform: closed({
+        revision: ROOM_REVISION,
+        platform: { required: true, check: isRoomStyle, code: 'bad_chatroom_platform' },
+        prompt: { required: true, check: isString(STYLE_TEXT_MAX), code: 'bad_style_prompt' },
+    }),
+    // One platform back to stock, or every one for null.
+    chatroomPlatformReset: closed({
+        revision: ROOM_REVISION,
+        platform: { required: true, check: value => value === null || isRoomStyle(value), code: 'bad_chatroom_platform' },
+    }),
+    powerUpgrade: closed({
+        seq: SEQ,
+        cardId: { required: true, check: isString(80), code: 'bad_upgrade' },
+        option: { required: true, check: value => ['band', 'cost', 'cooldown', 'rider'].includes(value), code: 'bad_upgrade' },
     }),
     item: closed({
         seq: SEQ,
@@ -845,6 +930,7 @@ const QUERIES = Object.freeze({
     export: ['format'],
     thumbnail: ['preset'],
     portrait: ['v'],
+    sheet: ['catalogue'],
     artAsset: ['variant', 'v'],
     stream: ['after'],
     castLibrary: ['q', 'tag', 'cursor', 'limit'],
@@ -854,7 +940,7 @@ const QUERIES = Object.freeze({
     audioUpload: ['kind', 'name'],
     audioAssignments: ['campaign'],
     voices: ['campaign'],
-    generations: ['campaignId', 'draftId', 'live'],
+    generations: ['campaignId', 'draftId', 'buildId', 'live'],
 });
 
 function checkQuery(request, allowed) {
@@ -897,6 +983,8 @@ function sendError(response, error) {
     if (Array.isArray(error.active)) body.active = error.active;
     if (error.save !== undefined) body.save = error.save;
     if (error.job !== undefined) body.job = error.job;
+    if (error.chatroom !== undefined) body.chatroom = error.chatroom;
+    if (error.chatroomStyles !== undefined) body.chatroomStyles = error.chatroomStyles;
     if (error.disk !== undefined) body.disk = error.disk;
     if (error.generation !== undefined) body.generation = error.generation;
     if (!response.headersSent) response.status(status).json(body);
@@ -985,13 +1073,14 @@ function auxRoute(kind, schema, call) {
 }
 
 router.get('/generations', route(QUERIES.generations, async (request, response) => {
-    const { campaignId, draftId, live } = request.query;
+    const { campaignId, draftId, buildId, live } = request.query;
     if (live !== undefined && live !== '1' && live !== '0') throw new RequestError(400, 'bad_live', 'Use live=1 or live=0.');
     response.json({
         generations: generations.listGenerations({
             ...generationContext(request),
             campaignId: campaignId === undefined ? null : targetId(campaignId) ?? '-',
             draftId: draftId === undefined ? null : targetId(draftId) ?? '-',
+            buildId: buildId === undefined ? null : targetId(buildId) ?? '-',
             live: live === '1',
         }),
     });
@@ -1585,6 +1674,9 @@ router.get('/scenarios/:id/export', route(QUERIES.none, async (request, response
     response.json(file);
 }));
 
+// Campaign builds live in their own router (plan 3.6).
+router.use('/builds', buildsRouter);
+
 router.get('/genres', route(QUERIES.none, async (request, response) => {
     accountRoot(request);
     response.json(bk.listGenres());
@@ -1593,12 +1685,12 @@ router.get('/genres', route(QUERIES.none, async (request, response) => {
 // Setup drafts: the choices before Begin and the world built for them.
 router.post('/drafts', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.draft(request.body);
-    const starts = ['scenarioId', 'genre', 'surprise'].filter(key => body[key] !== undefined);
+    const starts = ['scenarioId', 'genre', 'surprise', 'buildId'].filter(key => body[key] !== undefined);
     if (starts.length !== 1) {
-        throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre or a surprise, and only one of them.');
+        throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre, a surprise or a campaign build, and only one of them.');
     }
-    if ((body.scenarioId !== undefined || body.surprise !== undefined) && Object.keys(body).length > 1) {
-        throw new RequestError(400, 'bad_request', 'A scenario or surprise draft starts from that alone.');
+    if ((body.scenarioId !== undefined || body.surprise !== undefined || body.buildId !== undefined) && Object.keys(body).length > 1) {
+        throw new RequestError(400, 'bad_request', 'A scenario, surprise or build draft starts from that alone.');
     }
     await sendGeneration(request, response, { kind: 'world', body }, root => bk.createDraft(root, body));
 }));
@@ -1626,6 +1718,11 @@ router.get('/drafts/:id/powers', route(QUERIES.none, async (request, response) =
     response.json(await bk.getPowers(accountRoot(request), request.params.id));
 }));
 router.put('/drafts/:id/powers', playRoute(SCHEMAS.powersPut, bk.putPowers));
+router.post('/drafts/:id/sheet/draft', playRoute(SCHEMAS.sheetDraft, bk.draftSheet));
+router.get('/drafts/:id/sheet', route(QUERIES.sheet, async (request, response) => {
+    response.json(await bk.getSheet(accountRoot(request), request.params.id, request.query));
+}));
+router.put('/drafts/:id/sheet', playRoute(SCHEMAS.sheetPut, bk.putSheet));
 
 router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaign(accountRoot(request), request.params.id));
@@ -1781,6 +1878,44 @@ router.post('/campaigns/:id/item', playRoute(SCHEMAS.item, bk.useItem));
 router.post('/campaigns/:id/hint', playRoute(SCHEMAS.hint, bk.buyHint));
 router.post('/campaigns/:id/trading', playRoute(SCHEMAS.adventure, bk.enableTrade));
 router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
+router.post('/campaigns/:id/power-upgrade', playRoute(SCHEMAS.powerUpgrade, bk.upgradePower));
+router.post('/campaigns/:id/opt-in', playRoute(SCHEMAS.optIn, bk.optIn));
+
+// The optional Chatroom: talk about the story, never part of it.
+router.get('/campaigns/:id/chatroom', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getChatroom(accountRoot(request), request.params.id));
+}));
+router.put('/campaigns/:id/chatroom', playRoute(SCHEMAS.chatroom, bk.putChatroom));
+router.post('/campaigns/:id/chatroom/reply', playRoute(SCHEMAS.chatroomReply, bk.replyInChatroom));
+router.post('/campaigns/:id/chatroom/retry', playRoute(SCHEMAS.chatroomRetry, bk.retryChatroom));
+
+// The account's Chatroom styles. The list holds no prompts; the library, and each change to it, is the style editor's.
+router.get('/chatroom-styles', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.chatroomStyles.list(accountRoot(request)));
+}));
+router.get('/chatroom-styles/library', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.chatroomStyles.library(accountRoot(request)));
+}));
+router.post('/chatroom-styles', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomStyle(request.body);
+    sendResult(response, await bk.chatroomStyles.add(accountRoot(request), body));
+}));
+router.put('/chatroom-styles/platforms', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomPlatform(request.body);
+    response.json(await bk.chatroomStyles.setPlatform(accountRoot(request), body));
+}));
+router.post('/chatroom-styles/platforms/reset', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomPlatformReset(request.body);
+    response.json(await bk.chatroomStyles.resetPlatform(accountRoot(request), body));
+}));
+router.put('/chatroom-styles/:styleId', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomStyleUpdate(request.body);
+    response.json(await bk.chatroomStyles.update(accountRoot(request), request.params.styleId, body));
+}));
+router.delete('/chatroom-styles/:styleId', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.chatroomStyleRemove(request.body);
+    response.json(await bk.chatroomStyles.remove(accountRoot(request), request.params.styleId, body));
+}));
 
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
@@ -2160,6 +2295,9 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /drafts/:id/powers/compile',
     'GET /drafts/:id/powers',
     'PUT /drafts/:id/powers',
+    'POST /drafts/:id/sheet/draft',
+    'GET /drafts/:id/sheet',
+    'PUT /drafts/:id/sheet',
     'GET /campaigns/:id',
     'GET /campaigns/:id/portrait',
     'GET /campaigns/:id/turns',
@@ -2184,6 +2322,19 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/story-summary',
     'POST /campaigns/:id/trading',
     'POST /campaigns/:id/trade',
+    'POST /campaigns/:id/power-upgrade',
+    'POST /campaigns/:id/opt-in',
+    'GET /campaigns/:id/chatroom',
+    'PUT /campaigns/:id/chatroom',
+    'POST /campaigns/:id/chatroom/reply',
+    'POST /campaigns/:id/chatroom/retry',
+    'GET /chatroom-styles',
+    'GET /chatroom-styles/library',
+    'POST /chatroom-styles',
+    'PUT /chatroom-styles/platforms',
+    'POST /chatroom-styles/platforms/reset',
+    'PUT /chatroom-styles/:styleId',
+    'DELETE /chatroom-styles/:styleId',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/jobs',

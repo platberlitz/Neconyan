@@ -102,9 +102,13 @@ jobs:
         run: npm run test:mewmory
 
   run-server-tests:
-    name: ✅ Run Server Tests on PR
+    name: ✅ Run Server Tests on PR (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - name: Checkout PR with its base branch merged in
@@ -136,6 +140,7 @@ jobs:
 
       - name: Check whether Boxes & Kitties balance simulations are needed
         id: bk-balance-gate
+        if: matrix.shard == 1
         shell: bash
         run: |
           if git -c "safe.directory=$GITHUB_WORKSPACE" rev-parse --verify -q HEAD^1 >/dev/null && \
@@ -146,10 +151,10 @@ jobs:
           fi
 
       - name: Run server tests
-        run: node --test --test-concurrency=2 tests/*.node.js
+        run: node scripts/pr-server-test-shards.js run --shard ${{ matrix.shard }} --total 4 --concurrency 2
 
       - name: Run Boxes & Kitties balance simulations
-        if: steps.bk-balance-gate.outputs.run_balance == 'true'
+        if: matrix.shard == 1 && steps.bk-balance-gate.outputs.run_balance == 'true'
         run: npm run test:bk-balance
 
   frontend-budgets:

@@ -2868,3 +2868,20 @@ test('timed lore counts the full chat length when the scanned history is shorter
     assert.equal(result.chatLength, 3);
     await assert.rejects(scan(delayed, { chatLength: 0 }), { code: 'ROLEPLAY_INVALID' });
 });
+
+test('saved thinking blocks and call signatures go back only to the model and API format that wrote them', () => {
+    const connection = { source: 'custom', model: 'claude-sonnet-5-6', format: 'claude' };
+    const fields = { thinking_blocks: [{ type: 'thinking', thinking: 'Plan', signature: 's1' }], extra_content: { google: { thought_signature: 's2' } } };
+    const call = { id: 'c1', name: 'look_up', parameters: '{}', result: 'north', reasoning_replay: { v: 1, ...connection, fields } };
+    const user = { name: 'User', is_user: true, mes: 'Which way?', extra: {} };
+    const turn = { name: 'System', is_user: false, is_system: true, mes: '', extra: { isSmallSys: true, tool_invocations: [call], api: 'custom', model: connection.model } };
+    const assistant = (target, records = [{}, user, turn]) => buildRoleplaySavedHistory(records, { toolHistory: true, signaturePolicy: { include: true, ...target } })
+        .find(message => message.tool_calls);
+    const sent = assistant(connection);
+    assert.deepEqual(sent.thinking_blocks, fields.thinking_blocks);
+    assert.deepEqual(sent.tool_calls[0].extra_content, fields.extra_content);
+    for (const target of [{ ...connection, model: 'claude-opus-5-6' }, { ...connection, format: 'chat' }, { ...connection, source: 'claude', format: '' }]) {
+        assert.doesNotMatch(JSON.stringify(assistant(target)), /s1|s2/);
+    }
+    assert.doesNotMatch(JSON.stringify(assistant(connection, [{}, user, turn, user])), /s1|s2/, 'an earlier turn needs no signatures');
+});

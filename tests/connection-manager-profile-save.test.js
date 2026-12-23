@@ -150,9 +150,9 @@ describe('connection manager profile save wiring', () => {
         const ccCommandsSource = connectionManagerSource.slice(ccCommandsStart, tcCommandsStart);
         const allowEmptyStart = connectionManagerSource.indexOf('const ALLOW_EMPTY = [');
         const allowEmptySource = connectionManagerSource.slice(allowEmptyStart, connectionManagerSource.indexOf('];', allowEmptyStart));
-        expect(ccCommandsSource).toContain('\'custom-reasoning-documented-levels\',');
-        expect(allowEmptySource).not.toContain('custom-reasoning-documented-levels');
-        expect(connectionManagerSource).toContain('\'custom-reasoning-documented-levels\': \'Custom Hide Unsupported Reasoning Levels\',');
+        expect(ccCommandsSource).toContain('\'custom-reasoning-offer-all-levels\',');
+        expect(allowEmptySource).not.toContain('custom-reasoning-offer-all-levels');
+        expect(connectionManagerSource).toContain('\'custom-reasoning-offer-all-levels\': \'Custom Offer Every Reasoning Level\',');
     });
 
     test('records Custom endpoint additional parameters, including empty values, in Chat Completion profiles', () => {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { clone, sha256Hex } from '../rules/canonical.js';
+import { CHATROOM_FILE, readRoom, roomAtTurn } from './chatroom.js';
 import { readLog } from './events.js';
 import { exists, fsyncDirectory, readJson, removePath, writeFileAtomic, writeJsonAtomic } from './files.js';
 import {
@@ -497,6 +498,9 @@ export async function createOneTimeSave(root, {
                 const opt = readJson(campaignFile(sourceDir, name), schema, { optional: true });
                 if (opt) writePinned(name, opt);
             }
+            // The Chatroom's feeds travel with the save; a campaign that never had it saves exactly as before.
+            const room = roomAtTurn(readRoom(sourceDir), state.turn);
+            if (room) writePinned(CHATROOM_FILE, room);
             copyAssetsInto(sourceDir, path.join(stagingDir, 'assets'), filesMap);
 
             const signKey = crypto.randomBytes(32).toString('hex');
