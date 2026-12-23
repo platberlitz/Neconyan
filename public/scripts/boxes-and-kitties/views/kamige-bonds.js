@@ -68,7 +68,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
 
     const isOpen = () => element.dataset.bkTab === 'bonds';
     // Everybody met so far: `npcs` holds only the people in the open scene.
-    const known = npc => view().state.cast.find(entry => entry.id === npc)?.name;
+    const known = npc => [...view().state.cast, view().state.avatar].find(entry => entry?.id === npc)?.name;
     const nameOf = npc => known(npc) || 'Somebody';
     const firstName = npc => shortName(nameOf(npc));
     const meterOf = change => (change.npc ? kamige().bonds.find(bond => bond.npc === change.npc)?.meters : kamige().meters)

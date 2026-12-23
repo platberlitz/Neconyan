@@ -62,6 +62,15 @@ describe('the Bonds page of a kamige', () => {
         expect(text).toContain('Still a mystery');
     });
 
+    test('knows a bonded Game Master, who travels along and is not in the cast', () => {
+        const play = table();
+        play.view.state.kamige.bonds[1].npc = 'npc-gm-avatar';
+        play.view.state.avatar = { id: 'npc-gm-avatar', name: 'Beau' };
+        play.tabs[1].click();
+        expect(textOf(play.folio)).toContain('Beau');
+        expect(textOf(play.folio)).not.toContain('Somebody');
+    });
+
     test('tells a change once, with its reason, then shows the new stage', () => {
         const play = table();
         play.view.state.kamige.changes = { turn: 3, list: [
