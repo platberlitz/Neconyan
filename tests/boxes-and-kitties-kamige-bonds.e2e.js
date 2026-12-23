@@ -68,6 +68,10 @@ for (const phone of [true, false]) {
         }
         await expect(card).toContainText('Stranger, now Noticed');
         await screenshot(page, info, `bonds-stage-card-${size}`);
+        if (phone) {
+            const [sheet, words] = await Promise.all([card.boundingBox(), page.locator('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').boundingBox()]);
+            expect(sheet.y + sheet.height, 'the card leaves the words readable').toBeLessThanOrEqual(words.y);
+        }
         const waiting = await page.evaluate(() => [...window.bkWaiting]);
         expect(waiting).toContain('The next page is on its way');
         expect(waiting.filter(text => /writing|setting the scene|weighing/i.test(text)), 'no model is asked in a written story').toEqual([]);
