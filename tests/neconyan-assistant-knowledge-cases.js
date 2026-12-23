@@ -424,6 +424,8 @@ export const refreshedKnowledgeCases = [
     ['Can I write by hand in Meownuscript with no model connected?', 'story.blank', 'Add (or Enter) puts your words on the page'],
     ['Where are Your stories in Meownuscript?', 'story.blank', 'More → Your stories goes back to the list'],
     ['How do I branch a blank story?', 'story.blank', 'starts a branch, which is a story of its own'],
+    ['Does Mewmory work in a blank story?', 'story.blank', 'Mewmory works in a blank story once you switch on Use Mewmory in this chat'],
+    ['What happens to the memories of a blank story when I delete it?', 'story.blank', 'deleting the story deletes them'],
     ['What does Not saved mean in my story?', 'story.saving', 'offers Try again and Download a copy'],
     ['Can I recover half-typed story text after a reload?', 'story.saving', 'after a reload it returns to the box'],
     ['Why does my story ask to use my connection?', 'story.consent', 'Cancel sends nothing'],

@@ -60,6 +60,8 @@ If a protected identity or record is unreadable or missing, the offline check ma
 
 Don't remove the tracking directories or chat markers to clear an error. They link your chats to their saved history and accepted work.
 
+A blank story in Meownuscript keeps its Mewmory memories in its own folder, `story-studio/manuscripts/<story-id>/`, as `mewmory.json` and `mewmory.recovery.json`. A full backup includes them, and **Choose what to import** brings them with the story. If either file is missing or damaged, the story comes without its memories and the import report says so.
+
 ## What the Litterbox keeps
 
 Deleted items wait in the `litterbox/` folder inside your account folder. An account backup includes them, and importing that backup brings them and your timer setting along. Imported items start their full waiting time again. **Reset Everything** empties the Litterbox too.

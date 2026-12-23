@@ -19,6 +19,12 @@ import {
 } from './jev-presets.js';
 import { SETTINGS_FOLDS, matchesTerms, otherRoleMatches, readOpenFolds, searchTerms } from './settings-search.js';
 import { styleUrl } from '../style-url.js';
+import { getStandaloneChat } from '../standalone-chat-source.js';
+
+// A blank story in Meownuscript has no card, no persona, no hidden messages and nothing shared, so those parts are left out.
+const inBlankStory = () => Boolean(getMewmoryLocator()?.standalone);
+/** The name people know a chat by. A blank story's own is an id, so its title stands in. */
+const chatName = locator => (locator?.standalone && getStandaloneChat()?.title) || locator?.chat || '';
 
 function displayedSkipReason(reason) {
     if (reason === 'Entity ID is empty or too long.') return 'A character or object reference is missing or invalid.';
@@ -715,6 +721,15 @@ function renderQuickSetup(root) {
     root.append(quick);
 }
 
+function renderPlayer(root, view) {
+    const player = section('Your character');
+    player.append(node('p', 'mewmory-caption', 'Your character’s established details and current state stay in memory. You keep control of their next words, actions and thoughts unless you ask the AI to write them. Pawspective only interviews AI-controlled characters.'));
+    const playerRecords = view.playerReferences?.records || [];
+    if (!playerRecords.length) player.append(node('p', 'mewmory-caption', 'Your character’s details appear after Mewmory reads your persona or chat messages.'));
+    else for (const record of playerRecords) renderRecord(record, player);
+    root.append(player);
+}
+
 function renderNow(root) {
     const view = mewmory.view;
     if (!view?.enabled) {
@@ -730,12 +745,7 @@ function renderNow(root) {
     renderPreview(root, { actions });
     renderQuickSetup(root);
     renderStorySnippet(root);
-    const player = section('Your character');
-    player.append(node('p', 'mewmory-caption', 'Your character’s established details and current state stay in memory. You keep control of their next words, actions and thoughts unless you ask the AI to write them. Pawspective only interviews AI-controlled characters.'));
-    const playerRecords = view.playerReferences?.records || [];
-    if (!playerRecords.length) player.append(node('p', 'mewmory-caption', 'Your character’s details appear after Mewmory reads your persona or chat messages.'));
-    else for (const record of playerRecords) renderRecord(record, player);
-    root.append(player);
+    if (!inBlankStory()) renderPlayer(root, view);
     const cast = section('Active NPCs', button('Add NPC reference', () => openEditor(null, 'entity')));
     if (ui.savedNpcId) {
         const notice = node('div', 'mewmory-notice');
@@ -1190,7 +1200,7 @@ function renderStory(root) {
     root.append(promises);
     renderMap(root, data.map);
     renderConflicts(root);
-    renderShared(root);
+    if (!inBlankStory()) renderShared(root);
 }
 
 function renderReview(root, reload) {
@@ -1493,7 +1503,8 @@ function renderArchive(root) {
         } else if (action && ui.selected.size) void act(() => changeMewmory('record/action', { ids: [...ui.selected], action, filters: filters() }));
     }, { key: 'archive-bulk', hideLabel: true, options: [['', 'Change ticked memories…'], ['pin_on', 'Pin for this scene'], ['pin_off', 'Unpin'],
         ['exclude_on', 'Stop using in replies'], ['exclude_off', 'Use in replies again'], ['suspicion', 'Only a suspicion'],
-        ['unsupported', 'Not supported by the story'], ['resolved', 'Resolved'], ['background', 'Keep in the background'], ['active', 'Active again'], ['share', 'Share with other chats']] });
+        ['unsupported', 'Not supported by the story'], ['resolved', 'Resolved'], ['background', 'Keep in the background'], ['active', 'Active again'],
+        ...(inBlankStory() ? [] : [['share', 'Share with other chats']])] });
     function syncBulk() {
         const ticked = ui.selected.size;
         count.textContent = ticked ? ticked + (ticked === 1 ? ' memory ticked' : ' memories ticked') : 'Tick memories to change several at once.';
@@ -2667,7 +2678,7 @@ function renderHealth(root) {
         : view.health.indexStatus === 'ready' ? 'meaning search (embeddings) and keyword search ready' : 'building meaning search (embeddings); keyword search works meanwhile')
         + (view.health.indexVersion ? ' · index ' + view.health.indexVersion.slice(0, 12) : '')),
     node('p', 'mewmory-caption', 'Older messages stay saved and searchable. If the memories plus recent chat cannot fit the writing model, the reply stops with an error instead of dropping them.'),
-    node('p', 'mewmory-caption', mewmory.config.historyMode === 'messages'
+    node('p', 'mewmory-caption', inBlankStory() ? 'Nothing is ever hidden in a blank story. Every passage stays on the page.' : mewmory.config.historyMode === 'messages'
         ? 'The recent-message window controls which remembered messages can leave the reply. Optional hiding applies the same window to the saved chat.'
         : 'The hiding threshold is separate from the recent chat allowance. At the threshold, older visible messages are hidden together and the latest reply can stay visible.'));
     if (view.health.rereadPending > 0) {
@@ -2682,9 +2693,9 @@ function renderHealth(root) {
     actions.append(button('Update memories for the whole chat', () => openEstimate(false), { disabled: mewmory.busy || !view.enabled }),
         button('Review for missed details', () => openEstimate(true), { disabled: mewmory.busy || !view.enabled }),
         button('Rebuild meaning search', () => act(scope => requestMewmory('index', { reset: true }, { scope })),
-            { disabled: !mewmory.config.roles.embedding.enabled || mewmory.busy || !view.enabled }),
-        button(mewmory.config.historyMode === 'messages' ? 'Hide messages outside the recent window' : 'Hide old messages at the token threshold',
-            () => act(() => hideOverflowMessages()), { disabled: manualHideDisabled(view) }));
+            { disabled: !mewmory.config.roles.embedding.enabled || mewmory.busy || !view.enabled }));
+    if (!inBlankStory()) actions.append(button(mewmory.config.historyMode === 'messages' ? 'Hide messages outside the recent window' : 'Hide old messages at the token threshold',
+        () => act(() => hideOverflowMessages()), { disabled: manualHideDisabled(view) }));
     health.append(node('p', 'mewmory-caption', 'Updating the whole chat includes recent messages and can make paid model requests. Reviewing missed details does not create a running story summary.'));
     if (mewmory.busy) actions.append(button('Stop updating', stopMewmoryBackfill));
     health.append(actions);
@@ -2711,7 +2722,9 @@ function renderHealth(root) {
         row.append(controls);
         if (ui.reviewSources === item.id) row.append(sourceButtons(item.sourceRefs || []));
         if (ui.dismissReview === item.id) {
-            const warning = node('p', 'mewmory-notice', 'Dismiss stops retries. Usual history settings can then hide these messages from the transcript or leave them out of replies.');
+            const warning = node('p', 'mewmory-notice', inBlankStory()
+                ? 'Dismiss stops retries. Usual history settings can then leave these passages out of the prompt.'
+                : 'Dismiss stops retries. Usual history settings can then hide these messages from the transcript or leave them out of replies.');
             warning.setAttribute('role', 'status');
             row.append(warning, button('Dismiss and stop retries', () => act(async () => {
                 await changeMewmory('review/dismiss', { id: item.id });
@@ -2754,11 +2767,11 @@ function renderHealth(root) {
     health.append(usage);
     root.append(health);
     renderTransfers(root);
-    if (!view.parent && !view.recordCount) {
+    if (!view.parent && !view.recordCount && !inBlankStory()) {
         const association = section('Continue a story from another chat');
         association.id = 'mewmory-settings-continue';
         association.append(node('p', 'mewmory-caption', 'This explicitly copies the selected chat’s current memory and accepted history into this continuation. Later changes stay in their own branch.'));
-        const choices = mewmory.stories.filter(story => JSON.stringify(story.locator) !== JSON.stringify(view.locator));
+        const choices = mewmory.stories.filter(story => !story.locator.standalone && JSON.stringify(story.locator) !== JSON.stringify(view.locator));
         association.append(field('Earlier chat', ui.parent || '', value => { ui.parent = value; }, {
             options: [['', 'Choose an earlier chat'], ...choices.map(story => [JSON.stringify(story.locator), story.locator.chat])],
         }), button('Link this continuation', () => act(async () => {
@@ -2890,7 +2903,7 @@ function renderLorebook(root) {
     lore.id = 'mewmory-settings-lorebook';
     lore.append(node('p', 'mewmory-caption', 'Copies this chat’s current facts, events and promises into a lorebook you can edit or share. '
         + 'Mewmory never reads these entries back, and sending again updates the same entries instead of adding copies.'));
-    const name = ui.loreName || defaultLorebookName(locator.chat);
+    const name = ui.loreName || defaultLorebookName(chatName(locator));
     lore.append(field('Lorebook name', name, value => { ui.loreName = value; }, { key: 'lorebook-name' }));
     const actions = node('div', 'mewmory-actions');
     actions.append(button('Send memories to this lorebook', () => act(async () => {
@@ -2912,10 +2925,10 @@ function renderTransfers(root, recover = false) {
     const transfers = node('div', 'mewmory-actions');
     if (!recover) transfers.append(button('Export Mewmory', () => act(async () => {
         const data = await requestMewmory('export');
-        download('Mewmory-' + fileName(getMewmoryLocator().chat) + '.json', [JSON.stringify(data, null, 2)], 'application/json');
+        download('Mewmory-' + fileName(chatName(getMewmoryLocator())) + '.json', [JSON.stringify(data, null, 2)], 'application/json');
     }, { refresh: false })), button('Export as Markdown', () => act(async () => {
         const { markdown } = await requestMewmory('export/markdown');
-        download('Mewmory-' + fileName(getMewmoryLocator().chat) + '.md', [markdown], 'text/markdown');
+        download('Mewmory-' + fileName(chatName(getMewmoryLocator())) + '.md', [markdown], 'text/markdown');
     }, { refresh: false })), button('Export every chat', () => act(exportEveryChat, { refresh: false }), {
         disabled: !mewmory.stories?.length,
     }));
@@ -2967,6 +2980,15 @@ function switchRow(control, id, description) {
     return row;
 }
 
+/** What Mewmory reads in a blank story, what it leaves out of the prompt, and what switching a person Off cannot do. */
+function renderStoryPrivacy() {
+    const notes = node('div', 'mewmory-story-privacy');
+    notes.append(node('p', 'mewmory-caption', 'Mewmory reads your passages and this story’s lorebook, including the Cast, to write memories. People switched Off and Private notes are never read.'),
+        node('p', 'mewmory-caption', 'Switching a person Off does not remove what the story itself says about them.'));
+    if (mewmory.config?.excludeHistory) notes.append(node('p', 'mewmory-caption', 'Older passages Mewmory has already read are left out of the prompt, and its memories are sent in their place.'));
+    return notes;
+}
+
 function renderOverview(root) {
     const view = mewmory.view;
     const overview = node('section', 'mewmory-overview');
@@ -2978,13 +3000,19 @@ function renderOverview(root) {
     }), ['pending', 'failed'].includes(restoration?.status));
     const toggles = node('div', 'mewmory-toggles');
     overview.append(toggles);
+    const blank = inBlankStory();
+    if (blank) overview.append(renderStoryPrivacy());
     if (!view.enabled) {
-        toggles.append(switchRow(toggle, 'enabled', 'Off for this chat. Replies are written without Mewmory’s memories until you switch it on.'));
+        toggles.append(switchRow(toggle, 'enabled', blank
+            ? 'Off for this story. Passages are written without Mewmory’s memories until you switch it on.'
+            : 'Off for this chat. Replies are written without Mewmory’s memories until you switch it on.'));
         if (restoration?.status === 'failed') overview.append(button('Retry restoration', () => act(() => retryMewmoryVisibilityRestore())));
         root.append(overview);
         return;
     }
-    toggles.append(switchRow(toggle, 'enabled', 'Turning this off shows messages hidden by Mewmory. Messages you hid yourself stay hidden. Saved memories are kept.'));
+    toggles.append(switchRow(toggle, 'enabled', blank
+        ? 'Turning this off keeps the saved memories, and passages are written without them.'
+        : 'Turning this off shows messages hidden by Mewmory. Messages you hid yourself stay hidden. Saved memories are kept.'));
     if (restoration?.status === 'failed') overview.append(button('Retry restoration', () => act(() => retryMewmoryVisibilityRestore())));
     const offRecord = isMewmoryOffRecord();
     const privacy = check('Keep new messages off the record', offRecord, on => act(() => setMewmoryOffRecord(on), { refresh: false }));
@@ -3189,7 +3217,7 @@ function render() {
     const locator = getMewmoryLocator();
     const where = node('div', 'mewmory-where');
     where.append(node('span', 'mewmory-eyebrow', 'Memory for'),
-        node('p', 'mewmory-scope', locator?.chat || mewmory.view?.locator?.chat || t`No Roleplay chat selected`));
+        node('p', 'mewmory-scope', chatName(locator || mewmory.view?.locator) || t`No Roleplay chat selected`));
     // The line is a chat's name, or a caption built with t, so the localiser leaves it as written.
     where.querySelector('.mewmory-scope').setAttribute('data-i18n-ignore', '');
     const extractorOn = mewmory.config?.roles.extractor.enabled;

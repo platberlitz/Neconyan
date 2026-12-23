@@ -6,6 +6,7 @@ import { addInDetail, castField, castPage, castRow, openCardStory, openCast, sav
 import { add, consentQuestion, FIRST, idle, openPage, openStart, passages, startBlank } from './story-standalone-helpers.js';
 
 const SRC = '/scripts/extensions/third-party/Neconyan-Story-Mode/src';
+const MEMORY = '/scripts/mewmory/index.js';
 const NOTE = 'SENTINEL-PRIVATE-NOTE';
 const SECRET = 'SENTINEL-SECRET';
 const UNMENTIONED = 'SENTINEL-UNMENTIONED';
@@ -150,6 +151,10 @@ test.setTimeout(300_000);
 
 test('a blank story keeps Private notes and Off people out of every model call', async ({ app }) => {
     const account = await app.account({ activeConnection: true, seedConversation: false });
+    const { config } = await account.post('/api/mewmory/config/get');
+    Object.assign(config, { autoUpdate: false, writerTokenizer: 'cl100k_base' });
+    Object.assign(config.roles.extractor, { enabled: true, endpoint: app.provider.url, model: 'extractor', profileId: '' });
+    await account.post('/api/mewmory/config/save', { config });
     const page = await openPage(account);
     await openStart(page);
     await startBlank(page, 'The Lamplighter');
@@ -174,6 +179,28 @@ test('a blank story keeps Private notes and Off people out of every model call',
     expect(app.provider.calls).toHaveLength(calls);
 
     await sweep(app, page);
+
+    // Mewmory reads the story and the enabled Cast entries, and nothing else.
+    app.provider.mode.reply = null;
+    const from = app.provider.calls.length;
+    const exported = await page.evaluate(async (src) => {
+        const { changeMewmory, mewmory, processMewmory, refreshMewmory, requestMewmory } = await import(src);
+        await refreshMewmory();
+        await changeMewmory('enabled', { enabled: true, revision: mewmory.view.revision });
+        await processMewmory({ all: true });
+        return JSON.stringify(await requestMewmory('export'));
+    }, MEMORY);
+    expectPrivate('Mewmory export', exported);
+    const reads = () => app.provider.calls.slice(from).filter((call) => call.body.model === 'extractor').map((call) => JSON.stringify(call.body)).join('\n');
+    await expect.poll(reads).toContain(FIRST);
+    await expect.poll(() => page.evaluate(async (src) => {
+        const { mewmory } = await import(src);
+        return Boolean(mewmory.busy) || mewmory.view?.health?.processing?.status === 'running';
+    }, MEMORY)).toBe(false);
+    expect(reads(), 'the Cast entry').toContain('Runs the night ferry');
+    expectPrivate('Mewmory', reads());
+    const again = await page.evaluate(async (src) => JSON.stringify(await (await import(src)).requestMewmory('export')), MEMORY);
+    expectPrivate('Mewmory export after reading', again);
 });
 
 test('a card story keeps them out too, with the Workshop, Character Chat and the Librarian', async ({ app }) => {

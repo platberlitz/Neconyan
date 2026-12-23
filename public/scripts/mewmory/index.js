@@ -20,6 +20,7 @@ import { formatLocaleSlots } from '../localization-format.js';
 import { getGroupPromptViewers, hasRestrictedGroupHistory } from '../group-chat-visibility.js';
 import { MEWMORY_CATCH_UP_TIMEOUT_MS, observeMewmoryCatchUp } from './catch-up.js';
 import { decorateMessages, MEWMORY_OFF_RECORD_KEY, putBackOnRecord, recallSummary, stampMessage } from './in-chat.js';
+import { getStandaloneChat } from '../standalone-chat-source.js';
 
 export const mewmory = {
     config: null, view: null, stories: [], spend: null, error: '', loading: false, busy: false, backfilling: false, preparing: false,
@@ -61,11 +62,18 @@ export function getMewmoryLocator() {
     if (conversationState.conversationWorkspaceOpen) return null;
     const chat = getCurrentChatId();
     const avatar = characters[this_chid]?.avatar;
+    const story = getStandaloneChat();
+    if (!selected_group && !avatar && story && story.id === chat) {
+        // A damaged story opens as a copy that cannot be saved, so its memories stay as they are.
+        return story.readOnly || story.gone ? null : { chat: story.id, avatar: '', group: false, standalone: true };
+    }
     if (!chat || (!selected_group && !avatar)) return null;
     return { chat: String(chat), avatar: selected_group ? '' : avatar, group: Boolean(selected_group) };
 }
 
 const key = locator => JSON.stringify(locator);
+/** A blank story keeps every passage where the writer put it, so Mewmory never hides or shows passages there. */
+const neverHides = () => Boolean(getMewmoryLocator()?.standalone);
 export const getMewmoryScope = () => key([getMewmoryLocator(), getChatGeneration(), selectionVersion]);
 
 /** What the rail and the panel header draw, so a refresh that changes none of it stays silent. */
@@ -216,7 +224,7 @@ async function refreshCurrentChat(filters, { signal }) {
 
 export async function changeMewmory(route, data = {}, { scope = getMewmoryScope(), signal } = {}) {
     const locator = getMewmoryLocator();
-    const disabling = route === 'enabled' && data.enabled === false;
+    const disabling = route === 'enabled' && data.enabled === false && !locator?.standalone;
     let request = { locator, revision: mewmory.view?.revision, ...data };
     if (disabling) {
         if (!await flushPendingChatSaves({ silent: true })) throw new Error('This chat has unsaved changes. Save it before turning off Mewmory.');
@@ -300,7 +308,7 @@ const hidesHere = row => (row.key.id === undefined ? chat[row.index]
  * does not stop it: while hiding waits for Agents or counts it writes nothing, and its own save and reload are waited for.
  */
 const mayShowHeldBeforeReply = () => Boolean(currentView()?.enabled) && holdsMewmoryHidden()
-    && chat.at(-1)?.extra?.mewmoryKeepHidden !== true && !restoringVisibility;
+    && chat.at(-1)?.extra?.mewmoryKeepHidden !== true && !restoringVisibility && !neverHides();
 
 function resetReviewHoldBackoff() {
     if (reviewRetry) {
@@ -329,7 +337,7 @@ function retryHeldReview(scope, delay = REVIEW_RETRY_MS) {
 async function showHeldForReview(scope = getMewmoryScope(), { beforeReply = false, signal } = {}) {
     const view = currentView();
     const locator = getMewmoryLocator();
-    if (!locator || scope !== getMewmoryScope() || !view?.enabled) return false;
+    if (!locator || locator.standalone || scope !== getMewmoryScope() || !view?.enabled) return false;
     const key = heldReviewKey(scope, view);
     if (!beforeReply) {
         const wanted = reviewReadPending === scope || (view.health?.pendingReview > 0 && key !== shownReviewKey && holdsMewmoryHidden());
@@ -521,7 +529,7 @@ function plannedMessageHiding() {
 /** Both policies delegate the decision to the protected server save. */
 async function hideMessageWindow(scope, automatic = false, lastDisableId = mewmory.view?.lastDisableId || '') {
     const locator = getMewmoryLocator();
-    if (!locator || scope !== getMewmoryScope() || restoringVisibility) return 0;
+    if (!locator || locator.standalone || scope !== getMewmoryScope() || restoringVisibility) return 0;
     const before = chat.map(message => ({ isSystem: Boolean(message.is_system), id: message.mewmory_id,
         date: message.send_date, name: message.name, user: message.is_user }));
     let saveResult;
@@ -555,7 +563,7 @@ async function hideMessageWindow(scope, automatic = false, lastDisableId = mewmo
 export async function hideOverflowMessages({ limit } = {}) {
     const scope = getMewmoryScope();
     const locator = getMewmoryLocator();
-    if (!locator) return 0;
+    if (!locator || locator.standalone) return 0;
     let view = viewForCurrentChat(locator);
     if (!view) {
         await refreshMewmory(undefined, { force: true });
@@ -664,7 +672,7 @@ export async function hideOverflowMessages({ limit } = {}) {
  * Only runs where Mewmory is on, so the hidden messages stay remembered.
  */
 export async function hideOverflowAutomatically({ limit } = {}) {
-    if (autoHiding || restoringVisibility || !getMewmoryLocator()) return 0;
+    if (autoHiding || restoringVisibility || !getMewmoryLocator() || neverHides()) return 0;
     const scope = getMewmoryScope();
     autoHiding = true;
     let failed = false;
@@ -1061,6 +1069,8 @@ export function initMewmory() {
     eventSource.on(event_types.GROUP_CHAT_CREATED, created);
     // Chats without a greeting never announce themselves, so their first message counts as the start.
     eventSource.on(event_types.MESSAGE_SENT, async () => {
+        // A blank story asks once, when it is made. A passage in an older one is no new start.
+        if (getMewmoryLocator()?.standalone) return;
         const active = pendingEnable?.scope === getMewmoryScope() ? pendingEnable : null;
         if (active) {
             if (active.timedOut) return;
@@ -1113,7 +1123,8 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
         invalidateMewmoryRefresh();
         const tokenizer = getFriendlyTokenizerName();
         const history = messages.filter(message => Number.isInteger(message.mewmorySourceIndex)).map(message => ({
-            index: message.mewmorySourceIndex, text: String(message.name || '') + ': ' + String(message.mes || ''),
+            index: message.mewmorySourceIndex,
+            text: (locator.standalone ? '' : String(message.name || '') + ': ') + String(message.mes || ''),
         }));
         // With memory off for this chat the server answers before it needs the
         // prompt. Sending the whole history anyway costs a large request on

@@ -1391,10 +1391,6 @@ async function saveNote(value, status) {
 
 async function drawMemory(target) {
     target.replaceChildren();
-    if (api.isBlankStory()) {
-        target.append(h('p', 'sbstory-codex-note', 'Mewmory needs a story with a character, so it has nothing to attach to here.'));
-        return;
-    }
     if (mewmory.config?.enabled === false) {
         target.append(h('p', 'sbstory-codex-note', 'Mewmory is off. Turn it on in the Mewmory panel to collect names and facts from this chat.'));
         return;

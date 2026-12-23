@@ -470,6 +470,7 @@ function showReadOnly(story) {
             onClick: async () => {
                 try {
                     const copy = await duplicateBlankStory(story.id);
+                    if (copy.memoriesLeftOut) api.toast('warning', 'The new story was made, but its memories could not be copied. Mewmory starts empty there.');
                     await openBlankStory(copy.id);
                 } catch (error) {
                     api.toast('error', error?.message || t`The copy could not be made. Try again.`);
