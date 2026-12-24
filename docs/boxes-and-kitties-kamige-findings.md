@@ -621,6 +621,7 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 - Ten tabs, not eleven. 'Questions' can only be filled by a model, so it waits for V11. 'Routes' hides when the story has no bonds.
 - Chapters are laid out by the server for the length and the people, with every word left blank, or cleared. Scenes are not added or removed one by one: the checks need their order and their points to fit together.
+- Taking a meter out and putting it back does not restore everything. A line written by hand goes on paying the meter that stayed, and starting values set by hand for the removed meter are gone: a line holds one plain effect, and nothing remembers which meter it paid before.
 - A kamige has exactly six people and does not use a person's Attitude, so neither the longer list nor that field is shown.
 
 **Typing**
