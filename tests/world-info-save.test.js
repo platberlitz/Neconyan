@@ -1504,3 +1504,47 @@ describe('World Info lifecycle coordination', () => {
         expect(host.context.worldInfoCache.get('Lore')).toEqual(operation === 'delete' ? undefined : replacement);
     });
 });
+
+describe('global lorebook selection', () => {
+    function createSelectionHost() {
+        jest.useFakeTimers();
+        const host = createHost();
+        const { context } = host;
+        Object.assign(context, {
+            debounceMap: new WeakMap(), isTrueBoolean: value => value === 'true',
+            getWIElement: () => ({ length: 1, text: () => 'Lore', prop: () => {} }),
+            world_info_depth: 2, world_info_min_activations: 0, world_info_min_activations_depth_max: 0,
+            world_info_budget: 25, world_info_include_names: true, world_info_recursive: false,
+            world_info_overflow_alert: false, world_info_case_sensitive: false, world_info_match_whole_words: false,
+            world_info_character_strategy: 1, world_info_budget_cap: 0, world_info_use_group_scoring: false,
+            world_info_max_recursion_steps: 0, world_info_natural: {},
+        });
+        const picker = { value: [], val(next) { if (arguments.length) { this.value = next; return this; } return this.value; }, trigger() { return this; } };
+        context.$ = () => picker;
+        vm.runInContext([
+            functionSource('debounce', utilsSource),
+            source.slice(source.indexOf('const saveSettingsDebounced'), source.indexOf('const sortFn')),
+            functionSource('getWorldInfoSettings'),
+            functionSource('onWorldInfoChange'),
+        ].join('\n'), context);
+        return { context, picker };
+    }
+
+    test.each([
+        ['the dropdown', [], ({ context, picker }) => { picker.value = ['0']; context.onWorldInfoChange('__notSlashCommand__'); }, ['Lore']],
+        ['/world with no name', ['Lore'], ({ context }) => context.onWorldInfoChange({}, ''), []],
+        ['/world with a name', [], ({ context }) => context.onWorldInfoChange({}, 'Lore'), ['Lore']],
+    ])('a change through %s is in the settings before the delayed save', (_path, before, change, expected) => {
+        const host = createSelectionHost();
+        // Separate arrays, as a change made in place would otherwise show through a shared one.
+        host.context.selected_world_info = [...before];
+        host.context.world_info = { globalSelect: [...before] };
+
+        change(host);
+
+        expect(host.context.getWorldInfoSettings().world_info.globalSelect).toEqual(expected);
+        expect(host.context.saveSettings).not.toHaveBeenCalled();
+        jest.runAllTimers();
+        expect(host.context.saveSettings).toHaveBeenCalledTimes(1);
+    });
+});

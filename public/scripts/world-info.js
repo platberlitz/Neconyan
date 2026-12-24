@@ -140,10 +140,12 @@ const worldInfoCacheVersions = new Map();
 const worldInfoKnownRevisions = new Map();
 let worldInfoEditor = null;
 let isWorldInfoVectorizing = false;
-const saveSettingsDebounced = debounce(() => {
+// The selection is copied at once, so a save that comes sooner than the delayed one carries it.
+const saveSettingsDebounced = () => {
     Object.assign(world_info, { globalSelect: selected_world_info });
-    saveSettings();
-}, debounce_timeout.relaxed);
+    saveSettingsLater();
+};
+const saveSettingsLater = debounce(() => saveSettings(), debounce_timeout.relaxed);
 const sortFn = (a, b) => b.order - a.order;
 let updateEditor = (navigation, flashOnNav = true) => { console.debug('Triggered WI navigation', navigation, flashOnNav); };
 const WORLD_INFO_DESKTOP_SPLIT_QUERY = '(min-width: 961px)';
