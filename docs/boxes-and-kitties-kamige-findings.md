@@ -450,6 +450,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - All 15 endings, the 8 early endings and the 65 results of rolls, word for word, and the bond sheets.
 - The cause line, such as 'Broken by a hard blow in ...', stays on early endings in both stories.
+- Shown to Kris and staying as built unless he objects: Billie's scene 6 summary, Toby's knock in scene 12, 'Talk to Beau (GM)', the changelog line and the two oven card labels.
 
 **Rulings on the V6 findings**
 
@@ -464,7 +465,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - The question at the lock in 'Kneading You' and the wording of its four answers.
 - The two action cards of the oven scene, which now stand at the tram depot. They go once the first question is answered.
-- On a desktop the card that says a bond has moved stands over the character sheet until 'Continue', so the story and its teller stay in sight.
+- On a desktop the card that says a bond has moved stands at the head of the character sheet until 'Continue', and the sheet starts below it, so no row is cut and the story and its teller stay in sight.
 - On a phone the reason Noor's route is closed stands above the answers, so two of the four answers are under 'More below'.
 
 **Not proven**

@@ -86,11 +86,18 @@ for (const phone of [true, false]) {
             const { face, over } = await faceAndWords(page);
             info.annotations.push({ type: 'face', description: JSON.stringify([face, low]) });
             expect(over, 'the stage card leaves the face clear').toEqual([]);
+            const sheet = await page.locator(`${ROOT} .bk-right-inner`).boundingBox();
+            expect(sheet.y, 'the sheet starts below the card, so no row is cut').toBeGreaterThanOrEqual(low.y + low.height);
+            const edge = await page.locator(`${ROOT} .bk-right`).boundingBox();
+            expect(low.y, 'the card stands inside the sheet\'s column').toBeGreaterThan(edge.y);
         }
         const waiting = await page.evaluate(() => [...window.bkWaiting]);
         expect(waiting).toContain('The next page is on its way');
         expect(waiting.filter(text => /writing|setting the scene|weighing/i.test(text)), 'no model is asked in a written story').toEqual([]);
+        const table = () => page.locator(`${ROOT} .bk-folio`).evaluate(node => Math.round(node.getBoundingClientRect().height));
+        const withCard = await table();
         await closeStageCard(page, phone);
+        expect(await table(), 'the table keeps its size under the card').toBe(withCard);
 
         await expect(opener).toHaveAttribute('data-bk-unread', 'true');
         await open('bonds');

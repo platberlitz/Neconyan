@@ -269,6 +269,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
             go,
         ]);
         element.append(card);
+        element.style.setProperty('--bk-card', `${card.offsetHeight}px`);
         cue('bond');
         say(`${nameOf(change.npc)}. ${heading}.`);
         go.focus({ preventScroll: true });
@@ -278,7 +279,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
 
     return {
         sync,
-        /** @param {boolean} busy a choice, its dice or a reply is still on the way, so nothing new is told yet */
+        /** Tells nothing while a turn is on its way. */
         refresh(busy) {
             sync();
             if (busy) return;
