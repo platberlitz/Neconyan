@@ -217,6 +217,14 @@ describe('Kamige turn history', () => {
         onlyDirections(readArchive(root, loaded.id).chronicle.turns, next, 'the finished run');
     });
 
+    it('never says that a kamige has run past a number of turns', () => {
+        const { game, state } = newKamige();
+        const campaign = { id: game.campaignId, tierId: game.tierId, lengthId: game.lengthId, frozen: { length: game.lengthId } };
+        const long = { ...state, turn: 200 };
+        assert.equal(publicCampaign(campaign, game.world, long).state.pastTurnCap, false);
+        assert.equal(publicCampaign(campaign, game.world, { ...long, kamige: undefined }).state.pastTurnCap, true, 'a campaign still says so');
+    });
+
     it('cleans the replies to a choice and to an item, in a kamige only', () => {
         const effects = [{ type: 'flag.set', id: 'journal_read' }, { type: 'meter.add', meter: 'heart', npc: 'ada', amount: 2 }];
         const shown = [{ type: 'meter.add', meter: 'heart', npc: 'ada', up: true }];

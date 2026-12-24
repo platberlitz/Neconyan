@@ -51,7 +51,8 @@ export function effectiveLimits(state, campaign = null) {
 }
 
 export function isPastTurnCap(state, campaign = null) {
-    if (!state || !Number.isInteger(state.turn)) return false;
+    // A kamige ends with its scenes, so no number of turns is too many.
+    if (!state || state.kamige || !Number.isInteger(state.turn)) return false;
     return state.turn > turnCap(effectiveLengthId(state, campaign));
 }
 
