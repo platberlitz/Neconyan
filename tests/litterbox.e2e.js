@@ -103,6 +103,46 @@ test('phone: a deleted character comes back with its chat and tags', async ({ ap
     expect((await account.post('/api/litterbox/list')).ids).toEqual([]);
 });
 
+test('phone: a move toast closes with X, and a restored chat returns to Home', async ({ app }) => {
+    const account = await app.account({ phone: true, seedConversation: false });
+    const { avatar } = account;
+    const chat = path.join(accountRoot(app), 'chats', path.parse(avatar).name, 'Tide pool.jsonl');
+    fs.mkdirSync(path.dirname(chat), { recursive: true });
+    fs.writeFileSync(chat, [
+        { user_name: 'User', character_name: 'Durable Nova', create_date: '2025-01-01T00:00:00.000Z', chat_metadata: {} },
+        { name: 'Durable Nova', is_user: false, send_date: '2025-01-01T00:00:01.000Z', mes: 'The tide is low.' },
+    ].map(line => JSON.stringify(line)).join('\n'));
+
+    const page = await openReady(account);
+    await page.evaluate(async () => {
+        const welcome = await import('/scripts/welcome-screen.js');
+        await welcome.openWelcomeScreen({ force: true });
+    });
+    const recent = page.locator('#welcome-recent-chat-list .recentChat[data-file="Tide pool"]');
+    await expect(recent).toBeVisible();
+    await recent.locator('.deleteChat').click();
+    const ask = page.locator(ASK);
+    await expect(ask).toBeVisible();
+    await ask.getByText('Move to Litterbox', { exact: true }).click();
+
+    const toast = page.locator('#toast-container .toast', { hasText: 'moved to the Litterbox' });
+    await expect(toast).toBeVisible();
+    await expect(recent).toHaveCount(0);
+    const close = toast.locator('.toast-close-button');
+    await expect(close).toBeVisible();
+    await expect(close).toHaveAttribute('aria-label', 'Close');
+    await close.click();
+    await expect(toast).toHaveCount(0);
+
+    const screen = await openScreen(page);
+    const row = screen.locator('.nn-litterbox-row', { hasText: 'Tide pool' });
+    await expect(row).toBeVisible();
+    await row.locator('.notes-primary').click();
+    await expect(page.locator('#toast-container')).toContainText('is back');
+    await expect.poll(() => page.locator('#welcome-recent-chat-list .recentChat[data-file="Tide pool"]').count()).toBe(1);
+    await screen.locator('.popup-button-ok').click();
+});
+
 test('desktop: Delete for good asks twice, and the screen restores and empties', async ({ app }) => {
     const account = await app.account({ seedConversation: false });
     const world = name => path.join(accountRoot(app), 'worlds', `${name}.json`);
