@@ -171,6 +171,10 @@ test('a short kamige is made by hand on a phone, with no model, and played to an
 
     await tab('story');
     await fillBlanks(await card('endings'), name => (name.endsWith('.title') ? `Spring, ${name.match(/\d+/)[0]}` : 'The ice goes out with the tide, and you both watch it go.'));
+    // A route needs a plain victory and an ending that is not one, so the first route's two change places.
+    const kinds = page.locator('#bk-bld-edit-endings').getByLabel('What kind of ending');
+    await kinds.nth(0).selectOption({ label: 'Victory at a price' });
+    await kinds.nth(1).selectOption({ label: 'Victory' });
     await show('endings');
     await saved();
 
@@ -185,6 +189,7 @@ test('a short kamige is made by hand on a phone, with no model, and played to an
     await play('Wren Ashdown', 'played');
     await expect(page.locator(`${ROOT} .bk-ending-title`)).toHaveText(/^Spring, \d+$/, { timeout: 30000 });
     await expect(page.locator(`${ROOT} .bk-epilogue`)).toContainText('The ice goes out with the tide, and you both watch it go.');
+    await expect(page.locator(`${ROOT} .bk-ending-class`)).toHaveText('Victory at a price');
     await show('ending');
     expect(faults).toEqual([]);
 });

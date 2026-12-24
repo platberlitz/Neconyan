@@ -12,7 +12,7 @@ import { note, pairs, renderTab as renderCards, rows } from './parts.js';
 const KINDS = { 'free-time': 'Free time', 'route-lock': 'The route choice', testimony: 'A hearing', finale: 'The finale' };
 const TAGS = pairs(...['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold', 'practical', 'curious', 'flattering', 'generous', 'humble', 'loyal',
     'independent', 'secretive', 'reckless', 'careful', 'formal', 'romantic', 'sarcastic', 'forgiving', 'stubborn', 'pushy'].map(tag => [tag, tag[0].toUpperCase() + tag.slice(1)]));
-const CLASSES = pairs(['triumph', 'Triumph'], ['victory', 'Victory'], ['pyrrhic', 'Pyrrhic victory'], ['defeat', 'Defeat'], ['death', 'Death']);
+export const CLASSES = pairs(['triumph', 'Triumph'], ['victory', 'Victory'], ['pyrrhic', 'Victory at a price'], ['defeat', 'Defeat'], ['death', 'Death']);
 const PATTERNS = pairs(['lie', 'The lie'], ['slip', 'The slip'], ['timeline', 'The timeline'], ['missing', 'The missing thing'], ['impossible', 'The impossible witness']);
 const TALKS = pairs(['ask', 'Ask'], ['tell', 'Tell'], ['banter', 'Banter']);
 

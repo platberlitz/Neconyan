@@ -1,5 +1,5 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
 import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel } from '../shared/hall-labels.js';
 
 const IGNORE = { 'data-i18n-ignore': 'true' };
@@ -79,7 +79,7 @@ function foundLine(found) {
 }
 
 function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
-    const ending = item.ending?.class ? endingClassLabel(item.ending.class) : '';
+    const ending = item.ending?.class ? endingClassLabel(item.ending.class, inKamige()) : '';
     const tierNote = (item.tier === 'ironcat' && item.continuedFromSave)
         ? tierDisplayLabel(item.tier, { kittyless, continuedFromSave: true })
         : '';

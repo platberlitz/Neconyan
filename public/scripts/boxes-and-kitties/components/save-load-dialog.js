@@ -1,11 +1,8 @@
 // Save, Load and parking dialogs, loaded lazily.
 
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
-import { h } from '../ui.js';
+import { h, inKamige } from '../ui.js';
 import { tierDisplayLabel } from '../shared/labels.js';
-
-/** A kamige has chapters where a campaign has acts. */
-const inKamige = () => Boolean(document.getElementById('bk-root')?.dataset.bkKind);
 
 const IGNORE = 'true';
 let requestCounter = 0;

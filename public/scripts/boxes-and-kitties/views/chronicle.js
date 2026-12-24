@@ -1,5 +1,5 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { createPager } from '../components/pager.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
@@ -292,8 +292,8 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ch
         label: 'Ending',
         render: () => h('div', { class: 'bk-chronicle-body' }, [
             h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
-                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
-                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
+                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class, inKamige()) }),
+                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class, inKamige()) }) : null,
                 storyLine(ending.story),
                 (epilogue.length || (Array.isArray(chronicle.epilogue?.lines) && chronicle.epilogue.lines.length))
                     ? (renderLinesOrProse(chronicle.epilogue?.lines, chronicle.epilogue?.text, viewShape, kittyless)

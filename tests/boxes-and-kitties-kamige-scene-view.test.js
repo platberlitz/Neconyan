@@ -1,3 +1,4 @@
+/* global document */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,9 @@ const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
 const { createHearing, nameChapter, pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
 const { renderEnding } = await import('../public/scripts/boxes-and-kitties/views/ending.js');
+const { renderChronicle } = await import('../public/scripts/boxes-and-kitties/views/chronicle.js');
+const { renderHall } = await import('../public/scripts/boxes-and-kitties/views/hall.js');
+const { CLASSES } = await import('../public/scripts/boxes-and-kitties/builder/kamige-parts.js');
 const { createPromptPanel } = await import('../public/scripts/boxes-and-kitties/components/prompt-panel.js');
 const { createKamigeSetup } = await import('../public/scripts/boxes-and-kitties/views/kamige-setup.js');
 const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
@@ -90,6 +94,30 @@ describe('Kamige Choices page', () => {
         expect(textOf(line({ name: 'Kit Arkwright', title: 'What the Sexton Buried' }))).toBe('What the Sexton Buried');
         expect(textOf(line({ name: null, title: null }))).toBe('Your own story');
         expect(line(undefined)).toBeNull();
+    });
+
+    it('calls a dearly bought win a victory at a price in a kamige, and keeps the campaign\'s words', () => {
+        const ended = { class: 'pyrrhic', title: 'The end' };
+        const book = () => {
+            const element = renderChronicle({ result: { chronicle: { ending: ended } }, campaignId: 'c1', api: { exportUrl: () => '' }, actions: {} });
+            [...element.querySelectorAll('button')].find(button => textOf(button).includes('Next')).click();
+            return element;
+        };
+        const pages = () => [
+            renderEnding({ result: { chronicle: { ending: ended } }, actions: {} }),
+            book(),
+            renderHall({ overview: {}, archive: { items: [{ id: 'c1', title: 'A game', ending: ended }] }, actions: {} }),
+        ].map(textOf);
+        const root = h('div', { id: 'bk-root' });
+        document.body.append(root);
+        for (const page of pages()) expect(page).toContain('Pyrrhic victory');
+        root.dataset.bkKind = 'kamige';
+        for (const page of pages()) {
+            expect(page).toContain('Victory at a price');
+            expect(page).not.toContain('Pyrrhic');
+        }
+        // The stored value is untouched, so saved builds and files keep working.
+        expect(CLASSES.find(({ id }) => id === 'pyrrhic').label).toBe('Victory at a price');
     });
 
     it('says when an answer is locked', () => {
