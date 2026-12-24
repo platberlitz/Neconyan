@@ -136,22 +136,21 @@ const SPECS = {
 export const PART_SPECS = SPECS;
 
 /** The parts written before this one, as labelled data: the model builds on them and never rewrites them. */
-function upstreamBlocks(ctx) {
-    const build = ctx.build;
-    const parts = PART_DEPENDENCIES[ctx.part].filter(dep => build.parts[dep]?.status !== 'empty');
+function upstreamBlocks({ build }, deps) {
+    const parts = deps.filter(dep => build.parts[dep]?.status !== 'empty');
     if (!parts.length) return '';
     return `# Parts already written (keep to them)\n${parts.map(dep => dataBlock('part', JSON.stringify(build.parts[dep].value), { part: dep })).join('\n')}`;
 }
 
-function task(ctx) {
-    const spec = SPECS[ctx.part];
+/** What a step asks for: its job, its slots, what is settled already and the shape of the reply. */
+export function partTask(ctx, spec, { what = 'campaign build', name = ctx.part, deps = PART_DEPENDENCIES[ctx.part] } = {}) {
     return [
-        `You are writing one part of a Boxes & Kitties campaign build: ${ctx.part}. ${spec.job}`,
+        `You are writing one part of a Boxes & Kitties ${what}: ${name}. ${spec.job}`,
         'Code owns every mechanic; you write words only, in the slots listed.',
         spec.slots(ctx),
         ...canonLines(ctx.material),
         briefBlocks(ctx.material),
-        upstreamBlocks(ctx),
+        upstreamBlocks(ctx, deps),
         'Reply with one JSON object and nothing else:',
         `{ "value": ${spec.example}, "coverage": "one or two sentences on what you wrote and what you invented", "questions": [], "characterChecks": [] }`,
         '"questions" holds at most eight plain questions you were unsure about, each { "plain", "suggestions" }; leave it empty when nothing is unclear.',
@@ -200,20 +199,24 @@ function shaped(ctx, raw) {
     return raw;
 }
 
-/** One module per part: 'build-<part>'. */
-export function buildPartModule(part) {
-    if (!PART_IDS.includes(part)) throw new RangeError(`Unknown build part: ${part}`);
+/**
+ * The frame every writing step shares: how the prompt is put together, how a reply is read
+ * and what a refused one is told. `task(ctx)` words the request; `read(raw, ctx, clean)`
+ * turns the reply's value into the part's own shape and notes its faults in `clean`.
+ */
+export function partStep({ id, part, maxTokens, prose = false, task, read }) {
+    const layer = prose ? 'build-prose' : 'build';
     return Object.freeze({
-        id: `build-${part}`,
+        id,
         part,
-        sourceTemplateId: `bk-build-${part}`,
+        sourceTemplateId: `bk-${id}`,
         sourceTemplateVersion: 1,
         role: 'architect',
-        maxTokens: part === 'bible' ? 8000 : part === 'core' || part === 'places' ? 4000 : 2500,
-        layer: PROSE_PARTS.includes(part) ? 'build-prose' : 'build',
+        maxTokens,
+        layer,
         buildMessages(ctx) {
             return compilePrompt({
-                moduleId: PROSE_PARTS.includes(part) ? 'build-prose' : 'build',
+                moduleId: layer,
                 campaign: { frozen: rulesPromptTerms() },
                 persona: ctx.material?.persona ?? null,
                 guests: cardsText(ctx.material),
@@ -221,7 +224,7 @@ export function buildPartModule(part) {
                 prose: ctx.prose ?? null,
                 allowNames: ctx.allowNames ?? [],
                 limits: ctx.limits ?? null,
-                task: task({ ...ctx, part }),
+                task: task(ctx),
                 prefill: '{',
                 budget: ctx.budget,
             });
@@ -234,11 +237,9 @@ export function buildPartModule(part) {
             const advisories = [];
             if (parsed.value === undefined) return { ok: false, errors: ['value:missing'] };
             const clean = { advisories: [], errors: [] };
-            const value = sanitisePartValue(part, shaped({ ...ctx, part }, parsed.value), clean, 'value');
+            const value = read(parsed.value, ctx, clean);
             errors.push(...clean.errors);
             advisories.push(...clean.advisories);
-            if (isEmptyPartValue(part, value)) errors.push('value:empty');
-            if (!errors.length) errors.push(...partErrors(ctx.build, part, value, ctx));
             const questions = readQuestions(parsed.questions, errors);
             const characterChecks = readCharacterChecks(parsed.characterChecks, ctx.material, advisories);
             if (errors.length) return { ok: false, errors: [...new Set(errors)] };
@@ -256,6 +257,24 @@ export function buildPartModule(part) {
             return null;
         },
         toDiff(value) {
+            return value;
+        },
+    });
+}
+
+/** One module per part: 'build-<part>'. */
+export function buildPartModule(part) {
+    if (!PART_IDS.includes(part)) throw new RangeError(`Unknown build part: ${part}`);
+    return partStep({
+        id: `build-${part}`,
+        part,
+        maxTokens: part === 'bible' ? 8000 : part === 'core' || part === 'places' ? 4000 : 2500,
+        prose: PROSE_PARTS.includes(part),
+        task: ctx => partTask({ ...ctx, part }, SPECS[part]),
+        read(raw, ctx, clean) {
+            const value = sanitisePartValue(part, shaped({ ...ctx, part }, raw), clean, 'value');
+            if (isEmptyPartValue(part, value)) clean.errors.push('value:empty');
+            if (!clean.errors.length) clean.errors.push(...partErrors(ctx.build, part, value, ctx));
             return value;
         },
     });
