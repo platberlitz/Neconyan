@@ -105,6 +105,25 @@ describe('the lists of the Maker', () => {
     });
 });
 
+test('the Routes tab says when the closest person opens a route', async () => {
+    const { createBuildState } = await import('../public/scripts/boxes-and-kitties/builder/state.js');
+    const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/kamige-parts.js');
+    const routes = { lock: { scene: 'c2s4', mode: 'earned', stage: 'close' }, routes: [{ id: 'own-way', npc: 'solo' }] };
+    const state = createBuildState({
+        build: { id: 'a-build', kind: 'kamige', revision: 1, title: '', brief: { kamige: { focus: 'romance' } }, parts: { routes: { value: routes, status: 'edited' } }, proposals: [], interview: { rounds: [] } },
+        api: { save: async () => ({}) }, storage: null,
+    });
+    const host = h('div', {}, renderTab('routes', { state, api: {}, select: async () => {}, simple: () => false, signal: new AbortController().signal }).element);
+    const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
+    await settle();
+    const opener = host.querySelector('[data-bk-bld-card="routes"]').querySelector('.bk-bld-open');
+    if (opener.getAttribute('aria-expanded') !== 'true') opener.dispatch('click');
+    await settle();
+    const option = host.querySelectorAll('option').find(node => (node.getAttribute('value') ?? node.value) === 'earned');
+    state.dispose();
+    expect(textOf(option)).toBe('Whoever is closest, if close enough');
+});
+
 describe('laying out and clearing after a save that failed', () => {
     const act = async (scenes, press) => {
         const { createBuildState } = await import('../public/scripts/boxes-and-kitties/builder/state.js');

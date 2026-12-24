@@ -631,7 +631,7 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 Kris approved all of V10's words as built, with one change: in a kamige the ending kind 'Pyrrhic victory' is called 'Victory at a price'. The stored value is still `pyrrhic`, so saved builds, exports and imports are not affected, and campaigns keep the old words. A kamige shows the new ones in the Maker's list of ending kinds, on the ending page and its seal, in the Chronicle and in the Hall's finished games.
 
-Four refusals at Play were written after that approval and still need it: no good ending, no bad ending, a route without a good ending, and a route with only good endings. Before, Play said only that the endings did not work, or led to the Routes tab.
+Kris then approved every message written with V10's corrections as it stands, the four refusals about good and bad endings included, with one change on the Routes tab: 'How a route opens' offers 'Whoever is closest, if close enough' instead of 'Whoever is closest enough'. The stored value is still `earned`.
 
 **Sizes**
 

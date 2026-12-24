@@ -248,7 +248,7 @@ for (const phone of [true, false]) {
         await expect(field('routes.lock.stage')).toBeVisible();
         // A choice stands a second time only where its dropdown cuts it.
         const mode = field('routes.lock.mode');
-        const whole = page.locator('#bk-bld-edit-routes .bk-bld-chosen', { hasText: 'Whoever is closest enough' });
+        const whole = page.locator('#bk-bld-edit-routes .bk-bld-chosen', { hasText: 'Whoever is closest, if close enough' });
         await expect(whole).toBeHidden();
         await mode.evaluate(node => { node.style.width = '9rem'; });
         await expect(whole).toBeVisible();

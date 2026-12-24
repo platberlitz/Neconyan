@@ -423,7 +423,7 @@ function routeCards(ctx) {
             const asked = (ask?.options ?? []).map((option, at) => lock.at(`ask.options.${at}`).text('label', `Answer for ${whose(state, option.route)}`, 140, LONG));
             host.replaceChildren(
                 // The save moves the question between the scene and this card.
-                lock.choose('mode', 'How a route opens', mode, pairs(['earned', 'Whoever is closest enough'], ['chosen', 'Whoever the player asks']), next => { lock.set('mode', next); void state.flush().then(draw); }, SET),
+                lock.choose('mode', 'How a route opens', mode, pairs(['earned', 'Whoever is closest, if close enough'], ['chosen', 'Whoever the player asks']), next => { lock.set('mode', next); void state.flush().then(draw); }, SET),
                 ...(mode === 'chosen'
                     ? [lock.at('ask').area('prompt', 'The question that settles the route', 160, { hint: 'It has to say: This choice decides whose story you follow.' }), ...asked]
                     : [shutter(ctx, 'what opens a route', () => [lock.pick('stage', 'The stage a bond must reach', STAGES)])]),
