@@ -20,10 +20,12 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
+import { conditionsOf } from './kamige-conditions.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { withMeters } from './kamige-meters.js';
 import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
 import {
+    emptyPartValue,
     BUILD_LIMITS,
     acceptProposal,
     buildProgress,
@@ -100,7 +102,7 @@ function answerOf(root, build) {
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The ids the scenes, bonds and routes name people and places by.
-        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build), slots: slotsOf(build) } : {}),
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build), slots: slotsOf(build), conditions: conditionsOf(build) } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };
@@ -399,8 +401,25 @@ function openPatch(saved, body, at) {
  *   parts?: Record<string, {value?: unknown, locked?: boolean}>}} body
  */
 /** Lays out the chapters of a kamige with every word left blank. No model is asked. */
+const CLEARED = ['scenes', 'talks', 'script', 'routes', 'endings'];
+
+/** Empties the chapters. What stood there is kept as a version first. */
+async function clearFrame(root, id, revision, at) {
+    const parts = Object.fromEntries(CLEARED.map(part => [part, { value: emptyPartValue(part, 'kamige') }]));
+    const cleared = current => {
+        if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to clear.');
+        return openPatch(current, { parts }, at);
+    };
+    // A refusal, such as a locked part, comes before the version is written.
+    const current = requireWritableBuild(root, id);
+    cleared(current);
+    if (current.revision === revision) await saveVersion(root, id, { name: 'Before clearing the chapters' }, { at });
+    return answerOf(root, await store.updateBuild(root, id, { revision, at }, cleared));
+}
+
 export async function layFrame(root, id, body, { at = nowIso() } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
+    if (body.clear) return clearFrame(root, id, body.revision, at);
     const saved = await store.updateBuild(root, id, { revision: body.revision, at }, current => {
         if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
         const { parts, brief } = kamigeFrame(current);

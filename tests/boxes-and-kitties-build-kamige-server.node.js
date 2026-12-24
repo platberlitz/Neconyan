@@ -409,6 +409,27 @@ describe('A build that shows exact numbers', () => {
     });
 });
 
+describe('A condition on a scene or a line', () => {
+    it('is said in words the writer knows, and only for an open build', async t => {
+        const server = await startServer(t);
+        const { id } = await make(server, 'kneading-you');
+        const answer = await ok(server, 'GET', `/builds/${id}`);
+        const words = Object.values(answer.conditions);
+        assert.ok(words.length > 0);
+        for (const text of words) assert.doesNotMatch(text, /undefined|null|\[object|does not know|[a-z]-[a-z]+-[a-z]/, text);
+        const { build } = answer;
+        const scenes = structuredClone(build.parts.scenes.value);
+        const npc = answer.names.people[0].id;
+        scenes.scenes[0].when = { all: [{ meter: 'trust', npc, op: '>=', value: 3 }, { not: { route: npc } }] };
+        assert.equal((await put(server, build, { scenes })).status, 200);
+        const said = Object.entries((await ok(server, 'GET', `/builds/${id}`)).conditions).find(([key]) => key.includes('"trust"') && key.includes('"not"'));
+        const person = build.parts.cast.value[0].name;
+        assert.ok(said[1].startsWith(`Trust with ${person} is at least 3 and it is not so that the route is '`), said[1]);
+        const sealed = await make(server, 'kneading-you', true);
+        assert.equal((await ok(server, 'GET', `/builds/${sealed.id}`)).conditions, undefined);
+    });
+});
+
 describe('What a story warns of', () => {
     const { description } = bundledKamige().entries['twelve-for-supper'].card;
 

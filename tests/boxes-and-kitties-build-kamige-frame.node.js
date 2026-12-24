@@ -75,6 +75,25 @@ function paid(value) {
 }
 
 describe('The chapters laid out for writing by hand', () => {
+    it('saves a version by itself before the chapters are cleared', async t => {
+        const server = await startServer(t);
+        const { build } = await begun(server, { kamige: { focus: 'romance' } });
+        const path = `/builds/${build.id}`;
+        const { build: laid } = await ok(server, 'POST', `${path}/frame`, { revision: build.revision });
+        const stale = await call(server, 'POST', `${path}/frame`, { revision: build.revision, clear: true });
+        assert.equal(stale.status, 409);
+        const { build: locked } = await ok(server, 'PUT', path, { revision: laid.revision, parts: { endings: { locked: true } } });
+        assert.ok((await call(server, 'POST', `${path}/frame`, { revision: locked.revision, clear: true })).status >= 400);
+        assert.deepEqual((await ok(server, 'GET', `${path}/versions`)).versions, [], 'a refusal keeps no version');
+        const { build: free } = await ok(server, 'PUT', path, { revision: locked.revision, parts: { endings: { locked: false } } });
+        const { build: bare } = await ok(server, 'POST', `${path}/frame`, { revision: free.revision, clear: true });
+        assert.deepEqual([bare.parts.scenes.value.scenes, bare.parts.routes.value.routes, bare.parts.endings.value], [[], [], []]);
+        const [version] = (await ok(server, 'GET', `${path}/versions`)).versions;
+        assert.equal(version.name, 'Before clearing the chapters');
+        const { build: back } = await ok(server, 'POST', `${path}/versions/${version.n}/restore`, { revision: bare.revision });
+        for (const part of ['scenes', 'routes', 'endings']) assert.deepEqual(back.parts[part].value, laid.parts[part].value);
+    });
+
     for (const [name, from, kamige, price, meters] of [
         ['a mystery with bonds', 'twelve-for-supper', { focus: 'mystery', bonds: true }, npc => ({ meter: 'trust', npc, amount: -1 }), ['heart', 'trust']],
         ['a mystery without bonds, on the meter it starts with', 'twelve-for-supper', { focus: 'mystery', bonds: false }, () => ({ meter: 'dread', amount: 1 }), ['dread']],

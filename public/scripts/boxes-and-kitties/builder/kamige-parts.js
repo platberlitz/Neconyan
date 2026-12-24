@@ -5,13 +5,13 @@ import { button, h, sectionTitle } from '../ui.js';
 import { buildPath } from './api-builder.js';
 import { checkField, linesField, textField } from './fields.js';
 import {
-    SET, SKILLS, STAGES, choice, drawer, edit, effectRows, factsOf, itemsOf, nameOf, people, places, read, resultFields, scenesOf, settings, shutter, side,
+    SET, SKILLS, STAGES, choice, drawer, edit, effectRows, growing, known, nameOf, only, people, places, read, resultFields, scenesOf, settings, shutter, side,
 } from './kamige-form.js';
-import { fresh, note, pairs, renderTab as renderCards, rows } from './parts.js';
+import { field, bin, fresh, note, pairs, renderTab as renderCards, rows, wordy } from './parts.js';
 
 const KINDS = { 'free-time': 'Free time', 'route-lock': 'The route choice', testimony: 'A hearing', finale: 'The finale' };
-const TAGS = pairs(...['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold', 'practical', 'curious', 'flattering', 'generous', 'humble', 'loyal',
-    'independent', 'secretive', 'reckless', 'careful', 'formal', 'romantic', 'sarcastic', 'forgiving', 'stubborn', 'pushy'].map(tag => [tag, tag[0].toUpperCase() + tag.slice(1)]));
+const TAGS = pairs(...('honest teasing protective blunt playful gentle patient bold practical curious flattering generous humble loyal '
+    + 'independent secretive reckless careful formal romantic sarcastic forgiving stubborn pushy').split(' ').map(tag => [tag, tag[0].toUpperCase() + tag.slice(1)]));
 export const CLASSES = pairs(['triumph', 'Triumph'], ['victory', 'Victory'], ['pyrrhic', 'Victory at a price'], ['defeat', 'Defeat'], ['death', 'Death']);
 const PATTERNS = pairs(['lie', 'The lie'], ['slip', 'The slip'], ['timeline', 'The timeline'], ['missing', 'The missing thing'], ['impossible', 'The impossible witness']);
 const TALKS = pairs(['ask', 'Ask'], ['tell', 'Tell'], ['banter', 'Banter']);
@@ -23,17 +23,24 @@ function mark(state, part, empty) {
 }
 
 const ahead = state => settings(state).script === 'ahead';
+const byId = (list, id) => value => value[list].find(entry => entry.id === id);
+const pad = (list, length, blank) => { while (list.length < length) list.push(blank()); return list; };
+const rulesOf = when => when?.all ?? (when ? [when] : []);
+const claim = id => ({ id, text: '', press: { gist: '' } });
+const clash = statement => ({ statement, evidence: {}, effects: [], next: 'solved', reveal: '', hints: [] });
+const LAY = 'Lay out the chapters on the Scenes tab first.';
 const LONG = { hint: 'At least 12 characters.' };
 const box = (label, nodes) => h('div', { class: 'bk-bld-item', role: 'group', 'aria-label': label }, [h('span', { class: 'bk-bld-item-title', text: label }), ...nodes]);
 const plus = (label, onclick, dataset = {}) => button(label, { iconName: 'fa-plus', className: 'bk-bld-add', dataset, onclick });
-const bin = (label, onclick, said = null) => button(label, { iconName: 'fa-trash-can', className: 'bk-bld-remove', 'aria-label': said, onclick });
-const routeOf = (state, id) => read(state, 'routes').routes.find(entry => entry.id === id);
+const routeOf = (state, id) => byId('routes', id)(read(state, 'routes'));
 const routeName = (state, route) => (route.npc === 'solo' ? 'Your own way' : nameOf(state, route.npc));
 const whose = (state, id) => { const route = routeOf(state, id); return route ? routeName(state, route) : ''; };
 
+const listBox = kids => h('div', { class: 'bk-bld-list' }, kids);
+
 /** The script's own file is fetched when its drawer or card opens. */
 function scripted(draw) {
-    const host = h('div', { class: 'bk-bld-list' }, [note('Opening the script.')]);
+    const host = listBox([note('Opening the script.')]);
     import('./kamige-script.js').then(m => host.replaceChildren(...draw(m)), () => host.replaceChildren(note('The script did not load. Close it and open it again.')));
     return [host];
 }
@@ -43,18 +50,19 @@ function bind(state, part, name, find) {
     const now = () => find(read(state, part)) ?? {};
     const change = work => edit(state, part, value => { const entry = find(value); if (entry) work(entry); });
     const set = (key, value) => change(entry => { entry[key] = value; });
-    const text = (key, label, max, extra = {}) => textField({ name: `${name}.${key}`, label, value: now()[key] ?? '', max, onInput: value => set(key, value), ...extra }).element;
+    const text = (key, label, max, extra = {}) => growing(textField({ name: `${name}.${key}`, label, value: now()[key] ?? '', max, onInput: value => set(key, value), ...extra }));
+    const entries = key => ({ list: () => now()[key] ?? [], change: work => change(entry => work(entry[key] ??= [])) });
     const choose = (key, ...rest) => choice(`${name}.${key}`, ...rest);
     return {
         now, change, set, text, choose,
         /** An entry inside this one; `as` is its name in the fields where that is not its path. */
         at: (path, as = path) => bind(state, part, `${name}.${as}`, value => String(path).split('.').reduce((node, key) => (Array.isArray(node) ? node[key] : node && (node[key] ??= {})), find(value))),
-        rows: (key, spec) => rows({ list: () => now()[key] ?? [], change: work => change(entry => work(entry[key] ??= [])), ...spec }),
+        rows: (key, spec) => rows({ ...entries(key), ...spec }),
         results: as => resultFields(as, now().results, (key, value) => change(entry => { (entry.results ??= {})[key] = value; })),
         area: (key, label, max, extra) => text(key, label, max, { area: true, ...extra }),
         pick: (key, label, options, extra = SET) => choose(key, label, now()[key], options, value => set(key, value || null), extra),
         lines: (key, label, max, each, extra) => linesField({ name: `${name}.${key}`, label, value: now()[key] ?? [], max, each, rows: 3, onInput: value => set(key, value), ...extra }).element,
-        effects: (key, extra) => effectRows({ state }, { name: `${name}.${key}`, list: () => now()[key] ?? [], change: work => change(entry => work(entry[key] ??= [])), ...extra }),
+        effects: (key, extra) => effectRows({ state }, { name: `${name}.${key}`, ...entries(key), ...extra }),
     };
 }
 
@@ -87,28 +95,26 @@ function layoutCard(ctx) {
         body: () => {
             const said = h('p', { class: 'bk-bld-note', role: 'status' });
             let sure = false;
-            const lay = button('Lay out the chapters', { iconName: 'fa-list-ol', className: 'bk-bld-lay', onclick: async () => {
-                lay.disabled = true;
+            const send = async (node, clear) => {
+                node.disabled = true;
                 said.textContent = '';
                 try {
                     await state.flush();
-                    const answer = await ctx.api.call('POST', buildPath(state.id, '/frame'), { revision: state.build.revision });
+                    const answer = await ctx.api.call('POST', buildPath(state.id, '/frame'), { revision: state.build.revision, clear });
                     state.adopt(answer.build);
+                    if (clear) ctx.versions?.();
                     await ctx.select('scenes');
                 } catch (error) {
-                    said.textContent = error?.message || 'The chapters could not be laid out. Try again.';
-                    lay.disabled = false;
+                    said.textContent = error?.message || 'That did not work, so nothing was changed. Try again.';
+                    node.disabled = false;
                 }
-            } });
+            };
+            const lay = button('Lay out the chapters', { iconName: 'fa-list-ol', className: 'bk-bld-lay', onclick: () => send(lay, false) });
             const clear = button('Clear the chapters', { iconName: 'fa-trash-can', className: 'bk-bld-clear', onclick: () => {
-                if (!sure) {
-                    sure = true;
-                    clear.lastChild.textContent = 'Clear them for good';
-                    said.textContent = 'This empties every scene, line, route, ending and script of this kamige.';
-                    return;
-                }
-                for (const [part, value] of Object.entries({ scenes: { scenes: [], flags: [] }, talks: {}, script: {}, routes: {}, endings: [] })) state.editPart(part, value);
-                void ctx.select('scenes');
+                if (sure) return send(clear, true);
+                sure = true;
+                clear.lastChild.textContent = 'Save a version and clear';
+                said.textContent = 'This empties every scene, line, route, ending and script. A version is saved first: Fine-tuning on the Brief tab restores it when Simple Mode is off.';
             } });
             return laid()
                 ? [note('The order of the scenes, who has a route and what an answer is worth are laid out. Open each scene below and write its words.'), clear, said]
@@ -137,7 +143,8 @@ function answers(state, scene, decision) {
 
 function talkRows(ctx, id) {
     const { state } = ctx;
-    const present = scenesOf(state).find(scene => scene.id === id)?.present ?? [];
+    const here = () => byId('scenes', id)(read(state, 'scenes')) ?? {};
+    const present = here().present ?? [];
     if (!present.length) return note('Choose who is there first.');
     const speakers = present.map(npc => ({ id: npc, label: nameOf(state, npc) }));
     const lines = bind(state, 'talks', `talks.${id}`, value => (value[id] ??= []));
@@ -146,13 +153,12 @@ function talkRows(ctx, id) {
         blank: () => ({ id: fresh(`${id}-line`), npc: present[0], kind: 'ask', label: '', gist: '', effects: [] }),
         body: (line, at) => {
             const one = lines.at(at);
-            const needed = () => scenesOf(state).find(scene => scene.id === id)?.required ?? [];
             return [
                 side(one.pick('npc', 'With whom', speakers), one.pick('kind', 'How', TALKS)),
                 one.text('label', 'What the player presses', 140, LONG),
                 one.area('gist', 'What they answer, in short', 300),
-                checkField({ name: `talks.${id}.${at}.needed`, label: 'The scene waits until this was heard', checked: needed().includes(line.id), onChange: on => edit(state, 'scenes', value => {
-                    const scene = value.scenes.find(entry => entry.id === id);
+                checkField({ name: `talks.${id}.${at}.needed`, label: 'The scene waits until this was heard', checked: (here().required ?? []).includes(line.id), onChange: on => edit(state, 'scenes', value => {
+                    const scene = byId('scenes', id)(value);
                     scene.required = [...(scene.required ?? []).filter(other => other !== line.id), ...(on ? [line.id] : [])];
                 }) }).element,
                 drawer('What this line changes', () => [one.effects('effects')]),
@@ -164,7 +170,7 @@ function talkRows(ctx, id) {
 function sceneCard(ctx, scene, n) {
     const { state } = ctx;
     const { id } = scene;
-    const one = bind(state, 'scenes', `scenes.${id}`, value => value.scenes.find(entry => entry.id === id));
+    const one = bind(state, 'scenes', `scenes.${id}`, byId('scenes', id));
     return {
         id, label: [`Chapter ${scene.act}, scene ${n}`, KINDS[scene.kind], whose(state, scene.route)].filter(Boolean).join(' · '), parts: [], uses: ['scenes', 'talks', 'script'],
         prepare: () => state.flush(),
@@ -181,7 +187,7 @@ function sceneCard(ctx, scene, n) {
                 one.pick('place', 'Place', places(state), {}),
                 ticks(`scenes.${id}.present`, 'Who is there (up to three)', people(state), () => one.now().present ?? [], 3, list => one.set('present', list)),
                 ...decisions.flatMap((_, at) => [
-                    h('div', { class: 'bk-bld-item-head' }, [sectionTitle(decisions.length > 1 ? `Question ${at + 1}` : 'Question'), asks ? bin('Remove', () => { one.change(entry => entry.decisions.splice(at, 1)); redraw(); }, `Remove question ${at + 1}`) : null]),
+                    h('div', { class: 'bk-bld-item-head' }, [sectionTitle(decisions.length > 1 ? `Question ${at + 1}` : 'Question'), asks ? bin('Remove', () => { one.change(entry => entry.decisions.splice(at, 1)); redraw(); }, `Remove question ${at + 1}`, () => wordy(one.now().decisions[at])) : null]),
                     ...answers(state, scene, one.at(`decisions.${at}`, at)),
                 ]),
                 asks && decisions.length < 2 ? plus('Add a question', () => {
@@ -192,7 +198,7 @@ function sceneCard(ctx, scene, n) {
                 }) : null,
                 scene.kind === 'finale' ? note('The five final actions stand on the Story tab.') : drawer('Lines to talk about', () => [talkRows(ctx, id)]),
                 here.length && scene.kind !== 'finale' ? drawer('Things to do here', () => [ticks(`scenes.${id}.checked`, 'Actions that roll dice (up to two)', here, () => one.now().checked ?? [], 2, list => one.set('checked', list))]) : null,
-                one.now().when ? shutter(ctx, 'when this scene happens', () => [note('This scene has a condition. It stays as it is.')]) : null,
+                one.now().when ? shutter(ctx, 'when this scene happens', () => [only(state, one.now().when, 'Happens only when this holds, which cannot be changed here:')]) : null,
                 ahead(state) ? drawer('Script', () => scripted(m => m.sceneScript(ctx, id))) : null,
             ];
         },
@@ -211,8 +217,7 @@ function sceneCards(ctx) {
 // ---------------------------------------------------------------- Puzzles
 
 const evidence = (state, withPeople = false) => [
-    ...factsOf(state).map(fact => ({ id: `fact|${fact.id}`, label: `Fact: ${fact.label}` })),
-    ...itemsOf(state).map(item => ({ id: `item|${item.id}`, label: `Item: ${item.label}` })),
+    ...known(state, name => `Fact: ${name}`, name => `Item: ${name}`),
     ...(withPeople ? people(state).map(person => ({ id: `npc|${person.id}`, label: `Person: ${person.label}` })) : []),
 ];
 const keyOf = value => { const [kind, id] = Object.entries(value ?? {})[0] ?? []; return kind ? `${kind}|${id}` : ''; };
@@ -226,7 +231,7 @@ function moveTo(state, key, id, sceneId, npc) {
             delete entry[key];
             if (entry.kind === 'testimony') entry.kind = 'story';
         }
-        scene = value.scenes.find(entry => entry.id === sceneId);
+        scene = byId('scenes', sceneId)(value);
         if (!scene) return;
         scene[key] = id;
         if (key === 'testimony' && scene.kind === 'story') scene.kind = 'testimony';
@@ -239,7 +244,7 @@ const sceneOptions = (state, kinds) => scenesOf(state).filter(scene => kinds.inc
 
 function hearingCard(ctx, { id }) {
     const { state } = ctx;
-    const one = bind(state, 'testimonies', `testimonies.${id}`, value => value.testimonies.find(entry => entry.id === id));
+    const one = bind(state, 'testimonies', `testimonies.${id}`, byId('testimonies', id));
     const statements = () => (one.now().statements ?? []).map((entry, row) => ({ id: entry.id, label: `${row + 1}. ${entry.text || '...'}` }));
     const place = () => {
         const { scene, npc } = one.now();
@@ -267,12 +272,12 @@ function hearingCard(ctx, { id }) {
                 sectionTitle('Statements'),
                 one.rows('statements', {
                     label: 'Statement', add: 'Add a statement', min: 3, max: 6,
-                    blank: () => ({ id: fresh('statement'), text: '', press: { gist: '' } }),
+                    blank: () => claim(fresh('statement')),
                     body: (_, row) => [one.at(`statements.${row}`).area('text', 'What they claim', 200), one.at(`statements.${row}.press`).area('gist', 'What they add when pressed', 280)],
                 }),
                 shutter(ctx, 'the false statement and what breaks it', () => [one.rows('contradictions', {
                     label: 'Contradiction', add: 'Add a contradiction', min: 1, max: 3,
-                    blank: () => ({ statement: one.now().statements[0]?.id, evidence: {}, effects: [], next: 'solved', reveal: '', hints: [] }),
+                    blank: () => clash(one.now().statements[0]?.id),
                     body: (_, row) => {
                         const entry = one.at(`contradictions.${row}`);
                         return [
@@ -301,7 +306,7 @@ function hearingCard(ctx, { id }) {
 
 function questionCard(ctx, { id }) {
     const { state } = ctx;
-    const one = bind(state, 'testimonies', `deductions.${id}`, value => value.deductions.find(entry => entry.id === id));
+    const one = bind(state, 'testimonies', `deductions.${id}`, byId('deductions', id));
     return {
         id, label: 'Question to work out', parts: [], uses: ['testimonies'], prepare: () => state.flush(),
         chip: () => mark(state, 'testimonies', isBlank(one.now().question) || !keyOf(one.now().answer)),
@@ -326,7 +331,7 @@ function remover(ctx, list, id, key, label) {
         moveTo(ctx.state, key, id, null);
         edit(ctx.state, 'testimonies', value => { value[list] = value[list].filter(entry => entry.id !== id); });
         void ctx.select('puzzles');
-    });
+    }, null, () => wordy(byId(list, id)(read(ctx.state, 'testimonies'))));
 }
 
 function puzzleCards(ctx) {
@@ -345,8 +350,7 @@ function puzzleCards(ctx) {
             body: () => [
                 note('In a hearing the player breaks what somebody claims with something found earlier. A question asks the player to put the facts together.'),
                 plus('Add a testimony', () => add('testimonies', 'hearing', {
-                    title: '', statements: [1, 2, 3].map(n => ({ id: `statement-${n}`, text: '', press: { gist: '' } })),
-                    contradictions: [{ statement: 'statement-1', evidence: {}, effects: [], next: 'solved', reveal: '', hints: [] }],
+                    title: '', statements: [1, 2, 3].map(n => claim(`statement-${n}`)), contradictions: [clash('statement-1')],
                     routes: { skill: { text: '', skills: ['persuade'], band: 'easy', risk: 'low', stakes: ['nerve'] }, costly: { text: '', says: '', effects: [] } }, rewards: [],
                 }), { bkBldAdd: 'testimony' }),
                 plus('Add a question', () => add('deductions', 'question', { question: '', answer: {}, effects: [], hints: [], reveal: '', missed: '' }), { bkBldAdd: 'question' }),
@@ -412,7 +416,7 @@ function routeCards(ctx) {
     const list = read(state, 'routes').routes;
     const lock = bind(state, 'routes', 'routes.lock', value => value.lock);
     const opening = () => {
-        const host = h('div', { class: 'bk-bld-list' });
+        const host = listBox();
         const draw = () => {
             const { mode, ask } = lock.now();
             const asked = (ask?.options ?? []).map((option, at) => lock.at(`ask.options.${at}`).text('label', `Answer for ${whose(state, option.route)}`, 140, LONG));
@@ -430,13 +434,13 @@ function routeCards(ctx) {
     return [
         ...bonded.map(npc => bondCard(ctx, npc)),
         {
-            id: 'routes', label: 'The route choice', parts: ['routes'], none: 'Lay out the chapters on the Scenes tab first.',
+            id: 'routes', label: 'The route choice', parts: ['routes'], none: LAY,
             slice: values => values.routes?.routes,
             sum: () => list.map(route => routeName(state, route)).join(', '),
             body: () => (list.length ? [
                 opening(),
                 ...list.map((route, at) => bind(state, 'routes', `routes.${route.id}`, value => value.routes[at]).text('title', `Name of the story: ${routeName(state, route)}`, 60, { hint: 'Optional.' })),
-            ] : [note('Lay out the chapters on the Scenes tab first.')]),
+            ] : [note(LAY)]),
         },
         ...(loops ? [{
             id: 'loops', label: 'What a new telling remembers', parts: ['loops'], none: 'Nothing opens later.',
@@ -466,7 +470,7 @@ const action = value => (typeof value === 'object' && value ? value : { skill: '
 
 /** Drawn again when what the game needs changes: a new genre or length can do that while a card is open. */
 function live(state, needs, draw) {
-    const host = h('div', { class: 'bk-bld-list' });
+    const host = listBox();
     let drawn = needs();
     host.replaceChildren(...draw(drawn));
     const stop = state.subscribe(() => {
@@ -481,10 +485,8 @@ function actionRows(ctx, at) {
     return live(state, () => state.answer?.slots?.places[at] ?? 0, needs => {
         /** The place's actions, with a blank row for each one still to write. */
         const whole = places => {
-            while (places.length <= at) places.push({ about: '', actions: [] });
-            const actions = (places[at].actions ?? []).map(action);
-            while (actions.length < needs) actions.push({ key: fresh('action'), ...action('') });
-            return (places[at].actions = actions);
+            const place = pad(places, at + 1, () => ({ about: '', actions: [] }))[at];
+            return (place.actions = pad((place.actions ?? []).map(action), needs, () => ({ key: fresh('action'), ...action('') })));
         };
         return [
             needs ? note(needs === 1 ? 'This place takes one action.' : `This place takes ${needs} actions.`) : null,
@@ -505,7 +507,7 @@ function placesBody(ctx) {
     return [first, ...Array.from({ length: 6 }, (_, at) => box(`Place ${at + 1}`, [
         textField({ name: `core.places.${at}`, label: 'Name', value: state.value('core')?.places?.[at] ?? '', max: 48, onInput: text => {
             const core = { digest: '', acts: [], ...state.value('core') };
-            const names = Array.from({ length: Math.max(at + 1, core.places?.length ?? 0) }, (__, n) => core.places?.[n] ?? '');
+            const names = pad([...(core.places ?? [])], at + 1, () => '');
             names[at] = text;
             state.editPart('core', { ...core, places: names });
         } }).element,
@@ -527,10 +529,9 @@ function factsBody({ state }) {
 function endingRule(ctx, at) {
     const { state } = ctx;
     const one = bind(state, 'endings', `endings.${at}`, value => value[at]);
-    const parts = when => (when?.all ?? (when ? [when] : []));
-    const host = h('div', { class: 'bk-bld-list' });
+    const host = listBox();
     const redraw = () => {
-        const now = parts(one.now().when);
+        const now = rulesOf(one.now().when);
         const route = now.find(entry => 'route' in entry)?.route;
         const extra = now.filter(entry => !('route' in entry));
         const other = extra[0];
@@ -566,7 +567,7 @@ function endingsBody(ctx) {
     if (!read(state, 'endings').length) return [note('Lay out the chapters on the Scenes tab first. Every route then gets its endings here.')];
     return [rows({
         label: 'Ending', fixed: true, list: () => read(state, 'endings'), change: work => edit(state, 'endings', work),
-        title: (ending, at) => [`Ending ${at + 1}`, whose(state, (ending.when?.all ?? [ending.when]).find(entry => entry?.route)?.route)].filter(Boolean).join(' · '),
+        title: (ending, at) => [`Ending ${at + 1}`, whose(state, rulesOf(ending.when).find(entry => entry.route)?.route)].filter(Boolean).join(' · '),
         body: (_, at) => {
             const one = bind(state, 'endings', `endings.${at}`, value => value[at]);
             return [
@@ -588,18 +589,18 @@ function changed(id, ctx, specs) {
         puzzles: { label: 'Leads' },
         loot: { body: () => [
             live(state, () => state.answer?.slots?.loot ?? 0, needs => [note(needs ? `This story takes ${needs} items.` : 'Choose a genre and a length on the Premise tab first. They decide how many items the story takes.')]),
-            linesField({ name: 'loot', label: 'Item names (one per line)', value: state.value('loot') ?? [], max: 24, each: 40, rows: 6, onInput: value => state.editPart('loot', value) }).element,
+            field(state, ['l', 'loot', [], 'Item names (one per line)', 24, { each: 40, rows: 6 }]),
         ] },
         finale: {
             sum: values => (values.finale ?? []).map(entry => entry?.text ?? entry).join(', '),
             body: () => Array.from({ length: 5 }, (_, at) => box(`Final action ${at + 1}`,
                 actionFields(ctx, 'finale', `finale.${at}`, value => {
-                    while (value.length <= at) value.push(action(''));
+                    pad(value, at + 1, () => '');
                     return (value[at] = action(value[at]));
                 }))),
         },
         endings: { prepare: () => state.flush(), body: () => endingsBody(ctx) },
-        opening: { body: () => [textField({ name: 'opening.direction', label: 'How the story opens', value: state.value('opening')?.direction ?? '', max: 2000, area: true, rows: 5, hint: 'Where it starts, who is there, the mood. It guides a story written as you play.', onInput: direction => state.editPart('opening', { ...state.value('opening'), direction }) }).element] },
+        opening: { body: () => [field(state, ['a', 'opening', ['direction'], 'How the story opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the mood. It guides a story written as you play.' }])] },
     };
     const hidden = { ally: true, levels: !systems.levels, encounters: !systems.fights, calamities: !systems.calamities };
     return [

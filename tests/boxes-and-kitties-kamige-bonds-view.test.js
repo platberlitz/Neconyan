@@ -45,6 +45,43 @@ test('the Brief offers the switch for the last hearing only when there is one, a
     expect(shown([{ id: 'hearing-1', decisive: true }]).checked).toBe(false);
 });
 
+describe('the lists of the Maker', () => {
+    test('ask before words are lost, and let an empty entry go at once', async () => {
+        const { rows } = await import('../public/scripts/boxes-and-kitties/builder/parts.js');
+        let list = [{ text: 'Rain on the glass.' }, { text: '' }];
+        const host = rows({ label: 'Line', add: 'Add a line', max: 4, list: () => list, change: edit => { list = [...list]; edit(list); }, blank: () => ({ text: '' }), body: () => [] });
+        const bins = () => host.querySelectorAll('.bk-bld-remove');
+        bins()[1].click();
+        expect(list).toEqual([{ text: 'Rain on the glass.' }]);
+        const kept = bins()[0];
+        kept.click();
+        expect(list).toHaveLength(1);
+        expect(textOf(kept)).toContain('Delete for good');
+        kept.click();
+        expect(list).toEqual([]);
+    });
+
+    test('never give the id of something taken out to something new', async () => {
+        const { fresh } = await import('../public/scripts/boxes-and-kitties/builder/parts.js');
+        const ids = Array.from({ length: 200 }, () => fresh('hearing'));
+        expect(new Set(ids).size).toBe(200);
+        expect(ids.every(id => /^hearing-[a-z0-9]+$/.test(id))).toBe(true);
+    });
+
+    test('show a long choice in full, and a condition in words', async () => {
+        const { choice, only } = await import('../public/scripts/boxes-and-kitties/builder/kamige-form.js');
+        const long = 'The letter was posted after the shop had closed';
+        const shown = value => choice('x', 'What breaks it', value, [{ id: 'a', label: long }, { id: 'b', label: 'Short' }], () => {}).querySelector('.bk-bld-chosen');
+        expect(textOf(shown('a'))).toContain(long);
+        expect(shown('a').hidden).toBe(false);
+        expect(shown('b').hidden).toBe(true);
+        const when = { route: 'bryony' };
+        const state = { answer: { conditions: { [JSON.stringify(when)]: 'the route is Bryony' } } };
+        expect(textOf(only(state, when, 'Said only when'))).toContain('the route is Bryony.');
+        expect(textOf(only({}, when, 'Said only when'))).toContain('a condition from the file this came from.');
+    });
+});
+
 describe('the meters on the Brief', () => {
     const shown = (kamige, simple = false) => {
         let brief = { kamige };

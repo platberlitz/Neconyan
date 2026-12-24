@@ -55,9 +55,9 @@ export function settings(state) {
 
 export const setBrief = (state, patch) => state.editBrief({ kamige: { ...state.brief().kamige, ...patch } });
 
-
-export const people = state => (state.names?.people ?? []).map(person => ({ id: person.id, label: person.name }));
-export const places = state => (state.names?.places ?? []).map(place => ({ id: place.id, label: place.name }));
+const named = key => state => (state.names?.[key] ?? []).map(({ id, name }) => ({ id, label: name }));
+export const people = named('people');
+export const places = named('places');
 export const nameOf = (state, id) => state.names?.people?.find(person => person.id === id)?.name ?? id;
 export const scenesOf = state => read(state, 'scenes').scenes;
 export const factsOf = state => read(state, 'facts').filter(fact => fact?.id && fact.text).map(fact => ({ id: fact.id, label: fact.text }));
@@ -71,21 +71,53 @@ function given(value) {
 
 /** The items a story knows: the ones it gives by name, then the loot. */
 export function itemsOf(state) {
-    const found = new Map(['scenes', 'talks', 'testimonies', 'bonds'].flatMap(part => given(read(state, part))).map(item => [item.id, item]));
-    for (const name of read(state, 'loot')) if (name.trim() && !found.has(slug(name))) found.set(slug(name), { id: slug(name), label: name });
-    return [...found.values()];
+    const all = [...['scenes', 'talks', 'testimonies', 'bonds'].flatMap(part => given(read(state, part))), ...read(state, 'loot').filter(name => name.trim()).map(label => ({ id: slug(label), label }))];
+    return all.filter((item, at) => all.findIndex(({ id }) => id === item.id) === at);
 }
+
+/** When a scene or a line plays, in the server's words. */
+export const only = (state, when, lead) => h('p', { class: 'bk-quiet bk-bld-note' }, [
+    h('span', { text: lead }), ' ',
+    h('span', { 'data-i18n-ignore': 'true', text: `${state.answer?.conditions?.[JSON.stringify(when)] ?? 'a condition from the file this came from'}.` }),
+]);
 
 /** A picker whose saved choice stays in the list even when nothing offers it any more. */
 export function choice(name, label, value, options, onChange, { none = 'Not chosen yet', hint = '' } = {}) {
     const list = [...(none ? [{ id: '', label: none }] : []), ...options];
     // Names can go; the words of the id are still easier to read than its code.
     if (value && !list.some(option => option.id === value)) list.push({ id: value, label: /[a-z]/.test(value) ? value.split('|').at(-1).replace(/-/g, ' ') : value });
-    return selectField({ name, label, value: value ?? '', options: list, hint, onChange }).element;
+    const { control, element } = selectField({ name, label, value: value ?? '', options: list, hint, onChange: id => { tell(id); onChange(id); } });
+    // A select cuts a long choice off, so the whole of it stands below.
+    const full = h('p', { class: 'bk-quiet bk-bld-chosen' });
+    const tell = id => {
+        full.textContent = list.find(option => option.id === id)?.label ?? '';
+        full.hidden = full.textContent.length < 24;
+    };
+    tell(control.value);
+    element.append(full);
+    return element;
+}
+
+/** A text field whose box is as tall as its words. */
+export function growing({ control, element }) {
+    if (control.tagName !== 'TEXTAREA' || !globalThis.ResizeObserver) return element;
+    let wide = 0;
+    const fit = () => {
+        control.style.height = 'auto';
+        control.style.height = `${control.scrollHeight + control.offsetHeight - control.clientHeight}px`;
+    };
+    control.addEventListener('input', fit);
+    // Also when a closed drawer opens or the page turns; its own height changes nothing here.
+    new ResizeObserver(() => {
+        if (control.clientWidth === wide) return;
+        wide = control.clientWidth;
+        if (wide) fit();
+    }).observe(control);
+    return element;
 }
 
 /** A drawer that builds its fields when it is first opened. */
-export function drawer(label, body, { open = false, className = 'bk-bld-drawer' } = {}) {
+export function drawer(label, body, open = false, extra = '') {
     const inner = h('div', { class: 'bk-setup-extra-body' });
     let drawn = false;
     const fill = () => {
@@ -93,7 +125,7 @@ export function drawer(label, body, { open = false, className = 'bk-bld-drawer' 
         drawn = true;
         inner.append(...body().filter(Boolean));
     };
-    const node = h('details', { class: `bk-setup-extra ${className}`, ontoggle: () => { if (node.open) fill(); } }, [
+    const node = h('details', { class: `bk-setup-extra bk-bld-drawer${extra}`, ontoggle: () => { if (node.open) fill(); } }, [
         h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: label })]), inner,
     ]);
     if (open) {
@@ -104,7 +136,7 @@ export function drawer(label, body, { open = false, className = 'bk-bld-drawer' 
 }
 
 /** Closed over what a player should not see yet, unless every shutter was asked to stay open. */
-export const shutter = (ctx, label, body) => drawer(`Show spoilers: ${label}`, body, { open: ctx.spoilers === true, className: 'bk-bld-drawer bk-bld-shutter' });
+export const shutter = (ctx, label, body) => drawer(`Show spoilers: ${label}`, body, ctx.spoilers === true, ' bk-bld-shutter');
 
 /** What each of the five results of a roll says. Only a story written ahead needs them. */
 export function resultFields(name, results, set) {
@@ -117,6 +149,12 @@ const keyOf = effect => (effect.type === 'meter.add' ? ['meter', effect.meter, e
     : effect.type === 'fact.reveal' ? `fact|${effect.id}` : effect.type === 'item.add' ? `item|${effect.item?.key}` : '');
 const AMOUNTS = pairs(['2', 'Two more'], ['1', 'One more'], ['-1', 'One less'], ['-2', 'Two less']);
 
+/** Every fact and item as an option, with words before its name. */
+export const known = (state, fact, item) => [
+    ...factsOf(state).map(({ id, label }) => ({ id: `fact|${id}`, label: fact(label) })),
+    ...itemsOf(state).map(({ id, label }) => ({ id: `item|${id}`, label: item(label) })),
+];
+
 /** What an answer, a line or a hearing changes: a meter, a fact learned or an item given. */
 export function effectRows(ctx, { name, list, change, add = 'Add a change', max = 6, metersOnly = false }) {
     const { state } = ctx;
@@ -125,10 +163,7 @@ export function effectRows(ctx, { name, list, change, add = 'Add a change', max 
         ...meters.flatMap(meter => (meter.role
             ? bonded.map(npc => ({ id: `meter|${meter.id}|${npc}`, label: `${meter.name}: ${nameOf(state, npc)}` }))
             : [{ id: `meter|${meter.id}|`, label: meter.name }])),
-        ...(metersOnly ? [] : [
-            ...factsOf(state).map(fact => ({ id: `fact|${fact.id}`, label: `Learn: ${fact.label}` })),
-            ...itemsOf(state).map(item => ({ id: `item|${item.id}`, label: `Get: ${item.label}` })),
-        ]),
+        ...(metersOnly ? [] : known(state, name => `Learn: ${name}`, name => `Get: ${name}`)),
     ];
     const made = key => {
         const [type, id, npc] = key.split('|');

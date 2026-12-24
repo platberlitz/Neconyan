@@ -55,7 +55,7 @@ function partIo(state, part) {
 }
 
 /** One field: [kind, part, path, label, max, extra]. '#' in a path is the row number. */
-function field(state, [kind, part, rawPath, label, max, extra = {}], row) {
+export function field(state, [kind, part, rawPath, label, max, extra = {}], row) {
     const io = partIo(state, part);
     const path = rawPath.map(key => (key === '#' ? row : key));
     const name = [part, ...path].join('.');
@@ -80,20 +80,31 @@ export function group(label, nodes, extra = null) {
 let made = Date.now();
 export const fresh = prefix => `${prefix}-${(++made).toString(36)}`;
 
+const SAID = new Set(['text', 'label', 'prompt', 'title', 'goal', 'gist', 'question', 'says', 'reveal', 'missed', 'hints']);
+/** Whether an entry holds words somebody wrote. */
+export const wordy = (value, key = 'text') => (typeof value === 'object' ? Object.entries(value ?? {}).some(([name, entry]) => wordy(entry, Array.isArray(value) ? key : name)) : SAID.has(key) && /\S/.test(value ?? ''));
+
+/** A Remove button. Where words would be lost, `holds` makes it ask once more. */
+export function bin(label, onclick, said = null, holds = null) {
+    let sure = false;
+    const node = button(label, { iconName: 'fa-trash-can', className: 'bk-bld-remove', 'aria-label': said, onclick: () => {
+        if (sure || !holds?.()) return onclick();
+        sure = true;
+        node.removeAttribute('aria-label');
+        node.lastChild.textContent = 'Delete for good';
+    } });
+    return node;
+}
+
 /** Rows of one shape. `change` hands over the list itself; `fixed` rows cannot come or go. */
-export function rows({ label, add, max, min = 0, list, change, blank, body, fixed = false, title = () => '', dataset = {} }) {
+export function rows({ label, add, max, min = 0, list, change, blank, body, fixed = false, title = () => '', dataset = {}, asks = true }) {
     const host = h('div', { class: 'bk-bld-list', dataset });
     function draw(focus = -1) {
         const items = list();
-        const nodes = items.map((item, at) => group(title(item, at) || `${label} ${at + 1}`, body(item, at, draw), fixed || items.length <= min ? null : button('Remove', {
-            iconName: 'fa-trash-can',
-            className: 'bk-bld-remove',
-            'aria-label': ['Remove', label.toLowerCase(), at + 1].join(' '),
-            onclick: () => {
-                change(all => all.splice(at, 1));
-                draw(Math.min(at, items.length - 2));
-            },
-        })));
+        const nodes = items.map((item, at) => group(title(item, at) || `${label} ${at + 1}`, body(item, at, draw), fixed || items.length <= min ? null : bin('Remove', () => {
+            change(all => all.splice(at, 1));
+            draw(Math.min(at, items.length - 2));
+        }, ['Remove', label.toLowerCase(), at + 1].join(' '), () => asks && wordy(list()[at]))));
         const more = fixed || !add ? null : button(add, {
             iconName: 'fa-plus',
             className: 'bk-bld-add',
@@ -112,7 +123,7 @@ export function rows({ label, add, max, min = 0, list, change, blank, body, fixe
 
 function listEditor(state, { part, fields, ...spec }) {
     const { read, change } = partIo(state, part);
-    return rows({ ...spec, change, dataset: { bkBldList: part }, list: () => (Array.isArray(read()) ? read() : []), body: (_, row) => fields.map(one => field(state, one, row)) });
+    return rows({ ...spec, change, asks: false, dataset: { bkBldList: part }, list: () => (Array.isArray(read()) ? read() : []), body: (_, row) => fields.map(one => field(state, one, row)) });
 }
 
 function fixed(state, n, label, fields) {

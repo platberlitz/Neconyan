@@ -55,7 +55,8 @@
   #bk-root .bk-plaque.bk-plaque-plain { min-height: 3.5rem; }
   /* A question with four answers fits above the page buttons. */
   #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true'] { max-height: min(23.5rem, 45dvh); }
-  #bk-root[data-bk-kind='kamige'] .bk-topbar-title { width: 0; min-width: 100%; }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar { height: auto; min-height: var(--bk-topbar-height); }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar-title { width: 0; min-width: 100%; overflow-wrap: anywhere; line-height: 1.15; white-space: normal; }
 }
 
 /* A page that goes on below fades at its edge instead of cutting a line in half, and a button says so. */
@@ -254,3 +255,7 @@
 #bk-root .bk-scn-album { display: grid; gap: 0.5rem; min-width: 0; padding: 0.75rem; border-top: 1px solid var(--bk-rule); }
 #bk-root .bk-scn-album p { margin: 0; }
 #bk-root .bk-scn-album .bk-scn-actions { gap: 0.5rem; padding: 0; border: 0; }
+
+/* The ending page has room for the whole roll heading, so nothing in it is cut off. */
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-sum { flex-wrap: wrap; padding-block: 0.25rem; white-space: normal; }
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-sum :is(.bk-roll-skill, .bk-roll-fx) { overflow: visible; }

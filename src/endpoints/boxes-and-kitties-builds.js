@@ -92,7 +92,10 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartChanges, code: 'bad_part' },
     }),
     empty: closed({}),
-    frame: closed({ revision: { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' } }),
+    frame: closed({
+        revision: { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' },
+        clear: { check: value => typeof value === 'boolean', code: 'bad_request' },
+    }),
     // What becomes of a kamige's Album when its build is deleted.
     remove: closed({ album: { check: value => value === 'keep' || value === 'forget', code: 'bad_album' } }),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
