@@ -73,6 +73,7 @@ describe('the Bonds page of a kamige', () => {
 
     test('stays as it is under a finger when a new view changes nothing on it', () => {
         const play = table();
+        expect(play.folio.querySelectorAll('.bk-bonds')[0].children).toHaveLength(0);
         play.tabs[1].click();
         const pick = () => play.folio.querySelectorAll('.bk-bond-pick')[1];
         const before = pick();

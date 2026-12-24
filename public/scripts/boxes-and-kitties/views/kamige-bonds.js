@@ -64,7 +64,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
     let chip = null;
     let chipTimer = 0;
     let whyTurn = null;
-    let drawn = '';
+    let drawn = null;
     let told = { turn: kamige().changes?.turn ?? null, count: kamige().changes?.list.length ?? 0 };
 
     const isOpen = () => element.dataset.bkTab === 'bonds';
