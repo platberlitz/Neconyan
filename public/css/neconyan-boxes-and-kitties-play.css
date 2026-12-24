@@ -81,6 +81,8 @@ body.reduced-motion #bk-root .bk-theatre .bk-dt-pair::after { animation: none; }
 #bk-root .bk-roll-card .bk-roll-chips { justify-content: flex-start; }
 #bk-root :is(.bk-roll-rating, .bk-roll-margin) { color: var(--bk-ink-quiet); font-size: 0.8125rem; }
 #bk-root .bk-roll-line { font-weight: 700; }
+/* The dice card on a kamige's last page already says what was rolled. */
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-card ~ .bk-ruling-roll { display: none; }
 #bk-root .bk-roll-face { font-family: var(--sb-font-display, inherit); font-size: 1.25rem; }
 #bk-root .bk-roll-dice { --bk-dt-size: 2.75rem; display: inline-flex; gap: 0.25rem; }
 #bk-root .bk-roll-dice .bk-dt-window { text-align: center; }

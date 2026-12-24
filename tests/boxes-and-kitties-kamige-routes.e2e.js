@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, chooseBest, contrastProblems, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, follow, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, openKamige, phase, playOne, settled, turnTo } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Routes (milestone V6): free time, the choice that decides whose story is followed, and the ending of that story.
 
 test.describe.configure({ mode: 'serial' });
 
 const TOBY = 'tobias-toby-penhallow';
-const { kamige: STORY } = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/kneading-you.json', import.meta.url), 'utf8'));
+const { kamige: STORY, words: { places: { places: PLACES } } } = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/kneading-you.json', import.meta.url), 'utf8'));
 const LIKES = new Set(STORY.people[TOBY].likes);
 
 /** What an answer is worth to Toby, by the words on its card. */
@@ -21,6 +21,17 @@ const WORTH = new Map(STORY.chart.scenes.flatMap(scene => scene.decisions ?? [])
 
 const CHOICES = `${ROOT} .bk-page--choices`;
 const ANSWER = `${CHOICES} .bk-plaque-plain[data-bk-kind="decision"]:not([disabled])`;
+
+/** The words each heart event of Toby's opens with. */
+const HEARTS = STORY.people[TOBY].events.map(({ id }) => STORY.scripts.hearts[id][0].text);
+const RESULTS = PLACES.flatMap(place => place.actions).find(action => action.text.startsWith('Keep the old canteen oven')).results;
+const OVEN = `${CHOICES} .bk-plaque:has-text("Keep the old canteen oven"):not([disabled])`;
+
+/** Back to the first page of what was just told. */
+async function turnToStart(page, phone) {
+    const back = page.locator(`${ROOT} .bk-pager-prev`);
+    for (let turned = 0; turned < 40 && await back.isEnabled(); turned++) await press(page, back, phone);
+}
 
 async function answerForToby(page, phone) {
     const labels = (await page.locator(ANSWER).allInnerTexts()).map(text => text.trim());
@@ -63,6 +74,7 @@ for (const phone of [true, false]) {
             if (asked && scene.kind === 'free-time' && once('free time')) {
                 await expect(page.locator(ANSWER).filter({ hasText: 'Toby' })).toBeVisible();
                 await screenshot(page, info, `routes-free-time-${size}`);
+                if (!phone) expect((await faceAndWords(page)).over, 'an ordinary choice leaves the face clear').toEqual([]);
                 expect(await layoutProblems(page)).toEqual([]);
             }
             if (asked && scene.kind === 'route-lock' && once('lock')) {
@@ -70,6 +82,7 @@ for (const phone of [true, false]) {
                 await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
                 await expect(page.locator(`${CHOICES} .bk-route-closed`)).toHaveText('Noor\'s own story is closed this time. It opens in a later telling, once you\'ve finished one of these stories: Toby, Billie.');
                 await screenshot(page, info, `routes-lock-${size}`);
+                if (!phone) expect((await faceAndWords(page)).over, 'the route question leaves the face clear').toEqual([]);
                 expect(await layoutProblems(page)).toEqual([]);
                 expect(await contrastProblems(page, { text: ['.bk-route-closed'] })).toEqual([]);
                 await open('bonds');
@@ -93,16 +106,33 @@ for (const phone of [true, false]) {
                 const before = await line.textContent();
                 await chooseBest(page, phone);
                 await expect.poll(async () => (await tableState(page)).view !== 'table' || await line.textContent() !== before, { timeout: 30000 }).toBe(true);
+            } else if (asked && await page.locator(OVEN).count() && once('roll')) {
+                await follow(page, () => press(page, page.locator(OVEN), phone));
+                await settled(page);
+                await closeStageCard(page, phone);
+                await turnToStart(page, phone);
+                const told = await page.locator(`${ROOT} .bk-story-pager`).textContent();
+                expect(Object.values(RESULTS).filter(text => told.includes(text)), 'the roll is told in the story\'s own words').toHaveLength(1);
+                await screenshot(page, info, `routes-roll-${size}`);
             } else {
                 await follow(page, () => (asked ? answerForToby(page, phone) : playOne(page, phone, turn)));
+                const told = await page.locator(`${ROOT} .bk-story-pager`).textContent();
+                const heart = HEARTS.find(text => told.includes(text));
+                if (heart && once('heart')) {
+                    await settled(page);
+                    await closeStageCard(page, phone);
+                    await turnTo(page, phone, heart);
+                    await screenshot(page, info, `routes-heart-${size}`);
+                }
             }
         }
-        expect([...shown]).toEqual(['free time', 'lock', 'route']);
+        expect([...shown].sort()).toEqual(['free time', 'heart', 'lock', 'roll', 'route']);
 
         const plate = page.locator(`${ROOT} .bk-ending-plate`);
         await expect(plate).toBeVisible({ timeout: 30000 });
         await expect(plate.locator('.bk-ending-title')).toHaveText('Both Names on the Door');
         await expect(plate.locator('.bk-ending-story')).toHaveText('Tobias \'Toby\' Penhallow\'s story');
+        await expectWrittenEnding(page, STORY.endings.find(ending => ending.id === 'both-names-on-the-door').epilogueFacts);
         await plate.scrollIntoViewIfNeeded();
         await screenshot(page, info, `routes-ending-${size}`);
         expect(await layoutProblems(page)).toEqual([]);
