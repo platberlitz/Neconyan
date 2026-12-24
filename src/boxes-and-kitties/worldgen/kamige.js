@@ -227,7 +227,8 @@ function hearingProblems(hearing, sealed, scene, known) {
         found.push(...checkProblems({ ...skill, skills: list(skill.skills).length ? skill.skills : [skill.skill] }).map(error => `skill-way:${error}`));
         if (!list(skill.stakes).length) found.push('skill-way:stakes');
     }
-    if (!costly || !isText(costly.text, asks.labelMax) || !list(costly.effects).length) found.push('no-costly-way');
+    if (!costly || !isText(costly.text, asks.labelMax)) found.push('no-costly-way');
+    else if (!list(costly.effects).length) found.push('costly-way:no-price');
     else found.push(...costly.effects.flatMap(effect => costProblems(effect, known)).map(error => `costly-way:${error}`));
     if (costly?.says !== undefined && !isText(costly.says, REVEAL_MAX)) found.push('costly-way:says');
     return found.map(error => `testimony.${hearing.id}:${error}`);
@@ -245,7 +246,7 @@ function questionProblems(question, scene, known) {
 }
 
 /** What one scene can add to and take from each meter, at its best and at its worst. */
-function sceneOffers(kamige, scene) {
+export function sceneOffers(kamige, scene) {
     const roles = new Map(list(kamige.meters).map(meter => [meter.id, meter.role]));
     const meters = new Map();
     const people = new Map();
@@ -686,10 +687,12 @@ function comfortBeforeFinale(kamige, sealed, route, gains, whole) {
     ].map(what => `route.${route.id}:comfort-before-finale:${what}`);
 }
 
+const firstHalf = (kamige, lengthId) => list(kamige.chart?.scenes).filter(isCommon)
+    .slice(0, Math.floor(KAMIGE_TABLES.scenes[lengthId] * KAMIGE_TABLES.chapters / 2));
+
 /** Nobody may reach the last stage before the story is half told, however well it goes. */
 function earlyTopStage(kamige, lengthId) {
-    const half = KAMIGE_TABLES.scenes[lengthId] * KAMIGE_TABLES.chapters / 2;
-    const early = list(kamige.chart?.scenes).filter(isCommon).slice(0, Math.floor(half));
+    const early = firstHalf(kamige, lengthId);
     const top = KAMIGE_TABLES.stages.at(-1);
     const roles = Object.fromEntries(list(kamige.meters).filter(meter => meter.role).map(meter => [meter.role, meter.id]));
     const both = roles.closeness && roles.safety;
@@ -700,6 +703,20 @@ function earlyTopStage(kamige, lengthId) {
         const total = early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).people.get(npc) ?? 0), start('closeness') + start('safety'));
         return both ? closeness >= top.closeness && safety >= top.safety && total >= top.from : (closeness + safety) * 2 >= top.from;
     }).map(npc => `bonded.${npc}:top-stage-too-early`);
+}
+
+/** The first person the story pays more than it may, and the scenes that do it; null when nobody is. */
+export function crowdedPoints(kamige, lengthId) {
+    for (const scene of list(kamige.chart?.scenes)) {
+        const offers = sceneOffers(kamige, scene);
+        for (const [key, { up }] of offers.meters) {
+            const [npc, meter] = key.split(':');
+            if (npc && up > KAMIGE_TABLES.meters.perPersonPerScene) return { npc, meter, scenes: [scene] };
+        }
+        for (const [npc, points] of offers.people) if (points > KAMIGE_TABLES.offers.story.total) return { npc, scenes: [scene] };
+    }
+    const [early] = earlyTopStage(kamige, lengthId);
+    return early ? { npc: early.split(/[.:]/)[1], scenes: firstHalf(kamige, lengthId) } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1440,8 +1457,9 @@ export function kamigeSkeleton({ lengthId, people, places, meters = STOCK_METERS
     const place = index => places[index % places.length];
     const isFree = position => Array.from({ length: free }, (_, index) => perChapter - 2 - index * 2).includes(position);
     // Nobody may reach the last stage before the story is half told, and on a single meter one point an hour gets there.
+    // Two points stay free for what a person adds by hand.
     const half = Math.floor(perChapter * KAMIGE_TABLES.chapters / 2);
-    const most = both ? Infinity : asks(KAMIGE_TABLES.stages.at(-1)) - 1;
+    const most = both ? Infinity : asks(KAMIGE_TABLES.stages.at(-1)) - 3;
     const given = new Map();
     const offer = (npc, gain, turn) => {
         const effects = stockPoints(npc, gain, turn, meters);

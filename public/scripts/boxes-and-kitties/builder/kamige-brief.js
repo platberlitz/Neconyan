@@ -21,6 +21,13 @@ export function kamigeBrief(ctx) {
         return field.element;
     };
 
+    // Bonds decide which meters there are, and the account answers with them.
+    const turn = patch => {
+        setBrief(state, patch);
+        draw();
+        void state.flush().then(draw);
+    };
+
     function meters(simple) {
         const change = work => {
             const { meters: list } = settings(state);
@@ -67,7 +74,7 @@ export function kamigeBrief(ctx) {
         const simple = ctx.simple?.() === true;
         host.replaceChildren(...[
             sectionTitle('Focus'),
-            choice('kamige.focus', 'What the story is about', now.focus, FOCUS, focus => { setBrief(state, { focus }); draw(); }, SET),
+            choice('kamige.focus', 'What the story is about', now.focus, FOCUS, focus => turn({ focus }), SET),
             simple ? null : sectionTitle('Script'),
             simple ? null : choice('kamige.script', 'How the words are written', now.script, SCRIPT, script => { setBrief(state, { script }); draw(); }, {
                 none: '', hint: now.script === 'ahead' ? 'Every word is yours. Each scene opens its script on the Scenes tab.' : 'You write the scenes, the questions and the answers. The Game Master tells the rest during play.',
@@ -75,7 +82,7 @@ export function kamigeBrief(ctx) {
             sectionTitle('Meters'),
             meters(simple),
             sectionTitle('Bonds and routes'),
-            check('kamige.bonds', 'People to bond with, each with a route of their own', now.bonds, bonds => { setBrief(state, { bonds }); draw(); }, now.focus !== 'mystery'),
+            check('kamige.bonds', 'People to bond with, each with a route of their own', now.bonds, bonds => turn({ bonds }), now.focus !== 'mystery'),
             now.bonds ? bonded(now.bonded) : null,
             simple ? null : sectionTitle('Loops'),
             simple ? null : check('kamige.loops', 'A new telling remembers the ones before', now.loops, loops => setBrief(state, { loops })),
@@ -89,6 +96,10 @@ export function kamigeBrief(ctx) {
     }
     draw();
     // The cast's names carry the ids chosen here, so what was just typed is saved first.
-    void state.flush().then(draw);
+    void state.flush().then(() => {
+        draw();
+        if (ctx.seek) host.querySelector('[data-bk-bld-field="kamige.bonds"]').focus();
+        ctx.seek = false;
+    });
     return host;
 }

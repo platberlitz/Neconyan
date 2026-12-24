@@ -50,6 +50,7 @@ export function problems(ctx, list) {
         h('p', { 'data-i18n-ignore': 'true', text: problem.text }),
         button('Open it', { iconName: 'fa-arrow-right', className: 'bk-bld-lead', onclick: () => {
             const { tab, card } = placeOf(problem, ctx.state);
+            ctx.seek = problem.id === 'bonds';
             void ctx.select(tab, card ? { card } : null);
         } }),
     ])))];

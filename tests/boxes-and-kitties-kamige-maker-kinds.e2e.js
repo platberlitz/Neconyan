@@ -157,6 +157,28 @@ for (const [kind, simple] of WALKS) {
             await saved();
         }
 
+        if (kind === 'mystery with bonds') {
+            // Bonds switched off after all is written: one line says what to do, and its button leads to the switch.
+            await tab('brief');
+            await press(page, field('kamige.bonds'), phone);
+            await saved();
+            await expect(field('meters.0.name')).toHaveValue('Dread');
+            await press(page, page.locator(`${BUILDER} .bk-bld-primary`), phone);
+            const lines = page.locator(`${BUILDER} .bk-bld-finding`);
+            await expect(lines).toHaveCount(1, { timeout: 30000 });
+            await expect(lines).toContainText('Turn bonds on again, or clear the chapters on the Scenes tab');
+            await lines.scrollIntoViewIfNeeded();
+            await show(`${name}-bonds-off`);
+            await tab('scenes');
+            await press(page, lines.locator('.bk-bld-lead'), phone);
+            await expect(field('kamige.bonds')).toBeFocused();
+            await expect(field('kamige.bonds')).toBeInViewport();
+            await press(page, field('kamige.bonds'), phone);
+            await saved();
+            await expect(field('meters.0.name')).toHaveValue('Heart');
+            await rest();
+        }
+
         await play('Wren Ashdown', `${name}-played`);
         await expect(page.locator(`${ROOT} .bk-ending-title`)).toHaveText(/^Spring, \d+$/, { timeout: 30000 });
         await expect(page.locator(`${ROOT} .bk-epilogue`)).toContainText('The ice goes out with the tide, and you watch it go.');

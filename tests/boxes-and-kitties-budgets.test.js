@@ -281,6 +281,7 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1753 -> 1757 KiB (1,799,089 B measured) for the corrections to the kamige maker: its own meters,
         // the route question, removals that ask first and conditions in words. 2,194 B of it are staging's.
         // Raised 1757 -> 1758 KiB (1,799,898 B measured) to measure whether a dropdown cuts its value, and to open a card once.
+        // Raised 1757 -> 1757.5 KiB (1,799,577 B measured) for a kamige whose bonds are switched and a clear that waits for its save.
         expect(total).toBeLessThanOrEqual(1758 * KIB);
     });
 
@@ -397,6 +398,7 @@ describe('Boxes & Kitties budgets', () => {
         // Lowered 188 -> 184 KiB (188,155 B measured) once the two makers shared their row editor and small pieces.
         // Raised 184 -> 186 KiB (190,326 B measured) for the corrections to the kamige maker.
         // Raised 186 -> 187 KiB (191,135 B measured) for the measured dropdown values and the card that opens once.
+        // Raised 186 -> 186.5 KiB (190,814 B measured) for switched bonds and a clear that waits for its save.
         expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(187 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);

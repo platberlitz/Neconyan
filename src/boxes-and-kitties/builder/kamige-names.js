@@ -2,6 +2,7 @@
 // Everything a kamige build says about them follows the new one, or renaming somebody
 // would take them out of every scene they are in.
 
+import { kamigeSettings } from './kamige-parts.js';
 import { slugify } from '../worldgen/stock.js';
 
 const PARTS = Object.freeze(['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops', 'endings']);
@@ -47,7 +48,7 @@ export function namesOf(build) {
 export function labelsOf(build) {
     const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
     const routes = build.parts.routes.value.routes.map(route => [route.id, route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
-    const meters = (build.brief.kamige?.meters ?? []).map(meter => [meter.id, meter.name]);
+    const meters = kamigeSettings(build).meters.map(meter => [meter.id, meter.name]);
     return Object.fromEntries([...Object.entries(people), ...meters, ...routes].filter(([, name]) => name));
 }
 
