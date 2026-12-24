@@ -218,6 +218,12 @@ describe('What is rolled in a written kamige', () => {
         assert.equal(asked[0].data.verify.detail.includes('a model was asked'), true);
     });
 
+    it('refuses an ending of a story that is named like an early stop', () => {
+        const world = structuredClone(worldOf('twelve-for-supper'));
+        world.sealed.endings[0].id = 'early-frost';
+        assert.deepEqual(checkKamige(world, { lengthId: 'short' }).errors, ['ending.early-frost:reserved-id']);
+    });
+
     it('refuses a story written ahead that leaves a roll or an early stop without words', () => {
         const problems = edit => {
             const world = structuredClone(worldOf('twelve-for-supper'));

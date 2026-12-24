@@ -619,6 +619,8 @@ function endingProblems(kamige, sealed, known) {
         const owned = !kamige.routes || (named.length === 1 && endingRoute(ending) === named[0].route);
         return [
             ...(owned ? [] : ['not-one-route']),
+            // The game names its early stops so, and shows such an ending as one.
+            ...(String(ending.id).startsWith('early-') ? ['reserved-id'] : []),
             ...(ending.when === undefined ? [] : conditionProblems(ending.when, known)),
         ].map(error => `ending.${ending.id}:${error}`);
     });
