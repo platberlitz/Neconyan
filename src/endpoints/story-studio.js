@@ -571,11 +571,11 @@ async function litterboxDeleteModules() {
     };
 }
 
-/** Removes a blank story for good (when Litterbox is off or the writer chose Delete for good). */
-function deleteStoryForGood(directories, id, owner, removeStoryFilesLocked) {
+/** Removes a blank story for good (keeps one recovery copy when the Litterbox is off, never on an explicit Delete for good). */
+function deleteStoryForGood(directories, id, owner, removeStoryFilesLocked, { keepBackup = false } = {}) {
     return withRoleplayAccount({ owner, directories }, null, lease => {
         const storyIds = storyIdsOnDisk(directories, id);
-        const removed = removeStoryFilesLocked(lease, directories, id, { owner });
+        const removed = removeStoryFilesLocked(lease, directories, id, { owner, keepBackup });
         if (storyIds.length) removeSharedForStories(directories, storyIds);
         return removed;
     });
@@ -605,7 +605,7 @@ async function deleteStoryRequest(request, modules) {
                 withRoleplayAccount({ owner, directories }, null, lease => {
                     beginStoryDeleteLocked(lease, directories, move.item);
                     move.item.deleting = true;
-                    const story = removeStoryFilesLocked(lease, directories, id, { owner });
+                    const story = removeStoryFilesLocked(lease, directories, id, { owner, keepBackup: false });
                     move.receipt = commitItemLocked(lease, move.item);
                     return { ok: true, story, litterbox: move.receipt };
                 }),
@@ -613,7 +613,11 @@ async function deleteStoryRequest(request, modules) {
         );
     }
 
-    const story = withChatFileLocks([stateLockPath(directories, standaloneLocator(id))], () => deleteStoryForGood(directories, id, owner, removeStoryFilesLocked));
+    const explicitForGood = request.body?.disposal === 'for-good';
+    const keepBackup = disposal === 'for-good' && !explicitForGood;
+    const story = withChatFileLocks([stateLockPath(directories, standaloneLocator(id))], () =>
+        deleteStoryForGood(directories, id, owner, removeStoryFilesLocked, { keepBackup }),
+    );
     return { ok: true, story };
 }
 

@@ -16,7 +16,9 @@ const { router: mewmoryRouter } = await import('../src/endpoints/mewmory.js');
 const { sweepLitterbox } = await import('../src/litterbox/sweeper.js');
 const { LITTERBOX_KIND_HOOKS } = await import('../src/litterbox/kinds.js');
 const { recoverLitterboxLocked } = await import('../src/litterbox/recovery.js');
-const { initialiseRoleplayAccount, roleplayStoreDirectory } = await import('../src/roleplay-store.js');
+const { restoreStepLocked } = await import('../src/litterbox/restore.js');
+const { beginRestoreLocked, readItem, releaseItem } = await import('../src/litterbox/store.js');
+const { initialiseRoleplayAccount, roleplayStoreDirectory, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { USER_DIRECTORY_TEMPLATE } = await import('../src/constants.js');
 const {
     MANUSCRIPT_PREVIOUS_FILE, MANUSCRIPT_STORY_FILE, manuscriptDirectory, readManuscript, listManuscripts, listManuscriptTimelines,
@@ -301,15 +303,43 @@ test('failures during delete or restore lose nothing, and permanent delete and e
     assert.deepEqual(await p.items(), []);
     assert.equal(fs.existsSync(folder), false);
 
-    // 4. Delete for good skips Litterbox completely.
+    // 4. Delete for good skips Litterbox completely and leaves no recovery copy.
     const forGoodStory = await p.createRichStory({ title: 'Burn After Reading' });
     const forGood = await p.post('story-studio/manuscripts/delete', { id: forGoodStory.id, disposal: 'for-good' });
     assert.equal(forGood.status, 200);
     assert.equal(forGood.json.litterbox, undefined);
+    assert.equal(forGood.json.story.backup, null);
     assert.equal(fs.existsSync(manuscriptDirectory(p.directories, forGoodStory.id)), false);
+    assert.deepEqual(fs.readdirSync(p.directories.backups), [], 'explicit Delete for good leaves no recovery copy');
     assert.deepEqual(await p.items(), []);
 
-    // 5. Expiry sweep permanently removes expired blank stories after the notice window.
+    // 5. Litterbox switched off keeps one recovery copy by default, while explicit Delete for good leaves none.
+    const envKey = keyToEnv('litterbox.enabled');
+    const priorEnv = process.env[envKey];
+    process.env[envKey] = 'false';
+    try {
+        const offDefault = await p.createRichStory({ title: 'Safe With Bin Off' });
+        const offRes = await p.post('story-studio/manuscripts/delete', { id: offDefault.id });
+        assert.equal(offRes.status, 200);
+        assert.equal(offRes.json.litterbox, undefined);
+        assert.ok(offRes.json.story.backup, 'Litterbox off keeps one recovery copy');
+        const backupFiles = fs.readdirSync(p.directories.backups).filter(name => name.startsWith('chat_meownuscript_'));
+        assert.equal(backupFiles.length, 1);
+        assert.deepEqual(await p.items(), []);
+
+        const offForGood = await p.createRichStory({ title: 'No Copy When For Good' });
+        const offForGoodRes = await p.post('story-studio/manuscripts/delete', { id: offForGood.id, disposal: 'for-good' });
+        assert.equal(offForGoodRes.status, 200);
+        assert.equal(offForGoodRes.json.litterbox, undefined);
+        assert.equal(offForGoodRes.json.story.backup, null);
+        const backupFilesAfter = fs.readdirSync(p.directories.backups).filter(name => name.startsWith('chat_meownuscript_'));
+        assert.equal(backupFilesAfter.length, 1, 'explicit Delete for good leaves no extra recovery copy');
+    } finally {
+        if (priorEnv === undefined) delete process.env[envKey];
+        else process.env[envKey] = priorEnv;
+    }
+
+    // 6. Expiry sweep permanently removes expired blank stories after the notice window.
     const expiring = await p.createRichStory({ title: 'Old Note' });
     const moved = await p.post('story-studio/manuscripts/delete', { id: expiring.id });
     assert.equal(moved.status, 200);
@@ -330,19 +360,237 @@ test('failures during delete or restore lose nothing, and permanent delete and e
 
 test('staged delete crash recovery finishes or rolls back without losing the story', async t => {
     const p = await prepared(t);
-    const story = await p.createRichStory({ title: 'Mid-Crash Story' });
-    const deleted = await p.post('story-studio/manuscripts/delete', { id: story.id });
-    const itemId = deleted.json.litterbox.id;
-    const manifestPath = path.join(p.directories.root, 'litterbox', 'items', itemId, 'manifest.json');
+    const { captureStory } = await import('../src/litterbox/story-kind.js');
 
-    // Simulate crash right after main file was removed while state was still 'staged': recovery commits the item.
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    manifest.state = 'staged';
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    // 1. Delete stops after staging with the story still whole: recovery discards the staged item and keeps the story whole.
+    const whole = await p.createRichStory({ title: 'Staged Whole Story' });
+    const wholeFolder = manuscriptDirectory(p.directories, whole.id);
+    const wholeSidecar = storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: whole.id });
+    const wholeStaged = await captureStory({ owner: p.owner, directories: p.directories, id: whole.id });
+    releaseItem(wholeStaged);
+    recoverLitterbox({ owner: p.owner, directories: p.directories });
+    assert.deepEqual(await p.items(), []);
+    assert.equal(readManuscript(p.directories, whole.id).title, 'Staged Whole Story');
+    assert.equal(fs.existsSync(wholeSidecar), true);
+    assert.equal(standaloneHasMemories(p.directories, whole.id), true);
+
+    // 2. Delete stops after staging with some child files already removed (main file still present): recovery puts missing files back.
+    const partial = await p.createRichStory({ title: 'Staged Partial Story' });
+    const partialFolder = manuscriptDirectory(p.directories, partial.id);
+    const partialSidecar = storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: partial.id });
+    const beforeMem = fs.readFileSync(path.join(partialFolder, STANDALONE_ARCHIVE), 'utf8');
+    const partialStaged = await captureStory({ owner: p.owner, directories: p.directories, id: partial.id });
+    releaseItem(partialStaged);
+    fs.rmSync(partialSidecar, { force: true });
+    fs.rmSync(path.join(partialFolder, STANDALONE_ARCHIVE), { force: true });
+    recoverLitterbox({ owner: p.owner, directories: p.directories });
+    assert.deepEqual(await p.items(), []);
+    assert.equal(readManuscript(p.directories, partial.id).title, 'Staged Partial Story');
+    assert.equal(fs.existsSync(partialSidecar), true);
+    assert.equal(fs.readFileSync(path.join(partialFolder, STANDALONE_ARCHIVE), 'utf8'), beforeMem);
+
+    // 3. Delete stops after staging with the main file already removed while children remain: recovery finishes delete and commits item.
+    const goneMain = await p.createRichStory({ title: 'Staged Main Gone Story' });
+    const goneFolder = manuscriptDirectory(p.directories, goneMain.id);
+    const goneSidecar = storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: goneMain.id });
+    const stagedItem = await captureStory({ owner: p.owner, directories: p.directories, id: goneMain.id });
+    releaseItem(stagedItem);
+    fs.rmSync(path.join(goneFolder, MANUSCRIPT_STORY_FILE), { force: true });
     recoverLitterbox({ owner: p.owner, directories: p.directories });
     const [committed] = await p.items();
-    assert.equal(committed.id, itemId);
+    assert.equal(committed.id, stagedItem.manifest.id);
     assert.equal(committed.state, 'committed');
+    assert.equal(fs.existsSync(goneFolder), false);
+    assert.equal(fs.existsSync(goneSidecar), false);
+    const restored = await p.post('litterbox/restore', { id: committed.id });
+    assert.equal(restored.status, 200);
+    assert.equal(readManuscript(p.directories, goneMain.id).title, 'Staged Main Gone Story');
+    assert.equal(standaloneHasMemories(p.directories, goneMain.id), true);
+    assert.ok(fs.existsSync(wholeFolder));
+});
+
+test('cut-off restores recover cleanly without duplicating stories, lorebooks or memories', async t => {
+    const p = await prepared(t);
+    const stepOnServer = itemId => withRoleplayAccount(p.base, null, lease => {
+        const res = restoreStepLocked(lease, itemId, {}, LITTERBOX_KIND_HOOKS);
+        const manifestPath = path.join(p.directories.root, 'litterbox', 'items', itemId, 'manifest.json');
+        if (fs.existsSync(manifestPath)) {
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+            if (manifest.restore) {
+                manifest.restore.saved = false;
+                fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+            }
+        }
+        return res;
+    });
+    const planOnServer = itemId => withRoleplayAccount(p.base, null, lease => {
+        const item = readItem(p.directories, itemId);
+        const plan = LITTERBOX_KIND_HOOKS.story.planRestoreLocked(lease, item, {});
+        const started = beginRestoreLocked(lease, itemId, plan.steps, plan);
+        releaseItem(started);
+        return readItem(p.directories, itemId).manifest.restore;
+    });
+    const unmarkStep = (itemId, stepIndex) => {
+        const manifestPath = path.join(p.directories.root, 'litterbox', 'items', itemId, 'manifest.json');
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        manifest.restore.steps[stepIndex].done = false;
+        fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    };
+
+    // 1. Restore stops mid-write between files (leftover temp folder), before story step finishes: list ignores temp folder, recovery cleans it up and finishes once.
+    await t.test('mid-file leftover temp folder is ignored by list and cleaned up by recovery', async () => {
+        const midFiles = await p.createRichStory({ title: 'Mid-File Story', lorebook: 'Harbour Lore' });
+        const midDel = await p.post('story-studio/manuscripts/delete', { id: midFiles.id });
+        const midItemId = midDel.json.litterbox.id;
+        planOnServer(midItemId);
+        const tempDir = path.join(p.directories.root, 'story-studio', 'manuscripts', `.restoring-${midItemId}`);
+        fs.mkdirSync(tempDir, { recursive: true });
+        fs.writeFileSync(path.join(tempDir, MANUSCRIPT_STORY_FILE), '{"partial":true}\n');
+        assert.deepEqual(listManuscripts(p.directories), [], 'half-written temp folder never appears in story list');
+        recoverLitterbox({ owner: p.owner, directories: p.directories });
+        assert.equal(fs.existsSync(tempDir), false, 'leftover temp folder is cleaned up');
+        assert.deepEqual(await p.items(), []);
+        assert.equal(listManuscripts(p.directories).length, 1);
+        assert.equal(readManuscript(p.directories, midFiles.id).chat[0].chat_metadata.world_info, 'Harbour Lore');
+        assert.equal(standaloneHasMemories(p.directories, midFiles.id), true);
+        await p.post('story-studio/manuscripts/delete', { id: midFiles.id, disposal: 'for-good' });
+    });
+
+    // 2. Restore stops right AFTER the story step wrote the folder, BEFORE step 1 is recorded done (same ID).
+    await t.test('after story step finishes before being recorded (same ID)', async () => {
+        const sameId = await p.createRichStory({ title: 'Same ID Repeat', lorebook: 'Harbour Lore' });
+        const sameDel = await p.post('story-studio/manuscripts/delete', { id: sameId.id });
+        const sameItemId = sameDel.json.litterbox.id;
+        planOnServer(sameItemId);
+        stepOnServer(sameItemId, 1);
+        unmarkStep(sameItemId, 0);
+        recoverLitterbox({ owner: p.owner, directories: p.directories });
+        assert.deepEqual(await p.items(), []);
+        assert.deepEqual(listManuscripts(p.directories).map(s => s.id), [sameId.id], 'exact same single story, not a duplicate');
+        assert.equal(readManuscript(p.directories, sameId.id).title, 'Same ID Repeat');
+        assert.equal(readManuscript(p.directories, sameId.id).chat[0].chat_metadata.world_info, 'Harbour Lore');
+        assert.equal(standaloneHasMemories(p.directories, sameId.id), true);
+        await p.post('story-studio/manuscripts/delete', { id: sameId.id, disposal: 'for-good' });
+    });
+
+    // 3. Restore stops right AFTER the story step with a FRESH ID and its OWN lorebook, BEFORE step 1 is recorded done.
+    await t.test('after story step finishes before being recorded (fresh ID and own lorebook)', async () => {
+        const clashOrig = await p.createRichStory({ title: 'Own Book Clash' });
+        const ownBook = `Chat Book ${clashOrig.id}`;
+        fs.writeFileSync(path.join(p.directories.worlds, `${ownBook}.json`), JSON.stringify({
+            entries: { '0': { uid: 0, key: ['compass'], content: 'Own lorebook entry.' } },
+        }));
+        await p.post('story-studio/manuscripts/lorebook', { id: clashOrig.id, from: '', to: ownBook });
+        const clashDel = await p.post('story-studio/manuscripts/delete', { id: clashOrig.id });
+        const clashItemId = clashDel.json.litterbox.id;
+
+        // Put a different live story into clashOrig.id so restore must choose a fresh id and copy its own lorebook.
+        const liveFolder = manuscriptDirectory(p.directories, clashOrig.id);
+        fs.mkdirSync(liveFolder, { recursive: true });
+        fs.writeFileSync(path.join(liveFolder, MANUSCRIPT_STORY_FILE), [
+            JSON.stringify({ chat_metadata: {}, user_name: 'Writer', character_name: 'Story', create_date: '2026-01-01', manuscript: { id: clashOrig.id, title: 'Live Occupant', revision: 'rev-occ' } }),
+            JSON.stringify({ is_user: false, is_system: false, name: 'Story', mes: 'Occupant text.' }),
+        ].join('\n') + '\n');
+        fs.writeFileSync(path.join(liveFolder, 'meta.json'), JSON.stringify({ title: 'Live Occupant', created: 1, updated: 1, words: 2, passages: 1 }));
+
+        const clashPlan = planOnServer(clashItemId);
+        stepOnServer(clashItemId, 1);
+        const chosenId = readItem(p.directories, clashItemId).manifest.restore.recordId;
+        assert.notEqual(chosenId, clashOrig.id);
+        const worldsBeforeRepeat = fs.readdirSync(p.directories.worlds).sort();
+        unmarkStep(clashItemId, 0);
+        // Simulate crash before memory step too: recoverLitterbox replays step 1, then runs sidecar & memory steps.
+        recoverLitterbox({ owner: p.owner, directories: p.directories });
+        assert.deepEqual(await p.items(), []);
+        const allStories = listManuscripts(p.directories);
+        assert.equal(allStories.length, 2, 'exactly the occupant plus one restored story, never a second duplicate');
+        assert.ok(allStories.some(s => s.id === chosenId && s.title === 'Own Book Clash'));
+        assert.deepEqual(fs.readdirSync(p.directories.worlds).sort(), worldsBeforeRepeat, 'no second copied own lorebook');
+        const restoredFresh = readManuscript(p.directories, chosenId);
+        assert.equal(restoredFresh.chat[0].chat_metadata.world_info, `Chat Book ${chosenId}`);
+        assert.equal(standaloneHasMemories(p.directories, chosenId), true);
+        assert.equal(readState(p.directories, standaloneLocator(chosenId)).records.length, 1);
+        assert.equal(clashPlan.steps.length, 3);
+        await p.post('story-studio/manuscripts/delete', { id: chosenId, disposal: 'for-good' });
+        await p.post('story-studio/manuscripts/delete', { id: clashOrig.id, disposal: 'for-good' });
+    });
+
+    // 4. Restore stops before the memory step (and after sidecar/memory files already landed): finishes cleanly with no 'newer' reports.
+    await t.test('before memory step and repeated sidecar/memory steps report no newer', async () => {
+        const beforeMem = await p.createRichStory({ title: 'Before Memory Step' });
+        const beforeMemDel = await p.post('story-studio/manuscripts/delete', { id: beforeMem.id });
+        const beforeMemId = beforeMemDel.json.litterbox.id;
+        planOnServer(beforeMemId);
+        stepOnServer(beforeMemId, 1);
+        stepOnServer(beforeMemId, 2);
+        // Also simulate sidecar step repeating after writing its own file.
+        unmarkStep(beforeMemId, 1);
+        const repeatSidecar = stepOnServer(beforeMemId, 2);
+        assert.deepEqual(repeatSidecar.report ?? [], [], 'repeating own sidecar step must not report newer');
+        // Now run memory step, unmark it, and run recovery to prove repeating own memory step never reports newer.
+        stepOnServer(beforeMemId, 3);
+        unmarkStep(beforeMemId, 2);
+        recoverLitterbox({ owner: p.owner, directories: p.directories });
+        assert.deepEqual(await p.items(), []);
+        assert.equal(standaloneHasMemories(p.directories, beforeMem.id), true);
+        assert.equal(readState(p.directories, standaloneLocator(beforeMem.id)).records.length, 1);
+    });
+});
+
+test('errors in sidecar or memory restore steps keep the Litterbox item and a second restore completes it', async t => {
+    const p = await prepared(t);
+
+    // 1. Sidecar step fails on first restore attempt -> Litterbox item stays, second restore completes cleanly.
+    const sidecarFail = await p.createRichStory({ title: 'Sidecar Fault Story' });
+    const sidecarDel = await p.post('story-studio/manuscripts/delete', { id: sidecarFail.id });
+    const sidecarItemId = sidecarDel.json.litterbox.id;
+    const origRename = fs.renameSync;
+    let trippedSidecar = false;
+    const mockSidecar = t.mock.method(fs, 'renameSync', (src, dest, ...rest) => {
+        if (!trippedSidecar && String(dest).endsWith('.story-studio.json')) {
+            trippedSidecar = true;
+            throw Object.assign(new Error('Simulated sidecar write error'), { code: 'EIO' });
+        }
+        return origRename.call(fs, src, dest, ...rest);
+    });
+    const failed1 = await p.post('litterbox/restore', { id: sidecarItemId });
+    mockSidecar.mock.restore();
+    assert.equal(trippedSidecar, true);
+    assert.notEqual(failed1.status, 200);
+    assert.equal(readItem(p.directories, sidecarItemId).manifest.state, 'restoring', 'Litterbox item stays in place after sidecar error');
+
+    const recovered1 = await p.post('litterbox/restore', { id: sidecarItemId });
+    assert.equal(recovered1.status, 200);
+    assert.deepEqual(await p.items(), []);
+    assert.equal(readManuscript(p.directories, sidecarFail.id).title, 'Sidecar Fault Story');
+    assert.equal(fs.existsSync(storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: sidecarFail.id })), true);
+    assert.equal(standaloneHasMemories(p.directories, sidecarFail.id), true);
+    assert.deepEqual(recovered1.json.report ?? [], []);
+
+    // 2. Memory step fails on first restore attempt -> Litterbox item stays, second restore completes cleanly.
+    const memFail = await p.createRichStory({ title: 'Memory Fault Story' });
+    const memDel = await p.post('story-studio/manuscripts/delete', { id: memFail.id });
+    const memItemId = memDel.json.litterbox.id;
+    let trippedMem = false;
+    const mockMem = t.mock.method(fs, 'renameSync', (src, dest, ...rest) => {
+        if (!trippedMem && String(dest).endsWith(STANDALONE_ARCHIVE)) {
+            trippedMem = true;
+            throw Object.assign(new Error('Simulated memory write error'), { code: 'EIO' });
+        }
+        return origRename.call(fs, src, dest, ...rest);
+    });
+    const failed2 = await p.post('litterbox/restore', { id: memItemId });
+    mockMem.mock.restore();
+    assert.equal(trippedMem, true);
+    assert.notEqual(failed2.status, 200);
+    assert.equal(readItem(p.directories, memItemId).manifest.state, 'restoring', 'Litterbox item stays in place after memory error');
+
+    const recovered2 = await p.post('litterbox/restore', { id: memItemId });
+    assert.equal(recovered2.status, 200);
+    assert.deepEqual(await p.items(), []);
+    assert.equal(readManuscript(p.directories, memFail.id).title, 'Memory Fault Story');
+    assert.equal(standaloneHasMemories(p.directories, memFail.id), true);
+    assert.deepEqual(recovered2.json.report ?? [], []);
 });
 
 test('restore settles title clashes and ID clashes without overwriting existing stories, memories or own lorebooks', async t => {

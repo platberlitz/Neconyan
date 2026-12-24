@@ -67,9 +67,9 @@ export async function deleteStory(story) {
     const memories = await blankStoryHasMemories(story.id);
     const move = await confirmDelete({
         today: () => {
-            if (memories === null) return confirmPopup(t`Delete '${story.title}' for good? This cannot be undone. Any memories it has are deleted with it.`);
-            if (memories) return confirmPopup(t`Delete '${story.title}' for good? This cannot be undone. Its memories are deleted with it.`);
-            return confirmPopup(t`Delete '${story.title}' for good? This cannot be undone.`);
+            if (memories === null) return confirmPopup(t`Delete '${story.title}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.`);
+            if (memories) return confirmPopup(t`Delete '${story.title}'? One recovery copy goes to your chat backups. Its memories are deleted with it.`);
+            return confirmPopup(t`Delete '${story.title}'? One recovery copy goes to your chat backups.`);
         },
         ask: {
             title: t`Move ${story.title} to the Litterbox?`,

@@ -452,11 +452,12 @@ export function deleteManuscript(directories, id, { keepBackup = true } = {}) {
  * Updates a blank story header copied out of the Litterbox when its id, title or lorebook link changed on restore.
  * Keeps `timeline.parentChatId` intact so restored branches stay under their parent story.
  */
-export function rewriteRestoredManuscriptHeader(header, { id, title, lorebook, replaceWorldInfo = false, resetTimelineId = false }) {
+export function rewriteRestoredManuscriptHeader(header, { id, title, lorebook, replaceWorldInfo = false, resetTimelineId = false, timelineId = null }) {
     const isObj = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
     const next = structuredClone(header);
     next.manuscript = { ...(isObj(next.manuscript) ? next.manuscript : {}), id, title };
     if (replaceWorldInfo) {
+        if (!isObj(next.chat_metadata)) next.chat_metadata = {};
         if (lorebook) next.chat_metadata.world_info = lorebook;
         else delete next.chat_metadata.world_info;
     }
@@ -465,7 +466,7 @@ export function rewriteRestoredManuscriptHeader(header, { id, title, lorebook, r
             next.chat_metadata.story_mode.cast.story = id;
         }
         if (isObj(next.chat_metadata?.story_mode?.timeline)) {
-            next.chat_metadata.story_mode.timeline.id = `timeline_${crypto.randomUUID()}`;
+            next.chat_metadata.story_mode.timeline.id = timelineId || `timeline_${crypto.randomUUID()}`;
         }
     }
     return next;
