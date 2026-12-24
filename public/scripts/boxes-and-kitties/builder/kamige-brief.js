@@ -3,7 +3,7 @@
 
 import { h, sectionTitle } from '../ui.js';
 import { checkField, textField } from './fields.js';
-import { choice, drawer, fresh, people, read, setBrief, settings } from './kamige-form.js';
+import { SET, choice, drawer, fresh, people, read, setBrief, settings, side } from './kamige-form.js';
 import { note, pairs, rows } from './parts.js';
 
 const FOCUS = pairs(['mystery', 'Mystery'], ['romance', 'Romance'], ['both', 'Mystery and romance']);
@@ -32,8 +32,8 @@ export function kamigeBrief(ctx) {
             blank: list => ({ id: fresh('meter', list.map(meter => meter.id)), name: '', icon: 'star', scope: 'story' }),
             body: (meter, at, draw) => [
                 textField({ name: `meters.${at}.name`, label: 'Name', value: meter.name, max: 12, onInput: name => change(list => { list[at].name = name; }) }).element,
-                h('div', { class: 'bk-scn-row' }, [
-                    choice(`meters.${at}.icon`, 'Icon', meter.icon, ICONS, icon => change(list => { list[at].icon = icon; }), { none: '' }),
+                side(
+                    choice(`meters.${at}.icon`, 'Icon', meter.icon, ICONS, icon => change(list => { list[at].icon = icon; }), SET),
                     choice(`meters.${at}.role`, 'What it means', meter.role ?? 'free', MEANING, role => {
                         // Closeness and Safety each belong to a person, and there is one of each at most.
                         change(list => {
@@ -43,8 +43,8 @@ export function kamigeBrief(ctx) {
                             list[at] = role === 'free' ? rest : { ...rest, role, scope: 'person' };
                         });
                         draw(at);
-                    }, { none: '' }),
-                ]),
+                    }, SET),
+                ),
             ],
         });
     }
@@ -69,7 +69,7 @@ export function kamigeBrief(ctx) {
         const simple = ctx.simple?.() === true;
         host.replaceChildren(...[
             sectionTitle('Focus'),
-            choice('kamige.focus', 'What the story is about', now.focus, FOCUS, focus => { setBrief(state, { focus }); draw(); }, { none: '' }),
+            choice('kamige.focus', 'What the story is about', now.focus, FOCUS, focus => { setBrief(state, { focus }); draw(); }, SET),
             simple ? null : sectionTitle('Script'),
             simple ? null : choice('kamige.script', 'How the words are written', now.script, SCRIPT, script => { setBrief(state, { script }); draw(); }, {
                 none: '', hint: now.script === 'ahead' ? 'Every word is yours. Each scene opens its script on the Scenes tab.' : 'You write the scenes, the questions and the answers. The Game Master tells the rest during play.',

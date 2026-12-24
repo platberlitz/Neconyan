@@ -2,8 +2,9 @@
 // shutters over spoilers, and lists to pick from, so that nobody types an id.
 
 import { h } from '../ui.js';
+import { skillLabel } from '../shared/labels.js';
 import { selectField, textField } from './fields.js';
-import { note, pairs, rows } from './parts.js';
+import { clone, note, pairs, rows } from './parts.js';
 
 const BLANK = {
     scenes: { scenes: [], flags: [] },
@@ -15,18 +16,20 @@ const BLANK = {
     loops: { opens: {}, learned: {} },
 };
 const METERS = [{ id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' }, { id: 'trust', name: 'Trust', icon: 'shield', role: 'safety' }];
-const copy = value => JSON.parse(JSON.stringify(value ?? null));
 
-export const SKILLS = pairs(['notice', 'Notice'], ['lore', 'Lore'], ['tinker', 'Tinker'], ['survival', 'Survival'], ['persuade', 'Persuade'], ['intimidate', 'Intimidate'],
-    ['deceive', 'Deceive'], ['stealth', 'Stealth'], ['athletics', 'Athletics'], ['melee', 'Melee'], ['ranged', 'Ranged'], ['defence', 'Defence']);
+/** For a picker that always has a choice. */
+export const SET = { none: '' };
+export const side = (...nodes) => h('div', { class: 'bk-scn-row' }, nodes);
+
+export const SKILLS = ['notice', 'lore', 'tinker', 'survival', 'persuade', 'intimidate', 'deceive', 'stealth', 'athletics', 'melee', 'ranged', 'defence'].map(id => ({ id, label: skillLabel(id) }));
 export const STAGES = pairs(['noticed', 'Noticed'], ['acquaintance', 'Acquaintance'], ['familiar', 'Familiar'], ['friendly', 'Friendly'], ['close', 'Close'],
     ['confidant', 'Confidant'], ['intimate', 'Intimate'], ['devoted', 'Devoted']);
 const RESULTS = pairs(['criticalSuccess', 'Critical success'], ['success', 'Success'], ['partial', 'Partial success'], ['failure', 'Failure'], ['criticalFailure', 'Critical failure']);
 
 /** A part of a kamige, or one of the lists it shares with a campaign, safe to change. */
 export function read(state, part) {
-    const value = copy(state.value(part));
-    return BLANK[part] ? { ...copy(BLANK[part]), ...value } : value ?? [];
+    const value = clone(state.value(part));
+    return BLANK[part] ? { ...clone(BLANK[part]), ...value } : value ?? [];
 }
 
 export function edit(state, part, change) {
@@ -41,8 +44,8 @@ export function settings(state) {
     const focus = saved.focus ?? 'both';
     return {
         script: 'live', loops: true, decisive: true, exactNumbers: false, bonded: [], systems: {},
-        meters: focus === 'mystery' ? [] : copy(METERS),
-        ...copy(saved),
+        meters: focus === 'mystery' ? [] : clone(METERS),
+        ...clone(saved),
         focus,
         bonds: focus !== 'mystery' || saved.bonds === true,
     };
@@ -145,8 +148,8 @@ export function effectRows(ctx, { name, list, change, add = 'Add a change', max 
             choice(`${name}.${at}.what`, 'What changes', keyOf(effect), targets, key => {
                 change(all => { all[at] = made(key); });
                 draw(at);
-            }, { none: '' }),
-            effect.type === 'meter.add' ? choice(`${name}.${at}.amount`, 'By how much', String(effect.amount), AMOUNTS, value => change(all => { all[at].amount = Number(value); }), { none: '' }) : null,
-        ].filter(Boolean),
+            }, SET),
+            effect.type === 'meter.add' ? choice(`${name}.${at}.amount`, 'By how much', String(effect.amount), AMOUNTS, value => change(all => { all[at].amount = Number(value); }), SET) : null,
+        ],
     });
 }

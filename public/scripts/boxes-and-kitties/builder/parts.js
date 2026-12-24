@@ -24,7 +24,7 @@ const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?
 export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
 export const EMPTY_SUMMARY = 'Nothing written yet.';
 
-const clone = value => (value === undefined || value === null ? value : JSON.parse(JSON.stringify(value)));
+export const clone = value => (value === undefined || value === null ? value : JSON.parse(JSON.stringify(value)));
 const getAt = (value, path) => path.reduce((node, key) => node?.[key], value);
 const joined = items => (items ?? []).map(item => String(item ?? '').trim()).filter(Boolean).join(', ');
 const titles = key => value => joined((value ?? []).map(item => item?.[key]));

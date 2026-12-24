@@ -3,7 +3,7 @@
 
 import { h, sectionTitle } from '../ui.js';
 import { textField } from './fields.js';
-import { choice, edit, nameOf, read, scenesOf } from './kamige-form.js';
+import { SET, choice, edit, nameOf, read, scenesOf, side } from './kamige-form.js';
 import { note, pairs, rows } from './parts.js';
 
 const FACES = pairs(['neutral', 'Neutral'], ['pleased', 'Pleased'], ['laughing', 'Laughing'], ['proud', 'Proud'], ['smug', 'Smug'], ['thinking', 'Thinking'], ['flustered', 'Flustered'],
@@ -18,7 +18,7 @@ function lineRows(ctx, { name, speakers, max, find }) {
         label: 'Line', add: 'Add a line', max, change, blank: blankLine,
         list: () => find(read(state, 'script')),
         body: (line, at, draw) => [
-            h('div', { class: 'bk-scn-row' }, [
+            side(
                 choice(`${name}.${at}.speaker`, 'Who speaks', line.speaker, speakers.map(id => ({ id, label: nameOf(state, id) })), id => {
                     change(all => {
                         const { expression, ...rest } = all[at];
@@ -27,11 +27,11 @@ function lineRows(ctx, { name, speakers, max, find }) {
                     });
                     draw(at);
                 }, { none: 'The narrator' }),
-                line.speaker ? choice(`${name}.${at}.face`, 'Expression', line.expression, FACES, id => change(all => { all[at].expression = id; }), { none: '' }) : null,
-            ]),
+                line.speaker ? choice(`${name}.${at}.face`, 'Expression', line.expression, FACES, id => change(all => { all[at].expression = id; }), SET) : null,
+            ),
             textField({ name: `${name}.${at}.text`, label: 'Words', value: line.text, max: 600, area: true, onInput: text => change(all => { all[at].text = text; }) }).element,
             line.when ? note('This line is said only when its condition holds. The condition stays as it is.') : null,
-        ].filter(Boolean),
+        ],
     });
 }
 
