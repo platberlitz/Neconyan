@@ -1,5 +1,6 @@
-/* global document, getComputedStyle, Node */
+/* global document, getComputedStyle, Node, window */
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari } from './ios-safari-emulation.js';
@@ -153,6 +154,8 @@ for (const phone of [false, true]) {
         await expectSquares(page, '.scratchpad-header-actions > button', phone ? 44 : 36);
         await expectOneSet(page, '.scratchpad-tabs');
         await expectOneSet(page, '.scratchpad-chat-tools');
+        await expect.poll(async () => page.locator('.scratchpad-chat-tools > button:visible').evaluateAll(buttons =>
+            new Set(buttons.map(button => Math.round(button.getBoundingClientRect().top))).size), { message: 'the three English chat tools are one line' }).toBe(1);
         await expectOneSet(page, '.scratchpad-change-actions');
         // A share card with three choices lines up as a pair plus one that spans the card.
         await expectOneSet(page, '.scratchpad-share-actions');
@@ -293,4 +296,65 @@ for (const phone of [false, true]) {
         }), { message: 'the session actions are the same size' }).toBe(true);
         await expectOneSet(page, '#neconyan-scratchpad .scratchpad-session-tools');
     });
+}
+
+// Every text that reaches past its chat tool, every tool that reaches past the panel and every
+// line of uneven heights.
+function chatToolSpills() {
+    const tools = document.querySelector('.scratchpad-chat-tools');
+    const rowBox = tools.parentElement.getBoundingClientRect();
+    const buttons = [...tools.children].filter(button => button.getBoundingClientRect().width > 0);
+    const spills = [];
+    for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(button.querySelector('span'));
+        const textOver = Math.max(0, ...[...range.getClientRects()].map(text => Math.max(
+            box.left + 1 - text.left, text.right - (box.right - 1),
+            box.top + 1 - text.top, text.bottom - (box.bottom - 1))));
+        const rowOver = Math.max(0, rowBox.left - box.left, box.right - rowBox.right);
+        if (textOver > 0.5 || rowOver > 0.5) spills.push(`${button.textContent.trim()}: text ${textOver.toFixed(1)}px past its button, button ${rowOver.toFixed(1)}px past the panel`);
+        const uneven = buttons.some(other => Math.abs(other.getBoundingClientRect().top - box.top) < 2 && Math.abs(other.getBoundingClientRect().height - box.height) >= 1);
+        if (uneven) spills.push(`${button.textContent.trim()}: uneven height on its line`);
+    }
+    return { captions: buttons.map(button => button.textContent.trim()), spills };
+}
+
+for (const phone of [false, true]) {
+    for (const language of ['ru-ru', 'uk-ua', 'is-is']) {
+        test(`scratchpad chat tools hold their ${language} captions on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+            test.setTimeout(300000);
+            // A few short words, Random among them, come from the older language file.
+            const captions = Object.assign({}, ...['', 'neconyan/'].map(folder =>
+                JSON.parse(readFileSync(new URL(`../public/locales/${folder}${language}.json`, import.meta.url), 'utf8'))));
+            const account = await app.account({ phone, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {} });
+            if (phone) await installIPhoneSafari(account.context, { standalone: true });
+            await account.context.addInitScript(language => window.localStorage.setItem('language', language), language);
+            const page = await account.open();
+            await page.evaluate(async () => (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'chat' }));
+            await expect(page.locator('.scratchpad-composer')).toBeEnabled();
+            const layout = page.locator('.scratchpad-header-actions .scratchpad-layout-toggle');
+            const check = async (where, names) => {
+                const result = await page.evaluate(chatToolSpills);
+                expect(result.captions, `${where}: chat tools`).toEqual(names.map(name => captions[name]));
+                expect.soft(result.spills, where).toEqual([]);
+            };
+            const sizes = phone ? [[393, 852], [375, 812], [320, 568]] : [[1280, 900]];
+            for (const names of [['Assistants', 'Round table', 'Pinned note'], ['Assistants', 'Round table', 'Random', 'Pinned note']]) {
+                if (names.length === 4) {
+                    await page.locator('.scratchpad-chat-tools .scratchpad-round-table').click();
+                    await expect(page.locator('.scratchpad-chat-tools .scratchpad-random')).toBeVisible();
+                }
+                for (const [width, height] of sizes) {
+                    await page.setViewportSize({ width, height });
+                    await check(phone ? `${width}px phone, ${names.length} tools` : `beside the chat, ${names.length} tools`, names);
+                    if (!phone) {
+                        await layout.click();
+                        await check(`full width, ${names.length} tools`, names);
+                        await layout.click();
+                    }
+                }
+            }
+        });
+    }
 }
