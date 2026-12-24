@@ -259,6 +259,16 @@ export const listBlankCasts = () => request('casts');
 /** Makes a new story from the parts of a file. The server writes all of it or none of it. */
 export const importBlankStory = (body) => request('import', body);
 
+/** Asked before a delete. Null when the answer did not come: that must not stand in the way of it, but the writer is warned. */
+export async function blankStoryHasMemories(id) {
+    try {
+        const { any } = await request('memories', { id });
+        return typeof any === 'boolean' ? any : null;
+    } catch {
+        return null;
+    }
+}
+
 export async function deleteBlankStory(id) {
     const result = await request('delete', { id });
     const open = openStory();

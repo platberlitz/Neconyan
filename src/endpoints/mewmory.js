@@ -22,7 +22,8 @@ import { askMemories, findConflicts } from '../mewmory/ask.js';
 import { bringShared, listShared, removeShared, shareRecords } from '../mewmory/shared.js';
 import { startOperation } from '../mewmory/operations.js';
 import { listJobs } from '../jobs/store.js';
-import { disableMewmory, heldReviewWrite, restorePendingReviewVisibility, resumeVisibilityRestore } from '../mewmory/visibility.js';
+import { disableMewmory, heldReviewWrite, restorePendingReviewVisibility, resumeVisibilityRestore, stopStandaloneMemory } from '../mewmory/visibility.js';
+import { manuscriptTitle } from '../story-studio/manuscripts.js';
 import { readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
 
 export const router = express.Router();
@@ -46,6 +47,22 @@ export function requestBodyExceeds(request, limit) {
     return Buffer.byteLength(JSON.stringify(request.body || {})) > limit;
 }
 
+// What a blank story may ask for. It has no hidden messages, nothing to continue from and no shared memories, so anything missing here,
+// a route added later included, is refused until it is known to work for one.
+const STANDALONE_ROUTES = new Set([
+    // Account settings: the page names its open chat in every request, and these two ignore it.
+    '/config/get', '/config/save',
+    '/inspect', '/enabled', '/record/save', '/record/action', '/record/history', '/record/merge', '/duplicates',
+    '/review/seen', '/review/retry', '/review/dismiss', '/source/get', '/source/exclude', '/message',
+    '/estimate', '/process', '/process/cancel', '/search', '/recall', '/validate', '/tokens', '/index', '/prepare',
+    '/export', '/export/markdown', '/restore', '/lore', '/story', '/character', '/ask', '/conflicts', '/scene',
+]);
+
+function refuseStandalone(url, body) {
+    if (STANDALONE_ROUTES.has(url)) return;
+    if (body.locator?.standalone || body.parent?.standalone) fail('This part of Mewmory does not work in a blank story.');
+}
+
 function route(url, handler, { accountScoped = false } = {}) {
     router.post(url, async (request, response) => {
         const controller = new AbortController();
@@ -61,6 +78,7 @@ function route(url, handler, { accountScoped = false } = {}) {
                 });
             }
             if (requestBodyExceeds(request, MAX_ARCHIVE_BYTES + 1024 * 1024)) fail('This request to Mewmory is too large to accept.', 413);
+            refuseStandalone(url, request.body || {});
             const result = await handler(request.user.directories, request.body || {}, controller.signal, owner);
             if (!response.destroyed) response.json(result);
         } catch (error) {
@@ -263,6 +281,9 @@ route('/inspect', async (directories, body, signal, owner) => {
 route('/enabled', async (directories, body, signal, owner) => {
     const locator = normalizeLocator(body.locator);
     if (typeof body.enabled !== 'boolean') fail('Choose whether Mewmory is on or off.');
+    if (body.enabled !== true && locator.standalone) {
+        return inspectState(stopStandaloneMemory({ owner, directories }, locator, body.revision), readConfig(directories));
+    }
     if (body.enabled !== true) {
         const state = disableMewmory({ owner, directories }, locator, {
             account: body.account, branchId: body.branchId, revision: body.revision,
@@ -587,7 +608,7 @@ route('/export', async (directories, body) => {
 route('/export/markdown', async (directories, body) => {
     const locator = normalizeLocator(body.locator);
     const state = await loadCurrentState(directories, locator);
-    return { markdown: exportMarkdown(state, { title: 'Mewmory: ' + locator.chat }) };
+    return { markdown: exportMarkdown(state, { title: 'Mewmory: ' + (locator.standalone ? manuscriptTitle(directories, locator.chat) : locator.chat) }) };
 });
 
 route('/lore', async (directories, body) => {

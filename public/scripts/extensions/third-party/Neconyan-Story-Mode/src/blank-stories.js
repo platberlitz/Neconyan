@@ -4,7 +4,7 @@
  */
 import * as api from './api.js';
 import { confirmPopup } from './archive.js';
-import { deleteBlankStory, duplicateBlankStory, renameBlankStory } from './standalone.js';
+import { blankStoryHasMemories, deleteBlankStory, duplicateBlankStory, renameBlankStory } from './standalone.js';
 import { forgetStory } from './unsaved.js';
 
 const TITLE_LENGTH = 200;
@@ -12,6 +12,11 @@ const TITLE_LENGTH = 200;
 function report(message, error) {
     console.error('[Story Mode]', error);
     api.toast('error', message);
+}
+
+/** A new story can arrive without its memories: the text matters more, so it is kept and the writer is told. */
+export function tellMemoriesLeftOut(story) {
+    if (story?.memoriesLeftOut) api.toast('warning', 'The new story was made, but its memories could not be copied. Mewmory starts empty there.');
 }
 
 /** Asks for a title. Null means the person backed out; an empty title is a valid answer. */
@@ -48,7 +53,7 @@ export async function renameStory(story) {
 
 export async function duplicateStory(story) {
     try {
-        await duplicateBlankStory(story.id);
+        tellMemoriesLeftOut(await duplicateBlankStory(story.id));
         return true;
     } catch (error) {
         report('The story could not be duplicated. Try again.', error);
@@ -57,7 +62,11 @@ export async function duplicateStory(story) {
 }
 
 export async function deleteStory(story) {
-    if (!await confirmPopup(`Delete '${story.title}'? One recovery copy goes to your chat backups.`)) return false;
+    const memories = await blankStoryHasMemories(story.id);
+    let question = `Delete '${story.title}'? One recovery copy goes to your chat backups.`;
+    if (memories === null) question = `Delete '${story.title}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.`;
+    else if (memories) question = `Delete '${story.title}'? One recovery copy goes to your chat backups. Its memories are deleted with it.`;
+    if (!await confirmPopup(question)) return false;
     try {
         await deleteBlankStory(story.id);
     } catch (error) {

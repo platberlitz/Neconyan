@@ -6,7 +6,7 @@ import { validateChoiceSet } from '../src/boxes-and-kitties/rules/stakes.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { reduce } from '../src/boxes-and-kitties/store/reducer.js';
 import { allowedLocations, softScenePatch, validateSoftDiff } from '../src/boxes-and-kitties/soft-state.js';
-import { newGame, run } from './boxes-and-kitties-play-harness.js';
+import { commit, newGame, run } from './boxes-and-kitties-play-harness.js';
 
 const SEALED_KEYS = ['sheet', 'clocks', 'flags', 'revealedFacts', 'choices', 'npcs', 'ending', 'status', 'turns', 'party', 'battles'];
 
@@ -73,6 +73,51 @@ describe('Boxes & Kitties model choice validation', () => {
         ], offer);
         expect(errors).toEqual(['choice:burned', 'choice:duplicate']);
         expect(proposals.map(choice => choice.skill)).toEqual(['notice']);
+    });
+
+    it('includes rejected choice texts and the latest story moment on reroll without truncating persona notes', () => {
+        const { game, state } = offerAt();
+        const offered0 = state.choices.offered;
+        const spent = tm.reroll(state, game, { seq: state.seq });
+        expect(spent.events.map(event => event.type)).toEqual(['choices.reroll-spent']);
+        const rerolling = commit(state, spent.events, game);
+        const seal = tm.choiceCtx(rerolling, game, 1);
+        const offer = { state: rerolling, world: game.world, seal, fallback: buildFallbackChoices(rerolling, game.world, seal), source: 'template' };
+        const persona = {
+            name: 'Kris',
+            role: 'Harbour scout',
+            pronouns: 'he/him',
+            description: 'Keeps a waterproof brass notebook and refuses to leave Kuro or Makiri behind.',
+            notes: [{ name: 'Harbour Pact', text: 'SCENARIO-NOTE-TAIL: Remember the salt-stained lantern code from Ryuunosuke.' }],
+        };
+        const built = choicesModule.buildMessages({
+            offer,
+            world: { public: game.world.public },
+            persona,
+            history: {
+                scene: 'Location: Saltmere Quay',
+                recent: ['Turn 1: The harbour bell rang once through the sea fog while Jin-ri watched the quay.'],
+            },
+        });
+        const text = built.messages.map(message => message.content).join('\n');
+        expect(text).toContain('The player already turned these down this turn; offer something else:');
+        expect(text).toContain('The player just rerolled past these options on this turn; write genuinely fresh alternatives');
+        for (const rejected of offered0) {
+            expect(text).toContain(`"${rejected.text.replace(/"/g, '\'')}"`);
+        }
+        expect(text).toContain('Most recent moment in the story');
+        expect(text).toContain('The harbour bell rang once through the sea fog while Jin-ri watched the quay.');
+        expect(text).toContain('Keeps a waterproof brass notebook and refuses to leave Kuro or Makiri behind.');
+        expect(text).toContain('SCENARIO-NOTE-TAIL: Remember the salt-stained lantern code from Ryuunosuke.');
+
+        // Exact case-insensitive repeats of rejected texts are refused even if skill/reward differ.
+        const repeatText = offered0[0].text.toUpperCase();
+        const repeated = acceptModelChoices([
+            card({ skill: 'tinker', band: 'easy', risk: 'low', stakes: ['time'], reward: ['info'], text: repeatText }),
+        ], offer);
+        expect(repeated.errors).toEqual(['choice:burned']);
+        expect(repeated.proposals).toEqual([]);
+        expect(choicesModule.repairHint(['choice:burned'])).toMatch(/already rerolled past/i);
     });
 
     it('tops a short model set up from the code-made proposals into a valid set of four', () => {

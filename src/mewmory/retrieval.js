@@ -268,7 +268,7 @@ async function selectMemories(state, directories, config, documents, scene, allD
 export async function recall(directories, locator, {
     asOf = Infinity, query: manualQuery = '', tokenizer = {}, signal, local = false, background = false, operationId,
     retained = [], marker = null, state: preparedState = null, precommitSync = true, previewHistory = null, previewId = null,
-    viewer = null,
+    viewer = null, unfinished = '',
 } = {}, { call = callJsonRole, embedFn = embed, loadState = loadCurrentState, mutate = mutateState,
     scheduleBackground = true, readConfiguration = readConfig } = {}) {
     const config = readConfiguration(directories);
@@ -305,6 +305,7 @@ export async function recall(directories, locator, {
         const source = sourceAt(state, ref);
         return { id: refKey(ref), speaker: source.speaker, text: source.text.slice(-6000) };
     });
+    if (unfinished) scene.push({ id: 'unfinished-passage', speaker: '', text: unfinished.slice(-6000) });
     if (manualQuery) scene.push({ id: 'inspection-query', speaker: 'Author search', text: text(manualQuery, 'Search', 6000) });
     const query = scene.map(cue => cue.speaker + ': ' + cue.text).join('\n');
     // Recall offers saved memory entries (and attached files); raw chat, card and lore passages only when switched on,

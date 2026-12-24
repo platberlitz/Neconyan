@@ -6,13 +6,25 @@ Mewmory is Neconyan’s native long-form Roleplay memory system. Pawspective is 
 
 ## Set up
 
-1. Open a saved character or group Roleplay chat.
+1. Open a saved character or group Roleplay chat, or a blank story in Meownuscript.
 2. In **Mewmory → Settings**, configure Facts and events and Pawspective if you want extracted memories and character interviews. Choose a saved connection profile or a manual OpenAI-compatible endpoint and model. Original passages can be retrieved without either role. Embeddings, the AI recall selector and its separate fallback are optional. With the selector off, ranked search results go straight to the memory budget. Embeddings can use a Mewmory connection or the saved native Vectorization connection. If a profile has no saved model, enter your service's model name in Mewmory's **Model** field.
 3. Set the limits for each model. **Auto (match this model)** chooses a local tokenizer from that role's model name; an explicit tokenizer remains available. Remote model requests are allowed by default; **Only use models on this computer** restricts every role to loopback and private-network endpoints or local Transformers. Each role also has its own remote-access permission. The default output allowance for text roles is **32,000 tokens**. Every role defaults to a **300-second timeout**. Saved settings using the old 60-second timeout and untouched 16,000-token output default are upgraded when their context limit permits it; deliberate custom limits stay as set.
 4. Settings save automatically, including number fields, model roles and credentials. Finish typing or pasting an API key, then leave its field to save it. A manually entered key is only used at the service address it was saved for. Wait for the saved confirmation, then enable **Use Mewmory in this chat**. To have that switch ticked for you, turn on **Use Mewmory in new chats**: it applies to chats you start from then on, and switching Mewmory off in one of them sticks. Incomplete or rejected changes stay in Settings with an explanation; correct them or retry a failed save. Processing uses the last successfully saved settings. An incomplete disabled role does not prevent saving the enabled roles.
 5. For an existing story, use **Update memories for the whole chat**. New accepted messages are processed automatically when automatic updates are enabled.
 
 Model roles follow their saved Mewmory choice, including an explicitly selected Vectorization connection. Role keys use Neconyan’s protected server credential store. Exports do not contain those keys.
+
+## Blank stories in Meownuscript
+
+A blank story has no character card, and Mewmory works there too. Open the story, then **Mewmory**, and switch on **Use Mewmory in this chat**. It starts off, like any chat.
+
+- **What it reads:** your passages and the story's lorebook, including the people in the Cast, along with your global lorebooks. A person switched **Off**, Private notes, and ideas you have not chosen are never read, so they never reach a memory, an export or a model through Mewmory. Switching a person **Off** later removes what Mewmory kept from their entry. It does not remove what the story itself says about them.
+- **Passages are narration.** Nobody is treated as your character, and your persona is not read.
+- **When memories are recalled:** whenever the story itself is written, such as **Continue**, **Retry** and a planned beat. Side requests, such as the Librarian and Character Chat, get no recalled memories.
+- **What leaves the prompt:** older passages Mewmory has read, with its memories sent in their place, while **Replace older chat with Mewmory context** is on. A passage that is unread, or kept off the record, stays in the prompt. A chapter you summarised is still sent as its summary, and its memories stay usable.
+- **Nothing is hidden.** Every passage stays on the page, so the controls for hiding messages are not there. Shared memories and continuing from another chat are not available either.
+- **Branches and copies:** a branch starts with the memories up to its passage and nothing later. A duplicate takes them all. Neither shares a file with the story it came from. If the memories cannot be copied, the new story is still made and Meownuscript says so.
+- **Deleting a story deletes its memories.** The recovery copy in your chat backups holds the text only.
 
 ## Search, passages and native Vectorization
 
@@ -92,6 +104,7 @@ Authority lives under each user’s data directory:
 - mewmory/config.json: role settings and limits, without credentials.
 - mewmory/stories/&lt;chat-locator-hash&gt;.json: typed sources, revisions, records, dependencies, jobs, coverage, audit entries and rebuildable vectors.
 - mewmory/recovery/&lt;chat-locator-hash&gt;.json: story identity and accepted source revision checks, without message text, memory prose or credentials.
+- story-studio/manuscripts/&lt;story-id&gt;/mewmory.json and mewmory.recovery.json: the same two files for a blank story, kept beside its text. Nothing of a blank story is written to the two folders above.
 
 This version reuses Neconyan’s atomic writes and file locks. Model requests run outside the storage lock. A result commits only if its original sources, settings and author revisions still match. Appending new chat messages or saving recall progress doesn't discard an otherwise valid batch. Each reply uses a consistent completed-memory snapshot; finishing background work doesn't invalidate that reply. No SQLite, Qdrant or graph service is required. Individual archives and restores are capped at 256 MiB; a write beyond that limit keeps the previous file intact.
 
@@ -131,6 +144,7 @@ If the archive is missing or damaged, the selected chat offers recovery from an 
 | Imports | The first Mewmory read archives accepted imported messages. Backfill runs chronologically. |
 | Branches/checkpoints | public/scripts/bookmarks.js saves a prefix with chat_metadata.main_chat. The native save captures matching visible memory before reporting success. |
 | Chat rename/delete | src/endpoints/chats.js moves or removes the corresponding Mewmory store. |
+| Blank stories | src/mewmory/standalone-source.js is the only way Mewmory reads a blank story: it passes on the passages, the linked lorebook and the branch point, and drops the Cast and everything else Meownuscript keeps in the file. src/endpoints/story-studio.js copies memories on branch and duplicate and stops running work on delete. |
 | Character/lore changes | src/mewmory/sources.js loads current user-owned cards and applicable books. Changed sources acquire new revisions. |
 | Outgoing Roleplay | Generate() calls the native preparation step after prompt transforms/interceptors. Text Completion appends a protected memory section outside the history/story injection. Chat Completion reserves a dedicated Mewmory collection before history allocation. |
 | Final request | The browser generation path rechecks source/record/configuration identity before sending; size is left to the host’s own prompt budget. |

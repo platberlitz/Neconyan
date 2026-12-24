@@ -17,6 +17,7 @@ const { runOperation } = await import('../src/operations/jobs.js');
 const { resetRoleplayAccount } = await import('../src/roleplay-store.js');
 const { createManuscript, listManuscripts, readManuscript, saveManuscript } = await import('../src/story-studio/manuscripts.js');
 const { readStoryStudioState, saveStoryStudioState } = await import('../src/endpoints/story-studio.js');
+const { mutateState } = await import('../src/mewmory/store.js');
 
 function setup(t, owner) {
     const f = fixture(t, false, owner);
@@ -35,6 +36,13 @@ function writtenStory(directories) {
     const state = readStoryStudioState(directories, locator);
     saveStoryStudioState(directories, locator, { archive: [{ id: 'cut', originalIndex: 0, text: 'A cut line' }], ideas: IDEAS }, state.revisions);
     return { id: story.id, chat, locator };
+}
+
+/** Switches Mewmory on in a blank story, and gives back its two files. */
+function remembered(directories, id) {
+    const locator = { chat: id, avatar: '', group: false, standalone: true };
+    mutateState(directories, locator, state => { state.enabled = true; });
+    return ['mewmory.json', 'mewmory.recovery.json'].map(name => path.join('story-studio', 'manuscripts', id, name));
 }
 
 async function restore(p, key, input) {
@@ -57,6 +65,7 @@ test('an account backup carries a blank story, and a complete restore into an em
     const source = setup(t, 'story-source');
     fs.writeFileSync(path.join(source.base.directories.root, 'settings.json'), '{}');
     const { id, chat, locator } = writtenStory(source.base.directories);
+    const memories = remembered(source.base.directories, id);
     const bytes = await backUp(source, 'story-backup');
 
     const target = setup(t, 'story-target');
@@ -70,6 +79,9 @@ test('an account backup carries a blank story, and a complete restore into an em
     assert.deepEqual(readManuscript(target.base.directories, id).chat, chat);
     assert.equal(readStoryStudioState(target.base.directories, locator).archive[0].text, 'A cut line');
     assert.deepEqual(readStoryStudioState(target.base.directories, locator).ideas, IDEAS);
+    for (const file of memories) {
+        assert.deepEqual(fs.readFileSync(path.join(target.base.directories.root, file)), fs.readFileSync(path.join(source.base.directories.root, file)), file);
+    }
 });
 
 test('an account backup keeps the Cast, Private notes and people switched Off, and a complete restore brings them back', async t => {
@@ -127,7 +139,8 @@ test('an account backup keeps the Cast, Private notes and people switched Off, a
 
 test('an account reset removes blank stories', t => {
     const p = setup(t, 'story-reset');
-    writtenStory(p.base.directories);
+    const [memories] = remembered(p.base.directories, writtenStory(p.base.directories).id);
+    assert.ok(fs.existsSync(path.join(p.base.directories.root, memories)));
     resetRoleplayAccount(p.base, p.f.scope, 'reset', { operationKey: 'story-reset' });
     assert.deepEqual(listManuscripts(p.base.directories), []);
     assert.equal(fs.existsSync(path.join(p.base.directories.root, 'story-studio')), false);

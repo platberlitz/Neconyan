@@ -10,6 +10,8 @@ import {
     assertManuscriptId, branchManuscript, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, linkManuscriptLorebook, listManuscriptCasts, listManuscriptLorebooks,
     listManuscripts, listManuscriptTimelines, manuscriptExists, readManuscript, renameManuscript, saveManuscript,
 } from '../story-studio/manuscripts.js';
+import { standaloneDeleted } from '../mewmory/standalone-source.js';
+import { copyStandaloneMemory, standaloneHasMemories } from '../mewmory/store.js';
 import { copyStoryLorebook, withLorebooks, writeStoryLorebook } from '../story-studio/story-lorebook.js';
 
 export const router = express.Router();
@@ -431,7 +433,22 @@ export function deleteGroupStoryStudioSidecars(directories, chatIds) {
     return removed;
 }
 
+/** Gives a finished copy its memories. The story itself is safe by then, so memories that cannot be read only leave the copy without them. */
+function withMemories(directories, id, story, through) {
+    try {
+        copyStandaloneMemory(directories, id, story.id, through);
+        return story;
+    } catch (error) {
+        console.warn('[Meownuscript] A copied story was made without its memories:', error?.code ?? error?.message);
+        return { ...story, memoriesLeftOut: true };
+    }
+}
+
 function duplicateStory(directories, id) {
+    return withMemories(directories, id, copyStory(directories, id));
+}
+
+function copyStory(directories, id) {
     return withLorebooks(directories, lease => {
         let copy = null;
         let removeLorebook = null;
@@ -505,9 +522,9 @@ function importStory(directories, body) {
     });
 }
 
-/** Branches a blank story. The branch gets a lorebook and saved state of its own; its folder is written last. */
+/** Branches a blank story. The branch gets a lorebook and saved state of its own; its folder is written last, then its memories so far. */
 function branchStory(directories, { id, mesId, label }) {
-    return withLorebooks(directories, lease => {
+    const branch = withLorebooks(directories, lease => {
         const undo = [];
         try {
             return branchManuscript(directories, id, { mesId, label }, (metadata, branchId) => {
@@ -522,11 +539,18 @@ function branchStory(directories, { id, mesId, label }) {
             throw error;
         }
     });
+    return withMemories(directories, id, branch, mesId);
 }
 
-function deleteStory(directories, id) {
+/** Its memories sit in the same folder and go with it. Work still running for them is stopped, and may not save anything any more. */
+function deleteStory(directories, id, owner) {
     const removed = deleteManuscript(directories, id);
     deleteStoryStudioSidecar(directories, { scope: 'standalone', chatId: id });
+    try {
+        standaloneDeleted(directories, id, owner);
+    } catch (error) {
+        console.warn('[Meownuscript] Could not stop the Mewmory work of a deleted story:', error?.code ?? error?.message);
+    }
     return removed;
 }
 
@@ -536,7 +560,7 @@ function route(url, handler, field = 'state') {
             const handle = request.user?.profile?.handle;
             if (!handle || !request.user?.directories?.root) return response.sendStatus(401);
             if (request.get('X-Neconyan-Account') !== handle) throw new StoryStudioError(409, 'STORY_STUDIO_ACCOUNT_CHANGED', 'The signed-in account changed. Refresh the page.');
-            return response.json({ ok: true, [field]: handler(request.user.directories, request.body || {}) });
+            return response.json({ ok: true, [field]: handler(request.user.directories, request.body || {}, handle) });
         } catch (error) {
             if (error instanceof StoryStudioError) {
                 return response.status(error.status).json({ ...error.details, ok: false, error: error.message, code: error.code });
@@ -563,4 +587,5 @@ route('/manuscripts/timelines', directories => listManuscriptTimelines(directori
 route('/manuscripts/branch', (directories, body) => branchStory(directories, body), 'story');
 route('/manuscripts/duplicate', (directories, body) => duplicateStory(directories, body.id), 'story');
 route('/manuscripts/import', (directories, body) => importStory(directories, body), 'story');
-route('/manuscripts/delete', (directories, body) => deleteStory(directories, body.id), 'story');
+route('/manuscripts/memories', (directories, body) => ({ any: standaloneHasMemories(directories, assertManuscriptId(body.id)) }), 'story');
+route('/manuscripts/delete', (directories, body, owner) => deleteStory(directories, body.id, owner), 'story');

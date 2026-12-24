@@ -4,6 +4,7 @@
  */
 import * as api from './api.js';
 import { CHAT_KEY } from './core.js';
+import { tellMemoriesLeftOut } from './blank-stories.js';
 import { branchBlankStory, listBlankTimelines } from './standalone.js';
 import { assertCurrentSource, captureSource, sourceIsCurrent } from './state-contract.js';
 import { buildTimelineTree, forkLabelFor, storyCounts, timelineSource } from './timelines.js';
@@ -51,6 +52,7 @@ export async function createBranch(mesId) {
         assertCurrentSource(source, api.ctx());
         if (source.chat[mesId] !== message) throw new Error('The fork passage changed. Select it again.');
         const branch = await branchBlankStory(context.standaloneStory.id, mesId, forkLabelFor(source.chat, mesId));
+        tellMemoriesLeftOut(branch);
         if (sourceIsCurrent(source, api.ctx())) await openBranch(branch.id);
         return branch.id;
     } catch (error) {

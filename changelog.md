@@ -192,6 +192,9 @@
 - Meownuscript stories travel better: **Open a Story Bundle** turns a saved bundle into a new story with its people and chosen ideas, **Copy from another story** brings a cast over, and **Save as a character card** gives someone a card of their own. Blank stories can now branch from any passage and show up under **Timelines**, and **Choose what to import** can bring them over from a backup.
 - You can now talk directly to travelling main characters and the Game Master in **Boxes & Kitties**, show or give them items from your bag, and work through dialogue puzzles with them just like campaign NPCs.
 - Closing the **Characters** drawer or switching to another mode right after it begins opening no longer pops **Characters** back open on top of the screen.
+- In **Boxes & Kitties**, **Reroll choices** now asks your AI model to write a fresh set of scene-specific choices that steer clear of the ones you just passed over, instead of dealing built-in template choices, while still falling back cleanly if you are offline or the model fails.
+- **Mewmory** now works in blank **Meownuscript** stories: switch on **Use Mewmory in this chat** and it remembers your passages and Cast while you write, starts a branch with only what had happened by then, and never reads Private notes or anyone switched **Off**.
+- In **Boxes & Kitties**, **End of Act** screens, **Thinking** notices during character talks, paused error notices, fallback narration, choice prompts, dice roll strips and page counters now sit on solid or high-contrast backing panels so they stay readable over stage art in every layout and theme.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -414,6 +417,10 @@
 - PR #1339 (2026-12-23) `fix(i18n): translate chats, group chats, device sync and the Labs in all 17 languages`
 - PR #1340 (2026-12-23) `feat(boxes-and-kitties): let players talk to main characters and the GM`
 - PR #1341 (2026-12-23) `fix(shell): stop stale character drawer frame from reopening it`
+- PR #1342 (2026-12-24) `feat(meownuscript): remember blank stories with Mewmory`
+- PR #1343 (2026-12-24) `fix(boxes-and-kitties): generate choice rerolls with the model`
+- PR #1345 (2026-12-24) `docs(agents): require pr-screenshots hosting and merge commits`
+- PR #1346 (2026-12-24) `fix(boxes-and-kitties): give transparent table screens readable surfaces`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
