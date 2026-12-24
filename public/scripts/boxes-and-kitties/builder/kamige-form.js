@@ -25,7 +25,6 @@ export const side = (...nodes) => h('div', { class: 'bk-scn-row' }, nodes);
 export const SKILLS = ['notice', 'lore', 'tinker', 'survival', 'persuade', 'intimidate', 'deceive', 'stealth', 'athletics', 'melee', 'ranged', 'defence'].map(id => ({ id, label: skillLabel(id) }));
 export const STAGES = pairs(['noticed', 'Noticed'], ['acquaintance', 'Acquaintance'], ['familiar', 'Familiar'], ['friendly', 'Friendly'], ['close', 'Close'],
     ['confidant', 'Confidant'], ['intimate', 'Intimate'], ['devoted', 'Devoted']);
-const RESULTS = pairs(['criticalSuccess', 'Critical success'], ['success', 'Success'], ['partial', 'Partial success'], ['failure', 'Failure'], ['criticalFailure', 'Critical failure']);
 
 /** A part of a kamige, or one of the lists it shares with a campaign, safe to change. */
 export function read(state, part) {
@@ -153,8 +152,14 @@ export function drawer(label, body, open = false, extra = '') {
 export const shutter = (ctx, label, body) => drawer(`Show spoilers: ${label}`, body, ctx.spoilers === true, ' bk-bld-shutter');
 
 /** What each of the five results of a roll says. Only a story written ahead needs them. */
-export function resultFields(name, results, set) {
-    return RESULTS.map(({ id, label }) => textField({
+export function resultFields({ translate }, name, results, set) {
+    return pairs(
+        ['criticalSuccess', translate('Critical success', 'scoped.dice.critical_success')],
+        ['success', translate('Success', 'scoped.dice.success')],
+        ['partial', translate('Partial success', 'scoped.dice.partial_success')],
+        ['failure', translate('Failure', 'scoped.dice.failure')],
+        ['criticalFailure', translate('Critical failure', 'scoped.dice.critical_failure')],
+    ).map(({ id, label }) => textField({
         name: `${name}.${id}`, label, value: results?.[id] ?? '', max: 280, area: true, onInput: text => set(id, text),
     }).element);
 }

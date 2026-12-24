@@ -58,7 +58,7 @@ function bind(state, part, name, find) {
         /** An entry inside this one; `as` is its name in the fields where that is not its path. */
         at: (path, as = path) => bind(state, part, `${name}.${as}`, value => String(path).split('.').reduce((node, key) => (Array.isArray(node) ? node[key] : node && (node[key] ??= {})), find(value))),
         rows: (key, spec) => rows({ ...entries(key), ...spec }),
-        results: as => resultFields(as, now().results, (key, value) => change(entry => { (entry.results ??= {})[key] = value; })),
+        results: (ctx, as) => resultFields(ctx, as, now().results, (key, value) => change(entry => { (entry.results ??= {})[key] = value; })),
         area: (key, label, max, extra) => text(key, label, max, { area: true, ...extra }),
         pick: (key, label, options, extra = SET) => choose(key, label, now()[key], options, value => set(key, value || null), extra),
         lines: (key, label, max, each, extra) => linesField({ name: `${name}.${key}`, label, value: now()[key] ?? [], max, each, rows: 3, onInput: value => set(key, value), ...extra }).element,
@@ -293,7 +293,7 @@ function hearingCard(ctx, { id }) {
                 sectionTitle('Press hard'),
                 skill.text('text', 'What the player does', 140, LONG),
                 one.choose('skill', 'Skill', skill.now().skills?.[0], SKILLS, value => skill.set('skills', [value]), SET),
-                ...(ahead(state) ? skill.results(`testimonies.${id}.results`) : []),
+                ...(ahead(state) ? skill.results(ctx, `testimonies.${id}.results`) : []),
                 sectionTitle('The costly way'),
                 costly.text('text', 'What the player does instead', 140, { hint: 'At least 12 characters. It always works.' }),
                 costly.area('says', 'What they admit then', 280),
@@ -464,7 +464,7 @@ function actionFields(ctx, part, name, find) {
     return [
         one.pick('skill', 'Skill', SKILLS),
         one.text('text', 'What the player does', 140, LONG),
-        ahead(ctx.state) ? drawer('What each result says', () => one.results(`${name}.results`)) : null,
+        ahead(ctx.state) ? drawer('What each result says', () => one.results(ctx, `${name}.results`)) : null,
     ];
 }
 

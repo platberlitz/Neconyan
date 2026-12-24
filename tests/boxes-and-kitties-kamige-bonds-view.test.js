@@ -46,6 +46,15 @@ test('the Brief offers the switch for the last hearing only when there is one, a
     expect(shown([{ id: 'hearing-1', decisive: true }]).checked).toBe(false);
 });
 
+test('names the five results with the dice captions', async () => {
+    const { resultFields } = await import('../public/scripts/boxes-and-kitties/builder/kamige-form.js');
+    const translate = (text, key) => `${key}: ${text}`;
+    expect(resultFields({ translate }, 'result', {}, () => {}).map(textOf)).toEqual([
+        'scoped.dice.critical_success: Critical success', 'scoped.dice.success: Success', 'scoped.dice.partial_success: Partial success',
+        'scoped.dice.failure: Failure', 'scoped.dice.critical_failure: Critical failure',
+    ].map(label => expect.stringContaining(label)));
+});
+
 describe('the lists of the Maker', () => {
     test('ask before words are lost, and let an empty entry go at once', async () => {
         const { rows } = await import('../public/scripts/boxes-and-kitties/builder/parts.js');
