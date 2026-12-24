@@ -10,7 +10,7 @@ const inKamige = () => Boolean(document.getElementById('bk-root')?.dataset.bkKin
 const IGNORE = 'true';
 let requestCounter = 0;
 
-function makeRequestId(prefix) {
+export function makeRequestId(prefix) {
     return `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${(requestCounter += 1).toString(36)}`}`;
 }
 
@@ -19,7 +19,7 @@ function restoreTriggerFocus(trigger) {
 }
 
 // Cancel is the default and takes focus, so Enter or Escape never commits by accident.
-async function ask(wrap, okButton, trigger) {
+export async function ask(wrap, okButton, trigger) {
     const popup = new Popup(wrap, POPUP_TYPE.CONFIRM, '', {
         okButton,
         cancelButton: 'Cancel',
@@ -81,7 +81,7 @@ function titleRef(title) {
 }
 
 // Asks, sends, and when the Hall filled up meanwhile asks once more with the park list.
-async function withParking({ parkList, needsPark, trigger, build, send }) {
+export async function withParking({ parkList, needsPark, trigger, build, send }) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
         const pick = { id: needsPark ? (parkList[0]?.id || null) : null };
         const park = needsPark && parkList.length > 0
@@ -105,7 +105,7 @@ async function withParking({ parkList, needsPark, trigger, build, send }) {
     return { cancelled: true };
 }
 
-function activeList(activeCampaigns, ...exclude) {
+export function activeList(activeCampaigns, ...exclude) {
     return Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id && !exclude.includes(row.id)) : [];
 }
 
@@ -118,9 +118,7 @@ export async function confirmSaveOnce({ api, campaignId, seq, revision = 0, turn
         }),
         h('p', {
             class: 'bk-save-confirm-note',
-            text: inKamige()
-                ? `Marks Chapter ${act}, Turn ${turn}. A roll already made stays the same if you load later.`
-                : `Marks Act ${act}, Turn ${turn}. A roll already made stays the same if you load later.`,
+            text: `Marks Act ${act}, Turn ${turn}. A roll already made stays the same if you load later.`,
         }),
     ]);
     if (!await ask(wrap, 'Save once', trigger)) return { saved: false, cancelled: true };
@@ -162,12 +160,8 @@ export async function confirmLoadSave({
                 h('p', {
                     class: 'bk-load-confirm-lead',
                     text: isEnded && !liveId
-                        ? (inKamige()
-                            ? `Starts a new continuation from Chapter ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`
-                            : `Starts a new continuation from Act ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`)
-                        : (inKamige()
-                            ? `Starts a fresh continuation from Chapter ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`
-                            : `Starts a fresh continuation from Act ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`),
+                        ? `Starts a new continuation from Act ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`
+                        : `Starts a fresh continuation from Act ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`,
                 }),
                 titleRef(title),
                 isIroncat === true || tier === 'ironcat'
@@ -205,10 +199,10 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                 h('h3', { class: 'bk-load-confirm-title', text: 'Play this adventure again?' }),
                 h('p', {
                     class: 'bk-load-confirm-lead',
-                    text: 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
+                    text: inKamige() ? 'Starts a new telling from the beginning, with its own saves. The one you finished stays in the Hall of Records.' : 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
                 }),
                 titleRef(title),
-                radioGroup({
+                inKamige() ? null : radioGroup({
                     className: 'bk-park-chooser bk-restart-points',
                     legend: 'Start from',
                     name: 'bk-restart-point',
@@ -218,7 +212,7 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                             value: 'save',
                             title: 'Saved checkpoint',
                             meta: Number.isInteger(restart?.savedTurn)
-                                ? (inKamige() ? `Chapter ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}` : `Act ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}`)
+                                ? `Act ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}`
                                 : 'No checkpoint was saved',
                             disabled: restart?.fromSave !== true,
                         },

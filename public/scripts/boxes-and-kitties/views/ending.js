@@ -128,7 +128,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                 sectionTitle('Colophon'),
                 colophon(result, { kittyless }),
             ]),
-            h('p', { class: 'bk-quiet bk-finished', text: 'This story is finished. You can read it, and you can start a new one.' }),
+            h('p', { class: 'bk-quiet bk-finished', text: result?.save?.slots ? 'This story is finished. You can read it, load a save or start a new telling.' : 'This story is finished. You can read it, and you can start a new one.' }),
             result?.save?.damaged
                 ? h('p', { class: 'bk-quiet bk-save-damaged', text: 'Save unavailable. Restore the original backup.' })
                 : null,

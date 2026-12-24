@@ -489,9 +489,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 class: 'bk-setup-large-cast-warn',
                 text: `Large main cast (${(draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
             }) : null,
-            h('li', { text: 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
+            h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
-            h('li', { text: 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
+            h('li', { text: kamige?.ending ?? 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
         ].filter(Boolean));
     }
 

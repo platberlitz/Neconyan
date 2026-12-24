@@ -547,7 +547,7 @@ export function createTableSide({
                     saveOnceItem.disabled = true;
                     saveOnceItem.dataset.bkSaveState = 'used';
                 } else {
-                    if (labelEl) labelEl.textContent = 'Save once';
+                    if (labelEl) labelEl.textContent = view.state?.kamige ? 'Save' : 'Save once';
                     saveOnceItem.disabled = !save.canSave || Boolean(view.state?.parked);
                     saveOnceItem.dataset.bkSaveState = save.canSave ? 'ready' : 'not-ready';
                 }
@@ -566,13 +566,9 @@ export function createTableSide({
         }
     }
 
-    async function confirmForfeit(intent) {
+    async function confirmForfeit(intent, words) {
         const view = getView();
-        const confirmed = await actions.confirm({
-            title: 'Forfeit this campaign?',
-            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, and this ending is permanent. Play again only starts a separate copy.',
-            ok: 'Forfeit',
-        });
+        const confirmed = await actions.confirm(words);
         if (!confirmed || isDestroyed()) return;
         await intent(() => api.forfeit(view.id, { seq: view.state.seq, confirm: 'forfeit' }));
     }

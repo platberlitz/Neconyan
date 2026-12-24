@@ -346,8 +346,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onOpenLog: trigger => openStoryLog(trigger),
     });
     // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
-    reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'));
-    const hearing = scene?.createHearing({ api, view: () => view, intent, update, cue, say: text => { announcer.textContent = text; } });
+    const tools = { api, view: () => view, intent, update, cue, say: text => { announcer.textContent = text; } };
+    reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'), tools);
+    const hearing = scene?.createHearing(tools);
     const battleHolder = h('div', { class: 'bk-battle-holder' });
     const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
     const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript]);
@@ -642,10 +643,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (result?.campaign) update(result.campaign);
     }
 
-    async function forfeit() {
+    async function forfeit(words) {
         toggleMenu(false);
         const side = sideController || await ensureSide();
-        if (side && !destroyed) await side.confirmForfeit(intent);
+        if (side && !destroyed) await side.confirmForfeit(intent, words);
     }
 
     // The ruling is said before its narration, whichever of the reply and the live update comes first.

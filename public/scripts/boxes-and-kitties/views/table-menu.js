@@ -12,12 +12,16 @@ export function fillTableMenu(menu, ctx) {
         role: 'menuitem',
         onclick: event => { toggleMenu(false); onclick(event); },
     });
+    const kamige = Boolean(getView().state?.kamige);
     const mp = fn => import('../components/models-profiles.js').then(fn);
-    const saveOnceItem = mi('Save once', 'fa-floppy-disk', 'bk-menu-save-once', async e => {
+    const saveOnceItem = mi(kamige ? 'Save' : 'Save once', 'fa-floppy-disk', 'bk-menu-save-once', async e => {
         const view = getView();
         if (!actions.saveCampaign || !view.save?.canSave) return;
         const out = await actions.saveCampaign(view, e.currentTarget);
-        if (out?.saved) { say('Save recorded. You can load it any time, even after the adventure ends.'); await refetch(); }
+        if (!out?.saved) return;
+        // A kamige's own list has already said so.
+        if (!kamige) say('Save recorded. You can load it any time, even after the adventure ends.');
+        await refetch();
     });
     const loadSaveItem = mi('Load save', 'fa-rotate-left', 'bk-menu-load-save', e => {
         const view = getView();
@@ -123,7 +127,9 @@ export function fillTableMenu(menu, ctx) {
         chatStyleItem,
         api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
-        mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
+        mi(kamige ? 'Give up this kamige' : 'Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit(kamige
+            ? { title: 'Give up this kamige?', text: 'This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there.', ok: 'Give up' }
+            : { title: 'Forfeit this campaign?', text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, and this ending is permanent. Play again only starts a separate copy.', ok: 'Forfeit' })),
     ].filter(Boolean));
     return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem, chatStyleItem };
 }

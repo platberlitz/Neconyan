@@ -7,7 +7,12 @@ const AUTO_BASE_MS = 1200;
 const AUTO_PER_CHARACTER_MS = 35;
 const AUTO_RETRY_MS = 500;
 const SEEN_MAX = 400;
+// Long enough for a page to be drawn, too short to wait for.
+const SKIP_MS = 60;
 const PRESSABLE = 'a, button, input, select, textarea, summary, [role="button"], [contenteditable="true"]';
+
+/** A line as it compares: pages may trim it, split it or dress it. */
+const plain = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** How long Auto leaves a shown line on the page. */
 export function autoPause(length) {
@@ -20,13 +25,13 @@ export function shownAfter(rate, elapsedMs, length) {
 }
 
 /**
- * The reader row of a kamige: Log, Auto and Speed. The whole line is in the
+ * The reader row of a kamige: Log, Auto and Speed, and Skip over lines already read. The whole line is in the
  * page from the start; only a highlight hides the part not reached yet, so
  * screen readers and copying always have all of it.
- * @param {{host: HTMLElement, root: HTMLElement, logButton?: HTMLElement|null}} options
- *   host is the story pager's element
+ * @param {{host: HTMLElement, root: HTMLElement, logButton?: HTMLElement|null, tools?: object|null}} options
+ *   host is the story pager's element; tools are the table's view, intent, update, say and api
  */
-export function createReader({ host, root, logButton = null }) {
+export function createReader({ host, root, logButton = null, tools = null }) {
     const doc = host.ownerDocument;
     const view = doc.defaultView;
     const registry = view.CSS?.highlights;
@@ -37,15 +42,18 @@ export function createReader({ host, root, logButton = null }) {
     let frame = 0;
     let timer = 0;
     let destroyed = false;
+    let skipping = false;
 
     const auto = button('Auto', { iconName: 'fa-play', className: 'bk-reader-btn', onclick: () => setPrefs({ auto: !prefs.auto }) });
     const speed = button('Speed', { iconName: 'fa-forward', className: 'bk-reader-btn', onclick: () => {
         const at = SPEEDS.findIndex(entry => entry.id === prefs.speed);
         setPrefs({ speed: SPEEDS[(at + 1) % SPEEDS.length].id });
     } });
+    const skip = button('Skip', { iconName: 'fa-forward-fast', className: 'bk-reader-btn bk-reader-skip', onclick: () => (skipping ? stopSkip() : startSkip()) });
+    skip.hidden = true;
     const speedText = h('span', { class: 'bk-reader-speed' });
     speed.replaceChildren(...[speed.querySelector('i'), speedText].filter(Boolean));
-    const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed].filter(Boolean));
+    const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed, skip].filter(Boolean));
 
     const isSpeaking = () => Boolean(root.querySelector('[data-bk-voice-state="speaking"], [data-bk-voice-state="loading"]'));
     // The app keeps closed dialogs in the page: only one that shows holds Auto.
@@ -128,7 +136,7 @@ export function createReader({ host, root, logButton = null }) {
         const same = line?.text === text;
         if (same && line.target === target) return;
         const from = same ? line.shown : 0;
-        const done = !text || (same && line.done) || seen.has(text) || !rate();
+        const done = !text || (same && line.done) || seen.has(text) || skipping || !rate();
         view.cancelAnimationFrame(frame);
         line = { target, text, from, shown: from, start: null, at: 0, nodes: nodesOf(target), done };
         if (done) return void finish();
@@ -141,7 +149,7 @@ export function createReader({ host, root, logButton = null }) {
 
     function planTurn() {
         view.clearTimeout(timer);
-        if (destroyed || !prefs.auto || !line?.done) return;
+        if (destroyed || skipping || !prefs.auto || !line?.done) return;
         timer = view.setTimeout(turn, autoPause(line.text.length));
     }
 
@@ -157,10 +165,62 @@ export function createReader({ host, root, logButton = null }) {
         if (next && !next.disabled) next.click();
     }
 
+    /** Whether the open page holds only lines the player has read before. */
+    function pageRead(target) {
+        const { reading, state } = tools?.view() ?? {};
+        const { lines = [] } = state?.turns?.at(-1) ?? state?.opening ?? {};
+        const text = plain(target?.textContent);
+        if (!text || reading?.lines?.length !== lines.length) return false;
+        const found = lines.map((entry, index) => plain(entry.text).includes(text) && reading.lines[index]);
+        return found.includes(true) && !lines.some((entry, index) => !reading.lines[index] && plain(entry.text).includes(text));
+    }
+
+    /** A scene written as you play is read or unread as a whole, so the server tells it in short. */
+    const sceneRead = () => tools?.view().reading?.scene === true;
+
+    function drawSkip(target) {
+        const hidden = !skipping && !pageRead(target) && !sceneRead();
+        if (hidden && doc.activeElement === skip) auto.focus({ preventScroll: true });
+        skip.hidden = hidden;
+        skip.setAttribute('aria-pressed', String(skipping));
+    }
+
+    function startSkip() {
+        if (!pageRead(activePage()?.querySelector('.bk-bubble-text'))) return void skipScene();
+        skipping = true;
+        finish();
+        sync();
+    }
+
+    function stopSkip(reason = 'Skip stopped.') {
+        skipping = false;
+        view.clearTimeout(timer);
+        tools?.say(reason);
+        sync();
+    }
+
+    async function skipScene() {
+        const { id, state } = tools.view();
+        const answer = await tools.intent(() => tools.api.call('POST', `/campaigns/${encodeURIComponent(id)}/skip`, { seq: state.seq }));
+        if (!answer || destroyed) return;
+        // What the scene marks belong to is past now.
+        tools.update({ ...tools.view(), state: answer.state, reading: null });
+        tools.say('Stopped at a choice.');
+    }
+
+    function skipOn() {
+        const next = host.querySelector('.bk-pager-next');
+        if (destroyed || !skipping) return;
+        if (isCovered() || !next || next.disabled) return void stopSkip();
+        next.click();
+    }
+
     /** Called after every page turn and redraw, before the browser paints. */
     function sync() {
         if (destroyed) return;
         const target = activePage()?.querySelector('.bk-bubble-text');
+        if (skipping && !pageRead(target)) return void stopSkip(target ? 'Stopped at a new line.' : 'Stopped at a choice.');
+        drawSkip(target);
         if (target) {
             begin(target);
         } else {
@@ -169,9 +229,16 @@ export function createReader({ host, root, logButton = null }) {
             line = null;
         }
         planTurn();
+        if (!skipping) return;
+        view.clearTimeout(timer);
+        timer = view.setTimeout(skipOn, SKIP_MS);
     }
 
     function onTap(event) {
+        if (skipping) {
+            if (activePage()?.contains(event.target)) stopSkip();
+            return;
+        }
         if (!activePage()?.contains(event.target) || event.target.closest(PRESSABLE)) return;
         if (!line || String(view.getSelection?.() ?? '')) return;
         if (!line.done) {

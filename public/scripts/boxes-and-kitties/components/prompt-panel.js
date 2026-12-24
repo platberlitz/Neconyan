@@ -22,6 +22,7 @@ const FALLBACK_HARD_RULES = Object.freeze([
         id: 'permadeath-and-archive-lock',
         title: 'Permadeath and archive lock',
         detail: 'Death and a Cosy Mystery broken ending seal the campaign in the archive permanently.',
+        kamige: 'When your story ends, that telling is closed. You can still load a save from before it.',
     }),
     Object.freeze({
         id: 'spoken-dialogue-bounds',
@@ -88,7 +89,7 @@ export function createPromptPanel({
             dataset: { bkHardRule: rule.id || '' },
         }, [
             h('strong', { class: 'bk-hard-rule-name', text: rule.title }),
-            h('span', { class: 'bk-hard-rule-detail', text: `: ${rule.detail}` }),
+            h('span', { class: 'bk-hard-rule-detail', text: `: ${(document.getElementById('bk-root')?.dataset.bkKind && rule.kamige) || rule.detail}` }),
         ])));
     }
     renderRules(hardRules);

@@ -1,0 +1,166 @@
+/* global document, window, MutationObserver */
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, goToChoicesPage, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+
+// Saving, loading and skipping in a kamige, by hand (milestone V7).
+
+test.describe.configure({ mode: 'serial' });
+
+const SAVES = '#bk-saves';
+const slot = (page, id) => page.locator(`${SAVES} [data-bk-slot="${id}"]`);
+const meta = page => page.locator(`${ROOT} .bk-topbar-meta`).first();
+const asked = page => page.locator('#bk-load-confirm').last();
+const record = process.env.NECONYAN_BK_SCREENS_DIR;
+
+async function openMenu(page, phone, item) {
+    await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+    await press(page, page.locator(`${ROOT} ${item}`), phone);
+}
+
+/** The buttons of the dialog on top: the last one opened. */
+const answer = (page, phone, name) => press(page, page.locator('dialog.popup[open]').last().getByRole('button', { name, exact: true }), phone);
+
+const smallTargets = page => page.locator(`${SAVES} button`).evaluateAll(nodes => nodes
+    .map(node => ({ slot: node.dataset.bkSlot ?? node.getAttribute('aria-label'), box: node.getBoundingClientRect() }))
+    .filter(({ box }) => box.width < 44 || box.height < 44)
+    .map(({ slot: name }) => name));
+
+async function toFirstPage(page, phone) {
+    const back = page.locator(`${ROOT} .bk-pager-prev`);
+    for (let turned = 0; turned < 40 && await back.isEnabled(); turned++) await press(page, back, phone);
+}
+
+for (const phone of [true, false]) {
+    const size = phone ? 'phone' : 'desktop';
+
+    test(`a kamige is saved, loaded, skipped and given up on ${size}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const viewport = phone ? { width: 393, height: 852 } : { width: 1280, height: 900 };
+        const { page } = await openAccount(app, { phone, contextOptions: record ? { recordVideo: { dir: `${record}/video-${size}`, size: viewport } } : {} });
+        const filmed = Date.now();
+        await openKamige(page);
+        await beginStory(page, 'Kneading You', phone);
+        await settled(page);
+        await closeStageCard(page, phone);
+        const skip = page.locator(`${ROOT} .bk-reader-skip`);
+        await expect(skip, 'nothing has been read before').toBeHidden();
+        const started = await meta(page).textContent();
+
+        // The list, empty and then filled.
+        await openMenu(page, phone, '.bk-menu-save-once');
+        await expect(page.locator(`${SAVES} .bk-save-slot`)).toHaveCount(20);
+        await screenshot(page, info, `saves-empty-${size}`);
+        expect(await smallTargets(page)).toEqual([]);
+        await press(page, slot(page, '1'), phone);
+        await expect(page.locator(`${SAVES} .bk-saves-status`)).toHaveText('Saved. You can load it any time, even after the story ends.');
+        await expect(slot(page, '1')).toContainText('Chapter 1');
+        for (let next = 2; next <= 20; next++) {
+            await slot(page, String(next)).click();
+            await expect(slot(page, String(next))).toContainText('Chapter 1');
+        }
+        await screenshot(page, info, `saves-full-${size}`);
+        expect(await smallTargets(page)).toEqual([]);
+
+        // A full place asks first, and Cancel leaves it.
+        const stamp = await slot(page, '1').textContent();
+        await press(page, slot(page, '1'), phone);
+        await expect(asked(page)).toHaveText('Replace this save?What was in the slot is gone after this.');
+        await screenshot(page, info, `saves-replace-${size}`);
+        await answer(page, phone, 'Cancel');
+        await expect(slot(page, '1')).toHaveText(stamp);
+        await press(page, page.locator(`${SAVES} .bk-save-delete`).last(), phone);
+        await answer(page, phone, 'Delete');
+        await expect(slot(page, '20')).toContainText('Empty');
+        await answer(page, phone, 'Close');
+
+        for (let turn = 0; turn < 3; turn++) {
+            await follow(page, () => playOne(page, phone, turn));
+            await settled(page);
+        }
+        const moved = await meta(page).textContent();
+        await expect(meta(page)).not.toHaveText(started);
+
+        // Loading goes straight from table to table: the Hall never shows on the way.
+        // This account has no downloaded art, so one place is given a picture to show how it stands.
+        await page.route('**/saves', async route => {
+            const response = await route.fetch();
+            const shelf = await response.json();
+            shelf.slots.find(entry => entry.slot === '1').saved.picture = '/img/boxes-and-kitties/core/bg-cm-tea-shop.webp';
+            await route.fulfill({ response, json: shelf });
+        }, { times: 1 });
+        await openMenu(page, phone, '.bk-menu-load-save');
+        await expect(slot(page, '1')).toBeVisible();
+        await expect.poll(() => slot(page, '1').locator('img').evaluate(node => node.naturalWidth)).toBeGreaterThan(0);
+        await screenshot(page, info, `saves-load-list-${size}`);
+        await press(page, slot(page, '1'), phone);
+        await expect(asked(page)).toHaveText('Load this save?Where you are now is kept as \'Before your last load\'. A roll already made stays the same.');
+        await screenshot(page, info, `saves-load-question-${size}`);
+        await page.evaluate(() => {
+            window.bkHallSeen = false;
+            new MutationObserver(() => { window.bkHallSeen ||= Boolean(document.querySelector('#bk-root .bk-hall')); })
+                .observe(document.getElementById('bk-root'), { childList: true, subtree: true });
+        });
+        await answer(page, phone, 'Load save');
+        await expect(meta(page)).toHaveText(started, { timeout: 30000 });
+        await settled(page);
+        expect(await page.evaluate(() => window.bkHallSeen)).toBe(false);
+        await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
+
+        // What was read is passed over, up to the choice, which stays the player's.
+        await toFirstPage(page, phone);
+        await expect(skip).toBeVisible();
+        const row = await page.locator(`${ROOT} .bk-reader > button:visible`).evaluateAll(nodes => nodes.map(node => {
+            const box = node.getBoundingClientRect();
+            return { top: Math.round(box.top), tall: box.height >= 44, wide: box.width >= 44, whole: node.scrollWidth <= node.clientWidth + 1 };
+        }));
+        expect(row).toEqual(row.map(() => ({ top: row[0].top, tall: true, wide: true, whole: true })));
+        expect(row).toHaveLength(4);
+        await screenshot(page, info, `skip-offered-${size}`);
+        if (record) console.log(`skip ${size} at ${(Date.now() - filmed) / 1000}`);
+        await page.waitForTimeout(700);
+        await press(page, skip, phone);
+        await expect(page.locator(`${ROOT} .bk-announce`).first()).toHaveText('Stopped at a choice.', { timeout: 15000 });
+        await expect(page.locator(`${ROOT} .bk-page--choices[data-bk-active="true"]`)).toBeVisible();
+        await expect(skip).toBeHidden();
+        await expect(meta(page), 'no choice was made').toHaveText(started);
+        await page.waitForTimeout(700);
+        await screenshot(page, info, `skip-stopped-${size}`);
+
+        // A second press stops it on the way.
+        await toFirstPage(page, phone);
+        await skip.dblclick({ delay: 0 });
+        await expect(page.locator(`${ROOT} .bk-announce`).first()).toHaveText('Skip stopped.');
+        expect(await layoutProblems(page)).toEqual([]);
+
+        // The place left by the load is kept, and leads back.
+        await openMenu(page, phone, '.bk-menu-load-save');
+        await expect(slot(page, 'before')).toContainText('Before your last load');
+        await press(page, slot(page, 'before'), phone);
+        await answer(page, phone, 'Load save');
+        await expect(meta(page)).toHaveText(moved, { timeout: 30000 });
+        await settled(page);
+
+        await openMenu(page, phone, '.bk-forfeit');
+        const giveUp = page.locator('dialog.popup[open]').last();
+        await expect(giveUp).toContainText('Give up this kamige?');
+        await expect(giveUp).toContainText('This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there.');
+        await screenshot(page, info, `give-up-${size}`);
+        await answer(page, phone, 'Give up');
+        await expect(page.locator(`${ROOT} .bk-finished`)).toHaveText('This story is finished. You can read it, load a save or start a new telling.', { timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-load-save-btn`), phone);
+        await press(page, slot(page, '1'), phone);
+        await expect(asked(page)).toHaveText('Load this save?The ending you reached is kept. A roll already made stays the same.');
+        await screenshot(page, info, `saves-ended-question-${size}`);
+        await answer(page, phone, 'Load save');
+        await expect(meta(page)).toHaveText(started, { timeout: 30000 });
+        await settled(page);
+        await goToChoicesPage(page, phone);
+        await openMenu(page, phone, '.bk-menu-load-save');
+        await expect(slot(page, '1')).toBeVisible();
+        await answer(page, phone, 'Close');
+        if (record) console.log(`film ${size} at ${(Date.now() - filmed) / 1000}`);
+        await page.context().close();
+    });
+}

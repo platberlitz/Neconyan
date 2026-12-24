@@ -64,6 +64,10 @@
             "seconds": 160,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-saves.e2e.js": {
+            "seconds": 85,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-testimony.e2e.js": {
             "seconds": 135,
             "tests": 2

@@ -121,8 +121,8 @@ export function nameChapter(strip, chapter, turn, round) {
 }
 
 /** Puts the reader row under the story pages and moves their Log button into it. */
-export function mountReader(host, root) {
-    const reader = createReader({ host, root, logButton: host.querySelector('.bk-relog-btn') });
+export function mountReader(host, root, tools) {
+    const reader = createReader({ host, root, logButton: host.querySelector('.bk-relog-btn'), tools });
     const more = mountMore(host, root);
     host.append(reader.element);
     return { ...reader, destroy: () => { more.destroy(); reader.destroy(); } };

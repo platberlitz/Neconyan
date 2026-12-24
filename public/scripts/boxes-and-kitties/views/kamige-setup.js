@@ -29,6 +29,8 @@ export function createKamigeSetup(cards = []) {
         icon: 'fa-book-open-reader',
         title: 'New kamige',
         rolls: 'Every roll is final, and a visual novel has no rerolls.',
+        saves: 'You can save and load freely, even after the story ends. A roll already made stays the same.',
+        ending: 'An ending you reach is kept. You can still load a save and look for another one.',
         // The campaign notes of these two speak of rerolls.
         tiers: { feral: 'Hard odds, with no Second Winds.', ironcat: 'Brutal odds, with no Second Winds.' },
         accept: 'I understand my choices decide whose story I follow',

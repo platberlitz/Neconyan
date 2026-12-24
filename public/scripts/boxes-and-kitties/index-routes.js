@@ -64,12 +64,14 @@ async function runDialog(ctx, state, { id, label, withOverview = true, extra = n
     }
 }
 
+const openKamigeSaves = options => import('./views/kamige-saves.js').then(module => module.openSaves(options));
+
 export function runSaveCampaignAction(ctx, state, view, trigger) {
     return runDialog(ctx, state, {
         id: view?.id,
         label: 'save',
         withOverview: false,
-        open: (dialog, { api }) => dialog.confirmSaveOnce({
+        open: (dialog, { api }) => state.root.dataset.bkKind ? openKamigeSaves({ api, view, trigger }) : dialog.confirmSaveOnce({
             api,
             campaignId: view.id,
             seq: view.state?.seq ?? 0,
@@ -86,7 +88,7 @@ export function runLoadSaveAction(ctx, state, info, trigger) {
         id: info?.id,
         label: 'load save',
         extra: () => state.api.campaignSave(info.id),
-        open: (dialog, common, save) => dialog.confirmLoadSave({
+        open: (dialog, common, save) => state.root.dataset.bkKind ? openKamigeSaves({ ...common, id: info.id, trigger }) : dialog.confirmLoadSave({
             ...common,
             campaignId: info.id,
             title: info.title || 'Untitled',

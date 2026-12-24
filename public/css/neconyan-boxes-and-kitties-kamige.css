@@ -1,7 +1,10 @@
 /* Kamige Maker: the reader row, the scene's Choices page and what a kamige leaves out. Loaded only when a kamige opens. */
 #bk-root ::highlight(bk-unread) { color: transparent; text-shadow: none; }
 #bk-root .bk-reader { display: flex; flex: 0 0 auto; gap: 0.375rem; width: 100%; margin-top: 0.375rem; }
-#bk-root .bk-table-view .bk-reader > button { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 0.375rem; min-width: 44px; min-height: 44px; margin: 0; padding: 0 0.5rem; white-space: nowrap; }
+#bk-root .bk-table-view .bk-reader > button[hidden] { display: none; }
+#bk-root .bk-table-view .bk-reader > button:not([hidden]) { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 0.375rem; min-width: 44px; min-height: 44px; margin: 0; padding: 0 0.5rem; white-space: nowrap; }
+/* With Skip in the row, the longest label gets the room it needs. */
+#bk-root .bk-table-view .bk-reader:has(> .bk-reader-skip:not([hidden])) > button { flex-basis: auto; }
 #bk-root .bk-table-view .bk-reader > button:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
 #bk-root .bk-table-view .bk-reader > button[aria-pressed='true'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
 
@@ -207,3 +210,19 @@
 @media (prefers-reduced-motion: reduce) { #bk-root .bk-bond-chip { animation: none; } }
 /* The dice card on a kamige's last page already says what was rolled. */
 #bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-card ~ .bk-ruling-roll { display: none; }
+
+/* The save list: every place is one button, with its bin beside it. */
+.bk-saves { display: flex; flex-direction: column; gap: 0.5rem; color: var(--neco-ink); text-align: start; }
+.bk-saves > :is(h3, p) { margin: 0; }
+/* Said where it is seen, however far down the pressed place is. */
+.bk-saves .bk-saves-status { position: sticky; z-index: 1; top: 0; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--neco-raised); }
+.bk-saves .bk-saves-status:empty { display: none; }
+.bk-saves .bk-saves-list { display: grid; gap: 0.5rem; margin: 0; padding: 2px; list-style: none; }
+.bk-saves li { display: flex; gap: 0.375rem; min-width: 0; }
+.bk-saves .bk-save-slot.menu_button { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-start; gap: 0.75rem; width: auto; min-width: 0; min-height: 60px; margin: 0; padding: 0.375rem 0.5rem; text-align: start; white-space: normal; }
+.bk-saves .bk-save-picture { display: grid; flex: 0 0 72px; place-items: center; width: 72px; height: 48px; border-radius: 6px; background: var(--neco-raised); object-fit: cover; }
+.bk-saves .bk-save-copy { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; font-weight: 400; line-height: 1.3; }
+.bk-saves .bk-save-scene { display: flex; flex-wrap: wrap; column-gap: 0.5rem; }
+.bk-saves .bk-save-date { color: var(--neco-muted); font-size: 0.8125rem; }
+.bk-saves .bk-save-delete { display: inline-grid; flex: 0 0 44px; align-self: center; place-items: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--neco-ink); cursor: pointer; }
+.bk-saves :is(.bk-save-slot, .bk-save-delete):focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }

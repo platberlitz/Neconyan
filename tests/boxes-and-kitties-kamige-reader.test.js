@@ -10,7 +10,7 @@ const LINE = 'The first loaf is always the one you learn from.';
 const PREFS = 'neconyan-bk-kamige-reading';
 
 /** A page with one line, and a clock the test moves by hand. */
-function page({ highlights = true, reducedMotion = false, perf = 'full', prefs = null } = {}) {
+function page({ highlights = true, reducedMotion = false, perf = 'full', prefs = null, tools = null } = {}) {
     const store = new Map(prefs ? [[PREFS, JSON.stringify(prefs)]] : []);
     globalThis.localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) };
     const doc = installFakeDom();
@@ -53,7 +53,7 @@ function page({ highlights = true, reducedMotion = false, perf = 'full', prefs =
     slide.contains = node => node === slide || node === bubble;
     const root = h('div', { id: 'bk-root', dataset: { bkPerf: perf } }, [host]);
     doc.body.append(root);
-    const reader = createReader({ host, root });
+    const reader = createReader({ host, root, tools });
     host.append(reader.element);
     return {
         bubble, doc, reader, root, slide, view,
@@ -64,7 +64,7 @@ function page({ highlights = true, reducedMotion = false, perf = 'full', prefs =
         ring() { const due = [...timers.values()]; timers.clear(); for (const timer of due) timer.fn(); },
         tap: (target = bubble) => listeners.click({ target }),
         seen: type => heard[type](),
-        buttons: () => reader.element.querySelectorAll('button'),
+        buttons: () => [...reader.element.querySelectorAll('button')].filter(button => !button.hidden),
         saved: () => JSON.parse(store.get(PREFS)),
     };
 }
@@ -215,5 +215,82 @@ describe('Kamige reader row', () => {
         table.frame(5000);
         expect(table.hiddenFrom()).toBeNull();
         expect(table.waits()).toEqual([]);
+    });
+
+    /** A table whose latest page has these lines, each read before or not. */
+    const skippable = (lines, marks, scene = false) => {
+        const said = [];
+        const sent = [];
+        const tools = {
+            now: { id: 'game', reading: { lines: marks, scene }, state: { seq: 4, turns: [{ lines: lines.map(text => ({ text })) }] } },
+            view: () => tools.now,
+            update: next => { tools.now = next; },
+            intent: run => run(),
+            say: text => said.push(text),
+            api: { call: async (...args) => { sent.push(args); return { seq: 5, state: { seq: 5, turns: [{ lines: [{ text: 'In short.' }] }] } }; } },
+        };
+        const reading = page({ tools });
+        return { ...reading, tools, said, sent, skip: reading.reader.element.querySelector('.bk-reader-skip') };
+    };
+
+    it('offers Skip over a line read before, and never over a new or unmarked one', () => {
+        const offered = (lines, marks) => {
+            const { reader, skip } = skippable(lines, marks);
+            reader.sync();
+            return !skip.hidden;
+        };
+        expect(offered([LINE], [true])).toBe(true);
+        expect(offered([`*${LINE}* And more after it.`], [true])).toBe(true);
+        expect(offered([LINE], [false])).toBe(false);
+        expect(offered([LINE], undefined)).toBe(false);
+        expect(offered([LINE, 'Another.'], [true])).toBe(false);
+        expect(offered([LINE, `He says: ${LINE}`], [true, false])).toBe(false);
+        expect(offered(['Another.'], [true])).toBe(false);
+    });
+
+    it('skips without a reveal or a pause, and stops at the first new line', () => {
+        const reading = skippable([LINE, 'A new line.'], [true, false]);
+        reading.reader.sync();
+        reading.skip.click();
+        expect(reading.hiddenFrom()).toBeNull();
+        expect(reading.waits()).toEqual([60]);
+        reading.ring();
+        expect(reading.turned()).toBe(1);
+        reading.slide.replaceChildren(h('div', { class: 'bk-bubble-text' }, ['A new line.']));
+        reading.reader.sync();
+        expect(reading.said).toEqual(['Stopped at a new line.']);
+        expect(reading.skip.hidden).toBe(true);
+        expect(reading.waits()).toEqual([]);
+    });
+
+    it('stops at the Choices page, on a second press and on a tap, and presses nothing there', () => {
+        const run = stop => {
+            const reading = skippable([LINE], [true]);
+            reading.reader.sync();
+            reading.skip.click();
+            stop(reading);
+            expect(reading.waits()).toEqual([]);
+            expect(reading.turned()).toBe(0);
+            expect(reading.sent).toEqual([]);
+            return reading.said;
+        };
+        expect(run(({ slide, reader }) => { slide.replaceChildren(h('div', { class: 'bk-choices' })); reader.sync(); })).toEqual(['Stopped at a choice.']);
+        expect(run(({ skip }) => skip.click())).toEqual(['Skip stopped.']);
+        expect(run(({ tap }) => tap())).toEqual(['Skip stopped.']);
+    });
+
+    it('asks the server for a scene written as you play that was read before', async () => {
+        const reading = skippable(['Written afresh.'], [false], true);
+        reading.reader.sync();
+        expect(reading.skip.hidden).toBe(false);
+        reading.skip.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(reading.sent).toEqual([['POST', '/campaigns/game/skip', { seq: 4 }]]);
+        expect(reading.tools.now.state.seq).toBe(5);
+        expect(reading.said).toEqual(['Stopped at a choice.']);
+        reading.reader.sync();
+        expect(reading.skip.hidden).toBe(true);
     });
 });

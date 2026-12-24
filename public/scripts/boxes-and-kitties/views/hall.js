@@ -18,7 +18,7 @@ function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = [
             class: `menu_button bk-icon-btn bk-${kind}-load-save`,
             dataset: { loadSaveCampaignId: row.id },
             'aria-label': `Load save for ${row.title}`,
-            title: `Load save (Turn ${row.save.turn ?? 0})`,
+            title: row.save.slots ? 'Load save' : `Load save (Turn ${row.save.turn ?? 0})`,
             onclick: event => onLoadSave({ id: row.id, title: row.title, tier: row.tier, save: row.save, isEnded: ended }, event.currentTarget),
         }, [icon('fa-rotate-left')]));
     }
