@@ -198,6 +198,7 @@
 - Boxes & Kitties now keeps **Web Search** (Off, Auto, Always), **Chatroom** on/off, and **Chatroom style** as global settings across all active and new stories, changeable from **Table Studio**, **Setup**, or while playing.
 - Added typo-tolerant fuzzy search across **Lorebooks**, lorebook pickers and **Boxes & Kitties** lorebook attachment lists, with relevance ranking, folder-name matching, clear buttons and keyboard shortcuts.
 - Deleting a blank story in **Meownuscript** now moves it to the **Litterbox** instead of removing it straight away, so you can undo or restore the whole story with its passages, settings, outline, cast, ideas, lorebook link and **Mewmory** memories.
+- The **Litterbox**, **Agents** and Companions, the Conversation games, **Quick Image Gen** with its Image Sandbox, **Character Expressions** and the API Format settings now appear in all 17 languages, along with the messages they show when something goes wrong.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -427,6 +428,7 @@
 - PR #1346 (2026-12-24) `fix(boxes-and-kitties): give transparent table screens readable surfaces`
 - PR #1347 (2026-12-24) `feat(lorebooks): add fuzzy search for lorebooks, pickers and B&K`
 - PR #1348 (2026-12-24) `feat(litterbox): move deleted blank stories to the Litterbox`
+- PR #1349 (2026-12-24) `fix(i18n): translate the Litterbox, Agents and picture tools in all 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
