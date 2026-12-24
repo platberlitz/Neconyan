@@ -92,6 +92,45 @@ test('Retry recalls nothing drawn from the passage it rewrites, and still search
     assert.match(retried, /placed it in her bag/, 'an earlier passage is remembered through the words that stay');
 });
 
+test('Retry sends an earlier passage again when the memory standing in for it also comes from the text being replaced', async t => {
+    const passages = ['The lamps go out.', 'The rain begins.', 'Someone lights the lamps again.'].map(text => passage(text));
+    const remember = body => {
+        const { sources } = JSON.parse(body.messages.at(-1).content);
+        const refs = (...texts) => sources.filter(source => source.type === 'chat' && texts.some(text => source.text.includes(text)))
+            .map(({ id, revision }) => ({ id, revision }));
+        const records = [
+            { id: 'event:lamps', kind: 'event', text: 'The lamps were dark for an hour.', refs: refs('The lamps go out.', 'lights the lamps') },
+            { id: 'event:rain', kind: 'event', text: 'The rain began at the lamps of the harbour.', refs: refs('The rain begins.') },
+        ].filter(record => record.refs.length);
+        return { choices: [{ message: { content: JSON.stringify({ records, interviews: [], activeNpcIds: [] }) } }] };
+    };
+    const { stories, id, view } = await toldStory(t, { passages, checkpoint: true, configure: (config, provider) => {
+        Object.assign(config, { historyMode: 'messages', recentMessages: 1, historyBatchMessages: 1 });
+        provider.mode.reply = remember;
+    } });
+    assert.equal(view.records.find(record => record.id === 'event:lamps').refs.length, 2, 'one memory of the first and the last passage');
+    const prepared = async (history, extra) => {
+        const { status, body } = await stories.prepare(id, history, extra);
+        assert.equal(status, 200);
+        return body;
+    };
+
+    const continued = await prepared(passages);
+    assert.deepEqual(continued.excludedIndices, [0, 1]);
+    assert.match(continued.memoryText, /dark for an hour/);
+
+    const kept = [...passages.slice(0, 2), { ...passages[2], mes: 'Someone lights' }];
+    const retried = await prepared(kept, { rewritesLast: true });
+    assert.doesNotMatch(retried.memoryText, /dark for an hour/);
+    assert.deepEqual(retried.excludedIndices, [1], 'the first passage is back, and the second still has its own memory');
+    assert.equal(retried.history.excludedMessages, 1);
+
+    // A passage the model wrote whole is written again without itself in the prompt.
+    const swiped = await prepared(passages.slice(0, 2));
+    assert.doesNotMatch(swiped.memoryText, /dark for an hour/);
+    assert.deepEqual(swiped.excludedIndices, []);
+});
+
 test('an unread passage is never left out of the prompt', async t => {
     const passages = [passage('The lamps go out.'), passage('The rain begins.')];
     const { stories, id } = await toldStory(t, { passages, checkpoint: true, configure: config => Object.assign(config, { historyWindow: 1024 }) });

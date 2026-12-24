@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fail, hash, list, object, pendingReviewHolds, refKey, sourceEligible, sourceRead, text } from './core.js';
+import { eligibleRecords, fail, hash, list, object, pendingReviewHolds, refKey, sourceEligible, sourceRead, text } from './core.js';
 import { generationFingerprint } from './context.js';
 import { readConfig } from './models.js';
 import { processingVersion } from './processing.js';
@@ -12,6 +12,17 @@ import { readGroupSceneRules } from '../../public/scripts/group-chat-visibility.
 import { messageHistoryPlan } from '../../public/scripts/mewmory/history-policy.js';
 import { wrapMewmoryContext } from '../../public/scripts/mewmory/prompt-proof.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+
+/** Passages cited by a memory that is left out because it also draws on something after `asOf`. */
+function passagesWithoutMemory(state, asOf) {
+    const sent = new Map(eligibleRecords(state, { asOf }).map(record => [record.id, record]));
+    const cited = record => record ? [...record.refs, ...(record.evidenceRefs || [])].map(refKey) : [];
+    return new Set(eligibleRecords(state).filter(record => sent.get(record.id)?.version !== record.version).flatMap(record => {
+        // An earlier version of the same memory still stands in for the passages it cites.
+        const covered = new Set(cited(sent.get(record.id)));
+        return cited(record).filter(key => !covered.has(key));
+    }));
+}
 
 export async function prepareMewmoryPrompt(directories, body, signal, {
     // The shared chat read is the one loadState just used; this function only reads what it returns.
@@ -124,6 +135,17 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         }));
         excludedIndices.splice(0, excludedIndices.length, ...excludedIndices.filter(index => !kept.has(index)));
         excludedMessages -= kept.size;
+    }
+    // Rewriting the last passage leaves out every memory drawn from it. An earlier passage such a memory stood in for
+    // goes back into the prompt, or the reply would have neither.
+    if (excludedIndices.length && asOf < state.timeline.length - 1) {
+        const bare = passagesWithoutMemory(view || state, asOf);
+        const returned = new Set(excludedIndices.filter(index => {
+            const ref = state.timeline[index + offset];
+            return ref && bare.has(refKey(ref));
+        }));
+        excludedIndices.splice(0, excludedIndices.length, ...excludedIndices.filter(index => !returned.has(index)));
+        excludedMessages -= returned.size;
     }
     if (body.mewmoryWaitSnapshot && (!config.excludeHistory || config.historyCatchUp !== 'wait' || body.mewmoryCatchUpOverride === 'reply')) {
         fail(uiText('Mewmory settings changed while waiting. Retry this reply.'), 409);
