@@ -197,6 +197,7 @@
 - In **Boxes & Kitties**, **End of Act** screens, **Thinking** notices during character talks, paused error notices, fallback narration, choice prompts, dice roll strips and page counters now sit on solid or high-contrast backing panels so they stay readable over stage art in every layout and theme.
 - Boxes & Kitties now keeps **Web Search** (Off, Auto, Always), **Chatroom** on/off, and **Chatroom style** as global settings across all active and new stories, changeable from **Table Studio**, **Setup**, or while playing.
 - Added typo-tolerant fuzzy search across **Lorebooks**, lorebook pickers and **Boxes & Kitties** lorebook attachment lists, with relevance ranking, folder-name matching, clear buttons and keyboard shortcuts.
+- Deleting a blank story in **Meownuscript** now moves it to the **Litterbox** instead of removing it straight away, so you can undo or restore the whole story with its passages, settings, outline, cast, ideas, lorebook link and **Mewmory** memories.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -425,6 +426,7 @@
 - PR #1345 (2026-12-24) `docs(agents): require pr-screenshots hosting and merge commits`
 - PR #1346 (2026-12-24) `fix(boxes-and-kitties): give transparent table screens readable surfaces`
 - PR #1347 (2026-12-24) `feat(lorebooks): add fuzzy search for lorebooks, pickers and B&K`
+- PR #1348 (2026-12-24) `feat(litterbox): move deleted blank stories to the Litterbox`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
