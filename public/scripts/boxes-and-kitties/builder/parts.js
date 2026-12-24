@@ -439,7 +439,7 @@ export function renderTab(id, ctx, change = specs => specs) {
     const partsOf = spec => spec.uses ?? spec.parts;
     const detail = h('div', { class: 'bk-bld-detail' });
     const split = h('div', { class: 'bk-bld-split', dataset: { bkBldTab: id } }, [h('div', { class: 'bk-bld-cards' }), detail]);
-    let openId = '', editor = null, editorKey = '';
+    let openId = '', editor = null, editorKey = '', turn = 0;
     // The card the player asked a change for: its suggestion takes focus when it arrives.
     let asked = null;
     const link = settingsLink(ctx);
@@ -569,7 +569,10 @@ export function renderTab(id, ctx, change = specs => specs) {
         if (closing) return;
         const item = cards.find(card => card.spec.id === cardId);
         if (!item) return;
+        const mine = ++turn;
         await item.spec.prepare?.();
+        // Pressed again while the save was under way: the later press draws the editor.
+        if (mine !== turn) return;
         openId = cardId;
         editorKey = writtenKey(state, partsOf(item.spec));
         const locked = partsOf(item.spec).some(part => state.build.parts?.[part]?.locked);

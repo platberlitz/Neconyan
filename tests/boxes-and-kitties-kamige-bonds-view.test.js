@@ -274,3 +274,16 @@ describe('the Bonds page of a kamige', () => {
         expect(play.update).toHaveBeenCalled();
     });
 });
+
+test('a card pressed twice while its words are being saved opens one editor', async () => {
+    const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/parts.js');
+    let saved;
+    const saving = new Promise(resolve => { saved = resolve; });
+    const state = { build: { parts: {}, proposals: [] }, value: () => null, chip: () => 'empty', subscribe: () => () => {} };
+    const spec = { id: 'one', label: 'One', parts: [], uses: [], sum: () => '', chip: () => 'empty', prepare: () => saving, body: () => [document.createElement('input')] };
+    const { element, open } = renderTab('none', { state, shell: {} }, () => [spec]);
+    const presses = [open('one'), open('one')];
+    saved();
+    await Promise.all(presses);
+    expect(element.querySelectorAll('.bk-bld-editor')).toHaveLength(1);
+});
