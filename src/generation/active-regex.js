@@ -1,7 +1,7 @@
 import { fail, hash } from '../mewmory/core.js';
 import { applyRegexScriptList, AGENT_REGEX_PLACEMENT } from '../../public/scripts/extensions/in-chat-agents/regex-scripts.js';
 
-const NAME_MACROS = /{{\s*(user|char)\s*}}|<(USER|BOT|CHAR)>/gi;
+export const NAME_MACROS = /{{\s*(user|char)\s*}}|<(USER|BOT|CHAR)>/gi;
 
 export function activeCharacterRegexHash(material, avatar, character) {
     const policy = material.regexPolicy;

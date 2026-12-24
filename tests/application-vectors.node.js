@@ -15,6 +15,7 @@ const { readOperation } = await import('../src/operations/store.js');
 const { getJob } = await import('../src/jobs/store.js');
 const { vectorIndexPath, vectorItem } = await import('../src/operations/vector-index.js');
 const { getStringHash } = await import('../public/scripts/macro-primitives.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 
 function prepared(t, owner = 'fixture') {
     const f = fixture(t, false, owner);
@@ -107,6 +108,32 @@ authoringRenameTest('one accepted vector prompt prepares chat and file contribut
     assert.equal(fs.readFileSync(p.f.filename, 'utf8'), bytes);
     await runOperation(p.context(accepted.job), { fetchImpl: async () => assert.fail('A retained projection cannot repeat a provider request') });
     assert.equal(calls, 3);
+});
+
+test('a summary prompt is sent with the real names and the whole summary is embedded', async t => {
+    const p = prepared(t);
+    Object.assign(p.settings.extension_settings.vectors, { summarize: true, summary_threshold: 0,
+        summary_prompt: 'Note what {{user}} told {{char}}.' });
+    Object.assign(p.settings, { _settingsRevision: 3, name1: 'Marcus', main_api: 'openai',
+        active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: 'fixture' } });
+    p.saveSettings();
+    const summary = 'Facts:\nMarcus: promised to return the ring.\nNova: accepted it.';
+    const sent = [];
+    const embedded = [];
+    const fetch = async (_url, request) => {
+        sent.push(JSON.parse(request.body));
+        return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: summary } }] }) };
+    };
+    const accepted = await acceptApplicationOperation(p.request, { ...p.body('names'), acknowledgement: { settingsRevision: 3 } });
+    await runOperation(p.context(accepted.job), { generate: options => runChatProfile({ ...options, fetch }),
+        fetchImpl: async (url, request) => {
+            embedded.push(...JSON.parse(request.body).input);
+            return embeddings(url, request);
+        } });
+    assert.equal(sent.length, 2);
+    for (const body of sent) assert.equal(body.messages[0].content, 'Note what Marcus told Nova.');
+    assert.deepEqual(embedded, [summary, summary]);
 });
 
 test('WebLLM pauses the accepted job and the server publishes only its acknowledged local vectors', async t => {
