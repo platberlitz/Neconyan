@@ -19,6 +19,15 @@ import { loadState } from './state.js';
 
 const PICTURE_FILE = /^[A-Za-z0-9_-]{1,120}\.webp$/;
 
+/** What one game says, or null when it cannot be read: it may not take the others with it. */
+export function attempt(work) {
+    try {
+        return work();
+    } catch {
+        return null;
+    }
+}
+
 function readCarry(root, key) {
     const saved = readJson(carryPath(root, key), CARRY_SCHEMA, { optional: true });
     return saved ?? { schema: CARRY_SCHEMA, key, title: null, total: 0, runs: {}, pictures: {}, forgotten: { runs: [], pictures: [] } };
@@ -96,12 +105,12 @@ export function syncCarry(root) {
     for (const [id, row] of endedRuns(root)) {
         if (known.has(id)) continue;
         const dir = archiveDir(root, id);
-        const campaign = readCampaignMeta(dir);
+        const campaign = attempt(() => readCampaignMeta(dir));
         const key = kamigeKeyOf(campaign);
         if (!key) continue;
         const carry = open(key);
-        const world = readWorld(dir);
-        const { state } = loadState(dir, id, { repair: false });
+        const world = attempt(() => readWorld(dir));
+        const state = attempt(() => loadState(dir, id, { repair: false }).state);
         if (!state?.ending || !world?.sealed?.kamige) continue;
         const family = row.familyId ?? id;
         carry.runs[id] = { family, ...leavings(state, world), endedAt: row.endedAt ?? null };

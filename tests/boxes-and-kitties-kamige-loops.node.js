@@ -382,6 +382,25 @@ describe('The tellings of a kamige', () => {
         });
     });
 
+    for (const recorded of [true, false]) {
+        it(`skips a finished game whose folder is gone, ${recorded ? 'after' : 'before'} its ending was kept`, async t => {
+            const { server, root } = await place(t);
+            const first = await begin(server, BAKERY);
+            finish(root, first, BAKERY, 'both-names-on-the-door');
+            // Whatever asks for the Album files every ending there is, so the folder has to go first.
+            if (recorded) await album(server, BAKERY.scenario.id);
+            fs.rmSync(archiveDir(root, first), { recursive: true });
+            const second = await begin(server, SUPPER);
+            stop(root, second, 'health');
+            assert.deepEqual((await ok(server, 'GET', '/archive?kind=kamige')).items.map(row => row.id), [second]);
+            assert.equal((await ok(server, 'GET', '/overview?kind=kamige')).archivedCount, 1);
+            const found = await album(server, BAKERY.scenario.id);
+            assert.deepEqual(found.endings.map(entry => entry.archiveId), recorded ? [null] : []);
+            assert.equal((await album(server, SUPPER.scenario.id)).early.length, 1);
+            assert.equal(carriedBy(root, await begin(server, SUPPER)).telling, 2);
+        });
+    }
+
     it('answers a kamige it does not know and a picture that is gone', async t => {
         const { server } = await place(t);
         const unknown = await call(server, 'POST', '/kamige/no-such-story/forget', { confirm: true });

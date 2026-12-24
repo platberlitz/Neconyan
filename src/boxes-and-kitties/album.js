@@ -2,7 +2,7 @@
 // what was found and how many endings there are, never the name of one that was not found.
 
 import { joinTellings, opensMore } from './rules/loops.js';
-import { canForget, hasAlbumPicture, runsOf, syncCarry } from './store/carry.js';
+import { attempt, canForget, hasAlbumPicture, runsOf, syncCarry } from './store/carry.js';
 import { exists } from './store/files.js';
 import { archiveDir } from './store/paths.js';
 import { kamigeKeyOf } from './store/reading.js';
@@ -87,8 +87,9 @@ export function hallRows(root, rows, worldOf) {
     const carries = syncCarry(root);
     const seen = new Map();
     for (const row of rows) {
-        const key = kamigeKeyOf(readCampaignMeta(archiveDir(root, row.id))) ?? row.id;
-        if (seen.has(key)) continue;
+        const campaign = attempt(() => readCampaignMeta(archiveDir(root, row.id)));
+        const key = kamigeKeyOf(campaign) ?? row.id;
+        if (!campaign || seen.has(key)) continue;
         const found = foundOf(root, runsOf(carries.get(key)), true, worldOf(key)).map(ending => ending.title);
         seen.set(key, { ...row, kamigeId: key, found });
     }
