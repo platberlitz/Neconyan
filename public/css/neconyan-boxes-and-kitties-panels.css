@@ -1216,6 +1216,7 @@
 #bk-root .bk-card-delete { align-self: center; }
 #bk-root .bk-spine-wrap { display: grid; grid-template-rows: 1fr auto; gap: 0.375rem; flex: 0 0 auto; }
 #bk-root :is(.bk-spine-delete, .bk-spine-album) { width: 100%; justify-content: center; }
+#bk-root .bk-spine-wrap:has(> .bk-spine-album) { width: 15rem; }
 #bk-root .bk-spine-wrap:has(> .bk-spine-album) > .bk-spine { width: 100%; }
 #bk-root .bk-chronicle-delete { display: inline-flex; align-items: center; gap: 0.375rem; }
 

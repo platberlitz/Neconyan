@@ -83,6 +83,16 @@ for (const phone of [true, false]) {
         await expect(row).toContainText('1 ending found: A Very Good Reference');
         await row.scrollIntoViewIfNeeded();
         await show('hall-row');
+        const many = await row.evaluate((node, names) => {
+            const found = node.querySelector('.bk-spine-found');
+            const [text, width] = [found.textContent, node.offsetWidth];
+            found.textContent = `${names.length} endings found: ${names.join(', ')}`;
+            const card = node.querySelector('.bk-spine');
+            const result = { wider: node.offsetWidth - width, cut: card.scrollWidth > card.clientWidth || card.scrollHeight > card.clientHeight };
+            found.textContent = text;
+            return result;
+        }, BAKERY.world.sealed.endings.map(ending => ending.title));
+        expect(many, 'every ending found wraps inside the card').toEqual({ wider: 0, cut: false });
         const opener = row.locator('.bk-spine-album');
         expect((await opener.boundingBox()).height).toBeGreaterThanOrEqual(44);
         await press(page, opener, phone);
