@@ -291,4 +291,16 @@ describe('An imported kamige file', () => {
         changed.parts.endings.value[0].when = inner;
         assert.throws(() => readBuildFile(changed), error => error.status === 400 && /nested too deeply/.test(error.message));
     });
+
+    it('refuses a file nested far beyond any build, of either kind, without a crash', async t => {
+        const server = await startServer(t);
+        for (const head of ['"schema":"bk.build-file/2","kind":"kamige"', '"schema":"bk.build-file/2","kind":"campaign"', '"schema":"bk.build-file/1"']) {
+            for (const depth of [100, 20000, 200000]) {
+                const response = await fetch(`${server.url}/builds/import`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: `{${head},"parts":${'['.repeat(depth)}${']'.repeat(depth)}}`,
+                });
+                assert.deepEqual([response.status, (await response.json()).message], [400, 'That file is nested too deeply to be a build. Export the build again, then import the new file.'], `${head} ${depth}`);
+            }
+        }
+    });
 });

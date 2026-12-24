@@ -37,7 +37,7 @@ import {
 } from './model.js';
 import { keptBuild, keptPremise } from './keep.js';
 import { basisFor, markStale, staleScenes, stepOrder, withSceneBasis } from './plan.js';
-import { buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
+import { assertShallow, buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
 
 export const COPY_SUFFIX = ' (copy)';
 export const SEALED_BUILD_MESSAGE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
@@ -598,6 +598,8 @@ async function matchedRoom(setup, directories) {
  * as 'Needs another look'. Lorebooks this account does not have are listed.
  */
 export async function importBuild(root, raw, { directories = null, at = nowIso() } = {}) {
+    // First of all: writing a file out to weigh it would itself fail on one nested without end.
+    assertShallow(raw);
     if (Buffer.byteLength(JSON.stringify(raw ?? null), 'utf8') > BUILD_LIMITS.bytes) {
         throw new StoreError(413, 'build_file_too_large', `That file is larger than 2 MiB, the most one ${raw?.kind === 'kamige' ? 'kamige' : 'campaign'} build can hold.`);
     }

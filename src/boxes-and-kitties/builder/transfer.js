@@ -167,6 +167,10 @@ function tooDeep(raw) {
     return false;
 }
 
+export function assertShallow(raw) {
+    if (tooDeep(raw)) throw fileError(400, 'bad_build_file', 'That file is nested too deeply to be a build. Export the build again, then import the new file.');
+}
+
 /** Refuses what is not a build file this version reads; returns the file's version. */
 function checkSchema(raw) {
     if (!isObject(raw)) throw fileError(400, 'bad_build_file', 'That file is not a campaign build.');
@@ -223,7 +227,7 @@ export function readBuildFile(raw) {
     if (hasKind && !BUILD_KINDS.includes(raw.kind)) {
         throw fileError(400, 'bad_build_file', 'That file does not say whether it holds a campaign or a kamige, so it cannot be imported. Export the build again, then import the new file.');
     }
-    if (tooDeep(raw)) throw fileError(400, 'bad_build_file', 'That file is nested too deeply to be a build. Export the build again, then import the new file.');
+    assertShallow(raw);
     const kind = hasKind ? raw.kind : 'campaign';
     const partIds = partIdsOf(kind);
     const advisories = [];
