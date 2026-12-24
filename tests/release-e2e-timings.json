@@ -60,6 +60,10 @@
             "seconds": 150,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-maker-drafting.e2e.js": {
+            "seconds": 135,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-maker-kinds.e2e.js": {
             "seconds": 960,
             "tests": 6
