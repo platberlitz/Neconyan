@@ -76,7 +76,7 @@ export function recoveryPath(directories, locator) {
  */
 const chatLockPath = (directories, locator) => normalizeLocator(locator).standalone
     ? manuscriptDirectory(directories, locator.chat) : chatPath(directories, locator);
-const stateLockPath = (directories, locator) => normalizeLocator(locator).standalone
+export const stateLockPath = (directories, locator) => normalizeLocator(locator).standalone
     ? manuscriptDirectory(directories, locator.chat) + '.mewmory' : statePath(directories, locator);
 
 /** A memory file is only read when the chat it names is the one its place on disk says it belongs to. */
@@ -880,12 +880,14 @@ export async function listStoriesGradually(directories) {
 
 export function removeChatMemory(directories, locator) {
     if (!directories.root) return;
+    locator = normalizeLocator(locator);
     const filename = statePath(directories, locator);
     const release = acquireChatFileLock(stateLockPath(directories, locator));
     try {
         const state = readLibraryArchive(filename);
         const guard = readLibraryArchive(recoveryPath(directories, locator), true);
-        removeSharedForStories(directories, [state?.storyId, guard?.storyId], { except: path.basename(filename) });
+        const exclude = locator.standalone ? {} : { except: path.basename(filename) };
+        removeSharedForStories(directories, [state?.storyId, guard?.storyId], exclude);
         fs.rmSync(filename, { force: true });
         fs.rmSync(recoveryPath(directories, locator), { force: true });
     } finally {
@@ -938,8 +940,8 @@ function libraryArchives(directories, kind) {
 }
 
 /**
- * The stories that live chats and items in the Litterbox still belong to. A branch keeps the story of its parent, so one
- * story can have many chats. Null when something cannot be read, because then nobody can tell. `except` leaves out one pair.
+ * The stories that live chats and items in the Litterbox still belong to. A branch keeps the story of its parent,
+ * so one story can have many chats. Null when something cannot be read, because then nobody can tell. `except` leaves out one pair.
  */
 export function storiesInUse(directories, { except = null } = {}) {
     const { items, unreadable } = readAllItems(directories);
@@ -998,7 +1000,7 @@ export const readSavedMemory = (filename, guard = false) => readLibraryArchive(f
 /** Only the two files. Removing the shared memories that came from the chat is a separate step. */
 export function removeChatMemoryFiles(directories, locator) {
     const { archive, guard } = chatMemoryFiles(directories, locator);
-    return withChatFileLocks([archive], () => {
+    return withChatFileLocks([stateLockPath(directories, locator)], () => {
         fs.rmSync(archive, { force: true });
         fs.rmSync(guard, { force: true });
     });
@@ -1006,7 +1008,7 @@ export function removeChatMemoryFiles(directories, locator) {
 
 /** Files a saved memory under another chat name, as a rename does. */
 export function refileChatMemory(directories, state, newLocator) {
-    return withChatFileLocks([statePath(directories, newLocator)], () => {
+    return withChatFileLocks([stateLockPath(directories, newLocator)], () => {
         state.locator = normalizeLocator(newLocator);
         for (const job of state.jobs.filter(job => job.status === 'processing')) {
             Object.assign(job, { status: 'failed', error: 'The chat was renamed while this was running. Open the renamed chat and try again.', finishedAt: Date.now() });

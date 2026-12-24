@@ -14,9 +14,12 @@ export const MANUSCRIPT_DEFAULT_TITLE = 'Untitled story';
 
 const ID_PATTERN = /^ms_[0-9a-f]{16}$/;
 const REVISION_PATTERN = /^[0-9a-f][0-9a-f-]{7,63}$/;
-const STORY_FILE = 'manuscript.jsonl';
-const PREVIOUS_FILE = 'manuscript.previous.jsonl';
-const DETAILS_FILE = 'meta.json';
+export const MANUSCRIPT_STORY_FILE = 'manuscript.jsonl';
+export const MANUSCRIPT_PREVIOUS_FILE = 'manuscript.previous.jsonl';
+export const MANUSCRIPT_DETAILS_FILE = 'meta.json';
+const STORY_FILE = MANUSCRIPT_STORY_FILE;
+const PREVIOUS_FILE = MANUSCRIPT_PREVIOUS_FILE;
+const DETAILS_FILE = MANUSCRIPT_DETAILS_FILE;
 const MAX_WORDS = 100_000_000;
 
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -99,10 +102,11 @@ function readText(filename) {
     }
 }
 
-function cleanTitle(value) {
+export function cleanManuscriptTitle(value) {
     const title = typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim() : '';
     return Array.from(title).slice(0, MANUSCRIPT_TITLE_LENGTH).join('').trim() || MANUSCRIPT_DEFAULT_TITLE;
 }
+const cleanTitle = cleanManuscriptTitle;
 
 function validStory(chat, id) {
     if (!Array.isArray(chat) || !chat.length || !chat.every(isPlainObject)) return false;
@@ -187,7 +191,7 @@ export function listManuscripts(directories) {
 }
 
 /** The first record of a story file, which holds everything but the passages. */
-function readHeader(filename, id) {
+export function readManuscriptHeader(filename, id) {
     let file;
     try {
         file = fs.openSync(filename, 'r');
@@ -206,6 +210,7 @@ function readHeader(filename, id) {
         if (file !== undefined) fs.closeSync(file);
     }
 }
+const readHeader = readManuscriptHeader;
 
 /** The people of every story that has any. A story that can't be read is left out, so it never hides the others. */
 export function listManuscriptCasts(directories) {
@@ -441,6 +446,29 @@ export function deleteManuscript(directories, id, { keepBackup = true } = {}) {
     }
     fs.rmSync(folder, { recursive: true, force: true });
     return { id, backup: text ? backup : null };
+}
+
+/**
+ * Updates a blank story header copied out of the Litterbox when its id, title or lorebook link changed on restore.
+ * Keeps `timeline.parentChatId` intact so restored branches stay under their parent story.
+ */
+export function rewriteRestoredManuscriptHeader(header, { id, title, lorebook, replaceWorldInfo = false, resetTimelineId = false }) {
+    const isObj = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+    const next = structuredClone(header);
+    next.manuscript = { ...(isObj(next.manuscript) ? next.manuscript : {}), id, title };
+    if (replaceWorldInfo) {
+        if (lorebook) next.chat_metadata.world_info = lorebook;
+        else delete next.chat_metadata.world_info;
+    }
+    if (resetTimelineId) {
+        if (isObj(next.chat_metadata?.story_mode?.cast)) {
+            next.chat_metadata.story_mode.cast.story = id;
+        }
+        if (isObj(next.chat_metadata?.story_mode?.timeline)) {
+            next.chat_metadata.story_mode.timeline.id = `timeline_${crypto.randomUUID()}`;
+        }
+    }
+    return next;
 }
 
 /** Reads one story for account search: its title and the prose, without the working data. */

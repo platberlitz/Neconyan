@@ -8,11 +8,15 @@ import { StoryStudioError } from '../story-studio/errors.js';
 import { assertIdeasFit, emptyIdeas, IDEA_LIMITS, ideasAreValid } from '../story-studio/idea-limits.js';
 import {
     assertManuscriptId, branchManuscript, createManuscript, deleteManuscript, duplicateManuscript, importManuscript, linkManuscriptLorebook, listManuscriptCasts, listManuscriptLorebooks,
-    listManuscripts, listManuscriptTimelines, manuscriptExists, readManuscript, renameManuscript, saveManuscript,
+    listManuscripts, listManuscriptTimelines, manuscriptDirectory, manuscriptExists, readManuscript, renameManuscript, saveManuscript,
 } from '../story-studio/manuscripts.js';
-import { standaloneDeleted } from '../mewmory/standalone-source.js';
-import { copyStandaloneMemory, standaloneHasMemories } from '../mewmory/store.js';
+import { standaloneLocator } from '../mewmory/standalone-source.js';
+import {
+    STANDALONE_ARCHIVE, STANDALONE_RECOVERY, copyStandaloneMemory, readSavedMemory, removeSharedForStories, standaloneHasMemories, stateLockPath,
+} from '../mewmory/store.js';
 import { copyStoryLorebook, withLorebooks, writeStoryLorebook } from '../story-studio/story-lorebook.js';
+import { withChatFileLocks } from '../chat-file-lock.js';
+import { withRoleplayAccount } from '../roleplay-store.js';
 
 export const router = express.Router();
 
@@ -542,16 +546,75 @@ function branchStory(directories, { id, mesId, label }) {
     return withMemories(directories, id, branch, mesId);
 }
 
-/** Its memories sit in the same folder and go with it. Work still running for them is stopped, and may not save anything any more. */
-function deleteStory(directories, id, owner) {
-    const removed = deleteManuscript(directories, id);
-    deleteStoryStudioSidecar(directories, { scope: 'standalone', chatId: id });
-    try {
-        standaloneDeleted(directories, id, owner);
-    } catch (error) {
-        console.warn('[Meownuscript] Could not stop the Mewmory work of a deleted story:', error?.code ?? error?.message);
+function storyIdsOnDisk(directories, id) {
+    const folder = manuscriptDirectory(directories, id);
+    const ids = new Set();
+    for (const [name, guard] of [[STANDALONE_ARCHIVE, false], [STANDALONE_RECOVERY, true]]) {
+        const state = readSavedMemory(path.join(folder, name), guard);
+        if (state?.storyId) ids.add(state.storyId);
     }
-    return removed;
+    return [...ids];
+}
+
+/** Loaded lazily so tests that import this router before setting a config file do not pull in prompt-converters early. */
+async function litterboxDeleteModules() {
+    const [disposal, story, store, lifecycle] = await Promise.all([
+        import('../litterbox/disposal.js'),
+        import('../litterbox/story-kind.js'),
+        import('../litterbox/store.js'),
+        import('../roleplay-lifecycle.js'),
+    ]);
+    return {
+        ...disposal, ...story, ...store,
+        storyKindHooks: Object.freeze({ story: story.storyKind }),
+        roleplayNativeHost: lifecycle.roleplayNativeHost,
+    };
+}
+
+/** Removes a blank story for good (when Litterbox is off or the writer chose Delete for good). */
+function deleteStoryForGood(directories, id, owner, removeStoryFilesLocked) {
+    return withRoleplayAccount({ owner, directories }, null, lease => {
+        const storyIds = storyIdsOnDisk(directories, id);
+        const removed = removeStoryFilesLocked(lease, directories, id, { owner });
+        if (storyIds.length) removeSharedForStories(directories, storyIds);
+        return removed;
+    });
+}
+
+/** Moves a blank story to the Litterbox, or removes it for good if the writer or config asked for that. */
+async function deleteStoryRequest(request, modules) {
+    const owner = request.user.profile.handle;
+    const { directories } = request.user;
+    const id = assertManuscriptId(request.body?.id);
+    const {
+        beginStoryDeleteLocked, captureStory, commitItemLocked, disposalOf, operationKeyOf,
+        receiptOfOperation, removeStoryFilesLocked, roleplayNativeHost, storyKindHooks, withMove,
+    } = modules;
+    const disposal = disposalOf(request);
+    const operationKey = operationKeyOf(request);
+
+    if (disposal === 'litterbox') {
+        const previous = receiptOfOperation(directories, operationKey);
+        if (previous) return { ok: true, story: { id, backup: null }, litterbox: previous };
+        return withMove(
+            { owner, directories },
+            storyKindHooks,
+            { host: roleplayNativeHost },
+            () => captureStory({ owner, directories, id, batch: request.body?.batch, operationKey }),
+            move => withChatFileLocks([stateLockPath(directories, standaloneLocator(id))], () =>
+                withRoleplayAccount({ owner, directories }, null, lease => {
+                    beginStoryDeleteLocked(lease, directories, move.item);
+                    move.item.deleting = true;
+                    const story = removeStoryFilesLocked(lease, directories, id, { owner });
+                    move.receipt = commitItemLocked(lease, move.item);
+                    return { ok: true, story, litterbox: move.receipt };
+                }),
+            ),
+        );
+    }
+
+    const story = withChatFileLocks([stateLockPath(directories, standaloneLocator(id))], () => deleteStoryForGood(directories, id, owner, removeStoryFilesLocked));
+    return { ok: true, story };
 }
 
 function route(url, handler, field = 'state') {
@@ -588,4 +651,23 @@ route('/manuscripts/branch', (directories, body) => branchStory(directories, bod
 route('/manuscripts/duplicate', (directories, body) => duplicateStory(directories, body.id), 'story');
 route('/manuscripts/import', (directories, body) => importStory(directories, body), 'story');
 route('/manuscripts/memories', (directories, body) => ({ any: standaloneHasMemories(directories, assertManuscriptId(body.id)) }), 'story');
-route('/manuscripts/delete', (directories, body, owner) => deleteStory(directories, body.id, owner), 'story');
+
+router.post('/manuscripts/delete', async (request, response) => {
+    let modules = null;
+    try {
+        const handle = request.user?.profile?.handle;
+        if (!handle || !request.user?.directories?.root) return response.sendStatus(401);
+        if (request.get('X-Neconyan-Account') !== handle) throw new StoryStudioError(409, 'STORY_STUDIO_ACCOUNT_CHANGED', 'The signed-in account changed. Refresh the page.');
+        assertManuscriptId(request.body?.id);
+        modules = await litterboxDeleteModules();
+        const result = await deleteStoryRequest(request, modules);
+        return response.json(result);
+    } catch (error) {
+        if (modules?.sendLitterboxError(response, error)) return response;
+        if (error instanceof StoryStudioError) {
+            return response.status(error.status).json({ ...error.details, ok: false, error: error.message, code: error.code });
+        }
+        console.error('[Story Studio] Request failed:', error);
+        return response.status(500).json({ ok: false, error: 'Meownuscript could not complete this request.', code: 'STORY_STUDIO_FAILED' });
+    }
+});

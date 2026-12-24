@@ -9,6 +9,7 @@ import { createMewmoryProvider } from './mewmory-provider.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { defaultConfig, saveConfig } = await import('../src/mewmory/models.js');
+const { initialiseRoleplayAccount } = await import('../src/roleplay-store.js');
 const { router: storyRouter } = await import('../src/endpoints/story-studio.js');
 const { router: memoryRouter } = await import('../src/endpoints/mewmory.js');
 const { waitForProcessing } = await import('../src/mewmory/worker.js');
@@ -21,13 +22,15 @@ export const PASSAGES = {
 };
 export const passage = (mes, extra = {}) => ({ name: 'Narrator', is_user: false, is_system: false, send_date: mes, mewmory_id: crypto.randomUUID(), mes, extra: {}, ...extra });
 
-export function emptyAccount(t) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mewmory-blank-'));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+export function emptyAccount(t, handle = 'owner') {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mewmory-blank-'));
+    const root = path.join(base, handle);
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
     const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups'),
         worlds: path.join(root, 'worlds'), characters: path.join(root, 'characters'), files: path.join(root, 'user', 'files'), backups: path.join(root, 'backups') };
     for (const folder of Object.values(directories)) fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(root, 'settings.json'), '{}');
+    initialiseRoleplayAccount({ owner: handle, directories });
     return directories;
 }
 

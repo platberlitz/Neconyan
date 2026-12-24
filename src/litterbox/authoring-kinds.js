@@ -7,6 +7,7 @@ import { roleplayError } from '../roleplay-store.js';
 import { deleteWorldInfoHistory, worldInfoHistoryPath } from '../world-info-history.js';
 import { freeRestoreName } from './names.js';
 import { fileMatches, originalPath, payloadIntact, payloadPath, readAllItems, saveRestorePlanLocked } from './store.js';
+import { onLorebookRestoredLocked } from './story-kind.js';
 
 const EXTENSION = '.json';
 
@@ -63,6 +64,13 @@ function runRestoreStepLocked(lease, item, step) {
         if (item.manifest.kind === 'preset') {
             const defaultPreset = findDefaultPreset(item.directories, { folder, name: restore.name });
             if (defaultPreset) clearDefaultPresetDeletion(item.directories, defaultPreset);
+        }
+        if (item.manifest.kind === 'lorebook') {
+            onLorebookRestoredLocked(lease, item.directories, item, {
+                oldName: nameOf(item),
+                newName: restore.name,
+                renamed: Boolean(restore.renamedFrom),
+            });
         }
         return undefined;
     }
