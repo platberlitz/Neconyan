@@ -28,7 +28,7 @@ import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording }
 import { buildSkeleton, missingParts } from './compile.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
-import { SAMPLE_COVERAGE, SAMPLE_STAND_IN_COVERAGE, checkSampleOpening } from './sample.js';
+import { checkSampleOpening, sampleCoverage } from './sample.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -780,7 +780,7 @@ export async function executeBuildJob(job, deps) {
             return finish(job, report);
         }
         const proposalId = `sample-${job.id}-${job.attempt ?? 1}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
-        const coverage = written.standIn ? SAMPLE_STAND_IN_COVERAGE : SAMPLE_COVERAGE;
+        const coverage = sampleCoverage(build, written.standIn);
         let outcome = null;
         try {
             const saved = await checkpoint(root, id, current => {

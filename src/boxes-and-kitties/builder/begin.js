@@ -95,7 +95,8 @@ export function playPlan(build) {
         });
     }
     const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words, layoutCast(build));
-    const opening = build.parts.opening.value.pinned?.text || null;
+    // A kamige written ahead opens on its own script; its sample scene is only the style guide.
+    const opening = kamige && kamigeSettings(build).script === 'ahead' ? null : build.parts.opening.value.pinned?.text || null;
     const direction = campaignOpeningDirection(build.parts.opening.value.direction);
     const sealed = build.sealed === true;
     const allies = sealed || kamige ? [] : startingAllies(compiled, input);

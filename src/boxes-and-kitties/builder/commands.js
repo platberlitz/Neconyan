@@ -510,12 +510,9 @@ function isKamige(root, id) {
 }
 
 /** What a model can do for a kamige so far. */
-const KAMIGE_ACTIONS = ['questions', 'write', 'revise', 'review'];
-
 /** Refuses work a model cannot do for this kind of build, and parts the build does not have. */
 export function assertModelWork(root, id, { action, parts = null }) {
     const kamige = isKamige(root, id);
-    if (kamige && !KAMIGE_ACTIONS.includes(action)) throw new StoreError(409, 'kamige_not_written', 'A model cannot do this for a kamige yet. Do it yourself.');
     if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', 'A campaign does not have that part.');
 }
 

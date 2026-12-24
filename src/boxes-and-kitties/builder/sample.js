@@ -17,6 +17,7 @@ import { StoreError } from '../store/paths.js';
 import { narrateJobEvents } from '../turn-job.js';
 import { PART_LABELS, PREMISE_FIRST_MESSAGE, namesList, openingLeavesOut, playPlan } from './begin.js';
 import { compileBuild } from './compile.js';
+import { kamigeSettings } from './kamige-parts.js';
 import { LOCKED_PART_MESSAGE } from './model.js';
 
 /** Who stands in for the player's character when the build names no persona: 'you', as the story calls them. */
@@ -26,20 +27,42 @@ export const SAMPLE_COVERAGE = 'A sample of how the first scene reads. Use it to
 export const SAMPLE_STAND_IN_COVERAGE = `${SAMPLE_COVERAGE} No persona is chosen, so your character is written as 'you'.`;
 
 /**
+ * What the sample is written from. A kamige's sample is always narrated, so one
+ * written ahead can have it before its script exists. Pure.
+ */
+export function sampleSource(build) {
+    return build.kind === 'kamige' ? { ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, script: 'live' } } } : build;
+}
+
+/** What the suggestion says about itself. Pure. */
+export function sampleCoverage(build, standIn) {
+    if (build.kind !== 'kamige') return standIn ? SAMPLE_STAND_IN_COVERAGE : SAMPLE_COVERAGE;
+    return [
+        'A sample of how the first scene reads.',
+        kamigeSettings(build).script === 'ahead'
+            ? 'Use it as the style guide for the script. The game itself keeps to the script.'
+            : 'Use it to start every game from this build on this scene, and as the style guide for the script.',
+        standIn ? 'No persona is chosen, so your character is written as \'you\'.' : '',
+    ].filter(Boolean).join(' ');
+}
+
+/**
  * Refuses, in plain words, a build that cannot have a sample opening yet:
  * sealed, its Opening part locked, or any part still empty or needing
  * another look before it can be played. Pure.
  */
-export function checkSampleOpening(build) {
-    if (build.sealed) throw new StoreError(409, 'sealed_scenario', SAMPLE_SEALED_MESSAGE);
+export function checkSampleOpening(given) {
+    const build = sampleSource(given);
+    const kamige = build.kind === 'kamige';
+    if (build.sealed) throw new StoreError(409, 'sealed_scenario', kamige ? 'This build keeps its secrets sealed, so it has no sample scene.' : SAMPLE_SEALED_MESSAGE);
     if (build.parts.opening.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
     const compiled = compileBuild(build);
-    if (compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
+    if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     // Words Play would refuse are refused the way Play refuses them.
-    if (!compiled.scenario || compiled.errors.length) playPlan(build);
+    if (!(kamige && compiled.missing.length) && (!compiled.scenario || compiled.errors.length)) playPlan(build);
     if (!compiled.ok) {
         const names = [...new Set(compiled.missing.map(part => PART_LABELS[part] ?? part))];
-        throw new StoreError(409, 'build_incomplete', `Write the rest of the campaign first: ${namesList(names)} ${names.length === 1 ? 'is' : 'are'} still empty.`, { missing: compiled.missing });
+        throw new StoreError(409, 'build_incomplete', `Write the rest of the ${kamige ? 'kamige' : 'campaign'} first: ${namesList(names)} ${names.length === 1 ? 'is' : 'are'} still empty.`, { missing: compiled.missing });
     }
 }
 

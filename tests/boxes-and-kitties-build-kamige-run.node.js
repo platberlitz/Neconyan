@@ -409,3 +409,54 @@ describe('Checking a kamige', () => {
         assert.equal(done.result.failed[0].part, 'review');
     });
 });
+
+describe('A sample scene of a kamige', () => {
+    const LINE = 'Rain runs down the tall windows while the last carriage turns away.';
+    async function sampled(t, script) {
+        const { server, id } = await begun(t, { focus: 'romance', script });
+        const parts = ['premise', 'core', 'cast', 'places', 'finale', 'facts', 'scenes', 'endings', 'bonds', 'routes', 'talks'];
+        const early = await run(server, await readBuild(server, id), { action: 'sample-opening' });
+        assert.equal(early.status, 409);
+        assert.match(early.data.message, /^Write the rest of the kamige first: /);
+        const wrote = await run(server, await readBuild(server, id), { action: 'write', parts });
+        assert.equal(wrote.status, 202, JSON.stringify(wrote.data));
+        assert.equal((await settled(server, wrote.data.generation.operationId)).status, 'completed');
+        server.model.answers.set(null, request => {
+            if (!/:opening/.test(String(request.stepNamespace))) return { text: '{}', model: 'mock' };
+            const names = valueOf('cast').map(person => person.name).filter(name => JSON.stringify(request.messages).includes(name));
+            return { text: [`@narrate: ${LINE}`, ...names.map(name => `@narrate: ${name} waits in the hall with you.`)].join('\n'), model: 'mock' };
+        });
+        const started = await run(server, await readBuild(server, id), { action: 'sample-opening' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        const done = await settled(server, started.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        const build = await readBuild(server, id);
+        const [proposal] = build.proposals;
+        assert.ok(proposal.after.pinned.text.includes(LINE));
+        const kept = await call(server, 'POST', `/builds/${id}/proposals/${proposal.id}/accept`, { revision: build.revision });
+        assert.equal(kept.status, 200, JSON.stringify(kept.data));
+        return { server, id, proposal };
+    }
+    async function opensWith(server, id) {
+        const { playPlan } = await import('../src/boxes-and-kitties/builder/begin.js');
+        return playPlan(await readBuild(server, id)).play.opening;
+    }
+
+    it('starts a live kamige word for word', async t => {
+        const { server, id, proposal } = await sampled(t, 'live');
+        assert.match(proposal.coverage, /start every game from this build on this scene/);
+        assert.ok((await opensWith(server, id)).includes(LINE));
+    });
+
+    it('is written before the script of one written ahead, and is its style guide', async t => {
+        const { server, id, proposal } = await sampled(t, 'ahead');
+        assert.match(proposal.coverage, /The game itself keeps to the script/);
+        server.model.requests.length = 0;
+        const done = await write(server, id);
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        const scripts = server.model.requests.filter(request => partOf(request) === 'script');
+        assert.ok(scripts.length > 0);
+        for (const request of scripts) assert.ok(JSON.stringify(request.messages).includes(LINE), request.stepNamespace);
+        assert.equal(await opensWith(server, id), null);
+    });
+});

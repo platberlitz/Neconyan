@@ -89,7 +89,7 @@ import {
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
-import { writeSampleOpening } from './builder/sample.js';
+import { sampleSource, writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
@@ -4133,7 +4133,7 @@ const buildJobs = createBuildJobs({
     directoriesOf: root => accountDirectories.get(root) ?? null,
     resolveNarrator,
     stepContext,
-    sampleOpening: (root, build, options) => writeSampleOpening(build, { ...options, begin: (body, at) => sampleCampaign(root, build, body, at), notice: templateNotice }),
+    sampleOpening: (root, build, options) => writeSampleOpening(build, { ...options, begin: (body, at) => sampleCampaign(root, sampleSource(build), body, at), notice: templateNotice }),
 });
 
 // Setup's 'Character sheet' step (sheet-jobs.js): drafted beside the powers, checked again at Begin.

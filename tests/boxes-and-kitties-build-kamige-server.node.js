@@ -188,8 +188,9 @@ describe('A kamige build on the server', () => {
             assert.match(said(refused), reason);
         }
         await ok(server, 'GET', '/overview?kind=kamige');
-        const writing = await call(server, 'POST', `/builds/${(await make(server, 'kneading-you')).id}/run`, { revision: 1, action: 'sample-opening' });
-        assert.deepEqual([writing.status, writing.data.error], [409, 'kamige_not_written']);
+        const campaign = (await ok(server, 'POST', '/builds', { title: 'Plain' })).build;
+        const writing = await call(server, 'POST', `/builds/${campaign.id}/run`, { revision: 1, action: 'write', parts: ['scenes'] });
+        assert.deepEqual([writing.status, writing.data.error], [400, 'bad_part'], 'a campaign has no scenes to write');
     });
 
     it('plays to an ending, keeps an Album of its own and is remembered in the next telling', async t => {

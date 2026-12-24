@@ -6,6 +6,7 @@
 import { houseBond } from '../content/kamige-house-bonds.js';
 import { EXPRESSIONS } from '../prompts/narration-format.js';
 import { enforceHouseVoiceOnText } from '../prompts/house-voice.js';
+import { dataBlock } from '../prompts/sanitise.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { ROUTE_WARNING, decisionsOf } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
@@ -445,6 +446,12 @@ function storyLines(build) {
 /** A change somebody asked for touches only the words it is about; a fresh draft touches all. */
 const keeps = ctx => ctx.again === true && ctx.chip !== 'write-again';
 
+/** The sample scene the player kept: how everything spoken or told should sound. */
+function styleGuide(part, build) {
+    const sample = ['talks', 'testimonies', 'script'].includes(part) ? build.parts.opening?.value?.pinned?.text : '';
+    return sample ? `The player chose this sample as the style guide. Match its voice, its pace and the way people speak. Take no events from it:\n${dataBlock('sample', sample)}` : '';
+}
+
 function slotSpec(part, step) {
     return {
         job: WORDS[part].job,
@@ -453,6 +460,7 @@ function slotSpec(part, step) {
             const lists = [...new Set(slots.filter(slot => slot.from && slot.from === KAMIGE_TABLES.tags).map(() => `The list of ways to act: ${KAMIGE_TABLES.tags.join(', ')}.`))];
             return [
                 storyLines(ctx.build),
+                styleGuide(part, ctx.build),
                 keeps(ctx)
                     ? '"value" is one object. These are its keys. Give only the ones whose words change, and no other key; every one you leave out stays exactly as it is:'
                     : '"value" is one object with exactly these keys. Write each one, and no other key:',
