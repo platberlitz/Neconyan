@@ -293,7 +293,7 @@ test('an older reader ignores the builds folder', async t => {
 });
 
 test('the plan: thinking steps, timeouts and deadlines', () => {
-    assert.deepEqual(THINKING_MODULES, ['build-questions', 'build-core', 'build-review']);
+    assert.deepEqual(THINKING_MODULES, ['build-questions', 'build-core', 'build-scenes', 'build-review']);
     for (const moduleId of ['build-questions', 'build-core', 'build-review']) {
         assert.deepEqual(stepTiming(moduleId, { thinking: true }), { think: true, attemptTimeoutMs: 600_000, deadlineMs: 900_000 });
         assert.deepEqual(stepTiming(moduleId, { thinking: false }), { think: false, attemptTimeoutMs: 120_000, deadlineMs: 300_000 });

@@ -65,6 +65,19 @@ export const PART_JOBS = Object.freeze({
 });
 export const BIBLE_FACTION_JOB = 'cast';
 
+/** The same for the parts only a kamige has. */
+export const KAMIGE_PART_JOBS = Object.freeze({
+    scenes: 'scenes',
+    talks: 'scenes',
+    testimonies: 'testimony',
+    bonds: 'routes',
+    routes: 'routes',
+    loops: 'routes',
+    script: 'script',
+});
+
+const jobOfPart = part => (Object.hasOwn(PART_JOBS, part) ? PART_JOBS[part] : Object.hasOwn(KAMIGE_PART_JOBS, part) ? KAMIGE_PART_JOBS[part] : null);
+
 /** Module id of the step that writes each part. */
 export const PART_MODULES = Object.freeze(Object.fromEntries(PART_IDS.map(part => [part, `build-${part}`])));
 
@@ -76,7 +89,7 @@ export const STEP_JOBS = Object.freeze({
 });
 
 /** The only steps 'Let the model think while planning' applies to (plan 3.9, decision 9). */
-export const THINKING_MODULES = Object.freeze(['build-questions', 'build-core', 'build-review']);
+export const THINKING_MODULES = Object.freeze(['build-questions', 'build-core', 'build-scenes', 'build-review']);
 
 export const ORDINARY_ATTEMPT_MS = 120_000;
 export const ORDINARY_STEP_DEADLINE_MS = 300_000;
@@ -100,9 +113,9 @@ export const REASONING_ONLY_THINKING_HINT = 'The reply held only reasoning and n
 /** The builder job a step belongs to; a revision belongs to the job of its part. */
 export function jobForModule(moduleId, part = null) {
     if (Object.hasOwn(STEP_JOBS, moduleId)) return STEP_JOBS[moduleId];
-    if (moduleId === 'build-revise') return part ? PART_JOBS[part] ?? null : null;
+    if (moduleId === 'build-revise') return jobOfPart(part);
     const own = /^build-([a-z]+)$/.exec(String(moduleId ?? ''));
-    return own && Object.hasOwn(PART_JOBS, own[1]) ? PART_JOBS[own[1]] : null;
+    return own ? jobOfPart(own[1]) : null;
 }
 
 /** Whether one step runs with the model's own thinking level: the switch is on and the step is listed. */
@@ -261,8 +274,8 @@ export function stepOrder(parts, kind = 'campaign') {
 }
 
 /** The parts 'Write the campaign' fills: empty and unlocked, never edited or locked ones. */
-export function partsToWrite(build, parts = PART_IDS) {
-    return PART_IDS.filter(part => parts.includes(part)
+export function partsToWrite(build, parts = partIdsOf(build.kind)) {
+    return partIdsOf(build.kind).filter(part => parts.includes(part)
         && build.parts[part]?.locked !== true
         && build.parts[part]?.status === 'empty'
         && isEmptyPartValue(part, build.parts[part]?.value));
