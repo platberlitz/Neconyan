@@ -266,7 +266,7 @@ describe('Boxes & Kitties budgets', () => {
         // (views/kamige-saves.js, opened on demand) and the reader's fourth button (components/kamige-reader.js).
         // Raised 1671 -> 1671.5 KiB (1,711,491 B measured) for staging's choice of a lorebook above, counted together with Kamige Maker,
         // and for the names a kamige has of its own for two rules and for Play again.
-        // Raised 1671.5 -> 1682 KiB (1,721,863 B measured) for the Album of a kamige and what its earlier tellings carry over (V8):
+        // Raised 1671.5 -> 1682 KiB (1,722,127 B measured) for the Album of a kamige and what its earlier tellings carry over (V8):
         // views/kamige-album.js, its entrances in the Hall and on the ending page, and the Journal's list.
         expect(total).toBeLessThanOrEqual(1682 * KIB);
     });
