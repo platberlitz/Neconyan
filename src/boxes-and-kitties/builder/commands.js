@@ -22,7 +22,7 @@ import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { conditionsOf } from './kamige-conditions.js';
 import { kamigeFrame } from './kamige-frame.js';
-import { withMeters } from './kamige-meters.js';
+import { withMeters, withPrices } from './kamige-meters.js';
 import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
 import {
     emptyPartValue,
@@ -428,7 +428,7 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
             next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
         }
-        return markStale(withSceneBasis(next, current));
+        return markStale(withSceneBasis(withPrices(next), current));
     });
     return answerOf(root, saved);
 }

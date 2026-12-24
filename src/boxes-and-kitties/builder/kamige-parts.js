@@ -214,12 +214,16 @@ const METERS = Object.freeze({
 });
 const SYSTEMS = Object.freeze(['fights', 'trading', 'calamities', 'levels']);
 
+const meterList = listOf(KAMIGE_TABLES.meters.max, record({
+    id, name: words(KAMIGE_TABLES.meters.name), icon: id, role: oneOf(['closeness', 'safety', 'free']), scope: oneOf(['person', 'story']), start: whole(-5, 10),
+}));
+
 const brief = record({
     focus: oneOf(KAMIGE_FOCUS),
     script: oneOf(KAMIGE_SCRIPTS),
-    meters: listOf(KAMIGE_TABLES.meters.max, record({
-        id, name: words(KAMIGE_TABLES.meters.name), icon: id, role: oneOf(['closeness', 'safety', 'free']), scope: oneOf(['person', 'story']), start: whole(-5, 10),
-    })),
+    meters: meterList,
+    // The meters for people, kept while bonds are off.
+    kept: meterList,
     bonds: flag,
     bonded: ids(KAMIGE_TABLES.bonded.max),
     loops: flag,

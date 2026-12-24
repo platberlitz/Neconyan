@@ -44,7 +44,7 @@ export function kamigeWritten(build) {
     }));
     const known = list => new Set(list.map(entry => entry.id));
     const errors = [
-        ...Object.keys(opens).filter(id => !known(routes.routes).has(id)).map(id => `loops.opens.${id}:unknown`),
+        ...Object.keys(settings.bonds ? opens : {}).filter(id => !known(routes.routes).has(id)).map(id => `loops.opens.${id}:unknown`),
         ...Object.keys(learned).filter(id => !known(endings).has(id)).map(id => `loops.learned.${id}:unknown`),
         ...(settings.loops ? [] : ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings'].filter(part => remembers(value(part))).map(part => `loops:off:${part}`)),
         ...(settings.decisive ? [] : testimonies.filter(hearing => hearing.decisive).map(hearing => `testimony.${hearing.id}:decisive-off`)),
@@ -53,8 +53,8 @@ export function kamigeWritten(build) {
         focus: settings.focus,
         script: settings.script,
         meters: settings.meters,
-        bonded: settings.bonded,
-        people: value('bonds').people,
+        bonded: settings.bonds ? settings.bonded : [],
+        people: settings.bonds ? value('bonds').people : {},
         systems: { ...settings.systems, ...(settings.loops ? {} : { loops: false }) },
         facts: value('facts').filter(isObject),
         flags,

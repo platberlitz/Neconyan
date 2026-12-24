@@ -63,7 +63,7 @@ export function hands(page, info) {
     /** Plays the build on screen to whatever ending it reaches. */
     const play = async (name, picture) => {
         await press(page, page.locator(`${BUILDER} .bk-bld-primary`), phone);
-        const problems = page.locator(`${BUILDER} .bk-bld-finding`);
+        const problems = page.locator(`${BUILDER} .bk-bld-finding:visible`);
         const steps = page.locator(`${ROOT} .bk-setup-pager`);
         await expect.poll(async () => await problems.count() > 0 || (await steps.isVisible() && !await page.locator(BUILDER).isVisible()), { timeout: 30000 }).toBe(true);
         expect(await problems.allTextContents(), 'nothing is left to put right').toEqual([]);

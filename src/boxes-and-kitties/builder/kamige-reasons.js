@@ -18,6 +18,9 @@ const SHAPES = Object.freeze({
 
 // Codes of checkKamige, authoredKamige and the script check, most particular first. `$1` is what the brackets caught.
 const REASONS = [
+    [/^(bonds):off$/, 'brief', 'Bonds are off, but the chapters still hold routes for people to bond with. Turn bonds on again, or clear the chapters on the Scenes tab and lay them out again. A version is saved first.'],
+    [/^bonds:on$/, 'scenes', 'The chapters were laid out without bonds. Clear them on the Scenes tab, then lay them out again. A version is saved first.'],
+    [/^testimony\.(.+?):costly-way:no-price$/, 'testimonies', 'The costly way in \'$1\' costs nothing yet. Let it cost a meter.'],
     [/^[a-z]+\.(.+?):(?:.*:)?meter-unknown:(.+)$/, null, 'Something here uses the meter \'$2\', which this kamige does not have. Take that out, or add the meter in the Brief.'],
     [/^[a-z]+\.(.+?):(?:.*:)?meter-person:(.+)$/, null, 'Something here uses the meter \'$2\' in the wrong way. A meter for Closeness or Safety needs a person, and any other meter counts for the whole story.'],
     [/^meter\.(.+):never-moves$/, 'brief', 'Nothing in the story moves the meter \'$1\'. Let an answer or the costly way of a hearing change it, or take the meter out.'],

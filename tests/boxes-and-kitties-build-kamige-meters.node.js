@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { kamigeFrame } from '../src/boxes-and-kitties/builder/kamige-frame.js';
+import { playPlan } from '../src/boxes-and-kitties/builder/begin.js';
 import { withMeters } from '../src/boxes-and-kitties/builder/kamige-meters.js';
 import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
@@ -20,7 +21,8 @@ const SPARK = { id: 'meter-1', name: 'Spark', icon: 'star', role: 'closeness' };
 const DREAD = { id: 'dread', name: 'Dread', icon: 'eye' };
 const SETS = { both: [HEART, TRUST], heart: [HEART], trust: [TRUST], 'renamed and trust': [{ ...HEART, name: 'Warmth' }, TRUST], 'another and trust': [SPARK, TRUST], another: [SPARK] };
 const LENGTHS = ['short', 'standard', 'long', 'epic'];
-const KINDS = { romance: { focus: 'romance' }, mystery: { focus: 'mystery', bonds: true }, both: { focus: 'both' } };
+const KINDS = { romance: { focus: 'romance' }, mystery: { focus: 'mystery', bonds: true }, both: { focus: 'both' }, plain: { focus: 'mystery', bonds: false } };
+const BONDED = Object.keys(KINDS).filter(kind => kind !== 'plain');
 const TAGS = { likes: ['honest', 'gentle', 'playful', 'curious'], dislikes: ['pushy', 'blunt', 'secretive', 'reckless'] };
 
 function worded(value, key = '') {
@@ -43,9 +45,10 @@ function laidOut({ length, kind, people = 2, meters, byHand = 0 }) {
     const frame = kamigeFrame(build);
     for (const [part, value] of Object.entries(frame.parts)) set(part, worded(value));
     Object.assign(build.brief.kamige, frame.brief);
-    set('bonds', { people: Object.fromEntries(frame.brief.bonded.map(id => [id, TAGS])) });
-    const [npc] = frame.brief.bonded;
-    const meter = meters.find(entry => entry.role).id;
+    const plain = kind === 'plain';
+    if (!plain) set('bonds', { people: Object.fromEntries(frame.brief.bonded.map(id => [id, TAGS])) });
+    const npc = plain ? namesOf(build).people[0].id : frame.brief.bonded[0];
+    const meter = plain ? meters?.[0].id ?? 'dread' : meters.find(entry => entry.role).id;
     const scenes = readingsOf(build);
     const talks = {};
     if (kind !== 'romance') {
@@ -60,7 +63,7 @@ function laidOut({ length, kind, people = 2, meters, byHand = 0 }) {
             contradictions: [{ statement: 'statement-1', evidence: { fact }, effects: [], next: 'solved', reveal: 'A long silence.', hints: ['Think back.', 'Somebody was there.', 'Show it.'] }],
             routes: {
                 skill: { text: 'Press the point until it gives', skills: ['persuade'], band: 'easy', risk: 'low', stakes: ['nerve'] },
-                costly: { text: 'Let it go for tonight', says: 'Another day, then.', effects: [{ type: 'meter.add', meter, npc, amount: -1 }] },
+                costly: { text: 'Let it go for tonight', says: 'Another day, then.', effects: [plain ? { type: 'meter.add', meter, amount: 1 } : { type: 'meter.add', meter, npc, amount: -1 }] },
             },
         }] });
     }
@@ -85,7 +88,7 @@ const allWords = build => ['scenes', 'talks', 'testimonies', 'routes', 'endings'
 
 describe('The meters of a kamige whose chapters are laid out', () => {
     for (const length of LENGTHS) {
-        for (const kind of Object.keys(KINDS)) {
+        for (const kind of BONDED) {
             it(`stays playable through every change of its bond meters: ${length}, ${kind}`, () => {
                 for (let people = 2; people <= KAMIGE_TABLES.routesWithPerson[length]; people++) {
                     for (const from of ['both', 'heart', 'trust']) {
@@ -144,5 +147,77 @@ describe('The meters of a kamige whose chapters are laid out', () => {
     it('leaves everything alone while the meters stay as they are', () => {
         const build = laidOut({ length: 'long', kind: 'both', meters: SETS.both, byHand: 2 });
         assert.deepEqual(withMeters(build, build).parts, build.parts);
+    });
+});
+
+const withBonds = (build, bonds) => withMeters({ ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, bonds } } }, build);
+const priceOf = build => build.parts.testimonies.value.testimonies[0].routes.costly.effects;
+/** What Play answers: nothing, or the lines it lists. */
+const refusals = build => {
+    try {
+        playPlan(build);
+        return [];
+    } catch (error) {
+        return error.details?.problems ?? error.extra?.problems ?? error.problems ?? [{ text: error.message }];
+    }
+};
+const OFF = { part: 'brief', id: 'bonds', text: 'Bonds are off, but the chapters still hold routes for people to bond with. Turn bonds on again, or clear the chapters on the Scenes tab and lay them out again. A version is saved first.' };
+const ON = { part: 'scenes', text: 'The chapters were laid out without bonds. Clear them on the Scenes tab, then lay them out again. A version is saved first.' };
+
+describe('Bonds switched after the chapters are laid out', () => {
+    for (const length of ['short', 'epic']) {
+        for (const [name, meters] of Object.entries({ 'on the two meters it starts with': SETS.both, 'on one meter': SETS.heart, 'with a story meter too': [HEART, TRUST, { id: 'rumour', name: 'Rumour', icon: 'eye' }] })) {
+            it(`gives a mystery with bonds back as it was: ${length}, ${name}`, () => {
+                const build = laidOut({ length, kind: 'mystery', meters });
+                if (meters.length === 3) readingsOf(build)[0].decisions[0].options.at(-1).effects = [{ type: 'meter.add', meter: 'rumour', amount: 1 }];
+                assert.deepEqual(refusals(build), []);
+                const off = withBonds(build, false);
+                assert.deepEqual(refusals(off), [OFF]);
+                assert.deepEqual(priceOf(off), [{ type: 'meter.add', meter: meters[2]?.id ?? 'dread', amount: 1 }], 'the hearing still costs something');
+                assert.deepEqual(allWords(off), allWords(build));
+                const later = withMeters({ ...off, title: 'Saved once more' }, off);
+                assert.deepEqual(later.parts, off.parts);
+                const on = withBonds(later, true);
+                assert.deepEqual(refusals(on), []);
+                assert.deepEqual(on.brief.kamige.meters.map(meter => meter.id), meters.map(meter => meter.id));
+                assert.deepEqual(allWords(on), allWords(build));
+                for (const part of ['scenes', 'talks', 'routes', 'endings', 'bonds']) assert.deepEqual(on.parts[part].value, build.parts[part].value, part);
+            });
+        }
+
+        for (const [name, meters] of Object.entries({ 'on the meter it starts with': undefined, 'on a meter of its own': [{ id: 'suspicion', name: 'Suspicion', icon: 'eye' }] })) {
+            it(`leaves a plain mystery as playable as it was: ${length}, ${name}`, () => {
+                const build = laidOut({ length, kind: 'plain', meters });
+                readingsOf(build)[0].decisions[0].options.at(-1).effects = [{ type: 'meter.add', meter: meters?.[0].id ?? 'dread', amount: 1 }];
+                assert.deepEqual(refusals(build), []);
+                const on = withBonds(build, true);
+                assert.deepEqual(refusals(on), [ON]);
+                assert.equal(priceOf(on).length, 1);
+                const off = withBonds(on, false);
+                assert.deepEqual(refusals(off), []);
+                for (const part of ['scenes', 'talks', 'testimonies', 'endings']) assert.deepEqual(off.parts[part].value, build.parts[part].value, part);
+            });
+        }
+
+        it(`lets the price follow when one story meter takes the place of another: ${length}`, () => {
+            const build = laidOut({ length, kind: 'plain', meters: [DREAD] });
+            priceOf(build)[0].amount = 2;
+            readingsOf(build)[0].decisions[0].options.at(-1).effects = [{ type: 'meter.add', meter: 'dread', amount: 1 }];
+            const rumour = { id: 'rumour', name: 'Rumour', icon: 'eye' };
+            const swapped = withSet(build, [rumour]);
+            assert.deepEqual(refusals(swapped), []);
+            assert.deepEqual(priceOf(swapped), [{ type: 'meter.add', meter: 'rumour', amount: 2 }]);
+            const steps = withSet(withSet(build, [DREAD, rumour]), [rumour]);
+            assert.deepEqual(refusals(steps), []);
+            assert.deepEqual(priceOf(steps), [{ type: 'meter.add', meter: 'rumour', amount: 2 }]);
+        });
+    }
+
+    it('says that a price is missing when the way out is written', () => {
+        const build = laidOut({ length: 'short', kind: 'plain' });
+        priceOf(build).length = 0;
+        const texts = refusals(build).map(problem => problem.text);
+        assert.ok(texts.some(text => text.includes('costs nothing yet')), texts.join(' '));
+        assert.ok(!texts.some(text => /Write one/.test(text)), texts.join(' '));
     });
 });

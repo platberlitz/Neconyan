@@ -115,6 +115,56 @@ describe('The chapters laid out for writing by hand', () => {
         });
     }
 
+    for (const length of ['short', 'epic']) {
+        it(`follows a hearing through bonds off and on again, with new chapters each time: ${length}`, async t => {
+            const server = await startServer(t);
+            const { build, names } = await begun(server, { length, kamige: { focus: 'mystery', bonds: true } });
+            const npc = names.people[0].id;
+            let now = build;
+            const save = async body => { now = (await ok(server, 'PUT', `/builds/${build.id}`, { revision: now.revision, ...body })).build; };
+            const frame = async clear => { now = (await ok(server, 'POST', `/builds/${build.id}/frame`, { revision: now.revision, ...(clear ? { clear } : {}) })).build; };
+            const turn = bonds => save({ brief: { ...now.brief, kamige: { ...now.brief.kamige, bonds } } });
+            const play = () => call(server, 'POST', '/drafts', { buildId: build.id });
+            const plays = async when => {
+                const played = await play();
+                assert.equal(played.status, 201, `${when}: ${JSON.stringify(played.data).slice(0, 700)}`);
+            };
+            const refused = async (part, words) => {
+                const { status, data } = await play();
+                assert.equal(status, 409);
+                assert.equal(data.problems.length, 1, JSON.stringify(data.problems).slice(0, 700));
+                assert.equal(data.problems[0].part, part);
+                assert.match(data.problems[0].text, words);
+                assert.equal(data.message, data.problems[0].text);
+            };
+            const price = () => now.parts.testimonies.value.testimonies[0].routes.costly.effects;
+            // New chapters, with the hearing that was written before.
+            const again = async () => {
+                await frame(true);
+                await frame(false);
+                const parts = filled(now, names, {});
+                delete parts.testimonies;
+                await save({ parts });
+            };
+
+            await frame(false);
+            await save({ parts: filled(now, names, { meter: 'trust', npc, amount: -1 }) });
+            await plays('as it was laid out');
+
+            await turn(false);
+            await refused('brief', /^Bonds are off, but the chapters still hold routes/);
+            assert.deepEqual(price(), [{ type: 'meter.add', meter: 'dread', amount: 1 }]);
+            await again();
+            await plays('laid out again without bonds');
+
+            await turn(true);
+            await refused('scenes', /^The chapters were laid out without bonds/);
+            await again();
+            assert.deepEqual(price(), [{ type: 'meter.add', meter: 'trust', npc, amount: -1 }]);
+            await plays('laid out again with bonds');
+        });
+    }
+
     it('keeps the answers in step when a meter comes, goes or changes', async t => {
         const server = await startServer(t);
         const { build, names } = await begun(server);

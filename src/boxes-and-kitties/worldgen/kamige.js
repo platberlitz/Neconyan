@@ -227,7 +227,8 @@ function hearingProblems(hearing, sealed, scene, known) {
         found.push(...checkProblems({ ...skill, skills: list(skill.skills).length ? skill.skills : [skill.skill] }).map(error => `skill-way:${error}`));
         if (!list(skill.stakes).length) found.push('skill-way:stakes');
     }
-    if (!costly || !isText(costly.text, asks.labelMax) || !list(costly.effects).length) found.push('no-costly-way');
+    if (!costly || !isText(costly.text, asks.labelMax)) found.push('no-costly-way');
+    else if (!list(costly.effects).length) found.push('costly-way:no-price');
     else found.push(...costly.effects.flatMap(effect => costProblems(effect, known)).map(error => `costly-way:${error}`));
     if (costly?.says !== undefined && !isText(costly.says, REVEAL_MAX)) found.push('costly-way:says');
     return found.map(error => `testimony.${hearing.id}:${error}`);

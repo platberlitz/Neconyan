@@ -2,6 +2,7 @@
 // a meter the points follow. Nothing is left pointing at a meter that the page cannot show.
 
 import { ROUTE_WARNING } from '../rules/routes.js';
+import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { crowdedPoints, sceneOffers } from '../worldgen/kamige.js';
 import { kamigeWritten } from './kamige-compile.js';
 import { skeletonOf } from './kamige-frame.js';
@@ -30,6 +31,9 @@ function laid(npc, points, had, has, answer) {
     return roles.filter(role => next[role]).map(role => ({ type: 'meter.add', meter: has[role], npc, amount: next[role] }));
 }
 
+/** A story meter that is swapped for another hands its points on. */
+const heirOf = (was, now) => now.find(meter => !bondOf(meter) && !was.some(old => old.id === meter.id));
+
 function moveEffects(list, was, now, answer) {
     if (!list.some(isPoint)) return list;
     const [had, has] = [bondsOf(was), bondsOf(now)];
@@ -39,7 +43,8 @@ function moveEffects(list, was, now, answer) {
         const old = isPoint(effect) ? was.find(meter => meter.id === effect.meter) : null;
         if (!old) rest.push(effect);
         else if (!bondOf(old)) {
-            if (now.some(meter => meter.id === old.id && !bondOf(meter))) rest.push(effect);
+            const next = now.find(meter => meter.id === old.id && !bondOf(meter)) ?? heirOf(was, now);
+            if (next) rest.push({ ...effect, meter: next.id });
         } else if (typeof effect.npc === 'string') {
             const points = people.get(effect.npc) ?? {};
             people.set(effect.npc, { ...points, [old.role]: (points[old.role] ?? 0) + effect.amount });
@@ -60,18 +65,73 @@ function restart(bonds, had, has) {
     return { ...bonds, people: Object.fromEntries(Object.entries(bonds.people ?? {}).map(([npc, person]) => [npc, person?.start ? { ...person, start: moved(person.start) } : person])) };
 }
 
-/** The costly way of a hearing must cost something, so one that lost its meter costs another. */
-function reprice(value, { meters, bonded, bonds }) {
+/** The costly way of a hearing must cost something, so a price whose meter or person is gone is asked of another. */
+function reprice(value, saved, { meters, bonded, bonds }) {
     const has = bondsOf(bonds ? meters : []);
-    const meter = has.safety ?? has.closeness;
-    const story = meters.find(entry => !bondOf(entry))?.id;
+    const story = meters.filter(meter => !bondOf(meter)).map(meter => meter.id);
+    const stands = effect => isPoint(effect) && (effect.npc ? Object.values(has).includes(effect.meter) && bonded.includes(effect.npc) : story.includes(effect.meter));
     return { ...value, testimonies: value.testimonies.map(hearing => {
         const costly = hearing.routes?.costly;
-        if (!costly?.text || (costly.effects ?? []).some(isPoint)) return hearing;
+        const effects = costly?.effects ?? [];
+        if (!costly?.text || effects.some(stands)) return hearing;
+        const old = saved.testimonies.find(entry => entry.id === hearing.id)?.routes?.costly?.effects?.find(isPoint);
+        const worth = Math.min(MOST, Math.abs(old?.amount ?? 1));
+        const meter = has.safety ?? has.closeness;
         const npc = bonded.includes(hearing.npc) ? hearing.npc : bonded[0];
-        const price = meter && npc ? { type: 'meter.add', meter, npc, amount: -1 } : story ? { type: 'meter.add', meter: story, amount: 1 } : null;
-        return price ? { ...hearing, routes: { ...hearing.routes, costly: { ...costly, effects: [...(costly.effects ?? []), price] } } } : hearing;
+        const price = meter && npc ? { type: 'meter.add', meter, npc, amount: -worth }
+            : story.length ? { type: 'meter.add', meter: story[0], amount: old && !old.npc ? old.amount : worth } : null;
+        return price ? { ...hearing, routes: { ...hearing.routes, costly: { ...costly, effects: [...effects.filter(effect => !isPoint(effect)), price] } } } : hearing;
     }) };
+}
+
+/** The build with a price on every hearing whose way out is written. */
+export const withPrices = build => {
+    const { value } = build.parts.testimonies;
+    return { ...build, parts: { ...build.parts, testimonies: { ...build.parts.testimonies, value: reprice(value, value, kamigeSettings(build)) } } };
+};
+
+/**
+ * What is wrong when bonds were switched after the chapters were laid out: 'bonds:off' while route
+ * chapters stand without them, 'bonds:on' while a plain story stands with them, otherwise null.
+ */
+export function bondsClash(build) {
+    const { scenes } = build.parts.scenes.value;
+    if (!scenes.length) return null;
+    const { bonds } = kamigeSettings(build);
+    const routed = build.parts.routes.value.routes.length > 0 || scenes.some(scene => scene.kind === 'route-lock');
+    return routed === bonds ? null : bonds ? 'bonds:on' : 'bonds:off';
+}
+
+/** Without bonds a story counts no meter for people: they wait in `kept` until bonds are on again. */
+function keepMeters(build, before) {
+    const { kept: own, ...saved } = build.brief?.kamige ?? {};
+    const [old, now] = [kamigeSettings(before), kamigeSettings(build)];
+    const waiting = own ?? before.brief?.kamige?.kept ?? [];
+    const put = kamige => ({ ...build, brief: { ...build.brief, kamige } });
+    if (now.bonds) {
+        if (!own && !waiting.length) return build;
+        const { meters = [] } = saved;
+        return put({ ...saved, ...(!meters.some(bondOf) && waiting.length ? { meters: [...waiting, ...meters].slice(0, KAMIGE_TABLES.meters.max) } : {}) });
+    }
+    const people = now.meters.filter(bondOf);
+    const kept = people.length ? people : old.bonds ? old.meters.filter(bondOf) : waiting;
+    const { meters, ...rest } = saved;
+    const story = (meters ?? []).filter(meter => !bondOf(meter));
+    return put({ ...rest, ...(story.length ? { meters: story } : {}), ...(kept.length ? { kept } : {}) });
+}
+
+/** Points on meters that are gone: the story's go to its first meter, a person's go. */
+function sweep(value, meters) {
+    if (Array.isArray(value)) {
+        const bonds = Object.values(bondsOf(meters));
+        const story = meters.filter(meter => !bondOf(meter)).map(meter => meter.id);
+        return value.map(item => sweep(item, meters)).flatMap(item => {
+            if (!isPoint(item) || (item.npc ? bonds : story).includes(item.meter)) return [item];
+            return item.npc || !story.length ? [] : [{ ...item, meter: story[0] }];
+        });
+    }
+    if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, sweep(item, meters)]));
+    return value;
 }
 
 /** Points moved to other meters can add up to more than a story may pay: answers give one back at a time, then lines. */
@@ -159,18 +219,24 @@ function settleLock({ scenes, lock, routes }, mode, has) {
 }
 
 /** The build with its points, its good endings and its route question in step with its meters. */
-export function withMeters(build, before) {
-    if (build.kind !== 'kamige') return build;
-    const [old, now] = [kamigeSettings(before), kamigeSettings(build)];
+export function withMeters(given, before) {
+    if (given.kind !== 'kamige') return given;
+    const build = keepMeters(given, before);
+    const [was, now] = [kamigeSettings(before), kamigeSettings(build)];
+    const [stood, stands] = [bondsClash(before), bondsClash(build)];
+    // Chapters laid out for the other choice wait as they are; only a hearing keeps a price that can be paid.
+    if (stands) return shapeOf(was.meters) !== shapeOf(now.meters) || was.bonded.join() !== now.bonded.join() ? withPrices(build) : build;
+    const old = stood ? { ...now } : was;
     const [had, has] = [bondsOf(old.meters), bondsOf(now.meters)];
     const changed = shapeOf(old.meters) !== shapeOf(now.meters);
     const parts = { ...build.parts };
     const put = (part, value) => void (parts[part] = { ...parts[part], value });
+    if (stood) for (const part of PAID) put(part, sweep(parts[part].value, now.meters));
     if (changed) {
         for (const part of PAID) put(part, move(parts[part].value, old.meters, now.meters, part === 'scenes'));
         put('bonds', restart(parts.bonds.value, had, has));
-        put('testimonies', reprice(parts.testimonies.value, now));
     }
+    if (changed || stood || was.bonded.join() !== now.bonded.join()) put('testimonies', reprice(parts.testimonies.value, build.parts.testimonies.value, now));
     const { lock, routes } = parts.routes.value;
     if (!now.bonds || !lock?.scene) return { ...build, parts };
     const [did, does] = [Object.keys(had).length > 0, Object.keys(has).length > 0];
