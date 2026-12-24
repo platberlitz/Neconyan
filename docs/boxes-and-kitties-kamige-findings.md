@@ -621,12 +621,12 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 | What | Before V10 | After | Limit |
 |---|---|---|---|
-| All browser scripts | 1,724,150 | 1,798,861 | 1,757 KiB, raised from 1,684 |
-| The builder's folder | 122,121 | 192,245 | 188 KiB, raised from 122.5 |
+| All browser scripts | 1,724,150 | 1,794,771 | 1,753 KiB, raised from 1,684 |
+| The builder's folder | 122,121 | 188,155 | 184 KiB, raised from 122.5 |
 | Start-up | | 54,285 | 61 KiB, unchanged |
 | Table view | | 178,987 | 175 KiB, unchanged |
 
-The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
+The figures after V10 are those left by a trimming pass, which took 4,234 bytes off. They are still above the plan's ceilings of 1,740 and 181.5 KiB. The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
 
 ## Repeating the shell measurement
 
