@@ -2,6 +2,7 @@ import fs from 'node:fs';
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { pairedRoll, rollFor, seedCommitFor } from '../rules/dice.js';
+import { writtenEnding } from '../rules/endings.js';
 import { routeStory } from '../rules/routes.js';
 import { RULES_HASH, RULES_VERSION } from '../rules/version.js';
 import { commitEvents, frozenHash, loadCampaign, readWorld, syncRegisterRow } from './campaign-store.js';
@@ -33,13 +34,14 @@ function fileHash(dir, name) {
  * The plain epilogue used when no narrator is available. The turn machine
  * passes its own builder; this one only needs the ending and the sheet.
  */
-export function defaultEpilogue(state) {
+export function defaultEpilogue(state, world) {
     const name = state.sheet?.name || 'The cat';
     const ending = state.ending ?? {};
     const title = ending.title || 'The end';
+    const written = writtenEnding(state, world);
     return {
-        text: `${name}'s story ends here: ${title}.${ending.cause ? ` ${ending.cause}.` : ''}`,
-        source: 'template',
+        text: written ?? `${name}'s story ends here: ${title}.${ending.cause ? ` ${ending.cause}.` : ''}`,
+        source: written ? 'script' : 'template',
         epitaph: `${name}, turn ${ending.turn ?? state.turn}.`,
     };
 }

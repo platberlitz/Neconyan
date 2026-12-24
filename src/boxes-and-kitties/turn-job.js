@@ -1280,7 +1280,7 @@ export async function narrateJobEvents(options) {
             next = { ...item, data: await narrateBattleClose(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'battle.narrated') {
             next = { ...item, data: await narrateBattle(jobContext, settings, state, clone(item.data)) };
-        } else if (item.type === 'epilogue.narrated') {
+        } else if (item.type === 'epilogue.narrated' && item.data.source !== 'script') {
             next = { ...item, data: await narrateEpilogue(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'opening.narrated' && item.data.source !== 'script') {
             next = { ...item, data: await narrateOpening(jobContext, settings, state, clone(item.data)) };

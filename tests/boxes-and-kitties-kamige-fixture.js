@@ -188,9 +188,9 @@ export function evidenceFor(state, world) {
 /**
  * Plays to an ending. `pick(cards, state, n)` returns the card to press.
  * `solve` shows the right evidence whenever it is asked for, and `until(state)`
- * stops the play early.
+ * stops the play early. `tell: false` leaves a finished game without its last words.
  */
-export function playKamige(play, pick, { maxSteps = 600, solve = false, until = () => false } = {}) {
+export function playKamige(play, pick, { maxSteps = 600, solve = false, until = () => false, tell = true } = {}) {
     let steps = 0;
     while (play.state.status === 'active' && !until(play.state)) {
         if (++steps > maxSteps) throw new Error(`no ending after ${maxSteps} steps, in ${play.state.kamige?.scene?.id} (${play.state.phase})`);
@@ -200,7 +200,7 @@ export function playKamige(play, pick, { maxSteps = 600, solve = false, until = 
         else if (play.state.phase === 'awaiting-choice') press(play, pick(cardsOf(play.state), play.state, steps));
         else throw new Error(`unexpected phase ${play.state.phase}`);
     }
-    if (play.state.status === 'ending') play.state = play.step(play.state, tm.epilogueJob(play.state, play.game).events);
+    if (tell && play.state.status === 'ending') play.state = play.step(play.state, tm.epilogueJob(play.state, play.game).events);
     play.steps = steps;
     return play;
 }

@@ -20,7 +20,7 @@ import {
     objectiveMaxFor,
     restLimit,
 } from './arc.js';
-import { evaluateEnding, causeText, pickEnding } from './endings.js';
+import { evaluateEnding, causeText, pickEnding, writtenEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
@@ -237,9 +237,24 @@ function startingAlliesLine(state, world, pitch) {
 // Turns a written-ahead scene tells itself; a checked action is still told by the Game Master.
 const TOLD_BY_SCRIPT = new Set(['talk', 'decision', 'scene-on']);
 
+/** A turn's plain sentence, as a line of the story. */
+const plainLines = narration => [{ tag: 'narrate', text: narration.data.narration }];
+
 /** Puts written-ahead lines on a narration, so no model writes over them. */
 function asWritten(narration, lines) {
     if (lines.length) Object.assign(narration.data, { narration: plainWords(lines), lines, source: 'script' });
+}
+
+/** What a written-ahead story says after the player's choice, and whether it tells that turn itself. */
+function choiceWords(state, game) {
+    const chosen = state.kamige ? lockedChoice(state) : null;
+    const written = Boolean(chosen) && scripted(state, game.world);
+    const given = written ? yielded(state, game.world) : [];
+    return {
+        written,
+        said: given.length ? given : answerLines(state, game.world, chosen?.decision),
+        told: written && (given.length > 0 || TOLD_BY_SCRIPT.has(chosen.kind)),
+    };
 }
 
 /** The words a written-ahead chapter opens with, as a story entry of their own. */
@@ -777,11 +792,7 @@ export function turnJob(state, game) {
         journal: [],
     })];
     // What follows the player's answer, then the words the next scene opens with.
-    const chosen = state.kamige ? lockedChoice(state) : null;
-    const written = Boolean(chosen) && scripted(state, game.world);
-    const given = written ? yielded(state, game.world) : [];
-    const said = given.length ? given : answerLines(state, game.world, chosen?.decision);
-    const told = written && (given.length > 0 || TOLD_BY_SCRIPT.has(chosen.kind));
+    const { said, told } = choiceWords(state, game);
     let opened = [];
     if (nextPhase === 'awaiting-choice') {
         let previewed = applyPreview(state, events, game.at);
@@ -795,7 +806,7 @@ export function turnJob(state, game) {
         events.push(offerEvent(previewed, game, 0));
     }
     if (told || opened.length) {
-        asWritten(events[0], [...(said.length ? said : [{ tag: 'narrate', text: events[0].data.narration }]), ...opened]);
+        asWritten(events[0], [...(said.length ? said : plainLines(events[0])), ...opened]);
     }
     return { events, after: applyPreview(state, events, game.at) };
 }
@@ -997,19 +1008,22 @@ export function storytellerFailed(state, game, reason = 'model_error') {
  */
 export function templateEpilogue(state, world, genreId) {
     const ending = state.ending ?? {};
+    const name = state.sheet?.name ?? 'The hero';
+    const epitaph = `${name}, turn ${ending.turn ?? state.turn}.`;
+    const written = writtenEnding(state, world);
+    if (written) return { text: written, source: 'script', epitaph };
     let flavour = '';
     try {
         flavour = genreFor(genreId).endingsFlavour?.[ending.class] ?? '';
     } catch {
         flavour = '';
     }
-    const name = state.sheet?.name ?? 'The hero';
     const text = [flavour, ending.title ? `${ending.title}.` : '', ending.cause ? `${ending.cause}.` : '']
         .filter(Boolean).join(' ');
     return {
         text: text || `${name}'s story ends here.`,
         source: 'template',
-        epitaph: `${name}, turn ${ending.turn ?? state.turn}.`,
+        epitaph,
     };
 }
 
@@ -1030,6 +1044,9 @@ export function epilogueJob(state, game) {
             nextPhase: 'ending',
             journal: [],
         }));
+        // The last turn of a written story is never left to a model, whatever the player did.
+        const { written, said } = choiceWords(state, game);
+        if (written) asWritten(events[0], said.length ? said : plainLines(events[0]));
     }
     if (!state.epilogue) {
         const after = applyPreview(state, events, game.at);

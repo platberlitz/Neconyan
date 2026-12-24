@@ -1,64 +1,17 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
-import { decisionsOf, earnedRoute, routeOpen, ROUTE_WARNING, routeStory, settledRoute } from '../src/boxes-and-kitties/rules/routes.js';
+import { earnedRoute, routeOpen, ROUTE_WARNING, routeStory, settledRoute } from '../src/boxes-and-kitties/rules/routes.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
-import { named, newKamige, nextCard, playKamige } from './boxes-and-kitties-kamige-fixture.js';
-
-const worldOf = id => bundledKamige().entries[id].world;
-const start = (id, { carried = null, tierId = 'housecat' } = {}) => {
-    const play = newKamige({ world: worldOf(id), lengthId: id === 'kneading-you' ? 'standard' : 'short', tierId });
-    if (carried) play.state.kamige.carried = carried;
-    return play;
-};
-
-/** Hears everything, then gives the answers in `prefer`, else the one worth most to `npc`, else the last. */
-function player(world, { npc = null, prefer = [] } = {}) {
-    const { kamige } = world.sealed;
-    const worth = ({ decision: { scene, decision, option } }) => {
-        const asked = decisionsOf(kamige, kamige.chart.scenes.find(entry => entry.id === scene)).find(entry => entry.id === decision);
-        const { effects = [], tags = [] } = asked.options.find(entry => entry.id === option);
-        const moved = effects.filter(effect => effect.type === 'meter.add').reduce((sum, effect) => sum + (effect.npc === npc ? effect.amount : -1), 0);
-        const { likes = [], dislikes = [] } = kamige.people[npc] ?? {};
-        return moved + tags.filter(tag => likes.includes(tag)).length - 2 * tags.filter(tag => dislikes.includes(tag)).length;
-    };
-    const answer = cards => named(cards, prefer) ?? (npc ? cards.reduce((best, card) => (worth(card) > worth(best) ? card : best)) : cards.at(-1));
-    return (cards, state) => nextCard(state, world, answer);
-}
+import { playKamige } from './boxes-and-kitties-kamige-fixture.js';
+import { ENDINGS, othersThan, player, start, worldOf } from './boxes-and-kitties-kamige-reader.js';
 
 const atLock = world => state => state.kamige.scene?.id === world.sealed.kamige.routes.lock.scene;
 
-/** Every ending a first telling can reach, and the answers that lead there. */
 const TITLES = { bryony: 'The Shop With the Lamp On', kit: 'What the Sexton Buried', own: 'Nobody Walks You Home' };
 
-const ENDINGS = {
-    'kneading-you': {
-        'both-names-on-the-door': { route: 'toby', npc: 'tobias-toby-penhallow', prefer: ['toby-offer:tell'] },
-        'a-very-good-reference': { route: 'toby', npc: 'tobias-toby-penhallow', avoid: 'toby-offer:tell' },
-        'request-stop': { route: 'billie', npc: 'billie-oduya', prefer: ['billie-offer:ask'] },
-        'see-you-at-the-terminus': { route: 'billie', npc: 'billie-oduya', avoid: 'billie-offer:ask' },
-        'the-light-in-the-window': { route: 'own', prefer: ['own-purpose:open'] },
-        'lease-expired-cat-retained': { route: 'own', avoid: 'own-purpose:open' },
-    },
-    'twelve-for-supper': {
-        'two-tickets-out': { route: 'bryony', npc: 'bryony-sallow', prefer: ['route:bryony', 'cordial:refuse'] },
-        'bryony-who': { route: 'bryony', npc: 'bryony-sallow', prefer: ['route:bryony', 'cordial:drink', 'at-the-table:stare', 'back-step:dark', 'at-the-back-door:press'] },
-        'an-empty-grave': { route: 'kit', npc: 'kit-arkwright', prefer: ['route:kit', 'cordial:refuse'] },
-        'kit-counts-to-twelve': { route: 'kit', npc: 'kit-arkwright', prefer: ['route:kit', 'cordial:drink', 'at-the-table:stare', 'new-graves:dark', 'by-the-spade:press'] },
-        'the-first-bus-home': { route: 'own', prefer: ['route:own', 'cordial:refuse'] },
-        'a-place-laid-for-you': { route: 'own', prefer: ['route:own', 'cordial:drink', 'at-the-table:stare', 'the-van:dark', 'on-the-lane:press'] },
-    },
-};
-
-/** The other answers to the same question, for a reader who must not give this one. */
-function othersThan(world, name) {
-    const [id, given] = name.split(':');
-    const asked = world.sealed.kamige.chart.scenes.flatMap(scene => scene.decisions ?? []).find(entry => entry.id === id);
-    return asked.options.filter(option => option.id !== given).map(option => `${id}:${option.id}`);
-}
 
 describe('Kamige routes', () => {
     it('says on the question itself that it decides whose story you follow', () => {
@@ -72,10 +25,10 @@ describe('Kamige routes', () => {
     });
 
     for (const [id, endings] of Object.entries(ENDINGS)) {
-        for (const [ending, { route, npc, prefer = [], avoid }] of Object.entries(endings)) {
+        for (const [ending, { route, npc, prefer = [], avoid, carried }] of Object.entries(endings)) {
             it(`plays ${id} to '${ending}'`, () => {
                 const world = worldOf(id);
-                const play = playKamige(start(id), player(world, { npc, prefer: avoid ? othersThan(world, avoid) : prefer }), { solve: true });
+                const play = playKamige(start(id, { carried }), player(world, { npc, prefer: avoid ? othersThan(world, avoid) : prefer }), { solve: true });
                 assert.equal(play.state.kamige.route, route);
                 assert.equal(play.log.filter(event => event.type === 'route.locked').length, 1);
                 const chart = new Map(world.sealed.kamige.chart.scenes.map(scene => [scene.id, scene.route]));

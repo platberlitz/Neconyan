@@ -155,6 +155,13 @@ export function chartEnding(sealed, state) {
         .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.id < b.id ? -1 : 1))[0] ?? null;
 }
 
+/** The ending of a story written ahead, one paragraph to a line, or null when it has no words of its own. */
+export function writtenEnding(state, world) {
+    if (state?.kamige?.script !== 'ahead') return null;
+    const lines = (world?.sealed?.endings ?? []).find(ending => ending.id === state.ending?.id)?.epilogueFacts;
+    return lines?.length ? lines.join('\n\n') : null;
+}
+
 function keyAllyDead(state, world) {
     return (world?.sealed?.cast ?? []).some(member => member?.key && state.npcs?.[member.id]?.alive === false)
         || (state.party?.fallen?.length ?? 0) > 0;
