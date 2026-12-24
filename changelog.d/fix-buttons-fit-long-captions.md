@@ -1,1 +1,0 @@
-Captions no longer stick out of their buttons in **Notebooks** and **Scratchpad**: a button that is too narrow for its words, such as **Exit full screen** above a note on a phone, now moves to the next row, in every language.

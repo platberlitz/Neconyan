@@ -202,6 +202,7 @@
 - In Boxes & Kitties, your story model now chooses which downloaded art suits each place and person while automatic drawing is off, and **Switch to downloaded art** in the Workshop changes over in the middle of a campaign.
 - Characters and their chats disappear from the library straight away when moved to the **Litterbox**, chats kept with a card stay out of **Chat Archive** until the card is restored, and **Litterbox** messages now have a close button.
 - **Mewmory**, **Scratchpad** and **Notebooks** now appear in all 17 languages, along with the messages they show when something goes wrong; in every language, renaming a note now tells you how many links in other notes were updated, and note and canvas history names each change in words instead of codes.
+- Captions no longer stick out of their buttons in **Notebooks** and **Scratchpad**: a button that is too narrow for its words, such as **Exit full screen** above a note on a phone, now moves to the next row, in every language.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -435,6 +436,7 @@
 - PR #1350 (2026-12-24) `feat(boxes-and-kitties): let the story model pick downloaded art`
 - PR #1351 (2026-12-24) `fix(litterbox): hide moved cards and chats from the library`
 - PR #1352 (2026-12-24) `fix(i18n): translate Mewmory, Scratchpad and Notebooks in all 17 languages`
+- PR #1353 (2026-12-24) `fix(ui): make Notebooks and Scratchpad buttons hold their captions in every language`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
