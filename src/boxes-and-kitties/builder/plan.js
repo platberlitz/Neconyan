@@ -166,9 +166,16 @@ export function dependentsOf(parts, kind = 'campaign') {
     return ids.filter(part => changed.has(part) && !parts.includes(part));
 }
 
+/** A value without the keys that only say who is who (builder/kamige-names.js withKeys). */
+const unkeyed = value => (Array.isArray(value) ? value.map(unkeyed)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'key').map(([name, item]) => [name, unkeyed(item)])) : value);
+
 /** The hash of the upstream parts one part is written against. */
 export function basisFor(build, part) {
-    const upstream = Object.fromEntries(dependenciesOf(build.kind)[part].map(dep => [dep, build.parts[dep]?.value ?? null]));
+    const upstream = Object.fromEntries(dependenciesOf(build.kind)[part].map(dep => {
+        const value = build.parts[dep]?.value ?? null;
+        return [dep, build.kind === 'kamige' && ['cast', 'places'].includes(dep) ? unkeyed(value) : value];
+    }));
     return sha256Hex(canonicalJson(upstream));
 }
 

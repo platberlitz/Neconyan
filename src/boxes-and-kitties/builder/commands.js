@@ -22,7 +22,7 @@ import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { withMeters } from './kamige-meters.js';
-import { namesOf, renamedSince, withRenames } from './kamige-names.js';
+import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
 import {
     BUILD_LIMITS,
     acceptProposal,
@@ -95,7 +95,7 @@ function slotsOf(build) {
 
 function answerOf(root, build) {
     return {
-        build: buildView(build),
+        build: buildView(build.sealed ? build : withKeys(build)),
         progress: buildProgress(build),
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
@@ -372,7 +372,7 @@ function sealedPatch(current, body) {
  * of it), then locks. A part left as it was keeps its status.
  */
 function openPatch(saved, body, at) {
-    const current = withSceneBasis(saved);
+    const current = withKeys(withSceneBasis(saved));
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
     if (body.brief !== undefined) next.brief = body.brief;
@@ -389,7 +389,7 @@ function openPatch(saved, body, at) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(withSceneBasis(current.kind === 'kamige' ? withMeters(withRenames(next, saved), current) : next, current));
+    return markStale(withSceneBasis(current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current) : next, current));
 }
 
 /**
@@ -420,7 +420,7 @@ export async function putBuild(root, id, body, { at = nowIso() } = {}) {
     let renamed = null;
     const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, current => {
         const next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at);
-        renamed = current.sealed ? null : renamedSince(next, current);
+        renamed = current.sealed ? null : renamedSince(next, withKeys(current));
         advisories = sanitiseBuild(next).advisories;
         return next;
     });

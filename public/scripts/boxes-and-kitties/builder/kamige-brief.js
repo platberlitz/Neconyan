@@ -3,8 +3,8 @@
 
 import { h, sectionTitle } from '../ui.js';
 import { checkField, textField } from './fields.js';
-import { SET, choice, drawer, fresh, people, read, setBrief, settings, side } from './kamige-form.js';
-import { note, pairs, rows } from './parts.js';
+import { SET, choice, drawer, people, read, setBrief, settings, side } from './kamige-form.js';
+import { fresh, note, pairs, rows } from './parts.js';
 
 const FOCUS = pairs(['mystery', 'Mystery'], ['romance', 'Romance'], ['both', 'Mystery and romance']);
 const SCRIPT = pairs(['live', 'Written as you play'], ['ahead', 'Written ahead']);
@@ -29,7 +29,7 @@ export function kamigeBrief(ctx) {
         };
         return rows({
             label: 'Meter', add: 'Add a meter', max: simple ? Math.max(2, settings(state).meters.length) : 4, change, list: () => settings(state).meters,
-            blank: list => ({ id: fresh('meter', list.map(meter => meter.id)), name: '', icon: 'star', scope: 'story' }),
+            blank: () => ({ id: fresh('meter'), name: '', icon: 'star', scope: 'story' }),
             body: (meter, at, draw) => [
                 textField({ name: `meters.${at}.name`, label: 'Name', value: meter.name, max: 12, onInput: name => change(list => { list[at].name = name; }) }).element,
                 side(

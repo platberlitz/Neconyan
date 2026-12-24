@@ -109,7 +109,7 @@ export function layoutCast(build) {
 const WORD_OF = Object.freeze({
     core: value => ({ digest: value.digest, places: value.places, acts: value.acts }),
     cast: value => ({ people: value.map(person => ({ name: person.name, role: person.role, secret: person.secret })) }),
-    places: value => ({ places: value.map(place => ({ actions: place.actions })) }),
+    places: value => ({ places: value.map(place => ({ actions: place.actions.map(action => (action && typeof action === 'object' ? Object.fromEntries(Object.entries(action).filter(([name]) => name !== 'key')) : action)) })) }),
     loot: value => ({ items: value }),
     calamities: value => ({ cards: value.map(card => ({ title: card.title, mustDepict: card.mustDepict })) }),
     finale: value => ({ actions: value }),

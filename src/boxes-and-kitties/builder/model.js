@@ -408,6 +408,12 @@ const KAMIGE_VARIANTS = {
             };
         });
     },
+    // The key says who somebody is when their name changes.
+    cast(ctx, value, where) {
+        const people = Array.isArray(value) ? value : [];
+        const plain = people.map(person => (isObject(person) ? Object.fromEntries(Object.entries(person).filter(([name]) => name !== 'key')) : person));
+        return PART_SHAPES.cast(ctx, Array.isArray(value) ? plain : value, where).map((person, i) => (/^[a-z0-9-]{1,40}$/.test(people[i]?.key ?? '') ? { key: people[i].key, ...person } : person));
+    },
     finale: (ctx, value, where) => whole(ctx, value, BUILD_COUNTS.finale, where).map((action, i) => kamigeAction(ctx, action ?? '', `${where}.${i}`) ?? ''),
     endings(ctx, value, where) {
         return whole(ctx, value, KAMIGE_ENDINGS_MAX, where).map((ending, i) => {
@@ -438,13 +444,13 @@ export function sanitisePartValue(part, value, ctx = context(), where = part, ki
     return shapeOf(part, kind)(ctx, value, where);
 }
 
-const EMPTY_IGNORES = { premise: ['length', 'recommendedTier', 'intensity', 'secondaryGenre'], opening: [] };
+const EMPTY_IGNORES = { premise: ['length', 'recommendedTier', 'intensity', 'secondaryGenre'], opening: [], cast: ['key'], places: ['key'] };
 
 function blank(value, ignore = []) {
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return true;
     if (typeof value === 'string') return value.trim() === '';
-    if (Array.isArray(value)) return value.every(item => blank(item));
-    return Object.keys(value).filter(key => !ignore.includes(key)).every(key => blank(value[key]));
+    if (Array.isArray(value)) return value.every(item => blank(item, ignore));
+    return Object.keys(value).filter(key => !ignore.includes(key)).every(key => blank(value[key], ignore));
 }
 
 /** True when a part holds nothing the player or a model wrote. */

@@ -55,13 +55,6 @@ export function settings(state) {
 
 export const setBrief = (state, patch) => state.editBrief({ kamige: { ...state.brief().kamige, ...patch } });
 
-/** An id nothing else uses. */
-export function fresh(prefix, taken) {
-    const used = new Set(taken);
-    let n = 1;
-    while (used.has(`${prefix}-${n}`)) n += 1;
-    return `${prefix}-${n}`;
-}
 
 export const people = state => (state.names?.people ?? []).map(person => ({ id: person.id, label: person.name }));
 export const places = state => (state.names?.places ?? []).map(place => ({ id: place.id, label: place.name }));

@@ -76,6 +76,9 @@ export function group(label, nodes, extra = null) {
     ]);
 }
 
+/** An id that was never given out: what still names something taken out must not find the next one. */
+export const fresh = prefix => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+
 /** Rows of one shape. `change` hands over the list itself; `fixed` rows cannot come or go. */
 export function rows({ label, add, max, min = 0, list, change, blank, body, fixed = false, title = () => '', dataset = {} }) {
     const host = h('div', { class: 'bk-bld-list', dataset });
@@ -320,7 +323,7 @@ const TABS = {
         {
             id: 'people', label: 'People', parts: ['cast'], sum: v => titles('name')(v.cast),
             body: () => [note(ctx.shell ? 'Six people the player can meet.' : 'Six to eight people the party can meet.'), listEditor(ctx.state, {
-                part: 'cast', label: 'Person', add: 'Add a person', max: ctx.shell ? 6 : 8, blank: () => ({ name: '', role: '', secret: '', disposition: 'neutral' }),
+                part: 'cast', label: 'Person', add: 'Add a person', max: ctx.shell ? 6 : 8, blank: () => ({ ...(ctx.shell ? { key: fresh('person') } : {}), name: '', role: '', secret: '', disposition: 'neutral' }),
                 fields: [['t', 'cast', ['#', 'name'], 'Name', 48], ['t', 'cast', ['#', 'role'], 'Role', 60], ['a', 'cast', ['#', 'secret'], 'Secret', 200], ...(ctx.shell ? [] : [['s', 'cast', ['#', 'disposition'], 'Attitude', 0, { options: ATTITUDES }]])],
             })],
         },

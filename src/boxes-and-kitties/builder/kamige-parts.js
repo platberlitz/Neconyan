@@ -108,7 +108,7 @@ const results = record(Object.fromEntries(['criticalSuccess', 'success', 'partia
 /** An action that names its own skill, as a kamige needs it, or its plain sentence. */
 export const kamigeAction = (ctx, value, where) => (typeof value === 'string'
     ? words()(ctx, value, where)
-    : record({ skill: id, text: words(), stakes: data, reward: data, risk: data, band: data, results })(ctx, value, where));
+    : record({ key: id, skill: id, text: words(), stakes: data, reward: data, risk: data, band: data, results })(ctx, value, where));
 
 export const kamigeFact = (ctx, value, where) => (typeof value === 'string'
     ? words()(ctx, value, where)

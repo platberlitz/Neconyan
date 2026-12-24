@@ -331,6 +331,68 @@ describe('The switch that lets the last hearing end the story', () => {
     });
 });
 
+describe('Somebody taken out of a kamige', () => {
+    const naming = (value, id) => JSON.stringify(value).split(`"${id}"`).length - 1;
+    const open = async server => {
+        const made = await make(server, 'kneading-you');
+        return ok(server, 'GET', `/builds/${made.id}`);
+    };
+
+    it('leaves nothing to the person who is added in the same save', async t => {
+        const server = await startServer(t);
+        const { build, names } = await open(server);
+        const [gone, stays] = names.people;
+        const cast = [...build.parts.cast.value.slice(1), { key: 'person-new001', name: 'Fran Newcomb', role: 'Baker', secret: 'Bakes at night.', disposition: 'neutral' }];
+        const before = naming(build.parts.scenes.value, stays.id);
+        const { data } = await put(server, build, { cast });
+        const now = data.build.parts;
+        const added = data.names.people.find(person => person.name === 'Fran Newcomb').id;
+        for (const part of ['scenes', 'talks', 'bonds', 'routes', 'endings']) assert.equal(naming(now[part].value, added), 0, part);
+        assert.equal(naming(now.scenes.value, stays.id), before, 'the others stay who they were');
+        assert.ok(!now.scenes.value.scenes.some(scene => scene.present?.includes(gone.id)), 'nobody waits in a scene who is not in the story');
+        assert.ok(!Object.hasOwn(now.bonds.value.people, gone.id));
+        assert.ok(!data.build.brief.kamige.bonded.includes(gone.id));
+    });
+
+    it('still follows somebody who gets a new name while another one goes', async t => {
+        const server = await startServer(t);
+        const { build, names } = await open(server);
+        const [, stays] = names.people;
+        const before = naming(build.parts.scenes.value, stays.id);
+        assert.ok(before > 0);
+        const cast = structuredClone(build.parts.cast.value.slice(1));
+        cast[0].name = 'Coco Newcomb';
+        cast.push({ key: 'person-new002', name: 'Fran Newcomb', role: 'Baker', secret: 'Bakes at night.', disposition: 'neutral' });
+        const { data } = await put(server, build, { cast });
+        const id = data.names.people.find(person => person.name === 'Coco Newcomb').id;
+        assert.equal(naming(data.build.parts.scenes.value, id), before);
+    });
+
+    it('keeps a scene on its action when the row above it goes and another is written', async t => {
+        const server = await startServer(t);
+        const { build, names } = await open(server);
+        const checked = build.parts.scenes.value.scenes.flatMap(scene => scene.checked ?? [])[0];
+        const { name } = names.actions.find(action => action.id === checked);
+        const places = structuredClone(build.parts.places.value);
+        const place = places.find(entry => entry.actions.some(action => action.text === name));
+        const at = place.actions.findIndex(action => action.text === name);
+        place.actions[at] = { ...place.actions[at], text: 'Read the ledger twice, slowly', skill: 'survival' };
+        const other = place.actions.findIndex((_, row) => row !== at);
+        place.actions.splice(other, 1);
+        place.actions.push({ key: 'action-new001', skill: 'athletics', text: 'Carry the flour up' });
+        const { data } = await put(server, build, { places });
+        const now = data.build.parts.scenes.value.scenes.flatMap(scene => scene.checked ?? [])[0];
+        assert.equal(data.names.actions.find(action => action.id === now)?.name, 'Read the ledger twice, slowly');
+    });
+
+    it('calls nothing stale because the names got their keys', async t => {
+        const server = await startServer(t);
+        const { build } = await open(server);
+        const { data } = await put(server, build, { cast: build.parts.cast.value });
+        assert.deepEqual(Object.entries(data.build.parts).filter(([, part]) => part.status === 'stale').map(([part]) => part), []);
+    });
+});
+
 describe('A build that shows exact numbers', () => {
     it('begins with them shown, and leaves the choice to the player afterwards', async t => {
         const server = await startServer(t);

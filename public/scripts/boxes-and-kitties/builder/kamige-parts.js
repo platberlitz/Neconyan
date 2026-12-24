@@ -5,9 +5,9 @@ import { button, h, sectionTitle } from '../ui.js';
 import { buildPath } from './api-builder.js';
 import { checkField, linesField, textField } from './fields.js';
 import {
-    SET, SKILLS, STAGES, choice, drawer, edit, effectRows, factsOf, fresh, itemsOf, nameOf, people, places, read, resultFields, scenesOf, settings, shutter, side,
+    SET, SKILLS, STAGES, choice, drawer, edit, effectRows, factsOf, itemsOf, nameOf, people, places, read, resultFields, scenesOf, settings, shutter, side,
 } from './kamige-form.js';
-import { note, pairs, renderTab as renderCards, rows } from './parts.js';
+import { fresh, note, pairs, renderTab as renderCards, rows } from './parts.js';
 
 const KINDS = { 'free-time': 'Free time', 'route-lock': 'The route choice', testimony: 'A hearing', finale: 'The finale' };
 const TAGS = pairs(...['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold', 'practical', 'curious', 'flattering', 'generous', 'humble', 'loyal',
@@ -122,7 +122,7 @@ function answers(state, scene, decision) {
         decision.text('prompt', 'What it asks', 160),
         decision.rows('options', {
             label: 'Answer', add: 'Add an answer', min: 2, max: 4, fixed: scene.kind === 'route-lock',
-            blank: list => ({ id: fresh('answer', list.map(option => option.id)), label: '', effects: [] }),
+            blank: () => ({ id: fresh('answer'), label: '', effects: [] }),
             title: option => (scene.kind !== 'route-lock' ? '' : option.id === 'alone' ? 'Your own way' : whose(state, option.id)),
             body: (option, row) => {
                 const one = decision.at(`options.${row}`, row);
@@ -143,7 +143,7 @@ function talkRows(ctx, id) {
     const lines = bind(state, 'talks', `talks.${id}`, value => (value[id] ??= []));
     return rows({
         label: 'Line', add: 'Add a line', max: 6, list: lines.now, change: lines.change,
-        blank: () => ({ id: fresh(`${id}-line`, Object.values(read(state, 'talks')).flat().map(line => line.id)), npc: present[0], kind: 'ask', label: '', gist: '', effects: [] }),
+        blank: () => ({ id: fresh(`${id}-line`), npc: present[0], kind: 'ask', label: '', gist: '', effects: [] }),
         body: (line, at) => {
             const one = lines.at(at);
             const needed = () => scenesOf(state).find(scene => scene.id === id)?.required ?? [];
@@ -186,7 +186,7 @@ function sceneCard(ctx, scene, n) {
                 ]),
                 asks && decisions.length < 2 ? plus('Add a question', () => {
                     one.change(entry => (entry.decisions ??= []).push({
-                        id: fresh(`${id}-question`, entry.decisions.map(decision => decision.id)), prompt: '', options: [1, 2].map(row => ({ id: `answer-${row}`, label: '', effects: [] })),
+                        id: fresh(`${id}-question`), prompt: '', options: [1, 2].map(row => ({ id: `answer-${row}`, label: '', effects: [] })),
                     }));
                     redraw();
                 }) : null,
@@ -267,7 +267,7 @@ function hearingCard(ctx, { id }) {
                 sectionTitle('Statements'),
                 one.rows('statements', {
                     label: 'Statement', add: 'Add a statement', min: 3, max: 6,
-                    blank: list => ({ id: fresh('statement', list.map(entry => entry.id)), text: '', press: { gist: '' } }),
+                    blank: () => ({ id: fresh('statement'), text: '', press: { gist: '' } }),
                     body: (_, row) => [one.at(`statements.${row}`).area('text', 'What they claim', 200), one.at(`statements.${row}.press`).area('gist', 'What they add when pressed', 280)],
                 }),
                 shutter(ctx, 'the false statement and what breaks it', () => [one.rows('contradictions', {
@@ -333,7 +333,7 @@ function puzzleCards(ctx) {
     const { state } = ctx;
     const { testimonies, deductions } = read(state, 'testimonies');
     const add = (list, prefix, entry) => {
-        const id = fresh(prefix, [...testimonies, ...deductions].map(other => other.id));
+        const id = fresh(prefix);
         edit(state, 'testimonies', value => value[list].push({ id, ...entry }));
         void ctx.select('puzzles', { card: id });
     };
@@ -388,7 +388,7 @@ function bondCard(ctx, npc) {
                 one.rows('events', {
                     label: 'Heart event', add: 'Add a heart event', max: 3,
                     blank: () => ({
-                        id: fresh(`${npc.slice(0, 40)}-heart`, Object.values(read(state, 'bonds').people).flatMap(person => person.events ?? []).map(event => event.id)),
+                        id: fresh(`${npc.slice(0, 40)}-heart`),
                         atStage: 'familiar', title: '', goal: '', effects: [...worth('closeness'), ...worth('safety')],
                     }),
                     body: (event, at) => {
@@ -483,7 +483,7 @@ function actionRows(ctx, at) {
         const whole = places => {
             while (places.length <= at) places.push({ about: '', actions: [] });
             const actions = (places[at].actions ?? []).map(action);
-            while (actions.length < needs) actions.push(action(''));
+            while (actions.length < needs) actions.push({ key: fresh('action'), ...action('') });
             return (places[at].actions = actions);
         };
         return [
@@ -516,7 +516,7 @@ function placesBody(ctx) {
 function factsBody({ state }) {
     return [note('Things the player can learn. Lines, answers and hearings give them, and a hearing is broken with them.'), rows({
         label: 'Fact', add: 'Add a fact', max: 40, list: () => read(state, 'facts'), change: work => edit(state, 'facts', work),
-        blank: list => ({ id: fresh('fact', list.map(fact => fact?.id)), text: '' }),
+        blank: () => ({ id: fresh('fact'), text: '' }),
         body: (fact, at) => [textField({ name: `facts.${at}`, label: 'Fact', value: typeof fact === 'string' ? fact : fact.text, max: 200, area: true, onInput: text => edit(state, 'facts', list => {
             list[at] = typeof list[at] === 'string' ? text : { ...list[at], text };
         }) }).element],
