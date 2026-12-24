@@ -196,6 +196,7 @@ for (const phone of [true, false]) {
             }
             await press(page, page.locator(`${ROOT} .bk-restart-btn`), phone);
             await expect(again).toContainText('Play this kamige again?');
+            if (full) await expect(again.locator('legend')).toHaveText('Which game should wait?');
             const start = again.getByRole('button', { name: full ? 'Park & start a new telling' : 'Start a new telling', exact: true });
             await expect(start).toBeVisible();
             expect(await start.evaluate(node => {

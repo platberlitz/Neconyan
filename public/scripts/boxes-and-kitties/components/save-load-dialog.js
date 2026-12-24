@@ -62,7 +62,7 @@ function radioGroup({ className = 'bk-park-chooser', legend, note, name, options
 
 function buildParkChooser(activeCampaigns, selectedId, onSelect) {
     return radioGroup({
-        legend: 'Which adventure should wait?',
+        legend: inKamige() ? 'Which game should wait?' : 'Which adventure should wait?',
         note: 'All active slots are full. Pick one adventure to park in Waiting; its turns stay safe and you can resume it later.',
         name: 'bk-park-choice',
         options: activeCampaigns.map(row => ({
