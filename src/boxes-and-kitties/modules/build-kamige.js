@@ -492,7 +492,7 @@ function factLines(part, step, build) {
     const facts = factsOf(build);
     if (part === 'facts') {
         const places = namesOf(build).places.map(place => place.name).filter(Boolean);
-        return places.length ? `The scenes take place at: ${places.join('; ')}. The player goes to each of them, so no fact may close one off or make it impossible to reach.` : '';
+        return places.length ? `The scenes take place at: ${places.join('; ')}. The player goes to each of them, so no fact may close one off or make it impossible to reach: write none about locked doors, sealed ways out, floods or snow that decides where people can go.` : '';
     }
     if (!BOUND.has(part) || !facts.length) return '';
     const lines = ['These facts are true all through the story. Nothing you write may contradict them:', ...facts.map(fact => `- ${fact.text}`)];
