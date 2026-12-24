@@ -102,7 +102,7 @@ function layoutCard(ctx) {
                     await state.flush();
                     if (state.dirty) throw new Error();
                     const answer = await ctx.api.call('POST', buildPath(state.id, '/frame'), { revision: state.build.revision, clear });
-                    state.adopt(answer.build);
+                    state.adopt(answer.build, answer);
                     if (clear) ctx.versions?.();
                     await ctx.select('scenes', clear && { card: 'layout' });
                 } catch (error) {

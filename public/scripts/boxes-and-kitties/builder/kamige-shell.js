@@ -76,6 +76,22 @@ export function follow(pending, { people = {}, places = {}, actions = {} }) {
     };
 }
 
+/** Says above `place` what the server changed by itself, until it is pressed away. */
+export function tell(state, place) {
+    let last, box;
+    state.subscribe(() => {
+        const notices = state.answer?.notices;
+        if (!notices || notices === last) return;
+        last = notices;
+        box?.remove();
+        box = h('div', { class: 'bk-bld-recover', role: 'alert', dataset: { bkBldTold: 'true' } }, [
+            h('p', { 'data-i18n-ignore': 'true', text: notices.join(' ') }),
+            button('Got it', { onclick: () => box.remove() }),
+        ]);
+        place.before(box);
+    });
+}
+
 /** Without bonds there are no routes to write. */
 export function hides(id, state) {
     const { focus, bonds } = state.brief().kamige ?? {};

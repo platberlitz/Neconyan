@@ -263,8 +263,8 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
             return api.keepalive('PUT', `/builds/${server.id}`, { revision: server.revision, saveId: newSaveId(), ...wire(answers(all)) });
         },
         /** A newer copy from the account (a job's checkpoint, a suggestion used); typing still waiting stays on top. */
-        adopt(fresh) {
-            server = newer({ build: fresh });
+        adopt(fresh, answer) {
+            server = newer({ ...answer, build: fresh });
             notify();
         },
         restore: copy => copy?.pending && edit(copy.pending),

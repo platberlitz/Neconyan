@@ -325,6 +325,38 @@ describe('Asking for questions', () => {
     });
 });
 
+describe('What the server changed by itself', () => {
+    test('is said once above the kamige, until it is pressed away', async () => {
+        const server = fakeServer(build({ kind: 'kamige' }));
+        const save = server.builderApi.save;
+        const notices = ['3 points were taken off.', 'Look at them on the Scenes tab.'];
+        server.builderApi.save = async (id, body) => ({ ...await save(id, body), notices });
+        const view = await open(server);
+        const { state } = view.bkBuilder;
+        const told = () => view.querySelectorAll('[data-bk-bld-told]');
+        await waitFor(() => view.querySelector('.bk-bld-primary'));
+        expect(told()).toHaveLength(0);
+
+        state.editTitle('One');
+        await state.flush();
+        expect(told()).toHaveLength(1);
+        expect(told()[0].getAttribute('role')).toBe('alert');
+        expect(told()[0].querySelector('p').textContent).toBe('3 points were taken off. Look at them on the Scenes tab.');
+
+        server.builderApi.save = save;
+        state.editTitle('Two');
+        await state.flush();
+        expect(told()).toHaveLength(1);
+        told()[0].querySelector('button').click();
+        expect(told()).toHaveLength(0);
+
+        // The answer to laying out the chapters is kept whole.
+        state.adopt(server.build, { build: server.build, slots: { loot: 3 }, notices: [...notices] });
+        expect(state.answer.slots).toEqual({ loot: 3 });
+        expect(told()).toHaveLength(1);
+    });
+});
+
 describe('Play after a save that failed', () => {
     for (const kind of ['campaign', 'kamige']) {
         test(`starts nothing in a ${kind}, keeps the words, and plays once they are saved`, async () => {

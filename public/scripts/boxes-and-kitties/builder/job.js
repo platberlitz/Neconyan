@@ -89,8 +89,9 @@ export function attachJobs(ctx, { root, bar }) {
     bar.before(note, progress, alert);
     bar.append(version, primary);
     root.querySelector('.bk-bld-panel')?.before(box);
+    ctx.shell?.tell(state, box);
     const emptyParts = () => Object.keys(state.build.parts ?? {}).filter(part => state.chip(part) === 'empty' && !(part === 'ally' && state.value('premise')?.genre === 'open-table'));
-    const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build) ?? answer?.build, () => null);
+    const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build, answer) ?? answer?.build, () => null);
     const shout = (error, text) => { alert.textContent = error?.message || text; };
 
     /** Each line leads to the place that needs work. */
