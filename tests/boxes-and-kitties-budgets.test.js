@@ -130,7 +130,7 @@ describe('Boxes & Kitties budgets', () => {
         // (shared/actor-art.js, shared/beats.js, views/table.js).
         // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
         // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
-        // Both together measure 178,925 B, under the same 175 KiB.
+        // Both together measure 178,943 B, under the same 175 KiB.
             .toBeLessThanOrEqual(175 * KIB);
     });
 
@@ -149,7 +149,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,648.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,661 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -260,7 +260,9 @@ describe('Boxes & Kitties budgets', () => {
         // with Kamige Maker.
         // Raised 1648 -> 1648.5 KiB (1,687,928 B measured) for a Bonds page that redraws only when something on it has changed
         // (views/kamige-bonds.js).
-        expect(total).toBeLessThanOrEqual(1648.5 * KIB);
+        // Raised 1648.5 -> 1661 KiB (1,700,815 B measured) for staging's global Web Search and Chatroom controls above, counted
+        // together with Kamige Maker.
+        expect(total).toBeLessThanOrEqual(1661 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
