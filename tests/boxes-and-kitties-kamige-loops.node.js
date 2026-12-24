@@ -170,6 +170,46 @@ describe('The tellings of a kamige', () => {
         }
     });
 
+    it('leads to every telling that found the same ending, and to each one alone', async t => {
+        const { server, root } = await place(t);
+        const id = BAKERY.scenario.id;
+        const ending = 'both-names-on-the-door';
+        const foundIn = async () => (await album(server, id)).endings.map(({ archiveId, older = [] }) => [archiveId, ...older.map(entry => [entry.telling, entry.archiveId])]);
+        const first = await begin(server, BAKERY);
+        const { seq } = await settledState(server, first);
+        await ok(server, 'POST', `/campaigns/${first}/save`, { seq, slot: '1', requestId: requestId(), confirm: true });
+        finish(root, first, BAKERY, ending);
+        const second = await again(server, first);
+        finish(root, second, BAKERY, ending);
+        assert.deepEqual(await foundIn(), [[second, [1, first]]]);
+        assert.equal((await ok(server, 'GET', '/archive?kind=kamige')).items.length, 1, 'the Hall of Records keeps one row');
+
+        const loaded = (await ok(server, 'POST', `/campaigns/${first}/load`, { slot: '1', requestId: requestId(), confirm: true })).id;
+        finish(root, loaded, BAKERY, ending);
+        assert.deepEqual(await foundIn(), [[loaded, [2, second]]], 'the same telling again is not a third');
+        const third = await again(server, second);
+        finish(root, third, BAKERY, ending);
+        assert.deepEqual(await foundIn(), [[third, [1, loaded], [2, second]]], 'newest first, each with its own number');
+
+        const { title } = (await ok(server, 'GET', `/archive/${loaded}`)).chronicle;
+        await ok(server, 'POST', `/archive/${loaded}/remove`, { confirm: title });
+        const left = await foundIn();
+        assert.deepEqual(left, [[third, [2, second]]], 'a deleted game is not listed, and the others keep their numbers');
+        await ok(server, 'GET', `/archive/${second}`);
+        await ok(server, 'POST', `/archive/${third}/remove`, { confirm: title });
+        assert.deepEqual(await foundIn(), [[second]]);
+    });
+
+    it('leads to every telling that was given up the same way', async t => {
+        const { server, root } = await place(t);
+        const first = await begin(server, SUPPER);
+        stop(root, first, 'health');
+        const second = await again(server, first);
+        stop(root, second, 'health');
+        const { early } = await album(server, SUPPER.scenario.id);
+        assert.deepEqual(early.map(({ archiveId, older }) => [archiveId, older]), [[second, [{ telling: 1, archiveId: first }]]]);
+    });
+
     it('keeps everything when a finished game is deleted, and still counts its telling', async t => {
         const { server, root } = await place(t);
         const id = BAKERY.scenario.id;

@@ -64,6 +64,10 @@
             "seconds": 240,
             "tests": 6
         },
+        "boxes-and-kitties-kamige-older-tellings.e2e.js": {
+            "seconds": 130,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-routes.e2e.js": {
             "seconds": 160,
             "tests": 2

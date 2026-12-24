@@ -18,17 +18,30 @@ function opensNext(runs, run, world) {
     return opensMore(world, joinTellings(before), joinTellings([...before, run]));
 }
 
+/**
+ * One entry for each ending, leading to the newest game that found it, and to each older
+ * telling that did. A telling is numbered by when it first ended; a deleted one keeps its number.
+ */
 function foundOf(root, runs, own, world) {
+    const tellings = [...new Set(runs.map(run => run.family))];
     const found = new Map();
     for (const run of runs.filter(entry => entry.own === own)) {
-        const known = found.get(run.ending);
-        found.set(run.ending, {
-            title: titleOf(run, world),
-            opens: Boolean(known?.opens || opensNext(runs, run, world)),
-            archiveId: exists(archiveDir(root, run.id)) ? run.id : known?.archiveId ?? null,
-        });
+        const { opens = false, games = new Map() } = found.get(run.ending) ?? {};
+        if (exists(archiveDir(root, run.id))) {
+            games.delete(run.family);
+            games.set(run.family, run.id);
+        }
+        found.set(run.ending, { title: titleOf(run, world), opens: opens || opensNext(runs, run, world), games });
     }
-    return [...found.values()];
+    return [...found.values()].map(({ title, opens, games }) => {
+        const [newest, ...older] = [...games].reverse();
+        return {
+            title,
+            opens,
+            archiveId: newest?.[1] ?? null,
+            ...(older.length ? { older: older.map(([family, archiveId]) => ({ telling: tellings.indexOf(family) + 1, archiveId })) } : {}),
+        };
+    });
 }
 
 /** An older app filed a moment again for the telling begun after it: the same moment, drawn at the same time. */

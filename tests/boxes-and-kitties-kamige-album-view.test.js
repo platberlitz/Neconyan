@@ -65,6 +65,15 @@ describe('The Album', () => {
         expect(page.opened).toEqual(['run-1']);
     });
 
+    it('leads to the older tellings that found the same ending', () => {
+        const page = draw([entry({ endings: [ending({ archiveId: 'run-3', older: [{ telling: 2, archiveId: 'run-2' }, { telling: 1, archiveId: 'run-1' }] })] })]);
+        const lines = page.element.querySelectorAll('button.bk-album-ending');
+        expect([...lines].map(textOf)).toEqual(['Request Stop', 'Also in telling 2', 'Also in telling 1']);
+        for (const line of lines) line.click();
+        expect(page.opened).toEqual(['run-3', 'run-2', 'run-1']);
+        expect(textOf(page.element.querySelector('.bk-album-count'))).toBe('1 of 8');
+    });
+
     it('is pleased only when every ending is found', () => {
         const all = Array.from({ length: 8 }, (_, index) => ending({ title: `Ending ${index}` }));
         expect(draw([entry({ endings: all })]).text()).toContain('All of them. Good cat.');

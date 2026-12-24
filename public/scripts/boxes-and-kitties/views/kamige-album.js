@@ -12,12 +12,18 @@ const said = text => h('p', { class: 'bk-quiet', text });
 const part = words => h('div', { class: 'bk-album-part', role: 'heading', 'aria-level': '3' }, typeof words === 'string' ? [h('span', { text: words })] : words);
 const foundIn = entry => entry.damaged || entry.endings.length + entry.early.length + entry.pictures.length > 0;
 
-function endingRow({ title, opens, archiveId }, openChronicle) {
+function endingRow({ title, opens, archiveId, older = [] }, openChronicle) {
     const name = title ? { ...OWN, text: title } : { text: 'An ending from an earlier version' };
     return h('li', {}, [
         archiveId
             ? h('button', { type: 'button', class: 'bk-album-ending', onclick: () => openChronicle(archiveId) }, [h('span', name)])
             : h('span', { class: 'bk-album-ending', ...name }),
+        ...older.map(entry => h('button', {
+            type: 'button',
+            class: 'bk-album-ending bk-album-older',
+            text: `Also in telling ${entry.telling}`,
+            onclick: () => openChronicle(entry.archiveId),
+        })),
         opens ? h('strong', { class: 'bk-album-opens', text: 'Opens in your next telling' }) : null,
         opens ? said('Start this kamige from the beginning to see it. An older save keeps to what it knew when you began.') : null,
     ]);
