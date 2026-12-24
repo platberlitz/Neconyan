@@ -188,7 +188,7 @@ describe('A kamige build on the server', () => {
             assert.match(said(refused), reason);
         }
         await ok(server, 'GET', '/overview?kind=kamige');
-        const writing = await call(server, 'POST', `/builds/${(await make(server, 'kneading-you')).id}/run`, { revision: 1, action: 'review' });
+        const writing = await call(server, 'POST', `/builds/${(await make(server, 'kneading-you')).id}/run`, { revision: 1, action: 'sample-opening' });
         assert.deepEqual([writing.status, writing.data.error], [409, 'kamige_not_written']);
     });
 

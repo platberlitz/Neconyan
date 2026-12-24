@@ -27,7 +27,7 @@ import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
 import { kamigeSettings } from './kamige-parts.js';
-import { planKamigeRevision, planKamigeWrite, reviseKamige, writeKamige } from './kamige-run.js';
+import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { SAMPLE_COVERAGE, SAMPLE_STAND_IN_COVERAGE, checkSampleOpening } from './sample.js';
 import {
     BUILD_COUNTS,
@@ -115,7 +115,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     let writing = [];
     let revise = null;
     if (action === 'questions') {
-        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', TOO_MANY_ROUNDS_MESSAGE);
+        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? TOO_MANY_ROUNDS_MESSAGE.replace('campaign', 'kamige') : TOO_MANY_ROUNDS_MESSAGE);
         groups = [['build-questions'], ...(voice ? [['build-ask']] : [])];
     } else if (action === 'revise') {
         revise = revisionTarget(build, parts, { instruction, chip });
@@ -129,7 +129,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     } else if (action === 'review') {
         if (build.sealed) throw new StoreError(409, 'sealed_scenario', SEALED_RUN_MESSAGE);
         if (partIdsOf(build.kind).every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
-        groups = [['build-review']];
+        groups = build.kind === 'kamige' ? planKamigeReview(build) : [['build-review']];
     } else if (build.kind === 'kamige') {
         ({ parts: writing, groups } = planKamigeWrite(build, parts));
         if (!writing.length) throw new StoreError(409, 'nothing_to_write', NOTHING_TO_WRITE_MESSAGE);
@@ -826,6 +826,11 @@ export async function executeBuildJob(job, deps) {
         progress.total = 1;
         progress.running = ['review'];
         const build = store.requireBuild(root, id).build;
+        if (build.kind === 'kamige') {
+            await reviewKamige({ id, job, build, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
+            progress.running = [];
+            return finish(job, report);
+        }
         const { result, think, resolved } = await runStep('build-review', null, buildReviewModule, (data, limits) => ({
             build,
             material: data,

@@ -8,6 +8,7 @@
 
 import { runParallelSteps } from '../concurrency.js';
 import { kamigeModule, kamigeSteps, mergeKamigeStep, SCRIPT_SCENES_PER_STEP, wordless } from '../modules/build-kamige.js';
+import { checkQuestions, exactFindings, kamigeCheckModule } from '../modules/build-kamige-check.js';
 import { kamigeReviseModule } from '../modules/build-revise.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
@@ -375,4 +376,46 @@ export async function reviseKamige(run) {
     progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
     if (outcome === 'suggested') report.suggested.push(part);
     else if (outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
+}
+
+/** The model's half of 'Check the kamige'; without anything to judge there is no request at all. */
+export function planKamigeReview(build) {
+    const steps = checkQuestions(build);
+    return Array.from({ length: Math.ceil(steps.length / SIDE_BY_SIDE) }, (_, at) => steps.slice(at * SIDE_BY_SIDE, (at + 1) * SIDE_BY_SIDE).map(() => 'build-review'));
+}
+
+/** 'Check the kamige': the game's own checks, then a model's yes or no. The build is not touched. */
+export async function reviewKamige(run) {
+    const { id, job, build, report, progress, runStep, failureOf, stopIfAbandoned, touch, prose, concurrency } = run;
+    const steps = checkQuestions(build);
+    const found = exactFindings(build);
+    progress.total = steps.length;
+    for (let from = 0; from < steps.length; from += SIDE_BY_SIDE) {
+        stopIfAbandoned();
+        const tasks = steps.slice(from, from + SIDE_BY_SIDE).map((questions, at) => {
+            const label = `check-${from + at + 1}`;
+            return {
+                key: label,
+                stepNamespace: `bk-build:${id}:${job.id}:${label}`,
+                run: stepCtx => runStep('build-review', null, kamigeCheckModule, (data, limits) => ({ questions, prose, limits }), stepCtx.signal, { withLore: false, label }),
+            };
+        });
+        const batch = await runParallelSteps({ concurrency, signal: job.signal }, tasks, { scope: 'worldgen' });
+        stopIfAbandoned();
+        for (const item of batch.results) {
+            progress.done += 1;
+            const model = item.ok ? item.value.result : null;
+            if (!item.ok) {
+                report.failed.push({ part: 'review', reason: item.timedOut ? 'timeout' : 'model_error', ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
+            } else if (model.source === 'fallback' || !model.value) {
+                const { think, resolved } = item.value;
+                report.failed.push({ part: 'review', ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+            } else {
+                found.push(...model.value.findings);
+            }
+            touch();
+        }
+    }
+    report.findings = found.map((finding, at) => ({ id: `finding-${at + 1}`, ...finding }));
+    report.reviewedRevision = build.revision;
 }

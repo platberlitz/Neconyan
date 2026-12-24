@@ -331,3 +331,81 @@ describe('Asking for a change to a kamige', () => {
         assert.deepEqual([refused.status, refused.data.message], [409, 'This part is empty. Write it first, then ask for a change.']);
     });
 });
+
+describe('Checking a kamige', () => {
+    /** Runs the check; `judge(key, data, request)` answers one question, null for a reply that is no use. */
+    async function check(server, id, judge) {
+        const before = await readBuild(server, id);
+        const from = server.model.requests.length;
+        server.model.answers.set('build-review', request => {
+            const text = JSON.stringify(request.messages);
+            const keys = [...new Set([...text.matchAll(/- \\"(q\d+)\\": /g)].map(match => match[1]))];
+            const answers = keys.map(key => [key, judge(key, text, request)]);
+            return { text: answers.some(([, answer]) => answer === null) ? 'I would rather not.' : JSON.stringify({ answers: Object.fromEntries(answers) }), model: 'mock' };
+        });
+        const started = await run(server, before, { action: 'review' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        const done = await settled(server, started.data.generation.operationId);
+        const after = await readBuild(server, id);
+        assert.deepEqual([after.revision, after.parts], [before.revision, before.parts], 'a check changes nothing');
+        return { done, requests: server.model.requests.slice(from).filter(request => moduleOf(request) === 'build-review'), build: after };
+    }
+    const no = { answer: 'no', why: '', suggestion: '' };
+    const written = async (t, kamige) => {
+        const { server, id } = await begun(t, kamige);
+        assert.equal((await write(server, id)).status, 'completed');
+        return { server, id };
+    };
+
+    it('asks one narrow question for each contradiction, clue and written scene, and finds nothing in a sound story', async t => {
+        const { server, id } = await written(t, { focus: 'both', script: 'ahead' });
+        const { done, requests, build } = await check(server, id, () => no);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.deepEqual(done.result.findings, []);
+        assert.equal(done.result.reviewedRevision, build.revision);
+        const text = requests.map(request => JSON.stringify(request.messages)).join('\n');
+        const count = words => text.split(words).length - 1;
+        const { testimonies } = build.parts.testimonies.value;
+        assert.equal(count('Can both be true?'), testimonies.flatMap(hearing => hearing.contradictions).length);
+        assert.equal(count('Read only this clue and this person.'), Object.values(build.parts.bonds.value.people).flatMap(sheet => Object.values(sheet.clues ?? {}).filter(Boolean)).length);
+        assert.equal(count('Does this scene say anything the facts so far do not allow'), build.parts.scenes.value.scenes.length);
+        const contradiction = requests.find(request => JSON.stringify(request.messages).includes('Can both be true?'));
+        assert.ok(!JSON.stringify(contradiction.messages).includes(testimonies[0].statements[1].text), 'only the one statement is shown');
+    });
+
+    it('puts a yes on its part, with a change ready to ask for', async t => {
+        const { server, id } = await written(t, { focus: 'mystery', bonds: false });
+        const { done, build } = await check(server, id, () => ({ answer: 'yes', why: 'The lamp could have gone out twice.', suggestion: 'Say it never went out.' }));
+        const [hearing] = build.parts.testimonies.value.testimonies;
+        assert.deepEqual(done.result.findings, [{ id: 'finding-1', part: 'testimonies', issue: `${hearing.title}: The lamp could have gone out twice.`, suggestion: `${hearing.title}: Say it never went out.` }]);
+    });
+
+    it('lets the game find what it can prove, without a model', async t => {
+        const { server, id } = await written(t, { focus: 'romance' });
+        const build = await readBuild(server, id);
+        const endings = build.parts.endings.value.map(ending => ({ ...ending, class: 'victory' }));
+        const saved = await call(server, 'PUT', `/builds/${id}`, { revision: build.revision, parts: { endings: { value: endings } } });
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+        const { done } = await check(server, id, () => no);
+        const exact = done.result.findings.filter(finding => finding.exact);
+        assert.ok(exact.some(finding => finding.part === 'endings' && /a defeat or a death/.test(finding.issue)), JSON.stringify(done.result.findings));
+    });
+
+    it('is done at once when no question is left for the model', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        const { revision } = await readBuild(server, id);
+        const saved = await call(server, 'PUT', `/builds/${id}`, { revision, parts: { premise: { value: valueOf('premise') } } });
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+        const { done, requests } = await check(server, id, () => no);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.equal(requests.length, 0);
+    });
+
+    it('keeps what the other questions found when one gets no answer', async t => {
+        const { server, id } = await written(t, { focus: 'both', script: 'ahead' });
+        const { done } = await check(server, id, (key, text) => (text.includes('Can both be true?') ? null : text.includes('this clue') ? { answer: 'yes', why: 'It points at a thing they dislike.', suggestion: '' } : no));
+        assert.equal(done.status, 'failed', JSON.stringify(done));
+        assert.ok(done.result.findings.length > 0 && done.result.findings.every(finding => finding.part === 'bonds'));
+        assert.equal(done.result.failed[0].part, 'review');
+    });
+});
