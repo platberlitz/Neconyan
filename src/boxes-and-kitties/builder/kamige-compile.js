@@ -85,13 +85,14 @@ export function kamigeOutline(build) {
 }
 
 /** A story file (bk.kamige-file) as what a new kamige build is made from. */
-export function buildFromKamige({ scenario, words, kamige }) {
+export function buildFromKamige({ scenario, card, words, kamige }) {
     const { scripts, routes, endings } = kamige;
     const by = { kind: 'scenario', label: '' };
     const values = {
         premise: {
             title: scenario.title, pitch: scenario.pitch, genre: scenario.genre, secondaryGenre: scenario.secondaryGenre ?? null, length: scenario.length,
             recommendedTier: scenario.recommendedTier, intensity: scenario.content?.intensity ?? null, ...scenario.premise, notes: scenario.notes ?? '',
+            ...(card?.description ? { description: card.description } : {}),
         },
         core: { digest: words.core.digest, places: words.core.places, acts: words.core.acts },
         cast: words.cast.people.map(({ name, role, secret }) => ({ name, role, secret, disposition: null })),

@@ -74,7 +74,7 @@ export function compileScenario(build) {
     if (premise.genre === OPEN_TABLE_ID && premise.secondaryGenre) errors.push('premise.secondaryGenre:own_world');
     if (errors.length || !checked.scenario) return { scenario: null, errors };
     const basedOn = build.origin?.scenarioId ?? null;
-    return { scenario: { ...checked.scenario, source: 'build', basedOn }, errors: [] };
+    return { scenario: { ...checked.scenario, source: 'build', basedOn, ...(premise.description ? { description: premise.description } : {}) }, errors: [] };
 }
 
 /**

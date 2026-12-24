@@ -304,3 +304,39 @@ describe('An imported kamige file', () => {
         }
     });
 });
+
+describe('What a story warns of', () => {
+    const { description } = bundledKamige().entries['twelve-for-supper'].card;
+
+    it('stays with a build, sealed or open, through copy, export, import and play', async t => {
+        assert.match(description, /Content level: Grim\. Murder, blood and gore/);
+        const server = await startServer(t);
+        const { build: sealed } = await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper' });
+        assert.equal(sealed.sealed, true);
+        const { build: copy } = await ok(server, 'POST', `/builds/${sealed.id}/copy`, {});
+        const { build: open } = await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false });
+        const file = await ok(server, 'GET', `/builds/${open.id}/export`);
+        assert.equal(file.parts.premise.value.description, description);
+        const { build: imported, advisories } = await ok(server, 'POST', '/builds/import', file);
+        assert.deepEqual(advisories, []);
+
+        const cards = (await ok(server, 'GET', '/builds?kind=kamige')).builds;
+        for (const build of [sealed, copy, open, imported]) {
+            assert.equal(build.parts.premise.value.description, description);
+            assert.equal(cards.find(card => card.id === build.id).description, description);
+            const { draft } = await ok(server, 'POST', '/drafts', { buildId: build.id });
+            assert.equal(draft.scenario.description, description, 'it is there on the way to Begin');
+        }
+    });
+
+    it('may be missing: an older file still loads, and nothing is made up', async t => {
+        const server = await startServer(t);
+        const { build } = await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'kneading-you', sealed: false });
+        const file = await ok(server, 'GET', `/builds/${build.id}/export`);
+        delete file.parts.premise.value.description;
+        const { build: older } = await ok(server, 'POST', '/builds/import', file);
+        assert.equal('description' in older.parts.premise.value, false);
+        assert.equal('description' in (await ok(server, 'GET', '/builds?kind=kamige')).builds.find(card => card.id === older.id), false);
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: older.id })).status, 201);
+    });
+});

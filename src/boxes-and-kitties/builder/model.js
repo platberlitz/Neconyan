@@ -106,7 +106,7 @@ const CAPS = Object.freeze({
     lootName: 40, cardTitle: 60, mustDepict: 200, finale: 140, endingTitle: 60, epilogue: 200,
     fact: 200, allyAbout: 200, encounterTitle: 60, encounterPrompt: 200, foe: 48, look: 160, tag: 24,
     puzzleText: 400, bibleTitle: 80, bibleKey: 48, direction: 2000, opening: 8000,
-    keepsakeName: 60, keepsakeAbout: 200, coverage: 2000, question: 400, suggestion: 120, answer: 2000,
+    keepsakeName: 60, keepsakeAbout: 200, coverage: 2000, question: 400, suggestion: 120, description: 2000, answer: 2000,
     greeting: 400, reason: 300, trait: 2000, displayName: 80, label: 120, castFit: 1200, error: 160,
 });
 
@@ -393,6 +393,12 @@ function whole(ctx, value, max, where) {
 
 // What a kamige keeps besides the words of a campaign: an action names its skill, a fact and an ending have a name.
 const KAMIGE_VARIANTS = {
+    // What a player reads before starting, with the story's content warnings. Older builds have none.
+    premise(ctx, value, where) {
+        const { description, ...rest } = isObject(value) ? value : {};
+        const about = text(ctx, description, CAPS.description, `${where}.description`);
+        return { ...PART_SHAPES.premise(ctx, rest, where), ...(about.trim() ? { description: about } : {}) };
+    },
     places(ctx, value, where) {
         return whole(ctx, value, 6, where).map((place, i) => {
             known(ctx, place, ['about', 'actions'], `${where}.${i}`);
@@ -1065,6 +1071,7 @@ export function buildCard(build) {
         playable: build.parts.premise.status !== 'empty',
         readOnly: false,
         // Nothing writes the missing parts of a kamige yet, so it plays once it is whole.
+        ...(premise.description ? { description: premise.description } : {}),
         ...(build.kind === 'kamige' ? { kind: 'kamige', playable: requiredParts(build).every(part => build.parts[part].status !== 'empty') } : {}),
     };
 }

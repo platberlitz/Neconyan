@@ -41,7 +41,7 @@ import { assertShallow, buildFileName, exportBuildFile, readBuildFile } from './
 
 export const COPY_SUFFIX = ' (copy)';
 export const SEALED_BUILD_MESSAGE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
-const PUBLIC_PREMISE = ['title', 'pitch', 'genre', 'length'];
+const PUBLIC_PREMISE = ['title', 'pitch', 'genre', 'length', 'description'];
 
 function nowIso() {
     return new Date().toISOString();
@@ -77,7 +77,7 @@ export function buildView(build) {
         parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
             const shown = { status: record.status, locked: record.locked };
-            if (part === 'premise') shown.value = Object.fromEntries(PUBLIC_PREMISE.map(key => [key, premise[key]]));
+            if (part === 'premise') shown.value = Object.fromEntries(PUBLIC_PREMISE.filter(key => key in premise).map(key => [key, premise[key]]));
             return [part, shown];
         })),
         proposals: [],
