@@ -140,25 +140,26 @@ export function renderBrief(ctx) {
         writer.replaceChildren(...[
             sectionTitle('Written by'),
             h('div', { class: 'bk-bld-writer-row' }, [h('p', { class: 'bk-bld-writer-name', 'data-i18n-ignore': 'true', text: writerLabel(snap) }), change]),
-            ...jobLines(snap).map(text => h('p', { class: 'bk-quiet bk-bld-note', 'data-i18n-ignore': 'true', text })),
+            ...jobLines(snap, ctx.shell?.models(state).jobs).map(text => h('p', { class: 'bk-quiet bk-bld-note', 'data-i18n-ignore': 'true', text })),
             snap?.values?.builder?.primary ? null : h('p', { class: 'bk-quiet bk-bld-note', text: 'Same as scenario prep model.' }),
         ].filter(Boolean));
     }
     const fine = drawer('Fine-tuning', '', body => {
-        tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link) });
+        const check = ctx.shell?.SAY.review || 'Check the campaign';
+        tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link), extra: ctx.shell?.models(state) });
         const versions = h('div', { class: 'bk-bld-section', dataset: { bkSimpleHide: 'true' } });
-        body.append(...(ctx.shell ? [] : [tuning.element, h('div', { class: 'bk-bld-section' }, [
-            sectionTitle('Check the campaign'),
+        body.append(tuning.element, h('div', { class: 'bk-bld-section' }, [
+            sectionTitle(check),
             h('p', { class: 'bk-quiet bk-bld-note', text: 'Reads every written part and lists what does not fit together. It changes nothing by itself.' }),
-            button('Check the campaign', { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') }),
-        ])]), versions);
+            button(check, { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') }),
+        ]), versions);
         import('./versions.js').then(({ renderVersions }) => {
             if (!signal?.aborted) versions.replaceChildren(renderVersions(ctx));
         }).catch(() => failed(versions));
     }, { bkBldFine: '' });
     const askFirst = checkField({ name: 'askFirst', label: 'Ask me questions first', checked: ctx.askFirst !== false, onChange: on => ctx.jobs?.setAskFirst(on) });
 
-    // A kamige has choices of its own here, and nothing on this tab asks a model yet.
+    // A kamige has choices of its own here.
     const own = h('div');
     if (ctx.shell) import('./kamige-brief.js').then(m => signal?.aborted || own.replaceChildren(m.kamigeBrief(ctx))).catch(() => failed(own));
 
@@ -176,8 +177,8 @@ export function renderBrief(ctx) {
             cast,
             persona,
         ]),
-        ctx.shell ? null : writer,
-        ctx.shell ? null : h('div', { class: 'bk-bld-section' }, [askFirst.element]),
+        writer,
+        h('div', { class: 'bk-bld-section' }, [askFirst.element]),
         h('div', { class: 'bk-bld-section' }, [fine]),
     ]);
     drawWriter();

@@ -35,14 +35,14 @@ export const writerLabel = settings => modelLabel(settings?.values?.builder?.pri
 export const connected = settings => !settings || !/^Offline preview|\(none connected yet\)$/.test(writerLabel(settings));
 
 /** 'Several models': each job with a model of its own, named. Shown in Simple Mode too, so the line stays true. */
-export function jobLines(settings) {
+export function jobLines(settings, more = []) {
     const builder = settings?.values?.builder;
     if (builder?.mode !== 'several') return [];
-    return JOBS.filter(([job]) => builder.steps?.[job]).map(([job, label]) => `${label}: ${modelLabel(builder.steps[job], settings)}`);
+    return [...JOBS, ...more].filter(([job]) => builder.steps?.[job]).map(([job, label]) => `${label}: ${modelLabel(builder.steps[job], settings)}`);
 }
 
-/** The controls, saving at once. `link` is { read, adopt } over the account's settings. */
-export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = null }) {
+/** The controls, saving at once. `link` is { read, adopt } over the account's settings, `extra` a kamige's own jobs. */
+export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = null, extra = {} }) {
     // The grid is inline because Models & global settings can show these controls without the builder's
     // sheet; nothing that hides carries an inline display.
     const hint = text => h('p', { class: 'bk-models-popup-hint', text });
@@ -67,12 +67,12 @@ export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = nul
         return { key, select, row: h('div', { class: 'bk-field', dataset: key === 'primary' ? null : { bkBuilderJob: key } }, [h('label', { class: 'bk-field-label', for: select.id, text: label }), select]) };
     };
     const primary = field('primary', 'Model');
-    const jobs = JOBS.map(([key, label]) => field(key, label));
+    const jobs = [...JOBS, ...(extra.jobs ?? [])].map(([key, label]) => field(key, label));
     const modes = [['one', 'One model'], ['several', 'Several models']].map(([mode, text]) => h('button', { type: 'button', class: 'bk-studio-segment', dataset: { bkBuilderMode: mode }, text, onclick: () => void save({ mode }) }));
     const segments = h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'One model or several' }, modes);
     const merge = hint(MERGE_NOTE);
     const think = h('input', { type: 'checkbox', id: `${id}-think`, dataset: { bkBuilderThink: '' }, onchange: () => void save({ thinking: think.checked }) });
-    const thinkRow = h('div', { class: 'bk-field' }, [h('label', { class: 'bk-check', for: think.id }, [think, h('span', { text: THINK_LABEL })]), hint(THINK_HINT)]);
+    const thinkRow = h('div', { class: 'bk-field' }, [h('label', { class: 'bk-check', for: think.id }, [think, h('span', { text: THINK_LABEL })]), hint(extra.think || THINK_HINT)]);
     const element = h('div', { class: 'bk-bld-models', style: 'display: grid; gap: 0.75rem; min-width: 0', dataset: { bkBuilderModels: '' } }, [
         segments,
         primary.row,
@@ -122,14 +122,14 @@ export const fallbacks = (api, link) => () => import('../components/models-profi
 
 /** 'Change' beside 'Written by', on the Brief tab and on a part a model wrote. */
 export function changeButton(ctx, link) {
-    const node = button('Change', { iconName: 'fa-sliders', className: 'bk-bld-change', onclick: () => void openModelSheet({ api: ctx.api, link, returnFocus: node, onFallbacks: fallbacks(ctx.api, link) }) });
+    const node = button('Change', { iconName: 'fa-sliders', className: 'bk-bld-change', onclick: () => void openModelSheet({ api: ctx.api, link, extra: ctx.shell?.models(ctx.state), returnFocus: node, onFallbacks: fallbacks(ctx.api, link) }) });
     return node;
 }
 
 /** The same controls in a sheet. */
-export async function openModelSheet({ api, link, returnFocus = null, onFallbacks = null }) {
+export async function openModelSheet({ api, link, returnFocus = null, onFallbacks = null, extra }) {
     const { Popup, POPUP_TYPE } = await import('../../popup.js');
-    const choice = modelChoice({ api, link, id: 'bk-bld-sheet', onFallbacks });
+    const choice = modelChoice({ api, link, id: 'bk-bld-sheet', onFallbacks, extra });
     const body = h('div', { class: 'bk-models-popup', dataset: { bkBuilderSheet: '' } }, [h('h2', { class: 'bk-models-popup-title', text: 'Written by' }), choice.element]);
     await new Popup(body, POPUP_TYPE.TEXT, null, { okButton: 'Done', cancelButton: false, host: document.getElementById('bk-root') }).show();
     returnFocus?.focus?.();

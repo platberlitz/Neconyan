@@ -388,3 +388,56 @@ describe('Play after a save that failed', () => {
         });
     }
 });
+
+describe('The model tools of a kamige', () => {
+    const OWN = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops'];
+    const kamige = () => {
+        const whole = build({ kind: 'kamige' });
+        for (const part of OWN) whole.parts[part] = { value: {}, status: 'empty', locked: false };
+        return whole;
+    };
+    const tell = (view, server, toWrite) => view.bkBuilder.state.adopt(server.build, { build: server.build, toWrite });
+
+    test('ask, write, then play, by what the account says is still blank', async () => {
+        const server = fakeServer(kamige());
+        const view = await open(server, { onPlay: async () => {} });
+        const primary = view.querySelector('.bk-bld-primary');
+        expect([...view.querySelectorAll('[role=\'tab\']')].map(tab => tab.dataset.bkBldTab)).toEqual(['brief', 'questions', 'premise', 'world', 'cast', 'scenes', 'puzzles', 'routes', 'story', 'opening', 'party']);
+        await waitFor(() => primary.textContent === 'Ask me questions');
+        view.bkBuilder.state.adopt({ ...server.build, interview: { rounds: [round()] } }, { build: server.build, toWrite: ['scenes', 'loops'] });
+        await waitFor(() => primary.textContent === 'Write the kamige');
+        // Later tellings and other extras never hold the story back.
+        tell(view, server, ['loops', 'keepsakes']);
+        await waitFor(() => primary.textContent === 'Play');
+    });
+
+    test('leave Play in place when nothing is connected', async () => {
+        const server = fakeServer(kamige());
+        const view = await open(server, { settings: { values: {}, storyteller: { active: null, profiles: [] } } });
+        expect(view.querySelector('.bk-bld-primary').textContent).toBe('Play');
+    });
+
+    test('say what is running and what came back in a kamige\'s own words', async () => {
+        const shell = await import('../public/scripts/boxes-and-kitties/builder/kamige-shell.js');
+        const at = (action, running, extra) => job.progressLine({ action, parts: ['talks'], progress: { running, done: 3, total: 20, ...extra } }, 'Beau', shell);
+        expect(at('write', ['talks', 'talks', 'routes'])).toBe('Writing the lines and the routes: 3 of 20 steps done');
+        expect(at('write', ['scenes'], { thinking: true })).toBe('Thinking about the scenes: 3 of 20 steps done');
+        expect(at('review', ['review'])).toBe('Checking the kamige: 3 of 20 questions answered');
+        expect(at('revise', ['talks'])).toBe('Writing a suggestion for the lines...');
+        expect(at('sample-opening', ['opening'])).toBe('Writing a sample scene...');
+        expect(shell.words({ scenes: [{ id: 'c1s1', title: 'The lamp', goal: 'Find it' }] }, { scenes: [{ id: 'c1s1', title: 'A door', goal: 'Find it' }] })).toBe('The lamp');
+    });
+
+    test('lead from what the game found to its place, and ask for a change to the rest', async () => {
+        const findings = [{ id: 'finding-1', part: 'premise', issue: 'The premise has no title.', suggestion: '', exact: true }, { id: 'finding-2', part: 'bonds', issue: 'The clue is wrong.', suggestion: 'Change it.' }];
+        const server = fakeServer(kamige(), { 'GET /job': { job: null, generations: [{ operationId: 'op1', status: 'completed', run: { action: 'review' }, result: { findings, failed: [], reviewedRevision: 3 } }] } });
+        const view = await open(server);
+        await waitFor(() => view.querySelectorAll('.bk-bld-finding').length === 2);
+        const [own, asked] = view.querySelectorAll('.bk-bld-finding');
+        expect(own.querySelector('button').textContent).toBe('Open it');
+        expect(asked.querySelector('.bk-bld-item-title').textContent).toBe('The bonds');
+        expect(asked.querySelector('button').textContent).toBe('Ask for this change');
+        own.querySelector('button').click();
+        await waitFor(() => view.querySelector('.bk-bld-panel').dataset.bkBldTab === 'premise');
+    });
+});

@@ -2,8 +2,7 @@
 
 import { button, h } from '../ui.js';
 
-/** Only a model can fill 'Questions' in a kamige, so that tab is not there yet. */
-export const TABS = ['Brief', 'Premise', 'World', 'cast', 'Scenes', 'Puzzles', 'Routes', 'Story', 'Opening', 'Party'];
+export const TABS = ['Brief', 'Questions', 'Premise', 'World', 'cast', 'Scenes', 'Puzzles', 'Routes', 'Story', 'Opening', 'Party'];
 export const TITLE = 'New kamige';
 export const MAKER = 'Kamige Maker';
 export const TABS_LABEL = 'Kamige build parts';
@@ -13,6 +12,46 @@ export const TAB_PARTS = {
     puzzles: ['testimonies'],
     routes: ['bonds', 'routes', 'loops'],
 };
+
+/** What the shared tabs and the bar say in a kamige. */
+export const SAY = {
+    write: 'Write the kamige', review: 'Check the kamige',
+    sample: 'Write a sample scene', sampleTitle: 'Sample scene', sampleDone: 'A sample scene is waiting on the Opening card.', sampleFailed: 'The sample scene was not written', noSample: 'No sample scene',
+    raised: 'Raised while the kamige was being written.', allow: 'Allow for this kamige', noQuestions: 'No questions yet. Answers are optional: you can write the kamige at any time.',
+};
+export const NAMES = { scenes: 'the scenes', talks: 'the lines', script: 'the script', testimonies: 'the testimonies', bonds: 'the bonds', routes: 'the routes', loops: 'the later tellings' };
+
+/** The parts a model could still write; the account knows which laid-out parts hold no word yet. */
+export const toWrite = state => (state.build.sealed ? [] : state.answer?.toWrite ?? Object.keys(state.build.parts).filter(part => state.chip(part) === 'empty'));
+/** Those the story cannot start without. */
+export const needsWords = state => toWrite(state).filter(part => !['ally', 'bible', 'calamities', 'encounters', 'bestiary', 'loops', 'opening', 'keepsakes', 'puzzles'].includes(part));
+
+/** The model jobs only a kamige has. */
+export const models = state => ({
+    jobs: [['scenes', 'Scenes and choices'], ['testimony', 'Testimony and puzzles'], ['routes', 'Routes and bonds'], ...(state.brief().kamige?.script === 'ahead' ? [['script', 'Full script']] : [])],
+    think: 'Used for the questions, the chapters, the scenes and the check. It follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.',
+});
+
+/** The progress line; lines and scripts take several steps each, so steps are counted. */
+export function progress({ action, progress: { running, thinking, done, total } }, list) {
+    if (action === 'review') return `Checking the kamige: ${done} of ${total} questions answered`;
+    if (action === 'sample-opening') return 'Writing a sample scene...';
+    if (!list) return `Writing the kamige: ${done} of ${total} steps done`;
+    return thinking && running.some(part => part === 'core' || part === 'scenes') ? `Thinking about ${list}: ${done} of ${total} steps done` : `Writing ${list}: ${done} of ${total} steps done`;
+}
+
+const CODES = new Set('id key act kind place present route required checked testimony deduction when effects tags npc speaker expression tag class priority scene pattern skill skills band risk stakes reward rewards evidence statement next mode stage learned recalls said start disposition'.split(' '));
+const lines = value => (value && typeof value === 'object'
+    ? Object.entries(value).flatMap(([key, item]) => (CODES.has(key) ? [] : lines(item)))
+    : typeof value === 'string' && value.trim() ? [value.trim()] : []);
+
+/** A suggestion as the words that are new in it, without the game's own ids. */
+export function words(after, before) {
+    const had = new Set(lines(before));
+    const all = lines(after);
+    const fresh = all.filter(line => !had.has(line));
+    return (fresh.length ? fresh : all).join('\n');
+}
 
 /** A blank build made a kamige. Its copy on this device never mixes with a new campaign's. */
 export function emptyKamige(build) {
@@ -43,16 +82,19 @@ export function placeOf({ part, id = '' }, state) {
     return { tab, card };
 }
 
+/** A button that opens the place a problem is about. */
+export const lead = (ctx, problem) => button('Open it', { iconName: 'fa-arrow-right', className: 'bk-bld-lead', onclick: () => {
+    const { tab, card } = placeOf(problem, ctx.state);
+    ctx.seek = problem.id === 'bonds';
+    void ctx.select(tab, card ? { card } : null);
+} });
+
 /** Why Play refused, one line each, with a button that opens the place. */
 export function problems(ctx, list) {
     if (!list?.length) return null;
     return [h('h3', { class: 'bk-bld-card-title', text: NEEDS }), h('ul', { class: 'bk-bld-findings-list' }, list.map(problem => h('li', { class: 'bk-bld-finding' }, [
         h('p', { 'data-i18n-ignore': 'true', text: problem.text }),
-        button('Open it', { iconName: 'fa-arrow-right', className: 'bk-bld-lead', onclick: () => {
-            const { tab, card } = placeOf(problem, ctx.state);
-            ctx.seek = problem.id === 'bonds';
-            void ctx.select(tab, card ? { card } : null);
-        } }),
+        lead(ctx, problem),
     ])))];
 }
 

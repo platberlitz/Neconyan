@@ -24,6 +24,7 @@ import { conditionsOf } from './kamige-conditions.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
 import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
+import { planKamigeWrite } from './kamige-run.js';
 import {
     emptyPartValue,
     BUILD_LIMITS,
@@ -103,7 +104,7 @@ function answerOf(root, build) {
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The ids the scenes, bonds and routes name people and places by.
-        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build), slots: slotsOf(build), conditions: conditionsOf(build) } : {}),
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build), slots: slotsOf(build), conditions: conditionsOf(build), toWrite: planKamigeWrite(build).parts } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };

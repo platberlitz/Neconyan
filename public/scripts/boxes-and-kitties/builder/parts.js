@@ -448,22 +448,21 @@ export function renderTab(id, ctx, change = specs => specs) {
     const cards = specs.map(spec => {
         const item = { spec, chip: h('span', { class: 'bk-badge bk-bld-chip' }), summary: h('p', { class: 'bk-bld-summary', 'data-i18n-ignore': 'true' }), byText: h('span', { 'data-i18n-ignore': 'true' }) };
         item.by = h('p', { class: 'bk-quiet bk-bld-by', hidden: true }, [item.byText, changeButton(ctx, link)]);
-        item.open = sealed ? null : button('Open', { className: 'bk-bld-open', 'aria-expanded': 'false', 'aria-controls': `bk-bld-edit-${spec.id}`, dataset: { bkBldOpen: spec.id }, onclick: () => void toggle(spec.id) });
+        item.open = sealed || !spec.body ? null : button('Open', { className: 'bk-bld-open', 'aria-expanded': 'false', 'aria-controls': `bk-bld-edit-${spec.id}`, dataset: { bkBldOpen: spec.id }, onclick: () => void toggle(spec.id) });
         if (!sealed && spec.parts.length) {
             const write = () => run('write', { parts: spec.parts });
-            // No model writes the parts of a kamige yet.
-            if (!ctx.shell) item.write = tool('Write this part', 'fa-feather', 'bk-bld-write', write);
-            if (!ctx.shell) item.update = tool('Update this part', 'fa-rotate', 'bk-bld-update', () => {
+            item.write = tool('Write this part', 'fa-feather', 'bk-bld-write', write);
+            item.update = tool('Update this part', 'fa-rotate', 'bk-bld-update', () => {
                 asked = spec.id;
                 run('revise', { parts: [spec.parts[0]], chip: 'update' });
             });
-            if (!ctx.shell) item.change = tool('Ask for a change', 'fa-pen', 'bk-bld-change-open', () => toggleForm(item), { 'aria-expanded': 'false' });
+            item.change = tool('Ask for a change', 'fa-pen', 'bk-bld-change-open', () => toggleForm(item), { 'aria-expanded': 'false' });
             // The padlock is a toggle: it locks or unlocks every part on the card.
             item.lock = tool('', 'fa-lock-open', 'bk-bld-lock', () => void ctx.jobs?.act('PUT', '', revision => ({ revision, parts: Object.fromEntries(spec.parts.map(part => [part, { locked: item.lock.getAttribute('aria-pressed') !== 'true' }])) })), { 'aria-pressed': 'false', 'aria-label': `Lock ${spec.label}`, title: 'Lock' });
             item.state = h('p', { hidden: true });
             item.retry = tool('Try again', 'fa-rotate-right', 'bk-bld-retry', write, { hidden: true });
             // How the first scene of a campaign from this build reads, as a suggestion on the card.
-            if (spec.sample && !ctx.shell) item.sample = tool('Write a sample opening', 'fa-book-open', 'bk-bld-sample', () => {
+            if (spec.sample) item.sample = tool(ctx.shell?.SAY.sample || 'Write a sample opening', 'fa-book-open', 'bk-bld-sample', () => {
                 asked = spec.id;
                 run('sample-opening');
             });
@@ -504,7 +503,9 @@ export function renderTab(id, ctx, change = specs => specs) {
         const failure = item.spec.parts.map(part => jobs?.failure(part)).find(Boolean);
         const waiting = (state.build.proposals ?? []).filter(proposal => item.spec.parts.includes(proposal.part));
         const key = JSON.stringify([waiting.map(proposal => [proposal.id, proposal.stale]), locked]);
-        if (item.write) [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || chip !== 'empty', locked || chip === 'empty', locked || chip !== 'stale'];
+        // A kamige's parts can be laid out and still hold no word.
+        const open = ctx.shell ? item.spec.parts.some(part => ctx.shell.toWrite(state).includes(part)) : chip === 'empty';
+        [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || !open, locked || open || chip === 'empty', locked || chip !== 'stale'];
         for (const node of [item.write, item.update, item.change, item.retry, item.sample]) if (node) node.disabled = Boolean(jobs?.busy);
         if (item.sample) item.sample.hidden = locked;
         item.lock.setAttribute('aria-pressed', String(locked));

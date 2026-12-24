@@ -74,7 +74,7 @@ export function renderTab(_id, ctx) {
             src ? h('img', { class: 'bk-bld-asker-portrait', src, alt: '', decoding: 'async' }) : null,
             h('div', { class: 'bk-bld-asker-text' }, [
                 h('p', { class: 'bk-bld-item-title' }, round.askedBy ? ['Asked by ', ignored('span', round.askedBy.displayName)] : ['In plain words']),
-                round.step === 'questions' ? null : note('Raised while the campaign was being written.'),
+                round.step === 'questions' ? null : note(ctx.shell?.SAY.raised || 'Raised while the campaign was being written.'),
                 round.greeting ? ignored('p', round.greeting, { class: 'bk-bld-greeting' }) : null,
                 round.voiceFailed ? note(voiceNote(round)) : null,
             ]),
@@ -82,7 +82,7 @@ export function renderTab(_id, ctx) {
     }
 
     function checkCard(check) {
-        const choices = [['keep', 'Keep as written'], ['allow', 'Allow for this campaign']].map(([value, text]) => h('button', {
+        const choices = [['keep', 'Keep as written'], ['allow', ctx.shell?.SAY.allow || 'Allow for this campaign']].map(([value, text]) => h('button', {
             type: 'button', class: 'bk-studio-segment', 'aria-pressed': String((check.decision ?? 'keep') === value), dataset: { bkDecision: value }, text, onclick: () => {
                 for (const node of choices) node.setAttribute('aria-pressed', String(node.dataset.bkDecision === value));
                 change(next => Object.assign(byId(next.characterChecks, check.id) ?? {}, { decision: value }));
@@ -121,7 +121,7 @@ export function renderTab(_id, ctx) {
             characterChecks.length ? h('section', { class: 'bk-bld-section' }, [sectionTitle('Character checks'), note('Always in plain words. Your library card is never changed.'), ...characterChecks.map(checkCard)]) : null,
             ...open,
             done.length ? h('details', { class: 'bk-setup-extra bk-bld-answered' }, [h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Answered' }), h('span', { class: 'bk-setup-cast-badge', text: String(done.length) })]), h('div', { class: 'bk-setup-extra-body' }, done)]) : null,
-            rounds.length || characterChecks.length ? null : note('No questions yet. Answers are optional: you can write the campaign at any time.'),
+            rounds.length || characterChecks.length ? null : note(ctx.shell?.SAY.noQuestions || 'No questions yet. Answers are optional: you can write the campaign at any time.'),
             failure ? h('p', { class: 'bk-error', text: ctx.jobs.failText(failure) }) : null,
             h('div', { class: 'bk-bld-list-foot' }, [button(rounds.length ? 'Ask more questions' : 'Ask me questions', { iconName: 'fa-comments', className: 'bk-bld-ask', disabled: busy, onclick: () => void ctx.jobs?.run('questions') })]),
         ].filter(Boolean));

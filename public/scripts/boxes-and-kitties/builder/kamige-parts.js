@@ -434,6 +434,7 @@ function routeCards(ctx) {
     };
     return [
         ...bonded.map(npc => bondCard(ctx, npc)),
+        ...(bonded.length ? [whole(ctx, 'bonds', 'The bonds', 'Each person above has a card.')] : []),
         {
             id: 'routes', label: 'The route choice', parts: ['routes'], none: LAY,
             slice: values => values.routes?.routes,
@@ -607,7 +608,7 @@ function changed(id, ctx, specs) {
     return [
         ...specs.filter(spec => !hidden[spec.id]).map(spec => ({ ...spec, ...swap[spec.id] })),
         ...(id === 'story' && script === 'ahead' ? [{
-            id: 'early', label: 'When the story stops early', parts: ['script'], none: 'Nothing written yet.',
+            id: 'early', label: 'When the story stops early', parts: [], uses: ['script'], chip: () => state.chip('script'), none: 'Nothing written yet.',
             slice: values => values.script?.earlyEndings,
             sum: () => Object.values(read(state, 'script').earlyEndings).map(entry => entry.title).filter(Boolean).join(', '),
             body: () => scripted(m => m.earlyEndings(ctx)),
@@ -615,7 +616,20 @@ function changed(id, ctx, specs) {
     ];
 }
 
-const OWN = { scenes: sceneCards, puzzles: puzzleCards, routes: routeCards };
+/** A part whose words stand on other cards: here a model writes or changes it as a whole. */
+const whole = ({ state }, part, label, sum) => ({ id: part, label, parts: [part], none: 'Nothing written yet.', sum: () => (state.chip(part) === 'empty' ? '' : sum) });
+
+function sceneTab(ctx) {
+    const [layout, ...scenes] = sceneCards(ctx);
+    return [
+        layout,
+        whole(ctx, 'talks', 'What people say', 'The lines stand in the scenes below.'),
+        ...(settings(ctx.state).script === 'ahead' ? [whole(ctx, 'script', 'The script', 'Each scene below holds its own.')] : []),
+        ...scenes,
+    ];
+}
+
+const OWN = { scenes: sceneTab, puzzles: puzzleCards, routes: routeCards };
 
 export function renderTab(id, ctx) {
     const sealed = ctx.state.build.sealed === true;

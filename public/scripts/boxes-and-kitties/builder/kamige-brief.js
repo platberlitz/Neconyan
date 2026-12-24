@@ -77,7 +77,7 @@ export function kamigeBrief(ctx) {
             choice('kamige.focus', 'What the story is about', now.focus, FOCUS, focus => turn({ focus }), SET),
             simple ? null : sectionTitle('Script'),
             simple ? null : choice('kamige.script', 'How the words are written', now.script, SCRIPT, script => { setBrief(state, { script }); draw(); }, {
-                none: '', hint: now.script === 'ahead' ? 'Every word is yours. Each scene opens its script on the Scenes tab.' : 'You write the scenes, the questions and the answers. The Game Master tells the rest during play.',
+                none: '', hint: now.script === 'ahead' ? 'Every word is written before the story starts. Each scene opens its script on the Scenes tab.' : 'The scenes, the questions and the answers are written first. The Game Master tells the rest during play.',
             }),
             sectionTitle('Meters'),
             meters(simple),
@@ -88,6 +88,7 @@ export function kamigeBrief(ctx) {
             simple ? null : check('kamige.loops', 'A new telling remembers the ones before', now.loops, loops => setBrief(state, { loops })),
             drawer('More rules', () => [
                 simple ? null : check('kamige.exactNumbers', 'Show exact numbers', now.exactNumbers, exactNumbers => setBrief(state, { exactNumbers })),
+                simple ? null : check('kamige.polish', 'Polish the script after writing', now.polish === true, polish => setBrief(state, { polish })),
                 read(state, 'testimonies').testimonies.some(hearing => hearing.decisive) ? check('kamige.decisive', 'The last hearing can end the story', now.decisive, decisive => setBrief(state, { decisive })) : null,
                 ...SYSTEMS.filter(({ id }) => !simple || id !== 'levels').map(({ id, label }) => check(`kamige.systems.${id}`, label, now.systems[id] === true, on => setBrief(state, { systems: { ...settings(state).systems, [id]: on } }))),
             ]),

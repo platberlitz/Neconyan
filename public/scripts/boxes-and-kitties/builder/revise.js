@@ -52,8 +52,8 @@ export function suggestionBox(ctx, proposal, { locked, after }) {
         } else void done('POST', `/proposals/${proposal.id}/accept`, revision => ({ revision, confirmStale: confirm }));
     } });
     return h('section', { class: 'bk-bld-suggest', tabindex: '-1', 'aria-label': 'Generated suggestion', dataset: { bkProposal: proposal.id } }, [
-        h('p', { class: 'bk-bld-item-title', text: sample ? 'Sample opening' : 'Generated suggestion' }),
-        h('p', { class: 'bk-bld-suggest-text', 'data-i18n-ignore': 'true', text: sample ? proposal.after?.pinned?.text ?? '' : readable(proposal.after) }),
+        h('p', { class: 'bk-bld-item-title', text: sample ? ctx.shell?.SAY.sampleTitle || 'Sample opening' : 'Generated suggestion' }),
+        h('p', { class: 'bk-bld-suggest-text', 'data-i18n-ignore': 'true', text: sample ? proposal.after?.pinned?.text ?? '' : ctx.shell ? ctx.shell.words(proposal.after, ctx.state.value(proposal.part)) : readable(proposal.after) }),
         proposal.coverage ? h('p', { class: 'bk-quiet bk-bld-note' }, [!sample && 'What changed: ', h('span', { 'data-i18n-ignore': 'true', text: proposal.coverage })]) : null,
         proposal.stale ? h('p', { class: 'bk-bld-note bk-bld-stale', text: 'You changed this part while it was being written' }) : null,
         locked ? h('p', { class: 'bk-bld-note bk-bld-locked-note', text: 'Unlock this part before accepting changes' }) : null,

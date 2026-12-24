@@ -15,12 +15,12 @@ export const PART_NAMES = Object.freeze({
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
 const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
-const CLAUSES = { needs_premise: 'the premise has to be written first', waiting: 'a part it builds on was not written' };
-const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.' };
+const CLAUSES = { needs_premise: 'the premise has to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet' };
+const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.' };
 const why = item => CLAUSES[item.reason] || reasonClause(item.reason, item.detail);
 
 /** Why a step gave nothing, with the first thing to try. */
-export const failText = item => [`${{ revise: 'No suggestion', 'sample-opening': 'No sample opening' }[item.action] || 'Not written'}: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
+export const failText = (item, say) => [`${{ revise: 'No suggestion', 'sample-opening': say?.noSample || 'No sample opening' }[item.action] || 'Not written'}: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
 
 /** 'About 12 requests, 1 with thinking', from the server's plan. */
 export function requestLine({ requests: asked, thinking } = {}) {
@@ -30,22 +30,24 @@ export function requestLine({ requests: asked, thinking } = {}) {
 }
 
 /** The progress line, said per step and never per token. */
-export function progressLine(job, gm) {
+export function progressLine(job, gm, shell) {
     const { running = [], thinking, done, total } = job?.progress ?? {};
-    const names = running.filter(part => PART_NAMES[part]).map(part => PART_NAMES[part]);
+    const known = { ...PART_NAMES, ...shell?.NAMES };
+    const names = [...new Set(running)].filter(part => known[part]).map(part => known[part]);
     const list = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ');
     if (!job?.progress) return 'Starting...';
     if (running.includes('ask')) return `${gm || 'The Game Master'} is putting the questions in their own words...`;
     if (job.action === 'questions') return thinking ? 'Thinking about what to ask...' : 'Writing the questions...';
+    if (job.action === 'revise') return `Writing a suggestion for ${known[job.parts?.[0]] || 'this part'}...`;
+    if (shell) return shell.progress(job, list);
     if (job.action === 'review') return thinking ? 'Thinking about the whole campaign...' : 'Checking the campaign...';
-    if (job.action === 'revise') return `Writing a suggestion for ${PART_NAMES[job.parts?.[0]] || 'this part'}...`;
     if (job.action === 'sample-opening') return 'Writing a sample opening...';
     if (!list) return `Writing the campaign: ${done} of ${total} parts done`;
     return thinking && running.includes('core') ? `Thinking about ${list}: ${done} of ${total} parts done` : `Writing ${list}: ${done} of ${total} parts done`;
 }
 
 /** What a finished or stopped job says in the bar. */
-export function resultLine({ result = {}, status, run } = {}) {
+export function resultLine({ result = {}, status, run } = {}, say) {
     if (status === 'cancelled') return 'Stopped. Everything already written stays.';
     if (status === 'interrupted') return 'The server restarted while writing. What was finished is kept.';
     const [written, found] = [result.written?.length ?? 0, result.findings?.length];
@@ -54,21 +56,23 @@ export function resultLine({ result = {}, status, run } = {}) {
         questions: result.questions && `${result.questions} questions are waiting on the Questions tab.`,
         review: result.findings && (!found ? 'The check found nothing that needs a change.' : found === 1 ? 'The check found 1 thing to look at.' : `The check found ${found} things to look at.`),
         revise: result.proposal && 'A suggestion is waiting on the part.',
-        'sample-opening': result.proposal && 'A sample opening is waiting on the Opening card.',
-    }[run?.action], result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.'].filter(Boolean).join(' ');
+        'sample-opening': result.proposal && (say?.sampleDone || 'A sample opening is waiting on the Opening card.'),
+    }[run?.action], result.polished?.length && 'The polished wording is waiting as a suggestion on each part.', result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.'].filter(Boolean).join(' ');
 }
 
 /** What went wrong, for the alert line. */
-export function failLine({ result, status, reason, run } = {}) {
+export function failLine({ result, status, reason, run } = {}, say) {
     const failed = result?.failed ?? [];
     if (status !== 'failed') return '';
     if (!failed.length) return `That did not finish: ${reasonClause(reason)}. Try again.`;
-    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: 'The suggestion was not written', 'sample-opening': 'The sample opening was not written' }[run?.action];
+    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: 'The suggestion was not written', 'sample-opening': say?.sampleFailed || 'The sample opening was not written' }[run?.action];
     return `${what || (failed.length === 1 ? 'One part was not written' : `${failed.length} parts were not written`)}: ${why(failed[0])}.`;
 }
 
 export function attachJobs(ctx, { root, bar }) {
-    const { state, signal } = ctx;
+    const { state, signal, shell } = ctx;
+    const say = shell?.SAY;
+    const names = { ...PART_NAMES, ...shell?.NAMES };
     const call = (method, path, body, extra) => Promise.resolve().then(() => ctx.api.call(method, path, body, undefined, extra));
     const own = (method, suffix, body) => call(method, buildPath(state.id, suffix), body);
     const ticketCall = (done, verb) => call('POST', `/generations/${encodeURIComponent(done.operationId)}/${verb}`, {});
@@ -90,7 +94,7 @@ export function attachJobs(ctx, { root, bar }) {
     bar.append(version, primary);
     root.querySelector('.bk-bld-panel')?.before(box);
     ctx.shell?.tell(state, box);
-    const emptyParts = () => Object.keys(state.build.parts ?? {}).filter(part => state.chip(part) === 'empty' && !(part === 'ally' && state.value('premise')?.genre === 'open-table'));
+    const emptyParts = () => shell?.needsWords(state) ?? Object.keys(state.build.parts ?? {}).filter(part => state.chip(part) === 'empty' && !(part === 'ally' && state.value('premise')?.genre === 'open-table'));
     const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build, answer) ?? answer?.build, () => null);
     const shout = (error, text) => { alert.textContent = error?.message || text; };
 
@@ -106,7 +110,8 @@ export function attachJobs(ctx, { root, bar }) {
 
     function mode() {
         if (job) return 'stop';
-        if (ctx.shell) return 'play';
+        // Without a model a kamige is made by hand, and Play says what is missing.
+        if (shell && (state.build.sealed || !connected(ctx.settings?.()))) return 'play';
         // Every part written: 'Play' needs no model ('Check the campaign' is in Fine-tuning).
         if (!carry && ctx.onPlay && !emptyParts().length) return 'play';
         if (!connected(ctx.settings?.())) return 'connect';
@@ -120,11 +125,11 @@ export function attachJobs(ctx, { root, bar }) {
         const runs = ['questions', 'write', 'review'].includes(now);
         // 'About 12 requests' before anything is sent, from the saved build, asked again when the work would differ.
         const saved = state.build;
-        const key = JSON.stringify([now, saved.id, Object.values(saved.parts ?? {}).map(record => record.status + record.locked), saved.interview?.rounds?.length, saved.setup?.gm, ctx.settings?.()?.values?.builder?.thinking]);
-        [primary.lastChild.textContent, primary.firstChild.className] = [LABELS[now][0], `fa-solid ${LABELS[now][1]}`];
+        const key = JSON.stringify([now, saved.id, Object.values(saved.parts ?? {}).map(record => record.status + record.locked), saved.interview?.rounds?.length, saved.setup?.gm, state.answer?.toWrite, ctx.settings?.()?.values?.builder?.thinking]);
+        [primary.lastChild.textContent, primary.firstChild.className] = [say?.[now] || LABELS[now][0], `fa-solid ${LABELS[now][1]}`];
         primary.dataset.bkMode = now;
         primary.disabled = busy;
-        progress.textContent = job ? progressLine(job, [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])].find(gm => gm.id === state.setup()?.gm)?.displayName) : runs ? requestLine(plan ?? {}) : '';
+        progress.textContent = job ? progressLine(job, [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])].find(gm => gm.id === state.setup()?.gm)?.displayName, shell) : runs ? requestLine(plan ?? {}) : '';
         if (job || !runs || key === planKey || !state.id || state.dirty) return;
         planKey = key;
         plan = null;
@@ -142,11 +147,12 @@ export function attachJobs(ctx, { root, bar }) {
             h('h3', { class: 'bk-bld-card-title', text: 'What the check found' }),
             button('Close', { iconName: 'fa-xmark', className: 'bk-bld-findings-close', onclick: () => { findings = null; changed(); } }),
         ]), findings.length ? h('ul', { class: 'bk-bld-findings-list' }, findings.map(item => h('li', { class: 'bk-bld-finding', dataset: { bkFinding: item.part } }, [
-            h('p', { class: 'bk-bld-item-title', text: (PART_NAMES[item.part] || item.part).replace(/^t/, 'T') }),
+            h('p', { class: 'bk-bld-item-title', text: (names[item.part] || item.part).replace(/^t/, 'T') }),
             h('p', { 'data-i18n-ignore': 'true', text: item.issue }),
             h('p', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: item.suggestion }),
             // 'Ask for this change': the part's tab, its card, the change box filled in.
-            button('Ask for this change', { iconName: 'fa-pen', className: 'bk-bld-finding-ask', onclick: () => {
+            // What the game itself found is put right by hand, at its place.
+            item.exact ? shell.lead(ctx, { part: item.part, id: item.at }) : button('Ask for this change', { iconName: 'fa-pen', className: 'bk-bld-finding-ask', onclick: () => {
                 ctx.pendingChange = { part: item.part, instruction: item.suggestion || item.issue };
                 void ctx.select(Object.keys(ctx.tabParts).find(id => ctx.tabParts[id].includes(item.part)));
             } }),
@@ -201,12 +207,12 @@ export function attachJobs(ctx, { root, bar }) {
     function settle(done, fresh) {
         const { result = {}, run } = done ?? {};
         for (const item of [...(result.failed ?? []), ...(result.waiting ?? []).map(part => ({ part, reason: 'waiting' }))]) {
-            if (fresh || !PART_NAMES[item.part] || state.chip(item.part) === 'empty') failures[item.part] = { ...item, action: run?.action };
+            if (fresh || !names[item.part] || (shell ? shell.toWrite(state).includes(item.part) : state.chip(item.part) === 'empty')) failures[item.part] = { ...item, action: run?.action };
         }
         if (result.findings && (fresh || result.reviewedRevision === state.build.revision)) findings = result.findings;
         carry = ['cancelled', 'interrupted'].includes(done?.status) && done.retryable ? done : null;
-        if (fresh || carry) note.textContent = resultLine(done);
-        if (fresh) [alert.textContent, ctx.jobs.arrived] = [failLine(done), result.proposal?.id];
+        if (fresh || carry) note.textContent = resultLine(done, say);
+        if (fresh) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say), result.proposal?.id];
         changed();
     }
 
@@ -264,7 +270,7 @@ export function attachJobs(ctx, { root, bar }) {
 
     function connect() {
         const link = settingsLink(ctx, draw);
-        return openModelSheet({ api: ctx.api, link, returnFocus: primary, onFallbacks: fallbacks(ctx.api, link) });
+        return openModelSheet({ api: ctx.api, link, extra: shell?.models(state), returnFocus: primary, onFallbacks: fallbacks(ctx.api, link) });
     }
 
     async function saveVersion() {
@@ -282,7 +288,7 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     ctx.jobs = {
-        run, failText,
+        run, failText: item => failText(item, say),
         get busy() { return Boolean(job || busy); },
         failure: part => failures[part],
         partState: part => job?.progress?.parts?.[part],
@@ -292,7 +298,8 @@ export function attachJobs(ctx, { root, bar }) {
             if (state.conflict || !state.id) return false;
             alert.textContent = note.textContent = '';
             try {
-                state.adopt((await own(method, suffix, typeof body === 'function' ? body(state.build.revision) : body))?.build);
+                const answer = await own(method, suffix, typeof body === 'function' ? body(state.build.revision) : body);
+                state.adopt(answer?.build, answer);
                 return true;
             } catch (error) {
                 return shout(error, 'That did not go through. Try again.') ?? false;
@@ -310,7 +317,7 @@ export function attachJobs(ctx, { root, bar }) {
     // Play in Mine found something to put right.
     showProblems(ctx.target?.problems);
     // A job started earlier, on this screen or another, is found again.
-    if (state.id && !ctx.shell) {
+    if (state.id) {
         void own('GET', '/job').then(view => {
             const list = view?.generations ?? [];
             if (signal.aborted) return;
