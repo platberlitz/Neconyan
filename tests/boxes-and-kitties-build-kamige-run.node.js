@@ -298,6 +298,93 @@ describe('A kamige run that is disturbed', () => {
         }
     });
 
+    it('saves a finished parallel script step before Stop and Carry on does not repeat it', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
+        const answered = Promise.withResolvers();
+        let first = null;
+        server.model.answers.set('build-script', async request => {
+            if (!first) {
+                first = stepOf(request);
+                const reply = await answer(request);
+                answered.resolve();
+                return reply;
+            }
+            return new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }));
+        });
+        const operation = await start(server, id);
+        await answered.promise;
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const running = (await call(server, 'GET', `/builds/${id}/job`)).data.job.progress.running;
+        const requested = server.model.calls.filter(mod => mod === 'build-script').length;
+        assert.equal(requested - running.length, 1, 'the finished sibling leaves progress.running right away');
+        assert.equal((await call(server, 'POST', `/generations/${operation}/stop`, {})).status, 200);
+        await settled(server, operation);
+        const kept = Object.keys((await readBuild(server, id)).parts.script.value.scenes);
+        assert.ok(first.every(sceneId => kept.includes(sceneId)), 'the finished script step is on disk after Stop');
+        server.model.answers.set('build-script', answer);
+        const before = server.model.requests.length;
+        const resumed = await retry(server, operation);
+        assert.equal(resumed.status, 'completed', JSON.stringify(resumed));
+        const repeated = server.model.requests.slice(before).filter(r => moduleOf(r) === 'build-script').map(stepOf).flat().filter(sceneId => first.includes(sceneId));
+        assert.deepEqual(repeated, [], 'Carry on never repeats scenes already saved before Stop');
+    });
+
+    it('resumes an interrupted polish pass on Carry on instead of doing nothing', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live', polish: true });
+        server.model.answers.set(null, async () => {
+            const build = await readBuild(server, id);
+            const value = Object.fromEntries(slotsFor('scenes', { ...contextOf(build), again: true }).filter(slot => slot.key.endsWith('title')).map(slot => [slot.key, 'A mended title']));
+            return { text: JSON.stringify({ value }), model: 'mock' };
+        });
+        server.model.hold(null);
+        const operation = await start(server, id);
+        await server.model.waitFor(null);
+        testing.restart();
+        server.model.releaseAll();
+        await testing.idle();
+        const cut = await settled(server, operation);
+        assert.equal(cut.reason, 'server_restarted');
+        assert.equal(cut.retryable, true);
+        const before = server.model.requests.length;
+        const resumed = await retry(server, operation);
+        assert.equal(resumed.status, 'completed', JSON.stringify(resumed));
+        assert.ok(server.model.requests.length > before, 'Carry on runs the interrupted polish pass');
+        const after = await readBuild(server, id);
+        assert.ok(after.proposals.some(item => item.part === 'scenes'), 'resumed polish saves its suggestion');
+        assert.equal(after.polish, undefined, 'completed polish clears its saved queue');
+    });
+
+    it('saves finished parallel revision steps immediately before Stop', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        assert.equal((await write(server, id)).status, 'completed');
+        const answered = Promise.withResolvers();
+        let first = null;
+        server.model.answers.set('build-revise', async request => {
+            const ids = String(request.stepNamespace).split(':').at(-2).split('-');
+            if (!first) {
+                first = ids;
+                const build = await readBuild(server, id);
+                const value = Object.fromEntries(slotsFor('script', { ...contextOf(build), again: true }, ids).map(slot => [
+                    slot.key,
+                    [{ tag: 'narrate', text: 'A sharper, wetter rain beats against the glass.' }, ...slot.speakers.slice(0, 1).map(speaker => ({ tag: 'say', speaker, expression: 'thinking', text: 'Stay here.' }))],
+                ]));
+                answered.resolve();
+                return { text: JSON.stringify({ value, coverage: 'Sharpened the rain.', questions: [], characterChecks: [] }), model: 'mock' };
+            }
+            return new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }));
+        });
+        const started = await run(server, await readBuild(server, id), { action: 'revise', parts: ['script'], instruction: 'Make the rain sharper.' });
+        assert.equal(started.status, 202);
+        const operation = started.data.generation.operationId;
+        await answered.promise;
+        await new Promise(resolve => setTimeout(resolve, 150));
+        assert.equal((await call(server, 'POST', `/generations/${operation}/stop`, {})).status, 200);
+        await settled(server, operation);
+        const proposals = (await readBuild(server, id)).proposals.filter(item => item.part === 'script');
+        assert.equal(proposals.length, 1, 'finished parallel revision step is kept as a suggestion after Stop');
+        assert.ok(first.every(sceneId => proposals[0].after.scenes[sceneId]?.lines?.[0]?.text.includes('sharper')), 'the revised scenes are retained');
+    });
+
     it('names a part once when the chapters cannot be laid out', async t => {
         const { server, id } = await begun(t, { focus: 'romance' });
         server.model.answers.set('build-premise', () => ({ text: '{ "value": {} }', model: 'm' }));

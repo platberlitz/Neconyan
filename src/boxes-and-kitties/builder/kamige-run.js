@@ -119,13 +119,45 @@ function groupsOf(stage, build, laidOut) {
     return Array.from({ length: Math.ceil(steps.length / STEPS_AT_ONCE) }, (_, at) => steps.slice(at * STEPS_AT_ONCE, (at + 1) * STEPS_AT_ONCE));
 }
 
+const labelOf = step => (Array.isArray(step) ? step.join('-') : String(step ?? 'all'));
+const polishStepKey = (part, pass, step) => `${part}:${pass}:${labelOf(step)}`;
+
+function serializeQueue() {
+    let tail = Promise.resolve();
+    return fn => {
+        const next = tail.then(fn, fn);
+        tail = next.catch(() => {});
+        return next;
+    };
+}
+
 /** The polish pass over what a run writes: per part and editor, groups of steps side by side. */
-function polishGroups(parts, build, stepsFor) {
+function polishGroups(parts, build, stepsFor, done = null) {
     if (!kamigeSettings(build).polish) return [];
     return Object.keys(POLISH_PASSES).filter(part => parts.includes(part)).flatMap(part => POLISH_PASSES[part].flatMap(pass => {
-        const steps = stepsFor(part).map(step => ({ part, pass, step }));
+        const steps = stepsFor(part)
+            .filter(step => !done?.has(polishStepKey(part, pass, step)))
+            .map(step => ({ part, pass, step }));
         return Array.from({ length: Math.ceil(steps.length / SIDE_BY_SIDE) }, (_, at) => steps.slice(at * SIDE_BY_SIDE, (at + 1) * SIDE_BY_SIDE));
     }));
+}
+
+/** Saved polish work still left to finish after an interrupted run. */
+function pendingPolishOf(build, asked = null, exclude = new Set()) {
+    if (!kamigeSettings(build).polish || !build.polish?.parts) return { parts: {}, done: new Set(), groups: [] };
+    const done = new Set(Array.isArray(build.polish.done) ? build.polish.done : []);
+    const kept = {};
+    for (const part of Object.keys(POLISH_PASSES)) {
+        if (exclude.has(part) || (asked && !asked.includes(part))) continue;
+        const entry = build.polish.parts[part];
+        if (!entry) continue;
+        const record = build.parts[part];
+        if (!record || record.locked || record.status === 'empty' || valueHash(record.value) !== entry.hash) continue;
+        const remaining = polishGroups([part], build, name => kamigeSteps(name, build, true), done);
+        if (remaining.length) kept[part] = entry;
+    }
+    const groups = polishGroups(Object.keys(kept), build, part => kamigeSteps(part, build, true), done);
+    return { parts: kept, done, groups };
 }
 
 /** The parts a run would write and its model steps, as groups of module ids. Pure. */
@@ -134,16 +166,17 @@ export function planKamigeWrite(build, asked = null) {
     const parts = usedParts(build).filter(part => (!asked || asked.includes(part)) && writable(build, part));
     const groups = stagesOf(parts).flatMap(stage => groupsOf(stage, build, laidOut));
     const written = parts.filter(part => groups.some(group => group.some(step => step.part === part)));
+    const resumed = pendingPolishOf(build, asked, new Set(written));
+    const resumedParts = Object.keys(resumed.parts);
     return {
-        parts: written,
+        parts: [...written, ...resumedParts],
         groups: [
             ...groups.map(group => group.map(({ part }) => `build-${part}`)),
             ...polishGroups(written, build, part => stepsOf(part, build, laidOut)).map(group => group.map(({ pass }) => pass)),
+            ...resumed.groups.map(group => group.map(({ pass }) => pass)),
         ],
     };
 }
-
-const labelOf = step => (Array.isArray(step) ? step.join('-') : String(step ?? 'all'));
 
 /**
  * Writes the parts. `run` hands over the job's own helpers from run.js.
@@ -285,6 +318,7 @@ export async function writeKamige(run) {
             report.waiting.push(part);
             progress.parts[part] = 'waiting-on-failed';
         } else if (!writable(build, part)) {
+            if (build.polish?.parts?.[part] && !build.parts[part].locked) return false;
             report.skipped.push({ part, reason: build.parts[part].locked ? 'locked' : 'edited' });
             progress.parts[part] = 'skipped';
         } else if (part !== 'premise' && !skeleton) {
@@ -297,6 +331,7 @@ export async function writeKamige(run) {
         return false;
     }
 
+    const enqueue = serializeQueue();
     let unlaid = false;
     for (const [n, stage] of stages.entries()) {
         stopIfAbandoned();
@@ -321,6 +356,7 @@ export async function writeKamige(run) {
                 run: async stepCtx => {
                     progress.parts[part] = 'running';
                     progress.running = [...progress.running, part];
+                    const scenes = Array.isArray(step) ? { scenes: step } : {};
                     try {
                         // The step reads the part as this run knows it, whatever the player types meanwhile.
                         const seen = { ...build, parts: { ...build.parts, [part]: { ...build.parts[part], value: latest[part].value } } };
@@ -331,7 +367,37 @@ export async function writeKamige(run) {
                                 : null,
                         };
                         const out = await runStep(`build-${part}`, part, kamigeModule(part, step), (data, limits) => partCtx(seen, skeleton, data, limits), stepCtx.signal, { label: labelOf(step) });
-                        return { ...out, snapshot };
+                        await enqueue(async () => {
+                            if (job.abandoned || job.signal?.aborted) return;
+                            const model = out.result;
+                            let saved = { wrote: false, suggested: false, skipped: null };
+                            if (model.source === 'fallback' || !model.value) {
+                                failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), ...scenes });
+                            } else {
+                                const { value: share, coverage, questions, characterChecks } = model.value;
+                                // What a step asks about a story it has read can give the story away.
+                                if (!sealed) {
+                                    raised.questions.push(...questions);
+                                    raised.characterChecks.push(...characterChecks);
+                                }
+                                if (model.route?.usedFallback) report.notes.push(`fallback:${part}`);
+                                try {
+                                    saved = await save({ part, share, coverage, questions, by: { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) }, snapshot });
+                                } catch (error) {
+                                    if (error?.status === 404) throw error;
+                                    failed(part, { reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
+                                }
+                            }
+                            progress.done += 1;
+                            left[part] -= 1;
+                            if (saved.wrote) written.add(part);
+                            if (saved.suggested && !report.suggested.includes(part)) report.suggested.push(part);
+                            if (saved.skipped && !report.skipped.some(entry => entry.part === part)) report.skipped.push({ part, reason: saved.skipped });
+                            const outcome = saved.wrote ? 'written' : saved.suggested ? 'suggested' : saved.skipped ?? 'failed';
+                            if (progress.parts[part] !== 'failed' && !left[part]) progress.parts[part] = outcome === 'written' ? 'done' : outcome;
+                            touch();
+                        });
+                        return { ...out, snapshot, persisted: true };
                     } finally {
                         const at = progress.running.indexOf(part);
                         progress.running = progress.running.filter((_, index) => index !== at);
@@ -341,119 +407,159 @@ export async function writeKamige(run) {
             const batch = await runParallelSteps({ concurrency, signal: job.signal }, tasks, { scope: 'worldgen' });
             stopIfAbandoned();
             for (const [index, item] of batch.results.entries()) {
+                if (item.ok && item.value?.persisted) continue;
                 const { part, step } = group[index];
                 const scenes = Array.isArray(step) ? { scenes: step } : {};
                 progress.done += 1;
                 left[part] -= 1;
-                const model = item.ok ? item.value.result : null;
-                let saved = { wrote: false, suggested: false, skipped: null };
-                if (!item.ok) {
-                    failed(part, { reason: item.timedOut ? 'timeout' : 'model_error', ...scenes, ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
-                } else if (model.source === 'fallback' || !model.value) {
-                    const { think, resolved } = item.value;
-                    failed(part, { ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }), ...scenes });
-                } else {
-                    const { value: share, coverage, questions, characterChecks } = model.value;
-                    // What a step asks about a story it has read can give the story away.
-                    if (!sealed) {
-                        raised.questions.push(...questions);
-                        raised.characterChecks.push(...characterChecks);
-                    }
-                    if (model.route?.usedFallback) report.notes.push(`fallback:${part}`);
-                    try {
-                        saved = await save({ part, share, coverage, questions, by: { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) }, snapshot: item.value.snapshot });
-                    } catch (error) {
-                        if (error?.status === 404) throw error;
-                        failed(part, { reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
-                    }
-                }
-                if (saved.wrote) written.add(part);
-                if (saved.suggested && !report.suggested.includes(part)) report.suggested.push(part);
-                if (saved.skipped && !report.skipped.some(entry => entry.part === part)) report.skipped.push({ part, reason: saved.skipped });
-                const outcome = saved.wrote ? 'written' : saved.suggested ? 'suggested' : saved.skipped ?? 'failed';
-                if (progress.parts[part] !== 'failed' && !left[part]) progress.parts[part] = outcome === 'written' ? 'done' : outcome;
+                failed(part, { reason: item.timedOut ? 'timeout' : 'model_error', ...scenes, ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
                 touch();
             }
         }
     }
     report.written.push(...parts.filter(part => written.has(part)));
-    await polishKamige(run, Object.fromEntries([...written].map(part => [part, latest[part].hash])));
+    await polishKamige(run, Object.fromEntries([...written].map(part => [part, latest[part].hash])), parts);
 }
 
 /**
  * 'Polish the script after writing': both editors go once over what this run
- * wrote. Their wording lands as one suggestion per part. A step that fails
- * leaves the draft as it is and never fails the run.
+ * wrote. Their wording lands as one suggestion per part, checkpointed after
+ * each step so a stop or restart keeps finished edits and Carry on resumes.
  */
-async function polishKamige(run, wrote) {
+async function polishKamige(run, wrote, askedParts = null) {
     const { root, id, job, read, report, progress, runStep, partCtx, checkpoint, stopIfAbandoned, touch, now, concurrency } = run;
     const build = read();
-    const parts = Object.keys(wrote).filter(part => !build.parts[part].locked && valueHash(build.parts[part].value) === wrote[part]);
-    const groups = polishGroups(parts, build, part => kamigeSteps(part, build, true));
+    if (!kamigeSettings(build).polish) {
+        if (build.polish) {
+            const cleared = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
+            if (cleared) report.revision = cleared.revision;
+        }
+        return;
+    }
+    const existing = pendingPolishOf(build, askedParts);
+    const pendingParts = { ...existing.parts };
+    const done = new Set(existing.done);
+    for (const part of Object.keys(POLISH_PASSES)) {
+        if (!wrote[part]) continue;
+        const record = build.parts[part];
+        if (!record || record.locked || record.status === 'empty' || valueHash(record.value) !== wrote[part]) continue;
+        for (const key of [...done]) if (key.startsWith(`${part}:`)) done.delete(key);
+        pendingParts[part] = {
+            hash: wrote[part],
+            basis: basisFor(build, part),
+            proposalId: `polish-${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40),
+            ...(part === 'script' ? { sceneBasis: Object.fromEntries(Object.keys(record.value.scenes).map(sceneId => [sceneId, sceneBasisFor(build, sceneId)])) } : {}),
+        };
+    }
+    const parts = Object.keys(POLISH_PASSES).filter(part => pendingParts[part]);
+    if (!parts.length) {
+        if (build.polish) {
+            const cleared = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
+            if (cleared) report.revision = cleared.revision;
+        }
+        return;
+    }
+    const groups = polishGroups(parts, build, part => kamigeSteps(part, build, true), done);
+    if (!groups.length) {
+        const cleared = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
+        if (cleared) report.revision = cleared.revision;
+        return;
+    }
+    // Persist the polish queue before the first editor call so Carry on can resume after a restart.
+    const queued = await checkpoint(root, id, current => ({ ...current, polish: { parts: structuredClone(pendingParts), done: [...done] } }), now());
+    if (queued) report.revision = queued.revision;
+
     const skeleton = buildSkeleton(build);
-    const beforeBasis = Object.fromEntries(parts.map(part => [part, basisFor(build, part)]));
-    const beforeSceneBasis = parts.includes('script')
-        ? Object.fromEntries(Object.keys(build.parts.script.value.scenes).map(sceneId => [sceneId, sceneBasisFor(build, sceneId)]))
-        : {};
-    const after = Object.fromEntries(parts.map(part => [part, build.parts[part].value]));
-    const by = {};
+    const after = Object.fromEntries(parts.map(part => {
+        const prior = build.proposals.find(item => item.id === pendingParts[part].proposalId);
+        return [part, prior ? prior.after : build.parts[part].value];
+    }));
+    const expectedKeys = Object.fromEntries(parts.map(part => [
+        part,
+        POLISH_PASSES[part].flatMap(pass => kamigeSteps(part, build, true).map(step => polishStepKey(part, pass, step))),
+    ]));
+    const enqueue = serializeQueue();
+    report.polished = [];
     progress.total = progress.done + groups.flat().length;
+
     for (const group of groups) {
         stopIfAbandoned();
         const { part, pass } = group[0];
         const seen = { ...build, parts: { ...build.parts, [part]: { ...build.parts[part], value: after[part] } } };
-        progress.running = [part];
+        const editors = POLISH_PASSES[part].length > 1 ? 'The Proofreader and the Dialogue Humaniser' : 'The Proofreader';
         const batch = await runParallelSteps({ concurrency, signal: job.signal }, group.map(({ step }) => {
             const label = `polish-${part}-${labelOf(step)}`;
+            const key = polishStepKey(part, pass, step);
             return {
                 key: `${pass}:${label}`,
                 stepNamespace: `bk-build:${id}:${job.id}:${label}:${pass}`,
-                run: stepCtx => runStep(pass, part, kamigePolishModule(pass, part, step), (data, limits) => ({
-                    ...partCtx(seen, skeleton, data, limits), part, again: true, instruction: '', chip: null,
-                }), stepCtx.signal, { withLore: false, label }),
+                run: async stepCtx => {
+                    progress.running = [...progress.running, part];
+                    try {
+                        const out = await runStep(pass, part, kamigePolishModule(pass, part, step), (data, limits) => ({
+                            ...partCtx(seen, skeleton, data, limits), part, again: true, instruction: '', chip: null,
+                        }), stepCtx.signal, { withLore: false, label });
+                        await enqueue(async () => {
+                            if (job.abandoned || job.signal?.aborted) return;
+                            progress.done += 1;
+                            const model = out.result;
+                            if (model?.value && model.source !== 'fallback') {
+                                after[part] = mergeKamigeStep(part, after[part], model.value.value);
+                                const by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
+                                done.add(key);
+                                const entry = pendingParts[part];
+                                if (expectedKeys[part].every(stepId => done.has(stepId))) delete pendingParts[part];
+                                const nextPolish = Object.keys(pendingParts).length ? { parts: structuredClone(pendingParts), done: [...done] } : null;
+                                try {
+                                    const saved = await checkpoint(root, id, current => {
+                                        const base = { ...current, polish: nextPolish };
+                                        if (valueHash(after[part]) === entry.hash) return base;
+                                        const others = current.proposals.filter(item => item.id !== entry.proposalId);
+                                        if (others.length >= BUILD_COUNTS.proposals) return base;
+                                        const upstreamChanged = basisFor(current, part) !== entry.basis
+                                            || Boolean(entry.sceneBasis && Object.entries(entry.sceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
+                                        const stale = current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
+                                        return makeProposal({ ...base, proposals: others }, {
+                                            id: entry.proposalId, part, after: after[part],
+                                            coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`,
+                                            questions: [], by, at: now(), jobId: job.id, late: true,
+                                            before: stale ? STALE_BEFORE : entry.hash,
+                                        });
+                                    }, now());
+                                    if (saved) {
+                                        report.revision = saved.revision;
+                                        if (saved.proposals.some(item => item.id === entry.proposalId) && !report.polished.includes(part)) report.polished.push(part);
+                                    } else if (!report.notes.includes(`polish_failed:${part}`)) {
+                                        report.notes.push(`polish_failed:${part}`);
+                                    }
+                                } catch (error) {
+                                    if (error?.status === 404) throw error;
+                                    if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+                                }
+                            } else if (!report.notes.includes(`polish_failed:${part}`)) {
+                                report.notes.push(`polish_failed:${part}`);
+                            }
+                            touch();
+                        });
+                        return { ...out, persisted: true };
+                    } finally {
+                        const at = progress.running.indexOf(part);
+                        progress.running = progress.running.filter((_, index) => index !== at);
+                    }
+                },
             };
         }), { scope: 'worldgen' });
         stopIfAbandoned();
         for (const item of batch.results) {
+            if (item.ok && item.value?.persisted) continue;
             progress.done += 1;
-            const model = item.ok ? item.value.result : null;
-            if (model?.value && model.source !== 'fallback') {
-                after[part] = mergeKamigeStep(part, after[part], model.value.value);
-                by[part] = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
-            } else if (!report.notes.includes(`polish_failed:${part}`)) {
-                report.notes.push(`polish_failed:${part}`);
-            }
+            if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
             touch();
         }
     }
     progress.running = [];
-    report.polished = [];
-    for (const part of parts.filter(name => by[name] && valueHash(after[name]) !== wrote[name])) {
-        const proposalId = `polish-${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
-        const editors = POLISH_PASSES[part].length > 1 ? 'The Proofreader and the Dialogue Humaniser' : 'The Proofreader';
-        try {
-            const saved = await checkpoint(root, id, current => {
-                const others = current.proposals.filter(item => item.id !== proposalId);
-                if (others.length >= BUILD_COUNTS.proposals) return null;
-                const upstreamChanged = basisFor(current, part) !== beforeBasis[part]
-                    || (part === 'script' && Object.entries(beforeSceneBasis).some(([sceneId, hash]) => sceneBasisFor(current, sceneId) !== hash));
-                return makeProposal({ ...current, proposals: others }, {
-                    id: proposalId, part, after: after[part], coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`, questions: [],
-                    by: by[part], at: now(), jobId: job.id, late: true, before: current.parts[part].locked || upstreamChanged ? STALE_BEFORE : wrote[part],
-                });
-            }, now());
-            if (saved) {
-                report.revision = saved.revision;
-                report.polished.push(part);
-            } else {
-                report.notes.push(`polish_failed:${part}`);
-            }
-        } catch (error) {
-            if (error?.status === 404) throw error;
-            report.notes.push(`polish_failed:${part}`);
-        }
-        touch();
-    }
+    const finished = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
+    if (finished) report.revision = finished.revision;
 }
 
 /** The steps of a revision, as many side by side as a draft runs. None when the part holds no word yet. */
@@ -467,7 +573,8 @@ export const planKamigeRevision = (build, part) => revisionSteps(build, part).ma
 
 /**
  * 'Ask for a change', 'Write again' and 'Update this part' for a kamige. Every
- * step's words land in one suggestion; the part itself is never written.
+ * step's words land in one suggestion, checkpointed after each step so a stop
+ * or restart keeps finished edits; the part itself is never written.
  */
 export async function reviseKamige(run) {
     const { root, id, job, build, part, report, progress, raised, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
@@ -479,77 +586,98 @@ export async function reviseKamige(run) {
     const beforeSceneBasis = part === 'script'
         ? Object.fromEntries(groups.flat().flat().map(sceneId => [sceneId, sceneBasisFor(build, sceneId)]))
         : null;
+    const proposalId = `${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
     const coverage = [];
     let after = value;
     let by = { kind: 'model', label: '' };
+    let outcome = 'failed';
+    let lastProposal = null;
+    const enqueue = serializeQueue();
     progress.total = groups.flat().length;
     for (const group of groups) {
         stopIfAbandoned();
         const tasks = group.map(step => ({
             key: `${part}:${labelOf(step)}`,
             stepNamespace: `bk-build:${id}:${job.id}:${part}:${labelOf(step)}`,
-            run: stepCtx => runStep('build-revise', part, kamigeReviseModule(part, step), (data, limits) => ({
-                ...partCtx(build, skeleton, data, limits), part, again: true, instruction: job.instruction ?? '', chip: job.chip ?? null,
-            }), stepCtx.signal, { label: labelOf(step) }),
+            run: async stepCtx => {
+                progress.running = [...progress.running, part];
+                const scenes = Array.isArray(step) ? { scenes: step } : {};
+                try {
+                    const out = await runStep('build-revise', part, kamigeReviseModule(part, step), (data, limits) => ({
+                        ...partCtx(build, skeleton, data, limits), part, again: true, instruction: job.instruction ?? '', chip: job.chip ?? null,
+                    }), stepCtx.signal, { label: labelOf(step) });
+                    await enqueue(async () => {
+                        if (job.abandoned || job.signal?.aborted) return;
+                        const model = out.result;
+                        progress.done += 1;
+                        if (model.source === 'fallback' || !model.value) {
+                            report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), ...scenes });
+                        } else {
+                            const was = valueHash(after);
+                            after = mergeKamigeStep(part, after, model.value.value);
+                            if (valueHash(after) !== was) coverage.push(model.value.coverage);
+                            raised.questions.push(...model.value.questions);
+                            raised.characterChecks.push(...model.value.characterChecks);
+                            by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
+                            if (model.route?.usedFallback && !report.notes.includes(`fallback:${part}`)) report.notes.push(`fallback:${part}`);
+                            if (valueHash(after) !== before) {
+                                try {
+                                    const saved = await checkpoint(root, id, current => {
+                                        const others = current.proposals.filter(item => item.id !== proposalId);
+                                        if (others.length >= BUILD_COUNTS.proposals) {
+                                            outcome = 'too_many_suggestions';
+                                            return null;
+                                        }
+                                        outcome = 'suggested';
+                                        const upstreamChanged = basisFor(current, part) !== beforeBasis
+                                            || Boolean(beforeSceneBasis && Object.entries(beforeSceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
+                                        return makeProposal({ ...current, proposals: others }, {
+                                            id: proposalId, part, after, coverage: [...new Set(coverage)].join(' ').slice(0, 600),
+                                            questions: raised.questions.map(question => question.plain).slice(0, 8),
+                                            by, at: now(), jobId: job.id, late: true,
+                                            before: current.parts[part].locked || upstreamChanged ? STALE_BEFORE : before,
+                                        });
+                                    }, now());
+                                    if (saved) {
+                                        report.revision = saved.revision;
+                                        lastProposal = saved.proposals.find(item => item.id === proposalId) ?? lastProposal;
+                                    }
+                                } catch (error) {
+                                    if (error?.status === 404) throw error;
+                                    outcome = 'failed';
+                                    report.failed.push({ part, reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
+                                }
+                            }
+                        }
+                        touch();
+                    });
+                    return { ...out, persisted: true };
+                } finally {
+                    const at = progress.running.indexOf(part);
+                    progress.running = progress.running.filter((_, index) => index !== at);
+                }
+            },
         }));
         const batch = await runParallelSteps({ concurrency, signal: job.signal }, tasks, { scope: 'worldgen' });
         stopIfAbandoned();
         for (const [index, item] of batch.results.entries()) {
+            if (item.ok && item.value?.persisted) continue;
             const scenes = Array.isArray(group[index]) ? { scenes: group[index] } : {};
-            const model = item.ok ? item.value.result : null;
             progress.done += 1;
-            if (!item.ok) {
-                report.failed.push({ part, reason: item.timedOut ? 'timeout' : 'model_error', ...scenes, ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
-            } else if (model.source === 'fallback' || !model.value) {
-                const { think, resolved } = item.value;
-                report.failed.push({ part, ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }), ...scenes });
-            } else {
-                const was = valueHash(after);
-                after = mergeKamigeStep(part, after, model.value.value);
-                if (valueHash(after) !== was) coverage.push(model.value.coverage);
-                raised.questions.push(...model.value.questions);
-                raised.characterChecks.push(...model.value.characterChecks);
-                by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
-                if (model.route?.usedFallback && !report.notes.includes(`fallback:${part}`)) report.notes.push(`fallback:${part}`);
-            }
+            report.failed.push({ part, reason: item.timedOut ? 'timeout' : 'model_error', ...scenes, ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
             touch();
         }
     }
     progress.running = [];
-    let outcome = 'failed';
-    if (valueHash(after) !== before) {
-        const proposalId = `${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
-        try {
-            const saved = await checkpoint(root, id, current => {
-                const others = current.proposals.filter(item => item.id !== proposalId);
-                if (others.length >= BUILD_COUNTS.proposals) {
-                    outcome = 'too_many_suggestions';
-                    return null;
-                }
-                outcome = 'suggested';
-                const upstreamChanged = basisFor(current, part) !== beforeBasis
-                    || Boolean(beforeSceneBasis && Object.entries(beforeSceneBasis).some(([sceneId, hash]) => sceneBasisFor(current, sceneId) !== hash));
-                return makeProposal({ ...current, proposals: others }, {
-                    id: proposalId, part, after, coverage: [...new Set(coverage)].join(' ').slice(0, 600), questions: raised.questions.map(question => question.plain).slice(0, 8),
-                    by, at: now(), jobId: job.id, late: true, before: current.parts[part].locked || upstreamChanged ? STALE_BEFORE : before,
-                });
-            }, now());
-            if (saved) {
-                report.revision = saved.revision;
-                const proposal = saved.proposals.find(item => item.id === proposalId);
-                report.proposal = { id: proposalId, part, coverage: proposal?.coverage ?? '', stale: proposal?.stale === true };
-            }
-        } catch (error) {
-            if (error?.status === 404) throw error;
-            outcome = 'failed';
-            report.failed.push({ part, reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
-        }
+    if (outcome === 'suggested') {
+        report.proposal = { id: proposalId, part, coverage: lastProposal?.coverage ?? '', stale: lastProposal?.stale === true };
+        report.suggested.push(part);
+    } else if (outcome === 'too_many_suggestions') {
+        report.skipped.push({ part, reason: outcome });
     } else if (!report.failed.length) {
         report.failed.push({ part, reason: 'checks_failed', detail: NOTHING_CHANGED_MESSAGE });
     }
     progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
-    if (outcome === 'suggested') report.suggested.push(part);
-    else if (outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
 }
 
 /** The model's half of 'Check the kamige'; without anything to judge there is no request at all. */

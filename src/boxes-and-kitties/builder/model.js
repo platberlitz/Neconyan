@@ -758,7 +758,44 @@ function sanitisePlays(ctx, raw) {
     });
 }
 
-const TOP_KEYS = ['schema', 'kind', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays'];
+function sanitisePolish(ctx, raw, kind) {
+    if (raw === null || raw === undefined) return null;
+    if (kind !== 'kamige' || !isObject(raw)) {
+        ctx.advisories.push('polish:dropped');
+        return null;
+    }
+    known(ctx, raw, ['parts', 'done'], 'polish');
+    const allowed = new Set(partIdsOf(kind));
+    const parts = {};
+    if (isObject(raw.parts)) {
+        for (const [part, entry] of Object.entries(raw.parts).slice(0, 16)) {
+            if (!allowed.has(part) || !isObject(entry)) {
+                ctx.advisories.push(`polish.parts.${part}:dropped`);
+                continue;
+            }
+            known(ctx, entry, ['hash', 'basis', 'proposalId', 'sceneBasis'], `polish.parts.${part}`);
+            const value = hash(entry.hash);
+            const proposalId = smallId(entry.proposalId);
+            if (!value || !proposalId) {
+                ctx.advisories.push(`polish.parts.${part}:dropped`);
+                continue;
+            }
+            const sceneBasis = isObject(entry.sceneBasis)
+                ? Object.fromEntries(Object.entries(entry.sceneBasis).flatMap(([sceneId, sceneHash]) => (smallId(sceneId) && hash(sceneHash) ? [[sceneId, sceneHash]] : [])))
+                : null;
+            parts[part] = {
+                hash: value,
+                basis: hash(entry.basis),
+                proposalId,
+                ...(sceneBasis && Object.keys(sceneBasis).length ? { sceneBasis } : {}),
+            };
+        }
+    }
+    const done = [...new Set(list(ctx, raw.done, 400, 'polish.done').map((item, i) => line(ctx, item, 160, `polish.done.${i}`)).filter(Boolean))];
+    return Object.keys(parts).length ? { parts, done } : null;
+}
+
+const TOP_KEYS = ['schema', 'kind', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays', 'polish'];
 
 /**
  * Cleans a build record into the bk.build/2 shape: known fields only, text
@@ -775,6 +812,7 @@ export function sanitiseBuild(raw) {
     known(ctx, partsRaw, partIdsOf(raw.kind), 'parts');
     // A build that does not say what it makes is never guessed to be a campaign.
     if (!BUILD_KINDS.includes(raw.kind)) ctx.errors.push('kind');
+    const polish = sanitisePolish(ctx, raw.polish, raw.kind);
     const build = {
         schema: BUILD_SCHEMA,
         kind: oneOf(raw.kind, BUILD_KINDS, null),
@@ -794,6 +832,7 @@ export function sanitiseBuild(raw) {
         setup: sanitiseSetup(ctx, raw.setup),
         compiled: sanitiseCompiled(ctx, raw.compiled),
         plays: sanitisePlays(ctx, raw.plays),
+        ...(polish ? { polish } : {}),
     };
     return { build, advisories: [...new Set(ctx.advisories)], errors: [...new Set(ctx.errors)] };
 }
