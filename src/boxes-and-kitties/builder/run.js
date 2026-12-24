@@ -27,7 +27,7 @@ import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
 import { kamigeSettings } from './kamige-parts.js';
-import { planKamigeWrite, writeKamige } from './kamige-run.js';
+import { planKamigeRevision, planKamigeWrite, reviseKamige, writeKamige } from './kamige-run.js';
 import { SAMPLE_COVERAGE, SAMPLE_STAND_IN_COVERAGE, checkSampleOpening } from './sample.js';
 import {
     BUILD_COUNTS,
@@ -86,16 +86,17 @@ function ownWorld(build, knownGenres) {
 
 /** The one part a revision is for, after the checks a revision needs (plan 1.7). */
 function revisionTarget(build, parts, { instruction = '', chip = null }) {
-    if (!Array.isArray(parts) || parts.length !== 1 || !PART_IDS.includes(parts[0])) throw new StoreError(400, 'bad_part', ONE_PART_MESSAGE);
+    if (!Array.isArray(parts) || parts.length !== 1 || !partIdsOf(build.kind).includes(parts[0])) throw new StoreError(400, 'bad_part', ONE_PART_MESSAGE);
     if (build.sealed) throw new StoreError(409, 'sealed_scenario', SEALED_RUN_MESSAGE);
     const part = parts[0];
     const record = build.parts[part];
     if (record.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
-    if (record.status === 'empty') throw new StoreError(409, 'part_empty', EMPTY_PART_MESSAGE);
+    const groups = build.kind === 'kamige' ? planKamigeRevision(build, part) : [['build-revise']];
+    if (record.status === 'empty' || !groups.length) throw new StoreError(409, 'part_empty', EMPTY_PART_MESSAGE);
     // 'Update this part' on a part that needs another look asks for nothing more.
     const effective = chip ?? (String(instruction ?? '').trim() ? null : record.status === 'stale' ? 'update' : null);
     if (!effective && !String(instruction ?? '').trim()) throw new StoreError(400, 'no_instruction', NO_INSTRUCTION_MESSAGE);
-    return { part, chip: effective };
+    return { part, chip: effective, groups };
 }
 
 /**
@@ -119,7 +120,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     } else if (action === 'revise') {
         revise = revisionTarget(build, parts, { instruction, chip });
         writing = [revise.part];
-        groups = [['build-revise']];
+        ({ groups } = revise);
     } else if (action === 'sample-opening') {
         // The first scene, written by the same opening step as a campaign's, on the 'Opening scene' model.
         checkSampleOpening(build);
@@ -668,6 +669,15 @@ export async function executeBuildJob(job, deps) {
             progress.parts[part] = 'skipped';
             progress.running = [];
             progress.done = 1;
+            return finish(job, report);
+        }
+        if (build.kind === 'kamige') {
+            const raised = { questions: [], characterChecks: [] };
+            await reviseKamige({
+                root, id, job, build, part, report, progress, raised, runStep, partCtx, checkpoint,
+                failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
+            });
+            await addRaised(raised, 'revise');
             return finish(job, report);
         }
         const before = valueHash(record.value);

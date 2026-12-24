@@ -8,6 +8,7 @@
 
 import { runParallelSteps } from '../concurrency.js';
 import { kamigeModule, kamigeSteps, mergeKamigeStep, SCRIPT_SCENES_PER_STEP, wordless } from '../modules/build-kamige.js';
+import { kamigeReviseModule } from '../modules/build-revise.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
 import { buildSkeleton, missingParts } from './compile.js';
@@ -19,8 +20,12 @@ import { basisFor, dependenciesOf, markStale, stepOrder, withSceneBasis } from '
 
 export const NEEDS_HEARING_MESSAGE = 'No scene has a hearing yet. Add a testimony on the Puzzles tab first.';
 
+export const NOTHING_CHANGED_MESSAGE = 'The model changed nothing in this part. Say more plainly what should change, then ask again.';
+
 /** What the layout of the chapters fills with blanks. */
 const LAID_OUT = Object.freeze(['scenes', 'endings', 'routes', 'talks', 'testimonies']);
+/** Steps of one part that run at the same time. */
+const SIDE_BY_SIDE = 3;
 const MANY_STEPS = Object.freeze(['talks', 'script']);
 const STAGES = Object.freeze([
     ['scenes'],
@@ -280,4 +285,94 @@ export async function writeKamige({ root, id, job, parts, read, report, progress
         }
     }
     report.written.push(...parts.filter(part => written.has(part)));
+}
+
+/** The steps of a revision, as many side by side as a draft runs. None when the part holds no word yet. */
+function revisionSteps(build, part) {
+    if (wordless(part, build)) return [];
+    const steps = kamigeSteps(part, build, true);
+    return Array.from({ length: Math.ceil(steps.length / SIDE_BY_SIDE) }, (_, at) => steps.slice(at * SIDE_BY_SIDE, (at + 1) * SIDE_BY_SIDE));
+}
+
+export const planKamigeRevision = (build, part) => revisionSteps(build, part).map(group => group.map(() => 'build-revise'));
+
+/**
+ * 'Ask for a change', 'Write again' and 'Update this part' for a kamige. Every
+ * step's words land in one suggestion; the part itself is never written.
+ */
+export async function reviseKamige(run) {
+    const { root, id, job, build, part, report, progress, raised, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const groups = revisionSteps(build, part);
+    const skeleton = buildSkeleton(build);
+    const { value } = build.parts[part];
+    const before = valueHash(value);
+    const coverage = [];
+    let after = value;
+    let by = { kind: 'model', label: '' };
+    progress.total = groups.flat().length;
+    for (const group of groups) {
+        stopIfAbandoned();
+        const tasks = group.map(step => ({
+            key: `${part}:${labelOf(step)}`,
+            stepNamespace: `bk-build:${id}:${job.id}:${part}:${labelOf(step)}`,
+            run: stepCtx => runStep('build-revise', part, kamigeReviseModule(part, step), (data, limits) => ({
+                ...partCtx(build, skeleton, data, limits), part, again: true, instruction: job.instruction ?? '', chip: job.chip ?? null,
+            }), stepCtx.signal, { label: labelOf(step) }),
+        }));
+        const batch = await runParallelSteps({ concurrency, signal: job.signal }, tasks, { scope: 'worldgen' });
+        stopIfAbandoned();
+        for (const [index, item] of batch.results.entries()) {
+            const scenes = Array.isArray(group[index]) ? { scenes: group[index] } : {};
+            const model = item.ok ? item.value.result : null;
+            progress.done += 1;
+            if (!item.ok) {
+                report.failed.push({ part, reason: item.timedOut ? 'timeout' : 'model_error', ...scenes, ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
+            } else if (model.source === 'fallback' || !model.value) {
+                const { think, resolved } = item.value;
+                report.failed.push({ part, ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }), ...scenes });
+            } else {
+                const was = valueHash(after);
+                after = mergeKamigeStep(part, after, model.value.value);
+                if (valueHash(after) !== was) coverage.push(model.value.coverage);
+                raised.questions.push(...model.value.questions);
+                raised.characterChecks.push(...model.value.characterChecks);
+                by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
+                if (model.route?.usedFallback && !report.notes.includes(`fallback:${part}`)) report.notes.push(`fallback:${part}`);
+            }
+            touch();
+        }
+    }
+    progress.running = [];
+    let outcome = 'failed';
+    if (valueHash(after) !== before) {
+        const proposalId = `${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+        try {
+            const saved = await checkpoint(root, id, current => {
+                const others = current.proposals.filter(item => item.id !== proposalId);
+                if (others.length >= BUILD_COUNTS.proposals) {
+                    outcome = 'too_many_suggestions';
+                    return null;
+                }
+                outcome = 'suggested';
+                return makeProposal({ ...current, proposals: others }, {
+                    id: proposalId, part, after, coverage: [...new Set(coverage)].join(' ').slice(0, 600), questions: raised.questions.map(question => question.plain).slice(0, 8),
+                    by, at: now(), jobId: job.id, late: true, before: current.parts[part].locked ? valueHash(null) : before,
+                });
+            }, now());
+            if (saved) {
+                report.revision = saved.revision;
+                const proposal = saved.proposals.find(item => item.id === proposalId);
+                report.proposal = { id: proposalId, part, coverage: proposal?.coverage ?? '', stale: proposal?.stale === true };
+            }
+        } catch (error) {
+            if (error?.status === 404) throw error;
+            outcome = 'failed';
+            report.failed.push({ part, reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
+        }
+    } else if (!report.failed.length) {
+        report.failed.push({ part, reason: 'checks_failed', detail: NOTHING_CHANGED_MESSAGE });
+    }
+    progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
+    if (outcome === 'suggested') report.suggested.push(part);
+    else if (outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
 }

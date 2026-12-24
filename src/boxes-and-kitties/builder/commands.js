@@ -510,7 +510,7 @@ function isKamige(root, id) {
 }
 
 /** What a model can do for a kamige so far. */
-const KAMIGE_ACTIONS = ['questions', 'write'];
+const KAMIGE_ACTIONS = ['questions', 'write', 'revise'];
 
 /** Refuses work a model cannot do for this kind of build, and parts the build does not have. */
 export function assertModelWork(root, id, { action, parts = null }) {
@@ -552,7 +552,11 @@ export async function acceptSuggestion(root, id, proposalId, { revision, confirm
         const proposal = current.proposals.find(item => item.id === proposalId);
         const basis = proposal && partIdsOf(current.kind).includes(proposal.part) ? basisFor(current, proposal.part) : null;
         const from = withSceneBasis(current);
-        return markStale(withSceneBasis(acceptProposal(from, proposalId, { at, confirmStale, basis }), from));
+        const next = acceptProposal(from, proposalId, { at, confirmStale, basis });
+        if (current.kind !== 'kamige') return markStale(withSceneBasis(next, from));
+        // New names in a suggestion are followed everywhere, as names typed by hand are.
+        const keyed = withKeys(from);
+        return markStale(withSceneBasis(withRenames(withKeys(next, keyed), keyed), from));
     });
     return answerOf(root, saved);
 }

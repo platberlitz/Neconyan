@@ -66,32 +66,46 @@ function storyOf(build) {
     return { settings, nameOf, placeOf: id => place.get(id) ?? '', factOf: id => fact.get(id) ?? '', routes, routeName, stock, ahead: settings.script === 'ahead' };
 }
 
-/** A list of blanks over one copy of a value: only what is still blank is asked for. */
-function blanksIn(value) {
+/**
+ * A list of blanks over one copy of a value: only what is still blank is asked for. A revision
+ * (`ctx.again`) asks for every word, and each blank then knows what stands there `now`.
+ */
+function blanksIn({ again = false }, value) {
     const slots = [];
+    const known = now => (again && now?.length ? { now } : {});
     return {
         value,
         slots,
+        again,
         ask(holder, field, key, about, max, min = 1) {
-            if (isBlank(holder[field])) slots.push({ key, about, max, min, put: text => { holder[field] = text; } });
+            if (again || isBlank(holder[field])) slots.push({ key, about, max, min, ...known(holder[field]), put: text => { holder[field] = text; } });
+        },
+        /** One entry of a list that holds plain sentences or records with a text. */
+        entry(list, at, ...rest) {
+            if (typeof list[at] === 'string') this.ask(list, at, ...rest);
+            else this.ask(list[at], 'text', ...rest);
         },
         each(holder, field, key, about, max) {
-            holder[field].forEach((text, at) => {
-                if (isBlank(text)) slots.push({ key: `${key}-${at + 1}`, about: about(at), max, min: 1, put: next => { holder[field][at] = next; } });
-            });
+            holder[field].forEach((text, at) => this.ask(holder[field], at, `${key}-${at + 1}`, about(at), max));
         },
-        pick(key, about, from, [least, most], put) {
-            slots.push({ key, about, from, least, most, put });
+        pick(key, about, from, [least, most], put, now) {
+            slots.push({ key, about, from, least, most, ...known(now), put });
         },
-        lines(key, about, speakers, [least, most], put) {
-            slots.push({ key, about, speakers, least, most, put });
+        lines(key, about, speakers, [least, most], put, now) {
+            // Lines that play only sometimes are worded one by one, so that their conditions stay.
+            if (again && now?.some(line => line.when || line.recalls)) {
+                now.forEach((line, at) => this.ask(line, 'text', `${key}-${at + 1}`, `line ${at + 1}, ${line.speaker ? `said by ${line.speaker}` : 'narration'}, of: ${about}`, KAMIGE_TABLES.script.line));
+                put(now);
+            } else {
+                slots.push({ key, about, speakers, least, most, ...known(now), put });
+            }
         },
     };
 }
 
 function askResults(blanks, holder, key, what) {
     const results = holder.results ?? {};
-    if (Object.keys(RESULTS).every(how => !isBlank(results[how]))) return;
+    if (!blanks.again && Object.keys(RESULTS).every(how => !isBlank(results[how]))) return;
     holder.results = Object.fromEntries(Object.keys(RESULTS).map(how => [how, results[how] ?? '']));
     for (const [how, about] of Object.entries(RESULTS)) blanks.ask(holder.results, how, `${key}.${how}`, `what happens when ${what}: ${about}`, 280);
 }
@@ -119,11 +133,15 @@ const WORDS = {
         maxTokens: 4000,
         lay(ctx) {
             const names = ctx.build.parts.core.value.places ?? [];
-            const blanks = blanksIn(ctx.skeleton.places.map(place => ({ about: '', actions: place.actions.map(action => ({ skill: action.skill, text: '' })) })));
+            const blanks = blanksIn(ctx, ctx.again ? partValue(ctx, 'places') : ctx.skeleton.places.map(place => ({ about: '', actions: place.actions.map(action => ({ skill: action.skill, text: '' })) })));
             blanks.value.forEach((place, at) => {
                 const name = names[at]?.name ?? names[at] ?? `place ${at + 1}`;
                 blanks.ask(place, 'about', `place-${at + 1}.about`, `what ${name} is like, for the Game Master`, 600);
-                place.actions.forEach((action, n) => blanks.ask(action, 'text', `place-${at + 1}.action-${n + 1}`, `one thing to do at ${name} that tests ${action.skill}`, 140, 12));
+                (place.actions ?? []).forEach((action, n) => {
+                    const key = `place-${at + 1}.action-${n + 1}`;
+                    blanks.entry(place.actions, n, key, `one thing to do at ${name} that tests ${action.skill ?? 'one skill'}`, 140, 12);
+                    if (action.results) askResults(blanks, action, key, 'that is tried');
+                });
             });
             return blanks;
         },
@@ -132,10 +150,10 @@ const WORDS = {
         job: 'Write the five things the player can do when everything is decided.',
         maxTokens: 6000,
         lay(ctx, story) {
-            const blanks = blanksIn(ctx.skeleton.finale.map(skills => ({ skill: [skills].flat()[0], text: '' })));
+            const blanks = blanksIn(ctx, ctx.again ? partValue(ctx, 'finale') : ctx.skeleton.finale.map(skills => ({ skill: [skills].flat()[0], text: '' })));
             blanks.value.forEach((action, at) => {
-                blanks.ask(action, 'text', `action-${at + 1}`, `a last action that tests ${action.skill}`, 140, 12);
-                if (story.ahead) askResults(blanks, action, `action-${at + 1}`, 'that last action is tried');
+                blanks.entry(blanks.value, at, `action-${at + 1}`, `a last action that tests ${action.skill ?? 'one skill'}`, 140, 12);
+                if (story.ahead && typeof action !== 'string') askResults(blanks, action, `action-${at + 1}`, 'that last action is tried');
             });
             return blanks;
         },
@@ -144,8 +162,8 @@ const WORDS = {
         job: 'Write nine things that are true in this story and that the player can find out. Each stands alone, can be checked, and could prove a statement wrong.',
         maxTokens: 4000,
         lay(ctx) {
-            const blanks = blanksIn(Array.from({ length: ctx.skeleton.facts }, () => ''));
-            blanks.each({ list: blanks.value }, 'list', 'fact', () => 'one plain fact', 200);
+            const blanks = blanksIn(ctx, ctx.again ? partValue(ctx, 'facts') : Array.from({ length: ctx.skeleton.facts }, () => ''));
+            blanks.value.forEach((fact, at) => blanks.entry(blanks.value, at, `fact-${at + 1}`, 'one plain fact', 200));
             return blanks;
         },
         done: withFactIds,
@@ -154,7 +172,7 @@ const WORDS = {
         job: 'Write the scenes of a story in three chapters: titles, what each scene is about, the questions put to the player and their answers. Every answer keeps the meaning given for it, because the game has already decided what it does.',
         maxTokens: 8000,
         lay(ctx, story) {
-            const blanks = blanksIn(partValue(ctx, 'scenes'));
+            const blanks = blanksIn(ctx, partValue(ctx, 'scenes'));
             const stock = new Map(story.stock.chart.scenes.map(scene => [scene.id, scene]));
             for (const scene of blanks.value.scenes) {
                 const known = stock.get(scene.id);
@@ -163,10 +181,10 @@ const WORDS = {
                 blanks.ask(scene, 'goal', `${scene.id}.goal`, 'what this scene is about and what it has to reach, for the Game Master', KAMIGE_TABLES.scene.goal);
                 for (const decision of scene.decisions ?? []) {
                     const same = known?.decisions?.find(entry => entry.id === decision.id);
-                    blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player that means: ${same?.prompt || 'what do you do?'}`, 160);
+                    blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player that means: ${same?.prompt || decision.prompt || 'what do you do?'}`, 160);
                     for (const option of decision.options) {
                         const meaning = same?.options.find(entry => entry.id === option.id)?.label;
-                        blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer that means: ${meaning || 'one clear choice'}`, 140, 12);
+                        blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer that means: ${meaning || option.label || 'one clear choice'}`, 140, 12);
                     }
                 }
             }
@@ -178,7 +196,7 @@ const WORDS = {
         maxTokens: 4000,
         prose: true,
         lay(ctx, story) {
-            const blanks = blanksIn(partValue(ctx, 'endings'));
+            const blanks = blanksIn(ctx, partValue(ctx, 'endings'));
             for (const [at, ending] of blanks.value.entries()) {
                 const leaves = ending.when?.all ?? [ending.when];
                 const route = leaves.map(leaf => leaf?.route).find(Boolean);
@@ -194,7 +212,7 @@ const WORDS = {
         job: 'Write the hearings and questions of the mystery. In a hearing one statement is false, and exactly one known fact proves it: that fact and that statement can never both be true. The other statements are true. Nothing but the reveal names the false statement.',
         maxTokens: 6000,
         lay(ctx, story) {
-            const blanks = blanksIn(partValue(ctx, 'testimonies'));
+            const blanks = blanksIn(ctx, partValue(ctx, 'testimonies'));
             for (const hearing of blanks.value.testimonies) {
                 const { id } = hearing;
                 const who = story.nameOf(hearing.npc);
@@ -203,7 +221,7 @@ const WORDS = {
                 hearing.statements.forEach((statement, at) => {
                     const lie = broken.get(statement.id);
                     const about = lie
-                        ? `THE FALSE ONE, said by ${who}: ${PATTERN_WORDS[hearing.pattern] ?? PATTERN_WORDS.lie}. It cannot be true beside this fact: ${story.factOf(lie.evidence?.fact)}`
+                        ? `THE FALSE ONE, said by ${who}: ${PATTERN_WORDS[hearing.pattern] ?? PATTERN_WORDS.lie}. It cannot be true beside this${lie.evidence?.fact ? ` fact: ${story.factOf(lie.evidence.fact)}` : ` item: ${String(lie.evidence?.item ?? '').replace(/-/g, ' ')}`}`
                         : `a true statement by ${who}, which no fact contradicts`;
                     blanks.ask(statement, 'text', `${id}.${statement.id}`, about, 200);
                     statement.press ??= { gist: '' };
@@ -238,7 +256,7 @@ const WORDS = {
         job: 'Describe the people the player can grow close to. Every one of them is an adult. Keep to what the cast and any invited card say.',
         maxTokens: 4000,
         lay(ctx, story) {
-            const blanks = blanksIn({ people: {} });
+            const blanks = blanksIn(ctx, ctx.again ? partValue(ctx, 'bonds') : { people: {} });
             for (const id of story.settings.bonded) {
                 // The house Game Masters keep the sheet that was written for them by hand.
                 const house = id === GM_AVATAR_ID && ctx.gm ? houseBond(ctx.gm.id, { meters: story.settings.meters }) : null;
@@ -246,13 +264,13 @@ const WORDS = {
                     blanks.value.people[id] = house.person;
                     continue;
                 }
-                const sheet = blanks.value.people[id] = { pronouns: '', hook: '', routeType: '', words: {}, clues: {} };
+                const sheet = blanks.value.people[id] = { pronouns: '', hook: '', routeType: '', words: {}, clues: {}, ...blanks.value.people[id] };
                 const who = story.nameOf(id);
                 blanks.ask(sheet, 'pronouns', `${id}.pronouns`, `the pronouns of ${who}, such as she/her`, 40);
                 blanks.ask(sheet, 'hook', `${id}.hook`, `why somebody would want to know ${who} better`, 160);
                 blanks.ask(sheet, 'routeType', `${id}.route-type`, 'the kind of bond in a few words, such as Slow Burn or Found Family', 40);
-                blanks.pick(`${id}.likes`, `what ${who} warms to`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.likes = picked; });
-                blanks.pick(`${id}.dislikes`, `what ${who} cannot stand; nothing that is among the likes`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.dislikes = picked; });
+                blanks.pick(`${id}.likes`, `what ${who} warms to`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.likes = picked; }, sheet.likes);
+                blanks.pick(`${id}.dislikes`, `what ${who} cannot stand; nothing that is among the likes`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.dislikes = picked; }, sheet.dislikes);
                 for (const [word, about] of Object.entries(PERSON_WORDS)) blanks.ask(sheet.words, word, `${id}.${word}`, about, 160);
                 for (const [stage, about] of Object.entries(CLUE_STAGES)) blanks.ask(sheet.clues, stage, `${id}.clue-${stage}`, `a small sign of what ${who} feels, ${about}`, 160);
             }
@@ -270,7 +288,7 @@ const WORDS = {
         lay(ctx, story, step) {
             const talks = ctx.build.parts.talks.value;
             const wanted = scenesIn(ctx.build).filter(scene => talks[scene.id]?.length && (step === undefined || scene.act === step));
-            const blanks = blanksIn(structuredClone(Object.fromEntries(wanted.map(scene => [scene.id, talks[scene.id]]))));
+            const blanks = blanksIn(ctx, structuredClone(Object.fromEntries(wanted.map(scene => [scene.id, talks[scene.id]]))));
             for (const scene of wanted) {
                 for (const line of blanks.value[scene.id]) {
                     const who = story.nameOf(line.npc);
@@ -286,7 +304,7 @@ const WORDS = {
         job: 'Name the routes of the story.',
         maxTokens: 3000,
         lay(ctx, story) {
-            const blanks = blanksIn(partValue(ctx, 'routes'));
+            const blanks = blanksIn(ctx, partValue(ctx, 'routes'));
             for (const route of blanks.value.routes) blanks.ask(route, 'title', `${route.id}.title`, `title of the route of ${story.routeName(route.id)}`, 60);
             for (const option of blanks.value.lock?.ask?.options ?? []) {
                 blanks.ask(option, 'label', `${option.route}.answer`, `the answer by which the player chooses ${story.routeName(option.route)}`, 140, 12);
@@ -298,12 +316,13 @@ const WORDS = {
         job: 'Choose what the player still knows after each ending when they begin the story again: things that make another telling different.',
         maxTokens: 2500,
         lay(ctx) {
-            const blanks = blanksIn(partValue(ctx, 'loops'));
+            const blanks = blanksIn(ctx, partValue(ctx, 'loops'));
             const facts = ctx.build.parts.facts.value.filter(fact => fact?.id);
             for (const ending of ctx.build.parts.endings.value) {
-                if (!ending.id || blanks.value.learned[ending.id]?.length) continue;
+                const now = blanks.value.learned[ending.id];
+                if (!ending.id || (now?.length && !ctx.again)) continue;
                 blanks.pick(`${ending.id}.learned`, `what '${ending.title}' leaves the player knowing (${facts.map(fact => `${fact.id}: ${fact.text}`).join(' | ')})`,
-                    facts.map(fact => fact.id), [1, 2], picked => { blanks.value.learned[ending.id] = picked; });
+                    facts.map(fact => fact.id), [1, 2], picked => { blanks.value.learned[ending.id] = picked; }, now);
             }
             return blanks;
         },
@@ -316,7 +335,7 @@ const WORDS = {
             const saved = ctx.build.parts.script.value;
             if (step === 'early') {
                 const early = structuredClone(saved.earlyEndings ?? {});
-                const blanks = blanksIn({ earlyEndings: early });
+                const blanks = blanksIn(ctx, { earlyEndings: early });
                 for (const [how, about] of Object.entries(EARLY)) {
                     early[how] = { title: early[how]?.title ?? '', lines: early[how]?.lines?.length ? early[how].lines : ['', ''] };
                     blanks.ask(early[how], 'title', `early-${how}.title`, `title of the ending when ${about}`, 60);
@@ -324,16 +343,18 @@ const WORDS = {
                 }
                 return blanks;
             }
-            const blanks = blanksIn({ scenes: {} });
+            const blanks = blanksIn(ctx, { scenes: {} });
             const talks = ctx.build.parts.talks.value;
             const kamige = { routes: ctx.build.parts.routes.value };
             for (const scene of scenesIn(ctx.build).filter(entry => step.includes(entry.id))) {
-                if (saved.scenes[scene.id]?.lines?.length) continue;
-                const written = blanks.value.scenes[scene.id] = { lines: [], after: {} };
+                if (!ctx.again && saved.scenes[scene.id]?.lines?.length) continue;
+                const written = blanks.value.scenes[scene.id] = { lines: [], after: {}, ...(ctx.again ? structuredClone(saved.scenes[scene.id]) : {}) };
+                written.after ??= {};
                 const speakers = scene.present ?? [];
-                const after = (key, about) => blanks.lines(`${scene.id}.after.${key}`, about, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.after[key] = lines; });
+                const after = (key, about) => blanks.lines(`${scene.id}.after.${key}`, about, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.after[key] = lines; }, written.after[key]);
                 blanks.lines(`${scene.id}.lines`, `'${scene.title}' (${sceneLine(story, scene)}): ${scene.goal} Aim for eight to sixteen lines; stop before any question is put to the player`,
-                    speakers, [1, KAMIGE_TABLES.script.linesPerScene], lines => { written.lines = lines; });
+                    speakers, [1, KAMIGE_TABLES.script.linesPerScene], lines => { written.lines = lines; }, written.lines);
+                if (written.closing?.length) blanks.lines(`${scene.id}.closing`, `the last lines of '${scene.title}'`, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.closing = lines; }, written.closing);
                 for (const decision of decisionsOf(kamige, scene)) {
                     for (const option of decision.options) after(`${decision.id}:${option.id}`, `what follows when the player answers '${option.label}' to '${decision.prompt}'`);
                 }
@@ -421,6 +442,9 @@ function storyLines(build) {
     ].filter(Boolean).join('\n');
 }
 
+/** A change somebody asked for touches only the words it is about; a fresh draft touches all. */
+const keeps = ctx => ctx.again === true && ctx.chip !== 'write-again';
+
 function slotSpec(part, step) {
     return {
         job: WORDS[part].job,
@@ -429,7 +453,9 @@ function slotSpec(part, step) {
             const lists = [...new Set(slots.filter(slot => slot.from && slot.from === KAMIGE_TABLES.tags).map(() => `The list of ways to act: ${KAMIGE_TABLES.tags.join(', ')}.`))];
             return [
                 storyLines(ctx.build),
-                '"value" is one object with exactly these keys. Write each one, and no other key:',
+                keeps(ctx)
+                    ? '"value" is one object. These are its keys. Give only the ones whose words change, and no other key; every one you leave out stays exactly as it is:'
+                    : '"value" is one object with exactly these keys. Write each one, and no other key:',
                 ...slots.map(slotText),
                 ...lists,
                 slots.some(slot => slot.from) ? 'A pick from a list is an array of its entries, spelled as they stand there.' : '',
@@ -469,6 +495,14 @@ function judge(part, value, ctx) {
     return partErrors(campaignView(ctx.build), part, plain, ctx);
 }
 
+/** A revision answers only for what it brings in, never for what was amiss before. */
+function judged(part, value, ctx) {
+    const errors = judge(part, value, ctx);
+    if (!ctx.again || !errors.length) return errors;
+    const before = new Set(judge(part, ctx.build.parts[part].value, ctx));
+    return errors.filter(code => !before.has(code));
+}
+
 const WORLD_CHECKED = new Set(['premise', 'core', 'cast', 'places', 'loot', 'calamities', 'finale', 'facts', 'encounters', 'bestiary', 'puzzles']);
 
 function clean(part, value, checks) {
@@ -489,17 +523,22 @@ function wordsModule(part, step) {
         read(raw, ctx, checks) {
             const { value, slots } = layout(part, ctx, step);
             const given = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+            let changed = 0;
             for (const slot of slots) {
+                if (keeps(ctx) && slot.now && given[slot.key] === undefined) continue;
                 const read = readSlot(given[slot.key], slot, checks.errors, ctx.gm);
-                if (read !== undefined) slot.put(read);
+                if (read === undefined) continue;
+                if (JSON.stringify(read) !== JSON.stringify(slot.now)) changed += 1;
+                slot.put(read);
             }
+            if (ctx.again && !changed && step === undefined) checks.errors.push('value:unchanged');
             const asked = new Set(slots.map(slot => slot.key));
             for (const key of Object.keys(given)) if (!asked.has(key)) checks.advisories.push(`ignored:${key.slice(0, 60)}`);
             if (checks.errors.length) return value;
             spec.check?.(value, checks.errors);
             const done = spec.done ? spec.done(value) : value;
             const kept = clean(part, done, checks);
-            if (!checks.errors.length && WORLD_CHECKED.has(part)) checks.errors.push(...judge(part, kept, ctx));
+            if (!checks.errors.length && WORLD_CHECKED.has(part)) checks.errors.push(...judged(part, kept, ctx));
             // A step of several gives back only its own share.
             return step === undefined || part === 'talks' ? kept : value;
         },
@@ -510,24 +549,34 @@ const PREMISE_MORE = [
     '- "description": what players read before they begin (two to four sentences, under 600 characters, no secrets). Its last sentence says what the story holds that somebody may not want to meet, such as violence or loss.',
 ].join('\n');
 
-function worldModule(part) {
+function worldSpec(part) {
     const base = PART_SPECS[part];
     const spec = part !== 'premise' ? base : {
         job: base.job.replace('campaign', 'kamige'),
         slots: ctx => [base.slots(ctx), PREMISE_MORE].join('\n'),
         example: base.example.replace(/ }$/, ', "description": "" }'),
     };
+    return { ...spec, slots: ctx => [storyLines(ctx.build), spec.slots(ctx)].join('\n') };
+}
+
+/** What a revision may not move: who stands how to the player, and how long the story is. */
+function shapedWorld(part, raw, ctx) {
+    const now = ctx.again ? ctx.build.parts[part].value : null;
+    if (part === 'cast' && Array.isArray(raw)) return raw.map((person, at) => ({ ...person, disposition: now?.[at]?.disposition ?? ctx.skeleton?.cast?.[at]?.disposition ?? null }));
+    return part === 'premise' && now?.length ? { ...raw, length: now.length } : raw;
+}
+
+function worldModule(part) {
     return partStep({
         id: `build-${part}`,
         part,
         maxTokens: part === 'puzzles' ? 8000 : 4000,
-        task: ctx => partTask({ ...ctx, part }, { ...spec, slots: inner => [storyLines(ctx.build), spec.slots(inner)].join('\n') }, { what: 'kamige build', name: part, deps: dependenciesOf('kamige')[part] }),
+        task: ctx => partTask({ ...ctx, part }, worldSpec(part), { what: 'kamige build', name: part, deps: dependenciesOf('kamige')[part] }),
         read(raw, ctx, checks) {
-            const shaped = part === 'cast' && Array.isArray(raw) ? raw.map((person, at) => ({ ...person, disposition: ctx.skeleton?.cast?.[at]?.disposition ?? null })) : raw;
             if (part === 'premise' && isBlank(raw?.description)) checks.errors.push('description:missing');
-            const kept = clean(part, shaped, checks);
+            const kept = clean(part, shapedWorld(part, raw, ctx), checks);
             if (!checks.errors.length && isEmptyPartValue(part, kept)) checks.errors.push(`${part}:empty`);
-            if (!checks.errors.length && WORLD_CHECKED.has(part)) checks.errors.push(...judge(part, kept, ctx));
+            if (!checks.errors.length && WORLD_CHECKED.has(part)) checks.errors.push(...judged(part, kept, ctx));
             return kept;
         },
     });
@@ -536,18 +585,31 @@ function worldModule(part) {
 /** The module of one step. `step` names its share of a part that is written in several. */
 export const kamigeModule = (part, step) => (WORDS[part] ? wordsModule(part, step) : worldModule(part));
 
+/** What a step's part of the prompt says: {job, slots(ctx), example}. */
+export const kamigeSpec = (part, step) => (WORDS[part] ? slotSpec(part, step) : worldSpec(part));
+
+/** Whether a part is prose the player reads. */
+export const kamigeProse = part => WORDS[part]?.prose === true;
+
+/** What a part says now, as a revision is shown it: its words by key, or a world part whole. */
+export function kamigeWords(part, ctx, step) {
+    if (!WORDS[part]) return ctx.build.parts[part].value;
+    return Object.fromEntries(layout(part, { ...ctx, again: true }, step).slots.filter(slot => slot.now).map(slot => [slot.key, slot.now]));
+}
+
 /** The steps a part is written in: talk by chapter, a script by three scenes and its early endings. */
-export function kamigeSteps(part, build) {
+export function kamigeSteps(part, build, again = false) {
     if (part === 'talks') {
         const talks = build.parts.talks.value;
-        return [1, 2, 3].filter(act => scenesIn(build).some(scene => scene.act === act && talks[scene.id]?.some(line => isBlank(line.label) || isBlank(line.gist))));
+        return [1, 2, 3].filter(act => scenesIn(build).some(scene => scene.act === act && talks[scene.id]?.some(line => again || isBlank(line.label) || isBlank(line.gist))));
     }
     if (part !== 'script') return [undefined];
     const { scenes, earlyEndings } = build.parts.script.value;
-    const open = scenesIn(build).filter(scene => !scenes[scene.id]?.lines?.length).map(scene => scene.id);
+    const open = scenesIn(build).filter(scene => Boolean(scenes[scene.id]?.lines?.length) === again).map(scene => scene.id);
     const steps = [];
     for (let at = 0; at < open.length; at += SCRIPT_SCENES_PER_STEP) steps.push(open.slice(at, at + SCRIPT_SCENES_PER_STEP));
-    return Object.keys(EARLY).every(how => earlyEndings?.[how]?.lines?.length) ? steps : [...steps, 'early'];
+    const whole = Object.keys(EARLY).every(how => earlyEndings?.[how]?.lines?.length);
+    return whole === again ? [...steps, 'early'] : steps;
 }
 
 /** One step's share put beside what its part already holds. */

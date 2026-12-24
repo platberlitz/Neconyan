@@ -201,3 +201,133 @@ describe('A kamige run that is disturbed', () => {
         assert.ok(!server.model.calls.includes('build-loot'));
     });
 });
+
+describe('Asking for a change to a kamige', () => {
+    /** What one step of a revision may change, and which step it is. */
+    async function asked(server, id, part, request, chip) {
+        const pieces = String(request.stepNamespace).split(':');
+        const label = pieces.at(pieces.findIndex(piece => piece === 'build-revise') - 1);
+        const step = part === 'talks' ? Number(label) : part === 'script' ? (label === 'early' ? label : label.split('-')) : undefined;
+        if (!KAMIGE_WORD_PARTS.includes(part)) return { step, slots: [] };
+        return { step, slots: slotsFor(part, { ...contextOf(await readBuild(server, id)), again: true, chip }, step) };
+    }
+    /** Runs one revision whose steps answer with `words(slots, step)`; null stands for a reply that is no use. */
+    async function revise(server, id, part, words, { instruction = 'Make it warmer.', chip, during = async () => {} } = {}) {
+        server.model.answers.set('build-revise', async request => {
+            const { slots, step } = await asked(server, id, part, request, chip);
+            const value = words(slots, step);
+            await during();
+            return { text: value ? JSON.stringify({ value, coverage: 'Changed what was asked.', questions: [], characterChecks: [] }) : 'I would rather not.', model: 'mock' };
+        });
+        const started = await run(server, await readBuild(server, id), { action: 'revise', parts: [part], ...(chip ? { chip } : { instruction }) });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        return { done: await settled(server, started.data.generation.operationId), build: await readBuild(server, id) };
+    }
+    const accept = async (server, build) => {
+        const used = await call(server, 'POST', `/builds/${build.id}/proposals/${build.proposals[0].id}/accept`, { revision: build.revision });
+        assert.equal(used.status, 200, JSON.stringify(used.data));
+        return readBuild(server, build.id);
+    };
+    const plays = async (server, id) => {
+        const begins = await call(server, 'POST', '/drafts', { buildId: id });
+        assert.equal(begins.status, 201, JSON.stringify(begins.data).slice(0, 1500));
+    };
+
+    it('changes the words that were asked for and nothing else', async t => {
+        const { server, id } = await begun(t, { focus: 'both' });
+        await write(server, id);
+        const { value } = (await readBuild(server, id)).parts.scenes;
+        const { done, build } = await revise(server, id, 'scenes', slots => ({ [slots.find(slot => slot.now === value.scenes[0].title).key]: 'The Lamp Room' }), { instruction: 'Call the first scene after the lamp room.' });
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        assert.match(JSON.stringify(server.model.requests.at(-1)), /Call the first scene after the lamp room\./);
+        assert.deepEqual(build.parts.scenes.value, value, 'the part itself waits for the player');
+        const wanted = structuredClone(value);
+        wanted.scenes[0].title = 'The Lamp Room';
+        assert.equal(build.proposals.length, 1);
+        assert.deepEqual(build.proposals[0].after, wanted);
+        assert.deepEqual((await accept(server, build)).parts.scenes.value, wanted);
+        await plays(server, id);
+    });
+
+    it('asks for the lines chapter by chapter and offers them as one suggestion', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        await write(server, id);
+        const { value } = (await readBuild(server, id)).parts.talks;
+        const before = server.model.calls.length;
+        const { done, build } = await revise(server, id, 'talks', (slots, step) => (step === 2 ? {} : { [slots[0].key]: `New words ${step}` }));
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        assert.ok(server.model.calls.length - before > 1);
+        assert.equal(build.proposals.length, 1);
+        const flat = talks => Object.entries(talks).flatMap(([scene, lines]) => lines.flatMap(line => Object.entries(line).map(([key, held]) => [scene, line.id, key, held])));
+        const after = flat(build.proposals[0].after);
+        const changed = flat(value).flatMap((entry, at) => (JSON.stringify(entry) === JSON.stringify(after[at]) ? [] : [after[at][3]]));
+        assert.deepEqual(changed, ['New words 1', 'New words 3']);
+        assert.equal(after.length, flat(value).length);
+    });
+
+    it('keeps what came back when one step of a script fails', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        await write(server, id);
+        const { value } = (await readBuild(server, id)).parts.script;
+        const first = Object.keys(value.scenes)[0];
+        const { done, build } = await revise(server, id, 'script', (slots, step) => (step.includes(first) ? null : Object.fromEntries(Object.entries(replyTo(slots)).map(([key, held]) => [key,
+            Array.isArray(held) ? held.map(line => ({ ...line, text: `${line.text} Again.` })) : held.slice(1)]))), { chip: 'write-again' });
+        assert.equal(done.status, 'failed');
+        assert.ok(done.result.failed[0].scenes.includes(first));
+        const { after } = build.proposals[0];
+        assert.deepEqual(after.scenes[first], value.scenes[first]);
+        const last = Object.keys(value.scenes).at(-1);
+        assert.match(after.scenes[last].lines[0].text, /Again\.$/);
+        assert.deepEqual(Object.keys(after.scenes), Object.keys(value.scenes));
+        assert.deepEqual(build.parts.script.value, value);
+    });
+
+    for (const [name, change] of [['edited', { value: null }], ['locked', { locked: true }]]) {
+        it(`marks a suggestion as out of date when the part was ${name} meanwhile`, async t => {
+            const { server, id } = await begun(t, { focus: 'romance' });
+            await write(server, id);
+            const own = structuredClone((await readBuild(server, id)).parts.scenes.value);
+            own.scenes[1].title = 'My Own Title';
+            const during = async () => {
+                const { revision } = await readBuild(server, id);
+                const saved = await call(server, 'PUT', `/builds/${id}`, { revision, parts: { scenes: change.locked ? change : { value: own } } });
+                assert.equal(saved.status, 200, JSON.stringify(saved.data));
+            };
+            const { build } = await revise(server, id, 'scenes', slots => ({ [slots[0].key]: 'The Lamp Room' }), { during });
+            assert.equal(build.proposals.length, 1);
+            assert.equal(build.proposals[0].stale, true);
+            assert.equal(build.parts.scenes.value.scenes[1].title === 'My Own Title', name === 'edited');
+            const refused = await call(server, 'POST', `/builds/${id}/proposals/${build.proposals[0].id}/accept`, { revision: build.revision });
+            assert.equal(refused.status, 409, JSON.stringify(refused.data));
+        });
+    }
+
+    it('takes a new name through the whole story once it is used', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        await write(server, id);
+        const old = await readBuild(server, id);
+        const { done, build } = await revise(server, id, 'cast', () => old.parts.cast.value.map((person, at) => ({ name: at ? person.name : 'Makiri Vale', role: person.role, secret: person.secret, disposition: person.disposition })));
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        const used = await accept(server, build);
+        assert.equal(used.parts.cast.value[0].name, 'Makiri Vale');
+        const gone = Object.keys(old.parts.bonds.value.people)[0];
+        assert.ok(Object.hasOwn(used.parts.bonds.value.people, 'makiri-vale'), JSON.stringify(Object.keys(used.parts.bonds.value.people)));
+        assert.ok(!JSON.stringify([used.parts.scenes.value, used.parts.talks.value, used.parts.routes.value]).includes(`"npc":"${gone}"`));
+        await plays(server, id);
+    });
+
+    it('says so when nothing was changed', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        await write(server, id);
+        const { done, build } = await revise(server, id, 'talks', () => ({}));
+        assert.equal(done.status, 'failed');
+        assert.match(done.result.failed[0].detail, /changed nothing in this part/);
+        assert.equal(build.proposals.length, 0);
+    });
+
+    it('has nothing to revise in a part without words', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        const refused = await run(server, await readBuild(server, id), { action: 'revise', parts: ['scenes'], instruction: 'Make it warmer.' });
+        assert.deepEqual([refused.status, refused.data.message], [409, 'This part is empty. Write it first, then ask for a change.']);
+    });
+});
