@@ -598,7 +598,8 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 - A short romance, written as you play, with one person to bond with: 16 scenes, made and played to one of its own endings in the author's words.
 - A short mystery without bonds, every word written ahead: 12 scenes, one hearing, one question, a line that gives the evidence, a costly way with a price, scripts and early endings. Made and played to its own ending.
-- Not played by hand: a mystery with bonds, 'Mystery and romance' as a new story, and the three longer lengths. The chapters are laid out for the first two (server probe), and the bundled mystery with bonds opens and edits in the same editors.
+- Every kind at the short length, written as you play, in Simple Mode: a romance, a mystery with bonds, a mystery without bonds, and 'Mystery and romance'. The mystery with bonds and 'Mystery and romance' also in normal mode; the first two walks above cover the other two there.
+- Not played by hand: the three longer lengths.
 
 **Faults this found in earlier work, now corrected**
 
@@ -606,6 +607,15 @@ So a kamige build is stored without indentation. The character limit alone does 
 - A meter moved only by a hearing counted as one that never moves.
 - 'Show exact numbers' in a build never reached the game.
 - Eight of the twelve meter icons were drawn as a star.
+
+**Faults the review of V10 found, now corrected**
+
+- The laid-out answers always paid into Heart and Trust, so a kamige with other meters was refused at Play. They now use the build's own meters and stay in step when a meter is added, renamed or removed.
+- A mystery without bonds started without a meter, which Simple Mode gave no way to add. It now starts with 'Dread'.
+- Taking one person out and adding another in the same save handed the old person's scenes and bonds to the new one. People and actions now carry a hidden key of their own, and an id is never given out twice.
+- 'Clear the chapters' saves a version first. Taking out anything that has words in it asks first.
+- 'Whoever the player asks' could be chosen, but its question could not be written anywhere. The route choice now has fields for it.
+- The first version of the growing boxes for lines blocked the page for 8 to 9 seconds in a scene with 33 of them. They are now measured together: 1.2 seconds on the phone size and 0.35 on desktop, with both tests running side by side.
 
 **What differs from the plan**
 
@@ -627,12 +637,12 @@ Four refusals at Play were written after that approval and still need it: no goo
 
 | What | Before V10 | After | Limit |
 |---|---|---|---|
-| All browser scripts | 1,724,150 | 1,794,929 | 1,753 KiB, raised from 1,684 |
-| The builder's folder | 122,121 | 188,165 | 184 KiB, raised from 122.5 |
+| All browser scripts | 1,724,150 | 1,799,152 | 1,757 KiB, raised from 1,684 |
+| The builder's folder | 122,121 | 190,389 | 186 KiB, raised from 122.5 |
 | Start-up | | 54,415 | 61 KiB, unchanged |
 | Table view | | 179,199 | 175 KiB, unchanged |
 
-The figures after V10 are those left by a trimming pass, which took 4,234 bytes off. They are still above the plan's ceilings of 1,740 and 181.5 KiB. The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
+The figures after V10 include the corrections from its review and 2,194 bytes that came with staging. A trimming pass before the review took 4,234 bytes off. They are above the plan's first ceilings of 1,740 and 181.5 KiB. On 24 December 2026 Kris approved new ceilings for the rest of Part 3: 1,780 KiB for all scripts and 203 KiB for the builder's folder. The Bonds page extras and the script editor stay. The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
 
 ## Repeating the shell measurement
 
