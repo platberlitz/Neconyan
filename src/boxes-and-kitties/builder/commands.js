@@ -28,6 +28,7 @@ import { planKamigeWrite } from './kamige-run.js';
 import {
     emptyPartValue,
     BUILD_LIMITS,
+    LOCKED_PART_MESSAGE,
     acceptProposal,
     buildProgress,
     discardProposal,
@@ -54,6 +55,19 @@ function nowIso() {
 
 function sealedError() {
     return new StoreError(409, 'sealed_scenario', SEALED_BUILD_MESSAGE);
+}
+
+/**
+ * Refuses an automatic adjustment (renames, meter shifts or price changes) when
+ * it would alter any locked part. The whole save or acceptance is rejected.
+ */
+function assertLockedUnchanged(before, after) {
+    for (const part of partIdsOf(after.kind)) {
+        if (!after.parts[part]?.locked) continue;
+        if (valueHash(before.parts[part].value) !== valueHash(after.parts[part].value)) {
+            throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE, { part });
+        }
+    }
 }
 
 /**
@@ -393,7 +407,9 @@ function openPatch(saved, body, at, notices = []) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(withSceneBasis(current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices) : next, current));
+    const adjusted = current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices) : next;
+    assertLockedUnchanged(next, adjusted);
+    return markStale(withSceneBasis(adjusted, current));
 }
 
 /**
@@ -432,7 +448,9 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
             next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
         }
-        return markStale(withSceneBasis(withPrices(next, notices), current));
+        const priced = withPrices(next, notices);
+        assertLockedUnchanged(next, priced);
+        return markStale(withSceneBasis(priced, current));
     });
     return { ...answerOf(root, saved), ...(notices.length ? { notices } : {}) };
 }
@@ -554,8 +572,11 @@ export async function acceptSuggestion(root, id, proposalId, { revision, confirm
         const next = acceptProposal(from, proposalId, { at, confirmStale, basis });
         if (current.kind !== 'kamige') return markStale(withSceneBasis(next, from));
         // New names in a suggestion are followed everywhere, as names typed by hand are.
-        const keyed = withKeys(from);
-        return markStale(withSceneBasis(withRenames(withKeys(next, keyed), keyed), from));
+        const fromKeyed = withKeys(from);
+        const keyed = withKeys(next, fromKeyed);
+        const adjusted = withRenames(keyed, fromKeyed);
+        assertLockedUnchanged(keyed, adjusted);
+        return markStale(withSceneBasis(adjusted, from));
     });
     return answerOf(root, saved);
 }

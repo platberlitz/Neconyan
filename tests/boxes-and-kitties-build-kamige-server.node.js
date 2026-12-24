@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
-import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { makeProposal, newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import * as buildStore from '../src/boxes-and-kitties/store/builds.js';
 import { readBuildFile } from '../src/boxes-and-kitties/builder/transfer.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -486,5 +487,66 @@ describe('What a story warns of', () => {
         assert.equal('description' in older.parts.premise.value, false);
         assert.equal('description' in (await ok(server, 'GET', '/builds?kind=kamige')).builds.find(card => card.id === older.id), false);
         assert.equal((await call(server, 'POST', '/drafts', { buildId: older.id })).status, 201);
+    });
+});
+
+describe('Locked parts refuse automatic adjustments', () => {
+    it('rejects a meter replacement when a locked part would be rewritten', async t => {
+        const server = await startServer(t);
+        const made = await make(server, 'kneading-you');
+        const locked = (await ok(server, 'PUT', `/builds/${made.id}`, { revision: made.revision, parts: { scenes: { locked: true } } })).build;
+        const before = structuredClone(locked.parts.scenes.value);
+        const meters = locked.brief.kamige.meters.map(meter => (meter.id === 'heart'
+            ? { id: 'spark', name: 'Spark', icon: 'sparkles', role: 'bond', scope: 'person' }
+            : meter));
+        const res = await call(server, 'PUT', `/builds/${locked.id}`, {
+            revision: locked.revision,
+            brief: { ...locked.brief, kamige: { ...locked.brief.kamige, meters } },
+        });
+        assert.equal(res.status, 409);
+        assert.equal(res.data.error, 'part_locked');
+        const after = (await ok(server, 'GET', `/builds/${locked.id}`)).build;
+        assert.deepEqual(after.parts.scenes.value, before);
+        assert.ok(after.brief.kamige.meters.some(meter => meter.id === 'heart'));
+    });
+
+    it('rejects a cast rename or removal when a locked part would be rewritten', async t => {
+        const server = await startServer(t);
+        const made = await make(server, 'kneading-you');
+        const locked = (await ok(server, 'PUT', `/builds/${made.id}`, { revision: made.revision, parts: { scenes: { locked: true } } })).build;
+        const before = structuredClone(locked.parts.scenes.value);
+        const res = await call(server, 'PUT', `/builds/${locked.id}`, {
+            revision: locked.revision,
+            parts: { cast: { value: locked.parts.cast.value.slice(1) } },
+        });
+        assert.equal(res.status, 409);
+        assert.equal(res.data.error, 'part_locked');
+        const after = (await ok(server, 'GET', `/builds/${locked.id}`)).build;
+        assert.deepEqual(after.parts.scenes.value, before);
+        assert.equal(after.parts.cast.value.length, locked.parts.cast.value.length);
+    });
+
+    it('rejects accepting a cast suggestion when it would rewrite a locked part', async t => {
+        const server = await startServer(t);
+        const made = await make(server, 'kneading-you');
+        const locked = (await ok(server, 'PUT', `/builds/${made.id}`, { revision: made.revision, parts: { scenes: { locked: true } } })).build;
+        const root = featureRoot(server.accountRoot);
+        const renamedCast = structuredClone(locked.parts.cast.value);
+        renamedCast[0].name = 'Bryony Renamed';
+        const withProp = await buildStore.updateBuild(root, locked.id, { at: AT }, current => makeProposal(current, {
+            id: 'prop-cast-1',
+            part: 'cast',
+            after: renamedCast,
+            by: { kind: 'model', label: 'Test' },
+            at: AT,
+        }));
+        const before = structuredClone(withProp.parts.scenes.value);
+        const res = await call(server, 'POST', `/builds/${locked.id}/proposals/prop-cast-1/accept`, { revision: withProp.revision });
+        assert.equal(res.status, 409);
+        assert.equal(res.data.error, 'part_locked');
+        const after = (await ok(server, 'GET', `/builds/${locked.id}`)).build;
+        assert.deepEqual(after.parts.scenes.value, before);
+        assert.equal(after.parts.cast.value[0].name, locked.parts.cast.value[0].name);
+        assert.equal(after.proposals.length, 1);
     });
 });
